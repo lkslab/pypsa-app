@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from pypsa_app.backend.models import ProjectRole
 
@@ -27,8 +27,6 @@ class ReportListItem(BaseModel):
     effective_role: ProjectRole
     created_at: datetime
     updated_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class ReportResponse(ReportListItem):
@@ -67,6 +65,8 @@ class ReportRun(BaseModel):
     reason: str | None
     # The cell the driver last reported starting, None during VM boot and setup.
     current: int | None = None
+    # A cancel was requested and the worker has not settled the run yet.
+    cancelling: bool
 
 
 class ReportCellEntry(BaseModel):

@@ -16,6 +16,8 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.models import ProjectRole
+from pypsa_app.backend.policy import Access, require
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     load_configured_backends,
@@ -53,6 +55,7 @@ class AddBackendResult:
 
 def add_backend(
     db: Session,
+    access: Access,
     registry: BackendRegistry,
     *,
     alias: str,
@@ -65,7 +68,8 @@ def add_backend(
     taken name, a malformed file or a file the entry cannot be appended to,
     400 a failed probe.
     """
-    if not settings.is_local:
+    require(access, ProjectRole.EDITOR)
+    if not settings.backends_editable:
         msg = (
             "Backends are operator-owned in server mode; "
             "edit the mounted backends file instead."

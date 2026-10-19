@@ -1,8 +1,7 @@
-"""Correlation ids threaded through a request, a Prefect flow, or a task.
+"""Correlation ids threaded through a request, a worker job, or a task.
 
-Three independent contextvars rather than one bag, since a background flow
-binds ``run_id`` with no request in flight, and ``_execute`` layers ``task_id``
-on top of whichever of the other two is already set.
+Three independent contextvars, since a worker job binds ``run_id`` with no request in
+flight and ``_execute`` layers ``task_id`` on top of either.
 """
 
 import logging
@@ -19,9 +18,8 @@ logger = logging.getLogger(__name__)
 
 REQUEST_ID_HEADER = "X-Request-ID"
 
-# Healthcheck/scrape traffic: excluded from the per-request access line so it
-# doesn't drown out everything else.
-_ACCESS_LOG_EXCLUDED_PATHS = frozenset({"/health", "/metrics"})
+# Healthcheck traffic would drown out the per-request access line.
+_ACCESS_LOG_EXCLUDED_PATHS = frozenset({"/health"})
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 run_id_var: ContextVar[str | None] = ContextVar("run_id", default=None)

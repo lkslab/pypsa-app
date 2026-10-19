@@ -17,7 +17,7 @@ import { useEdgeDraggable } from "./use-edge-drag"
 import { useProjectNetwork, useReport, useRun } from "@/lib/api/queries"
 import { basename } from "@/lib/format"
 import { runLabel } from "@/lib/run-label"
-import { RUN_STATUS_LABEL } from "@/lib/run-status"
+import { runStatusLabel } from "@/lib/run-status"
 import { RunStatusDot } from "@/components/run-status"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
@@ -54,9 +54,9 @@ function RunName({ runId }: { runId: string }) {
 function RunStatusGlyph({ runId }: { runId: string }) {
   const { data: run } = useRun(runId)
   if (!run) return null
-  const label = RUN_STATUS_LABEL[run.status]
+  const label = runStatusLabel(run.status, run.cancelling)
   const title = run.status_reason ? `${label}: ${run.status_reason}` : label
-  return <RunStatusDot status={run.status} title={title} className="size-3" />
+  return <RunStatusDot status={run.status} cancelling={run.cancelling} title={title} className="size-3" />
 }
 
 /** A tab's icon and name, one shape per descriptor kind. */

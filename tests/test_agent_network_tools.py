@@ -1,31 +1,26 @@
 """Bob's plotting dispatch: visibility and what it hands back."""
 
-import httpx
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.deps import TurnDeps
-from agent.network_analyst import network_agent
-from agent.network_tools import plot_network
-from agent_contract.schemas import ProjectDirInfo
-from tests.helpers.agent import tool_names
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.network_analyst import network_agent
+from pypsa_app.backend.agent.network_tools import plot_network
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
+from tests.helpers.agent import bare_deps, tool_names
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
 
 @pytest.fixture
-async def deps():
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            project=ProjectDirInfo(
-                project_id=PROJECT_ID, workdir=f"/nonexistent/projects/{PROJECT_ID}"
-            ),
-        )
+def deps() -> TurnDeps:
+    return bare_deps(
+        project=ProjectDirInfo(
+            project_id=PROJECT_ID, workdir=f"/nonexistent/projects/{PROJECT_ID}"
+        ),
+    )
 
 
 class _Ctx:

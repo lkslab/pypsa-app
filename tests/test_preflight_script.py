@@ -9,25 +9,37 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
 from scripts.preflight import (
     BLOCK,
+    EUR_ANCHOR_SOURCE,
+    GITLINK_SOURCE,
     OK,
     WARN,
+    Z3_SNAKEMAKE_FLAG,
+    Check,
+    Ctx,
     backends_default_status,
     bundle_is_fresh,
+    check_backends,
+    check_knowledge_anchor,
+    check_sim,
     compare_revision,
     head_revision,
     knowledge_root,
     launch_entry,
     parse_earth_anchor,
     parse_eur_anchor,
-    phantom_slots,
+    parse_ps,
+    pin_trio,
     provider_state,
     read_dotenv,
     scan_foreign_anchors,
@@ -38,6 +50,12 @@ from scripts.preflight import (
 EUR = "29489d3b97bc7e5023aa02b96d3112e58258df7a"
 EARTH = "8435f4c8cc05f30088933b37b7db497ff860dc53"
 STALE = "9a0c6bc5a4c9d1f0b4c4d2e7a9b8c7d6e5f4a3b2"
+PROFILE = (
+    Path(__file__).resolve().parents[1]
+    / "src/pypsa_app/backend/workflows/profiles/pypsa-eur.yaml"
+)
+TOPIC = "topics/e-fuels.yaml"
+CARRIER = "carriers/generation_conversion/electrolysers.yaml"
 
 
 def test_head_revision_is_the_newest_id(tmp_path: Path) -> None:
@@ -91,19 +109,6 @@ def test_provider_state_unions_runtime_and_legacy_user_settings(tmp_path: Path) 
     assert {"agent_llm_api_key", "agent_llm_base_url"} <= keys
     assert defaults == 1
     assert provider_state(tmp_path / "missing.db") is None
-
-
-def test_phantom_slots_lists_held_limits(tmp_path: Path) -> None:
-    db = tmp_path / "prefect.db"
-    with sqlite3.connect(db) as con:
-        con.execute(
-            "CREATE TABLE concurrency_limit_v2 (name TEXT, active_slots INTEGER)"
-        )
-        con.execute("INSERT INTO concurrency_limit_v2 VALUES ('project-run-a', 1)")
-        con.execute("INSERT INTO concurrency_limit_v2 VALUES ('project-run-b', 0)")
-
-    assert phantom_slots(db) == [("project-run-a", 1)]
-    assert phantom_slots(tmp_path / "missing.db") == []
 
 
 def test_scan_toy_versions_names_the_stale_models(tmp_path: Path) -> None:
@@ -219,3 +224,239 @@ def test_dotenv_and_knowledge_root(tmp_path: Path) -> None:
     assert knowledge_root(tmp_path, values, {}) == Path("/kb")
     assert knowledge_root(tmp_path, values, {"KNOWLEDGE_DIR": "/env"}) == Path("/env")
     assert knowledge_root(tmp_path, {}, {}) == tmp_path / "src/pypsa_app/knowledge"
+
+
+def _ctx(tmp_path: Path) -> Ctx:
+    return Ctx(
+        repo=tmp_path,
+        knowledge=tmp_path,
+        pinned_ref=None,
+        head_revision=None,
+        installed_pypsa=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("args", "status", "actual"),
+    [
+        (["--rerun-incomplete"], WARN, f"missing {Z3_SNAKEMAKE_FLAG}"),
+        (["--rerun-incomplete", Z3_SNAKEMAKE_FLAG], OK, "complete"),
+    ],
+)
+def test_check_backends_on_a_slurm_ssh_spec_without_config(
+    tmp_path: Path, args: list[str], status: str, actual: str
+) -> None:
+    flags = "".join(f"\n      - '{a}'" for a in args)
+    (tmp_path / "backends.yaml").write_text(
+        "backends:\n"
+        "  - name: z3\n"
+        "    type: slurm-ssh\n"
+        "    host: login.example.org\n"
+        f"    snakemake_args:{flags}\n"
+    )
+    ctx = _ctx(tmp_path)
+
+    check_backends(ctx, tmp_path)
+
+    rows = {c.name: c for c in ctx.checks}
+    assert set(rows) == {"backends.yaml", "backend z3"}
+    assert rows["backends.yaml"].status == OK
+    assert (rows["backend z3"].status, rows["backend z3"].actual) == (status, actual)
+
+
+def test_a_check_serialises_with_the_harness_keys() -> None:
+    check = Check("repo", "fork pin", OK, "a", "b")
+
+    rows = json.loads(json.dumps([asdict(check)]))
+
+    assert rows == [
+        {
+            "group": "repo",
+            "name": "fork pin",
+            "status": OK,
+            "expected": "a",
+            "actual": "b",
+            "fix": "",
+        }
+    ]
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+
+def _repo(root: Path, *, pin: str = EUR, link: str = EUR) -> Path:
+    """A superproject: the pypsa-eur profile at `pin`, the fork gitlink at `link`."""
+    repo = root / "repo"
+    profiles = repo / "src/pypsa_app/backend/workflows/profiles"
+    profiles.mkdir(parents=True)
+    text = PROFILE.read_text()
+    current = next(line for line in text.splitlines() if line.startswith("pinned_ref:"))
+    (profiles / "pypsa-eur.yaml").write_text(
+        text.replace(current, f"pinned_ref: {pin}")
+    )
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.org")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", ".")
+    _git(
+        repo,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"160000,{link},workflows/pypsa-eur",
+    )
+    _git(repo, "commit", "-q", "-m", "init")
+    return repo
+
+
+def _card(eur: str) -> str:
+    return (
+        "id: x\nmodels:\n"
+        f"- model: pypsa-eur\n  version_anchor:\n    ref: {eur}\n"
+        f"- model: pypsa-earth\n  version_anchor:\n    ref: {EARTH}\n"
+    )
+
+
+def _knowledge(
+    root: Path, *, anchor: str = EUR, topic: str = EUR, carrier: str = EUR
+) -> Path:
+    kb = root / "kb"
+    (kb / "tools").mkdir(parents=True)
+    (kb / "tools/validate.py").write_text(f'EUR_ANCHOR = "{anchor}"\n')
+    for rel, sha in [(TOPIC, topic), (CARRIER, carrier)]:
+        (kb / rel).parent.mkdir(parents=True, exist_ok=True)
+        (kb / rel).write_text(_card(sha))
+    return kb
+
+
+def test_pin_trio_agrees_when_all_sources_match(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path))
+
+    assert trio.pinned_ref == EUR
+    assert trio.agree
+    assert trio.disagreeing == ()
+    assert [s.name for s in trio.sources][-2:] == [CARRIER, TOPIC]
+    assert "2 cards at 29489d3b" in trio.describe()
+
+
+def test_pin_trio_names_the_card_that_differs(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path, carrier=STALE))
+
+    assert [s.name for s in trio.disagreeing] == [CARRIER]
+    assert f"9a0c6bc5  {CARRIER}" in trio.describe()
+    assert "1 cards at 29489d3b" in trio.describe()
+
+
+def test_pin_trio_flags_a_differing_eur_anchor(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path, anchor=STALE))
+
+    assert [s.name for s in trio.disagreeing] == [EUR_ANCHOR_SOURCE]
+
+
+def test_pin_trio_flags_a_differing_gitlink(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path, link=STALE), _knowledge(tmp_path))
+
+    assert [s.name for s in trio.disagreeing] == [GITLINK_SOURCE]
+    assert trio.source(GITLINK_SOURCE).sha == STALE
+
+
+def test_pin_trio_ignores_earth_sections(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path))
+
+    assert EARTH not in {s.sha for s in trio.sources}
+    assert EARTH not in {s.sha for s in trio.disagreeing}
+
+
+def test_pin_trio_without_the_validator_disagrees(tmp_path: Path) -> None:
+    kb = _knowledge(tmp_path)
+    shutil.rmtree(kb / "tools")
+
+    trio = pin_trio(_repo(tmp_path), kb)
+
+    assert not trio.agree
+    assert trio.source(EUR_ANCHOR_SOURCE).sha is None
+    assert [s.name for s in trio.disagreeing] == [EUR_ANCHOR_SOURCE]
+
+
+def test_check_knowledge_anchor_caps_the_cards_it_names(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    kb = _knowledge(tmp_path)
+    for i in range(8):
+        (kb / f"topics/stale-{i}.yaml").write_text(_card(STALE))
+    (kb / "topics/broken.yaml").write_text("models: [\n")
+    ctx = _ctx(tmp_path)
+    ctx.repo, ctx.knowledge = repo, kb
+
+    check_knowledge_anchor(ctx)
+
+    row = next(c for c in ctx.checks if c.name == "knowledge anchor")
+    assert row.status == BLOCK
+    assert row.actual.startswith(
+        f"29489d3b  profile pinned_ref; 29489d3b  {GITLINK_SOURCE}"
+    )
+    assert "-  topics/broken.yaml" in row.actual
+    assert row.actual.count("topics/stale-") == 5
+    assert row.actual.endswith(" …; 2 cards at 29489d3b")
+
+
+def test_parse_ps_reads_local_mode_instances() -> None:
+    out = (
+        "  101 Wed Oct  8 09:05:01 2026 /x/.venv/bin/python /x/.venv/bin/pypsa-app"
+        " --port 8010 --data-dir /tmp/z3\n"
+        "  102 Wed Oct  8 09:05:01 2026 node /x/pypsa-app.wt/vite --port 5173\n"
+        "  103 Wed Oct  8 09:05:01 2026 uv run python scripts/preflight.py"
+        " pypsa-app --port 1\n"
+        "  104 Wed Oct  8 09:05:01 2026 pypsa-app --port $PORT\n"
+        "  105 Wed Oct  8 09:05:01 2026 uv run pypsa-app --data-dir /d --port=8020\n"
+    )
+
+    found = parse_ps(out)
+
+    assert [(i.pid, i.port, i.data_dir) for i in found] == [
+        (101, 8010, Path("/tmp/z3")),
+        (104, None, None),
+        (105, 8020, Path("/d")),
+    ]
+    assert time.localtime(found[0].started)[:6] == (2026, 10, 8, 9, 5, 1)
+
+
+_SIM_ENV = {
+    "SCADA_WORKFLOW_URL": "pypsa-eur",
+    "SCADA_SIM_BASE_URL": "http://127.0.0.1:8787/v1",
+    "SCADA_SIM_MODEL": "m",
+    "SCADA_SIM_API_KEY": "k",
+    "SCADA_ASSISTANT_BASE_URL": "u",
+    "SCADA_ASSISTANT_API_KEY": "k",
+    "SCADA_ASSISTANT_MODELS": "m",
+    "GIT_CONFIG_GLOBAL": "/tmp/gitconfig",
+}
+
+
+def test_check_sim_ready_environment_has_no_blocks(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    check_sim(ctx, _SIM_ENV)
+    assert {c.group for c in ctx.checks} == {"sim"}
+    assert not [c for c in ctx.checks if c.status == BLOCK]
+
+
+def test_check_sim_blocks_upstream_workflow_and_missing_user_model(
+    tmp_path: Path,
+) -> None:
+    ctx = _ctx(tmp_path)
+    env = {
+        **_SIM_ENV,
+        "SCADA_WORKFLOW_URL": "https://github.com/PyPSA/pypsa-eur/",
+    }
+    del env["SCADA_SIM_API_KEY"]
+    check_sim(ctx, env)
+    blocked = {c.name for c in ctx.checks if c.status == BLOCK}
+    assert blocked == {"SCADA_WORKFLOW_URL", "simulated user model"}
+
+
+def test_check_sim_warns_on_foreign_workflow_ref(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    ctx.pinned_ref = "abc123"
+    check_sim(ctx, {**_SIM_ENV, "SCADA_WORKFLOW_REF": "def456"})
+    row = next(c for c in ctx.checks if c.name == "SCADA_WORKFLOW_REF")
+    assert row.status == WARN

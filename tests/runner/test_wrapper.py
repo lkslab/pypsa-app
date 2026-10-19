@@ -6,11 +6,21 @@ import subprocess
 import time
 from typing import TYPE_CHECKING
 
-from runner.wrapper import PLUGIN_MODULE, PLUGIN_NAME, build_wrapper_script
+from runner.wrapper import (
+    PLUGIN_MODULE,
+    PLUGIN_NAME,
+    REASON_LOGGER_UNAVAILABLE,
+    REASON_PIXI_INSTALL_FAILED,
+    build_wrapper_script,
+)
 from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+def test_logger_unavailable_reason_names_the_python_floor() -> None:
+    assert "Python 3.12" in REASON_LOGGER_UNAVAILABLE
 
 
 class TestBuildWrapperScript:
@@ -48,8 +58,8 @@ class TestBuildWrapperScript:
 
     def test_logger_args_is_a_bash_array(self):
         script = self._build()
-        assert "LOGGER_ARGS=()" in script
-        assert "LOGGER_ARGS=(" in script
+        assert "LOGGER_ARGS=()" not in script
+        assert "LOGGER_ARGS=(\n" in script
         assert (
             '--logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"' in script
         )
@@ -123,7 +133,7 @@ class TestBuildWrapperScript:
         # immediately before it).
         script = self._build()
         assert re.search(r'(?<!>)> "\$CTL/stdout\.log"', script) is None
-        assert script.count('>> "$CTL/stdout.log" 2>&1') == 2
+        assert script.count('>> "$CTL/stdout.log" 2>&1') == 4
 
     def test_starts_with_shebang(self):
         script = self._build()
@@ -136,18 +146,190 @@ class TestBuildWrapperScript:
             "CTL=/work/project/.pypsa-app/runs/job-1\n"
             'echo $$ > "$CTL/pid"\n'
             'export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"\n'
-            "LOGGER_ARGS=()\n"
-            'if /opt/pixi run python -c "import snakemake_logger_plugin_pypsa_app" '
-            ">/dev/null 2>&1; then\n"
-            "    LOGGER_ARGS=(\n"
-            '        --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"\n'
-            "    )\n"
+            "if ! /opt/pixi install "
+            '>> "$CTL/stdout.log" 2>&1; then\n'
+            f"    printf '%s\\n' '{REASON_PIXI_INSTALL_FAILED}' > \"$CTL/reason\"\n"
+            '    echo 1 > "$CTL/exitcode"\n'
+            "    exit 1\n"
             "fi\n"
-            '/opt/pixi run snakemake --unlock >> "$CTL/stdout.log" 2>&1 || true\n'
-            '/opt/pixi run snakemake "${LOGGER_ARGS[@]}" --rerun-incomplete \\\n'
+            "if ! /opt/pixi run --no-install python -c "
+            '"import snakemake_logger_plugin_pypsa_app" '
+            '>> "$CTL/stdout.log" 2>&1; then\n'
+            f"    printf '%s\\n' '{REASON_LOGGER_UNAVAILABLE}' > \"$CTL/reason\"\n"
+            '    echo 1 > "$CTL/exitcode"\n'
+            "    exit 1\n"
+            "fi\n"
+            "LOGGER_ARGS=(\n"
+            '    --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"\n'
+            ")\n"
+            "/opt/pixi run --no-install snakemake --unlock "
+            '>> "$CTL/stdout.log" 2>&1 || true\n'
+            '/opt/pixi run --no-install snakemake "${LOGGER_ARGS[@]}" '
+            "--rerun-incomplete \\\n"
             '    >> "$CTL/stdout.log" 2>&1\n'
             'echo $? > "$CTL/exitcode"\n'
         )
+
+    def test_probe_is_no_install_and_appends_to_the_console_log(self):
+        script = self._build()
+        probe = next(line for line in script.splitlines() if "import " in line)
+        assert "run --no-install python -c" in probe
+        assert '>> "$CTL/stdout.log" 2>&1' in probe
+        assert "/dev/null" not in script
+
+    def test_probe_failure_writes_reason_then_exitcode_then_exits(self):
+        script = self._build()
+        block = script[
+            script.rindex("if ! ", 0, script.index("import ")) : script.index(
+                "LOGGER_ARGS=("
+            )
+        ]
+        reason_at = block.index(f"'{REASON_LOGGER_UNAVAILABLE}' > \"$CTL/reason\"")
+        exit_code_at = block.index('echo 1 > "$CTL/exitcode"')
+        exit_at = block.index("exit 1")
+        assert reason_at < exit_code_at < exit_at
+
+    def test_probe_gates_everything_after_it(self):
+        script = self._build(cache_dir="/data/cache")
+        gate = script.index("import snakemake_logger_plugin_pypsa_app")
+        assert gate < script.index("mkdir -p")
+        assert gate < script.index("--unlock")
+        assert gate < script.index('"${LOGGER_ARGS[@]}"')
+
+    def test_probe_failure_kills_the_heartbeat_only_when_one_runs(self):
+        with_hb = self._build(heartbeat_interval=5)
+        block = with_hb[
+            with_hb.rindex("if ! ", 0, with_hb.index("import ")) : with_hb.index(
+                "LOGGER_ARGS=("
+            )
+        ]
+        assert 'kill "$HEARTBEAT_PID" 2>/dev/null || true' in block
+        assert "kill" not in self._build()
+
+    def test_unlock_and_main_lines_are_no_install(self):
+        script = self._build()
+        assert "run --no-install snakemake --unlock" in script
+        assert 'run --no-install snakemake "${LOGGER_ARGS[@]}"' in script
+        assert script.count("run snakemake") == 0
+
+    def test_default_install_step_runs_before_the_probe(self):
+        script = self._build()
+        install = '/opt/pixi install >> "$CTL/stdout.log" 2>&1'
+        assert install in script
+        assert "--locked" not in script
+        assert script.index(install) < script.index(f"import {PLUGIN_MODULE}")
+        assert script.index("export PYTHONPATH") < script.index(install)
+
+    def test_no_default_install_step_with_a_setup_script(self):
+        script = self._build(setup_script="true")
+        assert "/opt/pixi install" not in script
+
+    def test_install_failure_at_runtime_fails_before_the_probe(
+        self, tmp_path: Path
+    ) -> None:
+        control_dir = tmp_path / "ctl"
+        control_dir.mkdir()
+        pixi_home = tmp_path / "pixi_home"
+        pixi_home.mkdir()
+        pixi = write_fake_pixi(
+            pixi_home, install_exit_code=1, argv_log=tmp_path / "argv.log"
+        )
+        script = build_wrapper_script(
+            pixi_path=str(pixi),
+            control_dir=str(control_dir),
+            configfile=None,
+            snakemake_args=[],
+            job_id="job-1",
+            heartbeat_interval=1,
+        )
+        script_path = control_dir / "run.sh"
+        script_path.write_text(script)
+        script_path.chmod(0o755)
+
+        subprocess.run([str(script_path)], cwd=tmp_path, check=False, timeout=30)
+
+        assert (control_dir / "exitcode").read_text().strip() == "1"
+        assert (control_dir / "reason").read_text().strip() == (
+            REASON_PIXI_INSTALL_FAILED
+        )
+        argv = (tmp_path / "argv.log").read_text()
+        assert "install" in argv
+        assert "import" not in argv
+        assert "--unlock" not in argv
+        assert "--rerun-incomplete" not in argv
+
+    def test_available_plugin_reaches_the_main_call_with_the_cache_root_flag(
+        self, tmp_path: Path
+    ) -> None:
+        control_dir = tmp_path / "ctl"
+        control_dir.mkdir()
+        pixi_home = tmp_path / "pixi_home"
+        pixi_home.mkdir()
+        argv_log = tmp_path / "argv.log"
+        pixi = write_fake_pixi(pixi_home, has_plugin=True, argv_log=argv_log)
+        script = build_wrapper_script(
+            pixi_path=str(pixi),
+            control_dir=str(control_dir),
+            configfile=None,
+            snakemake_args=[],
+            job_id="job-1",
+            cache_dir=str(tmp_path / "cache"),
+        )
+        script_path = control_dir / "run.sh"
+        script_path.write_text(script)
+        script_path.chmod(0o755)
+
+        subprocess.run([str(script_path)], cwd=tmp_path, check=False, timeout=30)
+
+        argv = argv_log.read_text().splitlines()
+        assert f"import {PLUGIN_MODULE}" in argv
+        assert argv.index("--logger-pypsa-app-cache-root") < argv.index(
+            "--rerun-incomplete"
+        )
+        assert argv[argv.index("--logger-pypsa-app-cache-root") + 1] == str(
+            tmp_path / "cache" / "output-cache"
+        )
+
+    def test_probe_failure_at_runtime_fails_fast_with_the_reason(
+        self, tmp_path: Path
+    ) -> None:
+        control_dir = tmp_path / "ctl"
+        control_dir.mkdir()
+        pixi_home = tmp_path / "pixi_home"
+        pixi_home.mkdir()
+        pixi = write_fake_pixi(
+            pixi_home,
+            has_plugin=False,
+            python_stderr="pixi panicked: dist-info missing",
+            argv_log=tmp_path / "argv.log",
+        )
+        script = build_wrapper_script(
+            pixi_path=str(pixi),
+            control_dir=str(control_dir),
+            configfile=None,
+            snakemake_args=[],
+            job_id="job-1",
+            heartbeat_interval=1,
+        )
+        script_path = control_dir / "run.sh"
+        script_path.write_text(script)
+        script_path.chmod(0o755)
+
+        subprocess.run([str(script_path)], cwd=tmp_path, check=False, timeout=30)
+
+        assert (
+            "pixi panicked: dist-info missing"
+            in (control_dir / "stdout.log").read_text()
+        )
+        assert (control_dir / "exitcode").read_text().strip() == "1"
+        assert (control_dir / "reason").read_text().strip() == (
+            REASON_LOGGER_UNAVAILABLE
+        )
+        assert not (control_dir / "events.jsonl").exists()
+        # Only the probe ran: no unlock, no main call.
+        argv = (tmp_path / "argv.log").read_text()
+        assert "--unlock" not in argv
+        assert "--rerun-incomplete" not in argv
 
     def test_no_cache_flags_or_env_when_cache_dir_unset(self):
         script = self._build()
@@ -230,6 +412,14 @@ class TestBuildWrapperScriptWithCache:
         )
         assert "--local-storage-prefix '/data/with space/cache/storage/job-1'" in script
 
+    def test_cache_root_flag_carries_the_quoted_output_cache_path(self):
+        script = self._build(cache_dir="/data/with space/cache")
+        logger_args = script[script.index("LOGGER_ARGS=(") : script.index(")\n")]
+        assert (
+            "    --logger-pypsa-app-cache-root '/data/with space/cache/output-cache'\n"
+            in logger_args
+        )
+
     def test_removes_the_storage_prefix_after_snakemake_exits(self):
         script = self._build()
         assert "rm -rf /data/cache/storage/job-1" in script
@@ -237,7 +427,7 @@ class TestBuildWrapperScriptWithCache:
     def test_storage_prefix_removed_before_the_exit_file_is_written(self):
         script = self._build()
         rm_index = script.index("rm -rf /data/cache/storage/job-1")
-        exit_index = script.index('> "$CTL/exitcode"')
+        exit_index = script.rindex('> "$CTL/exitcode"')
         assert rm_index < exit_index
 
     def test_exit_file_write_is_the_last_line(self):
@@ -282,15 +472,26 @@ class TestBuildWrapperScriptWithHeartbeat:
             "CTL=/work/project/.pypsa-app/runs/job-1\n"
             'echo $$ > "$CTL/pid"\n'
             'export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"\n'
-            "LOGGER_ARGS=()\n"
-            'if /opt/pixi run python -c "import snakemake_logger_plugin_pypsa_app" '
-            ">/dev/null 2>&1; then\n"
-            "    LOGGER_ARGS=(\n"
-            '        --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"\n'
-            "    )\n"
+            "if ! /opt/pixi install "
+            '>> "$CTL/stdout.log" 2>&1; then\n'
+            f"    printf '%s\\n' '{REASON_PIXI_INSTALL_FAILED}' > \"$CTL/reason\"\n"
+            '    echo 1 > "$CTL/exitcode"\n'
+            "    exit 1\n"
             "fi\n"
-            '/opt/pixi run snakemake --unlock >> "$CTL/stdout.log" 2>&1 || true\n'
-            '/opt/pixi run snakemake "${LOGGER_ARGS[@]}" --rerun-incomplete \\\n'
+            "if ! /opt/pixi run --no-install python -c "
+            '"import snakemake_logger_plugin_pypsa_app" '
+            '>> "$CTL/stdout.log" 2>&1; then\n'
+            f"    printf '%s\\n' '{REASON_LOGGER_UNAVAILABLE}' > \"$CTL/reason\"\n"
+            '    echo 1 > "$CTL/exitcode"\n'
+            "    exit 1\n"
+            "fi\n"
+            "LOGGER_ARGS=(\n"
+            '    --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"\n'
+            ")\n"
+            "/opt/pixi run --no-install snakemake --unlock "
+            '>> "$CTL/stdout.log" 2>&1 || true\n'
+            '/opt/pixi run --no-install snakemake "${LOGGER_ARGS[@]}" '
+            "--rerun-incomplete \\\n"
             '    >> "$CTL/stdout.log" 2>&1\n'
             'echo $? > "$CTL/exitcode"\n'
         )
@@ -329,8 +530,8 @@ class TestBuildWrapperScriptWithHeartbeat:
 
     def test_heartbeat_loop_killed_before_the_exit_file_is_written(self):
         script = self._build()
-        kill_index = script.index('kill "$HEARTBEAT_PID"')
-        exit_index = script.index('> "$CTL/exitcode"')
+        kill_index = script.rindex('kill "$HEARTBEAT_PID"')
+        exit_index = script.rindex('> "$CTL/exitcode"')
         assert kill_index < exit_index
 
     def test_kill_is_best_effort(self):
@@ -343,7 +544,7 @@ class TestBuildWrapperScriptWithHeartbeat:
         # status can never overwrite a nonzero snakemake exit code.
         script = self._build()
         capture_index = script.index("SNAKEMAKE_EXIT=$?")
-        kill_index = script.index('kill "$HEARTBEAT_PID"')
+        kill_index = script.rindex('kill "$HEARTBEAT_PID"')
         assert capture_index < kill_index
 
     def test_exit_file_write_is_still_the_last_line(self):
@@ -356,8 +557,8 @@ class TestBuildWrapperScriptWithHeartbeat:
     def test_combined_with_cache_kills_after_the_rm(self):
         script = self._build(cache_dir="/data/cache")
         rm_index = script.index("rm -rf /data/cache/storage/job-1")
-        kill_index = script.index('kill "$HEARTBEAT_PID"')
-        exit_index = script.index('> "$CTL/exitcode"')
+        kill_index = script.rindex('kill "$HEARTBEAT_PID"')
+        exit_index = script.rindex('> "$CTL/exitcode"')
         assert rm_index < kill_index < exit_index
 
     def test_real_run_touches_a_heartbeat_file_whose_mtime_advances(

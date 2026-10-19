@@ -59,7 +59,7 @@ services:
       slurm:
         condition: service_healthy
 
-  prefect-worker:
+  worker:
     volumes:
     - ./backends.slurm.yaml:/etc/pypsa-app/backends.yaml:ro
     environment:

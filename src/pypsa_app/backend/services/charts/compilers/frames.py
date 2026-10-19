@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from pypsa_app.backend.schemas.charts import ColorKey
 from pypsa_app.backend.services.charts.compilers.axes import TOTAL
-from pypsa_app.backend.services.charts.spec import ColorKey
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.services.charts.spec import Encoding
+    from pypsa_app.backend.schemas.charts import Encoding
 
 
 def label(value: object) -> str:

@@ -10,22 +10,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from pydantic import BaseModel, ConfigDict
-
+from pypsa_app.backend.schemas.charts import ChartSpec, CostTreemapQuery
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.treemap import treemap
-from pypsa_app.backend.services.charts.spec import ChartData, ChartSpec
+from pypsa_app.backend.services.charts.spec import chart_data
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-
-class CostTreemapQuery(BaseModel):
-    """The treemap takes no query fields."""
-
-    model_config = ConfigDict(extra="forbid")
+    from pydantic import BaseModel
 
 
 class CostTreemapSource:
@@ -67,7 +62,7 @@ class CostTreemapSource:
             unit=unit,
             notes=notes,
             carriers=carrier_styles(records, names),
-            data=ChartData.from_frame(frame[["bus_carrier", "carrier", "value"]]),
+            data=chart_data(frame[["bus_carrier", "carrier", "value"]]),
         )
 
 

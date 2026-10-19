@@ -1,4 +1,4 @@
-"""Nested agent runs: delegation framing, tagged event forwarding, failure paths.
+"""Nested agent runs: the delegation record, tagged event forwarding, failure paths.
 
 A throwaway nested agent with one tool runs under `FunctionModel` against a
 `TurnDeps` whose event queue is a real `asyncio.Queue`, so the tests read
@@ -8,7 +8,6 @@ back exactly what the outer loop would stream.
 import asyncio
 from dataclasses import dataclass
 
-import httpx
 import pytest
 from pydantic import BaseModel
 from pydantic_ai import Agent, RunContext
@@ -16,9 +15,18 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.deps import TurnDeps
-from agent.events import TurnEvent
-from agent.subagent import run_nested
+from pypsa_app.backend.agent import effects
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.events import TurnEvent
+from pypsa_app.backend.agent.subagent import run_nested
+from pypsa_app.backend.schemas.agent import ToolCallPart as CallPart
+from pypsa_app.backend.schemas.turn_events import ToolResultEvent
+from pypsa_app.backend.services.agent.turn_sink import (
+    DelegationEnd,
+    NewPart,
+    ToolReturn,
+)
+from tests.helpers.agent import bare_deps, of
 
 
 class Outcome(BaseModel):
@@ -48,15 +56,18 @@ async def look(ctx: RunContext[NestedDeps], where: str) -> str:
     return f"{where}:{ctx.deps.salt}"
 
 
+@pytest.fixture(autouse=True)
+def _look_declared(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`look` declares no effects for the test's lifetime only, so the real
+    registry's completeness check never sees it."""
+    monkeypatch.setitem(effects.TOUCHES, "look", frozenset())
+
+
 @pytest.fixture
-async def deps():
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            events=asyncio.Queue(),
-        )
+def deps() -> TurnDeps:
+    return bare_deps(
+        events=asyncio.Queue(),
+    )
 
 
 def _final(info: AgentInfo, kind: str, data: dict) -> ModelResponse:
@@ -105,32 +116,31 @@ async def test_nested_tool_calls_are_forwarded_tagged_with_agent_and_parent(
     assert outcome == Outcome(answer="found")
     assert deps.events is not None
     events = _drain(deps.events)
-    assert [name for name, _ in events] == [
-        "delegation-start",
-        "tool-call",
-        "tool-result",
-        "delegation-end",
+    assert [type(e) for e in events] == [
+        NewPart,
+        ToolResultEvent,
+        ToolReturn,
+        DelegationEnd,
     ]
-    start, end = events[0][1], events[3][1]
-    assert start["agent"] == "looker"
-    assert start["parent_id"] == "outer-1"
-    assert end["id"] == start["id"]
-    assert end["status"] == "succeeded"
-    assert end["output"] == {"answer": "found"}
-    call, result = events[1][1], events[2][1]
-    assert call == {
-        "id": "c1",
-        "name": "look",
-        "args": {"where": "here"},
-        "agent": "looker",
-        "parent_id": "outer-1",
-    }
-    assert result["id"] == "c1"
-    assert result["name"] == "look"
-    assert result["summary"] == "here:s"
-    assert result["result"] == "here:s"
-    assert result["agent"] == "looker"
-    assert result["parent_id"] == "outer-1"
+    call, result, returned, end = events
+    assert isinstance(call, NewPart)
+    assert call.part == CallPart(
+        type="tool-call",
+        id="c1",
+        name="look",
+        args={"where": "here"},
+        agent="looker",
+        parent_id="outer-1",
+    )
+    assert result == ToolResultEvent(id="c1", summary="here:s", touched=[])
+    assert returned == ToolReturn(id="c1", result="here:s")
+    assert isinstance(end, DelegationEnd)
+    assert (end.agent, end.parent_call_id) == ("looker", "outer-1")
+    assert end.input == {"prompt": "look around"}
+    assert end.status == "succeeded"
+    assert end.output == {"answer": "found"}
+    assert end.error is None
+    assert end.requests == 2
 
 
 async def test_output_tool_calls_are_not_forwarded(deps: TurnDeps) -> None:
@@ -144,15 +154,14 @@ async def test_output_tool_calls_are_not_forwarded(deps: TurnDeps) -> None:
 
     assert outcome == Outcome(answer="now")
     assert deps.events is not None
-    names = [name for name, _ in _drain(deps.events)]
-    assert names == ["delegation-start", "delegation-end"]
+    events = _drain(deps.events)
+    assert [type(e) for e in events] == [DelegationEnd]
 
 
 async def test_runs_on_the_default_queue() -> None:
-    async with httpx.AsyncClient() as http:
-        quiet = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
-        with nested_agent.override(model=FunctionModel(_look_then_answer)):
-            outcome = await _run(quiet)
+    quiet = bare_deps()
+    with nested_agent.override(model=FunctionModel(_look_then_answer)):
+        outcome = await _run(quiet)
 
     assert outcome == Outcome(answer="found")
 
@@ -233,6 +242,10 @@ async def test_a_failed_run_still_bills_the_turn(deps: TurnDeps) -> None:
     assert isinstance(outcome, Failure)
     assert "looker ran out of its 3-request budget" in outcome.error
     assert usage.requests == 3
+    assert deps.events is not None
+    (end,) = of(_drain(deps.events), DelegationEnd)
+    assert end.status == "failed"
+    assert end.error == outcome.error
 
 
 async def test_concurrent_nested_runs_do_not_eat_each_others_budget(

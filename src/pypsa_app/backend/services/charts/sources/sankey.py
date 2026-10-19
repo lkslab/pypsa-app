@@ -14,8 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
-from pydantic import BaseModel, ConfigDict, Field
-
+from pypsa_app.backend.schemas.charts import ChartData, ChartSpec, SankeyQuery
 from pypsa_app.backend.services.charts.aggregate import UNASSIGNED, pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.sankey import (
@@ -26,19 +25,14 @@ from pypsa_app.backend.services.charts.compilers.sankey import (
 )
 from pypsa_app.backend.services.charts.profile import RecordProfile, record_profile
 from pypsa_app.backend.services.charts.sectors import sector_of, sector_rank
-from pypsa_app.backend.services.charts.spec import (
-    ChartData,
-    ChartRenderError,
-    ChartSpec,
-)
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.query import COMPONENTS
-from recordstats.vocabulary import (
-    SnapshotWindow,  # noqa: TC001 pydantic resolves the annotation
-)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from pydantic import BaseModel
 
 _STORAGE = ("Store", "StorageUnit")
 _LINK = ("Link", "Process")
@@ -52,37 +46,6 @@ _ENERGY_UNIT = "MWh"
 _LISTED = 6
 
 Row = tuple[str, str, float]
-
-
-class SankeyQuery(BaseModel):
-    """Which part of the balance to draw."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    bus_carrier: str | None = Field(
-        default=None,
-        description="Focus: keep only the flows into or out of this bus carrier.",
-    )
-    threshold: float = Field(
-        default=0.02,
-        ge=0,
-        lt=1,
-        description=(
-            "Flows under this share of their bus carrier's flow are pooled into "
-            "one 'other' node per side, so every bus carrier stays balanced; a "
-            "bus carrier under this share of the largest one folds away entirely."
-        ),
-    )
-    window: SnapshotWindow | None = Field(
-        default=None, description="Restrict the balance to a snapshot range."
-    )
-    period: int | None = Field(
-        default=None,
-        description=(
-            "Multi-period networks: draw this investment period alone; by "
-            "default every period is drawn, one panel each."
-        ),
-    )
 
 
 def _refuse_undrawable(profile: RecordProfile, period: int | None) -> None:

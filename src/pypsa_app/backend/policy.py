@@ -1,9 +1,11 @@
 """Project-membership policy, who can do what on a project and why.
 
 Pure, no database session, no FastAPI, and ``project.members`` must already
-be loaded. ``api/deps.py``'s ``require_project`` is the only caller that
-turns a refusal into HTTP, every other module treats the ``Access`` it
-returns as final.
+be loaded. ``api/deps.py``'s ``require_project`` turns a refusal into HTTP,
+``agent/calls.py`` into a tool's error result.
+``audit.py``'s ``audit_admin_delete`` (behind the admin run and session
+deletes) consults ``satisfies`` only to decide whether to log an admin
+override; every other module treats the returned ``Access`` as final.
 """
 
 from __future__ import annotations
@@ -13,12 +15,11 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import ColumnElement, or_
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, UserStatus
 from pypsa_app.backend.permissions import is_admin
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
     from pypsa_app.backend.models import User
 
 ROLE_RANK: dict[ProjectRole, int] = {
@@ -30,12 +31,14 @@ ROLE_RANK: dict[ProjectRole, int] = {
 
 @dataclass(frozen=True)
 class Access:
-    """The role a user was resolved to hold on a project, and how.
+    """The role ``user`` was resolved to hold on ``project``, and how.
 
     ``via_admin`` is true only when the role came from the instance-admin
     capability rather than an explicit membership row.
     """
 
+    user: User
+    project: Project
     role: ProjectRole | None
     via_admin: bool = False
 
@@ -57,7 +60,6 @@ def effective_role(
     project: Project,
     *,
     instance_visible_enabled: bool,
-    scope: UUID | None = None,
 ) -> Access:
     """The role that actually governs ``user`` on ``project``.
 
@@ -66,27 +68,30 @@ def effective_role(
     absent both, ``instance_visible`` grants everyone a viewer role, but only
     while ``instance_visible_enabled`` (the caller's
     ``settings.sharing_instance_visible_enabled`` read) is true.
-
-    A set ``scope`` (a scoped credential's project) that is not this project
-    leaves no role at all, whoever the user is.
     """
-    if scope is not None and scope != project.id:
-        return Access(role=None, via_admin=False)
-
     if user.status != UserStatus.ACTIVE:
-        return Access(role=None, via_admin=False)
+        return Access(user, project, role=None)
 
     role = membership_role(user, project)
     if role is not None:
-        return Access(role=role, via_admin=False)
+        return Access(user, project, role=role)
 
     if is_admin(user):
-        return Access(role=ProjectRole.OWNER, via_admin=True)
+        return Access(user, project, role=ProjectRole.OWNER, via_admin=True)
 
     if instance_visible_enabled and project.instance_visible:
-        return Access(role=ProjectRole.VIEWER, via_admin=False)
+        return Access(user, project, role=ProjectRole.VIEWER)
 
-    return Access(role=None, via_admin=False)
+    return Access(user, project, role=None)
+
+
+def resolved_role(access: Access) -> ProjectRole:
+    """``access.role``, asserting it is set."""
+    role = access.role
+    if role is None:
+        msg = "response built without a resolved role"
+        raise AssertionError(msg)
+    return role
 
 
 def satisfies(access: Access, minimum: ProjectRole) -> bool:
@@ -95,6 +100,21 @@ def satisfies(access: Access, minimum: ProjectRole) -> bool:
     if access.role is None:
         return False
     return ROLE_RANK[access.role] >= ROLE_RANK[minimum]
+
+
+class RoleRequiredError(DomainError):
+    """The caller's role on the project ranks below what the action needs."""
+
+    status_code = 403
+
+    def __init__(self, minimum: ProjectRole) -> None:
+        super().__init__(f"You need the {minimum.value} role on this project.")
+
+
+def require(access: Access, minimum: ProjectRole) -> None:
+    """Raise ``RoleRequiredError`` unless ``access`` ranks at or above ``minimum``."""
+    if not satisfies(access, minimum):
+        raise RoleRequiredError(minimum)
 
 
 def visible_projects_clause(
@@ -117,8 +137,11 @@ def visible_projects_clause(
 __all__ = [
     "ROLE_RANK",
     "Access",
+    "RoleRequiredError",
     "effective_role",
     "membership_role",
+    "require",
+    "resolved_role",
     "satisfies",
     "visible_projects_clause",
 ]

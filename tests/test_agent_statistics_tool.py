@@ -1,54 +1,58 @@
-"""The agent's statistics tool and the back channel it posts to."""
+"""The agent's statistics tool and the service it calls."""
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
-import respx
-from fastapi.testclient import TestClient
 
-from agent.deps import TurnDeps
-from agent.project_tools import STATISTICS_ROW_CAP, project_toolset, statistics_impl
-from agent_contract.schemas import ProjectDirInfo
-from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.api.routes.agent.backchannel import (
-    statistics as backchannel_statistics,
+from pypsa_app.backend import settings as settings_module
+from pypsa_app.backend.agent.project_tools import (
+    STATISTICS_ROW_CAP,
+    project_toolset,
+    statistics_impl,
 )
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.settings import API_V1_PREFIX
+from pypsa_app.backend.models import ProjectRole
+from pypsa_app.backend.schemas.statistics import AgentStatisticsResponse
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
+from pypsa_app.backend.services.agent import workdir_actions
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 from recordstats.vocabulary import StatisticsFilters, StatisticsParams
-from tests.helpers.agent import mint_turn
+from tests.helpers.agent import deps_for
+from tests.helpers.agent_services import Stub, stub_service
 from tests.helpers.networks import add_record_network, dispatch_network, solved
-from tests.helpers.users import add_project, add_user
+from tests.helpers.users import add_project, add_user, editor_access
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
-AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
-STATISTICS_BACKCHANNEL = "http://app:8000/api/v1/agent/statistics"
-PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+    from pypsa_app.backend.agent.deps import TurnDeps
+    from pypsa_app.backend.policy import Access
+
 NETWORK_ID = "networks/grid.record"
 
 
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+
+
 @pytest.fixture
-async def deps(tmp_path: Path):
-    workdir = tmp_path / "projects" / PROJECT_ID
-    workdir.mkdir(parents=True)
-    project = ProjectDirInfo(
-        project_id=PROJECT_ID, workflow_url="http://repo", workdir=str(workdir)
+def deps(engine_db, tmp_path: Path) -> TurnDeps:
+    deps = deps_for(engine_db)
+    workdir = tmp_path / "projects" / str(deps.project_id)
+    workdir.mkdir(parents=True, exist_ok=True)
+    deps.project = ProjectDirInfo(
+        project_id=str(deps.project_id),
+        workflow_url="http://repo",
+        workdir=str(workdir),
     )
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000", turn_token="tok", http=http, project=project
-        )
+    return deps
 
 
 def _table(rows: int, total: int | None = None) -> dict:
@@ -64,11 +68,31 @@ def _table(rows: int, total: int | None = None) -> dict:
     }
 
 
-@respx.mock
-async def test_tool_posts_the_query_and_shows_the_table(deps: TurnDeps) -> None:
-    route = respx.post(STATISTICS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json=_table(3))
+def _serve(
+    monkeypatch: pytest.MonkeyPatch,
+    table: dict | None = None,
+    *,
+    raises: BaseException | None = None,
+) -> Stub:
+    """Stand in for the statistics service the tool calls."""
+    return stub_service(
+        monkeypatch,
+        workdir_actions,
+        "project_statistics",
+        returns=None if table is None else AgentStatisticsResponse(**table),
+        raises=raises,
     )
+
+
+def _sent(stub: Stub) -> dict:
+    _access, networks, query = stub.args
+    return {"networks": networks, "query": query}
+
+
+async def test_tool_posts_the_query_and_shows_the_table(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    route = _serve(monkeypatch, _table(3))
 
     result = await statistics_impl(
         deps,
@@ -81,7 +105,7 @@ async def test_tool_posts_the_query_and_shows_the_table(deps: TurnDeps) -> None:
         ),
     )
 
-    assert json.loads(route.calls.last.request.content) == {
+    assert _sent(route) == {
         "networks": [NETWORK_ID],
         "query": {
             "metric": "supply",
@@ -100,11 +124,10 @@ async def test_tool_posts_the_query_and_shows_the_table(deps: TurnDeps) -> None:
     }
 
 
-@respx.mock
-async def test_tool_truncates_at_200_rows(deps: TurnDeps) -> None:
-    respx.post(STATISTICS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json=_table(STATISTICS_ROW_CAP + 5))
-    )
+async def test_tool_truncates_at_200_rows(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve(monkeypatch, _table(STATISTICS_ROW_CAP + 5))
 
     result = await statistics_impl(
         deps, [NETWORK_ID], StatisticsParams(metric="supply")
@@ -115,11 +138,10 @@ async def test_tool_truncates_at_200_rows(deps: TurnDeps) -> None:
     assert result["truncated"] is True
 
 
-@respx.mock
-async def test_tool_reports_the_back_channels_full_row_count(deps: TurnDeps) -> None:
-    respx.post(STATISTICS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json=_table(STATISTICS_ROW_CAP, 5000))
-    )
+async def test_tool_reports_the_services_full_row_count(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve(monkeypatch, _table(STATISTICS_ROW_CAP, 5000))
 
     result = await statistics_impl(
         deps, [NETWORK_ID], StatisticsParams(metric="supply")
@@ -130,33 +152,16 @@ async def test_tool_reports_the_back_channels_full_row_count(deps: TurnDeps) -> 
     assert result["truncated"] is True
 
 
-@respx.mock
-async def test_tool_refusal_returns_the_detail_as_an_error(deps: TurnDeps) -> None:
-    respx.post(STATISTICS_BACKCHANNEL).mock(
-        return_value=httpx.Response(422, json={"detail": "groupby: unknown grouper"})
-    )
+async def test_tool_refusal_returns_the_detail_as_an_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve(monkeypatch, raises=DomainError("groupby: unknown grouper", status_code=422))
 
     result = await statistics_impl(
         deps, [NETWORK_ID], StatisticsParams(metric="supply", groupby=["nope"])
     )
 
     assert result == {"error": "groupby: unknown grouper"}
-
-
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(
-        (agent_router, AGENT_PREFIX),
-        mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
-        agent_llm_api_key="sk-test",
-    )
-
-
-@pytest.fixture
-def agent_client(app: FastAPI) -> TestClient:
-    return TestClient(app)
 
 
 @pytest.fixture(scope="module")
@@ -168,32 +173,26 @@ def _record(project, network) -> str:
     return add_record_network(project, "networks/grid.record", network)
 
 
-def _post(agent_client: TestClient, token: str, body: dict):
-    return agent_client.post(
-        f"{AGENT_PREFIX}/statistics",
-        json=body,
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-
-def test_back_channel_returns_the_engine_table(
-    agent_client: TestClient, db: Session, solved_network
-) -> None:
+def _viewer(db: Session):
     user = add_user(db)
     project = add_project(db, user)
+    access: Access = editor_access(project, user, ProjectRole.VIEWER)
+    return access, project
+
+
+def test_service_returns_the_engine_table(engine_db: Session, solved_network) -> None:
+    access, project = _viewer(engine_db)
     network = _record(project, solved_network)
-    token, _session = mint_turn(db, user, project)
     query = {"metric": "supply", "groupby_time": "none"}
-    body = {"networks": [network], "query": query}
 
-    r = _post(agent_client, token, body)
+    got = workdir_actions.project_statistics(access, [network], query).model_dump(
+        mode="json"
+    )
 
-    assert r.status_code == 200, r.text
     expected = compute_statistics(
-        StatisticsQuery(networks=body["networks"], **query),
+        StatisticsQuery(networks=[network], **query),
         [project_dir(project) / network],
     )
-    got = r.json()
     assert got["metric"] == "supply"
     assert got["unit"] == expected.unit
     assert got["dimensions"] == list(expected.dimensions)
@@ -202,27 +201,23 @@ def test_back_channel_returns_the_engine_table(
     assert got["total_rows"] == len(expected.frame)
 
 
-def test_back_channel_sends_only_the_first_rows_and_the_full_count(
-    agent_client: TestClient,
-    db: Session,
-    solved_network,
-    monkeypatch: pytest.MonkeyPatch,
+def test_service_sends_only_the_first_rows_and_the_full_count(
+    engine_db: Session, solved_network, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert backchannel_statistics.AGENT_ROWS == STATISTICS_ROW_CAP == 200
-    user = add_user(db)
-    project = add_project(db, user)
+    assert workdir_actions.AGENT_ROWS == STATISTICS_ROW_CAP == 200
+    access, project = _viewer(engine_db)
     network = _record(project, solved_network)
-    token, _session = mint_turn(db, user, project)
     query = {"metric": "supply", "groupby_time": "none"}
-    body = {"networks": [network], "query": query}
     expected = compute_statistics(
-        StatisticsQuery(networks=body["networks"], **query),
+        StatisticsQuery(networks=[network], **query),
         [project_dir(project) / network],
     )
-    monkeypatch.setattr(backchannel_statistics, "AGENT_ROWS", 2)
+    monkeypatch.setattr(workdir_actions, "AGENT_ROWS", 2)
     assert len(expected.frame) > 2
 
-    got = _post(agent_client, token, body).json()
+    got = workdir_actions.project_statistics(access, [network], query).model_dump(
+        mode="json"
+    )
 
     assert got["total_rows"] == len(expected.frame)
     assert all(len(column) == 2 for column in got["columns"].values())
@@ -231,77 +226,47 @@ def test_back_channel_sends_only_the_first_rows_and_the_full_count(
     )
 
 
-def test_back_channel_refuses_a_list_with_another_projects_network(
-    agent_client: TestClient, db: Session, solved_network
+def _refused(access, networks: list[str]) -> DomainError:
+    with pytest.raises(DomainError) as refused:
+        workdir_actions.project_statistics(access, networks, {"metric": "supply"})
+    return refused.value
+
+
+def test_service_refuses_a_list_with_another_projects_network(
+    engine_db: Session, solved_network
 ) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
+    access, project = _viewer(engine_db)
     own = _record(project, solved_network)
-    _record(add_project(db, add_user(db)), solved_network)
-    token, _session = mint_turn(db, user, project)
+    _record(add_project(engine_db, add_user(engine_db)), solved_network)
 
-    r = _post(
-        agent_client,
-        token,
-        {"networks": [own, "networks/other.record"], "query": {"metric": "supply"}},
-    )
+    refused = _refused(access, [own, "networks/other.record"])
 
-    assert r.status_code == 404, r.text
-    assert r.json()["detail"] == "Network not found"
+    assert (refused.status_code, refused.detail) == (404, "Network not found")
 
 
-def test_back_channel_hides_a_network_whose_record_is_gone(
-    agent_client: TestClient, db: Session
+def test_service_hides_a_network_whose_record_is_gone(engine_db: Session) -> None:
+    access, _project = _viewer(engine_db)
+
+    refused = _refused(access, ["networks/gone.record"])
+
+    assert (refused.status_code, refused.detail) == (404, "Network not found")
+
+
+def test_service_hides_another_projects_network(
+    engine_db: Session, solved_network
 ) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    token, _session = mint_turn(db, user, project)
+    access, _project = _viewer(engine_db)
+    _record(add_project(engine_db, add_user(engine_db)), solved_network)
 
-    r = _post(
-        agent_client,
-        token,
-        {"networks": ["networks/gone.record"], "query": {"metric": "supply"}},
-    )
+    refused = _refused(access, ["networks/grid.record"])
 
-    assert r.status_code == 404, r.text
-    assert r.json()["detail"] == "Network not found"
+    assert (refused.status_code, refused.detail) == (404, "Network not found")
 
 
-def test_back_channel_hides_another_projects_network(
-    agent_client: TestClient, db: Session, solved_network
-) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    _record(add_project(db, add_user(db)), solved_network)
-    token, _session = mint_turn(db, user, project)
-
-    r = _post(
-        agent_client,
-        token,
-        {"networks": ["networks/grid.record"], "query": {"metric": "supply"}},
-    )
-
-    assert r.status_code == 404, r.text
-    assert r.json()["detail"] == "Network not found"
-
-
-def test_back_channel_refuses_an_invalid_turn_token(agent_client: TestClient) -> None:
-    r = _post(
-        agent_client,
-        "not-a-token",
-        {"networks": [NETWORK_ID], "query": {"metric": "supply"}},
-    )
-
-    assert r.status_code == 401
-
-
-@respx.mock
 async def test_tool_passes_groupby_false_and_drops_unset_options(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    route = respx.post(STATISTICS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json=_table(1))
-    )
+    route = _serve(monkeypatch, _table(1))
 
     await statistics_impl(
         deps,
@@ -309,17 +274,16 @@ async def test_tool_passes_groupby_false_and_drops_unset_options(
         StatisticsParams(metric="installed_capacity", groupby=False, storage=True),
     )
 
-    assert json.loads(route.calls.last.request.content) == {
+    assert _sent(route) == {
         "networks": [NETWORK_ID],
         "query": {"metric": "installed_capacity", "groupby": False, "storage": True},
     }
 
 
-@respx.mock
-async def test_tool_passes_drop_zero_false_and_a_window(deps: TurnDeps) -> None:
-    route = respx.post(STATISTICS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json=_table(1))
-    )
+async def test_tool_passes_drop_zero_false_and_a_window(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    route = _serve(monkeypatch, _table(1))
     params = StatisticsParams.model_validate(
         {
             "metric": "supply",
@@ -330,7 +294,7 @@ async def test_tool_passes_drop_zero_false_and_a_window(deps: TurnDeps) -> None:
 
     await statistics_impl(deps, [NETWORK_ID], params)
 
-    assert json.loads(route.calls.last.request.content) == {
+    assert _sent(route) == {
         "networks": [NETWORK_ID],
         "query": {
             "metric": "supply",
@@ -340,14 +304,12 @@ async def test_tool_passes_drop_zero_false_and_a_window(deps: TurnDeps) -> None:
     }
 
 
-@respx.mock
 async def test_tool_refusal_of_a_metric_option_comes_back_verbatim(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    respx.post(STATISTICS_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            422, json={"detail": "storage: is not an option of opex"}
-        )
+    _serve(
+        monkeypatch,
+        raises=DomainError("storage: is not an option of opex", status_code=422),
     )
 
     result = await statistics_impl(

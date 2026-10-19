@@ -1,9 +1,8 @@
 # Self-hosted CI runner
 
-One runner on the `pypsa-app` VPS runs `preview.yaml` for `lkslab/pypsa-app`.
-Jobs pick it via `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}`; the repo
-variable `CI_RUNNER=self-hosted` is the switch. Delete the variable to fall back
-to GitHub-hosted runners.
+`lkslab/pypsa-app` has one self-hosted runner, on the `pypsa-app` VPS. No workflow
+targets it today: checks and release run on Blacksmith runners. A job opts in with
+`runs-on: self-hosted`.
 
 ## Install
 

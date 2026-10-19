@@ -37,7 +37,7 @@ from pypsa_app.backend.kernel.workdir import (
     dir_holds_only_app_dir,
     list_staged_uploads,
     project_dir,
-    set_staged_upload_flow,
+    set_staged_upload_task,
     stage_upload,
 )
 from pypsa_app.backend.models import Project, ProjectRole, RunStatus
@@ -66,8 +66,6 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
-pytestmark = pytest.mark.prefect
-
 FORMATS = [".nc", ".h5", ".xlsx"]
 
 
@@ -94,7 +92,7 @@ def sources(sample_network: pypsa.Network, tmp_path: Path) -> dict[str, Path]:
 
 @contextmanager
 def mocked_http() -> Iterator[respx.MockRouter]:
-    """respx, with the flow run's own calls to the Prefect API left alone."""
+    """respx, with calls to the local machine left alone."""
     with respx.mock as mock:
         mock.route(host__in=("127.0.0.1", "localhost")).pass_through()
         yield mock
@@ -146,7 +144,7 @@ def test_a_file_upload_keeps_its_record_and_source_side_by_side(
     page = component_page(
         root / "networks" / "grid.record", "Generator", offset=0, limit=100
     )
-    assert page["index"] == ["g0"]
+    assert page.index == ["g0"]
     stamp = read_stamp(root / "networks" / "grid.record")
     assert stamp is not None
     assert stamp.source_path == f"networks/grid{suffix}"
@@ -175,7 +173,7 @@ def test_a_second_upload_of_the_same_name_lands_beside_the_first(
     )
 
 
-def test_a_staged_upload_lists_as_converting_until_its_flow_run_ends(
+def test_a_staged_upload_lists_as_converting_until_its_task_ends(
     app: FastAPI, sources: dict[str, Path], db: Session
 ) -> None:
     client = TestClient(app)
@@ -187,7 +185,7 @@ def test_a_staged_upload_lists_as_converting_until_its_flow_run_ends(
 
     assert listing(client, project.id)["networks/pending.nc"]["state"] == "converting"
 
-    set_staged_upload_flow(project, upload_id, finished)
+    set_staged_upload_task(project, upload_id, finished)
     assert "networks/pending.nc" not in listing(client, project.id)
     assert not list_staged_uploads(project)
 
@@ -570,7 +568,7 @@ def test_a_nul_in_a_file_name_is_a_domain_error(db: Session) -> None:
     project = add_project(db, admin_user(db))
 
     with pytest.raises(DomainError, match="NUL"):
-        store.stage_upload_file(db, project, "a\x00b.nc", iter([b"x"]), 10)
+        store.stage_upload_file(db, project, "a\x00b.nc", iter([b"x"]))
 
     assert not list_staged_uploads(project)
 
@@ -636,32 +634,12 @@ def test_a_run_that_went_live_after_staging_fails_the_conversion(
     assert not list_staged_uploads(project)
 
 
-def test_a_prefect_outage_keeps_uploads_converting_instead_of_failing_the_listing(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_task_row_that_is_gone_is_collected(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
     upload_id, staged = stage_upload(project, "pending.nc")
     staged.write_bytes(b"x")
-    set_staged_upload_flow(project, upload_id, str(uuid.uuid4()))
-
-    async def down(_ids: object) -> dict:
-        raise ConnectionError
-
-    monkeypatch.setattr(conversions, "read_flow_runs_by_ids", down)
-
-    assert listing(client, project.id)["networks/pending.nc"]["state"] == "converting"
-    assert list_staged_uploads(project)
-
-
-def test_a_flow_run_prefect_does_not_know_is_collected(
-    app: FastAPI, db: Session
-) -> None:
-    client = TestClient(app)
-    project = add_project(db, admin_user(db))
-    upload_id, staged = stage_upload(project, "pending.nc")
-    staged.write_bytes(b"x")
-    set_staged_upload_flow(project, upload_id, str(uuid.uuid4()))
+    set_staged_upload_task(project, upload_id, str(uuid.uuid4()))
 
     assert "networks/pending.nc" not in listing(client, project.id)
     assert not list_staged_uploads(project)
@@ -698,7 +676,7 @@ def test_flagging_an_upload_whose_staging_is_gone_is_not_an_error(
 
     monkeypatch.setattr(workdir_mod, "_read_staged", read_then_vanish)
 
-    set_staged_upload_flow(project, upload_id, str(uuid.uuid4()))
+    set_staged_upload_task(project, upload_id, str(uuid.uuid4()))
 
 
 # --- workflow clone -------------------------------------------------------

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import delete, func, select, update
@@ -30,14 +31,19 @@ from pypsa_app.backend.models import (
     Run,
     User,
 )
-from pypsa_app.backend.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
+from pypsa_app.backend.pagination import apply_pagination, list_meta
+from pypsa_app.backend.policy import (
+    Access,
+    effective_role,
+    resolved_role,
+    visible_projects_clause,
 )
-from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.auth import UserPublicResponse
-from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.common import (
+    FilteredListParams,
+    ListMeta,
+    MessageResponse,
+)
 from pypsa_app.backend.schemas.project import (
     AdminProjectListResponse,
     AdminProjectResponse,
@@ -133,17 +139,11 @@ def _delete_project_contents_sync(
     registry: BackendRegistry,
     contents: ProjectContents,
 ) -> None:
-    """The cascade's synchronous remainder: each report's
-    file and row, then sessions and runs, then the workdir tree and the
-    project row itself.
+    """The cascade's synchronous remainder, run off the event loop.
 
-    Runs entirely off the event loop -- `delete_project_cascade` reaches this
-    through `run_in_threadpool` -- since it can carry a Prefect cancel that
-    blocks a thread pool for its own result
-    (`runs.control._cancel_prefect_run_blocking`), launcher HTTP round trips,
-    and a multi-GB `shutil.rmtree` of a provisioned project's workdir, any of
-    which would otherwise freeze the whole API process for the request's
-    duration. Runs go last because deleting one talks to the backend.
+    Each report's file and row, then sessions and runs, then the workdir tree and the
+    project row. Runs go last because deleting one settles a live run CANCELLED and
+    talks to the backend.
     """
     for report in contents.reports:
         fence_report(db, report.id)
@@ -175,24 +175,17 @@ async def delete_project_cascade(
     project: Project,
     db: Session,
     registry: BackendRegistry,
-) -> None:
+) -> MessageResponse:
     """Delete a project and everything attached to it.
 
-    Every report row/file, session and run delete, the Prefect cancel
-    a run's own delete can block on, launcher HTTP calls, and the workdir's
-    `shutil.rmtree` runs off the event loop, in one `run_in_threadpool` call
-    (`_delete_project_contents_sync`), so a single project delete can never
-    freeze the whole API process the way running that on the event loop
-    directly would.
+    The blocking work runs in one `run_in_threadpool` call
+    (`_delete_project_contents_sync`). A report's running cell run needs no cancel, its
+    row goes with the report and the agent's next push gets 410.
 
-    A report's running cell run needs no cancel here: its row goes with the
-    report, and the agent's next push gets 410 and stops. The api never
-    recreates a deleted report's sidecar or `.pypsa-app/`.
-
-    Deletes commit per object, so a failure leaves the project partly emptied.
-    The session is rolled back, undoing only what is still pending, and the
-    error propagates to the catch-all handler's 500.
+    Deletes commit per object, so a failure leaves the project partly emptied, rolls
+    back what is still pending and propagates to the catch-all handler's 500.
     """
+    registered = project.path is not None
     try:
         contents = project_contents(db, project)
         await run_in_threadpool(
@@ -201,6 +194,9 @@ async def delete_project_cascade(
     except Exception:
         db.rollback()
         raise
+    return MessageResponse(
+        message="Project unregistered" if registered else "Project deleted"
+    )
 
 
 def delete_project_cascade_sync(
@@ -255,7 +251,6 @@ def list_projects_page(
             project_response(
                 p,
                 effective_role(user, p, instance_visible_enabled=visible_enabled),
-                instance_visible_enabled=visible_enabled,
             )
             for p in projects
         ],
@@ -438,7 +433,6 @@ def update_project(
     body: ProjectUpdate,
     *,
     actor: User,
-    instance_visible_enabled: bool,
 ) -> Project:
     """Apply a project's editable fields, auditing a visibility flip.
 
@@ -459,7 +453,7 @@ def update_project(
 
     visibility_changed = False
     if body.instance_visible is not None:
-        if body.instance_visible and not instance_visible_enabled:
+        if body.instance_visible and not settings.sharing_instance_visible_enabled:
             raise SharingDisabledError
         visibility_changed = body.instance_visible != project.instance_visible
         project.instance_visible = body.instance_visible
@@ -523,24 +517,16 @@ def apply_generated_project_name(
     return new_name
 
 
-def project_response(
-    project: Project, access: Access, *, instance_visible_enabled: bool
-) -> ProjectResponse:
-    """A project's response, stamped with the access it was resolved under.
-
-    The role is always resolved by the caller. The check below is defensive.
-    Reports ``instance_visible=False`` while the setting is disabled, even
-    when the row itself still carries the flag from before it was turned off.
-    """
-    role = access.role
-    if role is None:  # pragma: no cover - defensive
-        msg = "project_response called without a resolved role"
-        raise AssertionError(msg)
+def project_response(project: Project, access: Access) -> ProjectResponse:
+    """A project's response, stamped with the access it was resolved under."""
+    role = resolved_role(access)
+    instance_visible_enabled = settings.sharing_instance_visible_enabled
     return ProjectResponse(
         id=project.id,
         name=project.name,
         description=project.description,
         path=project.path,
+        path_missing=project.path is not None and not Path(project.path).is_dir(),
         workflow_url=project.workflow_url,
         workflow_sha=project.workflow_sha,
         instance_visible=instance_visible_enabled and project.instance_visible,
@@ -550,3 +536,8 @@ def project_response(
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
+
+
+def owner_project_response(project: Project, owner: User) -> ProjectResponse:
+    """A freshly created project's response, its creator being the owner."""
+    return project_response(project, Access(owner, project, role=ProjectRole.OWNER))

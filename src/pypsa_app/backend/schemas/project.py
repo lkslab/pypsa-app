@@ -1,11 +1,10 @@
 """Project request and response schemas"""
 
 from datetime import datetime
-from pathlib import Path
-from typing import Literal, Self
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import ProjectRole, RunStatus
 from pypsa_app.backend.schemas.auth import UserPublicResponse
@@ -41,14 +40,6 @@ class ProjectResponse(BaseModel):
     via_admin: bool = False
     created_at: datetime
     updated_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
-
-    @model_validator(mode="after")
-    def _flag_a_vanished_directory(self) -> Self:
-        if self.path is not None and not Path(self.path).is_dir():
-            self.path_missing = True
-        return self
 
 
 class ProjectCreate(BaseModel):
@@ -86,8 +77,6 @@ class ProjectReportRef(BaseModel):
     created_at: datetime
     updated_at: datetime
     network_paths: list[str]
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class ProjectSessionRef(BaseModel):
@@ -140,11 +129,10 @@ class WorkflowCloneRequest(BaseModel):
 
 
 class WorkflowStatusResponse(BaseModel):
-    """A project's workflow clone status, derived from disk and Prefect.
+    """A project's workflow clone status, derived from disk and the latest clone task.
 
-    `failed` reports the last clone attempt's error text, a retry clears it
-    back to `absent` until the clone lands. `branch` is null once the
-    checkout is detached, and always null before `ready`.
+    `failed` carries the last clone attempt's error, and `branch` is null once the
+    checkout is detached and always before `ready`.
     """
 
     status: Literal["absent", "cloning", "ready", "failed"]
@@ -201,8 +189,6 @@ class ProjectMemberResponse(BaseModel):
     role: ProjectRole
     created_at: datetime
 
-    model_config = ConfigDict(from_attributes=True)
-
 
 class ProjectMemberAdd(BaseModel):
     """Add an existing, already-known user to a project by id."""
@@ -247,8 +233,6 @@ class AdminProjectResponse(BaseModel):
     session_count: int
     created_at: datetime
     updated_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminProjectListResponse(BaseModel):

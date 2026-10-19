@@ -6,7 +6,7 @@ import { Progress } from "@/components/ui/progress"
 import { percentOf } from "@/lib/format"
 import { OUTCOME_LABEL } from "@/lib/monitor-status"
 import type { MonitorOutcomeStatus } from "@/lib/monitor-status"
-import { RUN_STATUS_LABEL } from "@/lib/run-status"
+import { runStatusLabel } from "@/lib/run-status"
 import type { RunStatus } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 
@@ -35,28 +35,32 @@ const STATUS_GLYPH: Record<RunStatus, { icon: LucideIcon; className: string }> =
   CRASHED: { icon: TriangleAlert, className: "text-destructive" },
 }
 
-export function RunStatusBadge({ status }: { status: RunStatus }) {
+export function RunStatusBadge({ status, cancelling }: { status: RunStatus; cancelling?: boolean }) {
   const { icon: Icon } = STATUS_GLYPH[status]
   return (
     <Badge variant={STATUS_VARIANT[status]}>
       <Icon aria-hidden />
-      {RUN_STATUS_LABEL[status]}
+      {runStatusLabel(status, cancelling)}
     </Badge>
   )
 }
 
 export function RunStatusDot({
   status,
+  cancelling,
   title,
   className,
 }: {
   status: RunStatus
+  cancelling?: boolean
   /** Overrides the status label as both the accessible name and the tooltip, e.g. to append a status reason. */
   title?: string
   className?: string
 }) {
-  const { icon: Icon, className: tint } = STATUS_GLYPH[status]
-  const label = title ?? RUN_STATUS_LABEL[status]
+  const { icon: Icon, className: liveTint } = STATUS_GLYPH[status]
+  // A cancelling run keeps spinning, in the Cancelled tint, until the worker settles it.
+  const tint = cancelling && status === "RUNNING" ? cn("animate-spin", STATUS_GLYPH.CANCELLED.className) : liveTint
+  const label = title ?? runStatusLabel(status, cancelling)
   // The dot is the only status indicator in a narrow dock, so it carries the
   // label for anyone not reading colour. Both live on the icon itself (its own
   // aria-label and svg <title>), not a wrapping element — an ancestor's title

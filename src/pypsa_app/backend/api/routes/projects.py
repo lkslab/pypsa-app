@@ -5,9 +5,6 @@ machine, adopting a directory as a project and browsing the filesystem to find
 one. Server mode never mounts it.
 """
 
-import posixpath
-from dataclasses import asdict
-from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, UploadFile
@@ -29,16 +26,8 @@ from pypsa_app.backend.api.utils.streaming import (
     file_download_response,
     iter_upload_file,
 )
-from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
-from pypsa_app.backend.kernel.workdir import (
-    list_workdir,
-    resolve_workdir_file,
-    write_workdir_file,
-)
 from pypsa_app.backend.models import Project, ProjectRole, User
-from pypsa_app.backend.pagination import FilteredListParams
-from pypsa_app.backend.policy import Access
-from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.project import (
     CloseStudyRequest,
     DirectoryListingResponse,
@@ -61,6 +50,7 @@ from pypsa_app.backend.services.projects.project import (
     create_project,
     delete_project_cascade,
     list_projects_page,
+    owner_project_response,
     project_contents_response,
     project_response,
     update_project,
@@ -69,18 +59,18 @@ from pypsa_app.backend.services.projects.registry import (
     browse_directory,
     register_project_dir,
 )
+from pypsa_app.backend.services.projects.workdir import (
+    upload_workdir_file,
+    workdir_file,
+    workdir_listing,
+)
 from pypsa_app.backend.services.projects.workflow import (
-    WORKFLOW_CLONE_TAG,
-    prepare_workflow_clone,
-    project_tag,
+    clone_project_workflow as queue_workflow_clone,
+)
+from pypsa_app.backend.services.projects.workflow import (
     workflow_status,
 )
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks import (
-    clone_workflow_flow,
-    queue_task,
-)
 from pypsa_app.backend.tasks.conversions import queue_due_conversions
 
 router = APIRouter()
@@ -110,11 +100,7 @@ def create_project_endpoint(
     project = create_project(
         db, owner=user, name=body.name, description=body.description
     )
-    return project_response(
-        project,
-        Access(role=ProjectRole.OWNER, via_admin=False),
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-    )
+    return owner_project_response(project, user)
 
 
 @router.get("/{project_id}")
@@ -122,11 +108,7 @@ def get_project(
     auth: Annotated[Authorized[Project], Depends(require_project())],
 ) -> ProjectResponse:
     """Get a project by ID."""
-    return project_response(
-        auth.model,
-        auth.access,
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-    )
+    return project_response(auth.model, auth.access)
 
 
 @router.get("/{project_id}/contents")
@@ -145,17 +127,8 @@ def update_project_endpoint(
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectResponse:
     """Update project properties. Owner (or admin) only."""
-    visible_enabled = settings.sharing_instance_visible_enabled
-    project = update_project(
-        db,
-        auth.model,
-        body,
-        actor=auth.user,
-        instance_visible_enabled=visible_enabled,
-    )
-    return project_response(
-        project, auth.access, instance_visible_enabled=visible_enabled
-    )
+    project = update_project(db, auth.model, body, actor=auth.user)
+    return project_response(project, auth.access)
 
 
 @router.delete("/{project_id}")
@@ -169,12 +142,7 @@ async def delete_project(
     A registered project's directory is the user's, so deleting one only
     forgets it, the rows go and nothing inside the directory is touched.
     """
-    project = auth.model
-    registered = project.path is not None
-    await delete_project_cascade(project, db, registry)
-    return MessageResponse(
-        message="Project unregistered" if registered else "Project deleted"
-    )
+    return await delete_project_cascade(auth.model, db, registry)
 
 
 @local_router.post("/register", status_code=201)
@@ -191,14 +159,10 @@ async def register_project(
     converted in the background once the response is sent.
     """
     project = await run_in_threadpool(
-        register_project_dir, db, Path(body.path), user, registry
+        register_project_dir, db, body.path, user, registry
     )
     background.add_task(queue_due_conversions, project.id)
-    return project_response(
-        project,
-        Access(role=ProjectRole.OWNER, via_admin=False),
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-    )
+    return owner_project_response(project, user)
 
 
 @local_router.post("/open-file", status_code=201)
@@ -210,12 +174,8 @@ async def open_project_file(
     """Open one network file from disk as a new project holding it, converted
     into its `networks/` folder. Synchronous, and the file is never written to.
     """
-    project = await run_in_threadpool(open_network_file, db, Path(body.path), user)
-    return project_response(
-        project,
-        Access(role=ProjectRole.OWNER, via_admin=False),
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-    )
+    project = await run_in_threadpool(open_network_file, db, body.path, user)
+    return owner_project_response(project, user)
 
 
 @local_router.get(
@@ -235,45 +195,39 @@ def browse_directories(
 @router.post("/{project_id}/workflow", status_code=202)
 async def clone_project_workflow(
     body: WorkflowCloneRequest,
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
-    """Clone the project's workflow into its workdir in the background."""
-    project = auth.model
-    url, ref = await prepare_workflow_clone(project, body.workflow, body.ref)
-    return await queue_task(
-        clone_workflow_flow,
-        owner=auth.user,
-        db=db,
-        label="Workflow clone",
-        tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)],
-        project_id=str(project.id),
-        url=url,
-        ref=ref,
-    )
+    """Clone the project's workflow into its workdir in the background.
+
+    Needs the EDITOR role, a viewer is refused.
+    """
+    return await queue_workflow_clone(db, auth.access, body.workflow, body.ref)
 
 
-@router.get("/{project_id}/workflow", openapi_extra=SCOPED_CREDENTIAL_ROUTE)
+@router.get("/{project_id}/workflow")
 async def get_project_workflow(
     auth: Annotated[Authorized[Project], Depends(require_project())],
+    db: Annotated[Session, Depends(get_db)],
 ) -> WorkflowStatusResponse:
     """Report the project's workflow status."""
-    info = await workflow_status(auth.model)
-    return WorkflowStatusResponse(**asdict(info))
+    return await workflow_status(db, auth.model)
 
 
 @router.post(
     "/{project_id}/close-study",
     status_code=204,
-    openapi_extra=SCOPED_CREDENTIAL_ROUTE,
 )
 def close_project_study(
     body: CloseStudyRequest,
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
-    """End a completed bundle run's study once its specs settle `solved_network`."""
-    close_study_for_run(db, auth.model, body.run_id)
+    """End a completed bundle run's study once its specs settle `solved_network`.
+
+    Needs the EDITOR role, a viewer is refused.
+    """
+    close_study_for_run(db, auth.access, body.run_id)
 
 
 @router.get("/{project_id}/workdir")
@@ -284,16 +238,7 @@ def list_project_workdir(
     ] = "",
 ) -> WorkdirListingResponse:
     """List the immediate children of one workdir directory."""
-    entries = [
-        WorkdirEntryResponse(
-            name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
-        )
-        for entry in list_workdir(auth.model, path)
-    ]
-    normalized = posixpath.normpath(path)
-    return WorkdirListingResponse(
-        path="" if normalized == "." else normalized, entries=entries
-    )
+    return workdir_listing(auth.model, path)
 
 
 @router.get("/{project_id}/workdir/{path:path}")
@@ -306,7 +251,7 @@ def download_project_workdir_file(
     ] = None,
 ) -> StreamingResponse:
     """Download a workdir file, or display inline with ?format=text."""
-    file_path = resolve_workdir_file(auth.model, path)
+    file_path = workdir_file(auth.model, path)
     return file_download_response(file_path, path, output_format)
 
 
@@ -318,8 +263,4 @@ def upload_project_workdir_file(
     db: Annotated[Session, Depends(get_db)],
 ) -> WorkdirEntryResponse:
     """Upload a file to a workdir-relative path. Needs a workflow checkout."""
-    max_bytes = settings.max_upload_size_mb * 1024 * 1024
-    entry = write_workdir_file(db, auth.model, path, iter_upload_file(file), max_bytes)
-    return WorkdirEntryResponse(
-        name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
-    )
+    return upload_workdir_file(db, auth.model, path, iter_upload_file(file))

@@ -1,9 +1,9 @@
-"""A statistics query as a JSON-ready table, shared by the route and the agent.
+"""A statistics query as a JSON-ready table, for the public route.
 
 `statistics_table` runs the engine over the resolved records and turns its
 frame into plain columns: timestamps (snapshots, steps) become ISO strings, and
-NaN or infinite values become `None`, since JSON cannot carry them. Both HTTP
-surfaces go through here, so the table is the same wherever it is asked for.
+NaN or infinite values become `None`, since JSON cannot carry them. The chart
+sources share only the `MAX_ROWS` cap and `StatisticsResultTooLargeError`.
 """
 
 from __future__ import annotations
@@ -12,12 +12,11 @@ import math
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
-from uuid import UUID  # noqa: TC003 - pydantic resolves it at runtime
 
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.schemas.statistics import AgentStatisticsRequest
+from pypsa_app.backend.schemas.statistics import StatisticsResponse
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 
@@ -45,13 +44,6 @@ class StatisticsResultTooLargeError(DomainError):
         )
 
 
-class StatisticsRequest(AgentStatisticsRequest):
-    """What the public route takes: the agent's body plus the `project_id` whose
-    workdir holds the `networks` record paths."""
-
-    project_id: UUID
-
-
 def statistics_query(networks: list[str], params: StatisticsParams) -> StatisticsQuery:
     """The engine's `StatisticsQuery`: `params` as the caller set them over `networks`.
 
@@ -69,34 +61,27 @@ class StatisticsTable:
     unit: str | None
     dimensions: list[str]
     columns: dict[str, list[Cell]]
-    total_rows: int
 
 
 def statistics_table(
     query: StatisticsQuery,
     records: Sequence[Path],
-    *,
-    head: int | None = None,
 ) -> StatisticsTable:
     """`query` over the `records`, aligned with `query.networks`, as a table.
 
     Raises `StatisticsResultTooLargeError` before any cell is converted when
-    the frame has more than `MAX_ROWS` rows. `head` keeps only the first rows
-    of the columns, `total_rows` still counting all of them.
+    the frame has more than `MAX_ROWS` rows.
     """
     result = compute_statistics(query, records)
     frame = result.frame
     total = len(frame)
     if total > MAX_ROWS:
         raise StatisticsResultTooLargeError(total, MAX_ROWS)
-    if head is not None:
-        frame = frame.head(head)
     return StatisticsTable(
         metric=query.metric,
         unit=result.unit,
         dimensions=list(result.dimensions),
         columns={str(name): _cells(frame[name]) for name in frame.columns},
-        total_rows=total,
     )
 
 
@@ -115,3 +100,16 @@ def _cell(value: object) -> Cell:
     if isinstance(value, (str, int)):
         return value
     return str(value)
+
+
+def statistics_response(
+    query: StatisticsQuery, records: Sequence[Path]
+) -> StatisticsResponse:
+    """`query` over the `records` as the HTTP response."""
+    table = statistics_table(query, records)
+    return StatisticsResponse(
+        metric=table.metric,
+        unit=table.unit,
+        dimensions=table.dimensions,
+        columns=table.columns,
+    )

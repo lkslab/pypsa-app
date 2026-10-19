@@ -1,10 +1,11 @@
 """Command-line interface for PyPSA App.
 
-One command, `pypsa-app [TARGET]`. TARGET, if given, is registered as a
-project (a directory) or opened as a new project holding it (a network file)
-before the server starts. `--scenario NAME` instead restores recorded
-development scenarios (`pypsa_app.scenarios`) into a fresh data dir and opens
-the first one.
+`pypsa-app [TARGET]` is shorthand for `pypsa-app serve [TARGET]`. TARGET, if
+given, is registered as a project (a directory) or opened as a new project
+holding it (a network file) before the server starts. `--scenario NAME`
+instead restores recorded development scenarios (`pypsa_app.scenarios`) into a
+fresh data dir and opens the first one. `pypsa-app manage` holds operator
+maintenance commands that never serve.
 """
 
 import os
@@ -23,9 +24,7 @@ from platformdirs import user_cache_dir, user_data_dir
 
 VERSION = version("pypsa-app")
 
-# Poll the server this often, and give up waiting after this long, before
-# opening the browser. uvicorn only answers once lifespan startup (migrations,
-# Prefect, the backend registry) is done, so a reply means the app is actually ready.
+# Poll interval and give-up timeout before opening the browser.
 BROWSER_POLL_SECONDS = 0.25
 BROWSER_READY_TIMEOUT = 30.0
 
@@ -51,7 +50,29 @@ def _show_info(ctx: click.Context, _param: click.Parameter, value: bool) -> None
     ctx.exit()
 
 
-@click.command()
+class _DefaultGroup(click.Group):
+    """A group that runs `serve` unless the first argument names a command."""
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        if not args or args[0] not in {*self.commands, *ctx.help_option_names}:
+            args = ["serve", *args]
+        return super().parse_args(ctx, args)
+
+
+@click.group(
+    cls=_DefaultGroup,
+    help=(
+        "Run the PyPSA app. With no command, runs `serve`; "
+        "see `pypsa-app serve --help`."
+    ),
+)
+def main() -> None:
+    pass
+
+
+@main.command(
+    epilog="Operator maintenance commands: pypsa-app manage --help",
+)
 @click.version_option(version=VERSION, prog_name="pypsa-app")
 @click.argument(
     "target",
@@ -98,7 +119,7 @@ def _show_info(ctx: click.Context, _param: click.Parameter, value: bool) -> None
     callback=_show_info,
     help="Show information about the installation and exit",
 )
-def main(  # noqa: PLR0913, PLR0917 one parameter per click option
+def serve(  # noqa: PLR0913, PLR0917 one parameter per click option
     target: Path | None,
     host: str | None,
     port: int,
@@ -153,14 +174,6 @@ def main(  # noqa: PLR0913, PLR0917 one parameter per click option
     click.echo(f"   API docs: {url}docs")
     click.echo(f"\n   Database: {os.getenv('DATABASE_URL', 'Not configured')}")
 
-    # Pins the address the agent service dials back on. Goes through the
-    # environment, not an in-process value, so it survives the --reload
-    # subprocess. Harmless to set unconditionally, since only local mode reads it.
-    loopback_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104
-    if ":" in loopback_host:  # a literal IPv6 address needs bracketing in a URL
-        loopback_host = f"[{loopback_host}]"
-    os.environ["PYPSA_APP_LOCAL_APP_URL"] = f"http://{loopback_host}:{port}"
-
     if not server_mode and not no_browser:
         # Daemon, so a start that dies (an occupied port, say) exits right away
         # instead of leaving the waiter hanging.
@@ -170,7 +183,8 @@ def main(  # noqa: PLR0913, PLR0917 one parameter per click option
         opener.start()
 
     uvicorn.run(
-        "pypsa_app.backend.main:app",
+        "pypsa_app.backend.main:create_app",
+        factory=True,
         host=host,
         port=port,
         reload=reload,
@@ -242,6 +256,7 @@ def _register(target: Path) -> None:
         run_migrations,
         verify_schema,
     )
+    from pypsa_app.backend.observability.bootstrap import bootstrap  # noqa: PLC0415
     from pypsa_app.backend.services.projects import (  # noqa: PLC0415
         open_file,
     )
@@ -251,6 +266,7 @@ def _register(target: Path) -> None:
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
     from pypsa_app.backend.utils.validation import InvalidPathError  # noqa: PLC0415
 
+    bootstrap(settings)
     if not target.is_dir() and target.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
         msg = (
             f"TARGET must be a directory or one of {ACCEPTED_SOURCE_SUFFIXES}: {target}"
@@ -274,6 +290,56 @@ def _register(target: Path) -> None:
                 click.echo(f"   Project: {project.name} ({target})")
         except (RegistrationError, InvalidPathError) as exc:
             raise click.ClickException(str(exc)) from exc
+
+
+@main.group()
+def manage() -> None:
+    """Operator commands for a pypsa-app server-mode deployment.
+
+    They open a session against `DATABASE_URL` and never serve.
+    """
+
+
+def _prepare_db() -> None:
+    """Upgrade to head and refuse to touch a schema this build does not describe."""
+    from pypsa_app.backend.database import get_engine  # noqa: PLC0415
+    from pypsa_app.backend.migrations import (  # noqa: PLC0415
+        run_migrations,
+        verify_schema,
+    )
+    from pypsa_app.backend.observability.bootstrap import bootstrap  # noqa: PLC0415
+    from pypsa_app.backend.settings import settings  # noqa: PLC0415
+
+    bootstrap(settings)
+    run_migrations()
+    verify_schema(get_engine())
+
+
+def _set_password_login_override(*, enabled: bool) -> None:
+    from pypsa_app.backend.auth.password_login import (  # noqa: PLC0415
+        password_login_enabled,
+        set_password_login_override,
+    )
+    from pypsa_app.backend.database import new_session  # noqa: PLC0415
+
+    _prepare_db()
+    with new_session() as db:
+        set_password_login_override(db, enabled=enabled)
+    with new_session() as db:
+        effective = password_login_enabled(db)
+    click.echo(f"password_login_enabled: {effective}")
+
+
+@manage.command("enable-password-login")
+def enable_password_login() -> None:
+    """Set the runtime override so password login works even under OIDC-only."""
+    _set_password_login_override(enabled=True)
+
+
+@manage.command("disable-password-login")
+def disable_password_login() -> None:
+    """Delete the runtime override, returning to `OIDC_ONLY`'s configured behavior."""
+    _set_password_login_override(enabled=False)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,8 @@
 """Startup backend-sync: the DB half (`sync_backends`) and the registry it
 feeds (`BackendRegistry.load`), plus dispatch by type (`compute_backend_for`).
 
-Boot does not probe any compute backend. `/health`'s `checks["runs"]`
-(`tests/test_health.py`) reports the resolved run runtime straight from
-config, no round trip.
+Boot does not probe any compute backend. `/health`'s `checks["exec_host"]`
+(`tests/test_health.py`) asks the exec host itself, outside this module.
 
 The lifespan assertion (a real `create_app` run populating
 `app.state.backend_registry`) lives in `test_run_reconcile.py`, extending its
@@ -255,11 +254,11 @@ def test_load_configured_backends_retires_an_entry_removed_from_the_file(
     assert registry.get_backend(cluster.id) is None
 
 
-def test_load_configured_backends_has_no_sentinel_without_a_run_runtime(
+def test_load_configured_backends_has_no_sentinel_without_an_exec_runtime(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "mode", "server")
-    monkeypatch.setattr(settings, "run_runtime", "disabled")
+    monkeypatch.setattr(settings, "exec_runtime", "disabled")
 
     rows = load_configured_backends(db, BackendRegistry())
 

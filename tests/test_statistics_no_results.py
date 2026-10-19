@@ -19,8 +19,6 @@ from pypsa_app.backend.services.networks.statistics import (
 from pypsa_app.backend.settings import settings
 from tests.helpers.networks import dispatch_network, solved
 
-pytestmark = pytest.mark.prefect
-
 
 @pytest.fixture
 def unsolved(app_factory) -> Path:

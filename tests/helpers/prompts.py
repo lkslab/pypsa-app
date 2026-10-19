@@ -1,14 +1,14 @@
 """The assistant's instruction text as tests name it, read off the context tree.
 
-The words live in `src/agent/context/` (`SYSTEM.md`, `agents/bob.md`, the
-skills' `SKILL.md` bodies, the fragments) and reach a turn through
-`agent.prompt`; these are the pieces tests pin, so a test reads the very
+The words live in `src/pypsa_app/backend/agent/context/` (`SYSTEM.md`,
+`agents/bob.md`, the skills' `SKILL.md` bodies, the fragments) and reach a
+turn through `agent.prompt`; these are the pieces tests pin, so a test reads the very
 text a request carries instead of a copy of it.
 """
 
-from agent.context import TREE
-from agent.prompt import agent_text, chat_text, study_method
-from agent_contract.schemas import Stage
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.prompt import agent_text, chat_text, study_method
+from pypsa_app.backend.schemas.turn import Stage
 
 # Bob's whole static prompt: the root and his body.
 BOB_INSTRUCTIONS = agent_text()

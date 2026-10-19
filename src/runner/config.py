@@ -20,6 +20,8 @@ from runner.settings import (
     VmSettings,  # noqa: TC001 pydantic resolves this annotation at runtime
 )
 
+DEFAULT_SNAKEMAKE_ARGS: list[str] = ["--cores", "all", "--keep-going"]
+
 
 class RunnerConfig(BaseModel):
     """runner's whole configuration surface."""

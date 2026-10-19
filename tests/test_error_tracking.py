@@ -1,15 +1,24 @@
-"""init_error_tracking and the catch-all handler's guarded capture_exception."""
+"""init_error_tracking, capture_exception and the catch-all handler's use of it."""
 
 import builtins
+import uuid
 
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.observability.correlation import request_id_var
-from pypsa_app.backend.observability.tracking import init_error_tracking
+from pypsa_app.backend.observability.correlation import (
+    current_context,
+    request_id_var,
+)
+from pypsa_app.backend.observability.tracking import (
+    capture_exception,
+    init_error_tracking,
+)
 from pypsa_app.backend.settings import Settings
+from pypsa_app.backend.tasks.scope import job_scope
+from tests.helpers.settings import settings_override
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
@@ -103,3 +112,56 @@ def test_capture_exception_once_for_unexpected_error_never_for_domain_error(
 
     client.get("/domain-oops")
     assert len(calls) == 1
+
+
+def test_capture_exception_is_a_noop_without_a_dsn_and_never_imports_the_sdk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_import = builtins.__import__
+
+    def guard(name: str, *args: object, **kwargs: object) -> object:
+        if name == "sentry_sdk" or name.startswith("sentry_sdk."):
+            msg = "sentry_sdk must not be imported when SENTRY_DSN is unset"
+            raise AssertionError(msg)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", guard)
+
+    assert capture_exception(RuntimeError("x")) is None
+
+
+def test_capture_exception_forwards_to_the_sdk_under_a_dsn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = []
+    monkeypatch.setattr("sentry_sdk.capture_exception", calls.append)
+    settings_override(
+        mode="server",
+        database_url=POSTGRES_URL,
+        redis_url=REDIS_URL,
+        sentry_dsn="https://key@example.com/1",
+    )
+    exc = RuntimeError("x")
+
+    capture_exception(exc)
+
+    assert calls == [exc]
+
+
+def test_job_scope_binds_ids_and_initialises_sentry_in_a_flow_subprocess(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr("sentry_sdk.init", lambda **kwargs: calls.append(kwargs))
+    settings_override(
+        mode="server",
+        database_url=POSTGRES_URL,
+        redis_url=REDIS_URL,
+        sentry_dsn="https://key@example.com/1",
+    )
+    run_id = uuid.uuid4()
+
+    with job_scope(run_id=run_id):
+        assert current_context()["run_id"] == str(run_id)
+    assert "run_id" not in current_context()
+    assert [call["dsn"] for call in calls] == ["https://key@example.com/1"]

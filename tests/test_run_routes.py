@@ -13,27 +13,29 @@ import time
 import uuid
 from pathlib import Path
 
-import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from prefect.exceptions import ObjectNotFound
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend import jobs
 from pypsa_app.backend.api.routes.runs import router as runs_router
+from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     AgentSession,
     BackendType,
     ComputeBackendRow,
+    Job,
     MonitorKind,
     Project,
     ProjectRole,
     Run,
     RunJob,
     RunJobCache,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
     User,
@@ -41,12 +43,14 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
-from pypsa_app.backend.services.runs import dispatch, logs, storage
+from pypsa_app.backend.services.runs import logs, storage
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
-from pypsa_app.backend.tasks import run_flow
-from runner.models import JobCreate, JobStatusResponse
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.tasks import run_job
+from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import git, mark_checkout
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -55,8 +59,6 @@ from tests.helpers.users import (
     anonymous,
     authenticate_as,
 )
-
-pytestmark = pytest.mark.prefect
 
 JSON = {"Accept": "application/json"}
 
@@ -311,6 +313,23 @@ def test_get_run_status_reason_is_null_for_a_fresh_run(
 
     assert res.status_code == 200
     assert res.json()["status_reason"] is None
+
+
+def test_get_run_and_list_row_carry_telemetry_missing(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    fresh = add_run(db, project)
+    flagged = add_run(db, project)
+    flagged.telemetry_missing = True
+    db.commit()
+    client = TestClient(app)
+
+    assert client.get(f"/runs/{fresh.id}").json()["telemetry_missing"] is None
+    assert client.get(f"/runs/{flagged.id}").json()["telemetry_missing"] is True
+    rows = {r["id"]: r for r in client.get("/runs/").json()["data"]}
+    assert rows[str(fresh.id)]["telemetry_missing"] is None
+    assert rows[str(flagged.id)]["telemetry_missing"] is True
 
 
 def test_get_run_carries_stored_status_reason(app: FastAPI, db: Session) -> None:
@@ -800,6 +819,57 @@ def test_create_stores_and_echoes_pull(
         assert row.pull == ["results/**", "logs/**"]
 
 
+def test_create_with_a_callback_host_outside_the_allowed_domains_is_422(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "callback_url_allowed_domains", "example.com")
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(app, db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "callback_url": "https://evil.test/x"},
+    )
+
+    assert res.status_code == 422
+    assert res.json()["detail"] == (
+        "callback_url host 'evil.test' is not in the allowed domains"
+    )
+    assert db.scalar(select(Run)) is None
+
+
+def test_create_with_a_callback_while_callbacks_are_disabled_is_422(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "callback_url_allowed_domains", "")
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(app, db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "callback_url": "https://example.com/x"},
+    )
+
+    assert res.status_code == 422
+    assert res.json()["detail"] == "Callbacks are not enabled on this server"
+
+
+def test_the_run_detail_redacts_the_callback_url(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    run.callback_url = "https://hooks.example.com/secret/token?k=v"
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert res.json()["callback_url"] == "https://hooks.example.com/***"
+
+
 def _layout_project(
     app: FastAPI, db: Session, tmp_path: Path, layout: str | None
 ) -> tuple[Project, TestClient]:
@@ -913,13 +983,6 @@ def test_refused_snakemake_arg_is_422_and_leaves_no_run_behind(
     named: list[str],
 ) -> None:
     project, client = _layout_project(app, db, tmp_path, "pull: []\n")
-    submitted: list[object] = []
-
-    async def spy(*args: object, **kwargs: object) -> None:
-        submitted.append(args)
-
-    monkeypatch.setattr(dispatch, "arun_deployment", spy)
-
     res = client.post(
         "/runs/",
         headers=JSON,
@@ -929,9 +992,9 @@ def test_refused_snakemake_arg_is_422_and_leaves_no_run_behind(
     assert res.status_code == 422, res.text
     for fragment in named:
         assert fragment in res.json()["detail"]
-    assert submitted == []
     db.expire_all()
     assert db.scalars(select(Run).where(Run.project_id == project.id)).all() == []
+    assert db.scalars(select(Job)).all() == []
 
 
 @pytest.mark.parametrize(
@@ -967,16 +1030,14 @@ def test_create_in_unknown_project_is_404(app: FastAPI, db: Session) -> None:
     assert res.status_code == 404
 
 
-def test_local_run_creation_returns_queued_with_the_flow_run_id(
+def test_local_run_creation_returns_queued_and_a_worker_settles_it(
     app: FastAPI, db: Session, tmp_path
 ) -> None:
-    """The row's id is the Prefect flow-run id, and the eager seam drives it on.
+    """The route inserts the QUEUED row and its job, and a worker executes it by id.
 
-    The workflow points at a path with nothing behind it, and the marker
-    ``.git`` the fixture drops in is not a real repository, so the flow's own
-    ``git remote get-url`` fails fast (no network, no fixture repo needed) and
-    the row lands on FAILED — proof the flow found and updated the very row
-    the route just created, by the id the route handed back.
+    The workflow's marker ``.git`` is not a real repository, so the run's ``git remote
+    get-url`` fails fast and the row lands on FAILED, proving the job updated the row
+    the route created.
     """
     owner = admin_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
@@ -992,58 +1053,12 @@ def test_local_run_creation_returns_queued_with_the_flow_run_id(
     assert body["effective_role"] == "owner"
     run_id = uuid.UUID(body["id"])
 
-    row = None
-    for _ in range(100):
-        with new_session() as session:
-            row = session.get(Run, run_id)
-        if row is not None and row.status != RunStatus.QUEUED:
-            break
-        time.sleep(0.05)
+    assert drain_jobs(kinds=("run",)) == 1
 
+    with new_session() as session:
+        row = session.get(Run, run_id)
     assert row is not None
     assert row.status == RunStatus.FAILED
-
-
-def test_local_run_creation_is_503_when_the_deployment_is_not_registered_yet(
-    app: FastAPI, db: Session, tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = admin_user(db)
-    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
-    add_local_backend(app, db)
-
-    async def _not_found(*args: object, **kwargs: object) -> None:
-        raise ObjectNotFound(Exception("no deployment"))
-
-    monkeypatch.setattr(dispatch, "arun_deployment", _not_found)
-
-    res = TestClient(app).post(
-        "/runs/", headers=JSON, json={"project_id": str(project.id)}
-    )
-
-    assert res.status_code == 503
-    assert "starting up" in res.json()["detail"]
-
-
-def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
-    app: FastAPI, db: Session, tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Local mode boots its ephemeral API behind the HTTP server, so a request
-    landing in that window cannot connect at all."""
-    owner = admin_user(db)
-    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
-    add_local_backend(app, db)
-
-    async def _unreachable(*args: object, **kwargs: object) -> None:
-        raise httpx.ConnectError("All connection attempts failed")
-
-    monkeypatch.setattr(dispatch, "arun_deployment", _unreachable)
-
-    res = TestClient(app).post(
-        "/runs/", headers=JSON, json={"project_id": str(project.id)}
-    )
-
-    assert res.status_code == 503
-    assert "starting up" in res.json()["detail"]
 
 
 # --- a backend with no registered adapter refuses at request time --------
@@ -1084,7 +1099,7 @@ def test_create_on_a_backend_with_no_registered_adapter_is_503(
         assert row is None
 
 
-# --- HPC-backend creation: dispatches the run flow -----------------------
+# --- HPC-backend creation: enqueues the run job -----------------------
 
 
 def add_hpc_backend(app: FastAPI, db: Session, name: str = "hpc") -> ComputeBackendRow:
@@ -1098,47 +1113,26 @@ def add_hpc_backend(app: FastAPI, db: Session, name: str = "hpc") -> ComputeBack
     return b
 
 
-def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
+def test_hpc_run_creation_returns_queued_and_a_worker_launches_it(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The row's id is the wrapper flow's own run id, same shape as the local
-    path; only the flow itself later fills in ``git_sha``, the backend's own
-    "a job exists" signal, once it submits. Blocks the stub client inside
-    ``create`` so the assertion on the freshly created row cannot race the
-    flow's own background thread.
+    """The route contacts no backend, so the row stays QUEUED with no ``git_sha`` until
+    a worker executes the job and submits under the run's own id.
     """
     owner = admin_user(db)
     workflow = "https://example.invalid/wf.git"
     project = add_pinned_project(db, owner, workflow)
-    submitted = threading.Event()
-    release = threading.Event()
-
-    class _BlockingClient(FakeComputeBackend):
-        """`FakeComputeBackend`, blocking `create` on `release` after
-        signalling `submitted`, so the assertion on the freshly created row
-        cannot race the flow's own background thread.
-        """
-
-        def create(
-            self, job_id: str, spec: JobCreate, keep: list[str]
-        ) -> JobStatusResponse:
-            submitted.set()
-            release.wait(timeout=5)
-            return super().create(job_id, spec, keep)
-
-    blocking_client = _BlockingClient(
+    fake = FakeComputeBackend(
         statuses=[
             JobStatusResponse(job_id="", state="exited", exit_code=0, git_sha="a" * 40)
         ],
         health_response=None,
     )
-    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _b: blocking_client)
+    monkeypatch.setattr(run_job, "compute_backend_for", lambda _b: fake)
     # This row is not the local sentinel, so register() resolves it through
     # `backend_registry_module`'s own import, and that is patched too, ahead
     # of `add_hpc_backend`'s own registration call below.
-    monkeypatch.setattr(
-        backend_registry_module, "compute_backend_for", lambda _b: blocking_client
-    )
+    monkeypatch.setattr(backend_registry_module, "compute_backend_for", lambda _b: fake)
     backend = add_hpc_backend(app, db)
 
     res = TestClient(app).post(
@@ -1155,27 +1149,25 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
     body = res.json()
     assert body["status"] == "QUEUED"
     run_id = uuid.UUID(body["id"])
-
-    assert submitted.wait(timeout=5), "flow never reached submission"
+    assert fake.created == []
     with new_session() as session:
         row = session.get(Run, run_id)
         assert row is not None
         assert row.status == RunStatus.QUEUED
         assert row.git_sha is None
+        job = jobs.open_job(session, "run", run_id)
+        assert job is not None
+        assert job.group_key == f"project:{project.id}"
 
-    release.set()
-    row = None
-    for _ in range(100):
-        with new_session() as session:
-            row = session.get(Run, run_id)
-        if row is not None and row.git_sha is not None:
-            break
-        time.sleep(0.05)
+    assert drain_jobs(kinds=("run",)) == 1
 
-    assert row is not None
-    # The backend is keyed by whatever job id the caller picks, so the
-    # wrapper flow submits under the run's own id.
-    assert row.git_sha == "a" * 40
+    # The backend is keyed by whatever job id the caller picks, so the run body
+    # submits under the run's own id.
+    assert [job_id for job_id, _spec in fake.created] == [str(run_id)]
+    with new_session() as session:
+        row = session.get(Run, run_id)
+        assert row is not None
+        assert row.git_sha == "a" * 40
 
 
 # --- error/failed_job, app-side logs, jobs, cancel, delete ---------------
@@ -1283,8 +1275,9 @@ def test_get_run_jobs_404s_for_a_strangers_run(app: FastAPI, db: Session) -> Non
 def test_run_logs_sse_yields_one_frame_per_line_and_ends_done_on_terminal_row(
     app: FastAPI, db: Session
 ) -> None:
-    """No backend, no Prefect, no job id: only the app-side console log and
-    the row's own (already-terminal) status."""
+    """Only the app-side console log and the row's own terminal status are read, with no
+    backend and no job id.
+    """
     project = add_project(db, admin_user(db))
     run = add_run(db, project)
     storage.append_console(run.id, "line one\nline two\n")
@@ -1339,25 +1332,17 @@ def test_run_logs_on_a_running_row_with_an_empty_file_ends_once_flipped_terminal
     assert res.text == "event: done\ndata: \n\n"
 
 
-def _new_local_flow_run_id() -> uuid.UUID:
-    """A fresh Prefect flow run, left unexecuted so its state stays non-terminal."""
-    from prefect.client.orchestration import get_client
-
-    with get_client(sync_client=True) as client:
-        flow_run = client.create_flow_run(run_flow.run_workflow_flow)
-    return flow_run.id
-
-
 def add_non_terminal_local_run(app: FastAPI, db: Session, project: Project) -> Run:
-    """A RUNNING run backed by a real, never-executed flow run."""
+    """A RUNNING run on the local backend with its job open."""
     run = Run(
-        id=_new_local_flow_run_id(),
+        id=uuid.uuid4(),
         backend_id=add_local_backend(app, db).id,
         project_id=project.id,
         workflow="https://example.invalid/wf",
         status=RunStatus.RUNNING,
     )
     db.add(run)
+    jobs.enqueue(db, "run", run.id, group_key=f"project:{project.id}")
     db.commit()
     return run
 
@@ -1371,17 +1356,33 @@ def test_local_run_cancel_marks_row_cancelled(app: FastAPI, db: Session) -> None
     assert res.status_code == 200
     db.refresh(run)
     assert run.status == RunStatus.CANCELLED
-    # A cancelled QUEUED run never went through a flow's own terminal write
-    # (nothing was ever RUNNING to settle), so the route itself is the only
-    # thing that can stamp completed_at.
+    # A cancelled QUEUED run never reached the run job's terminal write, so the
+    # route itself stamps completed_at.
     assert run.completed_at is not None
 
 
-def test_local_run_delete_of_a_non_terminal_run_cancels_the_flow(
+def test_cancel_of_a_claimed_run_sets_the_flag_and_reports_cancelling(
     app: FastAPI, db: Session
 ) -> None:
-    from prefect.client.orchestration import get_client
+    project = add_project(db, admin_user(db))
+    run = add_non_terminal_local_run(app, db, project)
+    assert claim_job(db, kinds=("run",), claimed_by=uuid.uuid4()) is not None
+    db.commit()
+    client = TestClient(app)
+    assert client.get(f"/runs/{run.id}").json()["cancelling"] is False
 
+    res = client.post(f"/runs/{run.id}/cancel")
+
+    assert res.status_code == 200
+    assert res.json()["message"] == "Run cancellation requested"
+    body = client.get(f"/runs/{run.id}").json()
+    assert body["status"] == "RUNNING"
+    assert body["cancelling"] is True
+
+
+def test_local_run_delete_of_a_non_terminal_run_closes_its_job(
+    app: FastAPI, db: Session
+) -> None:
     project = add_project(db, admin_user(db))
     run = add_non_terminal_local_run(app, db, project)
     run_id = run.id
@@ -1391,10 +1392,7 @@ def test_local_run_delete_of_a_non_terminal_run_cancels_the_flow(
     assert res.status_code == 200
     with new_session() as session:
         assert session.get(Run, run_id) is None
-    with get_client(sync_client=True) as client:
-        flow_run = client.read_flow_run(run_id)
-    assert flow_run.state is not None
-    assert flow_run.state.type.value == "CANCELLING"
+        assert jobs.open_job(session, "run", run_id) is None
 
 
 def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
@@ -1480,26 +1478,6 @@ def test_delete_calls_the_backend_removes_job_rows_and_storage(
     assert not storage_dir.exists()
 
 
-def test_delete_of_a_terminal_run_does_not_ask_prefect(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from pypsa_app.backend.services.runs import control
-
-    calls: list[uuid.UUID] = []
-
-    async def _fake_cancel(run_id: uuid.UUID) -> None:
-        calls.append(run_id)
-
-    monkeypatch.setattr(control, "cancel_prefect_run", _fake_cancel)
-    project = add_project(db, admin_user(db))
-    run = add_run(db, project)  # COMPLETED by default: terminal
-
-    res = TestClient(app).delete(f"/runs/{run.id}")
-
-    assert res.status_code == 200
-    assert calls == []
-
-
 # --- registered projects run the working tree as-is ----------------------
 
 
@@ -1528,16 +1506,14 @@ def remote_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
 
 
 def _wait_terminal(run_id: uuid.UUID) -> Run:
-    row = None
-    for _ in range(200):
-        with new_session() as session:
-            row = session.get(Run, run_id)
-            if row is not None and row.status in TERMINAL_STATUSES:
-                session.expunge(row)
-                return row
-        time.sleep(0.05)
-    msg = f"run {run_id} never settled"
-    raise AssertionError(msg)
+    """Execute the queued run job, then read the settled row."""
+    drain_jobs(kinds=("run",))
+    with new_session() as session:
+        row = session.get(Run, run_id)
+        assert row is not None
+        assert row.status in TERMINAL_STATUSES, f"run {run_id} never settled"
+        session.expunge(row)
+        return row
 
 
 def test_registered_project_runs_its_directory_in_place(
@@ -1659,3 +1635,29 @@ def test_registered_project_with_a_vanished_directory_is_409(
 
     assert res.status_code == 409
     assert "unavailable" in res.json()["detail"]
+
+
+def test_run_and_jobs_bodies_carry_the_cause_fields(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule="solve_network",
+            status=RunJobStatus.FAILED,
+            scheduler_job_id="5346061",
+            cause_class=RunJobCauseClass.RESOURCE_KILL,
+            cause="slurmstepd: oom_kill",
+        )
+    )
+    db.commit()
+    client = TestClient(app)
+
+    failed = client.get(f"/runs/{run.id}").json()["failed_job"]
+    (job,) = client.get(f"/runs/{run.id}/jobs").json()["jobs"]
+
+    for body in (failed, job):
+        assert body["scheduler_job_id"] == "5346061"
+        assert body["cause_class"] == "resource-kill"
+        assert body["cause"] == "slurmstepd: oom_kill"

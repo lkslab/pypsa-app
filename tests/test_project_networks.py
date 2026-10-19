@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tempfile
+import uuid
 from pathlib import Path, PurePosixPath
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -36,10 +37,12 @@ from pypsa_app.backend.kernel.workdir import (
     scan_networks,
     set_source_verdict,
 )
-from pypsa_app.backend.models import ProjectRole, Run, RunStatus, User
-from pypsa_app.backend.services.networks import store
-from pypsa_app.backend.tasks import conversions
+from pypsa_app.backend.models import ProjectRole, Run, RunStatus, TaskStatus, User
+from pypsa_app.backend.services.networks import export, store
+from pypsa_app.backend.services.projects.workdir import workdir_listing
+from pypsa_app.backend.tasks import conversions, short_tasks
 from tests.helpers.git import mark_checkout
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.networks import (
     add_record_network,
     clashing_network_file,
@@ -48,7 +51,7 @@ from tests.helpers.networks import (
     sited_network,
 )
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
-from tests.helpers.waiting import wait_for
+from tests.helpers.waiting import wait_for as _wait_for
 from tests.helpers.workdir import add_live_run
 
 if TYPE_CHECKING:
@@ -57,7 +60,15 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import Project
 
-pytestmark = pytest.mark.prefect
+
+def wait_for(check, **kwargs):
+    """``wait_for`` that runs the queued conversions before each check."""
+
+    def drained():
+        drain_jobs()
+        return check()
+
+    return _wait_for(drained, **kwargs)
 
 
 @pytest.fixture
@@ -166,13 +177,13 @@ def test_a_failed_conversion_is_not_retried_until_the_file_changes(
 ) -> None:
     app, project, root = env
     queued: list[str] = []
-    real = conversions.queue_flow
+    real = conversions.enqueue_task
 
-    async def spy(flow, **kwargs):
-        queued.append(kwargs["source_path"])
-        return await real(flow, **kwargs)
+    def spy(db, **kwargs):
+        queued.append(kwargs["payload"]["source_path"])
+        return real(db, **kwargs)
 
-    monkeypatch.setattr(conversions, "queue_flow", spy)
+    monkeypatch.setattr(conversions, "enqueue_task", spy)
     source = root / "bad.nc"
     write_nc(dtype_clash_network(), source)
     client = TestClient(app)
@@ -310,21 +321,20 @@ def test_a_conversion_that_dies_without_a_verdict_is_retried_then_fails(
     env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app, project, root = env
-    from pypsa_app.backend.tasks import flows
 
     def boom(*_args, **_kwargs) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(flows, "convert_project_source", boom)
+    monkeypatch.setattr(short_tasks, "convert_project_source", boom)
     monkeypatch.setattr(store, "CONVERSION_RETRY_DELAYS", (0.0, 0.0))
     keys: list[str] = []
-    real = conversions.queue_flow
+    real = conversions.enqueue_task
 
-    async def spy(flow, **kwargs):
+    def spy(db, **kwargs):
         keys.append(kwargs["idempotency_key"])
-        return await real(flow, **kwargs)
+        return real(db, **kwargs)
 
-    monkeypatch.setattr(conversions, "queue_flow", spy)
+    monkeypatch.setattr(conversions, "enqueue_task", spy)
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
 
@@ -457,11 +467,11 @@ def test_the_queue_key_changes_per_attempt(
     source = store.scan_project_networks(project, live=False).to_queue[0]
     keys: list[str] = []
 
-    async def fake(_flow, **kwargs):
-        keys.append(kwargs["idempotency_key"])
-        return SimpleNamespace(state=None)
+    def fake(_project, _source, key):
+        keys.append(key)
+        return uuid.uuid4(), TaskStatus.QUEUED
 
-    monkeypatch.setattr(conversions, "queue_flow", fake)
+    monkeypatch.setattr(conversions, "_enqueue_convert", fake)
     asyncio.run(conversions._queue(project, [source]))
     set_source_verdict(
         project,
@@ -478,8 +488,35 @@ def test_the_queue_key_changes_per_attempt(
     asyncio.run(conversions._queue(project, [source]))
 
     assert keys[0] != keys[1]
-    assert keys[0].endswith(":0")
-    assert keys[1].endswith(":1")
+
+
+def test_the_queue_key_of_a_long_path_fits_the_column(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from pypsa_app.backend.kernel.workdir import ScannedSource
+
+    _app, project, _root = env
+    source = ScannedSource(
+        path="d/" * 200 + "study.nc",
+        size=1,
+        mtime_ns=2**62,
+        record="d/" * 200 + "study.record",
+    )
+    keys: list[str] = []
+    statuses = iter([TaskStatus.SUCCEEDED, TaskStatus.SUCCEEDED, TaskStatus.QUEUED])
+
+    def fake(_project, _source, key):
+        keys.append(key)
+        return uuid.uuid4(), next(statuses)
+
+    monkeypatch.setattr(conversions, "_enqueue_convert", fake)
+    asyncio.run(conversions._queue(project, [source]))
+
+    assert len(keys) == 3
+    assert len(set(keys)) == 3
+    assert all(k.startswith("network-convert:") and len(k) <= 255 for k in keys)
 
 
 def test_losing_the_aside_step_of_a_publish_race_keeps_the_winners_record(
@@ -1049,3 +1086,55 @@ def test_a_record_is_current_right_after_an_upload_publishes(env) -> None:
 
     assert listed.to_queue == []
     assert [e.state for e in listed.entries] == ["ready"]
+
+
+def test_export_response_leaves_no_temp_file_when_the_write_fails(
+    env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _app, project, _root = env
+    add_record_network(project, "results/grid.record", sited_network())
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    def boom(self: pypsa.Network, *_args: object, **_kwargs: object) -> None:
+        msg = "disk full"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(pypsa.Network, "export_to_netcdf", boom)
+
+    with pytest.raises(RuntimeError, match="disk full"):
+        export.export_response(project, "results/grid.record")
+
+    assert not list(scratch.iterdir())
+
+
+def test_export_response_leaves_no_temp_file_when_the_response_fails(
+    env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _app, project, _root = env
+    add_record_network(project, "results/grid.record", sited_network())
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        msg = "no response"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(export, "FileResponse", boom)
+
+    with pytest.raises(RuntimeError, match="no response"):
+        export.export_response(project, "results/grid.record")
+
+    assert not list(scratch.iterdir())
+
+
+def test_workdir_listing_of_the_root_reports_the_empty_path(env) -> None:
+    _app, project, root = env
+    (root / "results").mkdir()
+
+    listed = workdir_listing(project, "")
+
+    assert listed.path == ""
+    assert [entry.path for entry in listed.entries] == ["results"]

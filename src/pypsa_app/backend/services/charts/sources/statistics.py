@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final, cast
 
+from pypsa_app.backend.schemas.charts import ChartSpec, Encoding
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.duration import duration
@@ -12,12 +13,7 @@ from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, assign_encoding
-from pypsa_app.backend.services.charts.spec import (
-    ChartData,
-    ChartRenderError,
-    ChartSpec,
-    Encoding,
-)
+from pypsa_app.backend.services.charts.spec import ChartRenderError, chart_data
 from pypsa_app.backend.services.statistics.service import (
     MAX_ROWS,
     StatisticsResultTooLargeError,
@@ -131,7 +127,7 @@ class StatisticsSource:
             carriers=carrier_styles(records, used),
             notes=notes,
             encoding=enc,
-            data=ChartData.from_frame(frame),
+            data=chart_data(frame),
         )
 
 

@@ -2,7 +2,7 @@
 
 Environment variables for PyPSA App.
 
-The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable read directly by `runner.settings.VmSettings` (`VM_` prefix), shared by the api, prefect-worker and agent containers; `agent` marks a variable read by the separate agent service (`AGENT_` prefix). Neither is set through the app's own env file.
+The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable read directly by `runner.settings.VmSettings` (`VM_` prefix), shared by the exec host; `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls. Neither is set through the app's own env file.
 
 ## Application
 
@@ -55,38 +55,42 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 |----------|-------------|---------|------|
 | `MAX_UPLOAD_SIZE_MB` | Maximum network file upload size in megabytes | `2000` | server |
 
-## Tasks
+## Worker
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `PREFECT_API_URL` | Prefect API URL the app submits background flows to (e.g. http://prefect-server:4200/api). Server mode only: local mode runs an ephemeral Prefect under data_dir and requires this unset. | - | server |
-| `WORKER_CONCURRENCY` | How many background task flows (imports, workflow clones) one serve loop executes at once. Plots are served synchronously, not queued as flows. | `2` | both |
+| `WORKER_KINDS` | Comma-separated job kinds this worker claims, a subset of 'run', 'task', 'turn' and 'cell_run'. | `run,task,turn,cell_run` | both |
+| `WORKER_RUNS` | How many workflow runs one worker executes at once. Every run, local or HPC, only launches and polls a compute backend job, so a server worker can afford more than one. 0 never claims runs. | `2` | both |
+| `WORKER_TASKS` | How many short tasks (imports, workflow clones) one worker executes at once. 0 never claims tasks. | `2` | both |
+| `WORKER_TURNS` | How many agent turns one worker executes at once. Turns run in the worker process and mostly wait on the model. 0 never claims turns. | `4` | both |
+| `WORKER_CELL_RUNS` | How many report cell runs one worker executes at once. 0 never claims cell runs. | `2` | both |
 
 ## Runs
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `RUN_CONCURRENCY` | How many workflow runs execute at once. Every run, local or HPC, only launches and polls a compute backend job, so a server worker can afford far more than one. | `1` | both |
 | `RUN_SYNC_INTERVAL` | Interval in seconds between background run-reconciliation cycles (the crash net that catches a run whose flow never got to report its own terminal status) | `10.0` | server |
 | `PIXI_PATH` | Pixi executable the local compute backend uses to run snakemake in-process. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |
 | `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before the reconcile loop stops and fails the run | `259200` | server |
-| `RUN_VM_SLOTS` | Size of the 'run-vm-slots' Prefect global concurrency limit: how many run VMs may exist on the worker's host at once. Applies only to backends reporting the microvm runtime. | `1` | server |
-| `RUN_RUNTIME` | The confinement a run executes under on the worker: 'disabled' refuses to launch runs at all, 'unsafe-process' runs them unconfined on the worker's host, 'microvm' runs them in an ephemeral microVM. Local mode always resolves to 'unsafe-process' (see resolved_run_runtime). | `disabled` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `BACKENDS_FILE` | Path to a YAML file declaring compute backends. Defaults to backends.yaml under data_dir. | - | both |
+
+## Execution
+
+| Variable | Description | Default | Mode |
+|----------|-------------|---------|------|
+| `EXEC_RUNTIME` | The runtime the exec host runs jobs and tool calls under, which this app expects it to report: 'disabled' refuses runs and tool calls, 'unsafe-process' runs them unconfined on the exec host, 'microvm' runs each in an ephemeral microVM. Local mode always resolves to 'unsafe-process' (see resolved_exec_runtime). | `disabled` | server |
+| `EXEC_HOST_URL` | Base URL of the exec host that runs jobs and tool calls. Required in server mode when EXEC_RUNTIME is not 'disabled'. | - | server |
+| `EXEC_HOST_SECRET` | Bearer secret the exec host requires; shared with it. Required whenever EXEC_HOST_URL is set. | - | server |
 
 ## Agent
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `AGENT_SERVICE_URL` | URL of the agent service (e.g. http://agent:8000). Unset disables the assistant. | - | server |
-| `AGENT_SERVICE_SECRET` | Shared secret signing scoped agent credentials, honored on the back-channel and on marked public routes. | - | server |
-| `AGENT_APP_URL` | URL the agent service uses to reach the app API. Required whenever AGENT_SERVICE_URL is set. | - | server |
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
 | `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
-| `AGENT_EXEC_RUNTIME` | Runtime the assistant's tool calls execute under. Must equal the agent service's own AGENT_EXEC_RUNTIME setting. unsafe-process runs model code unconfined on the host, keep off shared or public deployments; disabled refuses every tool call. While a run is live on the project, microvm mounts the workdir read-only; unsafe-process cannot (the shell is unconfined), so there only the file tools and routes refuse writes. | `disabled` | server |
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
 | `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
 | `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
@@ -153,12 +157,14 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `VM_RUN_ROOTFS_MIB` | Root filesystem size in MiB for a run VM's guest disk. | `8192` | vm |
 | `VM_RUN_ENV` | Extra environment variables for every run VM, e.g. a solver license path. Never overrides the guest's own keys. | `{}` | vm |
 
-## Agent service
+## Exec host
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `AGENT_VM_MAX_VMS` | Global cap on concurrently running tool-call VMs. | `4` | agent |
-| `AGENT_VM_MAX_VMS_PER_USER` | Per-user cap on concurrently running tool-call VMs. | `2` | agent |
-| `AGENT_VM_ADMISSION_WAIT` | Seconds a tool call waits for a free VM admission slot before failing. | `30.0` | agent |
-| `AGENT_PARENT_PID` | Pid of the process that spawned the agent. Once set, the agent exits when its parent changes, so it never outlives the api. | - | agent |
-| `AGENT_DRAIN_GRACE` | Seconds a shutting-down agent waits for in-flight turns to finish before cancelling them, which must fit inside the container's stop grace period. | `25.0` | agent |
+| `EXEC_HOST_PROJECTS_ROOT` | Absolute path to the projects directory the exec host serves. | - | exec-host |
+| `EXEC_HOST_MAX_VMS` | Cap on concurrently live run and call VMs together. | `4` | exec-host |
+| `EXEC_HOST_BUSY_WAIT` | Seconds a tool call waits for a free VM slot before a 503. | `30.0` | exec-host |
+| `EXEC_HOST_PIXI_PATH` | Path to the `pixi` binary. | `pixi` | exec-host |
+| `EXEC_HOST_LAUNCH_TIMEOUT` | Seconds to wait for a launched run's pid file to appear. | `10.0` | exec-host |
+| `EXEC_HOST_HOST` | Interface the exec host binds. | `0.0.0.0` | exec-host |
+| `EXEC_HOST_PORT` | Port the exec host binds. | `8000` | exec-host |

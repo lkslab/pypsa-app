@@ -5,9 +5,9 @@ todo.md
 # Data
 /data/
 
-# Guest image tarball built by scripts/build_guest_image.sh (already
-# covered by /data/ above; named explicitly since it is a build artefact).
-data/guest-image/
+# Exec-host-only state (guest image tarball, VM caches), kept out of the
+# ../data tree the api and worker mount.
+/data-exec/
 
 # Host-side pixi install for the guest image's tools, a multi-GB env next
 # to docker/guest/tools/pixi.toml.

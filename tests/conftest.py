@@ -1,17 +1,9 @@
-import contextvars
 import os
 import secrets
-import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
-
-# Set before anything imports prefect, to keep its profile and result storage
-# out of the developer's real ~/.prefect for the whole test process.
-os.environ.setdefault(
-    "PREFECT_HOME", tempfile.mkdtemp(prefix="pypsa-app-test-prefect-")
-)
 
 import pandas as pd
 import pypsa
@@ -26,24 +18,29 @@ from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
 from agent_contract import knowledge
+from pypsa_app.backend import jobs_nudge
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.auth import oidc as oidc_module
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
+from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
+from pypsa_app.worker.loop import Worker
 from runner.settings import VmSettings
 from runner.vmhost import kvm_available
-from tests.helpers import reaper
+from tests.helpers.settings import repatch_runs_enabled, settings_override
 
 # Shared workdir-store fixtures (workdir tests).
-pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
+pytest_plugins = [
+    "tests.helpers.workdir",
+    "tests.helpers.fakellm_server",
+]
 
 # Repo root, used to resolve the default guest test image path below.
 _REPO_ROOT = Path(__file__).parent.parent
@@ -51,7 +48,7 @@ _REPO_ROOT = Path(__file__).parent.parent
 
 def _default_guest_image() -> str:
     return os.environ.get("GUEST_TEST_IMAGE") or str(
-        _REPO_ROOT / "data" / "guest-image" / "guest.tar"
+        _REPO_ROOT / "data-exec" / "guest-image" / "guest.tar"
     )
 
 
@@ -73,15 +70,6 @@ def _kvm_skip_reason() -> str | None:
     if _is_path_like(image) and not Path(image).exists():
         return f"guest test image not found: {image}"
     return None
-
-
-def pytest_configure() -> None:
-    """Unwind on SIGTERM/SIGHUP, in the controller and every xdist worker alike.
-
-    The default handlers skip fixture teardown and atexit, which leaks the
-    Prefect harness server of a killed run.
-    """
-    reaper.unwind_on_termination()
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -210,6 +198,29 @@ class FakeSessionStore:
         return True
 
 
+@pytest.fixture(autouse=True)
+def _restore_installed_settings() -> Iterator[None]:
+    """Reinstall the pre-test settings instance and its explicit-field state.
+
+    Takes no fixtures and must be set up before `monkeypatch`.
+    """
+    instance = settings_module.current()
+    state = dict(instance.__dict__)
+    fields_set = set(instance.__pydantic_fields_set__)
+    yield
+    settings_module.install(instance)
+    instance.__dict__.clear()
+    instance.__dict__.update(state)
+    instance.__pydantic_fields_set__.clear()
+    instance.__pydantic_fields_set__.update(fields_set)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_job_nudge() -> None:
+    """A fresh memory nudge per test, so none built from one test's settings leaks."""
+    jobs_nudge.install(MemoryJobNudge())
+
+
 @pytest.fixture
 def fake_session_store(
     monkeypatch: pytest.MonkeyPatch,
@@ -222,16 +233,6 @@ def fake_session_store(
     monkeypatch.setattr(authenticate_module, "get_session_store", lambda: store)
     monkeypatch.setattr(oidc_module, "get_session_store", lambda: store)
     return store
-
-
-@pytest.fixture(autouse=True)
-def _local_app_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every test gets the pinned local app URL `cli.py` exports before
-    serving, so local-mode turn tests don't each need to set it themselves.
-    Tests exercising the absent-var 503 path override with
-    `monkeypatch.delenv(LOCAL_APP_URL_ENV)`.
-    """
-    monkeypatch.setenv(LOCAL_APP_URL_ENV, "http://127.0.0.1:8000")
 
 
 @pytest.fixture(autouse=True)
@@ -423,156 +424,44 @@ def _fresh_oidc_client():
     oidc_module.get_oidc_client.cache_clear()
 
 
-@pytest.fixture(scope="session")
-def _prefect_harness() -> Iterator[None]:
-    """One throwaway Prefect API server for the whole test session.
-
-    Pulled lazily by tests marked `prefect` or `prefect_serve`, so the ~4s
-    boot is paid once per session and only if something needs it. Everything
-    in-process (the eager seam below, direct flow calls) inherits the harness
-    settings through the context. Result storage is pinned to one session
-    directory on top, because Prefect's default resolves to
-    ``~/.prefect/storage`` regardless of PREFECT_HOME. Deliberately not
-    exported to the environment, because PREFECT_API_URL in the env would read
-    into the app's server-only `prefect_api_url` setting and break every
-    local-mode `Settings()` a test builds. The one test that spawns real
-    subprocesses (`prefect_serve`) exports what it needs itself.
-    """
-    import prefect.settings
-    from prefect.server.api.server import SubprocessASGIServer
-    from prefect.testing.utilities import prefect_test_harness
-
-    storage = Path(os.environ["PREFECT_HOME"]) / "storage"
-    with (
-        prefect_test_harness(),
-        prefect.settings.temporary_settings(
-            updates={prefect.settings.PREFECT_LOCAL_STORAGE_PATH: str(storage)}
-        ),
-    ):
-        # The harness registers its server as the default instance. Read the pid
-        # only now, since start() may respawn the process.
-        server = SubprocessASGIServer._instances[None].server_process
-        watchdog = reaper.watch(server.pid) if server else None
-        try:
-            yield
-        finally:
-            if watchdog:
-                watchdog.kill()
-                watchdog.wait()
+@pytest.fixture(autouse=True)
+def _keep_caplog_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep caplog working: `create_app` reconfigures logging with `force=True`."""
+    monkeypatch.setattr(
+        "pypsa_app.backend.observability.bootstrap.configure_logging", lambda *_: None
+    )
 
 
 @pytest.fixture(autouse=True)
-def _in_process_local_agent(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Serve the agent app in-process in local-mode lifespans instead of spawning it."""
-    import pypsa_app.backend.main as backend_main
-    from pypsa_app.backend.services.agent import endpoint
-    from tests.helpers.agent_asgi import start_asgi_agent, stop_asgi_agent
-
-    monkeypatch.setattr(backend_main, "start_local_agent", start_asgi_agent)
-    monkeypatch.setattr(backend_main, "stop_local_agent", stop_asgi_agent)
-    yield
-    endpoint.reset()
-
-
-@pytest.fixture(autouse=True)
-def _bundled_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
+def _bundled_knowledge(
+    _restore_installed_settings: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Unit tests read fixture trees through KNOWLEDGE_ROOT, never a developer's
     KNOWLEDGE_DIR (a local .env may point the singleton at a real checkout)."""
     monkeypatch.setattr(settings_module.settings, "knowledge_dir", None)
 
 
+class _IdleWorker(Worker):
+    """A worker whose loop claims and ticks nothing, it only waits to be stopped."""
+
+    async def run(self) -> None:
+        await self._stopping.wait()
+
+
 @pytest.fixture(autouse=True)
-def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
-    """Execute submitted flows in-process instead of through a serve loop.
+def _idle_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Idle the in-process worker a lifespan builds so lifespan tests stay fast.
 
-    Branches on marker to keep the Prefect harness out of the common path:
-
-    - `prefect`: pulls the harness lazily, then installs the seam below. A
-      real serve loop runs flow runs as fresh subprocesses, which would see
-      neither the per-test database nor any monkeypatched service. This seam
-      replaces only the submission: a real flow run is created against the
-      session's Prefect API and executed by the real flow engine in a worker
-      thread, so ids, states, and persisted results stay authentic.
-    - `prefect_serve`: pulls the harness lazily and yields, driving the real
-      deployment path instead.
-    - no marker: skips the harness entirely and monkeypatches the submission
-      points to raise, so a test that starts submitting flows without the
-      marker fails loudly instead of quietly hitting a real API.
-
-    Depending on fresh_engine and monkeypatch orders this teardown before
-    theirs, so a still-running flow finishes against its own test's engine and
-    settings instead of leaking into the next.
+    A test that needs the real loop requests `real_worker`, and queued work runs with
+    `drain_jobs`.
     """
-    from pypsa_app.backend.services.runs import dispatch as run_dispatch
-    from pypsa_app.backend.tasks import dispatch
-    from pypsa_app.backend.tasks.serving import LocalPrefect
+    monkeypatch.setattr("pypsa_app.worker.loop.Worker", _IdleWorker)
 
-    if request.node.get_closest_marker("prefect_serve"):
-        request.getfixturevalue("_prefect_harness")
-        yield
-        return
 
-    # A lifespan run in an unrelated test must not start the real serve loop,
-    # since the daemon thread and its env edits are process-wide and would
-    # outlive the test. A `prefect_serve` test skips this patch and drives its
-    # own `LocalPrefect` instance for real.
-    monkeypatch.setattr(LocalPrefect, "start", lambda self: None)
-
-    if not request.node.get_closest_marker("prefect"):
-
-        async def _unmarked_submit(*_args, **_kwargs):
-            msg = "this test submits a Prefect flow - mark it with @pytest.mark.prefect"
-            raise RuntimeError(msg)
-
-        monkeypatch.setattr(dispatch, "arun_deployment", _unmarked_submit)
-        monkeypatch.setattr(run_dispatch, "arun_deployment", _unmarked_submit)
-        yield
-        return
-
-    request.getfixturevalue("_prefect_harness")
-
-    from concurrent.futures import ThreadPoolExecutor
-
-    from prefect.client.orchestration import get_client
-    from prefect.flow_engine import run_flow
-
-    from pypsa_app.backend.tasks import serving
-
-    flows_by_path = {
-        f"{fl.name}/{serving.DEPLOYMENT_NAME}": fl for fl in serving.SERVED_FLOWS
-    } | {
-        f"{fl.name}/{serving.RUN_DEPLOYMENT_NAME}": fl
-        for fl in serving.RUN_SERVED_FLOWS
-    }
-    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-flow")
-
-    by_key: dict[str, object] = {}
-
-    async def _submit_in_thread(
-        name, parameters=None, tags=None, idempotency_key=None, **_
-    ):
-        flow = flows_by_path[str(name)]
-        async with get_client() as client:
-            if idempotency_key in by_key:
-                # Prefect hands back the first submission's run, in its current state.
-                return await client.read_flow_run(by_key[idempotency_key])
-            flow_run = await client.create_flow_run(
-                flow, parameters=parameters, tags=tags
-            )
-        if idempotency_key is not None:
-            by_key[idempotency_key] = flow_run.id
-        # The flow engine must see the harness's settings context, which
-        # plain threads do not inherit.
-        ctx = contextvars.copy_context()
-        pool.submit(ctx.run, run_flow, flow, flow_run=flow_run, parameters=parameters)
-        return flow_run
-
-    monkeypatch.setattr(dispatch, "arun_deployment", _submit_in_thread)
-    # run_dispatch.dispatch_run submits runs the same way, through its own
-    # module-level import of the same Prefect function.
-    monkeypatch.setattr(run_dispatch, "arun_deployment", _submit_in_thread)
-    yield
-    pool.shutdown(wait=True)
+@pytest.fixture
+def real_worker(monkeypatch: pytest.MonkeyPatch, _idle_worker: None) -> None:
+    """Undo the idle stub: the lifespan's worker runs the real loop."""
+    monkeypatch.setattr("pypsa_app.worker.loop.Worker", Worker)
 
 
 @pytest.fixture
@@ -586,14 +475,24 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     ) -> FastAPI:
         # Mirror local mode's derived layout ({data_dir}/pypsa-app.db) so a
         # flow subprocess handed only DATA_DIR resolves the same database.
-        monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
         # The bundled knowledge tree is a module constant, not a setting.
         if knowledge_root is not None:
             monkeypatch.setattr(settings_module, "KNOWLEDGE_ROOT", knowledge_root)
         url = f"sqlite:///{tmp_path}/pypsa-app.db"
-        monkeypatch.setattr(settings_module.settings, "database_url", url)
-        for name, value in settings_overrides.items():
-            monkeypatch.setattr(settings_module.settings, name, value)
+        # Local mode derives the URL from data_dir and rejects an explicit one.
+        # Server mode demands postgres, redis and a coherent agent wiring that
+        # these sqlite harness apps never have, and local-mode apps with a
+        # server-only field set would be rejected; both keep the legacy patches.
+        mode = settings_overrides.get("mode", settings_module.current().mode)
+        patched = set(settings_overrides) | settings_module.current().model_fields_set
+        if mode == "server" or settings_module.SERVER_ONLY_FIELDS & patched:
+            monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+            monkeypatch.setattr(settings_module.settings, "database_url", url)
+            for name, value in settings_overrides.items():
+                monkeypatch.setattr(settings_module.settings, name, value)
+            repatch_runs_enabled(monkeypatch, settings_module.current())
+        else:
+            settings_override(data_dir=str(tmp_path), **settings_overrides)
         run_migrations()
 
         # The real new_session, now that it resolves the URL on first use
@@ -625,15 +524,6 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return _make
 
 
-@pytest.fixture(autouse=True)
-def _bundled_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Unit tests read fixture trees through KNOWLEDGE_ROOT, never a developer's
-    KNOWLEDGE_DIR (a local .env may point the singleton at a real checkout)."""
-    from pypsa_app.backend import settings as settings_module
-
-    monkeypatch.setattr(settings_module.settings, "knowledge_dir", None)
-
-
 @pytest.fixture(scope="session")
 def guest_image() -> str:
     """Path or reference of the one microVM guest image the `kvm` suite
@@ -663,8 +553,8 @@ async def microvm_runtime(
     otherwise tear down between tests while this session-scoped fixture (and
     the VMs/locks it holds) is still alive.
     """
-    from runner.percall.admission import VmAdmission
     from runner.percall.vm import MicroVMRuntime
+    from runner.vmlifecycle import VmCap
 
     pixi_cache_dir = tmp_path_factory.mktemp("pixi-cache")
     vm = VmSettings(
@@ -675,7 +565,7 @@ async def microvm_runtime(
         dryrun_cpus=1,
         dryrun_memory_mib=1024,
     )
-    runtime = MicroVMRuntime(vm, VmAdmission(4, 2, 1.0))
+    runtime = MicroVMRuntime(vm, VmCap(4, 1.0))
     await runtime.start()
     yield runtime
     await runtime.stop()

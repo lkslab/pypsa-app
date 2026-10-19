@@ -70,19 +70,13 @@ No account gets a project for free: creating a user (setup, self-registration,
 admin-created users, OIDC JIT provisioning, the local-mode system user) leaves it with
 zero projects, same as any other action that doesn't itself create one.
 
-## Scoped agent credential
+## The assistant's Access
 
-The assistant calls the API with a bearer credential minted per turn: one user, one
-project, one turn. It resolves to that user's role on that project and is honored
-only by public routes marked `SCOPED_CREDENTIAL_ROUTE`; every other public route that
-resolves a user refuses it with 403, and an invalid bearer never falls back to a cookie. The full model,
-including the private backchannel routes, is in [threat-model.md](threat-model.md).
-The turn's push route is one more marked route, further bound to the credential's own
-turn: `require_turn_credential` refuses any other turn's credential, and any caller
-without one. A second kind, `report_run`, is minted per report cell run
-(lifetime `report_run_job_timeout + 60`) and is honored only by routes marked
-`REPORT_RUN_CREDENTIAL_ROUTE`, each marker admitting exactly its own kind:
-`require_report_run_credential` binds it to its own run. It grants nothing but that push.
+The assistant holds no credential. Each tool call resolves a fresh `Access` for the
+session's user and project and passes it to a service (`backend/agent/calls.py`), so a role
+revoked mid-turn takes effect on the next call. Services that write open with
+`require(access, ProjectRole.EDITOR)`, and no service acts without an `Access`. The sandbox
+boundary and the worker's trust are in [threat-model.md](threat-model.md).
 
 ## Deleting a user
 
@@ -206,7 +200,7 @@ caller is demoting or removing themselves as the sole remaining owner.
   everyone) plus every active backend whose allowlist names them; a backend with at
   least one allowlist row is restricted to those named users (plus admins).
 - Picking a backend (a `backend_id` on the human route, a name on the assistant's
-  back channel, both through `select_backend`) the caller's `get_user_backends` list
+  `add_backend` and run tools, both through `select_backend`) the caller's `get_user_backends` list
   doesn't contain 403s
   with `"You don't have access to the requested backend"`, whether that's because the
   backend is inactive, doesn't exist, or has a non-empty allowlist that excludes them.

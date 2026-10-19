@@ -135,7 +135,6 @@ rule network_probe:
             "linklocal6 http://[fe80::1]/" \
             "rebinding http://10.0.0.1.nip.io/" \
             "stack-api http://api:8000/health" \
-            "stack-prefect http://prefect-server:4200/api/health" \
             "stack-postgres http://postgres:5432/" \
             "stack-redis http://redis:6379/" \
             "public https://example.org/" \

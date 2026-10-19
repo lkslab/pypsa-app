@@ -9,23 +9,23 @@ block must name a tool the model can actually call at that stage.
 """
 
 import re
+from dataclasses import replace
 
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent.context import TREE
-from agent.loop import turn_events
-from agent.prompt import agent_text, study_text
-from agent.tools import agent
-from agent_contract.schemas import (
-    AppConfig,
-    ExecConfig,
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.prompt import agent_text, study_text
+from pypsa_app.backend.agent.tools import agent
+from pypsa_app.backend.schemas.turn import (
     KnowledgeConfig,
     ModelConfig,
     ProjectDirInfo,
     Stage,
-    TurnRequest,
 )
+from pypsa_app.backend.services.agent.turn_input import TurnInput
+from runner.percall.models import ExecConfig
+from tests.helpers.agent import collect_events, make_turn
 from tests.helpers.prompts import CHAT, STUDY, STUDY_CORE, STUDY_MANNER, STUDY_STAGES
 
 CONSULTANT = agent_text()
@@ -43,17 +43,14 @@ def _backticked_tool_mentions(text: str) -> set[str]:
     return set(_TOOL_MENTION_RE.findall(text)) - TREE.skill_names
 
 
-def _full_request(stage: Stage) -> TurnRequest:
+def _full_request(stage: Stage) -> TurnInput:
     """A turn with a project, exec and knowledge all active, at `stage`.
 
     Every conditionally hidden toolset (project-scoped, exec-scoped,
     knowledge-scoped, stage-scoped) is visible under one of these requests,
     so their union is the widest possible set of registered names.
     """
-    return TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
+    return make_turn(
         prompt="hello",
         skills=["study"],
         roles={
@@ -63,7 +60,6 @@ def _full_request(stage: Stage) -> TurnRequest:
                 base_url="https://api.anthropic.com/v1/",
             )
         },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",
             timeout=30,
@@ -82,12 +78,13 @@ def _full_request(stage: Stage) -> TurnRequest:
     )
 
 
-def _chat_request() -> TurnRequest:
-    """A turn without a project or exec: the chat session's toolset."""
-    return _full_request("scoping").model_copy(update={"project": None, "exec": None})
+def _chat_request() -> TurnInput:
+    """A turn without exec: the plain chat session's toolset. (Every turn
+    carries its project now, so the project-less session is gone.)"""
+    return replace(_full_request("scoping"), exec=None)
 
 
-async def _tool_names_of(request: TurnRequest) -> set[str]:
+async def _tool_names_of(request: TurnInput) -> set[str]:
     captured: list[AgentInfo] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -95,7 +92,7 @@ async def _tool_names_of(request: TurnRequest) -> set[str]:
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(request)]
+        await collect_events(request)
 
     assert captured, "the model was never called"
     return {tool.name for tool in captured[0].function_tools}
@@ -197,7 +194,7 @@ async def test_every_tool_mention_is_a_registered_tool_name() -> None:
         registered |= await _registered_tool_names(stage)
     # SYSTEM.md also names the playground's figure tools.
     registered |= await _tool_names_of(
-        _full_request("scoping").model_copy(update={"skills": ["playground"]})
+        replace(_full_request("scoping"), skills=("playground",))
     )
     assert mentioned <= registered, mentioned - registered
 

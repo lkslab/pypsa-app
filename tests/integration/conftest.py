@@ -38,12 +38,16 @@ BOOTSTRAP_USER = {
 }
 
 # The fixture workflow the git server in `compose/compose.test.yaml` publishes,
-# addressed by its compose service name so the api and prefect-worker containers
+# addressed by its compose service name so the api and worker containers
 # can both clone it.
 FIXTURE_WORKFLOW_URL = "http://gitserver/workflow.git"
 
 REQUEST_TIMEOUT = 30.0
 POLL_INTERVAL = 2.0
+
+# An assistant message in one of these has not settled yet: queued waits for a
+# worker to claim its turn, streaming is the turn running.
+OPEN_MESSAGE_STATUSES = frozenset({"queued", "streaming"})
 
 _STACK_HINT = "Start it with `make test-stack-up`."
 
@@ -360,16 +364,8 @@ def stack_health(client: httpx.Client) -> dict[str, Any]:
 
 
 def is_sandboxed(health: dict[str, Any]) -> bool:
-    """Whether the agent and the worker's run runtime both run under microvm.
-
-    Mirrors the detail strings `observability/health.py` builds. The agent
-    check's detail is `f"microvm {image_digest}"` under the microvm runtime,
-    and the `runs` check's detail is the resolved run runtime verbatim,
-    config rather than a live report from any backend.
-    """
-    checks = health["checks"]
-    agent_detail = checks["agent"]["detail"]
-    return agent_detail.startswith("microvm ") and checks["runs"]["detail"] == "microvm"
+    """Whether the exec host runs under microvm."""
+    return bool(health["checks"]["exec_host"]["detail"].startswith("microvm "))
 
 
 @pytest.fixture(scope="session")
@@ -447,7 +443,7 @@ def run_turn(
         found = next((m for m in listed.json() if m["id"] == message_id), None)
         if found is not None:
             last_status = found["status"]
-            if last_status != "streaming":
+            if last_status not in OPEN_MESSAGE_STATUSES:
                 message = found
                 break
         time.sleep(POLL_INTERVAL)
@@ -468,25 +464,16 @@ def tool_result(turn: Turn) -> dict[str, Any]:
     return dict(json.loads(turn.text))
 
 
-# `tests/conftest.py` runs autouse fixtures around every test under `tests/`:
-# `fresh_engine` clears the engine caches, `_prefect_harness` boots a throwaway
-# Prefect server for the session, and `_eager_flow_runs` monkeypatches the flow
-# submission seam. All exist to isolate in-process tests from each other. This
-# suite is black-box HTTP against the stack — no app imports, no in-process
-# state — so they are overridden away rather than left to run for no reason.
+# This suite is black-box HTTP against the stack, so the in-process autouse
+# fixtures from `tests/conftest.py` are overridden away.
 @pytest.fixture(autouse=True)
 def fresh_engine() -> None:
     """No in-process engine to rebuild: the database lives in the stack."""
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _prefect_harness() -> None:
-    """No in-process Prefect: flows run in the stack's worker."""
-
-
 @pytest.fixture(autouse=True)
-def _eager_flow_runs() -> None:
-    """No in-process flow submission to reroute: HTTP is the only surface."""
+def _idle_worker() -> None:
+    """No in-process worker to stub: jobs run in the stack's worker."""
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

@@ -1,8 +1,8 @@
 """The one exception type every client-facing refusal is expressed through."""
 
+from enum import StrEnum
 from typing import Any, ClassVar
 
-from agent_contract.errors import ErrorCode
 from recordstats.errors import (
     ComponentNotFoundError,
     CorruptRecordError,
@@ -20,9 +20,17 @@ __all__ = [
     "PayloadTooLargeError",
     "RegistrationError",
     "SharingDisabledError",
-    "TaskBackendUnavailableError",
     "UnsupportedSourceError",
 ]
+
+
+class ErrorCode(StrEnum):
+    """A refusal the agent branches on, sent as `code` beside `detail`."""
+
+    WORKFLOW_NOT_READY = "workflow_not_ready"
+    WORKFLOW_READY = "workflow_ready"
+    REPORT_CONFLICT = "report_conflict"
+    RUN_IN_PROGRESS = "run_in_progress"
 
 
 class DomainError(Exception):
@@ -73,12 +81,6 @@ class PayloadTooLargeError(DomainError):
     """A streamed upload exceeded the configured size limit."""
 
     status_code = 413
-
-
-class TaskBackendUnavailableError(DomainError):
-    """A background flow could not be submitted during a Prefect startup window."""
-
-    status_code = 503
 
 
 class SharingDisabledError(DomainError):

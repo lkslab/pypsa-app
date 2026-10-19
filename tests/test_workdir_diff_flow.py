@@ -22,11 +22,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
-from agent_contract.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import ErrorCode
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import BackendType, ComputeBackendRow, Project
@@ -36,20 +36,15 @@ from pypsa_app.backend.services.projects.workflow import (
     clone_workflow,
 )
 from runner.models import JobStatusResponse
-from tests.helpers.compute import (
-    FakeComputeBackend,
-    install_fake_backend,
-    wait_for_create_calls,
-)
+from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import create_project, create_project_full, local_git_origin
 from tests.helpers.git import mark_checkout
+from tests.helpers.jobs import drain_jobs
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from fastapi import FastAPI
-
-pytestmark = pytest.mark.prefect
 
 
 def provisioned_dir(project_id) -> Path:
@@ -144,7 +139,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     )
 
     assert res.status_code == 201, res.text
-    wait_for_create_calls(fake, 1)
+    assert drain_jobs(kinds=("run",)) == 1
     assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
 
 
@@ -311,10 +306,9 @@ def clone_stub(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _wait_ready(client: TestClient, project_id: str) -> dict:
-    # Generous budget. The clone runs in a single-worker pool, so under suite
-    # load it may queue briefly behind another test's task before running.
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
+        drain_jobs()
         res = client.get(f"/projects/{project_id}/workflow")
         assert res.status_code == 200, res.text
         body = res.json()
@@ -424,7 +418,7 @@ def test_run_creation_succeeds_after_workflow_cloned(
     # No workflow in the body. The earlier clone is the only source.
     res = client.post("/runs/", json={"project_id": project_id})
     assert res.status_code == 201, res.text
-    wait_for_create_calls(fake, 1)
+    assert drain_jobs(kinds=("run",)) == 1
     assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
 
 

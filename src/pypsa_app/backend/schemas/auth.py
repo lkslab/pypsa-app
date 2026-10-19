@@ -1,15 +1,16 @@
 """Authentication request and response schemas"""
 
 from datetime import datetime
-from typing import Annotated, Self
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from pypsa_app.backend.auth.password import MIN_PASSWORD_LENGTH
 from pypsa_app.backend.models import UserRole
-from pypsa_app.backend.permissions import permission_names_for_role
 from pypsa_app.backend.schemas.common import ListMeta
+
+# Server-side floor, no complexity rules.
+MIN_PASSWORD_LENGTH: int = 8
 
 # A new or replacement password. The server floor is the only rule, with no
 # complexity checks. Below the floor is a 422 from schema validation.
@@ -34,15 +35,8 @@ class UserResponse(UserPublicResponse):
     status: str
     created_at: datetime
     last_login: datetime | None = None
-    # Derived from the role here rather than on the User model, so models does
-    # not have to import permissions, which imports models.
+    # Stamped by the service from the role.
     permissions: list[str] = []
-
-    @model_validator(mode="after")
-    def _fill_permissions(self) -> Self:
-        if not self.permissions:
-            self.permissions = permission_names_for_role(self.role)
-        return self
 
 
 class PermissionsResponse(BaseModel):

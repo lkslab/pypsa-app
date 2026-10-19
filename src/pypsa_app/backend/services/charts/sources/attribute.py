@@ -9,17 +9,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field
 
+from pypsa_app.backend.schemas.charts import AttributeQuery, ChartSpec, Encoding
 from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
-from pypsa_app.backend.services.charts.spec import (
-    ChartData,
-    ChartRenderError,
-    ChartSpec,
-    Encoding,
-)
+from pypsa_app.backend.services.charts.spec import ChartRenderError, chart_data
 from pypsa_app.backend.services.statistics.sources import (
     ResolvedSource,
     broadcast_values,
@@ -49,6 +44,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
+    from pydantic import BaseModel
+
     from recordstats.views import RecordSQL
 
 MEMBER = "member"
@@ -56,32 +53,6 @@ STEP = "step"
 
 _HOUR_THRESHOLD = 72.0
 _DAY_THRESHOLD = 24.0 * 90.0
-
-
-class AttributeQuery(BaseModel):
-    """A component attribute: the form picks members (bar) or time (line, heatmap).
-
-    `component` and `attribute` carry no default, so a missing or blank name
-    fails validation instead of reaching `resolve_source`.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    component: str = Field(
-        min_length=1, description="Component type, e.g. Generator, Link, Bus."
-    )
-    attribute: str = Field(
-        min_length=1,
-        description="A numeric attribute of the component: static, input or output.",
-    )
-    step: Literal["M", "W", "D", "snapshot"] | None = Field(
-        default=None,
-        description="Time bucket for the line and heatmap forms; omitted picks one "
-        "from the horizon.",
-    )
-    limit: int = Field(
-        default=30, ge=1, le=200, description="Top members kept, by absolute value."
-    )
 
 
 def _reduce_over_horizon(
@@ -421,7 +392,7 @@ class AttributeSource:
             height=drawn.height,
             unit=unit,
             encoding=enc,
-            data=ChartData.from_frame(frame),
+            data=chart_data(frame),
         )
 
 

@@ -1,51 +1,41 @@
-"""Dispatching a new run onto the one run flow, local or HPC alike.
+"""Dispatching a new run: a QUEUED row and its job, local or HPC alike.
 
-Mirrors ``tasks/dispatch.py``'s ``queue_task``: submit, then insert a row keyed
-on the flow run's own id rather than waiting on it to report back. The flow
-loads its row itself (see ``tasks/run_flow.py``), so the API never races the
-flow for who creates the row first.
-
-Every backend goes through the same deployment: the flow resolves its own
-``ComputeBackend`` from the row (in-process for local, over ssh for ``slurm-ssh``)
-and does the create/monitor/finalize itself, instead of the route talking to
-a compute backend directly. That is why a submission failure is never raised
-here — it surfaces as a FAILED/CRASHED run once the flow gets to it.
+The row and its ``run`` job are inserted in one commit, keyed on the project so a
+project's runs and clone never overlap. A submission failure surfaces as a FAILED or
+CRASHED run once the job executes, never here.
 """
 
 from __future__ import annotations
 
 import logging
+import uuid
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-import httpx
-from prefect.deployments.flow_runs import arun_deployment
-from prefect.exceptions import ObjectNotFound
 from starlette.concurrency import run_in_threadpool
 
-from pypsa_app.backend.errors import TaskBackendUnavailableError
+from pypsa_app.backend import jobs
 from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
     has_workflow,
     read_workflow_layout,
 )
-from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
+from pypsa_app.backend.models import ComputeBackendRow, ProjectRole, Run, RunStatus
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.services.runs.access import (
     RunRequestError,
     get_user_backends,
     select_backend,
 )
+from pypsa_app.backend.services.runs.callback import check_callback_domain
 from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
-from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
-from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
 from runner.snakemake_args import SnakemakeArgsError, parse, parse_client_args
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project, User
+    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.schemas.run import RunKind
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
@@ -99,9 +89,8 @@ def resolve_run_target(
         get_user_backends(user, db), backend_id=backend_id, name=backend_name
     )
 
-    # An active row with no registered adapter (e.g. slurm-ssh, #120) still
-    # lists and selects, so this must refuse it before any project check or
-    # row insert, not leave it to fail later inside the flow.
+    # An active row with no registered adapter still lists and selects, so refuse
+    # it before any project check or row insert.
     registry.require_backend(backend.id)
 
     if project.path is not None:
@@ -117,20 +106,15 @@ def resolve_run_target(
 def _insert_run(
     db: Session,
     *,
-    flow_run_id: uuid.UUID,
     project: Project,
     backend: ComputeBackendRow,
     params: RunCreateParams,
     config_snapshot: str | None,
     keep: list[str],
 ) -> Run:
-    """Blocking insert of the row the flow will load by its own id.
-
-    Pinned at creation: ``QUEUED``, whichever backend this runs on. The flow
-    writes everything else.
-    """
+    """Blocking insert of the QUEUED row and the job that will execute it."""
     run = Run(
-        id=flow_run_id,
+        id=uuid.uuid4(),
         backend_id=backend.id,
         project_id=project.id,
         agent_session_id=params.agent_session_id,
@@ -145,6 +129,7 @@ def _insert_run(
         kind=params.kind,
     )
     db.add(run)
+    jobs.enqueue(db, "run", run.id, group_key=f"project:{project.id}")
     db.commit()
     db.refresh(run, ["backend", "agent_session"])
     return run
@@ -153,30 +138,28 @@ def _insert_run(
 async def dispatch_run(
     db: Session,
     *,
-    user: User,
-    project: Project,
+    access: Access,
     backend: ComputeBackendRow,
     params: RunCreateParams,
 ) -> Run:
-    """Submit the run flow for ``backend`` and insert the row it will load by its id."""
+    """Insert the run row and its job for ``backend`` in one commit."""
+    require(access, ProjectRole.EDITOR)
+    user, project = access.user, access.project
     # First, so a denied or malformed flag refuses before any side effect.
     validate = parse if params.trusted_args else parse_client_args
     try:
         validate(params.snakemake_args)
     except SnakemakeArgsError as e:
         raise RunRequestError(422, str(e)) from e
-    # Read before any flow run exists, so a malformed file refuses the create.
+    check_callback_domain(params.callback_url)
+    # Read before the row exists, so a malformed file refuses the create.
     layout = await run_in_threadpool(read_workflow_layout, project)
     pull = params.pull
     if pull is None and layout is not None and layout.pull is not None:
         pull = [*layout.pull, *params.pull_extra]
     keep = layout.keep if layout is not None else []
 
-    # Captured before submission: the flow's own _load_spec retries for the
-    # committed row for only ~5s, and the snapshot fetch can itself take up to
-    # 5s, so fetching it after the flow is already running risks losing that
-    # race and stranding the row QUEUED forever. Blocking (sync httpx, disk
-    # reads), so it runs off the event loop.
+    # Captured at dispatch so the job executes against what the user submitted.
     config_snapshot = await run_in_threadpool(
         run_config_snapshot,
         project,
@@ -185,22 +168,9 @@ async def dispatch_run(
         project.workflow_sha,
     )
 
-    try:
-        flow_run = await arun_deployment(
-            f"{RUN_FLOW_NAME}/{RUN_DEPLOYMENT_NAME}", timeout=0
-        )
-    except (ObjectNotFound, httpx.ConnectError) as e:
-        # Two startup windows, both retryable rather than a 500: the serve loop
-        # registers its deployments asynchronously (no deployment yet), and in
-        # local mode the ephemeral Prefect API comes up behind the HTTP server
-        # (nothing listening yet).
-        msg = "Run backend is starting up"
-        raise TaskBackendUnavailableError(msg) from e
-
     run = await run_in_threadpool(
         _insert_run,
         db,
-        flow_run_id=flow_run.id,
         project=project,
         backend=backend,
         params=replace(params, pull=pull),
@@ -215,28 +185,8 @@ async def dispatch_run(
     return run
 
 
-async def dispatch_adoption(run_id: uuid.UUID) -> None:
-    """Submit the adoption flow for a RUNNING row whose own flow died.
-
-    Parameterized on the run id (the run's own flow-run id is taken, Prefect
-    will not mint it twice). Raises ``TaskBackendUnavailableError`` on the
-    same two startup windows as ``dispatch_run``, so the reconcile poller
-    leaves the row for its next pass instead of crashing it.
-    """
-    try:
-        await arun_deployment(
-            f"{ADOPT_FLOW_NAME}/{RUN_DEPLOYMENT_NAME}",
-            parameters={"run_id": run_id},
-            timeout=0,
-        )
-    except (ObjectNotFound, httpx.ConnectError) as e:
-        msg = "Run backend is starting up"
-        raise TaskBackendUnavailableError(msg) from e
-
-
 __all__ = [
     "RunCreateParams",
-    "dispatch_adoption",
     "dispatch_run",
     "resolve_run_target",
 ]

@@ -139,7 +139,7 @@ function AgentProbe() {
   return agent === "ready" ? <div data-testid="agent-on" /> : null
 }
 
-type AgentState = "unavailable" | "unconfigured" | "ready"
+type AgentState = "unconfigured" | "ready"
 
 const renderFrame = ({
   chat = true,

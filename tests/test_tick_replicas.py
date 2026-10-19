@@ -1,9 +1,9 @@
 """Two api instances tick one database: no duplicate side effects.
 
 Two simulated instances (``as_instance``) run full tick passes concurrently over
-one DB, sqlite and postgres alike. Prefect, the adoption dispatch, lease
-renewal, job control, the callback sender and the resume turn are patched to
-recorders, so each test counts the side effects the passes would have fired.
+one DB, sqlite and postgres alike. Job control, the callback sender and the
+resume turn are patched to recorders, so each test counts the side effects the
+passes would have fired.
 """
 
 from __future__ import annotations
@@ -15,9 +15,10 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import jobs
 from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.liveness import STALE_AFTER, as_instance
@@ -25,6 +26,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     Instance,
+    Job,
     MessageStatus,
     MonitorKind,
     MonitorState,
@@ -34,7 +36,6 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.agent.status import TURN_STALE_AFTER
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog, TurnLog
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.status import REASON_TIMED_OUT
 from pypsa_app.backend.tasks import tick
@@ -54,43 +55,18 @@ class _Recorder:
     """Every side effect the passes would have fired."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.dispatched: list[uuid.UUID] = []
-        self.renewed: list[uuid.UUID] = []
         self.callbacks: list[PendingCallback] = []
-        self.cancelled: list[uuid.UUID] = []
         self.stopped: list[uuid.UUID] = []
         self.deliveries: list[Delivery] = []
         self.tasks: list[asyncio.Task[Any]] = []
 
-        async def _no_flow_runs(_ids: list[uuid.UUID]) -> dict[uuid.UUID, Any]:
-            return {}
-
-        async def _dispatch(run_id: uuid.UUID) -> None:
-            self.dispatched.append(run_id)
-
-        def _renew(lease_id: uuid.UUID) -> bool:
-            self.renewed.append(lease_id)
-            return True
-
-        async def _cancel(run_id: uuid.UUID) -> None:
-            self.cancelled.append(run_id)
-
         async def _send(pending: PendingCallback) -> None:
             self.callbacks.append(pending)
 
-        async def _resume(delivery: Delivery, _log: TurnLog) -> None:
+        def _resume(delivery: Delivery) -> None:
             self.deliveries.append(delivery)
 
-        monkeypatch.setattr(reconcile, "_read_flow_runs", _no_flow_runs)
-        # Every worker-lost candidate probes as adoptable.
-        monkeypatch.setattr(
-            reconcile, "_probe_candidates", lambda candidates: (candidates, [])
-        )
-        monkeypatch.setattr(reconcile, "dispatch_adoption", _dispatch)
-        monkeypatch.setattr(reconcile, "renew_lease", _renew)
-        monkeypatch.setattr(reconcile, "cancel_prefect_run", _cancel)
         monkeypatch.setattr(reconcile, "stop_job", self.stopped.append)
-        monkeypatch.setattr(reconcile, "release_lease", lambda _lease: None)
         monkeypatch.setattr(tick, "send_async", _send)
         monkeypatch.setattr(tick, "start_resume_turn", _resume)
 
@@ -100,7 +76,7 @@ class _Recorder:
 
         async def _pass(instance_id: uuid.UUID, health: tick.TickHealth) -> None:
             with as_instance(instance_id):
-                await tick.tick_once(health, MemoryTurnLog(), self.tasks.append)
+                await tick.tick_once(health, self.tasks.append)
 
         await asyncio.gather(
             *(_pass(i, h) for i, h in zip(instances, healths, strict=True))
@@ -146,7 +122,7 @@ def _running(db: Session, project: Any, *, age: dict[str, int], **extra: Any) ->
     return run
 
 
-def test_reconcile_and_sweep_claims_are_not_taken_twice(
+def test_the_sweep_and_the_delivery_claims_are_not_taken_twice(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings_module.settings, "run_max_duration", 60)
@@ -154,25 +130,16 @@ def test_reconcile_and_sweep_claims_are_not_taken_twice(
     user = add_user(engine_db)
     project = add_project(engine_db, user)
 
-    lost = [
-        _running(
-            engine_db,
-            project,
-            age={"created_at": 3600, "heartbeat_at": 600},
-            concurrency_lease_id=uuid.uuid4(),
-        )
-        for _ in range(3)
-    ]
     timed_out = [
         _running(
             engine_db,
             project,
-            age={"created_at": 3600, "started_at": 3600, "heartbeat_at": 1},
+            age={"created_at": 3600, "started_at": 3600},
             callback_url=_HOOK,
         )
         for _ in range(2)
     ]
-    watched = _running(engine_db, project, age={"started_at": 1, "heartbeat_at": 1})
+    watched = _running(engine_db, project, age={"started_at": 1})
     engine_db.add(
         RunJob(
             run_id=watched.id,
@@ -209,8 +176,6 @@ def test_reconcile_and_sweep_claims_are_not_taken_twice(
         engine_db.flush()
         settled_ids.append(monitor.id)
     engine_db.commit()
-    lost_ids = {run.id for run in lost}
-    lost_leases = {run.concurrency_lease_id for run in lost}
     timed_out_ids = {run.id for run in timed_out}
     early_id = early.id
 
@@ -219,12 +184,9 @@ def test_reconcile_and_sweep_claims_are_not_taken_twice(
     healths = asyncio.run(_two_rounds(rec, (instance_a, instance_b)))
 
     assert [h.total_failures for h in healths] == [0, 0]
-    assert Counter(rec.dispatched) == dict.fromkeys(lost_ids, 1)
-    assert Counter(rec.renewed) == dict.fromkeys(lost_leases, 1)
     assert Counter(cb.payload["run_id"] for cb in rec.callbacks) == {
         str(run_id): 1 for run_id in timed_out_ids
     }
-    assert Counter(rec.cancelled) == dict.fromkeys(timed_out_ids, 1)
     assert Counter(rec.stopped) == dict.fromkeys(timed_out_ids, 1)
     engine_db.expire_all()
     for run_id in timed_out_ids:
@@ -243,50 +205,6 @@ def test_reconcile_and_sweep_claims_are_not_taken_twice(
     delivered = Counter(i for d in rec.deliveries for i in d.monitor_ids)
     sibling_id = next(m.id for m in siblings if m.state == MonitorState.FIRED)
     assert delivered == dict.fromkeys([*settled_ids, sibling_id], 1)
-
-
-def test_a_pass_that_outlives_its_lease_does_not_act_on_a_row_another_took(
-    engine_db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Instance A claims a stale row, its lease lapses and B's pass takes the row.
-    A's per-row fence then loses: no second renewal or dispatch, and A's final
-    restamp leaves B's lease alone."""
-    rec = _Recorder(monkeypatch)
-    # B's dispatch must not freshen the row, or A would see nothing to adopt.
-    monkeypatch.setattr(reconcile, "bump_heartbeat", lambda _run_id: None)
-    project = add_project(engine_db, add_user(engine_db))
-    run = _running(
-        engine_db,
-        project,
-        age={"created_at": 3600, "heartbeat_at": 600},
-        concurrency_lease_id=uuid.uuid4(),
-    )
-    run_id = run.id
-
-    tokens_a = reconcile._claim_due_ids()
-    assert set(tokens_a) == {run_id}
-    with new_session() as db:
-        db.execute(
-            update(Run)
-            .where(Run.id == run_id)
-            .values(next_check_at=db_now(-STALE_AFTER))
-        )
-        db.commit()
-
-    async def _passes() -> None:
-        with as_instance(_live()):
-            await reconcile.reconcile_runs()  # B claims and dispatches
-        await reconcile._reconcile_claimed(tokens_a)  # A, past its lease
-
-    asyncio.run(_passes())
-    assert rec.dispatched == [run_id]
-    assert len(rec.renewed) == 1
-
-    with new_session() as db:
-        before = db.get(Run, run_id).next_check_at
-    reconcile._restamp(tokens_a)
-    with new_session() as db:
-        assert db.get(Run, run_id).next_check_at == before
 
 
 async def _two_rounds(
@@ -311,10 +229,9 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
             role="assistant",
             parts={"version": 1, "parts": []},
             status=MessageStatus.STREAMING,
-            heartbeat_at=db_now(),
         )
         claim_session = add_session(engine_db, user, project)
-        run = _running(engine_db, project, age={"heartbeat_at": 1})
+        run = _running(engine_db, project, age={"started_at": 1})
         monitor = AgentMonitor(
             session_id=claim_session.id,
             kind=MonitorKind.RUN,
@@ -325,6 +242,11 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
             claimed_by_instance_id=owner,
         )
         engine_db.add_all([message, monitor])
+        engine_db.flush()
+        job = jobs.enqueue(
+            engine_db, "turn", message.id, group_key=f"session:{session.id}"
+        )
+        job.heartbeat_at = db_now()
         engine_db.commit()
         return message.id, monitor.id
 
@@ -342,9 +264,9 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
         row = db.get(Instance, instance_a)
         row.heartbeat_at = db_now(-STALE_AFTER - timedelta(seconds=30))
         # The turn's own heartbeat is what the reaper reads for it.
-        db.get(AgentMessage, a_message).heartbeat_at = db_now(
-            -TURN_STALE_AFTER - timedelta(seconds=30)
-        )
+        db.scalars(
+            select(Job).where(Job.ref_id == a_message)
+        ).one().heartbeat_at = db_now(-TURN_STALE_AFTER - timedelta(seconds=30))
         db.commit()
     asyncio.run(rec.tick((instance_b,)))
 
@@ -374,7 +296,7 @@ def test_a_held_run_limits_lock_makes_the_sweep_a_no_op(
     run = _running(
         engine_db,
         project,
-        age={"started_at": 3600, "heartbeat_at": 1},
+        age={"started_at": 3600},
         callback_url=_HOOK,
     )
     run_id = run.id
@@ -389,6 +311,6 @@ def test_a_held_run_limits_lock_makes_the_sweep_a_no_op(
 
     assert blocked == []
     assert [cb.payload["run_id"] for cb in released] == [str(run_id)]
-    assert rec.cancelled == [run_id]
+    assert rec.stopped == [run_id]
     engine_db.expire_all()
     assert engine_db.get(Run, run_id).status == RunStatus.FAILED

@@ -12,7 +12,6 @@ next request.
 
 from pathlib import Path
 
-import httpx
 import pytest
 from pydantic_ai.messages import (
     ModelMessage,
@@ -22,28 +21,24 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent import tools
-from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
-from agent.deps import TurnDeps
-from agent.prompt import (
+from pypsa_app.backend.agent import tools
+from pypsa_app.backend.agent.context import TOOLSET_NAMES, TREE
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.prompt import (
     agent_text,
     instruction_blocks,
     skill_bodies,
     skill_catalog_text,
 )
-from agent.skill_tools import toolsets_in_effect
-from agent.subagents import REGISTRY, toolset_tool_names
-from agent_contract.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
-from tests.helpers.agent import backticked_tool_mentions, tool_names
+from pypsa_app.backend.agent.skill_tools import toolsets_in_effect
+from pypsa_app.backend.agent.subagents import REGISTRY, toolset_tool_names
+from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME
+from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
+from runner.percall.models import ExecConfig
+from tests.helpers.agent import backticked_tool_mentions, bare_deps, tool_names
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
-
-
-@pytest.fixture
-async def http():
-    async with httpx.AsyncClient() as client:
-        yield client
 
 
 def _project(stage: str = "scoping") -> ProjectDirInfo:
@@ -58,11 +53,8 @@ def _project(stage: str = "scoping") -> ProjectDirInfo:
     )
 
 
-def _deps(http: httpx.AsyncClient, *skills: str, **fields: object) -> TurnDeps:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+def _deps(*skills: str, **fields: object) -> TurnDeps:
+    deps = bare_deps(
         skills=set(skills),
         knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"),
     )
@@ -71,9 +63,8 @@ def _deps(http: httpx.AsyncClient, *skills: str, **fields: object) -> TurnDeps:
     return deps
 
 
-def _widest(http: httpx.AsyncClient, stage: str, *skills: str) -> TurnDeps:
+def _widest(stage: str, *skills: str) -> TurnDeps:
     return _deps(
-        http,
         *skills,
         project=_project(stage),
         exec_config=ExecConfig(
@@ -100,15 +91,13 @@ def test_the_monitor_heading_carries_the_live_run_rules() -> None:
     assert "a second read" in text
 
 
-def test_the_skill_blocks_follow_the_skills_in_effect(
-    http: httpx.AsyncClient,
-) -> None:
+def test_the_skill_blocks_follow_the_skills_in_effect() -> None:
     landing = TREE.render("landing-heading")
     stage = TREE.render("stage-scoping")
     toys = "Toy models (toymodels directory:"
 
     def text(*skills: str) -> str:
-        return "\n".join(instruction_blocks(_deps(http, *skills, project=_project())))
+        return "\n".join(instruction_blocks(_deps(*skills, project=_project())))
 
     assert landing in text()
     assert stage not in text()
@@ -118,17 +107,13 @@ def test_the_skill_blocks_follow_the_skills_in_effect(
     assert landing in text("study", "playground")
 
 
-def test_a_study_without_a_project_reads_the_chat_block(
-    http: httpx.AsyncClient,
-) -> None:
-    text = "\n".join(instruction_blocks(_deps(http, "study")))
+def test_a_study_without_a_project_reads_the_chat_block() -> None:
+    text = "\n".join(instruction_blocks(_deps("study")))
     assert TREE.render("chat") in text
     assert TREE.render("study-core") not in text
 
 
-async def test_a_skill_loaded_mid_turn_widens_the_next_request(
-    http: httpx.AsyncClient,
-) -> None:
+async def test_a_skill_loaded_mid_turn_widens_the_next_request() -> None:
     seen: list[tuple[str, set[str]]] = []
 
     def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -141,7 +126,7 @@ async def test_a_skill_loaded_mid_turn_widens_the_next_request(
             )
         return ModelResponse(parts=[TextPart("ok")])
 
-    deps = _deps(http, project=_project())
+    deps = _deps(project=_project())
     await tools.agent.run("build my case", deps=deps, model=FunctionModel(model))
 
     (before, tools_before), (after, tools_after) = seen
@@ -151,8 +136,8 @@ async def test_a_skill_loaded_mid_turn_widens_the_next_request(
     assert "read_artifact" in tools_after
 
 
-async def test_a_halt_strips_the_load_tool_too(http: httpx.AsyncClient) -> None:
-    deps = _deps(http, project=_project())
+async def test_a_halt_strips_the_load_tool_too() -> None:
+    deps = _deps(project=_project())
     assert LOAD_TOOL_NAME in await tool_names(deps)
 
     deps.halt = "a run is in flight"
@@ -160,8 +145,8 @@ async def test_a_halt_strips_the_load_tool_too(http: httpx.AsyncClient) -> None:
     assert await tool_names(deps) == set()
 
 
-async def test_the_halt_notice_closes_the_blocks(http: httpx.AsyncClient) -> None:
-    deps = _deps(http, project=_project(), instructions="Be brief.")
+async def test_the_halt_notice_closes_the_blocks() -> None:
+    deps = _deps(project=_project(), instructions="Be brief.")
     deps.halt = "a run is in flight"
 
     blocks = instruction_blocks(deps)
@@ -177,12 +162,10 @@ def test_every_toolset_bob_or_a_skill_names_is_known() -> None:
     assert set(tools.TOOLSETS) == TOOLSET_NAMES
 
 
-async def test_a_toolset_shows_only_while_bob_or_a_skill_names_it(
-    http: httpx.AsyncClient,
-) -> None:
-    plain = await tool_names(_widest(http, "post-oracle"))
-    study = await tool_names(_widest(http, "post-oracle", "study"))
-    playground = await tool_names(_widest(http, "post-oracle", "playground"))
+async def test_a_toolset_shows_only_while_bob_or_a_skill_names_it() -> None:
+    plain = await tool_names(_widest("post-oracle"))
+    study = await tool_names(_widest("post-oracle", "study"))
+    playground = await tool_names(_widest("post-oracle", "playground"))
 
     assert "plot_network" in plain & study & playground
     assert "submit_bundle" not in plain | playground
@@ -196,7 +179,7 @@ async def test_a_toolset_shows_only_while_bob_or_a_skill_names_it(
 
 @pytest.mark.parametrize("skills", [(), ("study",)])
 async def test_every_tool_mention_is_a_tool_the_turn_can_call(
-    http: httpx.AsyncClient, skills: tuple[str, ...]
+    skills: tuple[str, ...],
 ) -> None:
     """A backticked tool name in Bob's prompt that drifts from his toolsets
     breaks this test (the study's stage blocks are checked per stage in
@@ -207,19 +190,17 @@ async def test_every_tool_mention_is_a_tool_the_turn_can_call(
     )
     visible: set[str] = set()
     for stage in ("scoping", "pre-bundle", "post-oracle"):
-        visible |= await tool_names(_widest(http, stage, *skills))
+        visible |= await tool_names(_widest(stage, *skills))
     assert mentioned <= visible, mentioned - visible
 
 
-async def test_every_root_tool_mention_is_a_tool_some_turn_can_call(
-    http: httpx.AsyncClient,
-) -> None:
+async def test_every_root_tool_mention_is_a_tool_some_turn_can_call() -> None:
     """The root's tool names may come with a skill, never from nowhere."""
     mentioned = backticked_tool_mentions(TREE.system)
     visible: set[str] = set()
     for skills in ((), ("study",), ("playground",)):
         for stage in ("scoping", "pre-bundle", "post-oracle"):
-            visible |= await tool_names(_widest(http, stage, *skills))
+            visible |= await tool_names(_widest(stage, *skills))
     assert mentioned <= visible, mentioned - visible
 
 
@@ -245,13 +226,9 @@ def test_catalog_marks_an_invoked_skill_and_only_that_one() -> None:
     assert skill_catalog_text(frozenset()) == plain
 
 
-async def test_user_invocation_leaves_toolsets_and_bodies_unchanged(
-    http: httpx.AsyncClient,
-) -> None:
-    loaded = _deps(http, "study", project=_project())
-    invoked = _deps(
-        http, "study", project=_project(), invoked_skills=frozenset({"study"})
-    )
+async def test_user_invocation_leaves_toolsets_and_bodies_unchanged() -> None:
+    loaded = _deps("study", project=_project())
+    invoked = _deps("study", project=_project(), invoked_skills=frozenset({"study"}))
     assert toolsets_in_effect(loaded) == toolsets_in_effect(invoked)
     assert skill_bodies(loaded.skills) == skill_bodies(invoked.skills)
     assert await tool_names(loaded) == await tool_names(invoked)

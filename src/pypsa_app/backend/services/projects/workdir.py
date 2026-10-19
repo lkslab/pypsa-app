@@ -1,0 +1,54 @@
+"""A project's workdir over HTTP: the listing, one file, and an upload."""
+
+from __future__ import annotations
+
+import posixpath
+from typing import TYPE_CHECKING
+
+from pypsa_app.backend.kernel.workdir import (
+    list_workdir,
+    resolve_workdir_file,
+    write_workdir_file,
+)
+from pypsa_app.backend.schemas.project import (
+    WorkdirEntryResponse,
+    WorkdirListingResponse,
+)
+from pypsa_app.backend.utils.uploads import max_upload_bytes
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from pathlib import Path
+
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.kernel.workdir import WorkdirEntry
+    from pypsa_app.backend.models import Project
+
+
+def _entry_response(entry: WorkdirEntry) -> WorkdirEntryResponse:
+    return WorkdirEntryResponse(
+        name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
+    )
+
+
+def workdir_listing(project: Project, path: str) -> WorkdirListingResponse:
+    """The immediate children of the workdir directory at `path`."""
+    entries = [_entry_response(entry) for entry in list_workdir(project, path)]
+    normalized = posixpath.normpath(path)
+    return WorkdirListingResponse(
+        path="" if normalized == "." else normalized, entries=entries
+    )
+
+
+def workdir_file(project: Project, path: str) -> Path:
+    """The existing workdir file at `path`."""
+    return resolve_workdir_file(project, path)
+
+
+def upload_workdir_file(
+    db: Session, project: Project, path: str, chunks: Iterable[bytes]
+) -> WorkdirEntryResponse:
+    """Stream `chunks` to the workdir-relative `path` under the upload size limit."""
+    entry = write_workdir_file(db, project, path, chunks, max_upload_bytes())
+    return _entry_response(entry)

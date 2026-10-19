@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from sqlalchemy import delete
 
-from pypsa_app.backend import runtime_settings
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.kernel.workdir import (
     app_dir,
     ensure_app_dir,

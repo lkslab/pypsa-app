@@ -66,7 +66,7 @@ function LocationProbe() {
 
 const setup = ({
   projects = [project],
-  agent = "unavailable" as "unavailable" | "unconfigured" | "ready",
+  agent = "unconfigured" as "unconfigured" | "ready",
   mode = "server" as "server" | "local",
 } = {}) => {
   http.route("/api/v1/version/", { ...VERSION, mode, agent })

@@ -2,17 +2,16 @@
 
 from pathlib import Path
 
-import httpx
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent.deps import TurnDeps
-from agent.policy_researcher import policy_agent
-from agent.scope_tools import research_policy, scope_question
-from agent.scoper import ScopingBrief, scoper_agent
-from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
-from tests.helpers.agent import tool_names
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.policy_researcher import policy_agent
+from pypsa_app.backend.agent.scope_tools import research_policy, scope_question
+from pypsa_app.backend.agent.scoper import ScopingBrief, scoper_agent
+from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
+from tests.helpers.agent import bare_deps, tool_names
 from tests.test_agent_scoper import BRIEF
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -29,14 +28,10 @@ RAW_TOOLS = {
 
 
 @pytest.fixture
-async def deps():
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
-        )
+def deps() -> TurnDeps:
+    return bare_deps(
+        knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
+    )
 
 
 def _final(info: AgentInfo, kind: str, data: dict) -> ModelResponse:
@@ -161,7 +156,9 @@ async def test_scope_question_forwards_carriers(
         seen.update(kwargs)
         return ScopingBrief.model_validate(BRIEF)
 
-    monkeypatch.setattr("agent.scope_tools.run_scoper", fake_run_scoper)
+    monkeypatch.setattr(
+        "pypsa_app.backend.agent.scope_tools.run_scoper", fake_run_scoper
+    )
 
     result = await scope_question(
         _Ctx(deps),

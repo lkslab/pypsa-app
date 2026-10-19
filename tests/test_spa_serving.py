@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-import pypsa_app.backend.main as main_module
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import spa
 from pypsa_app.backend.main import create_app
 
 BUILD_COMMAND = "npm run build"
@@ -22,12 +22,12 @@ BUILD_COMMAND = "npm run build"
 def spa_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """A local-mode app whose SPA directory is an (initially empty) tmp dir.
 
-    Patched before create_app, because the /assets mount captures _SPA_DIR at
+    Patched before create_app, because the /assets mount captures SPA_DIR at
     app-build time.
     """
     spa_dir = tmp_path / "app"
-    monkeypatch.setattr(main_module, "_SPA_DIR", spa_dir)
-    monkeypatch.setattr(main_module, "_SPA_INDEX", spa_dir / "index.html")
+    monkeypatch.setattr(spa, "SPA_DIR", spa_dir)
+    monkeypatch.setattr(spa, "SPA_INDEX", spa_dir / "index.html")
 
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path / "data"))
@@ -63,8 +63,8 @@ def test_missing_build_warns_at_startup(
 ) -> None:
     """Startup logs a WARNING naming the build command when the build is absent."""
     spa_dir = tmp_path / "app"
-    monkeypatch.setattr(main_module, "_SPA_DIR", spa_dir)
-    monkeypatch.setattr(main_module, "_SPA_INDEX", spa_dir / "index.html")
+    monkeypatch.setattr(spa, "SPA_DIR", spa_dir)
+    monkeypatch.setattr(spa, "SPA_INDEX", spa_dir / "index.html")
 
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path / "data"))
@@ -73,7 +73,7 @@ def test_missing_build_warns_at_startup(
     )
 
     with (
-        caplog.at_level(logging.WARNING, logger="pypsa_app.backend.main"),
+        caplog.at_level(logging.WARNING, logger="pypsa_app.backend.boot"),
         TestClient(create_app()),
     ):
         pass

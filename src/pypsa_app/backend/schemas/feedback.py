@@ -6,24 +6,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.pagination import FilteredListParams
-from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.common import FilteredListParams, ListMeta
 
 FeedbackKind = Literal["rating", "bug", "idea", "other"]
 ReportKind = Literal["bug", "idea", "other"]
 FeedbackTag = Literal[
     "not_factual", "ignored_instructions", "wrong_data", "too_long", "other"
 ]
-
-# Single source for the chip ids a rating may carry, so the service validates
-# against the same tuple the schema's Literal enumerates.
-FEEDBACK_TAGS: tuple[str, ...] = (
-    "not_factual",
-    "ignored_instructions",
-    "wrong_data",
-    "too_long",
-    "other",
-)
 
 
 class FeedbackContext(BaseModel):

@@ -17,7 +17,8 @@ pytest.importorskip("microsandbox")
 import microsandbox
 from microsandbox import ImageNotFoundError, MicrosandboxError, PullPolicy
 
-from runner.vmimage import PreparedImage, VmImageError, prepare_image
+from runner.vmhost import VmImageError
+from runner.vmimage import PreparedImage, prepare_image
 
 _LOADED_TAG = "pypsa-app-vm:loaded"
 

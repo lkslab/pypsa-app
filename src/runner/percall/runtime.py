@@ -5,10 +5,11 @@
 `disabled` refuses every call, and `microvm` lazily imports `runner.percall.vm` so
 importing this module never requires the `microvm` extra. The `microvm`
 runtime also needs `VmSettings` (`runner.settings`), the VM host image/sizing
-settings shared with the run transport, and a `VmAdmission` capping its VMs.
+settings shared with the run transport, and the `VmCap` capping its VMs
+together with the run VMs.
 """
 
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -21,12 +22,13 @@ from runner.percall.executor import (
     JobClass,
     LocalExecutor,
 )
+from runner.percall.policy import MountPolicy
 
 if TYPE_CHECKING:
-    from runner.percall.admission import VmAdmission
     from runner.settings import VmSettings
+    from runner.vmlifecycle import VmCap
 
-Runtime = Literal["microvm", "disabled", "unsafe-process"]
+Runtime = Literal["microvm", "disabled", "unsafe-process", "exec-host"]
 
 
 class RuntimeHealth(BaseModel):
@@ -46,7 +48,7 @@ class ExecRuntime(Protocol):
     async def start(self) -> None: ...
     async def stop(self) -> None: ...
     def health(self) -> RuntimeHealth: ...
-    def executor_for(self, user_id: str) -> Executor: ...
+    def executor(self) -> Executor: ...
 
 
 class DisabledExecutor:
@@ -54,7 +56,7 @@ class DisabledExecutor:
 
     shadows_app_dir = False
 
-    async def run(  # noqa: PLR0913 Executor protocol surface
+    async def run(
         self,
         argv: list[str],  # noqa: ARG002 Executor protocol, unused when disabled
         cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
@@ -62,10 +64,8 @@ class DisabledExecutor:
         output_cap: int,  # noqa: ARG002 Executor protocol, unused when disabled
         *,
         job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
-        readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
         stage: Mapping[str, str] | None = None,  # noqa: ARG002 Executor protocol, unused
-        workdir_readonly: bool = False,  # noqa: ARG002 Executor protocol, unused
-        writable_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
+        policy: MountPolicy = MountPolicy(),  # noqa: ARG002 Executor protocol, unused
     ) -> ExecResult:
         return ExecResult(
             stdout="",
@@ -75,7 +75,7 @@ class DisabledExecutor:
             timed_out=False,
         )
 
-    async def stream(  # noqa: PLR0913 Executor protocol surface
+    async def stream(
         self,
         argv: list[str],  # noqa: ARG002 Executor protocol, unused when disabled
         cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
@@ -83,10 +83,8 @@ class DisabledExecutor:
         output_cap: int,  # noqa: ARG002 Executor protocol, unused when disabled
         *,
         job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
-        readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
         stage: Mapping[str, str] | None = None,  # noqa: ARG002 Executor protocol, unused
-        workdir_readonly: bool = False,  # noqa: ARG002 Executor protocol, unused
-        writable_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
+        policy: MountPolicy = MountPolicy(),  # noqa: ARG002 Executor protocol, unused
     ) -> AsyncGenerator[str | ExecResult]:
         yield ExecResult(
             stdout="",
@@ -102,7 +100,7 @@ class DisabledExecutor:
         content: str,  # noqa: ARG002 Executor protocol, unused when disabled
         cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
         *,
-        workdir_readonly: bool = False,  # noqa: ARG002 Executor protocol, unused
+        policy: MountPolicy = MountPolicy(),  # noqa: ARG002 Executor protocol, unused
     ) -> None:
         msg = "Code execution is disabled on this instance."
         raise ExecutorError(msg)
@@ -126,7 +124,7 @@ class ProcessRuntime:
     def health(self) -> RuntimeHealth:
         return RuntimeHealth(runtime="unsafe-process", kvm_available=None)
 
-    def executor_for(self, user_id: str) -> Executor:  # noqa: ARG002 no per-user state
+    def executor(self) -> Executor:
         return LocalExecutor()
 
 
@@ -145,20 +143,27 @@ class DisabledRuntime:
     def health(self) -> RuntimeHealth:
         return RuntimeHealth(runtime="disabled", kvm_available=None)
 
-    def executor_for(self, user_id: str) -> Executor:  # noqa: ARG002 no per-user state
+    def executor(self) -> Executor:
         return DisabledExecutor()
 
 
 def build_runtime(
-    name: Runtime, vm: "VmSettings", admission: "VmAdmission"
+    name: Runtime, vm: "VmSettings | None", cap: "VmCap | None"
 ) -> ExecRuntime:
-    """Build the `ExecRuntime` called `name`. `vm` and `admission` are only
-    used by the `microvm` runtime, but every caller passes them: the host
-    builds them together at boot."""
+    """Build the `ExecRuntime` called `name`, `microvm` needing `vm` and `cap`."""
     if name == "unsafe-process":
         return ProcessRuntime()
     if name == "disabled":
         return DisabledRuntime()
+    if name != "microvm":
+        msg = f"no in-process runtime for {name!r}"
+        raise RuntimeUnavailableError(msg)
+    if cap is None:
+        msg = "a VmCap is required for the microvm runtime"
+        raise RuntimeUnavailableError(msg)
+    if vm is None:
+        msg = "VM settings are required for the microvm runtime"
+        raise RuntimeUnavailableError(msg)
     try:
         # Lazy: the microvm extra is optional.
         from runner.percall import vm as vm_module  # noqa: PLC0415
@@ -170,4 +175,4 @@ def build_runtime(
             raise
         msg = "microsandbox is not installed, install the microvm extra"
         raise RuntimeUnavailableError(msg) from e
-    return vm_module.MicroVMRuntime(vm, admission)
+    return vm_module.MicroVMRuntime(vm, cap)

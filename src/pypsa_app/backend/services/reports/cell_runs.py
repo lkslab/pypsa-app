@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 import re
 import uuid
-from datetime import UTC, timedelta
+from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
-from agent_contract.schemas import CellRunJob
-from pypsa_app.backend.auth.credentials import mint_scoped_credential
+from pypsa_app.backend import jobs
 from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
@@ -25,16 +24,21 @@ from pypsa_app.backend.kernel.workdir import (
     read_report_outputs,
     write_report_outputs,
 )
-from pypsa_app.backend.models import Project, Report, ReportCellRun, ReportRunStatus
+from pypsa_app.backend.models import (
+    Job,
+    Project,
+    Report,
+    ReportCellRun,
+    ReportRunStatus,
+)
+from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
-from pypsa_app.backend.services import execution
-from pypsa_app.backend.services.agent.turn_spec import (
+from pypsa_app.backend.services.agent.turn_input import (
     exec_payload,
     live_run_id,
     project_networks_payload,
-    resolve_app_url,
 )
-from pypsa_app.backend.services.execution import ExecutionHostError
+from pypsa_app.backend.services.reports.run_sink import REASON_MAX
 from pypsa_app.backend.settings import settings
 from runner.percall.cell_run import CellRunRequest, CellSpec
 from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
@@ -55,7 +59,7 @@ _STALE_REASON = "The execution host stopped reporting this run"
 
 
 class ReportExecDisabledError(DomainError):
-    """Report cell execution is off instance-wide (`agent_exec_active`)."""
+    """Report cell execution is off instance-wide (`exec_active`)."""
 
     status_code = 503
 
@@ -233,6 +237,7 @@ def _run_of(row: ReportCellRun) -> ReportRun:
         index=row.cell_index,
         reason=row.reason,
         current=row.current,
+        cancelling=row.cancelling,
     )
 
 
@@ -252,15 +257,39 @@ def load_outputs(db: Session, report: Report) -> ReportOutputs:
     return ReportOutputs(run=_run_of(row) if row is not None else None, cells=cells)
 
 
-def _guarded_stop(db: Session, report_id: uuid.UUID) -> None:
-    db.execute(
-        update(ReportCellRun)
-        .where(
+def _stop_running(
+    db: Session,
+    report_id: uuid.UUID,
+    *,
+    status: ReportRunStatus,
+    settle_held: bool = False,
+) -> None:
+    """End the report's running row, flagging its job to cancel.
+
+    A job no worker holds closes at once and its row settles at ``status``. A held
+    job is left to its worker to settle, unless ``settle_held`` settles the row now.
+    The caller commits.
+    """
+    running = db.scalars(
+        select(ReportCellRun.id).where(
             ReportCellRun.report_id == report_id,
             ReportCellRun.status == ReportRunStatus.RUNNING,
         )
-        .values(status=ReportRunStatus.STOPPED, finished_at=db_now())
-    )
+    ).all()
+    for run_id in running:
+        target = jobs.request_cancel(db, "cell_run", run_id)
+        if target.held and not settle_held:
+            continue
+        db.execute(
+            update(ReportCellRun)
+            .where(
+                ReportCellRun.id == run_id,
+                ReportCellRun.status == ReportRunStatus.RUNNING,
+            )
+            .values(status=status, finished_at=db_now())
+        )
+        if not target.held:
+            jobs.mark_done(db, "cell_run", run_id)
 
 
 def fence_report(db: Session, report_id: uuid.UUID) -> bool:
@@ -282,220 +311,206 @@ def fence_report(db: Session, report_id: uuid.UUID) -> bool:
     )
 
 
-# ── entry points ─────────────────────────────────────────────────────────────
-def _begin_run(
-    report_id: uuid.UUID,
-    run_id: uuid.UUID,
-    upto: int | None,
-    user_id: uuid.UUID,
+def _cell_request(
+    db: Session,
+    project: Project,
+    cells: list[dict[str, Any]],
     payload_exec: dict[str, Any],
-) -> tuple[CellRunRequest, ReportRun]:
-    """The start transaction: fence the report, supersede, insert, seed the sidecar.
+) -> CellRunRequest:
+    networks = project_networks_payload(project)
+    return CellRunRequest(
+        cells=[CellSpec.model_validate(c) for c in cells],
+        exec=ExecConfig.model_validate(payload_exec),
+        project=ExecProject(
+            project_id=str(project.id),
+            workdir=str(project_dir(project)),
+            networks=[ProjectNetworkInfo.model_validate(n) for n in networks],
+            live_run_id=live_run_id(db, project.id),
+        ),
+    )
 
-    The guarded write on the report row is the fence, so starts on one report serialise.
+
+@dataclass(frozen=True)
+class BegunCellRun:
+    """A claimed cell run: the report it belongs to and what to run."""
+
+    report_id: uuid.UUID
+    request: CellRunRequest
+
+
+def begin_cell_run(run_id: uuid.UUID) -> BegunCellRun | None:
+    """Claim ``run_id``'s cell run for the worker, rebuilding its request from the row.
+
+    None when there is nothing to run, the job marked done. A second attempt
+    settles the row ERROR, since a cell run is never re-run.
     """
     with new_session() as db:
-        report = db.get(Report, report_id) if fence_report(db, report_id) else None
-        if report is None:
-            db.rollback()
-            raise ReportGoneError
-        project = report.project
-
-        cells = extract_cells(read_report_file(project, report_id))
-        if not cells:
-            raise ReportNoCellsError
-        if upto is not None and not (0 <= upto < len(cells)):
-            raise ReportRunRangeError(upto, len(cells))
-        total = (upto + 1) if upto is not None else len(cells)
-
-        db.execute(
-            delete(ReportCellRun).where(
-                ReportCellRun.report_id == report_id,
-                ReportCellRun.status != ReportRunStatus.RUNNING,
-            )
-        )
-        db.execute(
-            update(ReportCellRun)
-            .where(
-                ReportCellRun.report_id == report_id,
-                ReportCellRun.status == ReportRunStatus.RUNNING,
-            )
-            .values(status=ReportRunStatus.SUPERSEDED, finished_at=db_now())
-        )
-        row = ReportCellRun(
-            id=run_id,
-            report_id=report_id,
-            status=ReportRunStatus.RUNNING,
-            total=total,
-            heartbeat_at=db_now(),
-            # The db clock, like the reaper's comparisons and the hand-over order.
-            created_at=db_now(),
-        )
-        db.add(row)
-        try:
-            db.flush()
-        except IntegrityError:
-            db.rollback()
-            raise ReportRunConflictError from None
-        db.refresh(row)
-
-        # The full document's length: the push route drops writes past it.
-        entries = _carry_over(read_report_outputs(project, report_id), cells)
-        write_report_outputs(
-            project,
-            report_id,
-            {
-                "cells": [
-                    ReportCellEntry.model_validate(e).model_dump() for e in entries
-                ]
-            },
-        )
-        networks = project_networks_payload(project)
-        request = CellRunRequest(
-            user_id=str(user_id),
-            cells=[CellSpec.model_validate(c) for c in cells[:total]],
-            exec=ExecConfig.model_validate(payload_exec),
-            project=ExecProject(
-                project_id=str(project.id),
-                workdir=str(project_dir(project)),
-                networks=[ProjectNetworkInfo.model_validate(n) for n in networks],
-                live_run_id=live_run_id(db, project.id),
-            ),
-        )
-        run = _run_of(row)
-        db.commit()
-    return request, run
-
-
-def _settle_handover_failure(run_id: uuid.UUID, detail: str) -> ReportRun | None:
-    """Error the row if it is still running, and return it as it now stands."""
-    with new_session() as db:
-        db.execute(
-            update(ReportCellRun)
-            .where(
-                ReportCellRun.id == run_id,
-                ReportCellRun.status == ReportRunStatus.RUNNING,
-            )
-            .values(
-                status=ReportRunStatus.ERROR, reason=detail[:500], finished_at=db_now()
-            )
-        )
-        db.commit()
         row = db.get(ReportCellRun, run_id)
-        return _run_of(row) if row is not None else None
+        job = jobs.open_job(db, "cell_run", run_id)
+        reason: str | None = None
+        if row is None or row.status != ReportRunStatus.RUNNING:
+            pass
+        elif job is not None and job.attempts > 1:
+            reason = _STALE_REASON
+        elif (payload_exec := exec_payload()) is None:
+            reason = ReportExecDisabledError().detail
+        else:
+            report = db.get(Report, row.report_id)
+            if report is not None and row.cells:
+                return BegunCellRun(
+                    report.id,
+                    _cell_request(db, report.project, row.cells, payload_exec),
+                )
+            reason = "The run has no report or cells left to run"
+        if reason is not None:
+            db.execute(
+                update(ReportCellRun)
+                .where(
+                    ReportCellRun.id == run_id,
+                    ReportCellRun.status == ReportRunStatus.RUNNING,
+                )
+                .values(
+                    status=ReportRunStatus.ERROR,
+                    reason=reason[:REASON_MAX],
+                    finished_at=db_now(),
+                )
+            )
+        jobs.mark_done(db, "cell_run", run_id)
+        db.commit()
+        return None
 
 
-async def start_run(
-    report_id: uuid.UUID,
-    project: Project,
-    upto: int | None,
-    *,
-    user_id: uuid.UUID,
-) -> ReportRun:
+# ── entry points ─────────────────────────────────────────────────────────────
+def start_run(db: Session, report: Report, upto: int | None) -> ReportRun:
     """Start a fresh run up to cell `upto` (all when None), superseding any running one.
 
-    An agent that cannot take the job leaves the row `error`, still returned.
+    Inserts the row and its `cell_run` job and commits. The guarded write on the
+    report row fences, so starts on one report serialise.
     """
-    payload_exec = exec_payload()
-    if payload_exec is None:
+    if exec_payload() is None:
         raise ReportExecDisabledError
+    report_id = report.id
+    if not fence_report(db, report_id):
+        db.rollback()
+        raise ReportGoneError
+    project = report.project
+
+    cells = extract_cells(read_report_file(project, report_id))
+    if not cells:
+        raise ReportNoCellsError
+    if upto is not None and not (0 <= upto < len(cells)):
+        raise ReportRunRangeError(upto, len(cells))
+    total = (upto + 1) if upto is not None else len(cells)
+
+    db.execute(
+        delete(ReportCellRun).where(
+            ReportCellRun.report_id == report_id,
+            ReportCellRun.status != ReportRunStatus.RUNNING,
+        )
+    )
+    # The old run leaves RUNNING now so the one-running-row index admits the new row.
+    _stop_running(db, report_id, status=ReportRunStatus.SUPERSEDED, settle_held=True)
     run_id = uuid.uuid4()
-    push_url = f"{resolve_app_url()}/api/v1/reports/{report_id}/runs/{run_id}/push"
-    token = mint_scoped_credential(user_id, project.id, run_id, kind="report_run")
+    row = ReportCellRun(
+        id=run_id,
+        report_id=report_id,
+        status=ReportRunStatus.RUNNING,
+        total=total,
+        cells=cells[:total],
+        # The db clock, like the reaper's comparisons.
+        created_at=db_now(),
+    )
+    db.add(row)
+    jobs.enqueue(db, "cell_run", run_id, group_key=f"report:{report_id}")
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise ReportRunConflictError from None
+    db.refresh(row)
 
-    async def begin_and_hand_over() -> ReportRun:
-        request, run = await asyncio.to_thread(
-            _begin_run, report_id, run_id, upto, user_id, payload_exec
-        )
-        job = CellRunJob(
-            run_id=str(run_id),
-            report_id=str(report_id),
-            push_url=push_url,
-            token=token,
-            timeout=settings.report_run_job_timeout,
-            ordered_at=run.started.replace(tzinfo=UTC).timestamp(),
-            run=request,
-        )
-        try:
-            await execution.start_cell_run(job)
-        except ExecutionHostError as e:
-            settled = await asyncio.to_thread(
-                _settle_handover_failure, run_id, e.detail
-            )
-            return settled or run
-        return run
-
-    # One shielded task covers the commit, the hand-over and the error settle,
-    # so a cancelled request can neither leave a RUNNING row no job received
-    # nor orphan the task's exception.
-    task = asyncio.create_task(begin_and_hand_over())
-    task.add_done_callback(lambda t: t.cancelled() or t.exception())
-    return await asyncio.shield(task)
+    entries = _carry_over(read_report_outputs(project, report_id), cells)
+    write_report_outputs(
+        project,
+        report_id,
+        {"cells": [ReportCellEntry.model_validate(e).model_dump() for e in entries]},
+    )
+    run = _run_of(row)
+    db.commit()
+    return run
 
 
 def stop_run(db: Session, report: Report) -> ReportOutputs:
-    """Stop `report`'s running run, a no-op when nothing is running."""
-    _guarded_stop(db, report.id)
+    """Stop `report`'s running run, a no-op when nothing is running.
+
+    A run on a held job stays running, `cancelling`, until its worker settles it.
+    """
+    _stop_running(db, report.id, status=ReportRunStatus.STOPPED)
     db.commit()
     return load_outputs(db, report)
 
 
-def clear_outputs(db: Session, report: Report) -> None:
+def clear_outputs(db: Session, report: Report) -> MessageResponse:
     """Stop any running run, delete every run row, then delete the sidecar."""
     project = report.project
     report_id = report.id
     fence_report(db, report_id)
-    _guarded_stop(db, report_id)
+    _stop_running(db, report_id, status=ReportRunStatus.STOPPED)
     db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
     db.commit()
     delete_report_outputs(project, report_id)
+    return MessageResponse(message="Report outputs cleared")
 
 
 def reap_stale_report_runs(db: Session) -> int:
     """Settle running rows whose job is gone and return the count, the caller commits.
 
-    Past the backstop a row is `timeout`, otherwise a stale heartbeat makes it `error`.
+    Past the backstop a row is `timeout`, otherwise a job heartbeat older than
+    `REPORT_RUN_STALE_AFTER` makes it `error`. The jobs close either way.
     """
     backstop = timedelta(seconds=settings.report_run_job_timeout)
     backstop += REPORT_RUN_BACKSTOP_SLACK
     running = ReportCellRun.status == ReportRunStatus.RUNNING
-    timed_out = cast(
-        "CursorResult[Any]",
-        db.execute(
-            update(ReportCellRun)
-            .where(running, ReportCellRun.created_at < db_now(-backstop))
-            .values(
-                status=ReportRunStatus.TIMEOUT,
-                reason=_TIMEOUT_REASON,
-                finished_at=db_now(),
-            )
-        ),
-    ).rowcount
-    stale = cast(
-        "CursorResult[Any]",
-        db.execute(
-            update(ReportCellRun)
-            .where(
-                running, ReportCellRun.heartbeat_at < db_now(-REPORT_RUN_STALE_AFTER)
-            )
-            .values(
-                status=ReportRunStatus.ERROR,
-                reason=_STALE_REASON,
-                finished_at=db_now(),
-            )
-        ),
-    ).rowcount
-    return timed_out + stale
+    timed_out = db.scalars(
+        select(ReportCellRun.id).where(
+            running, ReportCellRun.created_at < db_now(-backstop)
+        )
+    ).all()
+    stale = db.scalars(
+        select(Job.ref_id).where(
+            Job.kind == "cell_run",
+            Job.done_at.is_(None),
+            Job.heartbeat_at < db_now(-REPORT_RUN_STALE_AFTER),
+        )
+    ).all()
+    reaped = 0
+    for run_ids, status, reason in (
+        (timed_out, ReportRunStatus.TIMEOUT, _TIMEOUT_REASON),
+        (stale, ReportRunStatus.ERROR, _STALE_REASON),
+    ):
+        for run_id in run_ids:
+            reaped += cast(
+                "CursorResult[Any]",
+                db.execute(
+                    update(ReportCellRun)
+                    .where(ReportCellRun.id == run_id, running)
+                    .values(status=status, reason=reason, finished_at=db_now())
+                ),
+            ).rowcount
+            jobs.mark_done(db, "cell_run", run_id)
+    return reaped
 
 
 __all__ = [
     "REPORT_RUN_BACKSTOP_SLACK",
     "REPORT_RUN_STALE_AFTER",
+    "BegunCellRun",
     "ReportExecDisabledError",
     "ReportGoneError",
     "ReportNoCellsError",
     "ReportRunConflictError",
     "ReportRunRangeError",
+    "begin_cell_run",
     "clear_outputs",
     "extract_cells",
     "fence_report",

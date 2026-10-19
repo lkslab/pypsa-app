@@ -3,14 +3,13 @@
 import logging
 import urllib.parse
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self, cast
 
 from platformdirs import user_data_dir
-from pydantic import Field, model_validator
+from pydantic import Field, PrivateAttr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from pypsa_app.backend.workflows.profile import get_profile
-from runner.settings import VmSettings
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +24,10 @@ SESSION_COOKIE_NAME = "pypsa_session"
 DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
+# The job kinds a worker can claim, one per business row type.
+JobKind = Literal["run", "task", "turn", "cell_run"]
+JOB_KINDS: tuple[JobKind, ...] = ("run", "task", "turn", "cell_run")
+
 # Database pool settings (PostgreSQL only)
 DB_POOL_SIZE = 20
 DB_MAX_OVERFLOW = 30
@@ -33,6 +36,13 @@ DB_POOL_RECYCLE = 3600
 
 
 class Settings(BaseSettings):
+    """Process configuration.
+
+    Mode becomes policy only here, as derived values and properties on this class.
+    """
+
+    _runs_enabled: bool = PrivateAttr()
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -107,6 +117,13 @@ class Settings(BaseSettings):
             "always uses the profile's pinned ref."
         ),
         json_schema_extra={"category": "Application"},
+    )
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://localhost:5174",
+        description=(
+            "Comma-separated list of allowed CORS origins for the separate frontend"
+        ),
+        json_schema_extra={"server_only": True, "category": "Application"},
     )
 
     @property
@@ -278,32 +295,36 @@ class Settings(BaseSettings):
         return self.mode == "local"
 
     @property
+    def redis_enabled(self) -> bool:
+        """Redis backs the cache, sessions and the turn log when a URL is set."""
+        return self.redis_url is not None
+
+    @property
+    def backends_editable(self) -> bool:
+        """The app may edit its own backends file, server mode leaves it to ops."""
+        return self.mode == "local"
+
+    @property
+    def data_dir_confined(self) -> bool:
+        """File paths must stay under `data_dir`, except in local mode."""
+        return self.mode == "server"
+
+    @property
     def auth_enabled(self) -> bool:
         """Auth is on in server mode, off in local mode."""
         return self.mode == "server"
 
     @property
     def oidc_enabled(self) -> bool:
-        """OIDC needs an issuer, client id and secret, mirroring agent_enabled."""
+        """OIDC needs an issuer, client id and secret."""
         return bool(
             self.oidc_issuer_url and self.oidc_client_id and self.oidc_client_secret
         )
 
     @property
     def runs_enabled(self) -> bool:
-        """Local mode always runs on the vendored deps, server needs a backend.
-
-        Server mode counts either a configured `run_runtime` (the worker
-        executes runs directly on its own host, no backends file needed) or
-        a backends file's mere existence, not a full parse, so `Settings`
-        stays free of the `services` layer (`load_backends_file` lives there
-        and does the real parse and validation). This only gates router
-        mounting and the boot-time checks below it, both of which tolerate a
-        backends file that declares zero live backends.
-        """
-        if self.is_local:
-            return True
-        return self.run_runtime != "disabled" or self.backends_file_path.exists()
+        """Whether runs are on, decided once at construction (`decide_runs_enabled`)."""
+        return self._runs_enabled
 
     @property
     def ratelimit_active(self) -> bool:
@@ -322,39 +343,55 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Networks"},
     )
 
-    # Tasks
-    prefect_api_url: str | None = Field(
-        default=None,
+    # Worker
+    worker_kinds: str = Field(
+        default="run,task,turn,cell_run",
         description=(
-            "Prefect API URL the app submits background flows to "
-            "(e.g. http://prefect-server:4200/api). Server mode only: "
-            "local mode runs an ephemeral Prefect under data_dir and "
-            "requires this unset."
+            "Comma-separated job kinds this worker claims, a subset of "
+            "'run', 'task', 'turn' and 'cell_run'."
         ),
-        json_schema_extra={"server_only": True, "category": "Tasks"},
+        json_schema_extra={"category": "Worker"},
     )
-    worker_concurrency: int = Field(
+    worker_runs: int = Field(
         default=2,
-        ge=1,
+        ge=0,
         description=(
-            "How many background task flows (imports, workflow clones) one "
-            "serve loop executes at once. Plots are served synchronously, "
-            "not queued as flows."
+            "How many workflow runs one worker executes at once. Every run, "
+            "local or HPC, only launches and polls a compute backend job, so "
+            "a server worker can afford more than one. 0 never claims runs."
         ),
-        json_schema_extra={"category": "Tasks"},
+        json_schema_extra={"category": "Worker"},
+    )
+    worker_tasks: int = Field(
+        default=2,
+        ge=0,
+        description=(
+            "How many short tasks (imports, workflow clones) one worker "
+            "executes at once. 0 never claims tasks."
+        ),
+        json_schema_extra={"category": "Worker"},
+    )
+    worker_turns: int = Field(
+        default=4,
+        ge=0,
+        description=(
+            "How many agent turns one worker executes at once. Turns run in "
+            "the worker process and mostly wait on the model. 0 never claims "
+            "turns."
+        ),
+        json_schema_extra={"category": "Worker"},
+    )
+    worker_cell_runs: int = Field(
+        default=2,
+        ge=0,
+        description=(
+            "How many report cell runs one worker executes at once. 0 never "
+            "claims cell runs."
+        ),
+        json_schema_extra={"category": "Worker"},
     )
 
     # Runs
-    run_concurrency: int = Field(
-        default=1,
-        ge=1,
-        description=(
-            "How many workflow runs execute at once. Every run, local or "
-            "HPC, only launches and polls a compute backend job, so a "
-            "server worker can afford far more than one."
-        ),
-        json_schema_extra={"category": "Runs"},
-    )
     run_sync_interval: float = Field(
         default=10.0,
         description=(
@@ -389,35 +426,6 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
-    run_vm_slots: int = Field(
-        default=1,
-        ge=1,
-        description=(
-            "Size of the 'run-vm-slots' Prefect global concurrency limit: how "
-            "many run VMs may exist on the worker's host at once. Applies "
-            "only to backends reporting the microvm runtime."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_runtime: Literal["disabled", "unsafe-process", "microvm"] = Field(
-        default="disabled",
-        description=(
-            "The confinement a run executes under on the worker: 'disabled' "
-            "refuses to launch runs at all, 'unsafe-process' runs them "
-            "unconfined on the worker's host, 'microvm' runs them in an "
-            "ephemeral microVM. Local mode always resolves to "
-            "'unsafe-process' (see resolved_run_runtime)."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-
-    @property
-    def resolved_run_runtime(self) -> Literal["disabled", "unsafe-process", "microvm"]:
-        """`run_runtime`, pinned to 'unsafe-process' in local mode."""
-        if self.is_local:
-            return "unsafe-process"
-        return self.run_runtime
-
     callback_url_allowed_domains: str = Field(
         default="",
         description=(
@@ -454,47 +462,52 @@ class Settings(BaseSettings):
             return Path(self.backends_file)
         return self.data_dir_path / "backends.yaml"
 
+    # Execution
+    exec_runtime: Literal["disabled", "unsafe-process", "microvm"] = Field(
+        default="disabled",
+        description=(
+            "The runtime the exec host runs jobs and tool calls under, which "
+            "this app expects it to report: 'disabled' refuses runs and tool "
+            "calls, 'unsafe-process' runs them unconfined on the exec host, "
+            "'microvm' runs each in an ephemeral microVM. Local mode always "
+            "resolves to 'unsafe-process' (see resolved_exec_runtime)."
+        ),
+        json_schema_extra={"server_only": True, "category": "Execution"},
+    )
+    exec_host_url: str | None = Field(
+        default=None,
+        description=(
+            "Base URL of the exec host that runs jobs and tool calls. "
+            "Required in server mode when EXEC_RUNTIME is not 'disabled'."
+        ),
+        json_schema_extra={"server_only": True, "category": "Execution"},
+    )
+    exec_host_secret: str | None = Field(
+        default=None,
+        description=(
+            "Bearer secret the exec host requires; shared with it. "
+            "Required whenever EXEC_HOST_URL is set."
+        ),
+        json_schema_extra={"server_only": True, "category": "Execution"},
+    )
+
+    @property
+    def resolved_exec_runtime(self) -> Literal["disabled", "unsafe-process", "microvm"]:
+        """`exec_runtime`, pinned to 'unsafe-process' in local mode."""
+        if self.is_local:
+            return "unsafe-process"
+        return self.exec_runtime
+
+    @property
+    def exec_active(self) -> bool:
+        """Whether job and tool-call execution is available at all."""
+        return self.resolved_exec_runtime != "disabled"
+
     # Agent
-    agent_service_url: str | None = Field(
-        default=None,
-        description=(
-            "URL of the agent service (e.g. http://agent:8000). "
-            "Unset disables the assistant."
-        ),
-        json_schema_extra={"server_only": True, "category": "Agent"},
-    )
-    agent_service_secret: str | None = Field(
-        default=None,
-        description=(
-            "Shared secret signing scoped agent credentials, honored on the "
-            "back-channel and on marked public routes."
-        ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
-    )
-    agent_app_url: str | None = Field(
-        default=None,
-        description=(
-            "URL the agent service uses to reach the app API. Required whenever "
-            "AGENT_SERVICE_URL is set."
-        ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
-    )
     agent_llm_api_key: str | None = Field(
         default=None,
         description="API key for the LLM provider. Optional for local endpoints.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_llm_base_url: str = Field(
         default="https://openrouter.ai/api/v1",
@@ -503,65 +516,27 @@ class Settings(BaseSettings):
             "reaches every provider through one key. "
             "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
         ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_turn_timeout: int = Field(
         default=600,
         description="Wall clock limit in seconds for one agent turn.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
-    )
-    agent_exec_runtime: Literal["microvm", "disabled", "unsafe-process"] = Field(
-        default="disabled",
-        description=(
-            "Runtime the assistant's tool calls execute under. Must equal "
-            "the agent service's own AGENT_EXEC_RUNTIME setting. "
-            "unsafe-process runs model code unconfined on the host, keep "
-            "off shared or public deployments; disabled refuses every tool "
-            "call. While a run is live on the project, microvm mounts the "
-            "workdir read-only; unsafe-process cannot (the shell is "
-            "unconfined), so there only the file tools and routes refuse "
-            "writes."
-        ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_exec_timeout: int = Field(
         default=120,
         description="Wall clock limit in seconds for one execution tool call.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_exec_output_cap: int = Field(
         default=32768,
         description="Max bytes of combined stdout/stderr kept per execution call.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_exec_python: str = Field(
         default="python3",
         description="Interpreter used for the run_python tool.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_dryrun_timeout: int = Field(
         default=900,
@@ -571,11 +546,7 @@ class Settings(BaseSettings):
             "diagnostician's, or the submission check before a bundle runs); "
             "the first on a fresh checkout also installs its pixi environment."
         ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_session_file_max_bytes: int = Field(
         default=2 * 1024 * 1024,
@@ -583,11 +554,7 @@ class Settings(BaseSettings):
             "Max size of one file an agent writes into its session's files "
             "dir, the sources of a bundle's data changes."
         ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     report_run_timeout: int = Field(
         default=600,
@@ -601,11 +568,7 @@ class Settings(BaseSettings):
             "GitHub token for cloning the private knowledge base repo. "
             "Unset relies on ambient git credentials."
         ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
 
     @property
@@ -613,26 +576,7 @@ class Settings(BaseSettings):
         """The outer bound on one report run, past the driver's own timeout."""
         return self.report_run_timeout + 30
 
-    @property
-    def agent_enabled(self) -> bool:
-        """The assistant needs both a service to call and a secret to sign with."""
-        return bool(self.agent_service_url and self.agent_service_secret)
-
-    @property
-    def resolved_agent_exec_runtime(
-        self,
-    ) -> Literal["microvm", "disabled", "unsafe-process"]:
-        """Local mode always runs unconfined; server mode honours the setting."""
-        if self.is_local:
-            return "unsafe-process"
-        return self.agent_exec_runtime
-
-    @property
-    def agent_exec_active(self) -> bool:
-        """Whether the assistant's tool-call exec is available at all."""
-        return self.resolved_agent_exec_runtime != "disabled"
-
-    # Caching
+    # Redis
     redis_url: str | None = Field(
         default=None,
         description="Redis connection URL for caching (optional)",
@@ -704,7 +648,7 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )
 
-    # SMTP
+    # Email
     smtp_host: str | None = Field(
         default=None,
         description="SMTP server hostname (enables email notifications when set)",
@@ -761,14 +705,6 @@ class Settings(BaseSettings):
         """Whether SMTP email notifications are configured."""
         return self.smtp_host is not None
 
-    cors_origins: str = Field(
-        default="http://localhost:5173,http://localhost:5174",
-        description=(
-            "Comma-separated list of allowed CORS origins for the separate frontend"
-        ),
-        json_schema_extra={"server_only": True, "category": "Application"},
-    )
-
     # Sharing
     sharing_instance_visible_enabled: bool = Field(
         default=True,
@@ -791,6 +727,35 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
+    def validate_worker_kinds(self) -> Self:
+        unknown = sorted(set(self._parse_worker_kinds()) - set(JOB_KINDS))
+        if unknown or not self._parse_worker_kinds():
+            msg = (
+                f"WORKER_KINDS {self.worker_kinds!r} must name one or more of "
+                f"{', '.join(JOB_KINDS)}"
+            )
+            raise ValueError(msg)
+        return self
+
+    def _parse_worker_kinds(self) -> list[str]:
+        return [k.strip() for k in self.worker_kinds.split(",") if k.strip()]
+
+    @property
+    def worker_kind_set(self) -> frozenset[JobKind]:
+        """The job kinds this worker may claim."""
+        return frozenset(cast("JobKind", k) for k in self._parse_worker_kinds())
+
+    @property
+    def worker_caps(self) -> dict[JobKind, int]:
+        """Concurrent jobs per kind; a kind capped at 0 is never claimed."""
+        return {
+            "run": self.worker_runs,
+            "task": self.worker_tasks,
+            "turn": self.worker_turns,
+            "cell_run": self.worker_cell_runs,
+        }
+
+    @model_validator(mode="after")
     def validate_knowledge_dir(self) -> Self:
         if self.knowledge_dir and not (self.knowledge_path / "topics").is_dir():
             msg = (
@@ -809,32 +774,25 @@ class Settings(BaseSettings):
                 if field in self.model_fields_set:
                     msg = f"{field.upper()} is a server-mode setting and MODE=local"
                     raise ValueError(msg)
-            # VM_* lives on its own settings class (runner.settings.VmSettings),
-            # not a Settings field, so the server-only matrix above can't see
-            # it; reject any explicitly-set VM_* the same way.
-            vm = VmSettings()
-            for name in vm.model_fields_set:
-                msg = f"VM_{name.upper()} is a server-mode setting and MODE=local"
-                raise ValueError(msg)
             return self
 
         # Server mode requires the full stack. Auth is always on and the first-run
         # setup page provisions the initial admin, so no auth method is set in env.
-        # Construct once here so a malformed VM_* config (e.g. a relative
-        # VM_CACHE_DIR) fails at boot for every server-mode config, not just
-        # RUN_RUNTIME=microvm (validate_microvm_run_runtime below adds the
-        # microvm-only requirements: VM_IMAGE and VM_PIXI_CACHE_DIR must be set).
-        VmSettings()
         if not self.database_url.startswith("postgresql"):
             msg = "DATABASE_URL must be a postgresql URL for MODE=server"
             raise ValueError(msg)
         if not self.redis_url:
             msg = "REDIS_URL is required for MODE=server"
             raise ValueError(msg)
-        # Scoped to agent_service_url rather than agent_enabled. A server
-        # without the assistant configured at all needs no app URL either.
-        if self.agent_service_url and not self.agent_app_url:
-            msg = "AGENT_APP_URL is required when AGENT_SERVICE_URL is set"
+        needs_exec_host = self.exec_runtime != "disabled"
+        if (needs_exec_host or self.exec_host_url) and not (
+            self.exec_host_url and self.exec_host_secret
+        ):
+            msg = (
+                "EXEC_HOST_URL and EXEC_HOST_SECRET are required when "
+                "EXEC_RUNTIME is not 'disabled', and EXEC_HOST_SECRET whenever "
+                "EXEC_HOST_URL is set"
+            )
             raise ValueError(msg)
         return self
 
@@ -860,25 +818,19 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def validate_microvm_run_runtime(self) -> Self:
-        # Mirrors RunnerConfig's own microvm requirement (runner/config.py),
-        # so a bad VM_* config fails at boot instead of on the worker's first
-        # flow run. VmSettings' own absolute-path validator already covers a
-        # relative VM_PIXI_CACHE_DIR/VM_DOWNLOAD_CACHE_DIR.
-        if self.run_runtime == "microvm":
-            vm = VmSettings()
-            if vm.image is None:
-                msg = "VM_IMAGE is required when RUN_RUNTIME is 'microvm'"
-                raise ValueError(msg)
-            if vm.pixi_cache_dir is None:
-                msg = "VM_PIXI_CACHE_DIR is required when RUN_RUNTIME is 'microvm'"
-                raise ValueError(msg)
-        return self
-
-    @model_validator(mode="after")
     def resolve_database_url(self) -> Self:
         if self.database_url == DERIVED_DATABASE_URL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
+            # A derived value is never an explicit field.
+            self.__pydantic_fields_set__.discard("database_url")
+        return self
+
+    @model_validator(mode="after")
+    def decide_runs_enabled(self) -> Self:
+        """Local mode always runs, server needs an exec runtime or a backends file."""
+        self._runs_enabled = self.is_local or (
+            self.exec_runtime != "disabled" or self.backends_file_path.exists()
+        )
         return self
 
     @model_validator(mode="after")
@@ -910,4 +862,36 @@ SERVER_ONLY_FIELDS: frozenset[str] = frozenset(
 )
 
 
-settings = Settings()
+_installed: Settings | None = None
+
+
+def current() -> Settings:
+    """The installed settings, built from the environment on first use."""
+    global _installed  # noqa: PLW0603
+    if _installed is None:
+        _installed = Settings()
+    return _installed
+
+
+def install(instance: Settings) -> None:
+    """Make this instance the process-wide settings."""
+    global _installed  # noqa: PLW0603
+    _installed = instance
+
+
+class _SettingsProxy:
+    """Forwards attribute access to the installed settings."""
+
+    __slots__ = ()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(current(), name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(current(), name, value)
+
+    def __delattr__(self, name: str) -> None:
+        delattr(current(), name)
+
+
+settings = cast("Settings", _SettingsProxy())

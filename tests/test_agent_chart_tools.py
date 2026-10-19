@@ -1,25 +1,29 @@
-"""Chart tools: list_chart_sources and create_chart over the agent back channel."""
+"""Chart tools: list_chart_sources and create_chart over the app's chart services."""
 
-import json
-from pathlib import Path
-
-import httpx
 import pytest
-import respx
 
-from agent.chart_tools import create_chart_impl, list_chart_sources_impl
-from agent.context import TREE
-from agent.events import ref_event
-from agent.tools import TurnDeps
-from agent_contract.schemas import ProjectDirInfo
-from tests.helpers.agent import tool_names
-from tests.helpers.back_channel import refusal
-
-SOURCES_URL = "http://app:8000/api/v1/charts/sources"
-RENDER_URL = "http://app:8000/api/v1/charts/render"
+from pypsa_app.backend.agent import chart_tools
+from pypsa_app.backend.agent.chart_tools import (
+    create_chart_impl,
+    list_chart_sources_impl,
+)
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.events import ref_part
+from pypsa_app.backend.agent.tools import TurnDeps
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.schemas.agent import ChartPart
+from pypsa_app.backend.schemas.charts import (
+    ChartDefinition,
+    ChartLint,
+    ChartRenderRequest,
+    ChartRenderResponse,
+)
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
+from pypsa_app.backend.services.charts.registry import source_infos
+from tests.helpers.agent import deps_for, tool_names
+from tests.helpers.agent_services import stub_service
 
 CHART_GUIDE = TREE.render("chart-guide")
-PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 NETWORK_ID = "22222222-3333-4444-5555-666666666666"
 DIRECTIVE = (
     f'::chart{{source="statistics" networks=\'["{NETWORK_ID}"]\' '
@@ -28,85 +32,65 @@ DIRECTIVE = (
 
 
 @pytest.fixture
-def project(tmp_path: Path) -> ProjectDirInfo:
-    workdir = tmp_path / "projects" / PROJECT_ID
-    workdir.mkdir(parents=True)
-    return ProjectDirInfo(
-        project_id=PROJECT_ID, workflow_url="http://repo", workdir=str(workdir)
+def deps(engine_db) -> TurnDeps:
+    deps = deps_for(engine_db)
+    deps.project = ProjectDirInfo(
+        project_id=str(deps.project_id),
+        workflow_url="http://repo",
+        workdir=f"/nonexistent/projects/{deps.project_id}",
+    )
+    return deps
+
+
+def _rendered() -> ChartRenderResponse:
+    return ChartRenderResponse.model_construct(
+        definition=ChartDefinition(
+            source="statistics",
+            form="bar",
+            query={"metric": "optimal_capacity"},
+            networks=[NETWORK_ID],
+        ),
+        spec=None,
+        networks=[],
+        directive=DIRECTIVE,
+        title="Capacity",
+        lint=ChartLint(
+            x="carrier",
+            series=None,
+            series_count=0,
+            points=3,
+            unit="GW",
+            notes=[],
+            facet=None,
+            panels=1,
+        ),
     )
 
 
-@pytest.fixture
-async def deps(project: ProjectDirInfo):
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000", turn_token="tok", http=http, project=project
-        )
+async def test_list_chart_sources_wraps_the_registrys_listing(deps: TurnDeps) -> None:
+    result = await list_chart_sources_impl(deps)
 
-
-def _rendered() -> dict:
-    return {
-        "definition": {
-            "source": "statistics",
-            "form": "bar",
-            "query": {"metric": "optimal_capacity"},
-            "networks": [NETWORK_ID],
-        },
-        "spec": {"option": {"series": []}},
-        "networks": [{"id": NETWORK_ID, "name": "n"}],
-        "directive": DIRECTIVE,
-        "title": "Capacity",
-        "lint": {
-            "x": "carrier",
-            "series": None,
-            "series_count": 0,
-            "points": 3,
-            "unit": "GW",
-            "notes": [],
-        },
+    assert result == {
+        "sources": [source.model_dump(mode="json") for source in source_infos()]
     }
+    assert {s["name"] for s in result["sources"]} >= {"statistics"}
 
 
-@respx.mock
-async def test_list_chart_sources_wraps_the_listing(deps: TurnDeps) -> None:
-    infos = [
-        {
-            "name": "statistics",
-            "description": "d",
-            "forms": [
-                {
-                    "name": "bar",
-                    "description": "f",
-                    "max_networks": 8,
-                    "needs_time": False,
-                }
-            ],
-            "query_schema": {"type": "object"},
-        }
-    ]
-    route = respx.get(SOURCES_URL).mock(return_value=httpx.Response(200, json=infos))
-
-    assert await list_chart_sources_impl(deps) == {"sources": infos}
-    assert route.called
-
-
-@respx.mock
-async def test_list_chart_sources_transport_error_is_error_result(
-    deps: TurnDeps,
+async def test_list_chart_sources_failure_is_an_error_result(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    respx.get(SOURCES_URL).mock(side_effect=httpx.ConnectError("boom"))
+    stub_service(monkeypatch, chart_tools, "source_infos", raises=OSError("boom"))
 
     result = await list_chart_sources_impl(deps)
 
-    assert result == {"error": "GET /charts/sources failed: boom"}
+    assert result == {"error": "list_chart_sources failed: boom"}
 
 
-@respx.mock
-async def test_create_chart_posts_the_definition_and_drops_the_spec(
-    deps: TurnDeps,
+async def test_create_chart_renders_the_definition_and_drops_the_spec(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    route = respx.post(RENDER_URL).mock(
-        return_value=httpx.Response(200, json=_rendered())
+    render = stub_service(
+        monkeypatch, chart_tools, "render_chart_response", returns=_rendered()
     )
     query = {"metric": "optimal_capacity"}
 
@@ -114,67 +98,112 @@ async def test_create_chart_posts_the_definition_and_drops_the_spec(
         deps, "statistics", [NETWORK_ID], query, form="bar"
     )
 
-    assert json.loads(route.calls[0].request.content) == {
-        "project_id": PROJECT_ID,
-        "source": "statistics",
-        "form": "bar",
-        "query": query,
-        "networks": [NETWORK_ID],
-        "facet": None,
-    }
+    project, request = render.args
+    assert project.id == deps.project_id
+    assert request == ChartRenderRequest(
+        project_id=deps.project_id,
+        source="statistics",
+        form="bar",
+        query=query,
+        networks=[NETWORK_ID],
+        facet=None,
+    )
     assert "spec" not in result
     assert result["directive"] == DIRECTIVE
-    assert result["definition"] == _rendered()["definition"]
+    assert result["definition"] == _rendered().definition.model_dump(mode="json")
     assert result["title"] == "Capacity"
     assert result["lint"]["unit"] == "GW"
-    assert result["project_id"] == PROJECT_ID
+    assert result["project_id"] == str(deps.project_id)
 
 
-@respx.mock
-async def test_create_chart_posts_the_facet(deps: TurnDeps) -> None:
-    route = respx.post(RENDER_URL).mock(
-        return_value=httpx.Response(200, json=_rendered())
+async def test_create_chart_passes_the_facet(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render = stub_service(
+        monkeypatch, chart_tools, "render_chart_response", returns=_rendered()
     )
 
     await create_chart_impl(
         deps, "statistics", [NETWORK_ID], {}, form="bar", facet="network"
     )
 
-    assert json.loads(route.calls[0].request.content)["facet"] == "network"
+    assert render.args[1].facet == "network"
 
 
-@respx.mock
-async def test_create_chart_facet_is_null_when_omitted(deps: TurnDeps) -> None:
-    route = respx.post(RENDER_URL).mock(
-        return_value=httpx.Response(200, json=_rendered())
+async def test_create_chart_facet_is_null_when_omitted(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render = stub_service(
+        monkeypatch, chart_tools, "render_chart_response", returns=_rendered()
     )
 
     await create_chart_impl(deps, "statistics", [NETWORK_ID])
 
-    assert json.loads(route.calls[0].request.content)["facet"] is None
+    assert render.args[1].facet is None
+    assert render.args[1].form is None
 
 
-@respx.mock
-async def test_create_chart_refusal_is_a_tool_error(deps: TurnDeps) -> None:
+async def test_create_chart_refusal_is_a_tool_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     detail = (
         "capacity_factor cannot be summed across components; "
         "filter components down to one, or set groupby=false"
     )
-    respx.post(RENDER_URL).mock(return_value=refusal(422, detail))
+    stub_service(
+        monkeypatch,
+        chart_tools,
+        "render_chart_response",
+        raises=DomainError(detail, status_code=422),
+    )
 
     result = await create_chart_impl(deps, "statistics", [NETWORK_ID])
 
     assert result == {"error": detail}
 
 
-@respx.mock
-async def test_create_chart_result_fires_a_chart_event(deps: TurnDeps) -> None:
-    respx.post(RENDER_URL).mock(return_value=httpx.Response(200, json=_rendered()))
+async def test_create_chart_with_an_empty_source_is_a_validation_refusal(
+    deps: TurnDeps,
+) -> None:
+    result = await create_chart_impl(deps, "", [NETWORK_ID])
+
+    assert "source" in result["error"]
+
+
+async def test_a_disabled_user_cannot_render(
+    engine_db, deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.models import User, UserStatus
+
+    render = stub_service(
+        monkeypatch, chart_tools, "render_chart_response", returns=_rendered()
+    )
+    user = engine_db.get(User, deps.user_id)
+    user.status = UserStatus.DISABLED
+    engine_db.commit()
+
     result = await create_chart_impl(deps, "statistics", [NETWORK_ID])
 
-    assert ref_event("create_chart", result) == ("chart", result)
-    assert result["definition"]["source"] == "statistics"
-    assert ref_event("create_chart", {"error": "x"}) is None
+    assert result == {"error": "Project not found"}
+    assert not render.called
+
+
+async def test_create_chart_result_fires_a_chart_event(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(monkeypatch, chart_tools, "render_chart_response", returns=_rendered())
+    result = await create_chart_impl(deps, "statistics", [NETWORK_ID])
+
+    ref = ref_part("create_chart", result)
+    assert ref is not None
+    assert isinstance(ref.part, ChartPart)
+    assert ref.part.directive == result["directive"]
+    assert ref.part.title == result["title"]
+    assert str(ref.part.project_id) == result["project_id"]
+    assert ref.part.definition.source == "statistics"
+    assert "lint" not in ref.part.model_dump()
+    assert "lint" in result
+    assert ref_part("create_chart", {"error": "x"}) is None
 
 
 async def test_chart_tools_registered_but_unclaimed(deps: TurnDeps) -> None:
@@ -194,7 +223,7 @@ async def test_chart_tools_hidden_without_project(deps: TurnDeps) -> None:
 def test_chart_guide_states_definitions_and_the_directive_contract() -> None:
     text = " ".join(CHART_GUIDE.split())
     assert "list_chart_sources" in text
-    assert "query is exactly the `statistics` tool's query" in text
+    assert "query is the statistics source's query_schema" in text
     assert "directive is the full definition" in text
     assert "repairing a broken network path" in text
 

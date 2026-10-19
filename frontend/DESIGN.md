@@ -54,19 +54,20 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   the `section` URL field; anything that switches rendering inside a section is a toolbar control
   (`features/runs/detail/ConfigTab.tsx`), never a second bar; one item's detail is a drawer addressed in
   the URL (`features/runs/detail/JobDrawer.tsx`); the tab strip names the entity, so no pane repeats it.
-- Form page: `mx-auto max-w-4xl px-6 py-10`, list-page header row, then one `SettingsSection` per topic:
+- Form page: `mx-auto max-w-4xl px-6 py-10`, list-page header row, then one section per topic:
   `grid md:grid-cols-[14rem_minmax(0,1fr)] gap-8 py-6 border-b last:border-b-0`, left cell
   `h2.text-sm.font-medium` + one-line `p.text-xs.text-muted-foreground`, right cell the controls at
-  `max-w-sm`. No `Card` (`features/settings/SettingsPage.tsx`).
+  `max-w-sm`. No `Card`. No page uses this layout yet. Settings is a dialog, not a page: a section list
+  in a 14rem column (`grid-cols-settings`) beside a scrolling pane (`features/settings/SettingsDialog.tsx`,
+  panes in `panes.tsx`).
 - Containers: white space groups, surfaces emphasize. One `Card` per view at most, and only around a table
   or a floating panel. No card inside a card, no bordered section wrappers.
-- Metadata: one `·`-separated `text-xs text-muted-foreground` line (`features/runs/detail/RunMetaLine.tsx`,
-  `features/runs/RunsListPage.tsx`).
+- Metadata: one `·`-separated `text-xs text-muted-foreground` line (`features/runs/detail/RunMetaLine.tsx`).
 - Metric blocks (reports, run overview): label `text-xs text-muted-foreground`, hero number
   `text-2xl font-semibold tabular-nums`, one context or delta line, one metadata line, left-aligned. No
   sparkline without an axis.
 - Key/value: `dl.grid.grid-cols-[auto_1fr].gap-x-6.gap-y-1.5.text-sm`, `dt.text-muted-foreground`
-  (`SettingsPage.tsx`).
+  (`features/settings/panes.tsx`).
 - Actions per view: one `default` Button, `outline` secondaries, `ghost` tertiaries, at most three visible
   in a header, the rest in a `DropdownMenu` overflow (`ProjectsListPage.tsx`).
 - Progressive disclosure over density: advanced options behind `Collapsible`, details behind the
@@ -145,17 +146,17 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 
 - Every input has a `FieldLabel`. Placeholder is an example value, never an instruction and never
   "e.g." (`placeholder="Search projects…"`, `placeholder="sk-…"`).
-- Input by intent: up to four options `ToggleGroup` (`SettingsPage.tsx` theme), more `Select`, long or
+- Input by intent: up to four options `ToggleGroup` (`features/settings/panes.tsx` theme), more `Select`, long or
   searchable lists `Combobox` (`features/runs/detail/ConfigTab.tsx`). Booleans `Switch`.
 - Over five fields: rest under a `Collapsible` "Advanced". Password inputs get a show/hide toggle
   in an `InputGroup` and live requirement feedback.
 - Dialog forms are a `<form onSubmit>` so Enter submits, autofocus the first field, carry a Cancel
-  button, disable submit until valid, show `Loader2` in the submit while pending (`SettingsPage.tsx`).
+  button, disable submit until valid, show `Loader2` in the submit while pending (`features/projects/dialogs.tsx`).
   Labels above fields, one column; mark the uncommon case "(optional)" in the label, muted. A
   `FieldError` replaces the `FieldDescription` it contradicts rather than stacking under it.
 - Validation: field-scoped errors inline via `FieldError` + `aria-invalid`, expanding the section that
-  holds the field. Everything else through `showApiError` (`src/lib/api/queries.ts`).
-- Success: `toast.success` from the mutation hook in `queries.ts` when nothing visible changes (create,
+  holds the field. Everything else through `showApiError` (`src/lib/api/queries/`).
+- Success: `toast.success` from the mutation hook in `queries/` when nothing visible changes (create,
   delete, password change) or the change affects who can see or do what (visibility, role). In-place
   edits and toggles whose result is on screen (rename, assign, promote, settings saved) do not toast.
 - Confirms: consequence in one sentence, confirm button verb + noun ("Delete project"), cancel names the
@@ -168,12 +169,12 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 ## 6. Copy
 
 - Sentence case everywhere. No ALL CAPS, no `uppercase tracking-wide` section labels; use
-  `text-xs font-medium text-muted-foreground` (`shell/SidebarExplorer.tsx`, `shell/RecentProjects.tsx`).
+  `text-xs font-medium text-muted-foreground` (`components/shell/SidebarExplorer.tsx`).
 - CTAs are verb + noun with one concrete verb per action app-wide: Create (project, user, report),
   Import (network), Open (folder), Start (chat), Launch (run), Delete, Save, Rename, Cancel run.
   Never "New X", never "Add", never bare "OK".
 - Enums and API values pass through `humanize()` (`src/lib/format.ts`) or the label maps in
-  `features/runs/status.tsx`. Never render a raw enum.
+  `components/run-status.tsx`, labels in `RUN_STATUS_LABEL` from `lib/run-status.ts`. Never render a raw enum.
 - Plain language at primary surfaces. One clause, no tool names (Snakemake, runner, env vars) in
   page subtitles or empty states.
 - Numbers carry units (kV, MW, EUR) and `tabular-nums`. Dates through `components/date-time.tsx`.
@@ -191,7 +192,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 
 - Every icon-only button has `aria-label` (`ProjectsListPage.tsx` row menu).
 - Every clickable row is keyboard-activatable (`list-controls.tsx`, `list-rows.tsx`).
-- Status is never color alone: distinct glyph + label, `aria-label` on dots (`features/runs/status.tsx`).
+- Status is never color alone: distinct glyph + label, `aria-label` on dots (`components/run-status.tsx`).
 - Focus ring is `primary` at 3:1 against its surface (`--ring`, `src/index.css`).
 - Every text/background pair is a token pair that passes AA in both schemes (`src/index.css` header
   comment).
@@ -225,7 +226,7 @@ New screens must match one of these (`src/App.tsx` route table):
 
 - `/projects` list page: `features/projects/ProjectsListPage.tsx`
 - `/projects/:projectId/runs/:runId` run tab: `features/runs/RunPage.tsx`
-- `/settings` form page: `features/settings/SettingsPage.tsx`
+- settings dialog: `features/settings/SettingsDialog.tsx`, into which `/settings` and `/settings/:section` redirect
 
 Screenshots (`frontend/screenshots/<route>-{light,dark}.png`, 1440px wide) are captured once the code
 conforms to this document, not before. Until then the source files are the reference.

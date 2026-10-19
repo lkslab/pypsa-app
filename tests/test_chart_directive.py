@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from pypsa_app.backend.services.charts.definition import (
-    ChartDefinition,
-    parse_definition,
-)
+from pypsa_app.backend.schemas.charts import ChartDefinition
+from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.directive import (
     chart_directive,
     directive_networks,

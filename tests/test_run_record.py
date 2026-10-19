@@ -1,33 +1,76 @@
 """Unit tests for ``services/runs/record.py``'s event projection.
 
-``apply_events`` is exercised directly with synthetic event dicts (the shape
-``runner.events.parse_events`` returns) and a plain DB session, the
-seam the spec calls out: no Prefect, no backend, no plugin involved.
+``apply_events`` is exercised directly with typed events (the dataclasses
+``runner.events.parse_events`` returns) and a plain DB session, with no backend
+involved.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import logging
+import os
+import time
 import uuid
+from datetime import timedelta, timezone
 from typing import TYPE_CHECKING
 
 import pytest
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunJobCache, RunJobStatus, RunStatus
+from pypsa_app.backend.models import (
+    Project,
+    Run,
+    RunJobCache,
+    RunJobCauseClass,
+    RunJobStatus,
+    RunStatus,
+)
+from pypsa_app.backend.referee.verdict import CAUSE_CLASSES
+from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.runs.cause import VERDICT_HEADER
+from pypsa_app.backend.services.runs.failures import failed_jobs_block
 from pypsa_app.backend.services.runs.record import (
     TAIL_HEADER,
     FailedJobLogs,
     apply_events,
-    exception_line,
     failed_job_of,
     failed_jobs_of,
     job_rows,
     rule_aggregates,
 )
+from runner.events import (
+    JobError,
+    Rulegraph,
+    Section,
+    WorkflowStarted,
+    parse_events,
+)
+from runner.plugin.snakemake_logger_plugin_pypsa_app import (
+    LogHandler,
+    LogHandlerSettings,
+)
+from tests.helpers import evidence
+from tests.helpers.bundle import failed_run_with_job
+from tests.helpers.events import (
+    TS,
+    benchmark,
+    error,
+    job_finished,
+    job_info,
+    job_started,
+    progress,
+)
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
+
+T1 = TS + timedelta(minutes=1)
+T5 = TS + timedelta(minutes=5)
+T6 = TS + timedelta(minutes=6)
 
 
 @pytest.fixture
@@ -59,35 +102,37 @@ def _reload(db: Session, run: Run) -> Run:
     return db.get(Run, run.id)
 
 
+def _job_error(jobid: int, message: str = "Error in rule solve:", **fields) -> JobError:
+    defaults = {
+        "ts": TS,
+        "exception": None,
+        "traceback": None,
+        "log": [],
+        "external_jobid": None,
+        "sections": [],
+        "sacct": None,
+    }
+    return JobError(jobid=jobid, message=message, **{**defaults, **fields})
+
+
 class TestApplyEventsHappyPath:
     def test_full_sequence_yields_completed_rows_with_metadata_and_progress(
         self, db: Session
     ) -> None:
         run = _run(db)
         events = [
-            {"event": "rulegraph", "rulegraph": {"nodes": ["a"]}},
-            {
-                "event": "job_info",
-                "jobid": 1,
-                "rule": "solve",
-                "wildcards": {"sample": "A"},
-                "resources": {"mem_mb": 2000},
-                "threads": 4,
-                "shellcmd": "echo hi",
-                "log": ["logs/1.log"],
-                "benchmark": None,
-            },
-            {
-                "event": "job_started",
-                "jobs": [1],
-                "ts": "2025-01-01T10:00:00+00:00",
-            },
-            {
-                "event": "job_finished",
-                "jobid": 1,
-                "ts": "2025-01-01T10:05:00+00:00",
-            },
-            {"event": "progress", "done": 1, "total": 1},
+            Rulegraph(ts=TS, rulegraph={"nodes": ["a"]}),
+            job_info(
+                1,
+                wildcards={"sample": "A"},
+                resources={"mem_mb": 2000},
+                threads=4,
+                shellcmd="echo hi",
+                log=["logs/1.log"],
+            ),
+            job_started(1),
+            job_finished(1, ts=T5),
+            progress(1, 1),
         ]
         apply_events(db, run, events)
         db.commit()
@@ -113,14 +158,9 @@ class TestApplyEventsHappyPath:
     ) -> None:
         run = _run(db)
         events = [
-            {
-                "event": "job_info",
-                "jobid": 1,
-                "rule": "solve",
-                "log": ["logs/1.log"],
-            },
-            {"event": "job_started", "jobs": [1], "ts": "2025-01-01T10:00:00+00:00"},
-            {"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:05:00+00:00"},
+            job_info(1, log=["logs/1.log"]),
+            job_started(1),
+            job_finished(1, ts=T5),
         ]
         apply_events(db, run, events)
         db.commit()
@@ -134,6 +174,50 @@ class TestApplyEventsHappyPath:
         assert second[0].id == first[0].id
         assert second[0].wall_seconds == 300.0
 
+    def test_aware_timestamps_are_stored_as_naive_utc(self, db: Session) -> None:
+        run = _run(db)
+        local = TS.astimezone(timezone(timedelta(hours=2)))
+        apply_events(db, run, [job_started(1, ts=local)])
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.started_at.isoformat() == "2025-01-01T10:00:00"
+
+
+class TestSchemaHeader:
+    def test_matching_header_is_a_no_op(self, db: Session) -> None:
+        run = _run(db)
+        applied = apply_events(
+            db,
+            run,
+            [WorkflowStarted(ts=TS, schema_version=1), progress(1, 2)],
+        )
+        db.commit()
+
+        assert applied.schema_mismatch is None
+        assert _reload(db, run).jobs_finished == 1
+
+    def test_wrong_header_reports_the_version_and_applies_nothing_after_it(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        applied = apply_events(
+            db,
+            run,
+            [
+                progress(1, 2),
+                WorkflowStarted(ts=TS, schema_version=2),
+                progress(2, 2),
+                job_info(1),
+            ],
+        )
+        db.commit()
+
+        assert applied.schema_mismatch == 2
+        run = _reload(db, run)
+        assert run.jobs_finished == 1
+        assert run.jobs == []
+
 
 _TRACEBACK = (
     "Traceback (most recent call last):\n"
@@ -141,62 +225,19 @@ _TRACEBACK = (
     "FileExistsError: [Errno 17] File exists: 'base.nc'"
 )
 _EXCEPTION_LINE = "FileExistsError: [Errno 17] File exists: 'base.nc'"
-# Snakemake's `format_error` shape for a failing `run:` block: header, then
-# message, then frame lines, the last of which is no exception line.
-_RULE_EXCEPTION = (
-    'CalledProcessError in file "/w/Snakefile", line 12:\n'
-    "Command 'false' returned non-zero exit status 1.\n"
-    '  File "/w/Snakefile", line 12, in __rule_solve\n'
-    '  File "/usr/lib/python3.12/concurrent/futures/thread.py", line 59, in run\n'
-    'RuleException in rule solve in file "/w/Snakefile", line 10:\n'
-    "Command 'false' returned non-zero exit status 1.\n"
-    '  File "/usr/lib/python3.12/concurrent/futures/thread.py", line 59, in run'
-)
-_RULE_EXCEPTION_LINE = (
-    "CalledProcessError: Command 'false' returned non-zero exit status 1."
-)
-
-# A `shell:` rule's non-zero exit: a `RuleException:` wrapper over the
-# frameless `format_error` header of its CalledProcessError.
-_SHELL_EXIT = (
-    "RuleException:\n"
-    'CalledProcessError in file "/w/Snakefile", line 12:\n'
-    "Command 'false'\n"
-    "        echo done' returned non-zero exit status 1."
-)
 
 
-def _snakemake_error(message: str = _TRACEBACK) -> dict[str, object]:
-    """The plugin's `error` event in Snakemake 9.27's real shape: class name
-    only in `exception`, the formatted traceback as `message`, no rule, no
-    `traceback` field."""
-    return {
-        "event": "error",
-        "exception": "FileExistsError",
-        "message": message,
-        "rule": None,
-        "traceback": None,
-    }
-
-
-def _paired_job_error(jobid: int, ts: str = "2025-01-01T10:05:00+00:00") -> dict:
+def _paired_job_error(jobid: int, ts=T5) -> JobError:
     """A `job_error` the plugin paired with the `error` preceding it."""
-    return {
-        "event": "job_error",
-        "jobid": jobid,
-        "message": "Error in rule solve:",
-        "exception": _EXCEPTION_LINE,
-        "traceback": _TRACEBACK,
-        "ts": ts,
-    }
+    return _job_error(jobid, exception=_EXCEPTION_LINE, traceback=_TRACEBACK, ts=ts)
 
 
 class TestApplyEventsErrorAttachment:
     def test_paired_job_error_stores_exception_and_traceback(self, db: Session) -> None:
         run = _run(db)
         events = [
-            {"event": "job_info", "jobid": 1, "rule": "solve"},
-            _snakemake_error(),
+            job_info(1),
+            error(_TRACEBACK, exception=_EXCEPTION_LINE),
             _paired_job_error(1),
         ]
         apply_events(db, run, events)
@@ -211,11 +252,7 @@ class TestApplyEventsErrorAttachment:
 
     def test_unpaired_job_error_keeps_the_bare_message(self, db: Session) -> None:
         run = _run(db)
-        apply_events(
-            db,
-            run,
-            [{"event": "job_error", "jobid": 1, "message": "Error in rule solve:"}],
-        )
+        apply_events(db, run, [_job_error(1)])
         db.commit()
 
         (job,) = _reload(db, run).jobs
@@ -225,11 +262,11 @@ class TestApplyEventsErrorAttachment:
     def test_error_event_attaches_nothing_to_failed_jobs(self, db: Session) -> None:
         run = _run(db)
         events = [
-            {"event": "job_info", "jobid": 1, "rule": "solve"},
-            {"event": "job_info", "jobid": 2, "rule": "prepare"},
-            {"event": "job_error", "jobid": 1, "message": "boom-1"},
-            {"event": "job_error", "jobid": 2, "message": "boom-2"},
-            {**_snakemake_error(), "rule": "solve", "traceback": "Traceback ..."},
+            job_info(1),
+            job_info(2, rule="prepare"),
+            _job_error(1, "boom-1"),
+            _job_error(2, "boom-2"),
+            error(_TRACEBACK, exception=_EXCEPTION_LINE),
         ]
         apply_events(db, run, events)
         db.commit()
@@ -240,9 +277,9 @@ class TestApplyEventsErrorAttachment:
 
     def test_first_error_wins_across_events_and_drains(self, db: Session) -> None:
         run = _run(db)
-        apply_events(db, run, [_snakemake_error()])
+        apply_events(db, run, [error(_TRACEBACK, exception=_EXCEPTION_LINE)])
         db.commit()
-        apply_events(db, run, [_snakemake_error("Traceback\nValueError: later")])
+        apply_events(db, run, [error("later", exception="ValueError: later")])
         db.commit()
 
         assert _reload(db, run).error == _EXCEPTION_LINE
@@ -251,9 +288,7 @@ class TestApplyEventsErrorAttachment:
         self, db: Session
     ) -> None:
         run = _run(db)
-        apply_events(
-            db, run, [{"event": "error", "exception": "WorkflowError", "message": ""}]
-        )
+        apply_events(db, run, [error("", exception="WorkflowError")])
         db.commit()
 
         run = _reload(db, run)
@@ -266,91 +301,91 @@ class TestFailedJobLogs:
         self, db: Session
     ) -> None:
         run = _run(db)
-        failed = apply_events(
+        applied = apply_events(
             db,
             run,
             [
-                {"event": "job_info", "jobid": 1, "rule": "solve"},
-                {
-                    "event": "job_error",
-                    "jobid": 1,
-                    "message": "see the log files",
-                    "log": ["logs/a.log", "logs/a.log", 7, "slurm/out.log"],
-                },
+                job_info(1),
+                _job_error(
+                    1,
+                    "see the log files",
+                    log=["logs/a.log", "logs/a.log", "slurm/out.log"],
+                ),
             ],
         )
         db.commit()
 
-        assert [(f.job.snakemake_job_id, f.log_paths) for f in failed] == [
+        assert [(f.job.snakemake_job_id, f.log_paths) for f in applied.failures] == [
             (1, ["logs/a.log", "slurm/out.log"])
         ]
-        assert isinstance(failed[0], FailedJobLogs)
+        assert isinstance(applied.failures[0], FailedJobLogs)
 
-    def test_scheduler_job_id_rides_on_the_failure_from_aux(self, db: Session) -> None:
+    def test_scheduler_job_id_rides_on_the_failure(self, db: Session) -> None:
+        """A cluster job's scheduler id keys its own log file for enrichment."""
         run = _run(db)
-        failed = apply_events(
+        applied = apply_events(
             db,
             run,
             [
-                {
-                    "event": "job_error",
-                    "jobid": 1,
-                    "message": "see the cluster log",
-                    "log": [],
-                    "aux": {"external_jobid": "5346061"},
-                },
-                {
-                    "event": "job_error",
-                    "jobid": 2,
-                    "message": "local",
-                    "log": ["logs/b.log"],
-                    "aux": {"code": 1},
-                },
-                {"event": "job_error", "jobid": 3, "message": "odd", "aux": "x"},
+                _job_error(1, "see the cluster log", external_jobid="5346061"),
+                _job_error(2, "local", log=["logs/b.log"]),
             ],
         )
 
-        assert [(f.job.snakemake_job_id, f.external_jobid) for f in failed] == [
-            (1, "5346061"),
-            (2, None),
-            (3, None),
-        ]
+        assert [
+            (f.job.snakemake_job_id, f.external_jobid) for f in applied.failures
+        ] == [(1, "5346061"), (2, None)]
 
     def test_event_traceback_is_never_listed(self, db: Session) -> None:
         run = _run(db)
-        failed = apply_events(
+        applied = apply_events(
+            db,
+            run,
+            [_job_error(1, "boom", traceback="Traceback ...", log=["logs/a.log"])],
+        )
+
+        assert applied.failures == []
+
+    def test_empty_sections_and_no_sacct_still_list_the_job(self, db: Session) -> None:
+        run = _run(db)
+        applied = apply_events(
+            db, run, [_job_error(1, "m", log=["a.log"], sections=[], sacct=None)]
+        )
+
+        assert [f.log_paths for f in applied.failures] == [["a.log"]]
+
+    def test_evidence_less_error_keeps_scheduler_id_and_exception_cause(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        apply_events(
             db,
             run,
             [
-                {
-                    "event": "job_error",
-                    "jobid": 1,
-                    "message": "boom",
-                    "traceback": "Traceback ...",
-                    "log": ["logs/a.log"],
-                }
+                _job_error(
+                    1,
+                    log=["a.log"],
+                    external_jobid="4242",
+                    exception="MemoryError: out of memory",
+                )
             ],
         )
+        db.commit()
 
-        assert failed == []
+        job = _reload(db, run).jobs[0]
+        assert job.scheduler_job_id == "4242"
+        assert job.cause == "MemoryError: out of memory"
+        assert job.cause_class is not None
 
     def test_replay_keeps_an_enriched_row_and_does_not_list_it(
         self, db: Session
     ) -> None:
         run = _run(db)
-        events = [
-            {"event": "job_info", "jobid": 1, "rule": "solve"},
-            {
-                "event": "job_error",
-                "jobid": 1,
-                "message": "Error in rule solve:",
-                "log": ["logs/a.log"],
-            },
-        ]
+        events = [job_info(1), _job_error(1, log=["logs/a.log"])]
         apply_events(db, run, events)
         db.commit()
         job = _reload(db, run).jobs[0]
-        enriched = f"{TAIL_HEADER}logs/a.log (last 4096 bytes) ==\nboom"
+        enriched = f"{TAIL_HEADER}logs/a.log (last 4 of 4 bytes) ==\nboom"
         job.traceback = enriched
         job.error_message = f"ValueError: boom\n{job.error_message}"
         db.commit()
@@ -359,37 +394,32 @@ class TestFailedJobLogs:
         db.commit()
 
         job = _reload(db, run).jobs[0]
-        assert replayed == []
+        assert replayed.failures == []
         assert job.traceback == enriched
         assert job.error_message == "ValueError: boom\nError in rule solve:"
 
     def test_empty_log_falls_back_to_the_job_info_log_path(self, db: Session) -> None:
         run = _run(db)
-        failed = apply_events(
-            db,
-            run,
-            [
-                {"event": "job_info", "jobid": 1, "rule": "r", "log": ["logs/x.log"]},
-                {"event": "job_error", "jobid": 1, "message": "m", "log": []},
-            ],
+        applied = apply_events(
+            db, run, [job_info(1, "r", log=["logs/x.log"]), _job_error(1, "m")]
         )
 
-        assert [f.log_paths for f in failed] == [["logs/x.log"]]
+        assert [f.log_paths for f in applied.failures] == [["logs/x.log"]]
 
     def test_duplicate_failure_in_a_batch_yields_the_last_one(
         self, db: Session
     ) -> None:
         run = _run(db)
-        failed = apply_events(
+        applied = apply_events(
             db,
             run,
             [
-                {"event": "job_error", "jobid": 1, "message": "m", "log": ["a.log"]},
-                {"event": "job_error", "jobid": 1, "message": "m", "log": ["b.log"]},
+                _job_error(1, "m", log=["a.log"]),
+                _job_error(1, "m", log=["b.log"]),
             ],
         )
 
-        assert [f.log_paths for f in failed] == [["b.log"]]
+        assert [f.log_paths for f in applied.failures] == [["b.log"]]
 
 
 class TestFailedJobsOf:
@@ -397,14 +427,11 @@ class TestFailedJobsOf:
         self, db: Session
     ) -> None:
         run = _run(db)
-        events = [
-            {"event": "job_info", "jobid": jobid, "rule": "solve"}
-            for jobid in (1, 2, 3, 4)
-        ] + [
-            _paired_job_error(3, ts="2025-01-01T10:06:00+00:00"),
-            _paired_job_error(2, ts="2025-01-01T10:05:00+00:00"),
-            _paired_job_error(1, ts="2025-01-01T10:06:00+00:00"),
-            {"event": "job_finished", "jobid": 4, "ts": "2025-01-01T10:01:00+00:00"},
+        events = [job_info(jobid) for jobid in (1, 2, 3, 4)] + [
+            _paired_job_error(3, ts=T6),
+            _paired_job_error(2, ts=T5),
+            _paired_job_error(1, ts=T6),
+            job_finished(4, ts=T1),
         ]
         apply_events(db, run, events)
         db.commit()
@@ -415,37 +442,12 @@ class TestFailedJobsOf:
         assert failed[0] is failed_job_of(run)
 
 
-class TestExceptionLine:
-    @pytest.mark.parametrize(
-        ("text", "expected"),
-        [
-            (_TRACEBACK, _EXCEPTION_LINE),
-            (_RULE_EXCEPTION, _RULE_EXCEPTION_LINE),
-            (_SHELL_EXIT, "CalledProcessError: Command 'false'"),
-            ('WorkflowError in file "/w/Snakefile", line 3.', "WorkflowError"),
-            ("Error: bad API call", "Error: bad API call"),
-            ("Error: no such rule.", "Error: no such rule."),
-            (
-                "Cancelling snakemake on user request.",
-                "Cancelling snakemake on user request.",
-            ),
-            ("", None),
-            (None, None),
-        ],
-    )
-    def test_last_non_empty_line(self, text: str | None, expected: str | None) -> None:
-        assert exception_line(text) == expected
-
-
 class TestApplyEventsJobStartedRacesJobInfo:
     def test_job_started_before_job_info_creates_placeholder_later_filled(
         self, db: Session
     ) -> None:
         run = _run(db)
-        events = [
-            {"event": "job_started", "jobs": [7], "ts": "2025-01-01T10:00:00+00:00"},
-            {"event": "job_info", "jobid": 7, "rule": "solve", "threads": 2},
-        ]
+        events = [job_started(7), job_info(7, threads=2)]
         apply_events(db, run, events)
         db.commit()
 
@@ -462,18 +464,10 @@ class TestApplyEventsBenchmark:
     ) -> None:
         run = _run(db)
         events = [
-            {"event": "job_info", "jobid": 1, "rule": "solve"},
-            {"event": "job_started", "jobs": [1], "ts": "2025-01-01T10:00:00+00:00"},
-            {"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:05:00+00:00"},
-            {
-                "event": "benchmark",
-                "jobid": 1,
-                "s": 12.5,
-                "max_rss": 100.0,
-                "cpu_time": 10.0,
-                "io_in": 1.5,
-                "io_out": None,
-            },
+            job_info(1),
+            job_started(1),
+            job_finished(1, ts=T5),
+            benchmark(1, s=12.5, max_rss=100.0, cpu_time=10.0, io_in=1.5),
         ]
         apply_events(db, run, events)
         db.commit()
@@ -497,43 +491,17 @@ class TestApplyEventsBenchmark:
             db,
             run,
             [
-                {"event": "job_info", "jobid": 1, "rule": "solve"},
-                {
-                    "event": "job_started",
-                    "jobs": [1],
-                    "ts": "2025-01-01T10:00:00+00:00",
-                },
-                {
-                    "event": "job_finished",
-                    "jobid": 1,
-                    "ts": "2025-01-01T10:05:00+00:00",
-                },
-                {
-                    "event": "benchmark",
-                    "jobid": 1,
-                    "s": 12.5,
-                    "max_rss": 100.0,
-                    "cpu_time": 10.0,
-                    "io_in": None,
-                    "io_out": None,
-                },
+                job_info(1),
+                job_started(1),
+                job_finished(1, ts=T5),
+                benchmark(1, s=12.5, max_rss=100.0, cpu_time=10.0),
             ],
         )
         db.commit()
 
         # A second, separate `apply_events` call replays just `job_finished`
         # (e.g. the tail chunk containing it was re-delivered).
-        apply_events(
-            db,
-            run,
-            [
-                {
-                    "event": "job_finished",
-                    "jobid": 1,
-                    "ts": "2025-01-01T10:05:00+00:00",
-                },
-            ],
-        )
+        apply_events(db, run, [job_finished(1, ts=T5)])
         db.commit()
 
         (job,) = job_rows(db, run.id)
@@ -541,69 +509,23 @@ class TestApplyEventsBenchmark:
 
 
 class TestApplyEventsCacheAndReason:
-    def test_job_finished_with_cache_hit_sets_hit(self, db: Session) -> None:
-        run = _run(db)
-        events = [
-            {"event": "job_info", "jobid": 1, "rule": "solve"},
-            {"event": "job_finished", "jobid": 1, "cache": "hit"},
-        ]
-        apply_events(db, run, events)
-        db.commit()
-
-        (job,) = job_rows(db, run.id)
-        assert job.cache == RunJobCache.HIT
-
-    def test_job_finished_with_cache_stored_sets_stored(self, db: Session) -> None:
-        run = _run(db)
-        events = [
-            {"event": "job_info", "jobid": 1, "rule": "solve"},
-            {"event": "job_finished", "jobid": 1, "cache": "stored"},
-        ]
-        apply_events(db, run, events)
-        db.commit()
-
-        (job,) = job_rows(db, run.id)
-        assert job.cache == RunJobCache.STORED
-
-    def test_job_finished_without_cache_key_leaves_cache_none(
-        self, db: Session
+    @pytest.mark.parametrize(
+        ("cache", "expected"),
+        [("hit", RunJobCache.HIT), ("stored", RunJobCache.STORED), (None, None)],
+    )
+    def test_job_finished_cache_outcome_lands_on_the_row(
+        self, db: Session, cache, expected
     ) -> None:
         run = _run(db)
-        events = [
-            {"event": "job_info", "jobid": 1, "rule": "solve"},
-            {"event": "job_finished", "jobid": 1},
-        ]
-        apply_events(db, run, events)
+        apply_events(db, run, [job_info(1), job_finished(1, cache=cache)])
         db.commit()
 
         (job,) = job_rows(db, run.id)
-        assert job.cache is None
-
-    def test_job_finished_with_unknown_cache_value_leaves_cache_none(
-        self, db: Session
-    ) -> None:
-        run = _run(db)
-        events = [
-            {"event": "job_info", "jobid": 1, "rule": "solve"},
-            {"event": "job_finished", "jobid": 1, "cache": "bogus"},
-        ]
-        apply_events(db, run, events)
-        db.commit()
-
-        (job,) = job_rows(db, run.id)
-        assert job.cache is None
+        assert job.cache == expected
 
     def test_job_info_reason_lands_on_the_row(self, db: Session) -> None:
         run = _run(db)
-        events = [
-            {
-                "event": "job_info",
-                "jobid": 1,
-                "rule": "solve",
-                "reason": "Missing output files",
-            },
-        ]
-        apply_events(db, run, events)
+        apply_events(db, run, [job_info(1, reason="Missing output files")])
         db.commit()
 
         (job,) = job_rows(db, run.id)
@@ -613,10 +535,7 @@ class TestApplyEventsCacheAndReason:
         self, db: Session
     ) -> None:
         run = _run(db)
-        events = [
-            {"event": "job_info", "jobid": 1, "rule": "solve", "reason": "Rule solve"},
-            {"event": "job_finished", "jobid": 1, "cache": "hit"},
-        ]
+        events = [job_info(1, reason="Rule solve"), job_finished(1, cache="hit")]
         apply_events(db, run, events)
         db.commit()
         apply_events(db, run, events)
@@ -631,30 +550,12 @@ class TestRuleAggregates:
     def test_counts_max_sums_and_requested_memory(self, db: Session) -> None:
         run = _run(db)
         events = [
-            {
-                "event": "job_info",
-                "jobid": 1,
-                "rule": "solve",
-                "resources": {"mem_mb": 1000},
-            },
-            {
-                "event": "job_info",
-                "jobid": 2,
-                "rule": "solve",
-                "resources": {"mem_mb": 2000},
-            },
-            {"event": "job_started", "jobs": [1, 2], "ts": "2025-01-01T10:00:00+00:00"},
-            {"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:05:00+00:00"},
-            {"event": "job_error", "jobid": 2, "message": "boom"},
-            {
-                "event": "benchmark",
-                "jobid": 1,
-                "s": 300.0,
-                "max_rss": 50.0,
-                "cpu_time": 20.0,
-                "io_in": None,
-                "io_out": None,
-            },
+            job_info(1, resources={"mem_mb": 1000}),
+            job_info(2, resources={"mem_mb": 2000}),
+            job_started(1, 2),
+            job_finished(1, ts=T5),
+            _job_error(2, "boom"),
+            benchmark(1, s=300.0, max_rss=50.0, cpu_time=20.0),
         ]
         apply_events(db, run, events)
         db.commit()
@@ -675,12 +576,12 @@ class TestRuleAggregates:
     def test_cached_counts_only_hit_rows(self, db: Session) -> None:
         run = _run(db)
         events = [
-            {"event": "job_info", "jobid": 1, "rule": "solve"},
-            {"event": "job_info", "jobid": 2, "rule": "solve"},
-            {"event": "job_info", "jobid": 3, "rule": "solve"},
-            {"event": "job_finished", "jobid": 1, "cache": "hit"},
-            {"event": "job_finished", "jobid": 2, "cache": "stored"},
-            {"event": "job_finished", "jobid": 3},
+            job_info(1),
+            job_info(2),
+            job_info(3),
+            job_finished(1, cache="hit"),
+            job_finished(2, cache="stored"),
+            job_finished(3),
         ]
         apply_events(db, run, events)
         db.commit()
@@ -694,20 +595,10 @@ class TestFailedJobOf:
     def test_picks_the_earliest_failure(self, db: Session) -> None:
         run = _run(db)
         events = [
-            {"event": "job_info", "jobid": 1, "rule": "a"},
-            {"event": "job_info", "jobid": 2, "rule": "b"},
-            {
-                "event": "job_error",
-                "jobid": 2,
-                "message": "second",
-                "ts": "2025-01-01T10:05:00+00:00",
-            },
-            {
-                "event": "job_error",
-                "jobid": 1,
-                "message": "first",
-                "ts": "2025-01-01T10:00:00+00:00",
-            },
+            job_info(1, "a"),
+            job_info(2, "b"),
+            _job_error(2, "second", ts=T5),
+            _job_error(1, "first", ts=TS),
         ]
         apply_events(db, run, events)
         db.commit()
@@ -722,7 +613,7 @@ class TestFailedJobOf:
 class TestDeletingRunDeletesJobRows:
     def test_deleting_a_run_deletes_its_job_rows(self, db: Session) -> None:
         run = _run(db)
-        apply_events(db, run, [{"event": "job_info", "jobid": 1, "rule": "solve"}])
+        apply_events(db, run, [job_info(1)])
         db.commit()
         run_id = run.id
         assert len(job_rows(db, run_id)) == 1
@@ -732,3 +623,340 @@ class TestDeletingRunDeletesJobRows:
 
         with new_session() as fresh:
             assert job_rows(fresh, run_id) == []
+
+
+def _evidence_job(db: Session, event: JobError):
+    run = _run(db)
+    failures = apply_events(db, run, [event]).failures
+    db.commit()
+    (job,) = _reload(db, run).jobs
+    return job, failures, run
+
+
+class TestApplyEventsEvidence:
+    def test_scheduler_log_cause_and_class(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid="5346061",
+            sections=[
+                ("rule-log", "logs/solve.log", ""),
+                (
+                    "scheduler-log",
+                    "logs/slurm-5346061.out",
+                    evidence.SCHEDULER_LOG_ZENODO_504,
+                ),
+            ],
+            sacct=None,
+        )
+        job, failures, _ = _evidence_job(db, event)
+
+        assert failures == []
+        assert job.cause == evidence.ZENODO_CAUSE
+        assert job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+        assert job.scheduler_job_id == "5346061"
+        assert job.traceback.index("logs/solve.log") < job.traceback.index(
+            "scheduler job 5346061, "
+        )
+        assert job.error_message.startswith(f"{evidence.ZENODO_CAUSE}\n")
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            (
+                "HTTPError: 504 Server Error: Gateway Time-out for url: "
+                "https://zenodo.org/api/records/4767098\n"
+            ),
+            (
+                "Traceback (most recent call last):\n"
+                '  File "scripts/retrieve.py", line 9, in <module>\n'
+                "requests.exceptions.HTTPError: 504 Server Error: Gateway Time-out "
+                "for url: https://zenodo.org/api/records/4767098\n"
+            ),
+        ],
+        ids=["frameless", "traceback"],
+    )
+    def test_wrapper_exception_keeps_transient_class_from_rule_log_tail(
+        self, db: Session, tail: str
+    ) -> None:
+        wrapper = (
+            "CalledProcessError: Command 'python scripts/retrieve.py' "
+            "returned non-zero exit status 1."
+        )
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[("rule-log", "logs/retrieve.log", tail)],
+            sacct=None,
+        )
+        event = dataclasses.replace(event, exception=wrapper)
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause == wrapper
+        assert job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+
+    def test_sacct_oom_without_sections(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7, external_jobid="5346061", sections=[], sacct=evidence.SACCT_OOM
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.RESOURCE_KILL
+        assert job.traceback == (
+            "== scheduler verdict (sacct job 5346061) ==\n"
+            "State: OUT_OF_MEMORY\n"
+            "ExitCode: 0:125\n"
+            "Reason: None"
+        )
+        assert job.cause == "Slurm job 5346061 ended OUT_OF_MEMORY (exit code 0:125)"
+
+    def test_solver_log(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[
+                ("rule-log", "logs/solve.log", evidence.RULE_LOG_SOLVER_INFEASIBLE)
+            ],
+            sacct=None,
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.SOLVER
+        assert job.scheduler_job_id is None
+
+    def test_noise_is_unknown_with_bare_message(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[("rule-log", "logs/solve.log", evidence.RULE_LOG_NOISE)],
+            sacct=None,
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.UNKNOWN
+        assert job.cause is None
+        assert job.error_message == event.message
+
+    def test_node_fail_is_scheduler_infra(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7, external_jobid="12", sections=[], sacct=evidence.SACCT_NODE_FAIL
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.SCHEDULER_INFRA
+
+    def test_paired_traceback_keeps_exception_and_leads(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[("rule-log", "logs/solve.log", evidence.RULE_LOG_NOISE)],
+            sacct=None,
+        )
+        event = dataclasses.replace(
+            event,
+            exception="ValueError: boom",
+            traceback="Traceback (most recent call last):\nValueError: boom",
+        )
+        job, failures, _ = _evidence_job(db, event)
+
+        assert failures == []
+        assert job.cause == "ValueError: boom"
+        assert job.error_message.startswith("ValueError: boom\n")
+        assert job.traceback.startswith("Traceback (most recent call last):")
+        assert job.traceback.index("Traceback") < job.traceback.index(TAIL_HEADER)
+
+    def test_label_shows_the_tail_and_full_size(self, db: Session) -> None:
+        event = _job_error(
+            7,
+            sections=[
+                Section(kind="rule-log", path="big.log", size=10240, tail="b" * 4096)
+            ],
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.traceback.startswith(
+            f"{TAIL_HEADER}big.log (last 4096 of 10240 bytes) =="
+        )
+
+    def test_scheduler_label_names_the_job(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid="5346061",
+            sections=[("scheduler-log", "logs/s.out", "abc")],
+            sacct=None,
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.traceback.startswith(
+            f"{TAIL_HEADER}logs/s.out (scheduler job 5346061, last 3 of 3 bytes) =="
+        )
+
+    def test_replay_is_idempotent(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid="5346061",
+            sections=[
+                ("scheduler-log", "logs/s.out", evidence.SCHEDULER_LOG_ZENODO_504)
+            ],
+            sacct=evidence.SACCT_OOM,
+        )
+        run = _run(db)
+        apply_events(db, run, [event])
+        db.commit()
+        (first,) = _reload(db, run).jobs
+        snapshot = (
+            first.traceback,
+            first.error_message,
+            first.cause,
+            first.cause_class,
+        )
+        apply_events(db, run, [event])
+        db.commit()
+        (second,) = _reload(db, run).jobs
+        assert snapshot == (
+            second.traceback,
+            second.error_message,
+            second.cause,
+            second.cause_class,
+        )
+
+    def test_event_without_evidence_still_returns_failed_logs(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        failures = apply_events(db, run, [_job_error(1, "Error", log=["a.log"])])
+        assert len(failures.failures) == 1
+        assert failures.failures[0].job.cause_class is None
+
+
+def test_every_event_kind_through_the_plugin_into_rows(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real handler -> JSONL -> `parse_events` -> `apply_events`: rows,
+    progress, rulegraph, cache, benchmark and `run.error` in one sequence."""
+    monkeypatch.chdir(tmp_path)
+    cache_root = tmp_path / "cache"
+    cache_root.mkdir()
+    cached = cache_root / "abc"
+    cached.write_text("cached")
+    (tmp_path / "out.txt").symlink_to(cached)
+    # A hit needs the cache file's ctime strictly before the `job_started`
+    # reference, and both come from the same coarse filesystem clock.
+    time.sleep(0.01)
+    bench = tmp_path / "bench.tsv"
+    bench.write_text("s\tmax_rss\tcpu_time\tio_in\tio_out\n12.5\t100.0\t10.0\t1.5\t-\n")
+
+    def record(event: str, **attrs: object) -> logging.LogRecord:
+        log_record = logging.LogRecord("snakemake", logging.INFO, "", 0, "", (), None)
+        log_record.event = event  # type: ignore[attr-defined]
+        log_record.created = TS.timestamp()
+        log_record.thread = 1
+        for key, value in attrs.items():
+            setattr(log_record, key, value)
+        return log_record
+
+    events_path = tmp_path / "events.jsonl"
+    handler = LogHandler(
+        common_settings=object(),  # type: ignore[arg-type]
+        settings=LogHandlerSettings(
+            events=str(events_path), cache_root=str(cache_root)
+        ),
+    )
+    for log_record in [
+        record("workflow_started"),
+        record("rulegraph", rulegraph={"nodes": ["a"]}),
+        record(
+            "job_info",
+            jobid=1,
+            rule_name="solve",
+            output=["out.txt"],
+            benchmark=str(bench),
+            log=["logs/1.log"],
+            reason="Missing output files",
+        ),
+        record("job_info", jobid=2, rule_name="prepare"),
+        record("job_started", jobs=[1, 2]),
+        record("job_finished", job_id=1),
+        record("error", msg=_TRACEBACK, exception="FileExistsError"),
+        record("job_error", msg="Error in rule prepare:", jobid=2, log=[]),
+        record("progress", done=1, total=2),
+    ]:
+        handler.emit(log_record)
+    handler.close()
+
+    run = _run(db)
+    applied = apply_events(db, run, parse_events(events_path.read_text()))
+    db.commit()
+
+    assert applied.schema_mismatch is None
+    run = _reload(db, run)
+    assert (run.jobs_finished, run.total_job_count) == (1, 2)
+    assert run.rulegraph == {"nodes": ["a"]}
+    assert run.error == _EXCEPTION_LINE
+    solve, prepare = run.jobs
+    assert solve.status == RunJobStatus.COMPLETED
+    assert solve.cache == RunJobCache.HIT
+    assert solve.reason == "Missing output files"
+    assert solve.log_path == "logs/1.log"
+    assert (solve.wall_seconds, solve.max_rss_mb, solve.io_out_mb) == (
+        12.5,
+        100.0,
+        None,
+    )
+    assert prepare.status == RunJobStatus.FAILED
+    assert prepare.traceback == _TRACEBACK
+    assert prepare.error_message == f"{_EXCEPTION_LINE}\nError in rule prepare:"
+
+
+def test_plugin_to_bundle_verdict_chain(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plugin `job_error` line -> `parse_events` -> `apply_events` ->
+    `failed_jobs_block` and bundle settlement, on the Zenodo-504 failure."""
+    work = tmp_path / "work"
+    (work / "logs/slurm").mkdir(parents=True)
+    (work / "logs/solve.log").write_text("")
+    (work / "logs/slurm/smk-build_gas_input_locations-5346061.out").write_text(
+        evidence.SCHEDULER_LOG_ZENODO_504
+    )
+    monkeypatch.chdir(work)
+    bin_dir = tmp_path / "bin"
+    evidence.write_sacct_stub(bin_dir, "FAILED|1:0|None")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    events_path = tmp_path / "events.jsonl"
+    handler = LogHandler(
+        common_settings=object(),  # type: ignore[arg-type]
+        settings=LogHandlerSettings(events=str(events_path)),
+    )
+    log_record = logging.LogRecord("snakemake", logging.ERROR, "", 0, "", (), None)
+    log_record.event = "job_error"  # type: ignore[attr-defined]
+    log_record.msg = "Error in rule build_gas_input_locations:"
+    log_record.jobid = 3  # type: ignore[attr-defined]
+    log_record.rule_name = "build_gas_input_locations"  # type: ignore[attr-defined]
+    log_record.log = ["logs/solve.log"]  # type: ignore[attr-defined]
+    log_record.aux = {"external_jobid": 5346061}  # type: ignore[attr-defined]
+    log_record.thread = 1
+    handler.emit(log_record)
+    handler.close()
+
+    run, project, _session = failed_run_with_job(db, tmp_path, None)
+    assert apply_events(db, run, parse_events(events_path.read_text())).failures == []
+    db.commit()
+    db.refresh(run)
+
+    (job,) = run.jobs
+    assert job.scheduler_job_id == "5346061"
+    assert job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+    assert job.cause == evidence.ZENODO_CAUSE
+    rule_log = job.traceback.index(TAIL_HEADER + "logs/solve.log")
+    scheduler_log = job.traceback.index("scheduler job 5346061, ")
+    verdict = job.traceback.index(VERDICT_HEADER)
+    assert rule_log < scheduler_log < verdict
+    assert "State: FAILED" in job.traceback[verdict:]
+
+    assert "[external-transient]" in failed_jobs_block(project, [job])
+    assert settle_bundle_run(db, run).text.startswith("Bundle verdict: transient")
+
+
+def test_cause_class_enum_matches_contract() -> None:
+    assert {c.value for c in RunJobCauseClass} == set(CAUSE_CLASSES)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import shlex
 from typing import TYPE_CHECKING
 
+from runner.events import serialize
 from runner.transport import CommandResult, Transport
 
 if TYPE_CHECKING:
@@ -101,9 +102,6 @@ class FakeTransport(Transport):
         for key in [k for k in self.files if k == path or k.startswith(prefix)]:
             del self.files[key]
 
-    async def cancel_scheduler_jobs(self, workdir: str) -> None:
-        self.commands.append(f"scancel:{workdir}")
-
     async def probe(self) -> bool:
         return True
 
@@ -114,23 +112,31 @@ def write_fake_pixi(
     exit_code: int = 0,
     lines: Sequence[str] = (),
     unlock_lines: Sequence[str] = (),
-    events_lines: Sequence[str] = (),
+    events: Sequence[object] = (),
     sleep: float = 0.0,
     has_plugin: bool = True,
     argv_log: Path | None = None,
     version: str = "0.81.0",
     install_exit_code: int = 0,
+    python_stderr: str | None = None,
+    ready_after: int = 0,
 ) -> Path:
     """Write a fake `pixi` executable standing in for the real one in `run.sh`.
 
-    `pixi run python -c "import <module>"` (the wrapper's plugin probe)
-    exits 0 when `has_plugin`, non-zero otherwise. `pixi run snakemake
+    A `--no-install` right after `run` is accepted and discarded.
+    `pixi run --no-install python -c "import <module>"` (the wrapper's plugin
+    probe) exits 0 when `has_plugin`; otherwise it prints `python_stderr` (when
+    given) to stderr and exits 1. A validating `pixi run python ...` (no
+    `--no-install`) exits 1 for its first `ready_after` calls, counted in a
+    file beside the fake, then 0. Every `run python` call logs its argv to
+    `argv_log`, like the snakemake calls. `pixi run snakemake
     --unlock ...` (the wrapper's unlock line) echoes `unlock_lines` to stdout
     (captured by the wrapper into `stdout.log`, same as the main invocation's
     own output) then exits 0 at once, no sleep, no events. When `argv_log` is
     given it still logs its own argv first, ahead of the main invocation's.
     `pixi run snakemake ...` (the main invocation) echoes `lines` to stdout
-    (captured by the wrapper into `stdout.log`), appends `events_lines` to
+    (captured by the wrapper into `stdout.log`), appends each of `events` (a schema dataclass,
+    serialised as the plugin writes it) to
     whatever path follows a `--logger-*-events` argument (only present when
     the plugin probe succeeded), sleeps `sleep` seconds, then exits
     `exit_code`. When `argv_log` is given, it also writes one line per
@@ -146,7 +152,8 @@ def write_fake_pixi(
     )
     echo_events = (
         "\n".join(
-            f'echo {shlex.quote(line)} >> "$events_path"' for line in events_lines
+            f'echo {shlex.quote(serialize(event))} >> "$events_path"'
+            for event in events
         )
         or ":"
     )
@@ -158,6 +165,9 @@ for arg in "$@"; do
     echo "SNAKEMAKE_OUTPUT_CACHE=${{SNAKEMAKE_OUTPUT_CACHE:-}}" >> {shlex.quote(str(argv_log))}"""
         if argv_log is not None
         else ":"
+    )
+    echo_python_stderr = (
+        f"echo {shlex.quote(python_stderr)} >&2" if python_stderr is not None else ":"
     )
     log_install = (
         f'echo "$*" >> {shlex.quote(str(argv_log))}' if argv_log is not None else ":"
@@ -172,9 +182,26 @@ if [ "$1" = "install" ]; then
     {log_install}
     exit {install_exit_code}
 fi
+no_install=0
+if [ "$1" = "run" ] && [ "$2" = "--no-install" ]; then
+    no_install=1
+    set -- run "${{@:3}}"
+fi
 cmd="$2"
 if [ "$cmd" = "python" ]; then
-    exit {0 if has_plugin else 1}
+    shift 2
+    {log_argv}
+    if [ "$no_install" = 1 ]; then
+        {echo_python_stderr}
+        exit {0 if has_plugin else 1}
+    fi
+    count_file={shlex.quote(str(directory / "pixi.ready-count"))}
+    count=$(cat "$count_file" 2>/dev/null || echo 0)
+    echo $((count + 1)) > "$count_file"
+    if [ "$count" -lt {ready_after} ]; then
+        exit 1
+    fi
+    exit 0
 fi
 if [ "$cmd" = "snakemake" ]; then
     shift 2

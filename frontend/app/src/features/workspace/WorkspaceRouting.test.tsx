@@ -34,6 +34,7 @@ const RUN: RunSummary = {
   project_id: "A",
   effective_role: "owner",
   has_config_snapshot: false,
+  cancelling: false,
   monitored: false,
 }
 
@@ -43,7 +44,7 @@ const AUTH: AuthState = {
   user: null,
   version: null,
   runsEnabled: false,
-  agent: "unavailable",
+  agent: "unconfigured",
   agentModels: [],
   execEnabled: false,
   setupRequired: false,
@@ -147,7 +148,7 @@ describe("workspace page routing", () => {
     expect(router.state.location.pathname).toBe("/projects/A/runs/r1")
 
     // The strip tab itself fetches the run independently of the panel, so it
-    // still shows the status glyph while the panel reports "unavailable".
+    // still shows the status glyph whatever the panel shows.
     expect(within(editorTabStrip()).getByRole("img", { name: "Running" })).toBeInTheDocument()
 
     await act(async () => {

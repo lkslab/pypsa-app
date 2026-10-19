@@ -1,27 +1,14 @@
-"""The ASGI application and everything that assembles it.
+"""The ASGI application factory.
 
-`create_app` builds a fresh app from a Settings object rather than the module
-freezing one at import, so a test can construct the real wiring — the routers
-that are actually mounted, the middleware in the order it really runs — instead
-of re-assembling an approximation of it.
+`create_app` builds a fresh app per call, so tests construct the real wiring.
 """
 
-import asyncio
-import contextlib
-import logging
-import secrets
-from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from pathlib import Path
-
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
-from sqlalchemy import text
+from fastapi.responses import JSONResponse
 from starlette.responses import Response
 
-from pypsa_app.backend import liveness
+from pypsa_app.backend import boot, spa
 from pypsa_app.backend.__version__ import __description__, __version__
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes import (
@@ -41,262 +28,13 @@ from pypsa_app.backend.api.routes import (
     version,
 )
 from pypsa_app.backend.api.routes import settings as settings_routes
-from pypsa_app.backend.auth import session
-from pypsa_app.backend.auth.authenticate import ensure_system_user
-from pypsa_app.backend.cache import get_cache_service
-from pypsa_app.backend.database import get_engine, new_session
-from pypsa_app.backend.migrations import run_migrations, verify_schema
+from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.observability.correlation import RequestIdMiddleware
 from pypsa_app.backend.observability.health import check_health
-from pypsa_app.backend.observability.logging import configure_logging
-from pypsa_app.backend.observability.metrics import build_registry, render
-from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
-from pypsa_app.backend.services.agent import endpoint
-from pypsa_app.backend.services.agent.local_process import (
-    start_local_agent,
-    stop_local_agent,
-)
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
-from pypsa_app.backend.services.runs.backend_registry import (
-    BackendRegistry,
-    load_configured_backends,
-)
-from pypsa_app.backend.services.runs.limits import ensure_run_limits
-from pypsa_app.backend.services.runs.spawners import verify_agent_runtime
-from pypsa_app.backend.settings import API_V1_PREFIX, Settings
-from pypsa_app.backend.settings import settings as default_settings
-from pypsa_app.backend.tasks.serving import LocalPrefect
-from pypsa_app.backend.tasks.tick import TickHealth, run_tick_loop
-
-configure_logging(default_settings.resolved_log_format)
-
-logger = logging.getLogger(__name__)
-
-# The built frontend, when one has been built into the package.
-_SPA_DIR = Path(__file__).parent / "static" / "app"
-_SPA_INDEX = _SPA_DIR / "index.html"
-
-_BUILD_COMMAND = "cd frontend/app && npm install && npm run build"
-
-
-def _missing_build_response() -> HTMLResponse:
-    """What a source checkout that never built the frontend gets instead of the app.
-
-    Installs from a wheel ship the build as package data, so this only ever
-    fires for developers.
-    """
-    return HTMLResponse(
-        "<!doctype html>\n"
-        "<html><head><title>PyPSA App - frontend not built</title></head>\n"
-        "<body>\n"
-        f"<h1>PyPSA Web App API {__version__}</h1>\n"
-        "<p>The frontend has not been built in this checkout. Build it once:</p>\n"
-        f"<pre><code>{_BUILD_COMMAND}</code></pre>\n"
-        "<p>then refresh this page. The API is up: "
-        '<a href="/docs">/docs</a>.</p>\n'
-        "</body></html>\n",
-        status_code=503,
-    )
-
-
-_SPA_EXCLUDED_PREFIXES = (
-    "api/",
-    "docs",
-    "redoc",
-    "health",
-    "metrics",
-    "openapi.json",
-    "assets/",
-)
-
-
-def _prepare_database(settings: Settings) -> None:
-    """Migrate, verify the connection, and seed the implicit user if there is one."""
-    # The default SQLite file lives here, so the directory must exist first.
-    settings.data_dir_path.mkdir(parents=True, exist_ok=True)
-    run_migrations()
-    # Refuse to serve against a schema this build does not describe, before
-    # Prefect, the reconcile loop, or auth start.
-    verify_schema(get_engine())
-
-    db = new_session()
-    try:
-        db.execute(text("SELECT 1"))
-        logger.info("Database ready")
-        if not settings.auth_enabled:
-            ensure_system_user(db)
-    finally:
-        db.close()
-
-
-def _start_auth(settings: Settings) -> None:
-    """Open the session store when auth is enabled."""
-    if not settings.auth_enabled:
-        logger.info("Authentication disabled")
-        return
-
-    if not get_cache_service().ping():
-        msg = (
-            "Session based auth requires Redis. "
-            "Set REDIS_URL and ensure Redis is running."
-        )
-        raise RuntimeError(msg)
-
-    # Connect now rather than on the first authenticated request, so a bad
-    # Redis configuration fails at startup.
-    session.get_session_store()
-
-
-async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
-    """Sync configured backends into the DB and load the live ones into the registry.
-
-    A `BackendsFileError` fails boot. Only local mode starts a Prefect server
-    here, since server mode never serves flows from the API process.
-    """
-    if settings.is_local:
-        app.state.local_prefect.start()
-        logger.info("Local runs enabled, executing as Prefect flows")
-    elif settings.run_runtime != "disabled":
-        logger.info("Server-mode local runs enabled, executing on the worker's host")
-
-    db = new_session()
-    try:
-        rows = load_configured_backends(db, app.state.backend_registry)
-    finally:
-        db.close()
-    if not any(row.is_active for row in rows):
-        logger.info("No compute backends configured")
-
-
-async def _start_agent_endpoint(app: FastAPI, settings: Settings) -> None:
-    """Spawn the local agent (local mode) or point at the agent service."""
-    if settings.is_local:
-        # The backend signs credentials, so it mints the secret for its own child.
-        settings.agent_service_secret = secrets.token_urlsafe(32)
-        await start_local_agent(app)
-        logger.info("Local agent subprocess started")
-    elif settings.agent_service_url:
-        endpoint.configure(settings.agent_service_url)
-
-
-def _start_liveness() -> asyncio.Task[None]:
-    """Register this process as an instance and start its own heartbeat task."""
-    liveness.register()
-    return asyncio.create_task(liveness.run_heartbeat_loop())
-
-
-async def _stop_liveness(task: asyncio.Task[None]) -> None:
-    """Stop the heartbeat, then drop the instance row so its rows get reaped."""
-    task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await task
-    try:
-        liveness.deregister()
-    except Exception:
-        logger.warning(
-            "Instance deregister failed, the reaper will settle it",
-            exc_info=True,
-            extra={"instance_id": str(liveness.current_instance_id())},
-        )
-
-
-async def _abort_boot(
-    app: FastAPI, settings: Settings, heartbeat_task: asyncio.Task[None]
-) -> None:
-    """Undo what a failed boot started: the heartbeat, its row, the local agent."""
-    await _stop_liveness(heartbeat_task)
-    await app.state.turn_log.aclose()
-    if settings.is_local:
-        await stop_local_agent(app)
-
-
-def _make_lifespan(
-    settings: Settings,
-) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
-    """Build the lifespan for an app configured with these settings."""
-
-    @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        logger.info(
-            "Starting PyPSA Web App API %s against %s",
-            __version__,
-            settings.database_url,
-        )
-
-        if not _SPA_INDEX.exists():
-            logger.warning(
-                "No built frontend found, / will answer 503 until one exists. "
-                "Build it with: %s",
-                _BUILD_COMMAND,
-            )
-
-        _prepare_database(settings)
-        _start_auth(settings)
-
-        # A limiter that cannot count is a limiter that does not limit, so a
-        # misconfigured storage refuses to serve rather than serving unlimited.
-        if app.state.rate_limiter is not None and not (
-            await app.state.rate_limiter.storage.check()
-        ):
-            msg = f"Rate limit storage unreachable at {settings.redis_url}"
-            raise RuntimeError(msg)
-
-        heartbeat_task = _start_liveness()
-        try:
-            await _start_agent_endpoint(app, settings)
-            await _sync_backend_registry(app, settings)
-
-            # An unreachable Prefect API must fail boot, or microvm runs go uncounted.
-            if not settings.is_local and settings.runs_enabled:
-                try:
-                    await ensure_run_limits(slots=settings.run_vm_slots)
-                except Exception as exc:
-                    msg = (
-                        "Prefect API unreachable, cannot create the run VM "
-                        "concurrency limits"
-                    )
-                    raise RuntimeError(msg) from exc
-
-            # Refuse to boot when the agent reports another runtime than configured.
-            await verify_agent_runtime(settings)
-
-            # Assistant monitors settle through this loop, so it runs without runs too.
-            tick_health = TickHealth()
-            app.state.tick_health = tick_health
-            app.state.metrics_registry = build_registry(tick_health)
-            app.state.tick_task = asyncio.create_task(
-                run_tick_loop(
-                    interval=settings.run_sync_interval,
-                    health=tick_health,
-                    log=app.state.turn_log,
-                    reconcile=settings.runs_enabled,
-                )
-            )
-            logger.info(
-                "Tick loop started, every %ss (runs %s)",
-                settings.run_sync_interval,
-                "enabled" if settings.runs_enabled else "disabled",
-            )
-
-            yield
-        except BaseException:
-            await _abort_boot(app, settings, heartbeat_task)
-            raise
-
-        logger.info("Shutting down PyPSA Web App API")
-        if app.state.tick_task is not None:
-            app.state.tick_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await app.state.tick_task
-        await _stop_liveness(heartbeat_task)
-        await app.state.turn_log.aclose()
-        if settings.is_local:
-            await stop_local_agent(app)
-        get_engine().dispose()
-        logger.info("Shutdown complete")
-
-    return lifespan
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.backend.settings import API_V1_PREFIX, Settings, current, install
 
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
@@ -315,9 +53,7 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
 def _include_routers(app: FastAPI, settings: Settings) -> None:
     """Mount the routers this deployment offers.
 
-    Everything hangs off one parent router carrying the default rate-limit
-    tier, so no API route can be mounted without it. /health and the SPA stay
-    outside and unlimited.
+    Everything hangs off one parent router carrying the default rate limit.
     """
     api = APIRouter(dependencies=[Depends(rate_limit_default)])
     if settings.auth_enabled:
@@ -374,69 +110,31 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     )
     if settings.runs_enabled:
         api.include_router(runs.router, prefix=f"{API_V1_PREFIX}/runs", tags=["runs"])
-    # Local always mounts and gates each turn on the per-request capability.
-    # Server gates the whole router on its env config.
-    agent_mounted = settings.is_local or settings.agent_enabled
-    if agent_mounted:
-        api.include_router(
-            agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"]
-        )
+    # Each turn gates on the per-request capability.
+    api.include_router(agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"])
     app.include_router(api)
 
 
 def _add_service_routes(app: FastAPI, settings: Settings) -> None:
-    """Health and the API root, which belong to the app rather than a domain."""
+    """Health, which belongs to the app rather than a domain."""
 
     @app.get("/health")
     async def health_check(request: Request) -> Response:
         report = await check_health(
-            settings,
-            local_prefect=request.app.state.local_prefect,
+            request.app.state.health_probes,
+            version=__version__,
+            mode=settings.mode,
         )
         status_code = 503 if report["status"] == "unhealthy" else 200
         return JSONResponse(report, status_code=status_code)
 
-    @app.get("/metrics", include_in_schema=False)
-    def metrics(request: Request) -> Response:
-        payload, content_type = render(request.app.state.metrics_registry)
-        return Response(content=payload, media_type=content_type)
-
-    @app.get("/")
-    def root() -> Response:
-        if _SPA_INDEX.exists():
-            return FileResponse(_SPA_INDEX)
-        return _missing_build_response()
-
-
-def _add_spa_routes(app: FastAPI) -> None:
-    """Serve the built frontend.
-
-    Existence is checked per request rather than at startup, and StaticFiles
-    reads from disk each time, so a build appearing mid-run and a rebuild over
-    an existing one are both served without a restart.
-    """
-    app.mount(
-        "/assets",
-        StaticFiles(directory=_SPA_DIR / "assets", check_dir=False),
-        name="spa-assets",
-    )
-
-    @app.get("/{full_path:path}", include_in_schema=False)
-    def spa_catch_all(full_path: str) -> Response:
-        """SPA fallback: client-side routes get index.html, real files get served."""
-        if full_path.startswith(_SPA_EXCLUDED_PREFIXES):
-            raise HTTPException(status_code=404)
-        candidate = (_SPA_DIR / full_path).resolve()
-        if candidate.is_file() and candidate.is_relative_to(_SPA_DIR.resolve()):
-            return FileResponse(candidate)
-        if not _SPA_INDEX.exists():
-            return _missing_build_response()
-        return FileResponse(_SPA_INDEX)
-
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    """Assemble the application. Defaults to the process-wide settings."""
-    settings = settings if settings is not None else default_settings
+    """Assemble the application, installing the given settings if any."""
+    if settings is not None:
+        install(settings)
+    settings = current()
+    bootstrap(settings)
 
     app = FastAPI(
         title="PyPSA App",
@@ -445,7 +143,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=f"{API_V1_PREFIX}/openapi.json",
         docs_url="/docs",
         redoc_url="/redoc",
-        lifespan=_make_lifespan(settings),
+        lifespan=boot.make_lifespan(),
     )
 
     app.state.rate_limiter = (
@@ -455,16 +153,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # schema-only build, or a route test with its own lifespan) still has one.
     app.state.backend_registry = BackendRegistry()
     app.state.turn_log = build_turn_log(settings)
-    app.state.local_prefect = LocalPrefect()
+    # The lifespan builds and starts the worker, local mode only.
+    app.state.worker = None
+    app.state.worker_task = None
+    app.state.job_nudge = None
+    boot.install_health_probes(app)
 
-    init_error_tracking(settings)
     _add_middleware(app, settings)
     install_exception_handlers(app)
     _include_routers(app, settings)
     _add_service_routes(app, settings)
     # Last: its catch-all route would otherwise swallow everything after it.
-    _add_spa_routes(app)
+    spa.add_spa_routes(app)
     return app
-
-
-app = create_app()

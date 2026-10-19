@@ -6,23 +6,19 @@ workdir file the caller only pays for when it's actually asked for
 """
 
 import logging
-import uuid
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
-from agent_contract.schemas import PushAck, PushBatch
 from pypsa_app.backend.api.deps import (
     Authorized,
     get_active_user,
     get_db,
     load_project,
     require_report,
-    require_report_run_credential,
     resolve_access,
 )
-from pypsa_app.backend.auth.credentials import REPORT_RUN_CREDENTIAL_ROUTE
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import (
@@ -36,7 +32,6 @@ from pypsa_app.backend.schemas.report import (
 )
 from pypsa_app.backend.services.reports import cell_runs as report_runs
 from pypsa_app.backend.services.reports import report as report_service
-from pypsa_app.backend.services.reports.run_push import ingest_report_push
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -116,8 +111,7 @@ def delete_report(
     auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    report_service.delete_report(db, auth.model)
-    return MessageResponse(message="Report deleted")
+    return report_service.delete_report(db, auth.model)
 
 
 # ---------------------------------------------------------------------------
@@ -126,13 +120,12 @@ def delete_report(
 
 
 @router.post("/{report_id}/run", status_code=202)
-async def start_report_run(
+def start_report_run(
     body: ReportRunStart,
     auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> ReportRun:
-    return await report_runs.start_run(
-        auth.model.id, auth.model.project, body.upto, user_id=auth.user.id
-    )
+    return report_runs.start_run(db, auth.model, body.upto)
 
 
 @router.post("/{report_id}/run/stop")
@@ -156,17 +149,4 @@ def delete_report_outputs(
     auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    report_runs.clear_outputs(db, auth.model)
-    return MessageResponse(message="Report outputs cleared")
-
-
-@router.post(
-    "/{report_id}/runs/{run_id}/push",
-    openapi_extra=REPORT_RUN_CREDENTIAL_ROUTE,
-    dependencies=[Depends(require_report_run_credential)],
-)
-def push_report_run_events(
-    report_id: uuid.UUID, run_id: uuid.UUID, batch: PushBatch
-) -> PushAck:
-    """Take a batch of a report run's cell events from its agent job."""
-    return ingest_report_push(report_id, run_id, batch)
+    return report_runs.clear_outputs(db, auth.model)

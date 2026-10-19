@@ -38,9 +38,6 @@ QUERY_ROW_CAP = 200
 # A query still running after this many seconds is interrupted rather than
 # left to tie up the calling turn.
 QUERY_TIMEOUT_S = 10
-# Matches `AgentNetworkQuery.sql`'s max_length, so the schema's own 422 and
-# this guard's ever agree on what "too long to even parse" means.
-QUERY_SQL_MAX_CHARS = 4000
 
 # Keywords that reach anything other than a lookup: writes, catalog
 # mutation, attaching another database, or reading a file straight off disk

@@ -4,10 +4,9 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, HttpUrl
 
 from pypsa_app.backend.models import ProjectRole
-from pypsa_app.backend.utils.validation import ExternalHttpUrl
 
 
 class DimensionInfo(BaseModel):
@@ -255,4 +254,4 @@ class NetworkDetail(NetworkEntry):
 class NetworkUploadUrlRequest(BaseModel):
     """Add the network file at `url` to the project's `networks/` folder."""
 
-    url: ExternalHttpUrl
+    url: HttpUrl

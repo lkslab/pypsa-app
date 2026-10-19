@@ -8,10 +8,7 @@ services:
     container_name: !reset null
     ports: !override
     - "127.0.0.1:${APP_PORT:-8000}:8000"
-  prefect-server:
-    container_name: !reset null
-    ports: !reset []
-  prefect-worker:
+  worker:
     container_name: !reset null
   postgres:
     container_name: !reset null
@@ -19,7 +16,7 @@ services:
   redis:
     container_name: !reset null
     ports: !reset []
-  agent:
+  exec-host:
     container_name: !reset null
   # From compose.test.yaml, which test-stack-up stacks in.
   gitserver:

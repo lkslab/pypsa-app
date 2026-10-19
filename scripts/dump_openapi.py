@@ -1,14 +1,11 @@
 """Dump the FastAPI OpenAPI spec to the repo-root openapi.json.
 
-The frontend types are generated from the union of every router, but no single
-mode mounts them all: auth and the assistant only exist in server mode, the
-local settings router only in local mode. So the spec is built by merging a
-server-mode app with a local-mode one. No socket is bound and no external
-service is contacted, the apps are only imported and asked for their schema.
+No single mode mounts every router, so the spec merges a server app with a local one.
 
-Run after changing backend routes/schemas, then regenerate the frontend types
-from the FILE (not a live server), from frontend/app/:
-    npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
+Run after changing backend routes or schemas, then regenerate the frontend types
+from the file, from frontend/app/, with
+    npx --yes --package typescript@5.9.3 --package openapi-typescript@7.13.0
+        openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
 """
 
 import json
@@ -39,10 +36,12 @@ _SERVER = Settings(
     database_url="postgresql://dummy:dummy@localhost:5432/dummy",
     redis_url="redis://localhost:6379/0",
     backends_file=str(_backends_file),
-    agent_service_url="http://agent:8000",
-    agent_app_url="http://api:8000",
-    agent_service_secret="dummy-spec-dump-secret",  # noqa: S106
+    exec_host_url="http://exec-host:8000",
+    exec_host_secret="dummy-spec-dump-secret",  # noqa: S106
     session_secret_key="dummy-spec-dump-secret",  # noqa: S106
+    oidc_issuer_url="https://idp.example.invalid",
+    oidc_client_id="dummy-spec-dump",
+    oidc_client_secret="dummy-spec-dump",  # noqa: S106
 )
 _LOCAL = Settings(mode="local")
 

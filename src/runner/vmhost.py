@@ -22,6 +22,10 @@ class VmHostError(RuntimeError):
     """This host cannot run a microVM. The message names which check failed."""
 
 
+class VmImageError(RuntimeError):
+    """The configured guest image could not be resolved or booted."""
+
+
 def kvm_available(device: Path = Path("/dev/kvm")) -> bool:
     """True when the KVM device node exists, this process can read and write
     it per `os.access`, and a real read-write open of it also succeeds.

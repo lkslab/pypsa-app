@@ -1,17 +1,11 @@
 """The monitor state machine (arm, evaluate, expire, claim).
 
-An ``AgentMonitor`` watches one Prefect flow-run id on behalf of a chat
-session, either a run's own id (kind ``run``) or a background task's (kind
-``task``). Nothing polls on its own, the reconcile tick
-(``run_sync_interval``) is the only evaluator, calling ``evaluate_monitors``
-once per pass. Run-kind monitors are decided from the ``runs`` table alone,
-task-kind monitors go through ``tasks/dispatch.status_from_flow_run``, the
-same Prefect-state mapping the task-status poll route uses, so no second
-mapping exists.
-
-``claim_deliveries`` then hands each session's settled (fired or expired)
-monitors to ``services/agent/resume.py`` as one ``Delivery``, which actually
-carries the outcome into the session as a turn.
+An ``AgentMonitor`` watches one run or task id on behalf of a chat session. The tick
+(``run_sync_interval``) is the only evaluator, calling ``evaluate_monitors`` once per
+pass, deciding run-kind monitors from the ``runs`` table and task-kind monitors from
+``tasks``. ``claim_deliveries`` then hands each session's settled monitors to
+``services/agent/resume.py`` as one ``Delivery``, which carries the outcome into the
+session as a turn.
 """
 
 from __future__ import annotations
@@ -22,16 +16,11 @@ import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
-from prefect import get_client
-from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-from prefect.client.schemas.objects import StateType
 from sqlalchemy import and_, func, or_, select, update
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
 
-    from prefect.client.schemas.objects import FlowRun
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
@@ -44,29 +33,35 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
-    MessageStatus,
     MonitorKind,
     MonitorState,
+    ProjectRole,
     Run,
     RunJob,
     RunJobStatus,
     RunStatus,
-    TaskOwner,
+    Task,
+    TaskStatus,
     utcnow,
 )
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.agent import MonitorResponse
-from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.agent.bundle import (
+    bundle_verdict,
+    settle_bundle_run,
+)
 from pypsa_app.backend.services.agent.handover import complete_study
 from pypsa_app.backend.services.agent.monitor_subjects import clear_monitor, json_safe
+from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.networks.store import run_networks
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
 from pypsa_app.backend.services.runs.record import failed_jobs_of
-from pypsa_app.backend.tasks.dispatch import status_from_flow_run
+from pypsa_app.backend.services.tasks.queue import task_status, tasks_by_ids
 from pypsa_app.backend.utils.refs import network_ref
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.models import Project, User
+    from pypsa_app.backend.policy import Access
 
 logger = logging.getLogger(__name__)
 
@@ -78,19 +73,6 @@ _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP colu
 RUN_FIRE_STATUSES = frozenset(
     {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
 )
-# The flow-run states after which a run's outputs are on the hub: the run
-# flow's `finalize` pulls a remote backend's results and is its last task,
-# so the row's terminal status (written by `monitor` the moment the job
-# exits) runs ahead of the files the settlement reads. A run monitor fires
-# only once the flow run itself has ended; an unknown flow run (Prefect no
-# longer has it) cannot be waited on and fires as the row says.
-_FLOW_FINAL_STATES = frozenset(
-    {StateType.COMPLETED, StateType.FAILED, StateType.CRASHED, StateType.CANCELLED}
-)
-
-# read_flow_runs is capped by the server's own default page limit, chunking
-# mirrors reconcile's own batching for the same reason.
-_FLOW_RUN_QUERY_BATCH = 200
 
 _LOG_TAIL_LINES = 30
 _LOG_TAIL_MAX_BYTES = 4000
@@ -99,10 +81,7 @@ _LOGS_UNAVAILABLE = "logs unavailable"
 FAILURE_STATUSES = frozenset({RunStatus.FAILED, RunStatus.CRASHED})
 _RESULT_JSON_CAP = 2000
 
-# A task-kind monitor's decision, computed on the event loop (it needs a
-# Prefect read) and applied to the row afterwards in a thread (it needs the
-# DB). `armed` means no transition this pass, and the caller decides whether
-# the deadline has since passed.
+# A task-kind monitor's decision, `armed` meaning no transition this pass.
 _TaskDecision = tuple[Literal["fire", "clear", "armed"], dict[str, Any]]
 
 
@@ -174,21 +153,19 @@ class MonitorSubjectNotFoundError(DomainError):
 def arm_by_subject(
     db: Session,
     *,
+    access: Access,
     session: AgentSession,
-    user: User,
-    project: Project,
     subject_id: uuid.UUID,
     timeout: timedelta | None,
 ) -> AgentMonitor:
-    """Arm a watch over ``subject_id`` on the caller's own say-so, for a run
-    or task the session did not itself start (a UI-started run, or a task
-    queued by an earlier turn).
+    """Arm a watch over ``subject_id`` for a run or task the session did not itself
+    start.
 
-    Resolves the kind from the id alone. A ``runs`` row with that id in the
-    turn's project is a run (its own linkage to this session is not
-    required, since the model may watch a run a human started), otherwise a
-    ``TaskOwner`` row for the turn's user is a task, neither is a 404.
+    The kind is resolved from the id alone, a run in the turn's project or a task the
+    turn's user queued, otherwise a 404.
     """
+    require(access, ProjectRole.EDITOR)
+    user, project = access.user, access.project
     run = db.scalar(
         select(Run).where(Run.id == subject_id, Run.project_id == project.id)
     )
@@ -203,9 +180,7 @@ def arm_by_subject(
             message=f"Watching run {subject_id} ({name}).",
             timeout=timeout,
         )
-    owner_id = db.scalar(
-        select(TaskOwner.user_id).where(TaskOwner.task_id == str(subject_id))
-    )
+    owner_id = db.scalar(select(Task.user_id).where(Task.id == subject_id))
     if owner_id == user.id:
         return arm_monitor(
             db,
@@ -307,11 +282,8 @@ def _fire(monitor: AgentMonitor, outcome: dict[str, Any], now: datetime) -> None
 def _maybe_expire(
     monitor: AgentMonitor, current: dict[str, Any], now: datetime
 ) -> None:
-    """Expire ``monitor`` only once its deadline has passed, a no-op otherwise.
-
-    ``current`` is whatever this pass observed (a run's status, or a task's
-    Prefect-mapped state), folded into the expiry outcome so the model-facing
-    text can still say what the subject was doing when the watch gave up.
+    """Expire ``monitor`` once its deadline has passed, folding ``current`` into the
+    outcome text.
     """
     if monitor.deadline is not None and monitor.deadline <= now:
         monitor.state = MonitorState.EXPIRED
@@ -319,76 +291,31 @@ def _maybe_expire(
         monitor.settled_at = now
 
 
-def _select_armed_monitors() -> list[tuple[uuid.UUID, MonitorKind, uuid.UUID]]:
-    """Blocking DB read, run off the event loop by the caller."""
-    with new_session() as db:
-        rows = db.execute(
-            select(AgentMonitor.id, AgentMonitor.kind, AgentMonitor.subject_id).where(
-                AgentMonitor.state == MonitorState.ARMED
-            )
-        ).all()
-        return [(row.id, row.kind, row.subject_id) for row in rows]
+def _decide_task_monitor(task: Task | None) -> _TaskDecision:
+    """What a task-kind monitor's subject reports this pass, through the ``task_status``
+    mapping the task-status route uses.
 
-
-async def _read_flow_runs(ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, FlowRun]:
-    """Every id's flow run, batched under the server's page cap.
-
-    Mirrors ``reconcile._read_flow_runs``, no DB session is open while
-    this awaits.
+    A gone row (pruned, or deleted with its project) clears the monitor.
     """
-    by_id: dict[uuid.UUID, FlowRun] = {}
-    async with get_client() as client:
-        for start in range(0, len(ids), _FLOW_RUN_QUERY_BATCH):
-            batch = list(ids[start : start + _FLOW_RUN_QUERY_BATCH])
-            flow_runs = await client.read_flow_runs(
-                flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=batch)),
-                limit=len(batch),
-            )
-            by_id.update({flow_run.id: flow_run for flow_run in flow_runs})
-    return by_id
-
-
-async def _decide_task_monitor(
-    subject_id: uuid.UUID, flow_run: FlowRun | None
-) -> _TaskDecision:
-    """What a task-kind monitor's subject reports this pass, via the one
-    Prefect-state mapping (``status_from_flow_run``) the task-status route
-    itself uses. A flow run Prefect no longer knows about reads as still
-    pending, same as a poll on a not-yet-visible or long-vacuumed task id.
-    """
-    if flow_run is None:
-        return "armed", {"state": "PENDING"}
-    status = await status_from_flow_run(str(subject_id), flow_run)
-    if status.state == "SUCCESS":
+    if task is None:
+        return "clear", {"state": "missing"}
+    status = task_status(task)
+    if task.status is TaskStatus.SUCCEEDED:
         return "fire", {"state": "SUCCESS", "result": status.result}
-    if status.state == "FAILURE":
+    if task.status is TaskStatus.FAILED:
         return "fire", {"state": "FAILURE", "error": status.error}
-    if status.state == "REVOKED":
+    if task.status is TaskStatus.CANCELLED:
         return "clear", {"state": "REVOKED"}
     return "armed", {"state": status.state}
 
 
-def _outputs_pulled(flow_run: FlowRun | None) -> bool:
-    """Whether a run's flow has ended, so `finalize` has pulled its outputs.
-
-    Unknown to Prefect means nothing to wait on.
-    """
-    return flow_run is None or flow_run.state_type in _FLOW_FINAL_STATES
-
-
-def _apply_run_decision(
-    db: Session, monitor: AgentMonitor, now: datetime, *, outputs_pulled: bool = True
-) -> None:
+def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> None:
     run = db.get(Run, monitor.subject_id)
     if run is None:
         clear_monitor(monitor, {"status": "deleted"}, now)
         return
     if run.status is RunStatus.CANCELLED:
         clear_monitor(monitor, {"status": "CANCELLED"}, now)
-        return
-    if run.status in RUN_FIRE_STATUSES and not outputs_pulled:
-        # The row settled, the files are still in flight: next pass.
-        _maybe_expire(monitor, {"status": run.status.value, "pulling": True}, now)
         return
     if run.status in RUN_FIRE_STATUSES:
         _fire(
@@ -463,45 +390,30 @@ def _apply_task_decision(
         _maybe_expire(monitor, payload, now)
 
 
-def _apply_monitor_updates(
-    ids: list[uuid.UUID],
-    task_decisions: dict[uuid.UUID, _TaskDecision],
-    pulling: frozenset[uuid.UUID] = frozenset(),
-) -> None:
-    """Write every row's transition, run off the event loop by the caller.
+def _evaluate_armed() -> None:
+    """Write every armed monitor's transition, off the event loop.
 
-    Re-selects the still-armed rows through ``claim``, so rows another writer
-    settled or another replica holds are skipped. One monitor raising is logged
-    with its id and isolated from the batch. `pulling` names the run
-    subjects whose flow is still finalizing, held back from firing.
+    Rows another writer settled or another replica holds are skipped, and one monitor
+    raising is logged and isolated from the batch.
     """
     now = utcnow()
     with new_session() as db:
         monitors = db.scalars(
-            claim(
-                select(AgentMonitor).where(
-                    AgentMonitor.id.in_(ids), AgentMonitor.state == MonitorState.ARMED
-                )
-            )
+            claim(select(AgentMonitor).where(AgentMonitor.state == MonitorState.ARMED))
         ).all()
+        tasks = tasks_by_ids(
+            db, [m.subject_id for m in monitors if m.kind == MonitorKind.TASK]
+        )
         for monitor in monitors:
             try:
                 if monitor.kind == MonitorKind.RUN:
-                    _apply_run_decision(
-                        db,
-                        monitor,
-                        now,
-                        outputs_pulled=monitor.subject_id not in pulling,
-                    )
+                    _apply_run_decision(db, monitor, now)
                     continue
-                decision = task_decisions.get(monitor.id)
-                if decision is not None:
-                    _apply_task_decision(monitor, decision, now)
-                else:
-                    # The decide step raised for this monitor and logged its
-                    # own warning; still check the deadline so a raising
-                    # subject cannot dodge expiry forever.
-                    _maybe_expire(monitor, {"state": "unknown"}, now)
+                _apply_task_decision(
+                    monitor,
+                    _decide_task_monitor(tasks.get(monitor.subject_id)),
+                    now,
+                )
             except Exception:
                 logger.warning(
                     "Monitor evaluation failed",
@@ -512,52 +424,8 @@ def _apply_monitor_updates(
 
 
 async def evaluate_monitors() -> None:
-    """One evaluation pass over every armed monitor.
-
-    Three steps, none holding a DB session across the Prefect read. Select
-    the armed rows (thread), read the task-kind subjects' flow runs and
-    decide their fate (this coroutine, no session open), then write every
-    transition back (thread, re-checking each row is still armed first).
-    """
-    armed = await asyncio.to_thread(_select_armed_monitors)
-    if not armed:
-        return
-
-    # A task's subject is its flow-run id; a run's subject is its row id,
-    # which is its flow-run id too (the run flow loads its own row), read
-    # here to hold a settled row back until its flow has finalized.
-    task_subject_ids = [
-        subject_id for _id, kind, subject_id in armed if kind == MonitorKind.TASK
-    ]
-    run_subject_ids = [
-        subject_id for _id, kind, subject_id in armed if kind == MonitorKind.RUN
-    ]
-    subject_ids = task_subject_ids + run_subject_ids
-    flow_runs_by_id = await _read_flow_runs(subject_ids) if subject_ids else {}
-    pulling = frozenset(
-        subject_id
-        for subject_id in run_subject_ids
-        if not _outputs_pulled(flow_runs_by_id.get(subject_id))
-    )
-
-    task_decisions: dict[uuid.UUID, _TaskDecision] = {}
-    for monitor_id, kind, subject_id in armed:
-        if kind != MonitorKind.TASK:
-            continue
-        try:
-            task_decisions[monitor_id] = await _decide_task_monitor(
-                subject_id, flow_runs_by_id.get(subject_id)
-            )
-        except Exception:
-            logger.warning(
-                "Task monitor evaluation failed",
-                extra={"monitor_id": str(monitor_id)},
-                exc_info=True,
-            )
-
-    await asyncio.to_thread(
-        _apply_monitor_updates, [entry[0] for entry in armed], task_decisions, pulling
-    )
+    """One evaluation pass over every armed monitor, in a worker thread."""
+    await asyncio.to_thread(_evaluate_armed)
 
 
 def _claim_delivered(
@@ -672,20 +540,17 @@ def reap_stale_claims(db: Session) -> int:
 
 
 def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:
-    """A cheap pre-filter: whether ``session_id`` has any streaming row.
+    """A cheap pre-filter: whether ``session_id`` has any open row.
 
-    Not the guard against a colliding resume turn, that is the partial
-    unique index on ``agent_messages`` (``_prepare_delivery``'s commit hits
-    it and defers). This only spares an obviously-live session the cost of
-    building its delivery, without loading every message's stored
-    transcript the way scanning ``session.messages`` would.
+    The partial unique index on ``agent_messages`` is the real guard against a
+    colliding resume turn.
     """
     return (
         db.scalar(
             select(AgentMessage.id)
             .where(
                 AgentMessage.session_id == session_id,
-                AgentMessage.status == MessageStatus.STREAMING,
+                AgentMessage.status.in_(OPEN_STATUSES),
             )
             .limit(1)
         )
@@ -771,9 +636,12 @@ def _run_fired_text(db: Session, run: Run) -> str:
     an exception.
     """
     bundle_lines: list[str] = []
+    diagnose = True
     if run.kind == "bundle":
         settled = settle_bundle_run(db, run)
         bundle_lines = ["", settled.text]
+        # Transient and infra-error verdicts are not the diagnostician's job.
+        diagnose = bundle_verdict(settled.text) not in ("transient", "infra-error")
         handover = complete_study(db, run, settled)
         if handover is not None:
             bundle_lines.append(handover)
@@ -794,9 +662,12 @@ def _run_fired_text(db: Session, run: Run) -> str:
             lines += ["", block]
         if not any(failure_line(job) for job in failed):
             lines += ["", "Recent logs:", log_tail(run)]
+        lines.append("")
+        if diagnose:
+            lines.append(
+                f"Call diagnose_run({run.id}) to find the cause and prepare a fix."
+            )
         lines += [
-            "",
-            f"Call diagnose_run({run.id}) to find the cause and prepare a fix.",
             f"Call get_run_status({run.id}) for each failed job's details.",
         ]
     return "\n".join(lines)
@@ -902,12 +773,7 @@ def _task_outcome_text(monitor: AgentMonitor) -> str:
         return (
             f"Task {monitor.name} ({monitor.subject_id}) failed: {outcome.get('error')}"
         )
-    result = outcome.get("result")
-    if isinstance(result, dict) and result.get("status") == "error":
-        return (
-            f"Task {monitor.name} ({monitor.subject_id}) failed: {result.get('error')}"
-        )
-    return _task_success_text(monitor, result)
+    return _task_success_text(monitor, outcome.get("result"))
 
 
 def outcome_text(db: Session, monitor: AgentMonitor) -> str:

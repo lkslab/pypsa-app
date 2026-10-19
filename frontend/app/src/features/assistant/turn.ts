@@ -1,15 +1,6 @@
 import { useRef } from "react"
-import type { AgentTurnStatus, AgentUsage } from "@/lib/api/agent-stream"
-import type { AgentMessageResponse, MessagePart } from "@/lib/api/client"
-
-/**
- * The parts the chat can render. Extends the OpenAPI `MessagePart` with the
- * reasoning and tool-approval shapes a future backend must emit.
- */
-export type ExtendedPart =
-  | MessagePart
-  | { type: "reasoning"; content: string }
-  | { type: "tool-approval"; tool_call_id: string; tool_name: string; args: Record<string, unknown> }
+import type { AgentTurnStatus } from "@/lib/api/agent-stream"
+import type { AgentMessageResponse, MessagePart, TokenUsage, TurnOutcome } from "@/lib/api/client"
 
 /** One turn, from either a persisted message or the stream in flight. */
 export interface TurnView {
@@ -17,9 +8,9 @@ export interface TurnView {
   sessionId: string
   role: "user" | "assistant" | "event"
   parts: MessagePart[]
-  status: "complete" | "streaming" | "error" | "cancelled" | "interrupted"
+  status: "streaming" | TurnOutcome
   createdAt?: string
-  usage?: AgentUsage | null
+  usage?: TokenUsage | null
   error?: string | null
   /** The error is the provider refusing the model settings, so no Retry and a
    * pointer to the settings instead. */
@@ -32,12 +23,9 @@ export interface TurnView {
   versionCount?: number | null
 }
 
-/** Maps the stream's status values onto the ones a rendered turn uses. */
+/** Maps the stream's status onto a rendered turn's, an unsettled one streaming and an outcome passing through. */
 export function liveStatus(status: AgentTurnStatus): TurnView["status"] {
-  if (status === "error") return "error"
-  if (status === "cancelled") return "cancelled"
-  if (status === "done") return "complete"
-  return "streaming"
+  return status === "idle" || status === "streaming" ? "streaming" : status
 }
 
 /** The plain text of a turn, tool calls and report links left out. */
@@ -51,6 +39,12 @@ export interface TurnFailure {
   configError: boolean
 }
 
+/** A queued reply is in flight like a streaming one, and an open one the failure overrides is failed. */
+function viewStatus(status: AgentMessageResponse["status"], failure?: TurnFailure): TurnView["status"] {
+  if (status === "queued" || status === "streaming") return failure ? "error" : "streaming"
+  return status
+}
+
 /** A persisted message as a TurnView. `failure` overrides the generic status
  * text with the live stream's own wording, and a row the refetch still reads as
  * "streaming" (the server emits the error before it commits the status) as failed. */
@@ -61,7 +55,7 @@ export function toTurnView(message: AgentMessageResponse, sessionId: string, fai
     sessionId,
     role: message.role,
     parts: message.parts.parts ?? [],
-    status: failure && message.status === "streaming" ? "error" : message.status,
+    status: viewStatus(message.status, failure),
     createdAt: message.created_at,
     // The live stream's line while this page saw the turn fail, else the
     // one stored with the message, so a reload keeps the reason.

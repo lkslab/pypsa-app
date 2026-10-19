@@ -2,8 +2,8 @@
 
 Most wasted usage runs come from an anchor that drifted, not from the feature
 under test: the knowledge anchor behind the fork pin, a database at an old
-Alembic revision, a provider not re-set after a recreate, the harness cloning
-upstream pypsa-eur, a phantom Prefect slot, a stale vite bundle. This script
+Alembic revision, a provider not re-set after a recreate, a leftover snakemake
+lock, an instance already on the port, a stale vite bundle. This script
 checks them all, read-only, and prints one table: group, check, status,
 expected against actual, and the fix. It never writes a file, moves a
 database, checks out a submodule or costs a model token; `--ssh` is the one
@@ -11,9 +11,9 @@ network probe.
 
 Three groups: `repo` (the pins, the knowledge tree, the toy results, the
 dependencies, the working tree), `instance` (the data dir a test will boot:
-revision, provider, backends, Prefect leftovers, a running process) and
-`sim` (the scada harness environment). The instance group needs `--data-dir`
-or `--launch <name>` (an entry of `.claude/launch.json`).
+revision, provider, backends, snakemake locks, a running process) and `sim`
+(the scada harness environment). The instance group needs `--data-dir` or
+`--launch <name>` (an entry of `.claude/launch.json`).
 
 Run directly (the tests import its comparators, nothing else does):
     uv run python scripts/preflight.py                         # repo group only
@@ -33,6 +33,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass, field
@@ -54,8 +55,16 @@ LAUNCH_JSON = REPO / ".claude/launch.json"
 USER_DATA_DIR = Path.home() / ".local/share/pypsa-app"
 UPSTREAM_EUR = "https://github.com/PyPSA/pypsa-eur"
 FORK_HTTPS = "https://github.com/lkslab/pypsa-eur"
-# The sweeps rely on these backend settings (see the z3 memory notes).
+# z3 runs only hit the http cache with this flag.
+RUNNING_ROW = "running instance (local mode)"
+RUNNING_SCOPE = (
+    "; local-mode pypsa-app --port processes only,"
+    " server-mode worker and exec-host are not covered"
+)
 Z3_SNAKEMAKE_FLAG = "--storage-cached-http-skip-remote-checks"
+PROFILES_REL = "src/pypsa_app/backend/workflows/profiles"
+# The trio reads only the cards the knowledge validator anchors.
+EUR_CARD_GLOBS = ("topics/*.yaml", "carriers/*/*.yaml")
 KNOWLEDGE_CARD_DIRS = ("topics", "carriers", "methods", "data_quality")
 # Keys a `.env` still carries from before the workflow profiles.
 DEAD_ENV_KEYS = ("DEFAULT_WORKFLOW_REPO",)
@@ -94,6 +103,63 @@ class Instance:
     started: float
 
 
+PROFILE_SOURCE = "profile pinned_ref"
+GITLINK_SOURCE = f"gitlink {FORK_REL}"
+EUR_ANCHOR_SOURCE = "knowledge EUR_ANCHOR"
+NAMED_SOURCES = (PROFILE_SOURCE, GITLINK_SOURCE, EUR_ANCHOR_SOURCE)
+
+
+@dataclass(frozen=True)
+class PinSource:
+    """One place that records a pypsa-eur commit, `sha` None when unreadable."""
+
+    name: str
+    sha: str | None
+
+
+@dataclass(frozen=True)
+class PinTrio:
+    """Every recorded pypsa-eur commit, each held against the profile's pin."""
+
+    pinned_ref: str | None
+    sources: tuple[PinSource, ...]
+
+    @property
+    def disagreeing(self) -> tuple[PinSource, ...]:
+        return tuple(
+            s
+            for s in self.sources
+            if self.pinned_ref is None or s.sha != self.pinned_ref
+        )
+
+    @property
+    def agree(self) -> bool:
+        return not self.disagreeing
+
+    def source(self, name: str) -> PinSource:
+        return next(s for s in self.sources if s.name == name)
+
+    def lines(self, max_cards: int | None = None) -> list[str]:
+        """Named sources, disagreeing cards (capped), then the agreeing count."""
+        out = [
+            f"{short(s.sha)}  {s.name}" for s in self.sources if s.name in NAMED_SOURCES
+        ]
+        cards = [s for s in self.sources if s.name not in NAMED_SOURCES]
+        disagreeing = set(self.disagreeing)
+        off = [s for s in cards if s in disagreeing]
+        shown = off if max_cards is None else off[:max_cards]
+        out += [f"{short(s.sha)}  {s.name}" for s in shown]
+        if len(shown) < len(off):
+            out[-1] += " …"
+        agreeing = len(cards) - len(off)
+        if agreeing:
+            out.append(f"{agreeing} cards at {short(self.pinned_ref)}")
+        return out
+
+    def describe(self) -> str:
+        return "\n".join(self.lines())
+
+
 @dataclass
 class Ctx:
     """What several checks share."""
@@ -104,6 +170,7 @@ class Ctx:
     head_revision: str | None
     installed_pypsa: str | None
     ssh: bool = False
+    trio: PinTrio | None = None
     checks: list[Check] = field(default_factory=list)
 
     def add(
@@ -204,6 +271,55 @@ def scan_foreign_anchors(root: Path, known: set[str]) -> list[tuple[str, str]]:
     return found
 
 
+def _eur_card_sources(knowledge: Path) -> list[PinSource]:
+    """One source per `pypsa-eur` section of a topic or carrier card."""
+    found: list[PinSource] = []
+    paths = sorted(p for pattern in EUR_CARD_GLOBS for p in knowledge.glob(pattern))
+    for path in paths:
+        rel = str(path.relative_to(knowledge))
+        try:
+            card = yaml.safe_load(path.read_text())
+        except (yaml.YAMLError, UnicodeDecodeError):
+            found.append(PinSource(rel, None))
+            continue
+        models = card.get("models") if isinstance(card, dict) else None
+        for entry in models if isinstance(models, list) else []:
+            if not isinstance(entry, dict) or entry.get("model") != "pypsa-eur":
+                continue
+            anchor = entry.get("version_anchor")
+            ref = anchor.get("ref") if isinstance(anchor, dict) else None
+            found.append(PinSource(rel, str(ref) if ref else None))
+    return found
+
+
+def pin_trio(repo: Path, knowledge: Path) -> PinTrio:
+    """Every pypsa-eur commit the repo and the knowledge tree record.
+
+    The gitlink is read from the git tree, so the fork needs no checkout. A
+    malformed profile raises `ValueError`.
+    """
+    # Imported here so `--help` and the tests of the other comparators stay cheap.
+    from pypsa_app.backend.workflows.profile import load_profiles  # noqa: PLC0415
+
+    profiles_dir = repo / PROFILES_REL
+    profile = (
+        load_profiles(profiles_dir).get("pypsa-eur") if profiles_dir.is_dir() else None
+    )
+    validate_py = knowledge / "tools/validate.py"
+    sources = (
+        PinSource(PROFILE_SOURCE, profile.pinned_ref if profile else None),
+        PinSource(GITLINK_SOURCE, gitlink(repo, FORK_REL)),
+        PinSource(
+            EUR_ANCHOR_SOURCE,
+            parse_eur_anchor(validate_py.read_text())
+            if validate_py.is_file()
+            else None,
+        ),
+        *_eur_card_sources(knowledge),
+    )
+    return PinTrio(profile.pinned_ref if profile else None, sources)
+
+
 def scan_toy_versions(toymodels: Path, installed: str | None) -> list[tuple[str, str]]:
     """Toy models whose `results.yaml` came from another pypsa than `installed`."""
     stale: list[tuple[str, str]] = []
@@ -251,7 +367,7 @@ def compare_revision(stamped: str | None, head: str | None) -> str:
     if head is None:
         return WARN
     if stamped is None:
-        return OK  # no database yet: the first boot creates it at head
+        return OK  # the first boot creates the database at head
     return OK if stamped == head else BLOCK
 
 
@@ -308,21 +424,6 @@ def backends_default_status(specs: list[Any]) -> tuple[str, str]:
     return BLOCK, f"several defaults: {', '.join(flagged)}"
 
 
-def phantom_slots(prefect_db: Path) -> list[tuple[str, int]]:
-    """Prefect limits still holding slots; with no instance up, nobody owns them."""
-    if not prefect_db.is_file():
-        return []
-    try:
-        with open_ro(prefect_db) as con:
-            rows = con.execute(
-                "SELECT name, active_slots FROM concurrency_limit_v2"
-                " WHERE active_slots > 0"
-            ).fetchall()
-    except sqlite3.Error:
-        return []
-    return [(str(name), int(slots)) for name, slots in rows]
-
-
 def bundle_is_fresh(index: Path, sources: list[Path]) -> tuple[bool, str]:
     """Whether the built frontend bundle is newer than every source behind it."""
     if not index.is_file():
@@ -375,37 +476,55 @@ def launch_entry(
     raise SystemExit(msg)
 
 
-def running_instances() -> list[Instance]:
-    """Local-mode `pypsa-app` processes on this machine, from `ps`."""
-    try:
-        out = subprocess.run(
-            ["ps", "-eo", "pid=,args="],  # noqa: S607 ps from PATH
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=30,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return []
+def parse_ps(out: str) -> list[Instance]:
+    """Local-mode `pypsa-app` processes in `ps -eo pid=,lstart=,args=` output."""
     found: list[Instance] = []
     for line in out.splitlines():
-        pid_s, _, args = line.strip().partition(" ")
-        if "pypsa-app" not in args or "--port" not in args or "preflight" in args:
+        fields = line.split(maxsplit=6)
+        if len(fields) < 7:  # noqa: PLR2004 pid, five lstart words, args
             continue
+        pid_s, lstart, args = fields[0], " ".join(fields[1:6]), fields[6]
         parts = args.split()
-        port = next(
-            (int(parts[i + 1]) for i, a in enumerate(parts[:-1]) if a == "--port"), None
+        if not any(Path(p).name == "pypsa-app" for p in parts) or "preflight" in args:
+            continue
+        port_s = next(
+            (
+                a.removeprefix("--port=") if a != "--port" else parts[i + 1]
+                for i, a in enumerate(parts)
+                if (a == "--port" and i + 1 < len(parts)) or a.startswith("--port=")
+            ),
+            None,
         )
+        if port_s is None:
+            continue
         data_dir = next(
             (Path(parts[i + 1]) for i, a in enumerate(parts[:-1]) if a == "--data-dir"),
             None,
         )
+        # `ps lstart` rather than `/proc/<pid>`, which macOS lacks.
         try:
-            started = Path(f"/proc/{pid_s}").stat().st_ctime
-        except OSError:
+            started = time.mktime(time.strptime(lstart, "%a %b %d %H:%M:%S %Y"))
+        except ValueError:
             started = 0.0
+        port = int(port_s) if port_s.isdigit() else None
         found.append(Instance(int(pid_s), port, data_dir, started))
     return found
+
+
+def running_instances() -> list[Instance]:
+    """Local-mode `pypsa-app` processes on this machine, from `ps`."""
+    try:
+        out = subprocess.run(
+            ["ps", "-eo", "pid=,lstart=,args="],  # noqa: S607 ps from PATH
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+            env={**os.environ, "LC_ALL": "C"},
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return parse_ps(out)
 
 
 def fetch_json(url: str, timeout: float = 3.0) -> dict[str, Any] | None:
@@ -431,8 +550,9 @@ def newest_mtime(paths: list[Path]) -> float:
 
 def check_fork(ctx: Ctx) -> None:
     fork = ctx.repo / FORK_REL
-    link = gitlink(ctx.repo, FORK_REL)
-    pin = ctx.pinned_ref
+    trio = ctx.trio or pin_trio(ctx.repo, ctx.knowledge)
+    link = trio.source(GITLINK_SOURCE).sha
+    pin = trio.pinned_ref
     ctx.add(
         "repo",
         "fork pin",
@@ -440,7 +560,7 @@ def check_fork(ctx: Ctx) -> None:
         f"gitlink {FORK_REL} == profiles/pypsa-eur.yaml pinned_ref",
         f"gitlink {short(link)}, pinned_ref {short(pin)}",
         ""
-        if link == pin
+        if link and link == pin
         else "bump one of them: the gitlink and `pinned_ref` ship together",
     )
     head = git(["rev-parse", "HEAD"], fork)
@@ -517,27 +637,29 @@ def check_knowledge_tree(ctx: Ctx) -> None:
 
 
 def check_knowledge_anchor(ctx: Ctx) -> None:
-    validate_py = ctx.knowledge / "tools/validate.py"
-    eur = parse_eur_anchor(validate_py.read_text()) if validate_py.is_file() else None
+    trio = ctx.trio or pin_trio(ctx.repo, ctx.knowledge)
     restructure = ctx.knowledge / "archive/tools/restructure.py"
     earth = (
         parse_earth_anchor(restructure.read_text()) if restructure.is_file() else None
     )
-    pin = ctx.pinned_ref
+    pin = trio.pinned_ref
+    off = [
+        s for s in trio.disagreeing if s.name not in (PROFILE_SOURCE, GITLINK_SOURCE)
+    ]
     ctx.add(
         "repo",
         "knowledge anchor",
-        OK if eur and eur == pin else BLOCK,
-        "EUR_ANCHOR in tools/validate.py == pinned_ref"
-        " (the referee's check_anchor compares cards with the checkout)",
-        f"EUR_ANCHOR {short(eur)}, pinned_ref {short(pin)}",
+        OK if not off else BLOCK,
+        "EUR_ANCHOR in tools/validate.py and every eur topic and carrier card"
+        " == pinned_ref (the referee's check_anchor compares cards with the checkout)",
+        "; ".join(trio.lines(max_cards=6)),
         ""
-        if eur == pin
+        if not off
         else "re-anchor the knowledge tree on the pin (its CLAUDE.md recipe: fetch by"
         " URL, EUR_ANCHOR, sed refs+dates, validate, resolve), or pin the app to"
         " the anchor",
     )
-    known = {s for s in (eur, earth) if s}
+    known = {s for s in (pin, earth) if s}
     foreign = scan_foreign_anchors(ctx.knowledge, known)
     ctx.add(
         "repo",
@@ -769,11 +891,9 @@ def check_backends(ctx: Ctx, data_dir: Path) -> None:
         "" if status == OK else f"set `default: true` on one entry in {path}",
     )
     for spec in specs:
-        missing = []
-        if Z3_SNAKEMAKE_FLAG not in spec.snakemake_args:
-            missing.append(Z3_SNAKEMAKE_FLAG)
-        if "solving" not in spec.config:
-            missing.append("config.solving (solver, threads, mem_mb)")
+        missing = (
+            [Z3_SNAKEMAKE_FLAG] if Z3_SNAKEMAKE_FLAG not in spec.snakemake_args else []
+        )
         ctx.add(
             "instance",
             f"backend {spec.name}",
@@ -816,30 +936,7 @@ def check_backends(ctx: Ctx, data_dir: Path) -> None:
             )
 
 
-def check_prefect(ctx: Ctx, data_dir: Path, instances: list[Instance]) -> None:
-    held = phantom_slots(data_dir / "prefect/prefect.db")
-    up = any(
-        i.data_dir and i.data_dir.resolve() == data_dir.resolve() for i in instances
-    )
-    if held and not up:
-        ctx.add(
-            "instance",
-            "prefect slots",
-            BLOCK,
-            "no concurrency slot held while the instance is down",
-            ", ".join(f"{n}={s}" for n, s in held[:4]),
-            "phantom slot after an unclean exit: the user zeroes active_slots"
-            " (PATCH /api/v2/concurrency_limits/<name> on the embedded Prefect server,"
-            " or sqlite while the instance is down)",
-        )
-    else:
-        ctx.add(
-            "instance",
-            "prefect slots",
-            OK,
-            "none held while down",
-            "none held" if not held else "held, instance up",
-        )
+def check_locks(ctx: Ctx, data_dir: Path) -> None:
     locks = (
         sorted((data_dir / "projects").glob("*/.snakemake/locks/*"))
         if (data_dir / "projects").is_dir()
@@ -872,9 +969,9 @@ def check_running(
     if not mine and not on_port:
         ctx.add(
             "instance",
-            "running instance",
+            RUNNING_ROW,
             OK,
-            "none, or this data dir's",
+            "none, or this data dir's" + RUNNING_SCOPE,
             "none running",
             "",
         )
@@ -883,9 +980,9 @@ def check_running(
         other = on_port[0]
         ctx.add(
             "instance",
-            "running instance",
+            RUNNING_ROW,
             BLOCK,
-            f"port {port} free or serving {data_dir}",
+            f"port {port} free or serving {data_dir}" + RUNNING_SCOPE,
             f"pid {other.pid} serves {other.data_dir} on :{port}",
             "stop it first (never put the port literal in one command with pkill -f)",
         )
@@ -913,9 +1010,9 @@ def check_running(
         fix = (fix + "; " if fix else "") + "restart it to pick up the current code"
     ctx.add(
         "instance",
-        "running instance",
+        RUNNING_ROW,
         status,
-        "answers, agent ready, started after the last code change",
+        "answers, agent ready, started after the last code change" + RUNNING_SCOPE,
         ", ".join(pieces),
         fix,
     )
@@ -1022,22 +1119,21 @@ def check_sim(ctx: Ctx, environ: dict[str, str]) -> None:
 
 
 def build_ctx(*, ssh: bool) -> tuple[Ctx, dict[str, str]]:
-    # Imported here so `--help` and the tests stay cheap.
-    from pypsa_app.backend.workflows.profile import get_profile  # noqa: PLC0415
-
     dotenv = read_dotenv(REPO / ".env")
-    profile = get_profile("pypsa-eur")
+    knowledge = knowledge_root(REPO, dotenv, dict(os.environ))
+    trio = pin_trio(REPO, knowledge)
     try:
         installed: str | None = metadata.version("pypsa")
     except metadata.PackageNotFoundError:
         installed = None
     ctx = Ctx(
         repo=REPO,
-        knowledge=knowledge_root(REPO, dotenv, dict(os.environ)),
-        pinned_ref=profile.pinned_ref if profile else None,
+        knowledge=knowledge,
+        pinned_ref=trio.pinned_ref,
         head_revision=head_revision(VERSIONS_DIR),
         installed_pypsa=installed,
         ssh=ssh,
+        trio=trio,
     )
     return ctx, dotenv
 
@@ -1061,7 +1157,7 @@ def run(args: argparse.Namespace) -> list[Check]:
         check_revision(ctx, data_dir)
         check_provider(ctx, data_dir, Path(args.from_data_dir).expanduser())
         check_backends(ctx, data_dir)
-        check_prefect(ctx, data_dir, instances)
+        check_locks(ctx, data_dir)
         check_running(ctx, data_dir, port, instances)
     if args.sim:
         check_sim(ctx, dict(os.environ))
@@ -1108,10 +1204,10 @@ def main(argv: list[str] | None = None) -> int:
         help="where a provider can be copied from after a recreate",
     )
     parser.add_argument(
-        "--sim", action="store_true", help="also check the scada harness environment"
+        "--ssh", action="store_true", help="probe each slurm-ssh backend's host"
     )
     parser.add_argument(
-        "--ssh", action="store_true", help="probe each slurm-ssh backend's host"
+        "--sim", action="store_true", help="also check the scada harness environment"
     )
     parser.add_argument(
         "--json",

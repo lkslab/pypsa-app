@@ -3,14 +3,12 @@ records closes the study (`services/agent/handover.py`)."""
 
 from __future__ import annotations
 
-import asyncio
 import shutil
 import uuid
 from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
@@ -41,10 +39,9 @@ from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.networks.store import run_networks
 from pypsa_app.backend.utils.refs import network_ref
-from tests.helpers.agent import capture_turn_specs
+from tests.helpers.agent import capture_opened_turns, opened_turn
 from tests.helpers.networks import add_record_network, stamp_record
 from tests.test_agent_bundle import (
-    AGENT_PREFIX,
     KNOWLEDGE_ROOT,
     _bundle_run,
     _bundle_text,
@@ -68,13 +65,7 @@ PREPARED = "results/networks/prepared.nc"
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory(
-        (agent_router, AGENT_PREFIX),
-        mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
-        knowledge_root=KNOWLEDGE_ROOT,
-    )
+    return app_factory(mode="server", knowledge_root=KNOWLEDGE_ROOT)
 
 
 @pytest.fixture
@@ -177,10 +168,10 @@ def test_the_resume_turn_after_a_handover_runs_without_the_study_skill(
     _user, _project, session, run = _study_session(
         db, tmp_path, nc_file, sample_network, stage="solved", path=SOLVED
     )
-    calls = capture_turn_specs(monkeypatch)
+    calls = capture_opened_turns(monkeypatch)
 
     delivery = _fired_run_delivery(db, session, run)
-    asyncio.run(start_resume_turn(delivery, app.state.turn_log))
+    start_resume_turn(delivery)
 
     assert len(calls) == 1
     assert calls[0].skills == ()
@@ -292,12 +283,16 @@ def test_a_begun_study_without_a_recorded_load_opens_no_skills(
     db.commit()
     (session_dir(project, session.id) / "specs.yaml").write_text(_specs())
 
-    spec = open_spec(
+    message_id = uuid.uuid4()
+    open_spec(
         db,
         session,
-        AgentMessage(session_id=session.id, role="user", parts={}, status="completed"),
-        prompt="hi",
-        message_id=uuid.uuid4(),
+        AgentMessage(
+            session_id=session.id,
+            role="user",
+            parts={"version": 1, "parts": [{"type": "text", "text": "hi"}]},
+        ),
+        message_id=message_id,
     )
 
-    assert spec.skills == ()
+    assert opened_turn(db, message_id).skills == ()

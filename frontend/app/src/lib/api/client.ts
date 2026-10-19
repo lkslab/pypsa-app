@@ -2,6 +2,10 @@ import createClient, { type Middleware } from "openapi-fetch"
 import type { components, paths } from "./schema"
 
 export type Schemas = components["schemas"]
+export type WireEvent = Schemas["WireEvent"]
+export type Resource = Schemas["Resource"]
+export type TurnOutcome = Schemas["DoneEvent"]["outcome"]
+export type TokenUsage = Omit<Schemas["UsageEvent"], "event">
 export type NetworkEntry = Schemas["NetworkEntry"]
 export type NetworkDetail = Schemas["NetworkDetail"]
 export type ProjectNetworkListResponse = Schemas["ProjectNetworkListResponse"]

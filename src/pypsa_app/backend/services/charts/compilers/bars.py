@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.schemas.charts import DEFAULT_HEIGHT
 from pypsa_app.backend.services.charts.compilers.axes import (
     BAR_MAX_WIDTH,
     BAR_TOOLTIP,
@@ -23,12 +24,11 @@ from pypsa_app.backend.services.charts.compilers.frames import (
     x_dimension,
     x_labels,
 )
-from pypsa_app.backend.services.charts.spec import DEFAULT_HEIGHT
 
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.services.charts.spec import Encoding
+    from pypsa_app.backend.schemas.charts import Encoding
 
 
 def bar_layout(frame: pd.DataFrame, enc: Encoding) -> tuple[list[str], bool]:

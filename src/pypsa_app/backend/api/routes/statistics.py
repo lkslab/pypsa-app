@@ -8,12 +8,14 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_body_project
 from pypsa_app.backend.models import ProjectRole, User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
-from pypsa_app.backend.schemas.statistics import StatisticsResponse
+from pypsa_app.backend.schemas.statistics import (
+    StatisticsRequest,
+    StatisticsResponse,
+)
 from pypsa_app.backend.services.networks.store import require_network
 from pypsa_app.backend.services.statistics.service import (
-    StatisticsRequest,
     statistics_query,
-    statistics_table,
+    statistics_response,
 )
 
 router = APIRouter()
@@ -36,5 +38,4 @@ def post_statistics(
     )
     query = statistics_query(body.networks, body.query)
     records = [require_network(project, path) for path in query.networks]
-    table = statistics_table(query, records)
-    return StatisticsResponse.model_validate(table, from_attributes=True)
+    return statistics_response(query, records)

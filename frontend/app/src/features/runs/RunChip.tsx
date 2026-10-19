@@ -2,7 +2,7 @@ import { isTerminalRun, useResolvedRun } from "@/lib/api/queries"
 import { RunStatusDot } from "@/components/run-status"
 import { formatDuration } from "@/lib/format"
 import { runPath } from "@/lib/open"
-import { RUN_STATUS_LABEL } from "@/lib/run-status"
+import { runStatusLabel } from "@/lib/run-status"
 import { useTick } from "@/lib/use-tick"
 import { MonitorChip } from "@/components/MonitorChip"
 
@@ -14,19 +14,19 @@ import { MonitorChip } from "@/components/MonitorChip"
  * No detail line - the run tab itself carries the logs.
  */
 export function RunChip({ runId, name }: { runId: string; name: string }) {
-  const { status, projectId, startedAt, completedAt, exitCode } = useResolvedRun(runId)
+  const { status, projectId, startedAt, completedAt, exitCode, cancelling } = useResolvedRun(runId)
   const terminal = status !== undefined && isTerminalRun(status)
   // Ticks a live run's duration. A settled one never needs the wall clock again,
   // and neither does one with no start time yet - there's no duration to render.
   useTick(startedAt != null && !terminal)
 
   const showExitCode = (status === "FAILED" || status === "CRASHED") && exitCode != null
-  const label = status ? RUN_STATUS_LABEL[status] + (showExitCode ? ` · exit ${exitCode}` : "") : ""
+  const label = status ? runStatusLabel(status, cancelling) + (showExitCode ? ` · exit ${exitCode}` : "") : ""
   const duration = startedAt ? formatDuration(startedAt, terminal ? completedAt : undefined) : null
 
   return (
     <MonitorChip
-      dot={status ? <RunStatusDot status={status} /> : null}
+      dot={status ? <RunStatusDot status={status} cancelling={cancelling} /> : null}
       name={name}
       label={label}
       duration={duration}

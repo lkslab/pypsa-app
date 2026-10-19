@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from agent.registry import (
+from pypsa_app.backend.agent.registry import (
     RegistryError,
     coverage,
     expand_technology,

@@ -9,12 +9,12 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent_asgi import StreamingASGITransport
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.streaming_asgi import StreamingASGITransport
 from tests.helpers.users import add_project, admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"

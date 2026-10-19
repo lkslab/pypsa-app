@@ -84,15 +84,6 @@
       }
     },
     {
-      // slashCommandsFor and matchSlashCommands are pure helpers ChatPane and
-      // this file's own tests both need, kept beside the SlashMenu component
-      // they exist for rather than split into a helper-only file.
-      "files": ["src/features/assistant/SlashMenu.tsx"],
-      "rules": {
-        "react/only-export-components": "off"
-      }
-    },
-    {
       // Stock shadcn exports the useSidebar hook beside the components, and
       // the shell needs it to close the mobile sheet when a dialog opens.
       "files": ["src/components/ui/sidebar.tsx"],

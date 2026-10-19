@@ -2,9 +2,9 @@
 
 Both ways into the main agent (Bob, `agents/bob.md`) end here: a study whose
 passed run's outputs converted into records, or a project the user brought a
-network to. `landing_state` is what `services.agent.turn_spec` puts on the turn
-payload and what the Context tab mirrors, and `project_networks` is also what
-the agent's `GET /agent/networks` lists, so the model and the observer read one
+network to. `landing_state` is what `services.agent.turn_input` puts on the turn
+input and what the Context tab mirrors, and `project_networks` is also what
+the agent's networks listing returns, so the model and the observer read one
 summary. Networks are the project's ready records (`scan_project_networks`),
 keyed by their project-relative record path; `solved` is read off the record's
 output frames per call (pypsa's own `objective` never survives the record round
@@ -12,7 +12,7 @@ trip), and the axes and facets come off the record too (`record_info`), a
 directory open per network. `new_since_reply` marks a record written after the
 session's last completed reply, so the main agent can notice an import
 mid-conversation; nothing is new on a first turn, and the agent's own
-`GET /agent/networks` (no session) never sets it.
+networks listing (no session) never sets it.
 """
 
 from __future__ import annotations

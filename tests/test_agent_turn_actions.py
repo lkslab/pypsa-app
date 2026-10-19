@@ -1,0 +1,545 @@
+"""`turn_actions`: what a turn's tools do to the session's project, over the turn's
+own `Access`. Each action reproduces the result of the back-channel route it was
+lifted from, and every write refuses a viewer."""
+
+from __future__ import annotations
+
+import uuid
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from pypsa_app.backend import jobs
+from pypsa_app.backend import settings as settings_module
+from pypsa_app.backend.models import (
+    AgentMonitor,
+    AgentSession,
+    Job,
+    MonitorKind,
+    MonitorState,
+    Project,
+    ProjectRole,
+    Run,
+    RunStatus,
+    Task,
+    User,
+)
+from pypsa_app.backend.policy import Access, RoleRequiredError
+from pypsa_app.backend.schemas.task import TaskQueuedResponse
+from pypsa_app.backend.services.agent import bundle_actions, turn_actions
+from pypsa_app.backend.services.agent.errors import (
+    InvalidTurnArgumentError,
+    NoSessionReportError,
+    ReportConflictError,
+)
+from pypsa_app.backend.services.agent.run_view import RunNotFoundError
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.backend.services.runs.control import RunNotCancellableError
+from tests.helpers.agent_monitors import add_run, add_session
+from tests.helpers.users import add_project, add_user, editor_access
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from sqlalchemy.orm import Session
+
+
+class _Turn:
+    """A session in a project, with an editor's and a viewer's Access to it."""
+
+    def __init__(self, db: Session) -> None:
+        self.user: User = add_user(db)
+        self.project: Project = add_project(db, self.user)
+        self.session: AgentSession = add_session(db, self.user, self.project)
+        self.access: Access = editor_access(self.project, self.user)
+        self.viewer: Access = editor_access(self.project, self.user, ProjectRole.VIEWER)
+
+
+@pytest.fixture
+def turn(engine_db: Session) -> _Turn:
+    return _Turn(engine_db)
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+
+
+def _monitors(db: Session, turn: _Turn) -> list[AgentMonitor]:
+    db.expire_all()
+    return list(db.query(AgentMonitor).filter_by(session_id=turn.session.id))
+
+
+# session_live_run
+
+
+def test_live_run_is_empty_when_idle(engine_db: Session, turn: _Turn) -> None:
+    live = turn_actions.session_live_run(engine_db, turn.session)
+
+    assert live.model_dump() == {
+        "run_id": None,
+        "status": None,
+        "name": None,
+        "cancellable": False,
+    }
+
+
+def test_live_run_reports_the_sessions_own_dispatch_as_cancellable(
+    engine_db: Session, turn: _Turn
+) -> None:
+    run = add_run(
+        engine_db, project=turn.project, status=RunStatus.RUNNING, configfile="a.yaml"
+    )
+    run.agent_session_id = turn.session.id
+    engine_db.commit()
+
+    live = turn_actions.session_live_run(engine_db, turn.session)
+
+    assert live.run_id == run.id
+    assert live.status == "RUNNING"
+    assert live.cancellable is True
+
+
+def test_live_run_reports_a_foreign_run_as_not_cancellable(
+    engine_db: Session, turn: _Turn
+) -> None:
+    run = add_run(engine_db, project=turn.project, status=RunStatus.QUEUED)
+
+    live = turn_actions.session_live_run(engine_db, turn.session)
+
+    assert live.run_id == run.id
+    assert live.cancellable is False
+
+
+# session_run_view
+
+
+def test_run_view_reads_the_row_and_allows_a_viewer(
+    engine_db: Session, turn: _Turn
+) -> None:
+    run = add_run(
+        engine_db,
+        project=turn.project,
+        status=RunStatus.RUNNING,
+        exit_code=None,
+        configfile="config/a.yaml",
+    )
+
+    view = turn_actions.session_run_view(
+        engine_db, turn.viewer, turn.session, run.id, log_lines=0
+    )
+
+    assert view.run_id == run.id
+    assert view.status == "RUNNING"
+    assert view.configfile == "config/a.yaml"
+    assert view.cancelling is False
+
+
+def test_run_view_of_another_project_is_not_found(
+    engine_db: Session, turn: _Turn
+) -> None:
+    other = add_project(engine_db, turn.user, name="other")
+    run = add_run(engine_db, project=other)
+
+    with pytest.raises(RunNotFoundError):
+        turn_actions.session_run_view(
+            engine_db, turn.access, turn.session, run.id, log_lines=0
+        )
+    with pytest.raises(RunNotFoundError):
+        turn_actions.session_run_view(
+            engine_db, turn.access, turn.session, uuid.uuid4(), log_lines=0
+        )
+
+
+# cancel_session_run_action
+
+
+@pytest.fixture
+def followups(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The inline stop and callback the action runs, recorded."""
+    calls: list[str] = []
+    monkeypatch.setattr(
+        turn_actions.control, "stop_job", lambda run_id: calls.append(f"stop {run_id}")
+    )
+    monkeypatch.setattr(
+        turn_actions, "send_pending", lambda pending: calls.append("callback")
+    )
+    return calls
+
+
+def _own_run(db: Session, turn: _Turn, status: RunStatus = RunStatus.QUEUED) -> Run:
+    run = add_run(db, project=turn.project, status=status, exit_code=None)
+    run.agent_session_id = turn.session.id
+    db.commit()
+    return run
+
+
+def test_cancel_settles_an_unheld_run_and_runs_the_followup_inline(
+    engine_db: Session, turn: _Turn, followups: list[str]
+) -> None:
+    run = _own_run(engine_db, turn)
+
+    result = turn_actions.cancel_session_run_action(
+        engine_db, turn.access, turn.session, run.id
+    )
+
+    assert (result.cancelled, result.cancelling) == (True, False)
+    assert result.status == RunStatus.CANCELLED
+    assert followups == [f"stop {run.id}", "callback"]
+
+
+def test_cancel_only_flags_a_run_a_worker_holds(
+    engine_db: Session, turn: _Turn, followups: list[str]
+) -> None:
+    run = _own_run(engine_db, turn, RunStatus.RUNNING)
+    job = jobs.enqueue(engine_db, "run", run.id, group_key=f"project:{turn.project.id}")
+    engine_db.commit()
+    engine_db.query(Job).filter_by(id=job.id).update(
+        {"claimed_by": uuid.uuid4(), "lease_until": jobs.db_now(jobs.JOB_LEASE)}
+    )
+    engine_db.commit()
+
+    result = turn_actions.cancel_session_run_action(
+        engine_db, turn.access, turn.session, run.id
+    )
+
+    assert (result.cancelled, result.cancelling) == (True, True)
+    assert result.status == RunStatus.RUNNING
+    assert followups == []
+
+
+def test_cancel_of_a_settled_run_reports_not_cancelled(
+    engine_db: Session, turn: _Turn, followups: list[str]
+) -> None:
+    run = _own_run(engine_db, turn, RunStatus.COMPLETED)
+
+    result = turn_actions.cancel_session_run_action(
+        engine_db, turn.access, turn.session, run.id
+    )
+
+    assert (result.cancelled, result.cancelling) == (False, False)
+    assert followups == []
+
+
+def test_cancel_refuses_a_run_the_session_did_not_dispatch(
+    engine_db: Session, turn: _Turn
+) -> None:
+    run = add_run(engine_db, project=turn.project, status=RunStatus.RUNNING)
+
+    with pytest.raises(RunNotCancellableError):
+        turn_actions.cancel_session_run_action(
+            engine_db, turn.access, turn.session, run.id
+        )
+
+
+def test_cancel_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
+    run = _own_run(engine_db, turn)
+
+    with pytest.raises(RoleRequiredError):
+        turn_actions.cancel_session_run_action(
+            engine_db, turn.viewer, turn.session, run.id
+        )
+
+    engine_db.expire_all()
+    assert engine_db.get(Run, run.id).status == RunStatus.QUEUED
+
+
+# arm_session_monitor
+
+
+def test_arm_monitor_watches_a_project_run(engine_db: Session, turn: _Turn) -> None:
+    run = add_run(engine_db, project=turn.project, status=RunStatus.RUNNING)
+
+    response = turn_actions.arm_session_monitor(
+        engine_db, turn.access, turn.session, subject_id=run.id, timeout=None
+    )
+
+    assert response.kind == "run"
+    assert response.subject_id == run.id
+    assert response.state == "armed"
+    assert response.run_status == "RUNNING"
+    (monitor,) = _monitors(engine_db, turn)
+    assert monitor.deadline is None
+
+
+def test_arm_monitor_gives_a_task_its_deadline_and_honours_a_timeout(
+    engine_db: Session, turn: _Turn
+) -> None:
+    task_id = uuid.uuid4()
+    engine_db.add(Task(id=task_id, kind="clone", user_id=turn.user.id, label="t"))
+    engine_db.commit()
+
+    response = turn_actions.arm_session_monitor(
+        engine_db, turn.access, turn.session, subject_id=task_id, timeout=60
+    )
+
+    assert response.kind == "task"
+    (monitor,) = _monitors(engine_db, turn)
+    assert monitor.kind == MonitorKind.TASK
+    assert monitor.state == MonitorState.ARMED
+    assert monitor.deadline is not None
+    assert (monitor.deadline - monitor.created_at).total_seconds() == pytest.approx(
+        60, abs=5
+    )
+
+
+def test_arm_monitor_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
+    run = add_run(engine_db, project=turn.project, status=RunStatus.RUNNING)
+
+    with pytest.raises(RoleRequiredError):
+        turn_actions.arm_session_monitor(
+            engine_db, turn.viewer, turn.session, subject_id=run.id, timeout=None
+        )
+
+    assert _monitors(engine_db, turn) == []
+
+
+# clone_session_workflow
+
+
+async def test_clone_queues_the_task_and_arms_its_monitor(
+    engine_db: Session, turn: _Turn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task_id = uuid.uuid4()
+    seen: list[tuple[Any, ...]] = []
+
+    async def fake_clone(db, access, workflow, ref):
+        seen.append((access, workflow, ref))
+        return TaskQueuedResponse(task_id=str(task_id), status_url="/fake")
+
+    monkeypatch.setattr(turn_actions, "clone_project_workflow", fake_clone)
+
+    response = await turn_actions.clone_session_workflow(
+        engine_db, turn.access, turn.session, workflow="https://x/y", ref="main"
+    )
+
+    assert seen == [(turn.access, "https://x/y", "main")]
+    assert response.task_id == str(task_id)
+    (monitor,) = _monitors(engine_db, turn)
+    assert response.monitor_id == monitor.id
+    assert (monitor.kind, monitor.subject_id, monitor.name) == (
+        MonitorKind.TASK,
+        task_id,
+        "workflow clone",
+    )
+
+
+async def test_clone_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
+    with pytest.raises(RoleRequiredError):
+        await turn_actions.clone_session_workflow(
+            engine_db, turn.viewer, turn.session, workflow=None, ref=None
+        )
+
+    assert _monitors(engine_db, turn) == []
+
+
+# start_session_run
+
+
+async def test_start_run_dispatches_in_the_project_and_arms_its_monitor(
+    engine_db: Session, turn: _Turn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = uuid.uuid4()
+    targets: list[Any] = []
+
+    def fake_resolve(db, *, user, project, registry, backend_name):
+        targets.append((user, project, backend_name))
+        return "backend-row", "workflow-url"
+
+    captured: list[Any] = []
+
+    async def dispatch(db, *, access, backend, params):
+        captured.append((access, backend, params))
+        return SimpleNamespace(id=run_id, status=RunStatus.QUEUED)
+
+    monkeypatch.setattr(turn_actions, "resolve_run_target", fake_resolve)
+    monkeypatch.setattr(turn_actions, "dispatch_run", dispatch)
+
+    response = await turn_actions.start_session_run(
+        engine_db,
+        turn.access,
+        turn.session,
+        object(),  # type: ignore[arg-type]
+        configfile="config/a.yaml",
+        targets=["results/n.nc"],
+        snakemake_args=["--cores", "4"],
+        pull=["results/"],
+        backend="zecm",
+    )
+
+    assert targets == [(turn.user, turn.project, "zecm")]
+    ((access, backend, run_params),) = captured
+    assert (access, backend) == (turn.access, "backend-row")
+    assert run_params.workflow == "workflow-url"
+    assert run_params.configfile == "config/a.yaml"
+    assert run_params.snakemake_args == ["--cores", "4", "--", "results/n.nc"]
+    assert run_params.pull == ["results/"]
+    assert run_params.agent_session_id == turn.session.id
+    (monitor,) = _monitors(engine_db, turn)
+    assert (response.run_id, response.status, response.name) == (
+        run_id,
+        RunStatus.QUEUED,
+        "config/a.yaml",
+    )
+    assert response.monitor_id == monitor.id
+    assert (monitor.kind, monitor.subject_id) == (MonitorKind.RUN, run_id)
+
+
+async def test_start_run_without_targets_or_args_passes_none(
+    engine_db: Session, turn: _Turn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: list[Any] = []
+
+    async def dispatch(db, *, access, backend, params):
+        captured.append(params)
+        return SimpleNamespace(id=uuid.uuid4(), status=RunStatus.QUEUED)
+
+    monkeypatch.setattr(turn_actions, "resolve_run_target", lambda *a, **k: ("b", "w"))
+    monkeypatch.setattr(turn_actions, "dispatch_run", dispatch)
+
+    await turn_actions.start_session_run(
+        engine_db,
+        turn.access,
+        turn.session,
+        object(),  # type: ignore[arg-type]
+        configfile="a.yaml",
+        targets=None,
+        snakemake_args=None,
+        pull=None,
+        backend=None,
+    )
+
+    assert captured[0].snakemake_args is None
+
+
+async def test_start_run_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
+    with pytest.raises(RoleRequiredError):
+        await turn_actions.start_session_run(
+            engine_db,
+            turn.viewer,
+            turn.session,
+            object(),  # type: ignore[arg-type]
+            configfile="a.yaml",
+            targets=None,
+            snakemake_args=None,
+            pull=None,
+            backend=None,
+        )
+
+    assert _monitors(engine_db, turn) == []
+
+
+# submit_session_bundle (dev's bundle_actions replaces main's turn_actions one)
+
+
+async def test_submit_bundle_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
+    with pytest.raises(RoleRequiredError):
+        await bundle_actions.submit_session_bundle(
+            engine_db,
+            turn.viewer,
+            turn.session,
+            BackendRegistry(),
+            backend=None,
+            submission=None,
+        )
+
+    assert _monitors(engine_db, turn) == []
+
+
+# report read, save and edit
+
+
+def test_report_actions_save_read_and_edit_the_sessions_report(
+    engine_db: Session, turn: _Turn, data_dir: None
+) -> None:
+    with pytest.raises(NoSessionReportError):
+        turn_actions.read_report_action(engine_db, turn.access, turn.session)
+
+    saved = turn_actions.save_report_action(
+        engine_db, turn.access, turn.session, expected=None, markdown="# A\nbody"
+    )
+    read = turn_actions.read_report_action(engine_db, turn.access, turn.session)
+    assert (read.report_id, read.markdown) == (saved.report_id, "# A\nbody")
+    assert read.updated_at == saved.updated_at
+
+    edited = turn_actions.edit_report_action(
+        engine_db, turn.access, turn.session, "body", "changed"
+    )
+    assert edited.markdown == "# A\nchanged"
+
+
+def test_a_stale_report_save_conflicts_with_the_current_report(
+    engine_db: Session, turn: _Turn, data_dir: None
+) -> None:
+    turn_actions.save_report_action(
+        engine_db, turn.access, turn.session, expected=None, markdown="one"
+    )
+
+    with pytest.raises(ReportConflictError) as conflict:
+        turn_actions.save_report_action(
+            engine_db, turn.access, turn.session, expected=None, markdown="two"
+        )
+
+    assert conflict.value.body()["current"]["markdown"] == "one"
+
+
+def test_report_actions_refuse_a_viewer(engine_db: Session, turn: _Turn) -> None:
+    with pytest.raises(RoleRequiredError):
+        turn_actions.read_report_action(engine_db, turn.viewer, turn.session)
+    with pytest.raises(RoleRequiredError):
+        turn_actions.save_report_action(
+            engine_db, turn.viewer, turn.session, expected=None, markdown="x"
+        )
+    with pytest.raises(RoleRequiredError):
+        turn_actions.edit_report_action(engine_db, turn.viewer, turn.session, "", "x")
+
+
+# argument limits
+
+
+@pytest.mark.parametrize("timeout", [0, 7201])
+def test_arm_monitor_refuses_a_timeout_out_of_range(
+    engine_db: Session, turn: _Turn, timeout: int
+) -> None:
+    with pytest.raises(InvalidTurnArgumentError, match="timeout"):
+        turn_actions.arm_session_monitor(
+            engine_db,
+            turn.access,
+            turn.session,
+            subject_id=uuid.uuid4(),
+            timeout=timeout,
+        )
+
+    assert _monitors(engine_db, turn) == []
+
+
+@pytest.mark.parametrize("configfile", ["", "x" * 513])
+async def test_start_run_refuses_a_configfile_out_of_range(
+    engine_db: Session, turn: _Turn, configfile: str
+) -> None:
+    with pytest.raises(InvalidTurnArgumentError, match="configfile"):
+        await turn_actions.start_session_run(
+            engine_db,
+            turn.access,
+            turn.session,
+            BackendRegistry(),
+            configfile=configfile,
+            targets=None,
+            snakemake_args=None,
+            pull=None,
+            backend=None,
+        )
+
+
+def test_report_actions_refuse_text_past_the_limit(
+    engine_db: Session, turn: _Turn
+) -> None:
+    long = "x" * (turn_actions.REPORT_TEXT_MAX + 1)
+
+    with pytest.raises(InvalidTurnArgumentError, match="markdown"):
+        turn_actions.save_report_action(
+            engine_db, turn.access, turn.session, expected=None, markdown=long
+        )
+    with pytest.raises(InvalidTurnArgumentError, match="new_string"):
+        turn_actions.edit_report_action(engine_db, turn.access, turn.session, "", long)

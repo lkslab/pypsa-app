@@ -54,4 +54,18 @@ describe("JobDrawer", () => {
     expect(screen.getByText("stored")).toBeInTheDocument()
     expect(screen.getByText("Reason").nextElementSibling).toHaveTextContent("–")
   })
+
+  it("shows the cause badge and scheduler job id when present", () => {
+    const failed = { ...RUN_JOBS.jobs[2]!, cause_class: "resource-kill" as const, scheduler_job_id: "12345_7" }
+    render(<JobDrawer run={RUN} job={failed} open={true} onClose={vi.fn()} />)
+    expect(screen.getByText("Cause").nextElementSibling).toHaveTextContent("Resource kill")
+    expect(screen.getByText("Scheduler job").nextElementSibling).toHaveTextContent("12345_7")
+  })
+
+  it("hides the cause and scheduler job rows without them", () => {
+    const failed = { ...RUN_JOBS.jobs[2]!, cause_class: null, scheduler_job_id: null }
+    render(<JobDrawer run={RUN} job={failed} open={true} onClose={vi.fn()} />)
+    expect(screen.queryByText("Cause")).not.toBeInTheDocument()
+    expect(screen.queryByText("Scheduler job")).not.toBeInTheDocument()
+  })
 })

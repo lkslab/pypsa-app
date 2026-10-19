@@ -14,7 +14,6 @@ import {
 import { memo, useEffect, useRef, useState } from "react"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { Message, MessageContent } from "./ai-elements/message"
-import { Reasoning } from "./ai-elements/reasoning"
 import { Response } from "./ai-elements/response"
 import { ThinkingLogo } from "./ai-elements/thinking-logo"
 import { ToolsUsed, type ToolCallView, type ToolState } from "./ai-elements/tool"
@@ -24,9 +23,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
-import type { AgentUsage } from "@/lib/api/agent-stream"
 import { ReferenceChip } from "@/components/references/ReferenceChip"
-import type { MessagePart } from "@/lib/api/client"
+import type { MessagePart, TokenUsage } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
 import { ChangeCard } from "@/features/changes"
@@ -35,12 +33,13 @@ import { useAuth } from "@/stores/auth"
 import { RunChip } from "@/features/runs"
 import { ChatChart } from "./ChatChart"
 import { dispatchedAgent, subagentLabel } from "./context"
+import { CompactionMarker } from "./CompactionMarker"
 import { TaskChip } from "./TaskChip"
 import { SKILLS } from "./skills"
-import { partsText, type ExtendedPart, type TurnView } from "./turn"
+import { partsText, type TurnView } from "./turn"
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
-function tokenTooltip(usage: AgentUsage): string {
+function tokenTooltip(usage: TokenUsage): string {
   const cached =
     usage.cache_read_tokens > 0 ? ` / ${compactTokens(usage.cache_read_tokens)} cached` : ""
   return (
@@ -117,9 +116,7 @@ function AssistantMessage({
   const [toolsOpen, setToolsOpen] = useState(false)
   const tools = toolCalls(view)
   const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
-  const thinking =
-    view.status === "streaming" &&
-    !(view.parts as ExtendedPart[]).some((p) => p.type !== "tool-call" && p.type !== "tool-approval")
+  const thinking = view.status === "streaming" && !view.parts.some((p) => p.type !== "tool-call")
 
   return (
     <Message from="assistant">
@@ -130,12 +127,8 @@ function AssistantMessage({
             <DispatchTag key={d.agent} {...d} onClick={() => setToolsOpen(true)} />
           ))}
         </div>
-        {(view.parts as ExtendedPart[]).map((part, i) => {
-          if (part.type === "tool-call" || part.type === "tool-approval") return null
-          if (part.type === "reasoning")
-            return (
-              <Reasoning key={i} content={part.content} streaming={view.status === "streaming"} />
-            )
+        {view.parts.map((part, i) => {
+          if (part.type === "tool-call") return null
           return (
             <PartView
               key={i}
@@ -144,6 +137,7 @@ function AssistantMessage({
             />
           )
         })}
+        {view.parts.some((p) => p.type === "compaction") && <CompactionMarker />}
         {view.status === "cancelled" && (
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <CircleStop className="size-3.5" />
@@ -433,6 +427,9 @@ function PartView({
       )
     case "chart":
       return <ChatChart part={part} />
+    case "compaction":
+      // Rendered once after all other parts, see ChatMessage.
+      return null
     case "skill":
       // Only a user row carries one, and its own branch renders it as a chip.
       return null

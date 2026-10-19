@@ -1,8 +1,8 @@
 """FastAPI dependencies"""
 
 from collections.abc import Callable, Generator
-from dataclasses import dataclass, field
-from typing import Annotated, cast
+from dataclasses import dataclass
+from typing import cast
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Path, Request
@@ -11,13 +11,10 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
-from pypsa_app.backend.auth.credentials import (
-    ScopedCredential,
-    request_credential_scope,
-)
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
+    AgentSession,
     ComputeBackendRow,
     Permission,
     Project,
@@ -28,7 +25,8 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.permissions import has_permission
-from pypsa_app.backend.policy import Access, effective_role, satisfies
+from pypsa_app.backend.policy import Access, effective_role, require
+from pypsa_app.backend.services.agent.session import get_own_session
 from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
@@ -66,79 +64,6 @@ def get_current_user_optional(
     return resolve_current_user(request, db)
 
 
-def credential_scope(
-    request: Request,
-    _user: Annotated[User | None, Depends(get_current_user_optional)],
-) -> UUID | None:
-    """The credential's project id, or None for a cookie or auth-disabled caller.
-
-    Depends on identity resolution so the credential is on the request by the
-    time it is read, whatever order the route's other dependencies run in.
-    """
-    return request_credential_scope(request)
-
-
-def require_turn_credential(
-    request: Request,
-    message_id: UUID,
-    _user: Annotated[User | None, Depends(get_current_user_optional)],
-) -> ScopedCredential:
-    """403 unless the caller holds a scoped credential minted for this turn.
-
-    A cookie or auth-disabled caller carries none and is refused too.
-    """
-    credential: ScopedCredential | None = getattr(request.state, "credential", None)
-    if (
-        credential is None
-        or credential.kind != "turn"
-        or credential.job_id != message_id
-    ):
-        raise HTTPException(403, "This route needs the credential of its own turn")
-    return credential
-
-
-def require_report_run_credential(
-    request: Request,
-    run_id: UUID,
-    _user: Annotated[User | None, Depends(get_current_user_optional)],
-) -> ScopedCredential:
-    """403 unless the caller holds a report-run credential minted for this run."""
-    credential: ScopedCredential | None = getattr(request.state, "credential", None)
-    if (
-        credential is None
-        or credential.kind != "report_run"
-        or credential.job_id != run_id
-    ):
-        raise HTTPException(
-            403, "This route needs the credential of its own report run"
-        )
-    return credential
-
-
-def _refuse_unmarked_route(request: Request) -> None:
-    """403 a scoped credential on a route without the opt-in marker."""
-    if getattr(request.state, "credential", None) is None:
-        return
-    route = request.scope.get("route")
-    extra = getattr(route, "openapi_extra", None) or {}
-    credential: ScopedCredential = request.state.credential
-    if extra.get("x-scoped-credential") != credential.kind:
-        raise HTTPException(
-            403,
-            "This credential is scoped to one project and cannot call this route",
-        )
-
-
-def get_unscoped_user_optional(
-    request: Request,
-    user: User | None = Depends(get_current_user_optional),
-) -> User | None:
-    """`get_current_user_optional` for a route that never honors a scoped
-    credential."""
-    _refuse_unmarked_route(request)
-    return user
-
-
 def _require_active(user: User | None) -> User:
     """Validate user is authenticated and active. Raises 401/403."""
     if user is None:
@@ -151,11 +76,9 @@ def _require_active(user: User | None) -> User:
 
 
 def get_active_user(
-    request: Request,
     user: User | None = Depends(get_current_user_optional),
 ) -> User:
     """Require an active (ACTIVE status) user. Raises 401/403."""
-    _refuse_unmarked_route(request)
     return _require_active(user)
 
 
@@ -173,10 +96,8 @@ def require_permission(
     """Require a specific permission for the endpoint."""
 
     def checker(
-        request: Request,
         user: User | None = Depends(get_current_user_optional),
     ) -> User:
-        _refuse_unmarked_route(request)
         return _require_user_with_permission(user, permission)
 
     return checker
@@ -188,7 +109,7 @@ class Authorized[T]:
 
     model: T
     user: User
-    access: Access = field(default_factory=lambda: Access(role=None, via_admin=False))
+    access: Access
 
 
 def load_project(db: Session, project_id: UUID) -> Project | None:
@@ -234,12 +155,10 @@ def resolve_access(
         user,
         project,
         instance_visible_enabled=instance_visible_enabled,
-        scope=request_credential_scope(request),
     )
     if access.role is None:
         raise HTTPException(404, not_found)
-    if not satisfies(access, minimum):
-        raise HTTPException(403, f"You need the {minimum.value} role on this project.")
+    require(access, minimum)
 
     # The GET exemption below only holds while the setting is on: with it off,
     # effective_role granted no implicit viewer, so an admin's read is a
@@ -273,6 +192,24 @@ def require_project(
         return Authorized(model=cast("Project", project), user=user, access=access)
 
     return _dep
+
+
+def require_editable_session(
+    request: Request,
+    session_id: UUID = Path(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_active_user),
+) -> AgentSession:
+    """The caller's own session, with EDITOR on its project (403 if demoted)."""
+    session = get_own_session(db, user, session_id)
+    resolve_access(
+        user,
+        session.project,
+        ProjectRole.EDITOR,
+        not_found="Session not found",
+        request=request,
+    )
+    return session
 
 
 def resolve_body_project(
@@ -402,7 +339,7 @@ def get_backend(
     def _dep(
         backend_id: UUID = Path(..., description="Backend UUID"),
         db: Session = Depends(get_db),
-        actor: User | None = Depends(get_unscoped_user_optional),
+        actor: User | None = Depends(get_current_user_optional),
     ) -> ComputeBackendRow:
         _require_user_with_permission(actor, permission)
         backend = db.get(ComputeBackendRow, backend_id)
@@ -424,7 +361,7 @@ def get_user(
     def _dep(
         user_id: UUID = Path(..., description="User UUID"),
         db: Session = Depends(get_db),
-        actor: User | None = Depends(get_unscoped_user_optional),
+        actor: User | None = Depends(get_current_user_optional),
     ) -> User:
         _require_user_with_permission(actor, permission)
         user = db.get(User, user_id)
@@ -443,9 +380,9 @@ __all__ = [
     "get_backend_registry",
     "get_current_user_optional",
     "get_db",
-    "get_unscoped_user_optional",
     "get_user",
     "load_project",
+    "require_editable_session",
     "require_permission",
     "require_project",
     "require_report",

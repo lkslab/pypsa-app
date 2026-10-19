@@ -412,423 +412,6 @@ export interface paths {
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
         trace?: never;
     };
-    "/api/v1/agent/artifacts/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Check Agent Artifacts
-         * @description Run the specs check at stage. Read-only, scaffolds on first read.
-         *
-         *     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
-         *     an artifact name. ``run_prefixes`` is only looked up for stage
-         *     ``post-oracle``: the run ids of the session's newest settled bundle
-         *     submission, empty when none has settled.
-         */
-        get: operations["check_agent_artifacts_api_v1_agent_artifacts_check_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/artifacts/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Artifact
-         * @description Read a session artifact, scaffolding specs.yaml on first read.
-         */
-        get: operations["get_agent_artifact_api_v1_agent_artifacts__name__get"];
-        /**
-         * Put Agent Artifact
-         * @description Write a session artifact and run its referee check at the study's stage.
-         *
-         *     Persists regardless of the verdict.
-         */
-        put: operations["put_agent_artifact_api_v1_agent_artifacts__name__put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/artifacts/{name}/edit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Edit Agent Artifact
-         * @description Replace the unique occurrence of old_string, then check at the study's stage.
-         */
-        post: operations["edit_agent_artifact_api_v1_agent_artifacts__name__edit_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/backends": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Agent Backend
-         * @description Register `alias` as a slurm-ssh backend, live at once. Needs no project role.
-         */
-        post: operations["create_agent_backend_api_v1_agent_backends_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/bundle/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Bundle Preview
-         * @description What submitting the session's bundle.yaml would dispatch, or why it
-         *     would not: the gate's findings, and past the gate the folded base
-         *     config, the scenarios file, the targets and the sharing decision.
-         *     Dispatches nothing and writes nothing.
-         */
-        get: operations["get_agent_bundle_preview_api_v1_agent_bundle_preview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/bundle/stage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Agent Bundle Stage
-         * @description Gate the session's bundle.yaml and materialize its next submission
-         *     without dispatching it, so the agent can dry-run the fold; `submit` with
-         *     the returned index runs it.
-         */
-        post: operations["create_agent_bundle_stage_api_v1_agent_bundle_stage_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/bundle/submit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Agent Bundle Submit
-         * @description Gate the session's bundle.yaml and dispatch its one run.
-         *
-         *     The model, the frame and every scenario are read off the session's own
-         *     artifacts, never handed in by the caller. The body names at most the
-         *     backend, one of the caller's own (omitted, the default one runs it), and
-         *     the index of a submission `stage` materialized (omitted, one is staged
-         *     and dispatched in one step).
-         */
-        post: operations["create_agent_bundle_submit_api_v1_agent_bundle_submit_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/files": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Agent Files
-         * @description Every file the session has written, session-relative.
-         */
-        get: operations["list_agent_files_api_v1_agent_files_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/files/{path}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent File
-         * @description Read one session file.
-         */
-        get: operations["get_agent_file_api_v1_agent_files__path__get"];
-        /**
-         * Put Agent File
-         * @description Write one session file, whole; a bundle `data` change names it as its source.
-         */
-        put: operations["put_agent_file_api_v1_agent_files__path__put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/monitors": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Agent Monitor
-         * @description Arm a watch over a project run the session did not start, or a task
-         *     the caller queued in an earlier turn. Either way, viewer access is
-         *     enough, arming only ever watches and never dispatches anything new.
-         */
-        post: operations["create_agent_monitor_api_v1_agent_monitors_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/networks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Agent Networks
-         * @description The session project's networks, the summary the landing block carries.
-         */
-        get: operations["list_agent_networks_api_v1_agent_networks_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/networks/query": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Query Agent Network
-         * @description Run a read-only SQL query against a network's record.
-         *
-         *     404, same message either way, when the path is no network record in the
-         *     session's project.
-         */
-        post: operations["query_agent_network_api_v1_agent_networks_query_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/networks/statistics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Agent Network Statistics Route
-         * @description pypsa statistics over the session project's networks, per spec key.
-         */
-        post: operations["agent_network_statistics_route_api_v1_agent_networks_statistics_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Report
-         * @description Read the session's bound report, markdown plus the ``updated_at``
-         *     token a later ``POST`` must echo back.
-         */
-        get: operations["get_agent_report_api_v1_agent_reports_get"];
-        put?: never;
-        /**
-         * Save Agent Report
-         * @description Save the whole document as the session's own report ("Findings").
-         *
-         *     One report per session, created by its first write and updated by every
-         *     later one. The markdown is stored verbatim. Once the session has a
-         *     report, ``updated_at`` must match its current value: a missing or stale
-         *     token 409s with the current report instead of overwriting it.
-         */
-        post: operations["save_agent_report_api_v1_agent_reports_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/reports/edit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Edit Agent Report
-         * @description Replace one unique snippet of the session's report, no token needed.
-         */
-        post: operations["edit_agent_report_api_v1_agent_reports_edit_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Agent Run
-         * @description Dispatch a run in the session's project workdir.
-         *
-         *     A provisioned project runs its workflow checkout in place. A registered
-         *     project runs the user's checkout in place, like the runs route. One
-         *     creation path for every backend, ``dispatch_run`` picks the flow that
-         *     executes it.
-         */
-        post: operations["create_agent_run_api_v1_agent_runs_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/runs/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Run
-         * @description Status of a run on this turn's project, read from the DB only.
-         *
-         *     The run's own flow keeps the row fresh (with the reconcile loop as crash
-         *     net), so this never calls the backend. A failed run carries its log tail,
-         *     the same lines the resume message shows, for the diagnostician; a bundle
-         *     run carries its submission, every scenario with the network it produced,
-         *     for the results analyst. A run on another project is a 404, same as a
-         *     missing one, to not leak it.
-         */
-        get: operations["get_agent_run_api_v1_agent_runs__run_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/runs/{run_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Cancel Agent Run
-         * @description Cancel a run this session dispatched.
-         *
-         *     Settles the row, the job stop and callback run after the response. A run
-         *     already settled answers ``cancelled: false``. A run the user or another
-         *     session started is a 403, the same 404 scope as the status read.
-         */
-        post: operations["cancel_agent_run_api_v1_agent_runs__run_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/sessions/": {
         parameters: {
             query?: never;
@@ -909,10 +492,7 @@ export interface paths {
         };
         /**
          * Get Session Artifact
-         * @description Peek a session artifact, owner only, never scaffolding it.
-         *
-         *     Unlike the model's own back-channel read, an observer leaves no trace.
-         *     A fresh specs.yaml stays unwritten.
+         * @description Peek a session artifact, owner only, without scaffolding a fresh specs.yaml.
          */
         get: operations["get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get"];
         put?: never;
@@ -958,7 +538,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel
-         * @description Flag the session's streaming turn, the agent stops on its next ack.
+         * @description Flag the session's open turn, its worker stops it within seconds.
          */
         post: operations["cancel_api_v1_agent_sessions__session_id__cancel_post"];
         delete?: never;
@@ -1033,14 +613,9 @@ export interface paths {
         put?: never;
         /**
          * Post Message
-         * @description Async on purpose. start_turn needs the running event loop, and a sync
-         *     route would execute in a threadpool thread without one. Every DB touch
-         *     behind the refusals and the new message pair happens in
-         *     `open_interactive_turn`, off the loop.
+         * @description Queue a turn for the message, the worker runs it.
          *
-         *     Starting a turn demands EDITOR on the session's project, not just
-         *     ownership. A caller demoted to viewer since the session was created still
-         *     owns the session but gets 403 here.
+         *     Demands EDITOR on the session's project, so a demoted owner gets 403.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
         delete?: never;
@@ -1099,7 +674,7 @@ export interface paths {
         /**
          * Regenerate Message
          * @description Answer the session's last prompt again as a new version of its last
-         *     reply. Async for the same reason as `post_message`.
+         *     reply, queued like `post_message`.
          */
         post: operations["regenerate_message_api_v1_agent_sessions__session_id__messages__message_id__regenerate_post"];
         delete?: never;
@@ -1140,115 +715,6 @@ export interface paths {
          * @description The tool definitions a turn of this session hands the model, at its stage.
          */
         get: operations["list_session_tools_api_v1_agent_sessions__session_id__tools_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/statistics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Agent Statistics
-         * @description The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.
-         *
-         *     `body.networks` are record paths in the session's project, whose id the
-         *     credential already carries. 404, same message either way, when one is no
-         *     network record there, as in `query_agent_network`.
-         */
-        post: operations["agent_statistics_api_v1_agent_statistics_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/turns/{message_id}/push": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Push Turn Events
-         * @description Take a batch of a turn's events from its agent.
-         *
-         *     Only the credential minted for this turn may call it.
-         */
-        post: operations["push_turn_events_api_v1_agent_turns__message_id__push_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/workdir/live-run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Workdir Live Run
-         * @description The run blocking workdir writes on the session's project, if any.
-         */
-        get: operations["get_workdir_live_run_api_v1_agent_workdir_live_run_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/workflow": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Agent Workflow Clone
-         * @description Clone the session project's workflow into its workdir in the background.
-         */
-        post: operations["create_agent_workflow_clone_api_v1_agent_workflow_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/workflow-configs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Workflow Configs
-         * @description The session project's own config files, to pick one to run.
-         *
-         *     Reads the clone itself, so a real project's configs (e.g.
-         *     `config/test/config.validator.yaml`) show up here.
-         */
-        get: operations["get_agent_workflow_configs_api_v1_agent_workflow_configs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1309,6 +775,46 @@ export interface paths {
          * @description The signed-in user, or 401. Never 400.
          */
         get: operations["me_api_v1_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Callback
+         * @description Finish a login, exchanging the code, resolving the user, opening a session.
+         */
+        get: operations["callback_api_v1_auth_oidc_callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Login
+         * @description Start a login, redirecting to the IdP with the flow's state in a cookie.
+         */
+        get: operations["login_api_v1_auth_oidc_login_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1574,6 +1080,8 @@ export interface paths {
         /**
          * Close Project Study
          * @description End a completed bundle run's study once its specs settle `solved_network`.
+         *
+         *     Needs the EDITOR role, a viewer is refused.
          */
         post: operations["close_project_study_api_v1_projects__project_id__close_study_post"];
         delete?: never;
@@ -2010,6 +1518,8 @@ export interface paths {
         /**
          * Clone Project Workflow
          * @description Clone the project's workflow into its workdir in the background.
+         *
+         *     Needs the EDITOR role, a viewer is refused.
          */
         post: operations["clone_project_workflow_api_v1_projects__project_id__workflow_post"];
         delete?: never;
@@ -2120,26 +1630,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/reports/{report_id}/runs/{run_id}/push": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Push Report Run Events
-         * @description Take a batch of a report run's cell events from its agent job.
-         */
-        post: operations["push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/runs/": {
         parameters: {
             query?: never;
@@ -2155,13 +1645,9 @@ export interface paths {
         put?: never;
         /**
          * Create Run
-         * @description Submit a new run inside its project's workdir.
+         * @description Queue a run in its project's workdir, needing EDITOR on ``body.project_id``.
          *
-         *     Demands EDITOR on ``body.project_id``. A provisioned project runs its
-         *     pinned workflow, a registered one the user's own checkout in place. One
-         *     creation path for every backend: every run is the same Prefect flow
-         *     (``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,
-         *     in-process for local, over SSH for slurm-ssh.
+         *     Inserts the QUEUED row and its ``run`` job together, a worker claims the job.
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -2200,17 +1686,13 @@ export interface paths {
         /**
          * Get Run
          * @description Get run detail, read straight off the row.
-         *
-         *     Progress, job counts and status all come off the run's own flow
-         *     (``tasks/run_flow.py``, with the reconcile poller as crash net), so this
-         *     never refreshes anything live.
          */
         get: operations["get_run_api_v1_runs__run_id__get"];
         put?: never;
         post?: never;
         /**
          * Delete Run
-         * @description Delete a run, cancel if still active, and delete the DB row.
+         * @description Delete a run: settle it CANCELLED if still active, then remove the row.
          */
         delete: operations["delete_run_api_v1_runs__run_id__delete"];
         options?: never;
@@ -2229,9 +1711,10 @@ export interface paths {
         put?: never;
         /**
          * Cancel Run
-         * @description Cancel a running run. Keeps the record visible.
+         * @description Cancel a run, keeping its record visible. Needs the EDITOR role.
          *
-         *     Settles the row first. The job stop and callback run after the response.
+         *     A run a worker holds only gets the cancel flag and reports ``cancelling`` until the
+         *     worker settles it.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
         delete?: never;
@@ -2315,13 +1798,10 @@ export interface paths {
         };
         /**
          * Stream Run Logs
-         * @description Stream the run's app-side console log via SSE, or plain text with
-         *     ?format=text.
+         * @description Stream the run's console log via SSE, or plain text with ?format=text.
          *
-         *     Reads only ``services/runs/logs.py``'s tail over the log file the flow
-         *     itself appended to (``services/runs/storage.py``) plus the row's own
-         *     status; no backend and no Prefect involved. A run that has not launched
-         *     yet streams an empty file until its row turns terminal or lines land.
+         *     A run that has not launched yet streams an empty file until its row turns terminal
+         *     or lines land.
          */
         get: operations["stream_run_logs_api_v1_runs__run_id__logs_get"];
         put?: never;
@@ -2456,9 +1936,7 @@ export interface paths {
         };
         /**
          * List Tasks
-         * @description List the caller's own background tasks with a live Prefect state.
-         *
-         *     Inherently scoped to the caller, no separate access check needed.
+         * @description List the caller's own background tasks.
          */
         get: operations["list_tasks_api_v1_tasks__get"];
         put?: never;
@@ -2480,7 +1958,7 @@ export interface paths {
          * Get Task Status
          * @description Get status of a background task the caller queued.
          *
-         *     Someone else's task, or one whose ownership record has expired, is a 404.
+         *     Someone else's task, or one past its retention, is a 404.
          *
          *     States:
          *     - PENDING: Task is waiting to be processed
@@ -2509,11 +1987,9 @@ export interface paths {
         put?: never;
         /**
          * Cancel Task
-         * @description Cancel a background task the caller queued.
+         * @description Cancel a background task the caller queued, clearing any monitor armed on it.
          *
-         *     Best-effort and idempotent. A terminal or already-vanished task still
-         *     answers 200, its Prefect flow run is set Cancelling, and any monitor the
-         *     assistant armed on it is cleared so no resume turn fires for it.
+         *     Idempotent, a terminal or pruned task still answers 200.
          */
         post: operations["cancel_task_api_v1_tasks__task_id__cancel_post"];
         delete?: never;
@@ -2631,32 +2107,6 @@ export interface components {
              */
             stage: "scoping" | "pre-bundle" | "post-oracle";
         };
-        /**
-         * AgentBackendCreate
-         * @description Register a slurm-ssh backend from an ssh alias (local mode only).
-         */
-        AgentBackendCreate: {
-            /** Alias */
-            alias: string;
-            /** Name */
-            name?: string | null;
-            /** Remote Root */
-            remote_root?: string | null;
-        };
-        /**
-         * AgentBackendCreatedResponse
-         * @description The entry written, and whether the cluster's Snakemake profile was found.
-         */
-        AgentBackendCreatedResponse: {
-            /** Entry */
-            entry: string;
-            /** Name */
-            name: string;
-            /** Profile Found */
-            profile_found: boolean;
-            /** Profile Hint */
-            profile_hint: string | null;
-        };
         /** AgentBootstrapRefusal */
         AgentBootstrapRefusal: {
             /**
@@ -2667,118 +2117,10 @@ export interface components {
             /** Message */
             message: string;
         };
-        /**
-         * AgentBundlePreviewResponse
-         * @description What the next submit would dispatch, or why it would not.
-         *
-         *     `passed` false carries the gate's findings and no submission fields;
-         *     true carries the folded base config and scenarios file as text, the
-         *     targets, every scenario's verify paths, the sharing decision and the
-         *     snakemake arguments, exactly as submit would write them.
-         */
-        AgentBundlePreviewResponse: {
-            /** Config Text */
-            config_text?: string | null;
-            /** Findings */
-            findings?: components["schemas"]["Finding"][];
-            /** Model */
-            model?: string | null;
-            /** Passed */
-            passed: boolean;
-            /** Run Names */
-            run_names?: string[];
-            /** Scenarios Text */
-            scenarios_text?: string | null;
-            shared_resources?: components["schemas"]["AgentSharedResources"] | null;
-            /** Snakemake Args */
-            snakemake_args?: string[];
-            /** Staged Files */
-            staged_files?: components["schemas"]["AgentStagedFile"][];
-            /** Submission */
-            submission?: number | null;
-            /** Targets */
-            targets?: string[];
-            /** Verify */
-            verify?: {
-                [key: string]: components["schemas"]["AgentVerifyPath"][];
-            };
-        };
-        /**
-         * AgentBundleStageResponse
-         * @description A submission materialized in its own dir, not yet dispatched: what the
-         *     agent dry-runs before `submit`.
-         */
-        AgentBundleStageResponse: {
-            /** Bundle Sha256 */
-            bundle_sha256: string;
-            /** Configfile */
-            configfile: string;
-            /** Manifest Path */
-            manifest_path: string;
-            /** Model */
-            model: string;
-            /** Run Names */
-            run_names: string[];
-            /** Scenarios File */
-            scenarios_file: string;
-            shared_resources: components["schemas"]["AgentSharedResources"];
-            /** Snakemake Args */
-            snakemake_args: string[];
-            /** Staged Files */
-            staged_files?: components["schemas"]["AgentStagedFile"][];
-            /** Submission */
-            submission: number;
-            /** Targets */
-            targets: string[];
-        };
-        /**
-         * AgentBundleSubmitRequest
-         * @description Submit the session's bundle, optionally naming the backend. With
-         *     `submission`, dispatch that staged submission instead of staging anew.
-         */
-        AgentBundleSubmitRequest: {
-            /** Backend */
-            backend?: string | null;
-            /** Submission */
-            submission?: number | null;
-        };
-        /**
-         * AgentBundleSubmitResponse
-         * @description A submitted bundle: the one run that carries every scenario.
-         */
-        AgentBundleSubmitResponse: {
-            /** Configfile */
-            configfile: string;
-            /** Manifest Path */
-            manifest_path: string;
-            /** Model */
-            model: string;
-            /**
-             * Monitor Id
-             * Format: uuid
-             */
-            monitor_id: string;
-            /** Name */
-            name: string;
-            /** Ref */
-            readonly ref: string;
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            /** Run Names */
-            run_names: string[];
-            /** Scenarios File */
-            scenarios_file: string;
-            shared_resources: components["schemas"]["AgentSharedResources"];
-            /** Staged Files */
-            staged_files?: components["schemas"]["AgentStagedFile"][];
-            status: components["schemas"]["RunStatus"];
-            /** Submission */
-            submission: number;
-            /** Targets */
-            targets: string[];
+        /** AgentCancelResponse */
+        AgentCancelResponse: {
+            /** Cancelled */
+            cancelled: boolean;
         };
         /** AgentConnectionTestRequest */
         AgentConnectionTestRequest: {
@@ -2797,9 +2139,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "unreachable" | "key_rejected" | "no_model" | "ok";
-            /** Probed Model */
-            probed_model: string | null;
+            outcome: "unreachable" | "key_rejected" | "ok";
             /** Status Code */
             status_code: number | null;
         };
@@ -2835,20 +2175,6 @@ export interface components {
             /** Decision Model */
             decision_model?: string | null;
         };
-        /**
-         * AgentLiveRunResponse
-         * @description The run currently blocking workdir writes, all null when idle.
-         */
-        AgentLiveRunResponse: {
-            /** Cancellable */
-            cancellable: boolean;
-            /** Name */
-            name: string | null;
-            /** Run Id */
-            run_id: string | null;
-            /** Status */
-            status: string | null;
-        };
         /** AgentMessageCreate */
         AgentMessageCreate: {
             /** Content */
@@ -2864,7 +2190,7 @@ export interface components {
             /** Error */
             error?: string | null;
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["CompactionPart"])[];
             /**
              * Version
              * @default 1
@@ -2902,11 +2228,7 @@ export interface components {
              * @enum {string}
              */
             role: "user" | "assistant" | "event";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
+            status: components["schemas"]["MessageStatus"];
             /** Version Count */
             version_count?: number | null;
             /** Version Index */
@@ -2947,286 +2269,6 @@ export interface components {
             error: string | null;
             /** Models */
             models: components["schemas"]["AgentModelEntry"][];
-        };
-        /**
-         * AgentMonitorArm
-         * @description Arm a watch over a run or task the caller did not itself start.
-         */
-        AgentMonitorArm: {
-            /**
-             * Subject Id
-             * Format: uuid
-             */
-            subject_id: string;
-            /** Timeout */
-            timeout?: number | null;
-        };
-        /**
-         * AgentNetworkListed
-         * @description One project network as the agent and the landing block see it.
-         */
-        AgentNetworkListed: {
-            /** Bus Carriers */
-            bus_carriers?: string[];
-            /** Countries */
-            countries?: string[];
-            /** Name */
-            name: string;
-            /** Path */
-            path: string;
-            /** Ref */
-            readonly ref: string;
-            /** Run Id */
-            run_id?: string | null;
-            snapshots?: components["schemas"]["AgentNetworkSnapshots"] | null;
-            /** Solved */
-            solved: boolean;
-        };
-        /** AgentNetworkQuery */
-        AgentNetworkQuery: {
-            /** Path */
-            path: string;
-            /** Sql */
-            sql: string;
-        };
-        /** AgentNetworkQueryResponse */
-        AgentNetworkQueryResponse: {
-            /** Columns */
-            columns: string[];
-            /** Row Count */
-            row_count: number;
-            /** Rows */
-            rows: unknown[][];
-            /** Truncated */
-            truncated: boolean;
-            /** Views */
-            views: string[];
-        };
-        /** AgentNetworkSnapshots */
-        AgentNetworkSnapshots: {
-            /** Count */
-            count: number;
-            /** End */
-            end?: string | null;
-            /** Freq */
-            freq?: string | null;
-            /** Start */
-            start?: string | null;
-        };
-        /** AgentNetworkStatisticsRequest */
-        AgentNetworkStatisticsRequest: {
-            /** Paths */
-            paths: string[];
-            /** Specs */
-            specs: components["schemas"]["AgentStatisticSpec"][];
-        };
-        /**
-         * AgentNetworkStatisticsResponse
-         * @description Per key, `{"ok": serialized frame}` or `{"error": what to change}`.
-         */
-        AgentNetworkStatisticsResponse: {
-            /** Results */
-            results: {
-                [key: string]: {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        /**
-         * AgentReportEdit
-         * @description Replace one unique snippet of the current text. An empty ``old_string``
-         *     matches only an empty document, so it writes the first text.
-         */
-        AgentReportEdit: {
-            /** New String */
-            new_string: string;
-            /** Old String */
-            old_string: string;
-        };
-        /**
-         * AgentReportResponse
-         * @description The session's bound report as the back channel hands it to the model,
-         *     ``updated_at`` doubling as the optimistic-concurrency token a later
-         *     ``save_report`` call must echo back.
-         */
-        AgentReportResponse: {
-            /** Markdown */
-            markdown: string;
-            /** Name */
-            name: string;
-            /** Ref */
-            readonly ref: string;
-            /**
-             * Report Id
-             * Format: uuid
-             */
-            report_id: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
-        /**
-         * AgentReportSave
-         * @description ``updated_at`` is the concurrency token a save must echo, required once
-         *     the session already has a report and ignored for the first save that
-         *     creates one.
-         */
-        AgentReportSave: {
-            /** Markdown */
-            markdown: string;
-            /** Updated At */
-            updated_at?: string | null;
-        };
-        /**
-         * AgentReportSaved
-         * @description A save's receipt: the report and the token for the next save.
-         */
-        AgentReportSaved: {
-            /** Name */
-            name: string;
-            /** Ref */
-            readonly ref: string;
-            /**
-             * Report Id
-             * Format: uuid
-             */
-            report_id: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
-        /** AgentRunCancelResponse */
-        AgentRunCancelResponse: {
-            /** Cancelled */
-            cancelled: boolean;
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            /** Status */
-            status: string;
-        };
-        /** AgentRunCreate */
-        AgentRunCreate: {
-            /** Backend */
-            backend?: string | null;
-            /** Configfile */
-            configfile: string;
-            /** Pull */
-            pull?: string[] | null;
-            /** Snakemake Args */
-            snakemake_args?: string[] | null;
-            /** Targets */
-            targets?: string[] | null;
-        };
-        /** AgentRunCreatedResponse */
-        AgentRunCreatedResponse: {
-            /**
-             * Monitor Id
-             * Format: uuid
-             */
-            monitor_id: string;
-            /** Name */
-            name: string;
-            /** Ref */
-            readonly ref: string;
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            /** Status */
-            status: string;
-        };
-        /** AgentRunJob */
-        AgentRunJob: {
-            /** Finished At */
-            finished_at?: string | null;
-            /** Rule */
-            rule: string;
-            /** Snakemake Job Id */
-            snakemake_job_id: number;
-            /** Started At */
-            started_at?: string | null;
-            /** Status */
-            status: string;
-            /** Wildcards */
-            wildcards?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /**
-         * AgentRunScenario
-         * @description One scenario of a bundle run's submission.
-         */
-        AgentRunScenario: {
-            /** Findings */
-            findings?: components["schemas"]["Finding"][];
-            /** Name */
-            name: string;
-            /** Network Path */
-            network_path?: string | null;
-            /** Verdict */
-            verdict?: string | null;
-        };
-        /** AgentRunStatusResponse */
-        AgentRunStatusResponse: {
-            /** Completed At */
-            completed_at?: string | null;
-            /** Configfile */
-            configfile?: string | null;
-            /** Dispatched By Session */
-            dispatched_by_session: boolean;
-            /** Error */
-            error?: string | null;
-            /** Exit Code */
-            exit_code?: number | null;
-            failed_job?: components["schemas"]["RunJobFailure"] | null;
-            /** Failed Jobs */
-            failed_jobs?: components["schemas"]["RunJobFailure"][];
-            /** Failed Scenarios */
-            failed_scenarios?: string[];
-            /** Jobs Finished */
-            jobs_finished?: number | null;
-            /** Kind */
-            kind: string;
-            /** Log Tail */
-            log_tail?: string | null;
-            /** Model */
-            model?: string | null;
-            /** Recent Jobs */
-            recent_jobs?: components["schemas"]["AgentRunJob"][];
-            /** Ref */
-            readonly ref: string;
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            /** Running Jobs */
-            running_jobs?: components["schemas"]["AgentRunJob"][];
-            /** Scenarios */
-            scenarios?: components["schemas"]["AgentRunScenario"][];
-            /** Scenarios File */
-            scenarios_file?: string | null;
-            shared_resources?: components["schemas"]["AgentSharedResources"] | null;
-            /** Staged Files */
-            staged_files?: components["schemas"]["AgentStagedFile"][];
-            /** Status */
-            status: string;
-            /** Status Reason */
-            status_reason?: string | null;
-            /** Submission */
-            submission?: number | null;
-            /** Total Job Count */
-            total_job_count?: number | null;
-            /** Verdict */
-            verdict?: string | null;
         };
         /**
          * AgentSessionAdminResponse
@@ -3355,169 +2397,12 @@ export interface components {
             /** Name */
             name?: string | null;
         };
-        /**
-         * AgentSharedResources
-         * @description The harness's `run.shared_resources` for a submission, with the
-         *     sentence that explains it.
-         */
-        AgentSharedResources: {
-            /** Exclude */
-            exclude?: string[];
-            /**
-             * Policy
-             * @enum {unknown}
-             */
-            policy: "base" | false;
-            /**
-             * Reason
-             * @default
-             */
-            reason: string;
-            /** Unshared Keys */
-            unshared_keys?: string[];
-        };
-        /**
-         * AgentStagedFile
-         * @description One file a submission stages in its own directory: a method payload's
-         *     rule or script, or the bundle's own code, rule or data change.
-         */
-        AgentStagedFile: {
-            /** Origin */
-            origin: string;
-            /** Path */
-            path: string;
-            /** Role */
-            role: string;
-        };
-        /**
-         * AgentStatisticSpec
-         * @description One statistic of a batch, keyed by the caller; `resample` a pandas rule.
-         *
-         *     `drop` leaves the listed carriers' rows out; `groups` sums the rows into
-         *     named groups by carrier, or, as `"use_sector"`, into the sector each
-         *     carrier serves on the `bus_carrier` the parameters name (its consumers,
-         *     with the fuel's own transport, storage and supply left out).
-         */
-        AgentStatisticSpec: {
-            /** Drop */
-            drop?: string[] | null;
-            /** Groups */
-            groups?: {
-                [key: string]: string[];
-            } | "use_sector" | null;
-            /** Key */
-            key: string;
-            /** Parameters */
-            parameters?: {
-                [key: string]: unknown;
-            };
-            /** Resample */
-            resample?: string | null;
-            /**
-             * Statistic
-             * @enum {string}
-             */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
-        };
-        /**
-         * AgentStatisticsRequest
-         * @description The agent's statistics body: the turn's project is the credential's.
-         */
-        AgentStatisticsRequest: {
-            /** Networks */
-            networks: string[];
-            query: components["schemas"]["StatisticsParams"];
-        };
-        /**
-         * AgentStatisticsResponse
-         * @description The statistics response for the agent: the first rows and the full count.
-         */
-        AgentStatisticsResponse: {
-            /** Columns */
-            columns: {
-                [key: string]: (string | number | null)[];
-            };
-            /** Dimensions */
-            dimensions: string[];
-            /** Metric */
-            metric: string;
-            /** Total Rows */
-            total_rows: number;
-            /** Unit */
-            unit: string | null;
-        };
-        /**
-         * AgentVerifyPath
-         * @description One verify network of a scenario, workdir-relative.
-         */
-        AgentVerifyPath: {
-            /** Path */
-            path: string;
-            /** Stage */
-            stage: string;
-        };
-        /**
-         * AgentWorkflowClone
-         * @description Clone ``workflow`` at ``ref`` into the session project's workdir.
-         *
-         *     ``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous
-         *     since a URL has a scheme). A null value falls back to the app's default
-         *     workflow.
-         */
-        AgentWorkflowClone: {
-            /** Ref */
-            ref?: string | null;
-            /** Workflow */
-            workflow?: string | null;
-        };
-        /** AgentWorkflowClonedResponse */
-        AgentWorkflowClonedResponse: {
-            /**
-             * Monitor Id
-             * Format: uuid
-             */
-            monitor_id: string;
-            /**
-             * Status
-             * @default pending
-             * @constant
-             */
-            status: "pending";
-            /** Task Id */
-            task_id: string;
-        };
-        /**
-         * AgentWorkflowConfigsResponse
-         * @description The workflow clone's own config files, workdir-relative POSIX paths.
-         */
-        AgentWorkflowConfigsResponse: {
-            /** Configs */
-            configs: string[];
-        };
         /** ArtifactContent */
         ArtifactContent: {
             /** Content */
             content: string;
             /** Name */
             name: string;
-        };
-        /** ArtifactEdit */
-        ArtifactEdit: {
-            /** New String */
-            new_string: string;
-            /** Old String */
-            old_string: string;
-        };
-        /** ArtifactVerdict */
-        ArtifactVerdict: {
-            /** Name */
-            name: string;
-            verdict: components["schemas"]["Verdict"];
-        };
-        /** ArtifactWrite */
-        ArtifactWrite: {
-            /** Content */
-            content: string;
         };
         /**
          * AuthCapabilities
@@ -3850,6 +2735,17 @@ export interface components {
              */
             run_id: string;
         };
+        /**
+         * CompactionPart
+         * @description Marks the turn that compacted the history. The summary stays on the row.
+         */
+        CompactionPart: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "compaction";
+        };
         /** ComponentDataResponse */
         ComponentDataResponse: {
             /** Columns */
@@ -3946,6 +2842,15 @@ export interface components {
             /** Path */
             path: string;
         };
+        /** DoneEvent */
+        DoneEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "done";
+            outcome: components["schemas"]["Outcome"];
+        };
         /**
          * Encoding
          * @description Which frame column sits on x, which splits series, and whether x is time.
@@ -3961,6 +2866,21 @@ export interface components {
             /** X */
             x?: string | null;
         };
+        /** FailureEvent */
+        FailureEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "failure";
+            kind: components["schemas"]["FailureKind"];
+            /** Message */
+            message: string;
+            /** Status */
+            status?: number | null;
+        };
+        /** @enum {string} */
+        FailureKind: "budget" | "provider" | "timeout" | "refused";
         /**
          * FeedbackAdminResponse
          * @description One feedback row as the admin listing sees it, with the rater's
@@ -4398,8 +3318,17 @@ export interface components {
             message: string;
         };
         /**
+         * MessageStatus
+         * @description An ``AgentMessage``'s status, stored as a plain string.
+         *
+         *     QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every
+         *     move off an open status goes through ``services/agent/status.py``.
+         * @enum {string}
+         */
+        MessageStatus: "complete" | "queued" | "streaming" | "error" | "cancelled" | "interrupted";
+        /**
          * MonitorResponse
-         * @description One armed or settled watch over a run or Prefect task.
+         * @description One armed or settled watch over a run or task.
          */
         MonitorResponse: {
             /**
@@ -4522,6 +3451,23 @@ export interface components {
              * Format: uri
              */
             url: string;
+        };
+        /** @enum {string} */
+        Outcome: "complete" | "error" | "cancelled" | "interrupted";
+        /**
+         * PartEvent
+         * @description A part set at ``index``, appended when new and replaced when it exists.
+         */
+        PartEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "part";
+            /** Index */
+            index: number;
+            /** Part */
+            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["CompactionPart"];
         };
         /**
          * PasswordChangeRequest
@@ -4787,40 +3733,6 @@ export interface components {
             name?: string | null;
         };
         /**
-         * PushAck
-         * @description The api's answer to a push: how far it holds, and whether to stop.
-         */
-        PushAck: {
-            /** Acked Seq */
-            acked_seq: number;
-            /** Cancel */
-            cancel: boolean;
-        };
-        /**
-         * PushBatch
-         * @description A contiguous run of events, optionally closing the job. Empty is a keepalive.
-         */
-        PushBatch: {
-            /** Events */
-            events: components["schemas"]["PushEvent"][];
-            /** Final */
-            final?: ("complete" | "error" | "cancelled") | null;
-        };
-        /**
-         * PushEvent
-         * @description One numbered turn event the agent pushes to the api.
-         */
-        PushEvent: {
-            /** Data */
-            data: {
-                [key: string]: unknown;
-            };
-            /** Event */
-            event: string;
-            /** Seq */
-            seq: number;
-        };
-        /**
          * RatingRequest
          * @description A thumbs rating on one assistant message. The message and rater come
          *     from the route path and session, never the body.
@@ -4982,6 +3894,8 @@ export interface components {
          * @description One run's own progress/outcome, the sidecar's ``run`` key.
          */
         ReportRun: {
+            /** Cancelling */
+            cancelling: boolean;
             /** Current */
             current?: number | null;
             /** Finished */
@@ -5030,6 +3944,8 @@ export interface components {
              */
             updated_at: string;
         };
+        /** @enum {string} */
+        Resource: "runs" | "session" | "project-contents" | "workflow" | "workdir" | "networks" | "reports";
         /**
          * RuleAggregate
          * @description Per-rule roll-up of a run's job rows.
@@ -5100,6 +4016,12 @@ export interface components {
          */
         RunJobCache: "HIT" | "STORED";
         /**
+         * RunJobCauseClass
+         * @description Why a job failed, as filed by the hub's rules or the diagnostician.
+         * @enum {string}
+         */
+        RunJobCauseClass: "config" | "input-data" | "solver" | "resource-kill" | "external-transient" | "scheduler-infra" | "unknown";
+        /**
          * RunJobFailure
          * @description Summary of a run's earliest failed job, surfaced on ``RunResponse``.
          *
@@ -5108,12 +4030,17 @@ export interface components {
          *     ``RunJobResponse``.
          */
         RunJobFailure: {
+            /** Cause */
+            cause?: string | null;
+            cause_class?: components["schemas"]["RunJobCauseClass"] | null;
             /** Error Message */
             error_message?: string | null;
             /** Log Path */
             log_path?: string | null;
             /** Rule */
             rule: string;
+            /** Scheduler Job Id */
+            scheduler_job_id?: string | null;
             /** Snakemake Job Id */
             snakemake_job_id: number;
             /** Traceback */
@@ -5131,6 +4058,9 @@ export interface components {
             /** Benchmark Path */
             benchmark_path?: string | null;
             cache?: components["schemas"]["RunJobCache"] | null;
+            /** Cause */
+            cause?: string | null;
+            cause_class?: components["schemas"]["RunJobCauseClass"] | null;
             /** Cpu Seconds */
             cpu_seconds?: number | null;
             /** Error Message */
@@ -5153,6 +4083,8 @@ export interface components {
             } | null;
             /** Rule */
             rule: string;
+            /** Scheduler Job Id */
+            scheduler_job_id?: string | null;
             /** Shellcmd */
             shellcmd?: string | null;
             /** Snakemake Job Id */
@@ -5242,6 +4174,11 @@ export interface components {
             backend: components["schemas"]["BackendPublicResponse"];
             /** Callback Url */
             callback_url?: string | null;
+            /**
+             * Cancelling
+             * @default false
+             */
+            cancelling: boolean;
             /** Completed At */
             completed_at?: string | null;
             /** Configfile */
@@ -5305,6 +4242,8 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Status Reason */
             status_reason?: string | null;
+            /** Telemetry Missing */
+            telemetry_missing?: boolean | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** Workflow */
@@ -5312,11 +4251,8 @@ export interface components {
         };
         /**
          * RunStatus
-         * @description Coarse run status, shared by every execution backend.
-         *
-         *     The backend's job state and Prefect's StateType each collapse onto these
-         *     six members through the mapping tables in ``services/runs/status.py``,
-         *     rather than the app tracking either vocabulary's finer-grained states.
+         * @description Coarse run status shared by every execution backend, mapped from the backend's
+         *     states in ``services/runs/status.py``.
          * @enum {string}
          */
         RunStatus: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | "CRASHED";
@@ -5328,6 +4264,11 @@ export interface components {
             /** Agent Session Id */
             agent_session_id?: string | null;
             backend: components["schemas"]["BackendPublicResponse"];
+            /**
+             * Cancelling
+             * @default false
+             */
+            cancelling: boolean;
             /** Completed At */
             completed_at?: string | null;
             /** Configfile */
@@ -5377,41 +4318,12 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Status Reason */
             status_reason?: string | null;
+            /** Telemetry Missing */
+            telemetry_missing?: boolean | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** Workflow */
             workflow: string;
-        };
-        /** SessionFileContent */
-        SessionFileContent: {
-            /** Content */
-            content: string;
-            /** Path */
-            path: string;
-        };
-        /** SessionFileEntry */
-        SessionFileEntry: {
-            /** Path */
-            path: string;
-            /** Size */
-            size: number;
-        };
-        /** SessionFileList */
-        SessionFileList: {
-            /** Files */
-            files: components["schemas"]["SessionFileEntry"][];
-        };
-        /** SessionFileWrite */
-        SessionFileWrite: {
-            /** Content */
-            content: string;
-        };
-        /** SessionFileWritten */
-        SessionFileWritten: {
-            /** Bytes Written */
-            bytes_written: number;
-            /** Path */
-            path: string;
         };
         /**
          * SetupRequest
@@ -5456,6 +4368,19 @@ export interface components {
              * @enum {string}
              */
             type: "skill";
+        };
+        /**
+         * SnapshotEvent
+         * @description The parts folded so far, sent first to a fresh joiner.
+         */
+        SnapshotEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "snapshot";
+            /** Parts */
+            parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["CompactionPart"])[];
         };
         /**
          * SnapshotWindow
@@ -5611,8 +4536,7 @@ export interface components {
         };
         /**
          * StatisticsRequest
-         * @description What the public route takes: the agent's body plus the `project_id` whose
-         *     workdir holds the `networks` record paths.
+         * @description The `networks` record paths in the project's workdir, and the query over them.
          */
         StatisticsRequest: {
             /** Networks */
@@ -5657,7 +4581,7 @@ export interface components {
         };
         /**
          * TaskListItem
-         * @description One owned task row in the listing, with its live Prefect-mapped state.
+         * @description One owned task row in the listing, with its public state.
          */
         TaskListItem: {
             /**
@@ -5759,6 +4683,16 @@ export interface components {
             /** Total */
             total?: number | null;
         };
+        /** TextDeltaEvent */
+        TextDeltaEvent: {
+            /** Delta */
+            delta: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "text-delta";
+        };
         /** TextPart */
         TextPart: {
             /**
@@ -5771,6 +4705,23 @@ export interface components {
              * @enum {string}
              */
             type: "text";
+        };
+        /** TitleEvent */
+        TitleEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "title";
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string | null;
+            /** Session Title */
+            session_title: string | null;
         };
         /**
          * ToolCallDetail
@@ -5832,6 +4783,20 @@ export interface components {
              */
             type: "tool-call";
         };
+        /** ToolResultEvent */
+        ToolResultEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "tool-result";
+            /** Id */
+            id: string;
+            /** Summary */
+            summary: string;
+            /** Touched */
+            touched: components["schemas"]["Resource"][];
+        };
         /**
          * ToolSpec
          * @description One tool as the model sees it.
@@ -5853,6 +4818,22 @@ export interface components {
              * Format: uuid
              */
             message_id: string;
+        };
+        /** UsageEvent */
+        UsageEvent: {
+            /** Cache Read Tokens */
+            cache_read_tokens: number;
+            /** Cache Write Tokens */
+            cache_write_tokens: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "usage";
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
         };
         /**
          * UserCreate
@@ -5971,7 +4952,7 @@ export interface components {
              * Agent
              * @enum {string}
              */
-            agent: "unavailable" | "unconfigured" | "ready";
+            agent: "unconfigured" | "ready";
             /** Agent Models */
             agent_models: string[];
             auth: components["schemas"]["AuthCapabilities"];
@@ -5996,6 +4977,7 @@ export interface components {
             /** Version */
             version: string;
         };
+        WireEvent: components["schemas"]["SnapshotEvent"] | components["schemas"]["TextDeltaEvent"] | components["schemas"]["PartEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["UsageEvent"] | components["schemas"]["TitleEvent"] | components["schemas"]["FailureEvent"] | components["schemas"]["DoneEvent"];
         /**
          * WorkdirEntryResponse
          * @description One child of a listed workdir directory, keyed by its relative path.
@@ -6039,11 +5021,10 @@ export interface components {
         };
         /**
          * WorkflowStatusResponse
-         * @description A project's workflow clone status, derived from disk and Prefect.
+         * @description A project's workflow clone status, derived from disk and the latest clone task.
          *
-         *     `failed` reports the last clone attempt's error text, a retry clears it
-         *     back to `absent` until the clone lands. `branch` is null once the
-         *     checkout is detached, and always null before `ready`.
+         *     `failed` carries the last clone attempt's error, and `branch` is null once the
+         *     checkout is detached and always before `ready`.
          */
         WorkflowStatusResponse: {
             /** Branch */
@@ -6741,645 +5722,6 @@ export interface operations {
             };
         };
     };
-    check_agent_artifacts_api_v1_agent_artifacts_check_get: {
-        parameters: {
-            query?: {
-                stage?: "scoping" | "pre-bundle" | "post-oracle";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentArtifactCheckResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_agent_artifact_api_v1_agent_artifacts__name__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArtifactContent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    put_agent_artifact_api_v1_agent_artifacts__name__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArtifactWrite"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArtifactVerdict"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    edit_agent_artifact_api_v1_agent_artifacts__name__edit_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArtifactEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArtifactVerdict"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_agent_backend_api_v1_agent_backends_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentBackendCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentBackendCreatedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_agent_bundle_preview_api_v1_agent_bundle_preview_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentBundlePreviewResponse"];
-                };
-            };
-        };
-    };
-    create_agent_bundle_stage_api_v1_agent_bundle_stage_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["AgentBundleSubmitRequest"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentBundleStageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_agent_bundle_submit_api_v1_agent_bundle_submit_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["AgentBundleSubmitRequest"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentBundleSubmitResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_agent_files_api_v1_agent_files_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionFileList"];
-                };
-            };
-        };
-    };
-    get_agent_file_api_v1_agent_files__path__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                path: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionFileContent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    put_agent_file_api_v1_agent_files__path__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                path: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SessionFileWrite"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionFileWritten"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_agent_monitor_api_v1_agent_monitors_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentMonitorArm"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MonitorResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_agent_networks_api_v1_agent_networks_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentNetworkListed"][];
-                };
-            };
-        };
-    };
-    query_agent_network_api_v1_agent_networks_query_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentNetworkQuery"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentNetworkQueryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    agent_network_statistics_route_api_v1_agent_networks_statistics_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentNetworkStatisticsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentNetworkStatisticsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_agent_report_api_v1_agent_reports_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentReportResponse"];
-                };
-            };
-        };
-    };
-    save_agent_report_api_v1_agent_reports_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentReportSave"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentReportSaved"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    edit_agent_report_api_v1_agent_reports_edit_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentReportEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentReportResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_agent_run_api_v1_agent_runs_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentRunCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentRunCreatedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_agent_run_api_v1_agent_runs__run_id__get: {
-        parameters: {
-            query?: {
-                log_lines?: number;
-            };
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentRunStatusResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_agent_run_api_v1_agent_runs__run_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentRunCancelResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_sessions_api_v1_agent_sessions__get: {
         parameters: {
             query?: {
@@ -7654,9 +5996,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: boolean;
-                    };
+                    "application/json": components["schemas"]["AgentCancelResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7691,7 +6031,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "text/event-stream": components["schemas"]["WireEvent"];
                 };
             };
             /** @description Validation Error */
@@ -8001,147 +6341,6 @@ export interface operations {
             };
         };
     };
-    agent_statistics_api_v1_agent_statistics_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentStatisticsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentStatisticsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    push_turn_events_api_v1_agent_turns__message_id__push_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                message_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PushBatch"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PushAck"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_workdir_live_run_api_v1_agent_workdir_live_run_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentLiveRunResponse"];
-                };
-            };
-        };
-    };
-    create_agent_workflow_clone_api_v1_agent_workflow_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentWorkflowClone"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentWorkflowClonedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_agent_workflow_configs_api_v1_agent_workflow_configs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentWorkflowConfigsResponse"];
-                };
-            };
-        };
-    };
     login_api_v1_auth_login_post: {
         parameters: {
             query?: never;
@@ -8209,6 +6408,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+        };
+    };
+    callback_api_v1_auth_oidc_callback_get: {
+        parameters: {
+            query?: {
+                code?: string | null;
+                state?: string | null;
+                error?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_api_v1_auth_oidc_login_get: {
+        parameters: {
+            query?: {
+                next?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -9831,42 +8094,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportOutputs"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                report_id: string;
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PushBatch"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PushAck"];
                 };
             };
             /** @description Validation Error */

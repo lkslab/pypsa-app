@@ -1,16 +1,6 @@
 """The map lens' capacity metrics, per bus/carrier and per transmission branch.
 
-A thin adapter over the statistics engine (`compute_on_record`): every number
-is the engine's, the adapter only chooses the queries and shapes `MapMetrics`.
-
-`X` is the resolved bus carrier, `T(X)` its transmission carriers (the own
-carrier of a branch with more than one port on an `X` bus, a type with no
-`carrier` attribute never contributing one). The bus table asks each metric
-with `bus_carrier=X` grouped by `(bus, carrier)`, drops `T(X)` and sums over
-component. The branch table asks the same metrics of the branch types at their
-first port, grouped by `(name, carrier)` and restricted to the transmission
-branches of `X`. A transmission branch whose port 0 is off `X` is dropped, as
-in pypsa. A multi-period or stochastic record is refused (`support`).
+A thin adapter over the statistics engine (`compute_on_record`).
 """
 
 from __future__ import annotations
@@ -20,6 +10,7 @@ from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
 
 import pandas as pd
 
+from pypsa_app.backend.schemas.network import MapMetricsResponse
 from pypsa_app.backend.services.map.geo import (
     UnknownBusCarrierError,
     resolve_bus_carrier,
@@ -46,7 +37,6 @@ __all__ = [
     "EngineOptions",
     "MapBranchMetrics",
     "MapBusMetrics",
-    "MapMetrics",
     "UnknownBusCarrierError",
     "bus_energy_unit",
     "engine_frame",
@@ -79,17 +69,8 @@ class MapBranchMetrics(TypedDict):
     expanded_capacity: list[float | None] | None
 
 
-class MapMetrics(TypedDict):
-    carrier: str | None
-    has_results: bool
-    units: dict[str, str]
-    transmission_carriers: list[str]
-    buses: MapBusMetrics
-    branches: MapBranchMetrics
-
-
 class EngineOptions(TypedDict, total=False):
-    """What the map and plots ask of the engine: `StatisticsQuery`'s own options."""
+    """What the map and charts ask of the engine: `StatisticsQuery`'s own options."""
 
     groupby: list[str]
     bus_carrier: str
@@ -139,7 +120,7 @@ def bus_energy_unit(sql: RecordSQL, resolved: str, default: str = "MWh") -> str:
     """The unit of the `X` buses, blank units ignored, `default` when none or mixed.
 
     The engine counts a blank unit as a unit of its own, as pypsa does, while
-    the map and plots show the one real unit a blank is mixed with.
+    the map and charts show the one real unit a blank is mixed with.
     """
     buses = sql.query(
         f"SELECT DISTINCT unit FROM {sql.static('Bus')} WHERE carrier = $carrier",  # noqa: S608
@@ -179,7 +160,9 @@ def transmission_carriers(sql: RecordSQL, resolved: str) -> list[str]:
     return sorted(c for c in kept["carrier"].dropna().unique() if c)
 
 
-def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetrics:
+def network_map_metrics(
+    record_path: Path, bus_carrier: str | None
+) -> MapMetricsResponse:
     """Capacity statistics for one bus carrier of the record at `record_path`.
 
     `bus_carrier=None` resolves to AC when the record has AC buses, else the
@@ -197,7 +180,7 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
         if resolved is None:
             return _empty_metrics()
         carriers = transmission_carriers(sql, resolved)
-        return MapMetrics(
+        return MapMetricsResponse(
             carrier=resolved,
             has_results=has_results,
             units=UNITS,
@@ -207,8 +190,8 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
         )
 
 
-def _empty_metrics() -> MapMetrics:
-    return MapMetrics(
+def _empty_metrics() -> MapMetricsResponse:
+    return MapMetricsResponse(
         carrier=None,
         has_results=False,
         units=UNITS,

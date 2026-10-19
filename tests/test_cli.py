@@ -1,4 +1,4 @@
-"""Tests for the flat `pypsa-app [TARGET]` CLI.
+"""Tests for the `pypsa-app` CLI: `serve` by default, plus the `manage` group.
 
 All tests patch uvicorn and the registration services and check what was decided, not
 that a server ran. The occupied-port test instead spawns a real subprocess, to confirm
@@ -16,12 +16,18 @@ from unittest.mock import MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
+import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.projects.open_file import (
     open_network_file as real_open_network_file,
 )
-from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings, settings
+from pypsa_app.backend.settings import (
+    SERVER_ONLY_FIELDS,
+    Settings,
+    settings,
+)
 from pypsa_app.cli import main
 from tests.helpers.git import mark_checkout
 
@@ -97,7 +103,8 @@ def browser_url(calls):
 
 def test_bare_invocation_serves_and_opens_browser_in_local(cli):
     calls = cli()
-    assert calls.uvicorn.call_args.args[0] == "pypsa_app.backend.main:app"
+    assert calls.uvicorn.call_args.args[0] == "pypsa_app.backend.main:create_app"
+    assert calls.uvicorn.call_args.kwargs["factory"] is True
     assert calls.uvicorn.call_args.kwargs["host"] == "127.0.0.1"
     assert calls.uvicorn.call_args.kwargs["port"] == 8000
     assert browser_url(calls) == "http://127.0.0.1:8000/"
@@ -133,28 +140,6 @@ def test_port_and_reload_reach_uvicorn(cli):
     assert calls.uvicorn.call_args.kwargs["reload"] is True
 
 
-# --- PYPSA_APP_LOCAL_APP_URL ------------------------------------------------
-
-
-def test_local_app_url_pins_the_bound_address(cli):
-    cli("--host", "192.0.2.10", "--port", 9100, "--no-browser")
-    assert os.environ[LOCAL_APP_URL_ENV] == "http://192.0.2.10:9100"
-
-
-@pytest.mark.parametrize("all_interfaces_host", ["0.0.0.0", "::"])
-def test_local_app_url_maps_all_interfaces_host_to_loopback(
-    cli, all_interfaces_host: str
-):
-    cli("--host", all_interfaces_host, "--port", 9100, "--no-browser")
-    assert os.environ[LOCAL_APP_URL_ENV] == "http://127.0.0.1:9100"
-
-
-def test_local_app_url_brackets_a_literal_ipv6_host(cli):
-    """A non-all-interfaces IPv6 literal must be bracketed to stay a valid URL."""
-    cli("--host", "::1", "--port", 9100, "--no-browser")
-    assert os.environ[LOCAL_APP_URL_ENV] == "http://[::1]:9100"
-
-
 def test_data_dir_flag_sets_data_dir_env(cli, tmp_path: Path):
     cli("--data-dir", tmp_path, "--no-browser")
     assert os.environ["DATA_DIR"] == str(tmp_path)
@@ -168,6 +153,24 @@ def test_sets_no_server_only_env_vars_in_local(cli, tmp_path: Path):
 
     # The documented startup path must actually construct without raising.
     Settings()
+
+
+def test_serve_subcommand_reaches_uvicorn_like_the_bare_form(cli):
+    calls = cli("serve", "--port", 9100, "--no-browser")
+    assert calls.uvicorn.call_args.args[0] == "pypsa_app.backend.main:create_app"
+    assert calls.uvicorn.call_args.kwargs["port"] == 9100
+
+
+def test_reload_without_subcommand_routes_to_serve(cli):
+    calls = cli("--reload", "--no-browser")
+    assert calls.uvicorn.call_args.kwargs["reload"] is True
+
+
+def test_help_lists_serve_and_manage():
+    result = CliRunner().invoke(main, ["--help"])
+    assert result.exit_code == 0
+    assert "serve" in result.output
+    assert "manage" in result.output
 
 
 # --- --info / --version ----------------------------------------------------
@@ -274,6 +277,85 @@ def test_project_registration_error_reports_and_does_not_serve(cli, tmp_path: Pa
         calls = cli(workdir, exit_code=1)
     assert "not a git repository" in calls.result.output
     assert not calls.uvicorn.called
+
+
+# --- manage ---------------------------------------------------------------
+
+
+@pytest.fixture
+def db_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """An isolated sqlite database the CLI's own migration step creates."""
+    url = f"sqlite:///{tmp_path}/manage-test.db"
+    monkeypatch.setattr(settings_module.settings, "database_url", url)
+    return url
+
+
+def _override_row(db_url: str) -> str | None:
+    del db_url  # settings.database_url is already pointed here
+    with new_session() as db:
+        return runtime_settings.get_value(
+            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE
+        )
+
+
+def test_manage_without_subcommand_prints_group_help():
+    result = CliRunner().invoke(main, ["manage"])
+    assert "enable-password-login" in result.output
+    assert "disable-password-login" in result.output
+
+
+def test_enable_sets_the_override_row(db_url: str) -> None:
+    result = CliRunner().invoke(main, ["manage", "enable-password-login"])
+
+    assert result.exit_code == 0, result.output
+    assert _override_row(db_url) == "true"
+    assert "password_login_enabled: True" in result.output
+
+
+def test_disable_deletes_the_override_row(db_url: str) -> None:
+    CliRunner().invoke(main, ["manage", "enable-password-login"])
+
+    result = CliRunner().invoke(main, ["manage", "disable-password-login"])
+
+    assert result.exit_code == 0, result.output
+    assert _override_row(db_url) is None
+
+
+def test_disable_is_a_noop_on_an_already_absent_row(db_url: str) -> None:
+    result = CliRunner().invoke(main, ["manage", "disable-password-login"])
+
+    assert result.exit_code == 0, result.output
+    assert _override_row(db_url) is None
+
+
+def test_disable_echoes_effective_state_under_oidc_only(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "oidc_only", True)
+    CliRunner().invoke(main, ["manage", "enable-password-login"])
+
+    result = CliRunner().invoke(main, ["manage", "disable-password-login"])
+
+    assert result.exit_code == 0, result.output
+    assert "password_login_enabled: False" in result.output
+
+
+def test_enable_is_idempotent(db_url: str) -> None:
+    first = CliRunner().invoke(main, ["manage", "enable-password-login"])
+    second = CliRunner().invoke(main, ["manage", "enable-password-login"])
+
+    assert first.exit_code == 0
+    assert second.exit_code == 0
+    assert _override_row(db_url) == "true"
+
+
+def test_enable_works_against_an_already_migrated_database(db_url: str) -> None:
+    """The command's own migration step is safe to run twice."""
+    CliRunner().invoke(main, ["manage", "enable-password-login"])
+
+    result = CliRunner().invoke(main, ["manage", "enable-password-login"])
+
+    assert result.exit_code == 0, result.output
 
 
 # --- fail-fast on an occupied port ----------------------------------------

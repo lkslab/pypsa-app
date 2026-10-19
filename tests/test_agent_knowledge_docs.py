@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent.results_analyst import RESULTS_INSTRUCTIONS
 from pypsa_app.backend import settings as settings_module
+from pypsa_app.backend.agent.results_analyst import RESULTS_INSTRUCTIONS
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.services.agent.knowledge_docs import (
     KnowledgeDocumentError,
@@ -192,7 +192,7 @@ def test_instructions_without_a_project_are_bobs_and_the_chat_block() -> None:
     doc = _doc("instructions")
 
     assert doc.kind == "instructions"
-    assert doc.source == "src/agent/context/agents/bob.md"
+    assert doc.source == "src/pypsa_app/backend/agent/context/agents/bob.md"
     assert doc.content.startswith(BOB_INSTRUCTIONS.strip("\n"))
     assert CHAT.strip("\n") in doc.content
     assert STUDY_CORE.strip("\n") not in doc.content
@@ -210,7 +210,7 @@ def test_instructions_outside_the_study_are_bobs_alone() -> None:
     )
 
     assert doc.kind == "instructions"
-    assert doc.source == "src/agent/context/agents/bob.md"
+    assert doc.source == "src/pypsa_app/backend/agent/context/agents/bob.md"
     assert doc.content.startswith(BOB_INSTRUCTIONS.strip("\n"))
     assert doc.content.endswith("Answer in German.\n")
     assert STUDY_MANNER.strip("\n") not in doc.content
@@ -234,7 +234,7 @@ def test_instructions_with_the_playground_carry_the_toy_index() -> None:
     )
 
     assert doc.kind == "instructions"
-    assert doc.source == "src/agent/context/agents/bob.md"
+    assert doc.source == "src/pypsa_app/backend/agent/context/agents/bob.md"
     assert doc.content.startswith(BOB_INSTRUCTIONS.strip("\n"))
     index = doc.content.index("Toy models (toymodels directory: ")
     assert "- merit-order-dispatch:" in doc.content
@@ -337,7 +337,7 @@ def test_tools_index_and_one_definition_render_as_documents() -> None:
     one = _doc("tools/scope_question")
 
     assert index.kind == "tools"
-    assert index.source == "src/agent/tools.py"
+    assert index.source == "src/pypsa_app/backend/agent/tools.py"
     rows = yaml.safe_load(index.content)
     assert {"name", "description"} == set(rows[0])
     assert "scope_question" in [row["name"] for row in rows]
@@ -356,7 +356,7 @@ def test_subagents_index_names_each_with_its_tools() -> None:
     doc = _doc("subagents")
 
     assert doc.kind == "tools"
-    assert doc.source == "src/agent/nested_agents.py"
+    assert doc.source == "src/pypsa_app/backend/agent/nested_agents.py"
     rows = yaml.safe_load(doc.content)
     assert [row["name"] for row in rows] == [
         "scoper",
@@ -386,7 +386,7 @@ def test_a_subagents_instructions_are_its_own_text() -> None:
     assert doc.kind == "instructions"
     assert doc.path == "subagents/results_analyst/instructions"
     assert doc.title == "results_analyst instructions"
-    assert doc.source == "src/agent/context/agents/results_analyst.md"
+    assert doc.source == "src/pypsa_app/backend/agent/context/agents/results_analyst.md"
     assert doc.content == RESULTS_INSTRUCTIONS.strip("\n") + "\n"
 
 
@@ -395,7 +395,7 @@ def test_a_subagents_tools_index_and_one_definition_render_as_documents() -> Non
     one = _doc("subagents/results_analyst/tools/create_chart")
 
     assert index.kind == "tools"
-    assert index.source == "src/agent/results_analyst.py"
+    assert index.source == "src/pypsa_app/backend/agent/results_analyst.py"
     assert [row["name"] for row in yaml.safe_load(index.content)] == [
         "get_scenarios",
         "list_chart_sources",
@@ -437,7 +437,10 @@ def test_session_subagents_list_the_analyst_with_its_tools() -> None:
         "network_analyst",
         "runner",
     ]
-    assert summaries[3].source == "src/agent/context/agents/results_analyst.md"
+    assert (
+        summaries[3].source
+        == "src/pypsa_app/backend/agent/context/agents/results_analyst.md"
+    )
     assert [t.name for t in summaries[3].tools] == [
         "get_scenarios",
         "list_chart_sources",

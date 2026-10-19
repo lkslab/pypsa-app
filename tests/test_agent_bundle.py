@@ -2,12 +2,11 @@
 
 `gate_bundle`, `build_submission` and `preview_submission` are exercised as
 pure functions over a registered project's workdir carrying fixture
-artifacts. The route is exercised through the back-channel with a minted turn token, the
-`_eager_flow_runs` seam and a fake `pixi` shim so a local dispatch actually
-completes.
+artifacts. The session-level actions the agent's tools call
+(`services/agent/bundle_actions`) are exercised over committed rows with a
+fake `pixi` shim.
 """
 
-import asyncio
 import json
 import os
 import shutil
@@ -18,12 +17,12 @@ from typing import Any
 import pytest
 import yaml
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.auth.credentials import mint_scoped_credential
+import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.record import convert_to_record
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
@@ -35,7 +34,7 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
-    AgentMessage,
+    AgentMonitor,
     AgentSession,
     BackendType,
     ComputeBackendRow,
@@ -46,6 +45,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Run,
     RunJob,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
     User,
@@ -61,6 +61,7 @@ from pypsa_app.backend.services.agent.bundle import (
     build_submission,
     bundle_run_key,
     bundle_run_submission,
+    bundle_verdict,
     dispatch_staged,
     gate_bundle,
     latest_settled_submission,
@@ -71,14 +72,17 @@ from pypsa_app.backend.services.agent.bundle import (
     stage_bundle,
     submit_bundle,
 )
+from pypsa_app.backend.services.agent.bundle_actions import (
+    preview_session_bundle,
+    stage_session_bundle,
+    submit_session_bundle,
+)
 from pypsa_app.backend.services.agent.model_profile import PROFILES, sharing_decision
 from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
-from pypsa_app.backend.settings import API_V1_PREFIX, settings
-from tests.helpers.agent import capture_turn_specs
+from tests.helpers.agent import capture_opened_turns
 from tests.helpers.git import MODEL_SNAKEFILE, clone_into, git, init_repo, tree_digest
-
-AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+from tests.helpers.users import editor_access
 
 
 def _fired_run_delivery(db: Session, session: AgentSession, run: Run) -> Delivery:
@@ -327,18 +331,7 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory(
-        (agent_router, AGENT_PREFIX),
-        mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
-        knowledge_root=KNOWLEDGE_ROOT,
-    )
-
-
-@pytest.fixture
-def client(app: FastAPI) -> TestClient:
-    return TestClient(app)
+    return app_factory(mode="server", knowledge_root=KNOWLEDGE_ROOT)
 
 
 def add_user(
@@ -418,14 +411,11 @@ def _provisioned_session(
     return user, project, session
 
 
-def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
+def _add_session(db: Session, user: User, project: Project) -> AgentSession:
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
-    db.flush()
-    turn = AgentMessage(session_id=session.id, role="user", parts={})
-    db.add(turn)
     db.commit()
-    return mint_scoped_credential(user.id, project.id, turn.id, kind="turn"), session
+    return session
 
 
 # --- gate_bundle / build_submission (pure functions) --------------------------
@@ -593,7 +583,9 @@ def test_gate_bundle_missing_extraction_script_fails(
 ) -> None:
     # Patched on the class since patching the instance field would permanently
     # mark it in __pydantic_fields_set__ and leak into later tests.
-    monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
+    monkeypatch.setattr(
+        settings_module.Settings, "exec_active", property(lambda _: True)
+    )
     _user, project, session = _system_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     extraction = [
@@ -1073,7 +1065,6 @@ def test_build_submission_renders_invocation_extra_targets(
 # --- submit_bundle / route ----------------------------------------------------
 
 
-@pytest.mark.prefect
 async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -1094,9 +1085,8 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
 
     submitted = await submit_bundle(
         db,
-        user=user,
+        access=editor_access(project, user),
         session=session,
-        project=project,
         registry=app.state.backend_registry,
     )
 
@@ -1154,9 +1144,8 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
 
     second = await submit_bundle(
         db,
-        user=user,
+        access=editor_access(project, user),
         session=session,
-        project=project,
         registry=app.state.backend_registry,
     )
     assert second.submission.index == 2
@@ -1165,7 +1154,6 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
     )
 
 
-@pytest.mark.prefect
 async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -1179,9 +1167,8 @@ async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
 
     submitted = await submit_bundle(
         db,
-        user=user,
+        access=editor_access(project, user),
         session=session,
-        project=project,
         registry=app.state.backend_registry,
     )
 
@@ -1199,9 +1186,8 @@ async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
 def _stage(app: FastAPI, db: Session, user: User, session: AgentSession):
     return stage_bundle(
         db,
-        user=user,
+        access=editor_access(session.project, user),
         session=session,
-        project=session.project,
         registry=app.state.backend_registry,
     )
 
@@ -1229,7 +1215,6 @@ def test_stage_bundle_materializes_the_submission_without_a_run(
     assert db.scalars(select(Run)).all() == []
 
 
-@pytest.mark.prefect
 async def test_dispatch_staged_runs_the_staged_submission(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -1241,9 +1226,8 @@ async def test_dispatch_staged_runs_the_staged_submission(
 
     submitted = await submit_bundle(
         db,
-        user=user,
+        access=editor_access(project, user),
         session=session,
-        project=project,
         registry=app.state.backend_registry,
         submission=staged.submission.index,
     )
@@ -1270,9 +1254,8 @@ async def test_dispatch_staged_refuses_a_bundle_edited_since_staging(
     with pytest.raises(BundleError, match="stale-submission"):
         await dispatch_staged(
             db,
-            user=user,
+            access=editor_access(project, user),
             session=session,
-            project=project,
             registry=app.state.backend_registry,
             submission=staged.submission.index,
         )
@@ -1291,9 +1274,8 @@ async def test_dispatch_staged_refuses_an_unstaged_or_dispatched_index(
     async def dispatch(index: int):
         return await dispatch_staged(
             db,
-            user=user,
+            access=editor_access(project, user),
             session=session,
-            project=project,
             registry=app.state.backend_registry,
             submission=index,
         )
@@ -1311,25 +1293,25 @@ async def test_dispatch_staged_refuses_an_unstaged_or_dispatched_index(
         await dispatch(1)
 
 
-def test_stage_route_returns_the_fold_and_no_run(
-    client: TestClient, db: Session, tmp_path: Path
+def test_stage_session_bundle_returns_the_fold_and_no_run(
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
+    session = _add_session(db, user, project)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
-    _add_backend(client.app, db)
+    _add_backend(app, db)
 
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/stage",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    body = stage_session_bundle(
+        db,
+        editor_access(project, user),
+        session,
+        app.state.backend_registry,
+        backend=None,
+    ).model_dump(mode="json")
 
-    assert r.status_code == 201, r.text
-    body = r.json()
     assert body["submission"] == 1
     assert body["configfile"] == f".pypsa-app/sessions/{session.id}/runs/1/config.yaml"
     assert body["snakemake_args"][: len(FLAGS)] == FLAGS
@@ -1344,9 +1326,8 @@ def test_stage_route_returns_the_fold_and_no_run(
 async def _submit(app: FastAPI, db: Session, user: User, session: AgentSession):
     return await submit_bundle(
         db,
-        user=user,
+        access=editor_access(session.project, user),
         session=session,
-        project=session.project,
         registry=app.state.backend_registry,
     )
 
@@ -1358,7 +1339,6 @@ def _new_session(db: Session, user: User, project: Project) -> AgentSession:
     return other
 
 
-@pytest.mark.prefect
 async def test_submit_bundle_stages_files_in_its_own_dir_and_leaves_the_checkout(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -1396,7 +1376,6 @@ async def test_submit_bundle_stages_files_in_its_own_dir_and_leaves_the_checkout
     assert not (workdir / ".pypsa-app" / "overlay.json").exists()
 
 
-@pytest.mark.prefect
 async def test_second_submission_in_a_session_is_self_contained(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -1424,7 +1403,6 @@ async def test_second_submission_in_a_session_is_self_contained(
     assert "runs/2" in config_text
 
 
-@pytest.mark.prefect
 async def test_registered_project_submits_a_payload_bundle(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -1445,26 +1423,28 @@ async def test_registered_project_submits_a_payload_bundle(
     assert tree_digest(workdir, skip=(".pypsa-app",)) == before
 
 
-@pytest.mark.prefect
-def test_route_submits_and_returns_the_one_run(
-    client: TestClient, db: Session, tmp_path: Path, pixi: None
+async def test_submit_session_bundle_returns_the_one_run_and_arms_a_monitor(
+    app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
+    session = _add_session(db, user, project)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
-    _add_backend(client.app, db)
+    _add_backend(app, db)
 
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    body = (
+        await submit_session_bundle(
+            db,
+            editor_access(project, user),
+            session,
+            app.state.backend_registry,
+            backend=None,
+            submission=None,
+        )
+    ).model_dump(mode="json")
 
-    assert r.status_code == 201, r.text
-    body = r.json()
     assert body["submission"] == 1
     assert body["model"] == MODEL
     assert body["name"] == "bundle-s1"
@@ -1480,32 +1460,42 @@ def test_route_submits_and_returns_the_one_run(
     assert body["shared_resources"]["policy"] == "base"
     assert uuid.UUID(body["run_id"])
     assert body["ref"] == f':run{{id="{body["run_id"]}"}}'
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, uuid.UUID(body["monitor_id"]))
+        assert monitor is not None
+        assert monitor.session_id == session.id
+        assert monitor.subject_id == uuid.UUID(body["run_id"])
+        assert monitor.kind == MonitorKind.RUN
+        assert monitor.name == "bundle-s1"
+        assert monitor.state == MonitorState.ARMED
 
 
-def test_preview_route_reports_the_gate_and_the_fold(
-    client: TestClient, db: Session, tmp_path: Path
+def _preview(project: Project, user: User, session: AgentSession) -> dict[str, Any]:
+    return preview_session_bundle(editor_access(project, user), session).model_dump(
+        mode="json"
+    )
+
+
+def test_preview_session_bundle_reports_the_gate_and_the_fold(
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
+    session = _add_session(db, user, project)
     sdir = create_session_dir(project, session.id)
-    headers = {"Authorization": f"Bearer {token}"}
     _write_passing_session(sdir, _bundle_text(changes=[LEVER]))
 
-    failing = client.get(f"{AGENT_PREFIX}/bundle/preview", headers=headers)
+    failing = _preview(project, user, session)
 
-    assert failing.status_code == 200, failing.text
-    assert failing.json()["passed"] is False
-    assert "frame-missing" in [f["code"] for f in failing.json()["findings"]]
-    assert failing.json()["config_text"] is None
+    assert failing["passed"] is False
+    assert "frame-missing" in [f["code"] for f in failing["findings"]]
+    assert failing["config_text"] is None
 
     _write_passing_session(sdir, _bundle_text())
 
-    passing = client.get(f"{AGENT_PREFIX}/bundle/preview", headers=headers)
+    body = _preview(project, user, session)
 
-    assert passing.status_code == 200, passing.text
-    body = passing.json()
     assert body["passed"] is True
     assert body["submission"] == 1
     assert body["run_names"] == ["study"]
@@ -1520,24 +1510,20 @@ def test_preview_route_reports_the_gate_and_the_fold(
     assert not (sdir / "runs").exists()
 
 
-def test_preview_route_lists_the_staged_files_and_writes_nothing(
-    client: TestClient, db: Session, tmp_path: Path
+def test_preview_session_bundle_lists_the_staged_files_and_writes_nothing(
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     repo = _local_git_repo(tmp_path)
     project = _provisioned_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
+    session = _add_session(db, user, project)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(
         sdir, _bundle_text(methods=["patched"]), _specs(methods=["patched"])
     )
 
-    r = client.get(
-        f"{AGENT_PREFIX}/bundle/preview", headers={"Authorization": f"Bearer {token}"}
-    )
+    body = _preview(project, user, session)
 
-    assert r.status_code == 200, r.text
-    body = r.json()
     assert body["passed"] is True
     assert body["staged_files"] == [
         {
@@ -1555,41 +1541,43 @@ def test_preview_route_lists_the_staged_files_and_writes_nothing(
     assert not (sdir / "runs").exists()
 
 
-def test_preview_route_without_a_bundle_is_422(
-    client: TestClient, db: Session, tmp_path: Path
+def test_preview_session_bundle_without_a_bundle_is_422(
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
+    session = _add_session(db, user, project)
     _write_passing_session(create_session_dir(project, session.id))
 
-    r = client.get(
-        f"{AGENT_PREFIX}/bundle/preview",
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    with pytest.raises(DomainError) as exc_info:
+        _preview(project, user, session)
 
-    assert r.status_code == 422, r.text
+    assert exc_info.value.status_code == 422
 
 
-def test_route_no_bundle_yet_is_422(
-    client: TestClient, db: Session, tmp_path: Path
+async def test_submit_session_bundle_with_no_bundle_yet_is_422(
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
+    session = _add_session(db, user, project)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir)
-    _add_backend(client.app, db)
+    _add_backend(app, db)
 
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    with pytest.raises(DomainError) as exc_info:
+        await submit_session_bundle(
+            db,
+            editor_access(project, user),
+            session,
+            app.state.backend_registry,
+            backend=None,
+            submission=None,
+        )
 
-    assert r.status_code == 422, r.text
+    assert exc_info.value.status_code == 422
 
 
 # --- settle_bundle_run --------------------------------------------------------
@@ -1637,7 +1625,15 @@ def _bundle_run(
     return run
 
 
-def _fail_job(db: Session, run: Run, *, scenario: str, rule: str) -> None:
+def _fail_job(
+    db: Session,
+    run: Run,
+    *,
+    scenario: str,
+    rule: str,
+    cause_class: RunJobCauseClass | None = None,
+    cause: str | None = None,
+) -> None:
     """The workflow's own report of a failed job, with its {run} wildcard."""
     db.add(
         RunJob(
@@ -1646,6 +1642,8 @@ def _fail_job(db: Session, run: Run, *, scenario: str, rule: str) -> None:
             rule=rule,
             wildcards={"run": scenario, "horizon": "2040"},
             status=RunJobStatus.FAILED,
+            cause_class=cause_class,
+            cause=cause,
         )
     )
     db.commit()
@@ -1756,10 +1754,10 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     assert study["network_path"] == "results/networks/prepared.nc"
     assert "assert-pass" in [f["code"] for f in study["findings"]]
 
-    calls = capture_turn_specs(monkeypatch)
+    calls = capture_opened_turns(monkeypatch)
 
     delivery = _fired_run_delivery(db, session, run)
-    asyncio.run(start_resume_turn(delivery, app.state.turn_log))
+    start_resume_turn(delivery)
 
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]
@@ -1951,6 +1949,106 @@ def test_a_running_submission_is_not_settled_but_reads_its_scenarios(
 
     assert latest_settled_submission(db, session.id) == 1
     assert oracle_run_ids(db, session.id) == [str(run.id)]
+
+
+@pytest.mark.parametrize("verdict", ["pass", "fail", "infra-error", "transient"])
+def test_bundle_verdict_reads_the_header_line(verdict: str) -> None:
+    text = f"Bundle verdict: {verdict} (submission 2)\nCause: boom"
+
+    assert bundle_verdict(text) == verdict
+
+
+@pytest.mark.parametrize("text", ["", "Run finished", "Bundle verdict: bogus\nx"])
+def test_bundle_verdict_is_none_for_foreign_text(text: str) -> None:
+    assert bundle_verdict(text) is None
+
+
+def _failed_study_run(
+    db: Session,
+    tmp_path: Path,
+    cause_class: RunJobCauseClass | None,
+    cause: str | None,
+) -> tuple[Run, Project, AgentSession]:
+    user, project, session = _system_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    run = _bundle_run(
+        db, user=user, project=project, session_id=session.id, status=RunStatus.FAILED
+    )
+    _fail_job(
+        db,
+        run,
+        scenario="study",
+        rule="solve_network",
+        cause_class=cause_class,
+        cause=cause,
+    )
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[{"stage": "solved", "path": "results/study/networks/solved.nc"}],
+    )
+    return run, project, session
+
+
+@pytest.mark.parametrize(
+    ("cause_class", "verdict"),
+    [
+        (RunJobCauseClass.EXTERNAL_TRANSIENT, "transient"),
+        (RunJobCauseClass.SCHEDULER_INFRA, "infra-error"),
+    ],
+)
+def test_settle_bundle_run_failed_job_cause_sets_verdict_and_cause_line(
+    app: FastAPI,
+    db: Session,
+    tmp_path: Path,
+    cause_class: RunJobCauseClass,
+    verdict: str,
+) -> None:
+    run, project, session = _failed_study_run(
+        db, tmp_path, cause_class, "HTTP 503 from the data server"
+    )
+
+    text = settle_bundle_run(db, run).text
+
+    assert text.startswith(
+        f"Bundle verdict: {verdict} (submission 1)\n"
+        "Cause: HTTP 503 from the data server\n"
+    )
+    assert bundle_verdict(text) == verdict
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == verdict
+    finding = next(f for f in manifest["findings"] if f["code"] == cause_class.value)
+    assert finding["level"] == "warn"
+    assert "HTTP 503 from the data server" in finding["msg"]
+
+
+def test_settle_bundle_run_transient_without_a_cause_text_still_names_one(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    run, _project, _session = _failed_study_run(
+        db, tmp_path, RunJobCauseClass.EXTERNAL_TRANSIENT, None
+    )
+
+    text = settle_bundle_run(db, run).text
+
+    assert "Cause: solve_network failed: external-transient\n" in text
+
+
+@pytest.mark.parametrize("cause_class", [RunJobCauseClass.RESOURCE_KILL, None])
+def test_settle_bundle_run_other_failed_job_causes_settle_fail(
+    app: FastAPI,
+    db: Session,
+    tmp_path: Path,
+    cause_class: RunJobCauseClass | None,
+) -> None:
+    run, _project, _session = _failed_study_run(db, tmp_path, cause_class, "oom")
+
+    text = settle_bundle_run(db, run).text
+
+    assert text.startswith("Bundle verdict: fail (submission 1)\n")
+    assert "Cause:" not in text
 
 
 def test_settle_bundle_run_failing_assert_settles_fail(
@@ -2239,7 +2337,9 @@ def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
 def test_settle_bundle_run_extraction_runs_and_validates_outputs(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
+    monkeypatch.setattr(
+        settings_module.Settings, "exec_active", property(lambda _: True)
+    )
     user, project, session = _system_session(db, tmp_path)
     (Path(project.path) / "extract.py").write_text(EXTRACTION_PASS_SCRIPT)
     sdir = create_session_dir(project, session.id)

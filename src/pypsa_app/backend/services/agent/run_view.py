@@ -9,15 +9,15 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project, Run, RunJobStatus
-from pypsa_app.backend.schemas.agent import (
+from pypsa_app.backend.services.agent.bundle import bundle_run_submission
+from pypsa_app.backend.services.agent.monitors import FAILURE_STATUSES, log_tail
+from pypsa_app.backend.services.agent.results import (
     AgentRunJob,
     AgentRunScenario,
     AgentRunStatusResponse,
     AgentSharedResources,
     AgentStagedFile,
 )
-from pypsa_app.backend.services.agent.bundle import bundle_run_submission
-from pypsa_app.backend.services.agent.monitors import FAILURE_STATUSES, log_tail
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import status_failed_jobs
 
@@ -78,6 +78,7 @@ def build_run_view(
         run_id=run.id,
         status=run.status,
         kind=run.kind,
+        cancelling=run.cancelling,
         configfile=run.configfile,
         exit_code=run.exit_code,
         jobs_finished=run.jobs_finished,
@@ -105,6 +106,7 @@ def build_run_view(
             for f in (bundle.staged_files if bundle else [])
         ],
         status_reason=run.status_reason,
+        telemetry_missing=run.telemetry_missing,
         error=run.error,
         failed_job=failed_jobs[0] if failed_jobs else None,
         failed_jobs=failed_jobs,

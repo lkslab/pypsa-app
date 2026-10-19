@@ -21,22 +21,32 @@ benchmark'"`, so a plain `uv run pytest` skips those four. A command-line `-m` r
 | Marker | Meaning | Needs |
 |---|---|---|
 | `integration` | talks to the running compose stack | `make test-stack-up`; excluded by default |
-| `prefect` | submits or executes Prefect flows, or reads flow-run state through the API | the shared session harness, booted lazily |
-| `prefect_serve` | drives the real serve loop instead of the eager test seam | the Prefect harness |
 | `eval` | runs a real model | `EVAL_MODEL_URL`; excluded by default |
 | `kvm` | boots microVMs | `/dev/kvm` and a guest image |
 | `knowledge` | reads the real zygon-knowledge submodule | the submodule fetched |
 | `slurm` | needs the Slurm fixture container | a stack booted with `SLURM_STACK=1` |
-| `scale` | statistics over a full-year hourly record | run by the Statistics scale job; excluded by default |
+| `scale` | statistics over a full-year hourly record | run by the Statistics scale job on pushes to main; excluded by default |
 | `benchmark` | timed read-path cases with budgets | `make bench`, serial; excluded by default |
 
 The integration marker is carried by the directory: `tests/integration/conftest.py` auto-marks
 everything under it. The suite is strictly black-box: HTTP only, real auth endpoints, no app
 imports, no DB access.
 
-**Prefect.** Tests that submit or execute flows carry `pytest.mark.prefect` (usually a file-level
-`pytestmark`), which lazily boots the shared session harness. Unmarked tests skip the ~4s boot, and
-a flow submission from one raises a RuntimeError telling you to add the marker.
+**Exec composition evals.** `tests/evals/test_exec_prompts.py` measures whether the model answers data
+questions with an exec read. One mode: every tool is visible, the first data read must be `run_python` or
+`run_shell`, no retired tool may be called, and
+the graded `ANSWER:` line must match within three exec calls. Set `EVAL_REPEATS=n` to sample each case n
+times. Each case prints `[eval] exec <case id> r<i>: pass=<bool> exec_calls=<n> failed_exec=<n>
+tools=<ordered names>`. `tests/test_eval_exec_cases.py` runs each case's reference script against its truth
+in the default suite, with no model.
+
+**Jobs.** `tests/helpers/jobs.py::drain_jobs` runs claimed jobs in-process, the stand-in for the
+worker loop; tests that enqueue a task or run call it instead of spawning a child. The jobs
+contract test (`tests/test_jobs_contract.py`) runs the claim and job primitives on both
+databases through `engine_db`: a `sqlite` leg and a `postgres` leg, which skips without `TEST_POSTGRES_URL`.
+The worker seam for the assistant is in process too: `tests/test_worker_lifecycle.py` mounts the
+agent routes on an app and runs a `Worker` with the `turn` and `cell_run` runners in the same
+event loop, so a turn goes api route, job row, worker task, kept parts with no HTTP between them.
 
 **KVM.** Sandbox tests carry `pytest.mark.kvm` and are gated in `tests/conftest.py`: skipped
 without a usable `/dev/kvm` and a guest image, but `REQUIRE_KVM_TESTS=1` turns the skip into a
@@ -45,7 +55,18 @@ fails instead of passing green (pytest exits 5 when a marker selects nothing). T
 `.github/actions/enable-kvm` composite action fails the job outright when `/dev/kvm` is absent or
 stays unwritable, so no KVM job can go green having skipped the microvm suite.
 `make guest-image` (or `bash scripts/build_guest_image.sh`) builds the guest tarball
-`data/guest-image/guest.tar` that `tests/runner/test_transport_microvm_kvm.py` boots.
+`data-exec/guest-image/guest.tar` that `tests/runner/test_transport_microvm_kvm.py` boots.
+
+## Conformance
+
+`tests/conformance/test_call_surface.py` (the per-call `Executor` protocol) and
+`tests/test_compute_contract.py` (the job surface behind `ComputeBackend`) run one assertion set
+over several runtimes, so a gap in one shows up as a failure of a shared case. Four legs: the
+in-process `unsafe-process` runtime; the `http` leg, an `ExecHostClient` over the exec-host app on
+an in-process ASGI transport (`tests/helpers/exec_host_asgi.py`); the `microvm` leg, `kvm`-marked
+and run in the KVM job; and the job-surface half against slurm-ssh, the shimmed `slurm` kind of the contract suite, which
+runs in the plain unit suite. The integration-slurm job runs the black-box
+`tests/integration -m "integration and slurm"` suite, the real-cluster check.
 
 ## xdist
 
@@ -116,7 +137,8 @@ The integration suite runs in two shapes:
   the fixture finds the stack isn't sandboxed; the KVM job sets it, so a regression fails loudly
   instead of quietly skipping back to green.
 
-The stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service
+The base stack runs five services (`api`, `worker`, `exec-host`, `postgres`, `redis`); the worker runs
+the assistant's turns. The stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service
 `fakellm`) instead of a real provider, wired in by the `compose/compose.fakellm.yaml` overlay. The
 `Makefile`'s `COMPOSE_TEST` and `COMPOSE_ISO` always add it; `COMPOSE` (the dev stack) and the
 preview stacks never do.

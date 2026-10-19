@@ -1,17 +1,14 @@
 """The results analyst: finds the set's records, renders the charts, returns numbers.
 
-The analyst's model is scripted; the run status, the network listing, the
-render route and the specs back-channel are stubbed by respx.
+The analyst's model is scripted; the run view, the network listing, the chart
+render and the specs read are the stubbed services the tools call.
 """
 
 import asyncio
-import json
-from http import HTTPStatus
+import uuid
 from pathlib import Path
 
-import httpx
 import pytest
-import respx
 from pydantic_ai.messages import (
     ModelResponse,
     ToolCallPart,
@@ -20,10 +17,12 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.artifact_tools import SPECS_HEADING
-from agent.deps import TurnDeps
-from agent.nested_agents import SUBAGENTS
-from agent.results_analyst import (
+from pypsa_app.backend.agent import chart_tools
+from pypsa_app.backend.agent.artifact_tools import SPECS_HEADING
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.events import TurnEvent
+from pypsa_app.backend.agent.nested_agents import SUBAGENTS
+from pypsa_app.backend.agent.results_analyst import (
     RESULTS_INSTRUCTIONS,
     ResultsBrief,
     ResultsFailure,
@@ -31,13 +30,27 @@ from agent.results_analyst import (
     results_agent,
     run_results_analyst,
 )
-from agent_contract.schemas import ExecConfig, ProjectDirInfo
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.schemas.agent import ChartPart
+from pypsa_app.backend.schemas.charts import (
+    ChartDefinition,
+    ChartLint,
+    ChartRenderRequest,
+    ChartRenderResponse,
+)
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
+from pypsa_app.backend.services.agent import artifacts, turn_actions, workdir_actions
+from pypsa_app.backend.services.agent.artifacts import ArtifactNotFoundError
+from pypsa_app.backend.services.agent.results import (
+    AgentNetworkListed,
+    AgentRunStatusResponse,
+)
+from pypsa_app.backend.services.agent.turn_sink import NewPart
+from runner.percall.models import ExecConfig
+from tests.helpers.agent import deps_for, of
+from tests.helpers.agent_services import Stub, stub_service
 
-PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
-BASE = "http://app:8000/api/v1/agent"
-RUNS_URL = f"{BASE}/runs/"
-RENDER_URL = "http://app:8000/api/v1/charts/render"
 
 SPECS = """\
 schema_version: "1"
@@ -57,11 +70,11 @@ keys:
 """
 
 
-def _mock_specs(status: int = 200) -> respx.Route:
-    ok = status == HTTPStatus.OK
-    body = {"name": "specs.yaml", "content": SPECS} if ok else {"detail": "no"}
-    return respx.get(f"{BASE}/artifacts/specs.yaml").mock(
-        return_value=httpx.Response(status, json=body)
+def _mock_specs(monkeypatch: pytest.MonkeyPatch, *, found: bool = True) -> Stub:
+    if found:
+        return stub_service(monkeypatch, artifacts, "read_artifact", returns=SPECS)
+    return stub_service(
+        monkeypatch, artifacts, "read_artifact", raises=ArtifactNotFoundError("no")
     )
 
 
@@ -81,6 +94,8 @@ def _status(run_id: str, scenarios: list[tuple[str, bool]]) -> dict:
     return {
         "run_id": run_id,
         "status": "COMPLETED",
+        "cancelling": False,
+        "dispatched_by_session": True,
         "kind": "bundle",
         "exit_code": 0,
         "model": "pypsa-eur",
@@ -102,88 +117,99 @@ def _status(run_id: str, scenarios: list[tuple[str, bool]]) -> dict:
     }
 
 
-def _mock_status(scenarios: list[tuple[str, bool]]) -> respx.Route:
-    return respx.get(f"{RUNS_URL}{RUN_ID}").mock(
-        return_value=httpx.Response(200, json=_status(RUN_ID, scenarios))
+def _mock_status(
+    monkeypatch: pytest.MonkeyPatch, scenarios: list[tuple[str, bool]]
+) -> Stub:
+    return stub_service(
+        monkeypatch,
+        turn_actions,
+        "session_run_view",
+        returns=AgentRunStatusResponse.model_validate(_status(RUN_ID, scenarios)),
     )
 
 
-def _mock_listing(names: list[str]) -> respx.Route:
+def _mock_listing(monkeypatch: pytest.MonkeyPatch, names: list[str]) -> Stub:
     """The records the app converted the run's network files into."""
-    return respx.get(f"{BASE}/networks").mock(
-        return_value=httpx.Response(
-            200,
-            json=[
-                {
-                    "path": record_path_for(_network_path(name)),
-                    "name": name,
-                    "state": "ready",
-                    "solved": True,
-                    "run_id": RUN_ID,
-                }
-                for name in names
-            ],
-        )
+    return stub_service(
+        monkeypatch,
+        workdir_actions,
+        "list_networks",
+        returns=[
+            AgentNetworkListed(
+                path=record_path_for(_network_path(name)),
+                name=name,
+                solved=True,
+                run_id=uuid.UUID(RUN_ID),
+            )
+            for name in names
+        ],
     )
 
 
-def _rendered(body: dict) -> dict[str, object]:
-    networks = json.dumps(body["networks"])
-    return {
-        "definition": {
-            "source": body["source"],
-            "form": body.get("form"),
-            "query": body.get("query") or {},
-            "networks": body["networks"],
-            "facet": body.get("facet"),
-        },
-        "spec": {"option": {"series": []}},
-        "networks": [{"id": p, "name": p} for p in body["networks"]],
-        "directive": f"::chart{{source=\"{body['source']}\" networks='{networks}'}}",
-        "title": "Chart",
-        "lint": {"series_count": 2, "notes": [], "facet": body.get("facet")},
-    }
+def _rendered(request: ChartRenderRequest) -> ChartRenderResponse:
+    networks = "[" + ", ".join(f'"{p}"' for p in request.networks) + "]"
+    return ChartRenderResponse.model_construct(
+        definition=ChartDefinition(
+            source=request.source,
+            form=request.form,
+            query=request.query,
+            networks=request.networks,
+            facet=request.facet,
+        ),
+        spec={"option": {"series": []}},
+        networks=[],
+        directive=f"::chart{{source=\"{request.source}\" networks='{networks}'}}",
+        title="Chart",
+        lint=ChartLint(
+            x=None,
+            series=None,
+            series_count=2,
+            points=0,
+            unit=None,
+            notes=[],
+            facet=request.facet,
+            panels=1,
+        ),
+    )
 
 
-def _mock_render(*, refuse: bool = False) -> respx.Route:
-    def respond(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
+def _mock_render(monkeypatch: pytest.MonkeyPatch, *, refuse: bool = False) -> Stub:
+    stub = Stub()
+
+    def render(*args: object, **kwargs: object) -> ChartRenderResponse:
+        stub.calls.append((args, kwargs))
         if refuse:
-            return httpx.Response(
-                422, json={"detail": "facet: add network to split the scenarios"}
+            raise DomainError(
+                "facet: add network to split the scenarios", status_code=422
             )
-        return httpx.Response(200, json=_rendered(body))
+        request = args[1]
+        assert isinstance(request, ChartRenderRequest)
+        return _rendered(request)
 
-    return respx.post(RENDER_URL).mock(side_effect=respond)
+    monkeypatch.setattr(chart_tools, "render_chart_response", render)
+    return stub
 
 
 @pytest.fixture
-def workdir(tmp_path: Path) -> Path:
-    root = tmp_path / "projects" / PROJECT_ID
+def deps(engine_db, tmp_path: Path) -> TurnDeps:
+    deps = deps_for(
+        engine_db,
+        exec_config=ExecConfig(
+            python="python3",
+            timeout=30,
+            output_cap=4096,
+            default_repo_url="x",
+            dryrun_timeout=300,
+            report_run_timeout=600,
+        ),
+        events=asyncio.Queue(),
+    )
+    root = tmp_path / "projects" / str(deps.project_id)
     root.mkdir(parents=True)
-    return root
-
-
-@pytest.fixture
-async def deps(workdir: Path):
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            project=ProjectDirInfo(
-                project_id=PROJECT_ID, workdir=str(workdir), stage="post-oracle"
-            ),
-            exec_config=ExecConfig(
-                python="python3",
-                timeout=30,
-                output_cap=4096,
-                default_repo_url="x",
-                dryrun_timeout=300,
-                report_run_timeout=600,
-            ),
-            events=asyncio.Queue(),
-        )
+    deps.project = ProjectDirInfo(
+        project_id=str(deps.project_id), workdir=str(root), stage="post-oracle"
+    )
+    return deps
 
 
 def _last_part(messages, tool_name: str, part_type: type):
@@ -203,7 +229,7 @@ def _call(tool: str, **args: object) -> ModelResponse:
     return ModelResponse(parts=[ToolCallPart(tool_name=tool, args=args)])
 
 
-def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
+def _drain(deps: TurnDeps) -> list[TurnEvent]:
     assert deps.events is not None
     events = []
     while not deps.events.empty():
@@ -211,18 +237,22 @@ def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
     return events
 
 
+def _chips(deps: TurnDeps) -> list[ChartPart]:
+    """The chart chips the analyst's renders add to the message."""
+    return [e.part for e in of(_drain(deps), NewPart) if isinstance(e.part, ChartPart)]
+
+
 REFERENCE_RECORD = record_path_for(_network_path("reference"))
 TIGHT_RECORD = record_path_for(_network_path("tight-cap"))
 
 
-@respx.mock
 async def test_finds_the_records_charts_and_returns_the_brief(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mock_status([("reference", True), ("tight-cap", True)])
-    _mock_listing(["reference", "tight-cap"])
-    _mock_specs()
-    render = _mock_render()
+    _mock_status(monkeypatch, [("reference", True), ("tight-cap", True)])
+    _mock_listing(monkeypatch, ["reference", "tight-cap"])
+    _mock_specs(monkeypatch)
+    render = _mock_render(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -285,25 +315,25 @@ async def test_finds_the_records_charts_and_returns_the_brief(
         "scenario-no-effect: solved like the reference"
     ]
     assert scenarios["not_ready"] == []
-    posted = json.loads(render.calls[0].request.content)
-    assert posted["networks"] == [REFERENCE_RECORD, TIGHT_RECORD]
-    assert posted["facet"] == "network"
-    assert posted["project_id"] == PROJECT_ID
+    posted = render.calls[0][0][1]
+    assert posted.networks == [REFERENCE_RECORD, TIGHT_RECORD]
+    assert posted.facet == "network"
+    assert posted.project_id == deps.project_id
     assert outcome.figures[0].anchor == "fig-result"
     assert outcome.figures[0].directive.startswith('::chart{source="statistics"')
-    chips = [d for n, d in _drain(deps) if n == "chart"]
-    assert [d["anchor"] for d in chips] == ["fig-result"]
-    assert chips[0]["directive"] == outcome.figures[0].directive
-    assert chips[0]["project_id"] == PROJECT_ID
-    assert "spec" not in chips[0]
+    chips = _chips(deps)
+    assert [c.directive for c in chips] == [outcome.figures[0].directive]
+    assert chips[0].project_id == deps.project_id
+    assert "spec" not in chips[0].model_dump()
 
 
-@respx.mock
-async def test_a_render_before_get_scenarios_is_refused(deps: TurnDeps) -> None:
-    _mock_status([("reference", True)])
-    _mock_listing(["reference"])
-    _mock_specs()
-    render = _mock_render()
+async def test_a_render_before_get_scenarios_is_refused(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_status(monkeypatch, [("reference", True)])
+    _mock_listing(monkeypatch, ["reference"])
+    _mock_specs(monkeypatch)
+    render = _mock_render(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -324,15 +354,16 @@ async def test_a_render_before_get_scenarios_is_refused(deps: TurnDeps) -> None:
     assert seen["refusal"] == {
         "error": "Call get_scenarios first: the set's networks are not known."
     }
-    assert not render.calls
+    assert not render.called
 
 
-@respx.mock
-async def test_a_record_outside_the_set_is_refused_locally(deps: TurnDeps) -> None:
-    _mock_status([("reference", True)])
-    _mock_listing(["reference"])
-    _mock_specs()
-    render = _mock_render()
+async def test_a_record_outside_the_set_is_refused_locally(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_status(monkeypatch, [("reference", True)])
+    _mock_listing(monkeypatch, ["reference"])
+    _mock_specs(monkeypatch)
+    render = _mock_render(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -353,17 +384,16 @@ async def test_a_record_outside_the_set_is_refused_locally(deps: TurnDeps) -> No
         await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
     assert seen["refusal"]["error"].startswith("elsewhere.record is not a ready record")
-    assert not render.calls
+    assert not render.called
 
 
-@respx.mock
 async def test_a_refused_render_comes_back_as_an_error_to_fix(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mock_status([("reference", True), ("tight-cap", True)])
-    _mock_listing(["reference", "tight-cap"])
-    _mock_specs()
-    _mock_render(refuse=True)
+    _mock_status(monkeypatch, [("reference", True), ("tight-cap", True)])
+    _mock_listing(monkeypatch, ["reference", "tight-cap"])
+    _mock_specs(monkeypatch)
+    _mock_render(monkeypatch, refuse=True)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -386,14 +416,15 @@ async def test_a_refused_render_comes_back_as_an_error_to_fix(
         await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
     assert seen["error"] == {"error": "facet: add network to split the scenarios"}
-    assert [n for n, _ in _drain(deps) if n == "chart"] == []
+    assert _chips(deps) == []
 
 
-@respx.mock
-async def test_a_scenario_without_a_record_is_reported(deps: TurnDeps) -> None:
-    _mock_status([("reference", True), ("tight-cap", False)])
-    _mock_listing([])
-    _mock_specs()
+async def test_a_scenario_without_a_record_is_reported(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_status(monkeypatch, [("reference", True), ("tight-cap", False)])
+    _mock_listing(monkeypatch, [])
+    _mock_specs(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -415,12 +446,16 @@ async def test_a_scenario_without_a_record_is_reported(deps: TurnDeps) -> None:
     assert [s["record_path"] for s in seen["scenarios"]["scenarios"]] == [None, None]
 
 
-@respx.mock
-async def test_an_unreadable_run_is_reported_as_an_error(deps: TurnDeps) -> None:
-    respx.get(f"{RUNS_URL}{RUN_ID}").mock(
-        return_value=httpx.Response(404, json={"detail": "Run not found"})
+async def test_an_unreadable_run_is_reported_as_an_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "session_run_view",
+        raises=DomainError("Run not found", status_code=404),
     )
-    _mock_specs()
+    _mock_specs(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -438,16 +473,19 @@ async def test_an_unreadable_run_is_reported_as_an_error(deps: TurnDeps) -> None
     assert RUN_ID in seen["scenarios"]["error"]
 
 
-async def test_an_empty_run_id_fails_without_a_model(deps: TurnDeps) -> None:
+async def test_an_empty_run_id_fails_without_a_model(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     outcome = await run_results_analyst(deps, run_id="", usage=RunUsage())
 
     assert outcome == ResultsFailure(error="no run id given")
 
 
-@respx.mock
-async def test_the_request_and_the_specs_frame_the_analyst(deps: TurnDeps) -> None:
-    _mock_status([("reference", True)])
-    _mock_specs()
+async def test_the_request_and_the_specs_frame_the_analyst(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_status(monkeypatch, [("reference", True)])
+    _mock_specs(monkeypatch)
     seen: dict[str, str] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -472,10 +510,11 @@ async def test_the_request_and_the_specs_frame_the_analyst(deps: TurnDeps) -> No
     assert "offshore wind" in prompt
 
 
-@respx.mock
-async def test_an_unreadable_specs_leaves_the_framing_out(deps: TurnDeps) -> None:
-    _mock_status([("reference", True)])
-    _mock_specs(HTTPStatus.NOT_FOUND)
+async def test_an_unreadable_specs_leaves_the_framing_out(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_status(monkeypatch, [("reference", True)])
+    _mock_specs(monkeypatch, found=False)
     seen: dict[str, str] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -489,10 +528,11 @@ async def test_an_unreadable_specs_leaves_the_framing_out(deps: TurnDeps) -> Non
     assert seen["prompt"].endswith(f"{SPECS_HEADING}\n{tail}")
 
 
-@respx.mock
-async def test_a_session_without_a_project_gets_no_specs(deps: TurnDeps) -> None:
+async def test_a_session_without_a_project_gets_no_specs(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     deps.project = None
-    _mock_status([("reference", True)])
+    _mock_status(monkeypatch, [("reference", True)])
     seen: dict[str, str] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -510,7 +550,9 @@ def test_the_analyst_is_registered_for_the_context_tab() -> None:
 
     assert spec.agent is results_agent
     assert spec.instructions == RESULTS_INSTRUCTIONS
-    assert spec.source == "src/agent/context/agents/results_analyst.md"
+    assert (
+        spec.source == "src/pypsa_app/backend/agent/context/agents/results_analyst.md"
+    )
     assert "figure.json" not in RESULTS_INSTRUCTIONS
     assert "run_python" not in RESULTS_INSTRUCTIONS
 

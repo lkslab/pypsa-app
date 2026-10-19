@@ -9,6 +9,9 @@ written as a record with `write_network_record`, in the style of
 `Network` row or a running app.
 """
 
+# `result.values` is the response's `values` field, not a DataFrame's.
+# ruff: noqa: PD011
+
 from __future__ import annotations
 
 import shutil
@@ -172,28 +175,28 @@ def test_country_is_listed_as_categorical_static_without_a_unit(
     record_path: Path,
 ) -> None:
     sources = network_map_sources(record_path)
-    country = next(e for e in sources["attributes"]["Bus"] if e["name"] == "country")
+    country = next(e for e in sources.attributes["Bus"] if e.name == "country")
 
-    assert country["location"] == "static"
-    assert country["dtype"] == "categorical"
-    assert country["unit"] is None
+    assert country.location == "static"
+    assert country.dtype == "categorical"
+    assert country.unit is None
 
 
 def test_a_static_column_with_no_negative_default_or_value_is_unsigned(
     record_path: Path,
 ) -> None:
     sources = network_map_sources(record_path)
-    v_nom = next(e for e in sources["attributes"]["Bus"] if e["name"] == "v_nom")
+    v_nom = next(e for e in sources.attributes["Bus"] if e.name == "v_nom")
 
-    assert v_nom["dtype"] == "numeric"
-    assert v_nom["signed"] is False
+    assert v_nom.dtype == "numeric"
+    assert v_nom.signed is False
 
 
 def test_the_bus_topology_attribute_never_appears_as_a_column(
     record_path: Path,
 ) -> None:
     sources = network_map_sources(record_path)
-    names = {entry["name"] for entry in sources["attributes"]["Line"]}
+    names = {entry.name for entry in sources.attributes["Line"]}
 
     assert "bus" not in names
 
@@ -201,8 +204,8 @@ def test_the_bus_topology_attribute_never_appears_as_a_column(
 def test_an_unsolved_record_reports_no_output_columns(record_path: Path) -> None:
     sources = network_map_sources(record_path)
 
-    for entries in sources["attributes"].values():
-        assert all(entry["location"] != "output" for entry in entries)
+    for entries in sources.attributes.values():
+        assert all(entry.location != "output" for entry in entries)
 
 
 def test_an_unsolved_record_lists_only_the_input_statistics(
@@ -210,11 +213,11 @@ def test_an_unsolved_record_lists_only_the_input_statistics(
 ) -> None:
     sources = network_map_sources(record_path)
 
-    assert [e["name"] for e in sources["statistics"]["bus"]] == ["installed_capacity"]
-    assert [e["name"] for e in sources["statistics"]["branch"]] == ["nominal_capacity"]
-    assert set(sources) == {"statistics", "attributes"}
-    for entries in [*sources["statistics"].values(), *sources["attributes"].values()]:
-        assert all("needs_results" not in entry for entry in entries)
+    assert [e.name for e in sources.statistics["bus"]] == ["installed_capacity"]
+    assert [e.name for e in sources.statistics["branch"]] == ["nominal_capacity"]
+    assert set(type(sources).model_fields) == {"statistics", "attributes"}
+    for entries in [*sources.statistics.values(), *sources.attributes.values()]:
+        assert all(not hasattr(entry, "needs_results") for entry in entries)
 
 
 def test_a_solved_record_lists_every_statistic_in_a_fixed_order(
@@ -222,14 +225,14 @@ def test_a_solved_record_lists_every_statistic_in_a_fixed_order(
 ) -> None:
     sources = network_map_sources(dispatch_record_path)
 
-    assert [e["name"] for e in sources["statistics"]["bus"]] == [
+    assert [e.name for e in sources.statistics["bus"]] == [
         "installed_capacity",
         "optimal_capacity",
         "expanded_capacity",
         "capex",
         "energy_balance",
     ]
-    assert [e["name"] for e in sources["statistics"]["branch"]] == [
+    assert [e.name for e in sources.statistics["branch"]] == [
         "nominal_capacity",
         "optimal_capacity",
         "expanded_capacity",
@@ -239,7 +242,7 @@ def test_a_solved_record_lists_every_statistic_in_a_fixed_order(
 
 def test_columns_are_sorted_by_name(record_path: Path) -> None:
     sources = network_map_sources(record_path)
-    names = [e["name"] for e in sources["attributes"]["Bus"]]
+    names = [e.name for e in sources.attributes["Bus"]]
 
     assert names == sorted(names)
 
@@ -256,9 +259,9 @@ def test_a_timestamp_static_column_is_categorical_not_numeric(tmp_path: Path) ->
 
     sources = network_map_sources(path)
 
-    entry = next(e for e in sources["attributes"]["Bus"] if e["name"] == "commissioned")
-    assert entry["dtype"] == "categorical"
-    assert entry["signed"] is False
+    entry = next(e for e in sources.attributes["Bus"] if e.name == "commissioned")
+    assert entry.dtype == "categorical"
+    assert entry.signed is False
 
 
 def test_a_static_column_name_needing_quoting_does_not_break_the_catalog(
@@ -276,11 +279,11 @@ def test_a_static_column_name_needing_quoting_does_not_break_the_catalog(
 
     sources = network_map_sources(path)  # must not raise
 
-    names = {e["name"] for e in sources["attributes"]["Bus"]}
+    names = {e.name for e in sources.attributes["Bus"]}
     assert {"bus type", "order"} <= names
-    entry = next(e for e in sources["attributes"]["Bus"] if e["name"] == "bus type")
+    entry = next(e for e in sources.attributes["Bus"] if e.name == "bus type")
     # The quoted MIN scan still catches a genuine negative value.
-    assert entry["signed"] is True
+    assert entry.signed is True
 
 
 def test_a_static_column_name_carrying_a_sql_payload_is_inert(
@@ -303,7 +306,7 @@ def test_a_static_column_name_carrying_a_sql_payload_is_inert(
         untouched = sql.query(f"SELECT COUNT(*) AS n FROM {sql.static('Bus')}")
         assert untouched["n"].iloc[0] == 2
 
-    names = {e["name"] for e in sources["attributes"]["Bus"]}
+    names = {e.name for e in sources.attributes["Bus"]}
     assert payload in names
 
 
@@ -366,32 +369,30 @@ def test_marginal_price_is_a_mean_time_varying_output_source(
     dispatch_record_path: Path,
 ) -> None:
     sources = network_map_sources(dispatch_record_path)
-    entry = next(
-        e for e in sources["attributes"]["Bus"] if e["name"] == "marginal_price"
-    )
+    entry = next(e for e in sources.attributes["Bus"] if e.name == "marginal_price")
 
-    assert entry["location"] == "output"
-    assert entry["unit"] == "currency/MWh"
-    assert entry["aggregation"] == "mean"
-    assert entry["time_varying"] is True
+    assert entry.location == "output"
+    assert entry.unit == "currency/MWh"
+    assert entry.aggregation == "mean"
+    assert entry.time_varying is True
 
 
 def test_negative_dispatch_marks_the_bus_power_output_signed(
     dispatch_record_path: Path,
 ) -> None:
     sources = network_map_sources(dispatch_record_path)
-    entry = next(e for e in sources["attributes"]["Bus"] if e["name"] == "p")
+    entry = next(e for e in sources.attributes["Bus"] if e.name == "p")
 
-    assert entry["signed"] is True
+    assert entry.signed is True
 
 
 def test_a_link_pinned_to_a_negative_p_min_pu_is_signed(
     dispatch_record_path: Path,
 ) -> None:
     sources = network_map_sources(dispatch_record_path)
-    entry = next(e for e in sources["attributes"]["Link"] if e["name"] == "p_min_pu")
+    entry = next(e for e in sources.attributes["Link"] if e.name == "p_min_pu")
 
-    assert entry["signed"] is True
+    assert entry.signed is True
 
 
 def test_a_non_numeric_attribute_is_a_categorical_static_source_never_an_output(
@@ -404,9 +405,9 @@ def test_a_non_numeric_attribute_is_a_categorical_static_source_never_an_output(
         assert sql.static_columns("Bus")["control"] == "VARCHAR"
         assert "control" not in sql.outputs
 
-    entry = next(e for e in sources["attributes"]["Bus"] if e["name"] == "control")
-    assert entry["dtype"] == "categorical"
-    assert entry["location"] == "static"
+    entry = next(e for e in sources.attributes["Bus"] if e.name == "control")
+    assert entry.dtype == "categorical"
+    assert entry.location == "static"
 
 
 # --- values service section ---------------------------------------------
@@ -426,11 +427,11 @@ def test_static_line_s_nom_equals_the_component_frame(record_path: Path) -> None
         record_path, "Line", "s_nom", step=None, start=None, end=None
     )
 
-    assert result["time_varying"] is False
-    assert result["steps"] is None
-    assert result["name"] == sorted(n.lines.index)
-    assert result["values"] == [
-        [pytest.approx(v) for v in n.lines.loc[result["name"], "s_nom"]]
+    assert result.time_varying is False
+    assert result.steps is None
+    assert result.name == sorted(n.lines.index)
+    assert result.values == [
+        [pytest.approx(v) for v in n.lines.loc[result.name, "s_nom"]]
     ]
 
 
@@ -440,10 +441,10 @@ def test_static_bus_country_equals_the_component_frame(record_path: Path) -> Non
         record_path, "Bus", "country", step=None, start=None, end=None
     )
 
-    assert result["dtype"] == "categorical"
-    assert result["time_varying"] is False
-    assert result["name"] == sorted(n.buses.index)
-    assert result["values"] == [list(n.buses.loc[result["name"], "country"])]
+    assert result.dtype == "categorical"
+    assert result.time_varying is False
+    assert result.name == sorted(n.buses.index)
+    assert result.values == [list(n.buses.loc[result.name, "country"])]
 
 
 # --- connection scoping: a three-port and a two-port Link -------------
@@ -492,10 +493,10 @@ def test_link_efficiency_matches_the_component_frame(
         connection_record_path, "Link", "efficiency", step=None, start=None, end=None
     )
 
-    assert result["time_varying"] is True
+    assert result.time_varying is True
     expected = n.links["efficiency"].to_dict()
-    for row in result["values"]:
-        actual = dict(zip(result["name"], row, strict=True))
+    for row in result.values:
+        actual = dict(zip(result.name, row, strict=True))
         assert actual == pytest.approx(expected)
 
 
@@ -570,13 +571,13 @@ def test_link_p0_daily_means_match_the_resampled_reference(
     )
     reference = dispatch_values_network.links_t.p0.resample("D").mean()
 
-    assert result["aggregation"] == "mean"
-    assert result["steps"]["start"] == [ts.isoformat() for ts in reference.index]
-    assert result["name"] == sorted(dispatch_values_network.links.index)
+    assert result.aggregation == "mean"
+    assert result.steps.start == [ts.isoformat() for ts in reference.index]
+    assert result.name == sorted(dispatch_values_network.links.index)
     for step_idx in range(len(reference.index)):
-        for member_idx, name in enumerate(result["name"]):
+        for member_idx, name in enumerate(result.name):
             expected = float(reference.iloc[step_idx][name])
-            assert result["values"][step_idx][member_idx] == pytest.approx(
+            assert result.values[step_idx][member_idx] == pytest.approx(
                 expected, abs=1e-6
             )
 
@@ -594,12 +595,12 @@ def test_bus_marginal_price_daily_means_match_the_resampled_reference(
     )
     reference = dispatch_values_network.buses_t.marginal_price.resample("D").mean()
 
-    assert result["aggregation"] == "mean"
-    assert result["name"] == sorted(dispatch_values_network.buses.index)
+    assert result.aggregation == "mean"
+    assert result.name == sorted(dispatch_values_network.buses.index)
     for step_idx in range(len(reference.index)):
-        for member_idx, name in enumerate(result["name"]):
+        for member_idx, name in enumerate(result.name):
             expected = float(reference.iloc[step_idx][name])
-            assert result["values"][step_idx][member_idx] == pytest.approx(
+            assert result.values[step_idx][member_idx] == pytest.approx(
                 expected, abs=1e-6
             )
 
@@ -619,14 +620,12 @@ def test_step_all_returns_the_whole_horizon_mean_for_a_mean_source(
         "Link", "p_max_pu"
     ).mean()
 
-    assert result["aggregation"] == "mean"
-    assert result["steps"] is not None
-    assert result["steps"]["start"] == [
-        dispatch_values_network.snapshots[0].isoformat()
-    ]
-    assert result["steps"]["weight"] == [6.0]
-    for member_idx, name in enumerate(result["name"]):
-        assert result["values"][0][member_idx] == pytest.approx(
+    assert result.aggregation == "mean"
+    assert result.steps is not None
+    assert result.steps.start == [dispatch_values_network.snapshots[0].isoformat()]
+    assert result.steps.weight == [6.0]
+    for member_idx, name in enumerate(result.name):
+        assert result.values[0][member_idx] == pytest.approx(
             float(reference[name]), abs=1e-6
         )
 
@@ -674,10 +673,10 @@ def test_a_windowed_request_matches_the_windows_resample(
     )
     reference = dispatch_values_network.links_t.p0.loc[snapshots[1:4]]
 
-    assert result["steps"]["start"] == [ts.isoformat() for ts in snapshots[1:4]]
+    assert result.steps.start == [ts.isoformat() for ts in snapshots[1:4]]
     for step_idx, ts in enumerate(snapshots[1:4]):
-        for member_idx, name in enumerate(result["name"]):
-            assert result["values"][step_idx][member_idx] == pytest.approx(
+        for member_idx, name in enumerate(result.name):
+            assert result.values[step_idx][member_idx] == pytest.approx(
                 float(reference.loc[ts, name]), abs=1e-6
             )
 
@@ -693,9 +692,9 @@ def test_a_member_without_p_max_pu_overrides_reads_the_manifest_default(
         start=None,
         end=None,
     )
-    index = result["name"].index("lk_default")
+    index = result.name.index("lk_default")
 
-    assert all(row[index] == pytest.approx(1.0) for row in result["values"])
+    assert all(row[index] == pytest.approx(1.0) for row in result.values)
 
 
 def test_a_scalar_broadcast_member_reads_its_own_value_at_every_step(
@@ -709,9 +708,9 @@ def test_a_scalar_broadcast_member_reads_its_own_value_at_every_step(
         start=None,
         end=None,
     )
-    index = result["name"].index("lk_scalar")
+    index = result.name.index("lk_scalar")
 
-    assert all(row[index] == pytest.approx(0.3) for row in result["values"])
+    assert all(row[index] == pytest.approx(0.3) for row in result.values)
 
 
 def test_a_per_snapshot_series_member_matches_its_own_series(
@@ -725,10 +724,10 @@ def test_a_per_snapshot_series_member_matches_its_own_series(
         start=None,
         end=None,
     )
-    index = result["name"].index("lk_series")
+    index = result.name.index("lk_series")
     expected = list(dispatch_values_network.links_t.p_max_pu["lk_series"])
 
-    actual = [row[index] for row in result["values"]]
+    actual = [row[index] for row in result.values]
     assert actual == pytest.approx(expected)
 
 
@@ -793,13 +792,13 @@ def test_a_member_missing_its_output_row_reads_the_registry_default_not_zero(
     result = network_source_values(
         output_sparse_record_path, "Link", "mu_upper", step=None, start=None, end=None
     )
-    index = result["name"].index("lk_plain")
+    index = result.name.index("lk_plain")
 
-    assert all(row[index] is None for row in result["values"])
+    assert all(row[index] is None for row in result.values)
     # The fixture actually exercises the fallback: `lk_ext` kept its real,
     # non-null rows.
-    kept_index = result["name"].index("lk_ext")
-    assert all(row[kept_index] is not None for row in result["values"])
+    kept_index = result.name.index("lk_ext")
+    assert all(row[kept_index] is not None for row in result.values)
 
 
 @pytest.fixture
@@ -836,11 +835,11 @@ def test_a_member_with_an_all_nan_dual_reads_the_registry_default_not_zero(
     result = network_source_values(
         all_nan_dual_record_path, "Link", "mu_upper", step=None, start=None, end=None
     )
-    index = result["name"].index("lk_plain")
+    index = result.name.index("lk_plain")
 
-    assert all(row[index] is None for row in result["values"])
-    kept_index = result["name"].index("lk_ext")
-    assert all(row[kept_index] is not None for row in result["values"])
+    assert all(row[index] is None for row in result.values)
+    kept_index = result.name.index("lk_ext")
+    assert all(row[kept_index] is not None for row in result.values)
 
 
 # --- a non-timestamp snapshot axis ---------------------------------------
@@ -856,17 +855,18 @@ def test_a_non_timestamp_axis_coerces_the_step_to_snapshot(tmp_path: Path) -> No
         dispatch_record_path, "Bus", "p", step="D", start=None, end=None
     )
 
-    assert result["datetime"] is False
-    assert result["step"] == "snapshot"
-    assert result["horizon"] == {"start": "0", "end": "2", "count": 2}
+    assert result.datetime is False
+    assert result.step == "snapshot"
+    assert result.horizon is not None
+    assert result.horizon.model_dump() == {"start": "0", "end": "2", "count": 2}
 
     all_result = network_source_values(
         dispatch_record_path, "Bus", "p", step="all", start=None, end=None
     )
-    assert all_result["step"] == "all"
-    assert all_result["steps"] is not None
-    assert all_result["steps"]["start"] == ["0"]
-    assert all_result["steps"]["weight"] == [2.0]
+    assert all_result.step == "all"
+    assert all_result.steps is not None
+    assert all_result.steps.start == ["0"]
+    assert all_result.steps.weight == [2.0]
 
 
 # --- validation: component and source resolution, injection safety ------
@@ -994,7 +994,7 @@ def test_the_sources_endpoint_returns_the_service_catalog(
     res = http_client.sources()
 
     assert res.status_code == 200, res.text
-    assert res.json() == expected
+    assert res.json() == expected.model_dump(mode="json")
 
 
 def test_the_values_endpoint_returns_the_service_payload(
@@ -1012,7 +1012,7 @@ def test_the_values_endpoint_returns_the_service_payload(
     res = http_client.values(component="Bus", source="marginal_price")
 
     assert res.status_code == 200, res.text
-    assert res.json() == expected
+    assert res.json() == expected.model_dump(mode="json")
 
 
 def test_the_values_endpoint_passes_through_step_and_window(
@@ -1038,11 +1038,11 @@ def test_the_values_endpoint_passes_through_step_and_window(
     )
 
     assert res.status_code == 200, res.text
-    assert res.json() == expected
+    assert res.json() == expected.model_dump(mode="json")
     # The window actually took effect (one snapshot of two), not merely
     # accepted and ignored.
-    assert expected["steps"] is not None
-    assert expected["steps"]["start"] == [start.isoformat()]
+    assert expected.steps is not None
+    assert expected.steps.start == [start.isoformat()]
 
 
 def test_a_missing_record_is_a_404_on_sources(http_client: SourcesClient) -> None:

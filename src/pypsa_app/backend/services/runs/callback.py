@@ -13,10 +13,13 @@ unreachable listener must not turn a finished run into a failed one.
 import logging
 import uuid
 from typing import Any, NamedTuple
+from urllib.parse import urlparse
 
 import httpx
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import RunStatus
+from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +31,34 @@ class PendingCallback(NamedTuple):
 
     url: str
     payload: dict[str, Any]
+
+
+class CallbackDomainError(DomainError):
+    """Refused: a callback url on a server that does not allow its host."""
+
+    status_code = 422
+
+
+def check_callback_domain(url: str | None) -> None:
+    """Raise ``CallbackDomainError`` unless ``url`` is absent or on an allowed host."""
+    if url is None:
+        return
+    allowed = settings.resolved_callback_domains
+    if not allowed:
+        msg = "Callbacks are not enabled on this server"
+        raise CallbackDomainError(msg)
+    host = urlparse(url).hostname or ""
+    if not any(host == d or host.endswith(f".{d}") for d in allowed):
+        msg = f"callback_url host '{host}' is not in the allowed domains"
+        raise CallbackDomainError(msg)
+
+
+def redacted_callback_url(url: str | None) -> str | None:
+    """``url`` with its path, query and credentials replaced by ``***``."""
+    if not url:
+        return None
+    parsed = urlparse(url)
+    return f"{parsed.scheme}://{parsed.hostname}/***"
 
 
 def _log_failure(url: str, payload: dict[str, Any], exc: Exception) -> None:
@@ -59,12 +90,10 @@ def pending_callback(
 
 
 def send_pending(pending: PendingCallback | None) -> None:
-    """Send an already-captured callback, blocking until it completes.
+    """Send an already-captured callback, blocking until it completes, a no-op for None.
 
-    The blocking counterpart to ``send_async``, for sync callers (Prefect flow
-    code) that captured the callback while their DB session was still open and
-    want to send it only after that session has closed. A no-op for None, so a
-    caller can pass the result of a conditional capture straight through.
+    For sync callers that captured it while their session was open and send it after
+    closing it.
     """
     if pending is not None:
         _post(pending.url, pending.payload)

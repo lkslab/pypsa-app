@@ -1,5 +1,7 @@
 """The statistics response, one tidy table."""
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
@@ -33,5 +35,15 @@ class AgentStatisticsRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
+    query: StatisticsParams
+
+
+class StatisticsRequest(BaseModel):
+    """The `networks` record paths in the project's workdir, and the query over them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: UUID
     networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
     query: StatisticsParams

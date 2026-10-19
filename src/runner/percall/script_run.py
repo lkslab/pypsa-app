@@ -24,7 +24,7 @@ import contextlib
 import os
 import shutil
 import tempfile
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -32,6 +32,7 @@ from pydantic import BaseModel
 from runner.percall.executor import ExecResult, Executor, stage_path
 from runner.percall.files import open_verified
 from runner.percall.models import ExecConfig, ExecProject
+from runner.percall.policy import MountPolicy
 
 
 class ScriptRunResult(BaseModel):
@@ -118,16 +119,14 @@ async def run_script(
     exec_config: ExecConfig,
     project: ExecProject,
     output_max_bytes: int,
-    readonly_paths: Sequence[Path] = (),
-    workdir_readonly: bool = False,
+    policy: MountPolicy,
 ) -> ScriptRunResult:
-    """Run `script` against the project's records and read back its output.
-
-    `readonly_paths` are mounted read-only beside the records.
+    """Run `script` under `policy` and read back its output.
 
     The script is staged through the executor. The output path is a file the
-    script itself creates in a fresh host scratch dir (a read-write bind), so
-    it works with `workdir_readonly`; the dir is removed regardless of outcome.
+    script itself creates in a fresh host scratch dir (a read-write bind added
+    to `policy`), so it works with a read-only workdir; the dir is removed
+    regardless of outcome.
     """
     workdir = Path(project.workdir)
     script_rel = stage_path(".py")
@@ -140,10 +139,10 @@ async def run_script(
             exec_config.timeout,
             exec_config.output_cap,
             job="tool",
-            readonly_paths=[*project.record_paths(), *readonly_paths],
             stage={script_rel: script},
-            workdir_readonly=workdir_readonly,
-            writable_paths=[scratch],
+            policy=policy.model_copy(
+                update={"writable_paths": (*policy.writable_paths, str(scratch))}
+            ),
         )
 
         if result.timed_out:
@@ -165,7 +164,7 @@ async def stream_script(
     exec_config: ExecConfig,
     project: ExecProject,
     timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
-    workdir_readonly: bool = False,
+    policy: MountPolicy,
 ) -> AsyncIterator[str | ExecResult]:
     """Stream `script`'s stdout, handing it `input_text` to read from
     `sys.argv[1]`.
@@ -185,9 +184,8 @@ async def stream_script(
         workdir,
         timeout,
         exec_config.output_cap,
-        readonly_paths=project.record_paths(),
         stage={script_rel: script, input_rel: input_text},
-        workdir_readonly=workdir_readonly,
+        policy=policy,
     )
     async with contextlib.aclosing(stream):
         async for item in stream:

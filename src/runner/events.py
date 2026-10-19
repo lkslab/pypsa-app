@@ -1,65 +1,81 @@
-"""Parsing helpers for the JSONL event stream the logger plugin writes.
-
-The wire format is one JSON object per line (see
-`runner/plugin/snakemake_logger_plugin_pypsa_app.py` for the writer).
-These helpers are the read side, shared by anything that tails or replays
-`events.jsonl`.
-"""
+"""Parse the JSONL event stream the logger plugin writes."""
 
 from __future__ import annotations
 
-import json
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import Annotated
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
+
+from runner.plugin.snakemake_logger_plugin_pypsa_app.events import (
+    SCHEMA_VERSION,
+    Benchmark,
+    Error,
+    JobError,
+    JobFinished,
+    JobInfo,
+    JobStarted,
+    Progress,
+    Rulegraph,
+    Sacct,
+    Section,
+    WorkflowStarted,
+    serialize,
+)
 
 logger = logging.getLogger(__name__)
 
-EVENT_NAMES: frozenset[str] = frozenset(
-    {
-        "workflow_started",
-        "rulegraph",
-        "job_info",
-        "job_started",
-        "job_finished",
-        "job_error",
-        "progress",
-        "error",
-        "benchmark",
-    }
+RunEvent = (
+    WorkflowStarted
+    | Rulegraph
+    | JobInfo
+    | JobStarted
+    | JobFinished
+    | JobError
+    | Progress
+    | Error
+    | Benchmark
 )
 
-RunEvent = dict[str, Any]
+_ADAPTER: TypeAdapter[RunEvent] = TypeAdapter(
+    Annotated[RunEvent, Field(discriminator="event")],
+    config=ConfigDict(extra="forbid"),
+)
 
 
 def parse_events(text: str) -> list[RunEvent]:
-    """Parse one JSON object per non-empty line.
+    """Validate one event per non-empty line, skipping invalid lines with a WARNING.
 
-    A malformed line is skipped with a WARNING naming its line number. This
-    never raises, since a run's events file may be read mid-write.
+    Never raises, since the events file may be read mid-write.
     """
     events: list[RunEvent] = []
     for lineno, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
         try:
-            parsed = json.loads(line)
-        except json.JSONDecodeError:
-            logger.warning("Skipping malformed event on line %d", lineno)
-            continue
-        if isinstance(parsed, dict):
-            events.append(parsed)
-        else:
-            logger.warning("Skipping malformed event on line %d", lineno)
+            events.append(_ADAPTER.validate_json(line))
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            loc = ".".join(map(str, first["loc"]))
+            detail = f"{first['type']} at {loc}" if loc else first["msg"]
+            logger.warning("Skipping invalid event on line %d: %s", lineno, detail)
     return events
 
 
-def latest_progress(events: Iterable[RunEvent]) -> tuple[int, int] | None:
-    """The `(done, total)` of the last `progress` event, or `None`."""
-    result: tuple[int, int] | None = None
-    for event in events:
-        if event.get("event") == "progress":
-            result = (event["done"], event["total"])
-    return result
+__all__ = [
+    "SCHEMA_VERSION",
+    "Benchmark",
+    "Error",
+    "JobError",
+    "JobFinished",
+    "JobInfo",
+    "JobStarted",
+    "Progress",
+    "Rulegraph",
+    "RunEvent",
+    "Sacct",
+    "Section",
+    "WorkflowStarted",
+    "parse_events",
+    "serialize",
+]

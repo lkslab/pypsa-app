@@ -4,12 +4,11 @@
 watched run or task fires, expires or clears and claims each session's
 settled monitors as a ``Delivery``. This module only carries one claimed
 delivery into its session, as one ``event`` message plus a fresh
-``streaming`` assistant row, and starts the turn.
+``queued`` assistant row and its `turn` job.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
@@ -21,8 +20,6 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
     from pypsa_app.backend.services.agent.monitors import Delivery
-    from pypsa_app.backend.services.agent.turn_log import TurnLog
-    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -48,11 +45,9 @@ logger = logging.getLogger(__name__)
 
 
 def _task_failure(outcome: dict[str, Any]) -> tuple[bool, str | None]:
-    """Whether a fired task-kind outcome counts as failed, and its error, the
-    same rule ``_task_outcome_text`` applies: the top-level ``error`` on the
-    FAILURE path, ``result.error`` on the result-status path (a Prefect task
-    that caught its own exception into a ``TaskResultResponse`` while the
-    flow run itself completed)."""
+    """Whether a fired task-kind outcome counts as failed, and its error, by the rule
+    ``_task_outcome_text`` applies.
+    """
     if outcome.get("state") == "FAILURE":
         return True, outcome.get("error")
     result = outcome.get("result")
@@ -97,28 +92,17 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
     }
 
 
-def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | None:
-    """Build the event message and turn-opening spec for one delivery,
-    ``start_turn``'s open step, run in a thread.
+def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> bool:
+    """Open the event message and queued reply of one delivery.
 
-    Once the core succeeds, stamps ``delivered_message_id`` on every claimed
-    monitor to the event row's own id, in the same commit that persists it --
-    the pending list (``active_monitors``) drops a monitor exactly here, not
-    merely on settling.
-
-    Returns None when the session was deleted in the window between claiming
-    and this call, when a streaming row already occupies it (a user message
-    opened its own turn in that same window, caught by the core's own
-    ``TurnInProgressError``), or when building the turn's context fails. The
-    core only flushes, never commits, so either failure leaves nothing
-    committed here to clean up beyond un-claiming the monitors. A failure
-    before the core is even reached propagates instead, for
-    ``start_resume_turn``'s own catch to un-claim.
+    Stamps ``delivered_message_id`` on every claimed monitor in the same commit,
+    which is what drops it from ``active_monitors``. Returns False when the
+    session is gone or already has an open row.
     """
     with new_session() as db:
         session = db.get(AgentSession, delivery.session_id)
         if session is None:
-            return None
+            return False
 
         delivered_monitors = db.scalars(
             select(AgentMonitor).where(AgentMonitor.id.in_(delivery.monitor_ids))
@@ -137,22 +121,22 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | N
             parts={"version": 1, "parts": parts},
         )
         try:
-            spec = open_spec(db, session, event_row, prompt=text, message_id=message_id)
+            open_spec(db, session, event_row, message_id=message_id)
         except TurnInProgressError:
             db.rollback()
             reset_delivered(db, delivery.monitor_ids)
             db.commit()
-            return None
+            return False
         except Exception:
             logger.warning(
-                "Delivery context build failed for session %s, un-claiming",
+                "Delivery could not open for session %s, un-claiming",
                 delivery.session_id,
                 exc_info=True,
             )
             db.rollback()
             reset_delivered(db, delivery.monitor_ids)
             db.commit()
-            return None
+            return False
 
         if not stamp_delivered(db, [monitor.id for monitor in ordered], event_row.id):
             # Not un-claimed: another instance may hold the monitors now.
@@ -162,24 +146,22 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | N
                 extra={"session_id": str(delivery.session_id)},
             )
             db.rollback()
-            return None
+            return False
         db.commit()
-        return spec
+        return True
 
 
-async def start_resume_turn(delivery: Delivery, log: TurnLog) -> None:
-    """Carry ``delivery`` into its session through ``start_turn``, contained
-    so it cannot kill reconcile.
+def start_resume_turn(delivery: Delivery) -> None:
+    """Carry ``delivery`` into its session, never killing reconcile.
 
-    A raised failure happened before anything committed, so un-claiming the
-    monitors is all the cleanup there is.
+    A failure precedes any commit, so un-claiming the monitors is all the cleanup.
     """
     try:
-        await start_turn(log, partial(_prepare_delivery, delivery))
+        start_turn(partial(_prepare_delivery, delivery))
     except Exception:
         logger.warning(
             "Delivery preparation failed for session %s",
             delivery.session_id,
             exc_info=True,
         )
-        await asyncio.to_thread(unclaim_delivery, delivery.monitor_ids)
+        unclaim_delivery(delivery.monitor_ids)

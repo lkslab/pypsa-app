@@ -9,7 +9,7 @@ from pypsa_app.backend.models import (
     MessageStatus,
     Project,
 )
-from pypsa_app.backend.services.agent.status import settle_message
+from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
 from tests.helpers.users import add_project, add_user
 
 
@@ -73,8 +73,17 @@ def test_settle_message_loses_from_a_settled_status(
     assert message.parts == {}
 
 
-def test_settle_message_refuses_streaming_as_a_target(engine_db: Session) -> None:
+@pytest.mark.parametrize("target", sorted(OPEN_STATUSES))
+def test_settle_message_refuses_an_open_status_as_a_target(
+    engine_db: Session, target: MessageStatus
+) -> None:
     message = _message(engine_db, MessageStatus.STREAMING)
 
-    with pytest.raises(ValueError, match="streaming"):
-        settle_message(engine_db, message.id, MessageStatus.STREAMING)
+    with pytest.raises(ValueError, match="settled status"):
+        settle_message(engine_db, message.id, target)
+
+
+def test_settle_message_wins_from_queued(engine_db: Session) -> None:
+    message = _message(engine_db, MessageStatus.QUEUED)
+
+    assert settle_message(engine_db, message.id, MessageStatus.ERROR) is True

@@ -4,7 +4,8 @@ Nothing here is exercised without a real LLM behind it: `EVAL_MODEL_URL`,
 `EVAL_MODEL_KEY` and `EVAL_MODEL` name an OpenAI-compatible endpoint, a key
 and a model id, wired into the in-process app's runtime settings store (the
 same one a local-mode user edits from Settings) so a session's turn resolves
-straight to that provider through `services/agent/turn_spec.py::_model_block`.
+straight to that provider through `services/agent/turn_input.py::_model_block`.
+A worker runs in the test's own loop, with the process runtime for `run_python`.
 
 Everything collected under this directory is marked ``eval`` by the hook at
 the bottom, the same pattern `tests/integration/conftest.py` uses for its
@@ -20,16 +21,17 @@ proof that the other cases stay out.
 
 import asyncio
 import os
+import sys
 import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 import uvicorn
 from sqlalchemy import select
 
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.charts import router as charts_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
@@ -40,9 +42,13 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
-from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
+from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.networks import add_record_network, example_network, solved
+from runner.percall.runtime import ProcessRuntime
+from tests.evals.exec_cases import seed_exec_project
+from tests.helpers.worker import serving_worker
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -56,8 +62,9 @@ ENV_KEY = "EVAL_MODEL_KEY"
 ENV_MODEL = "EVAL_MODEL"
 _REQUIRED_ENV = (ENV_URL, ENV_KEY, ENV_MODEL)
 
-# The one test kept out of the auto-mark below, see the module docstring.
-_GATE_TEST_NAME = "test_eval_suite_is_skipped_without_credentials"
+# The tests kept out of the auto-mark below, see the module docstring.
+_UNMARKED_TESTS = frozenset({"test_eval_suite_is_skipped_without_credentials"})
+_GATE_MODULE = "test_chart_prompts.py"
 
 
 def missing_env_vars() -> list[str]:
@@ -81,21 +88,30 @@ def app(app_factory) -> "FastAPI":
 
     The bundled knowledge tree is package data a bare checkout may not carry;
     every other in-process agent test points at this fixture tree instead.
-    `agent_service_secret` signs the turn token the agent's own tool calls
-    (`write_file`, `create_chart`, ...) carry back to this same app over the
-    back-channel; local mode never needs the agent-service URL, but the
-    token signing key is unconditional, the same as every other in-process
-    agent test that actually runs a turn. The projects router is mounted
-    too, with the charts router, so a case can re-render a created chart's
-    definition to check what it draws.
+    The projects and charts routers are mounted so a case can re-render a created chart.
+    `agent_exec_python` is this interpreter so `run_python` has pypsa.
     """
-    return app_factory(
+    app = app_factory(
         (agent_router, AGENT_PREFIX),
         (projects_router, f"{API_V1_PREFIX}/projects"),
         (charts_router, API_V1_PREFIX),
         knowledge_root=KNOWLEDGE_ROOT,
-        agent_service_secret="eval-turn-secret",
+        agent_exec_python=sys.executable,
     )
+    app.state.turn_log = MemoryTurnLog()
+    return app
+
+
+@pytest.fixture
+async def eval_worker(app: "FastAPI") -> AsyncIterator[None]:
+    """A worker serving the app's turns for the length of one test."""
+    async with serving_worker(
+        kinds=frozenset({"turn"}),
+        log=app.state.turn_log,
+        runtime=ProcessRuntime(),
+        registry=BackendRegistry(),
+    ):
+        yield
 
 
 class _ReadySignalServer(uvicorn.Server):
@@ -118,27 +134,10 @@ class _ReadySignalServer(uvicorn.Server):
 
 
 @pytest.fixture
-async def live_base_url(
-    app: "FastAPI", monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[str]:
+async def live_base_url(app: "FastAPI", eval_worker: None) -> AsyncIterator[str]:
     """Serve `app` on a real loopback socket, its URL as the base for the client.
 
-    The model's own tool calls (`write_file`, `edit_file`, ...) are real
-    `httpx` requests the turn makes back to `app_base_url` -- `agent/loop.py`
-    opens its own `httpx.AsyncClient` with the default network transport, not
-    an ASGI one, the same as production. An in-process ASGI transport has
-    nothing for that second hop to dial into, so the eval needs an actual
-    bound port here, unlike every other in-process agent test (which drives
-    `_impl` functions directly against a hand-built `TurnDeps.http` instead of
-    letting a turn build its own). Runs in a background thread with its own
-    event loop -- `uvicorn.Server.serve` is a blocking `asyncio.run`, and this
-    fixture's own loop is busy running the test.
-
-    Local mode resolves the turn's own `app_base_url` from
-    `PYPSA_APP_LOCAL_APP_URL` (`services/agent/turn_spec.py::resolve_app_url`),
-    not from this fixture's return value, so it is repinned here to the
-    actual bound port -- the global test default (conftest's `_local_app_url`)
-    names a fixed, unbound port 8000 that nothing here listens on.
+    Runs in a background thread with its own event loop, since the test's loop is busy.
     """
     config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
     ready = threading.Event()
@@ -154,7 +153,6 @@ async def live_base_url(
             raise RuntimeError(msg)
         port = server.servers[0].sockets[0].getsockname()[1]
         base_url = f"http://127.0.0.1:{port}"
-        monkeypatch.setenv(LOCAL_APP_URL_ENV, base_url)
         yield base_url
     finally:
         server.should_exit = True
@@ -165,11 +163,18 @@ async def live_base_url(
 
 
 @pytest.fixture
+async def http(live_base_url: str) -> AsyncIterator[httpx.AsyncClient]:
+    """A real network client against the live server, see `live_base_url`."""
+    async with httpx.AsyncClient(base_url=live_base_url, timeout=60.0) as client:
+        yield client
+
+
+@pytest.fixture
 def project(
     db: "Session", tmp_path: Path, eval_model_env: tuple[str, str, str]
 ) -> Project:
-    """A registered temp project with one solved network, its owner's assistant
-    wired to the eval model.
+    """A registered temp project with one solved network and a workflow config
+    tree, its owner's assistant wired to the eval model.
 
     Registered (``path`` set) rather than provisioned, so no workflow clone is
     needed before the agent's file tools can read and write in it.
@@ -189,11 +194,7 @@ def project(
     db.add(project_row)
     db.commit()
     db.refresh(project_row)
-    add_record_network(
-        project_row,
-        "networks/ac_dc_meshed.record",
-        solved(example_network("ac_dc_meshed")),
-    )
+    seed_exec_project(workdir)
     return project_row
 
 
@@ -215,26 +216,24 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         "needs EVAL_MODEL_URL, EVAL_MODEL_KEY and EVAL_MODEL; missing: "
         + ", ".join(missing)
     )
-    saw_any = False
-    saw_gate_test = False
+    saw_gate_module = False
+    saw_unmarked: set[str] = set()
     for item in items:
         path = getattr(item, "path", None)
         if path is None or not Path(path).is_relative_to(here):
             continue
-        saw_any = True
-        if item.name == _GATE_TEST_NAME:
-            saw_gate_test = True
+        saw_gate_module |= Path(path).name == _GATE_MODULE
+        if item.name in _UNMARKED_TESTS:
+            saw_unmarked.add(item.name)
             continue
         item.add_marker(pytest.mark.eval)
         if missing:
             item.add_marker(pytest.mark.skip(reason=reason))
-    # A rename of the gate test would silently fold it into the `eval` mark
-    # below and drop it from the default suite -- the one test whose entire
-    # job is proving the other nine stay out. Fail collection loudly instead
-    # of losing that guarantee quietly.
-    if saw_any and not saw_gate_test:
+    # A renamed gate test would fold into the `eval` mark and leave the default suite.
+    # Only checked when its module is collected, so one prompt module can run alone.
+    if saw_gate_module and saw_unmarked != _UNMARKED_TESTS:
         msg = (
-            f"{_GATE_TEST_NAME!r} was not collected under {here}; "
-            "update _GATE_TEST_NAME here if the gate test was renamed"
+            f"{sorted(_UNMARKED_TESTS - saw_unmarked)} not collected under {here}; "
+            "update _UNMARKED_TESTS here if the gate test was renamed"
         )
         raise RuntimeError(msg)

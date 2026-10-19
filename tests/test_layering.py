@@ -17,6 +17,7 @@ requiring its optional dependencies to be installed) under test.
 from __future__ import annotations
 
 import ast
+import shutil
 import sys
 from pathlib import Path
 
@@ -26,7 +27,7 @@ BACKEND_ROOT = SRC_ROOT / "pypsa_app" / "backend"
 RUNNER_ROOT = SRC_ROOT / "runner"
 
 
-def imports_of(path: Path) -> set[str]:
+def imports_of(path: Path, *, include_relative: bool = True) -> set[str]:
     """The dotted module names `path` imports, via `import` and `from ... import`.
 
     Returns the module named in the statement itself (`import a.b` -> `"a.b"`,
@@ -41,7 +42,11 @@ def imports_of(path: Path) -> set[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.module
+            and (include_relative or node.level == 0)
+        ):
             modules.add(node.module)
             modules.update(f"{node.module}.{alias.name}" for alias in node.names)
     return modules
@@ -104,6 +109,8 @@ _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/settings.py",
         "pypsa_app/backend/kernel/workdir.py",
+        "runner/exechost/settings.py",
+        "runner/exechost/app.py",
     }
 )
 
@@ -138,7 +145,6 @@ def test_workdir_root_names_are_confined_to_settings_and_projects_workdir() -> N
     """
     packages = (
         SRC_ROOT / "pypsa_app",
-        SRC_ROOT / "agent",
         SRC_ROOT / "runner",
     )
     offenders = {
@@ -244,19 +250,85 @@ def test_agent_messages_are_created_only_by_turn_openers() -> None:
     assert not offenders, offenders
 
 
-def test_plugin_module_is_standalone() -> None:
-    """The logger plugin is copied into a run's control directory and
-    imported by Snakemake under the workflow's own pixi environment, which
-    may not have `pypsa_app` or even the app's Python version on it. It may
-    import only the standard library and `snakemake_interface_logger_plugins`.
-    """
-    plugin_path = RUNNER_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app.py"
+_PLUGIN_DIR = RUNNER_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app"
+
+
+def _non_standalone_imports(package_dir: Path) -> dict[str, set[str]]:
     allowed_top_level = set(sys.stdlib_module_names) | {
         "snakemake_interface_logger_plugins"
     }
-    offenders = {
-        module
-        for module in imports_of(plugin_path)
-        if module.split(".")[0] not in allowed_top_level
+    return {
+        path.name: offenders
+        for path in sorted(package_dir.glob("*.py"))
+        for offenders in [
+            {
+                module
+                for module in imports_of(path, include_relative=False)
+                if module.split(".")[0] not in allowed_top_level
+            }
+        ]
+        if offenders
     }
-    assert not offenders, offenders
+
+
+def test_plugin_package_is_standalone(tmp_path: Path) -> None:
+    """Plugin files import only the stdlib, the logger interface and each other."""
+    assert list(_PLUGIN_DIR.glob("*.py"))
+    assert not _non_standalone_imports(_PLUGIN_DIR)
+
+    planted = tmp_path / "plugin"
+    shutil.copytree(_PLUGIN_DIR, planted)
+    with (planted / "events.py").open("a") as f:
+        f.write("\nimport pydantic\n")
+    assert _non_standalone_imports(planted) == {"events.py": {"pydantic"}}
+
+
+def test_plugin_package_targets_python_312() -> None:
+    import tomllib
+
+    config = tomllib.loads((SRC_ROOT.parent / "pyproject.toml").read_text())
+    targets = config["tool"]["ruff"]["per-file-target-version"]
+    assert targets["src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py"] == (
+        "py312"
+    )
+
+
+def _import_contracts() -> dict[str, dict[str, object]]:
+    import tomllib
+
+    config = tomllib.loads((SRC_ROOT.parent / "pyproject.toml").read_text())
+    return {c["name"]: c for c in config["tool"]["importlinter"]["contracts"]}
+
+
+def test_worker_import_contracts_are_declared() -> None:
+    contracts = _import_contracts()
+
+    agent = contracts["agent-above-services"]
+    assert agent["type"] == "forbidden"
+    assert agent["source_modules"] == ["pypsa_app.backend.agent"]
+    assert set(agent["forbidden_modules"]) == {
+        "pypsa_app.backend.database",
+        "pypsa_app.backend.models",
+        "pypsa_app.backend.auth",
+        "pypsa_app.backend.kernel",
+        "pypsa_app.backend.process",
+    }
+    assert agent["allow_indirect_imports"] is True
+    for gone in (
+        "agent-standalone",
+        "backend-never-imports-agent",
+        "contract-standalone",
+        "agent-stays-light",
+    ):
+        assert gone not in contracts
+
+    above = contracts["worker-above-backend"]
+    assert above["source_modules"] == ["pypsa_app.worker"]
+    assert set(above["forbidden_modules"]) == {"fastapi", "pypsa_app.backend.api"}
+
+    below = contracts["backend-never-imports-worker"]
+    assert below["source_modules"] == ["pypsa_app.backend"]
+    assert below["forbidden_modules"] == ["pypsa_app.worker"]
+    assert below["ignore_imports"] == [
+        "pypsa_app.backend.boot -> pypsa_app.worker.loop",
+    ]

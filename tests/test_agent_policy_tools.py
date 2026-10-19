@@ -11,27 +11,21 @@ with empty strings dropped.
 import shutil
 from pathlib import Path
 
-import httpx
 import pytest
 from pydantic_ai import ModelRetry
 
-from agent import policy_tools
-from agent.deps import TurnDeps
-from agent.registry import RegistryError
-from agent_contract.schemas import KnowledgeConfig
+from pypsa_app.backend.agent import policy_tools
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.registry import RegistryError
+from pypsa_app.backend.schemas.turn import KnowledgeConfig
+from tests.helpers.agent import bare_deps
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 
 @pytest.fixture
-async def deps():
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
-        )
+def deps() -> TurnDeps:
+    return bare_deps(knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)))
 
 
 def _with_registry(deps: TurnDeps, tmp_path: Path) -> Path:

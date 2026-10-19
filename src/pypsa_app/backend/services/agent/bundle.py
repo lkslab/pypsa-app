@@ -38,7 +38,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 import yaml
 from sqlalchemy import select
@@ -65,7 +65,14 @@ from pypsa_app.backend.kernel.workdir import (
     submission_reldir,
     write_submission_file,
 )
-from pypsa_app.backend.models import Project, Run, RunStatus
+from pypsa_app.backend.models import (
+    Project,
+    ProjectRole,
+    Run,
+    RunJobCauseClass,
+    RunStatus,
+)
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.referee.bundle import (
     DEFAULT_SCENARIO,
     Bundle,
@@ -140,11 +147,34 @@ if TYPE_CHECKING:
 
     from agent_contract.knowledge import Model
     from pypsa_app.backend.models import AgentSession, ComputeBackendRow, User
+    from pypsa_app.backend.policy import Access
 
 logger = logging.getLogger(__name__)
 
 MANIFEST_VERSION = 5
-BundleVerdict = Literal["pass", "fail", "infra-error"]
+BundleVerdict = Literal["pass", "fail", "infra-error", "transient"]
+
+
+def _failed_run_verdict(
+    run: Run,
+) -> tuple[BundleVerdict, str | None, str | None]:
+    """Verdict of a failed run's deciding job when an outage, not the study,
+    failed it, plus that job's cause class value and cause text (always set
+    together); ("fail", None, None) otherwise."""
+    job = failed_job_of(run)
+    if job is None or job.cause_class not in (
+        RunJobCauseClass.EXTERNAL_TRANSIENT,
+        RunJobCauseClass.SCHEDULER_INFRA,
+    ):
+        return "fail", None, None
+    verdict: BundleVerdict = (
+        "transient"
+        if job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+        else "infra-error"
+    )
+    cause = job.cause or f"{job.rule} failed: {job.cause_class.value}"
+    return verdict, job.cause_class.value, cause
+
 
 # A crashed run never produced artifacts to check, and the resume's existing
 # log tail already carries the failure detail. A failed run is checked
@@ -277,7 +307,7 @@ def _gate(
             f"'{resolved.model_id}'",
         )
 
-    if _extraction_declared(bundle) and not settings.agent_exec_active:
+    if _extraction_declared(bundle) and not settings.exec_active:
         verdict.fail(
             "extraction-disabled",
             "extraction scripts cannot run in this deployment, drop the "
@@ -690,9 +720,8 @@ def _materialize(
 def stage_bundle(
     db: Session,
     *,
-    user: User,
+    access: Access,
     session: AgentSession,
-    project: Project,
     registry: BackendRegistry,
     backend_id: uuid.UUID | None = None,
     backend_name: str | None = None,
@@ -700,9 +729,11 @@ def stage_bundle(
     """Gate the session's bundle and materialize the next submission in its
     own dir without dispatching it, so the agent can dry-run the fold first.
     `dispatch_staged` runs it; a bundle edited in between is refused there."""
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     _backend, _workflow, place = _resolve_place(
         db,
-        user=user,
+        user=access.user,
         project=project,
         registry=registry,
         backend_id=backend_id,
@@ -712,12 +743,11 @@ def stage_bundle(
     return _materialize(project, session.id, index, place)
 
 
-async def dispatch_staged(  # noqa: PLR0913 the run's whole address
+async def dispatch_staged(
     db: Session,
     *,
-    user: User,
+    access: Access,
     session: AgentSession,
-    project: Project,
     registry: BackendRegistry,
     submission: int,
     backend_id: uuid.UUID | None = None,
@@ -737,6 +767,8 @@ async def dispatch_staged(  # noqa: PLR0913 the run's whole address
     the dispatch: pypsa-eur reads a missing scenarios file as "no scenarios"
     without complaint, so a run row must never exist ahead of its files.
     """
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     try:
         manifest = read_manifest(project, session.id, submission)
     except OSError as exc:
@@ -750,7 +782,7 @@ async def dispatch_staged(  # noqa: PLR0913 the run's whole address
         raise BundleError(msg)
     backend, workflow, place = _resolve_place(
         db,
-        user=user,
+        user=access.user,
         project=project,
         registry=registry,
         backend_id=backend_id,
@@ -781,9 +813,7 @@ async def dispatch_staged(  # noqa: PLR0913 the run's whole address
         kind="bundle",
     )
     try:
-        run = await dispatch_run(
-            db, user=user, project=project, backend=backend, params=params
-        )
+        run = await dispatch_run(db, access=access, backend=backend, params=params)
     except DomainError as exc:
         msg = f"the submission could not be dispatched: {exc.detail}"
         raise BundleError(msg) from exc
@@ -795,12 +825,11 @@ async def dispatch_staged(  # noqa: PLR0913 the run's whole address
     )
 
 
-async def submit_bundle(  # noqa: PLR0913 the run's whole address
+async def submit_bundle(
     db: Session,
     *,
-    user: User,
+    access: Access,
     session: AgentSession,
-    project: Project,
     registry: BackendRegistry,
     backend_id: uuid.UUID | None = None,
     backend_name: str | None = None,
@@ -812,18 +841,16 @@ async def submit_bundle(  # noqa: PLR0913 the run's whole address
     if submission is None:
         submission = stage_bundle(
             db,
-            user=user,
+            access=access,
             session=session,
-            project=project,
             registry=registry,
             backend_id=backend_id,
             backend_name=backend_name,
         ).submission.index
     return await dispatch_staged(
         db,
-        user=user,
+        access=access,
         session=session,
-        project=project,
         registry=registry,
         submission=submission,
         backend_id=backend_id,
@@ -908,6 +935,17 @@ def _one_fail(code: str, msg: str) -> Verdict:
 
 
 _NETWORK_STAGES: tuple[NetworkStage, ...] = ("solved", "prepared")
+
+_VERDICT_PREFIX = "Bundle verdict: "
+
+
+def bundle_verdict(text: str) -> BundleVerdict | None:
+    """The verdict named by the header line of a `_verdict_block`, else None."""
+    first = text.split("\n", 1)[0]
+    value = first.removeprefix(_VERDICT_PREFIX).split(" (", 1)[0]
+    if first.startswith(_VERDICT_PREFIX) and value in get_args(BundleVerdict):
+        return cast("BundleVerdict", value)
+    return None
 
 
 @dataclass(frozen=True)
@@ -1011,7 +1049,7 @@ def _settle_scenario(
             )
         )
         if _extraction_declared(bundle):
-            if settings.agent_exec_active:
+            if settings.exec_active:
                 checks.merge(
                     run_extraction(bundle, workdir, network, extraction_dir / name)
                 )
@@ -1085,6 +1123,8 @@ class Settlement:
     checks: Verdict
     results: list[ScenarioResult]
     failed_scenarios: list[str]
+    # The deciding job's cause when an outage, not the study, failed the run.
+    cause: str | None = None
 
 
 def _settle(
@@ -1105,7 +1145,10 @@ def _settle(
         rule = f" in rule {job.rule}" if job is not None else ""
         checks.fail("scenario-failed", f"scenario '{name}' failed{rule}")
     if run.status == RunStatus.FAILED:
-        return Settlement("fail", checks, results, failed_scenarios)
+        failed, code, cause = _failed_run_verdict(run)
+        if code is not None and cause is not None:
+            checks.warn(code, cause)
+        return Settlement(failed, checks, results, failed_scenarios, cause)
     verdict: BundleVerdict = "fail" if checks.failed else "pass"
     return Settlement(verdict, checks, results, failed_scenarios)
 
@@ -1152,12 +1195,15 @@ def _verdict_block(
     submission: int | None,
     results: list[ScenarioResult],
     failed_scenarios: list[str] | None = None,
+    cause: str | None = None,
 ) -> str:
-    head = f"Bundle verdict: {verdict}"
+    head = f"{_VERDICT_PREFIX}{verdict}"
     if submission is not None:
         head += f" (submission {submission})"
     lines = [head]
-    if verdict != "pass" and checks is not None and checks.findings:
+    if cause:
+        lines.append(f"Cause: {cause}")
+    elif verdict != "pass" and checks is not None and checks.findings:
         lines.append(checks.fail_lines())
     if results:
         lines.append(_scenarios_line(results))
@@ -1255,6 +1301,7 @@ def _settle_resolved(
         submission,
         settlement.results,
         settlement.failed_scenarios,
+        settlement.cause,
     )
     return SettledBundleRun(text, settlement)
 
@@ -1402,6 +1449,7 @@ __all__ = [
     "build_submission",
     "bundle_run_key",
     "bundle_run_submission",
+    "bundle_verdict",
     "fold_base_config",
     "fold_scenarios",
     "gate_bundle",

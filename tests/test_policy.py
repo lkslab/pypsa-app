@@ -24,8 +24,11 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.policy import (
     ROLE_RANK,
     Access,
+    RoleRequiredError,
     effective_role,
     membership_role,
+    require,
+    resolved_role,
     satisfies,
     visible_projects_clause,
 )
@@ -44,6 +47,14 @@ def project(*, instance_visible: bool = False) -> Project:
     p = Project(name="p", instance_visible=instance_visible)
     p.id = uuid.uuid4()
     return p
+
+
+def _access(role: ProjectRole | None) -> Access:
+    return Access(user(), project(), role=role)
+
+
+def _held(access: Access) -> tuple[ProjectRole | None, bool]:
+    return access.role, access.via_admin
 
 
 def membered(p: Project, u: User, role: ProjectRole) -> Project:
@@ -70,49 +81,49 @@ def db(app_factory) -> Iterator[Session]:
             False,
             UserRole.MEMBER,
             UserStatus.ACTIVE,
-            Access(role=None, via_admin=False),
+            (None, False),
         ),
         (
             None,
             True,
             UserRole.MEMBER,
             UserStatus.ACTIVE,
-            Access(role=ProjectRole.VIEWER, via_admin=False),
+            (ProjectRole.VIEWER, False),
         ),
         (
             None,
             False,
             UserRole.ADMIN,
             UserStatus.ACTIVE,
-            Access(role=ProjectRole.OWNER, via_admin=True),
+            (ProjectRole.OWNER, True),
         ),
         (
             None,
             True,
             UserRole.ADMIN,
             UserStatus.ACTIVE,
-            Access(role=ProjectRole.OWNER, via_admin=True),
+            (ProjectRole.OWNER, True),
         ),
         (
             None,
             False,
             UserRole.MEMBER,
             UserStatus.PENDING,
-            Access(role=None, via_admin=False),
+            (None, False),
         ),
         (
             None,
             False,
             UserRole.MEMBER,
             UserStatus.DISABLED,
-            Access(role=None, via_admin=False),
+            (None, False),
         ),
         (
             None,
             True,
             UserRole.ADMIN,
             UserStatus.DISABLED,
-            Access(role=None, via_admin=False),
+            (None, False),
         ),
         # an explicit membership row wins over the admin bypass, at every rank,
         # for both a plain member and an admin
@@ -121,42 +132,42 @@ def db(app_factory) -> Iterator[Session]:
             False,
             UserRole.MEMBER,
             UserStatus.ACTIVE,
-            Access(role=ProjectRole.VIEWER, via_admin=False),
+            (ProjectRole.VIEWER, False),
         ),
         (
             ProjectRole.EDITOR,
             False,
             UserRole.MEMBER,
             UserStatus.ACTIVE,
-            Access(role=ProjectRole.EDITOR, via_admin=False),
+            (ProjectRole.EDITOR, False),
         ),
         (
             ProjectRole.OWNER,
             False,
             UserRole.MEMBER,
             UserStatus.ACTIVE,
-            Access(role=ProjectRole.OWNER, via_admin=False),
+            (ProjectRole.OWNER, False),
         ),
         (
             ProjectRole.VIEWER,
             False,
             UserRole.ADMIN,
             UserStatus.ACTIVE,
-            Access(role=ProjectRole.VIEWER, via_admin=False),
+            (ProjectRole.VIEWER, False),
         ),
         (
             ProjectRole.EDITOR,
             False,
             UserRole.ADMIN,
             UserStatus.ACTIVE,
-            Access(role=ProjectRole.EDITOR, via_admin=False),
+            (ProjectRole.EDITOR, False),
         ),
         (
             ProjectRole.OWNER,
             True,
             UserRole.MEMBER,
             UserStatus.ACTIVE,
-            Access(role=ProjectRole.OWNER, via_admin=False),
+            (ProjectRole.OWNER, False),
         ),
         # status gates a membership row too
         (
@@ -164,14 +175,14 @@ def db(app_factory) -> Iterator[Session]:
             False,
             UserRole.MEMBER,
             UserStatus.PENDING,
-            Access(role=None, via_admin=False),
+            (None, False),
         ),
         (
             ProjectRole.OWNER,
             False,
             UserRole.ADMIN,
             UserStatus.DISABLED,
-            Access(role=None, via_admin=False),
+            (None, False),
         ),
     ],
 )
@@ -181,14 +192,14 @@ def test_effective_role_matrix(
     instance_visible: bool,
     user_role: UserRole,
     status: UserStatus,
-    expected: Access,
+    expected: tuple[ProjectRole | None, bool],
 ) -> None:
     u = user(role=user_role, status=status)
     p = project(instance_visible=instance_visible)
     if member_role is not None:
         membered(p, u, member_role)
 
-    assert effective_role(u, p, instance_visible_enabled=True) == expected
+    assert _held(effective_role(u, p, instance_visible_enabled=True)) == expected
 
 
 # --- effective_role: the instance_visible_enabled flag itself -------------
@@ -198,8 +209,9 @@ def test_instance_visible_flag_on_plus_setting_enabled_gives_viewer() -> None:
     u = user()
     p = project(instance_visible=True)
 
-    assert effective_role(u, p, instance_visible_enabled=True) == Access(
-        role=ProjectRole.VIEWER, via_admin=False
+    assert _held(effective_role(u, p, instance_visible_enabled=True)) == (
+        ProjectRole.VIEWER,
+        False,
     )
 
 
@@ -207,17 +219,16 @@ def test_instance_visible_flag_on_plus_setting_disabled_gives_no_access() -> Non
     u = user()
     p = project(instance_visible=True)
 
-    assert effective_role(u, p, instance_visible_enabled=False) == Access(
-        role=None, via_admin=False
-    )
+    assert _held(effective_role(u, p, instance_visible_enabled=False)) == (None, False)
 
 
 def test_membership_still_wins_when_instance_visible_enabled_is_false() -> None:
     u = user()
     p = membered(project(instance_visible=True), u, ProjectRole.EDITOR)
 
-    assert effective_role(u, p, instance_visible_enabled=False) == Access(
-        role=ProjectRole.EDITOR, via_admin=False
+    assert _held(effective_role(u, p, instance_visible_enabled=False)) == (
+        ProjectRole.EDITOR,
+        False,
     )
 
 
@@ -227,7 +238,7 @@ def test_admin_with_an_explicit_editor_row_resolves_editor_not_owner() -> None:
 
     access = effective_role(admin, p, instance_visible_enabled=True)
 
-    assert access == Access(role=ProjectRole.EDITOR, via_admin=False)
+    assert _held(access) == (ProjectRole.EDITOR, False)
 
 
 def test_admin_without_a_row_resolves_owner_via_admin() -> None:
@@ -236,15 +247,16 @@ def test_admin_without_a_row_resolves_owner_via_admin() -> None:
 
     access = effective_role(admin, p, instance_visible_enabled=True)
 
-    assert access == Access(role=ProjectRole.OWNER, via_admin=True)
+    assert _held(access) == (ProjectRole.OWNER, True)
 
 
 def test_disabled_admin_resolves_no_access() -> None:
     admin = user(UserRole.ADMIN, UserStatus.DISABLED)
     p = project()
 
-    assert effective_role(admin, p, instance_visible_enabled=True) == Access(
-        role=None, via_admin=False
+    assert _held(effective_role(admin, p, instance_visible_enabled=True)) == (
+        None,
+        False,
     )
 
 
@@ -254,8 +266,9 @@ def test_local_modes_synthetic_system_admin_gets_the_same_admin_bypass() -> None
     system.id = uuid.uuid4()
     p = project()
 
-    assert effective_role(system, p, instance_visible_enabled=True) == Access(
-        role=ProjectRole.OWNER, via_admin=True
+    assert _held(effective_role(system, p, instance_visible_enabled=True)) == (
+        ProjectRole.OWNER,
+        True,
     )
 
 
@@ -286,13 +299,13 @@ def test_satisfies_orders_the_ladder() -> None:
         < ROLE_RANK[ProjectRole.OWNER]
     )
 
-    assert satisfies(Access(ProjectRole.OWNER), ProjectRole.VIEWER)
-    assert satisfies(Access(ProjectRole.OWNER), ProjectRole.EDITOR)
-    assert satisfies(Access(ProjectRole.OWNER), ProjectRole.OWNER)
-    assert satisfies(Access(ProjectRole.EDITOR), ProjectRole.VIEWER)
-    assert not satisfies(Access(ProjectRole.EDITOR), ProjectRole.OWNER)
-    assert not satisfies(Access(ProjectRole.VIEWER), ProjectRole.EDITOR)
-    assert not satisfies(Access(None), ProjectRole.VIEWER)
+    assert satisfies(_access(ProjectRole.OWNER), ProjectRole.VIEWER)
+    assert satisfies(_access(ProjectRole.OWNER), ProjectRole.EDITOR)
+    assert satisfies(_access(ProjectRole.OWNER), ProjectRole.OWNER)
+    assert satisfies(_access(ProjectRole.EDITOR), ProjectRole.VIEWER)
+    assert not satisfies(_access(ProjectRole.EDITOR), ProjectRole.OWNER)
+    assert not satisfies(_access(ProjectRole.VIEWER), ProjectRole.EDITOR)
+    assert not satisfies(_access(None), ProjectRole.VIEWER)
 
 
 # --- visible_projects_clause: the SQL twin --------------------------------
@@ -351,8 +364,9 @@ def test_visible_projects_clause_hides_from_admins_what_effective_role_would_gra
     )
 
     assert hidden.id not in visible_ids
-    assert effective_role(admin, hidden, instance_visible_enabled=True) == Access(
-        role=ProjectRole.OWNER, via_admin=True
+    assert _held(effective_role(admin, hidden, instance_visible_enabled=True)) == (
+        ProjectRole.OWNER,
+        True,
     )
 
 
@@ -394,3 +408,55 @@ def test_visible_projects_clause_excludes_instance_visible_when_disabled(
 
     assert visible_ids == {mine.id}
     assert visible_to_all.id not in visible_ids
+
+
+def test_resolved_role_returns_the_role() -> None:
+    assert resolved_role(_access(ProjectRole.EDITOR)) is ProjectRole.EDITOR
+
+
+def test_resolved_role_raises_on_a_none_role() -> None:
+    with pytest.raises(AssertionError):
+        resolved_role(_access(None))
+
+
+# --- effective_role carries what it resolved -------------------------------
+
+
+def test_effective_role_returns_the_user_and_project_it_was_given() -> None:
+    u = user()
+    p = membered(project(), u, ProjectRole.EDITOR)
+
+    access = effective_role(u, p, instance_visible_enabled=True)
+
+    assert access.user is u
+    assert access.project is p
+
+
+def test_effective_role_carries_user_and_project_with_no_role() -> None:
+    u = user(status=UserStatus.DISABLED)
+    p = project()
+
+    access = effective_role(u, p, instance_visible_enabled=True)
+
+    assert access.role is None
+    assert access.user is u
+    assert access.project is p
+
+
+# --- require ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", [ProjectRole.EDITOR, ProjectRole.OWNER])
+def test_require_editor_passes_editor_and_owner(role: ProjectRole) -> None:
+    require(_access(role), ProjectRole.EDITOR)
+
+
+@pytest.mark.parametrize("role", [ProjectRole.VIEWER, None])
+def test_require_editor_refuses_viewer_and_none_with_403(
+    role: ProjectRole | None,
+) -> None:
+    with pytest.raises(RoleRequiredError) as exc:
+        require(_access(role), ProjectRole.EDITOR)
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail == "You need the editor role on this project."

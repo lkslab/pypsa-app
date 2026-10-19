@@ -22,7 +22,7 @@ from runner.backend import (
 from runner.caching import storage_prefix_path
 from runner.config import RunnerConfig
 from runner.models import JobCreate
-from runner.plugin import DEPLOYED_PLUGIN_PATH
+from runner.plugin import plugin_files
 from runner.settings import VmSettings
 from runner.transport import CommandResult
 from tests.runner.fakes import FakeTransport
@@ -167,12 +167,12 @@ class TestCreate:
         cdir = str(control.control_dir(WORKDIR, JOB_ID))
         expected = {
             f"{cdir}/{control.GIT_FILE}",
-            f"{cdir}/{control.PLUGIN_DIR}/{DEPLOYED_PLUGIN_PATH}",
+            *(f"{cdir}/{control.PLUGIN_DIR}/{relpath}" for relpath in plugin_files()),
             f"{cdir}/{control.RUN_SCRIPT}",
         }
         # `_RecordingTransport.spawn_detached` also drops a pid file, standing
         # in for the wrapper process actually starting. `create` itself only
-        # ever writes the three files above.
+        # ever writes the files above.
         assert set(transport.files) == {*expected, f"{cdir}/{control.PID_FILE}"}
 
     async def test_git_json_records_sha_and_dirty(self) -> None:
@@ -439,7 +439,6 @@ class TestCancel:
 
         assert (JOB_ID, False) in transport.terminated
         assert (JOB_ID, True) in transport.terminated
-        assert any(cmd.startswith("scancel:") for cmd in transport.commands)
         assert result.state == "exited"
 
     async def test_is_a_no_op_once_already_exited(self) -> None:

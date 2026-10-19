@@ -1,10 +1,7 @@
-"""`services.runs.control`: cancel settles the row first, `stop_job` and
-`stop_cancelled_run` are the best-effort follow-up.
+"""Tests for `services.runs.control`, where cancel flags a held run or settles an unheld
+one.
 
-Server mode's local sentinel executes in the worker container, not this API
-process, so stopping or deleting by a stale pid here could hit an unrelated
-process on this host. Both skip the backend call for that one case. Local
-mode's own local run has no such split, so the calls still fire there.
+`stop_job` is the best-effort follow-up.
 """
 
 import logging
@@ -12,10 +9,11 @@ import uuid
 
 import pytest
 from fastapi import FastAPI
-from prefect.client.orchestration import get_client
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import jobs
+from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
@@ -27,11 +25,8 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
-from pypsa_app.backend.tasks import run_flow
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.flows import new_flow_run
-
-pytestmark = pytest.mark.prefect
+from tests.helpers.users import editor_access
 
 
 @pytest.fixture
@@ -39,9 +34,10 @@ def app(app_factory) -> FastAPI:
     return app_factory()
 
 
-def _local_run(db: Session, registry: BackendRegistry) -> Run:
-    """A RUNNING run on a registered `local`-type backend, id'd by a real,
-    never-executed flow run so the Prefect cancel has something to act on."""
+def _local_run(
+    db: Session, registry: BackendRegistry, status: RunStatus = RunStatus.RUNNING
+) -> Run:
+    """A run on a registered `local`-type backend, with its job open and unclaimed."""
     project = Project(name="p")
     db.add(project)
     db.commit()
@@ -51,25 +47,18 @@ def _local_run(db: Session, registry: BackendRegistry) -> Run:
     db.commit()
     registry.register(backend)
 
-    flow_run = new_flow_run(run_flow.run_workflow_flow)
     run = Run(
-        id=flow_run.id,
+        id=uuid.uuid4(),
         backend_id=backend.id,
         project_id=project.id,
         workflow="https://example.invalid/wf",
-        status=RunStatus.RUNNING,
+        status=status,
     )
     db.add(run)
+    jobs.enqueue(db, "run", run.id, group_key=f"project:{project.id}")
     db.commit()
     db.refresh(run)
     return run
-
-
-def _flow_run_state_type(run_id) -> str:
-    with get_client(sync_client=True) as client:
-        flow_run = client.read_flow_run(run_id)
-    assert flow_run.state is not None
-    return flow_run.state.type.value
 
 
 def _load(run_id: uuid.UUID) -> Run:
@@ -78,6 +67,15 @@ def _load(run_id: uuid.UUID) -> Run:
         assert row is not None
         fresh.expunge(row)
         return row
+
+
+def _hold(db: Session, run: Run) -> None:
+    """Claim the run's job under a fake instance, without executing it."""
+    db.commit()
+    with new_session() as claimer:
+        job = claim_job(claimer, kinds=("run",), claimed_by=uuid.uuid4())
+    assert job is not None
+    assert job.ref_id == run.id
 
 
 def test_cancel_running_settles_the_row_and_stops_the_job_only(
@@ -89,11 +87,10 @@ def test_cancel_running_settles_the_row_and_stops_the_job_only(
     run.callback_url = "https://example.invalid/hook"
     db.commit()
 
-    outcome = control.cancel_run(db, run)
+    outcome = control.cancel_run(db, editor_access(run.project), run)
 
     assert outcome is not None
     assert outcome.callback is not None
-    assert outcome.prefect_cancel is False
     row = _load(run.id)
     assert row.status == RunStatus.CANCELLED
     assert row.status_reason is None
@@ -101,10 +98,10 @@ def test_cancel_running_settles_the_row_and_stops_the_job_only(
     assert row.completed_at is not None
     assert fake.cancelled == []
 
-    control.stop_cancelled_run(run.id, prefect_cancel=outcome.prefect_cancel)
+    control.stop_job(run.id)
 
     assert fake.cancelled == [str(run.id)]
-    assert _flow_run_state_type(run.id) != "CANCELLING"
+    assert jobs.open_job(db, "run", run.id) is None
 
 
 def test_cancel_queued_leaves_started_at_null(
@@ -115,14 +112,14 @@ def test_cancel_queued_leaves_started_at_null(
     run.status = RunStatus.QUEUED
     db.commit()
 
-    assert control.cancel_run(db, run) is not None
+    assert control.cancel_run(db, editor_access(run.project), run) is not None
 
     row = _load(run.id)
     assert row.status == RunStatus.CANCELLED
     assert row.started_at is None
 
 
-def test_cancel_queued_also_cancels_the_flow_run(
+def test_cancel_queued_settles_the_row_and_stops_the_job(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(monkeypatch, FakeComputeBackend())
@@ -130,14 +127,52 @@ def test_cancel_queued_also_cancels_the_flow_run(
     run.status = RunStatus.QUEUED
     db.commit()
 
-    outcome = control.cancel_run(db, run)
+    outcome = control.cancel_run(db, editor_access(run.project), run)
 
     assert outcome is not None
-    assert outcome.prefect_cancel is True
-    control.stop_cancelled_run(run.id, prefect_cancel=outcome.prefect_cancel)
+    control.stop_job(run.id)
     assert fake.cancelled == [str(run.id)]
-    assert _flow_run_state_type(run.id) == "CANCELLING"
     assert _load(run.id).status == RunStatus.CANCELLED
+
+
+def test_cancel_and_follow_up_schedules_nothing_when_the_transition_is_lost(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry)
+    with new_session() as other:
+        row = other.get(Run, run.id)
+        assert row is not None
+        row.status = RunStatus.FAILED
+        other.commit()
+    scheduled: list[tuple[object, ...]] = []
+
+    response = control.cancel_and_follow_up(
+        db,
+        editor_access(run.project),
+        run,
+        add_task=lambda *args, **kwargs: scheduled.append(args),
+    )
+
+    assert response.message == "Run already finished"
+    assert scheduled == []
+
+
+def test_cancel_and_follow_up_schedules_the_stop_after_a_won_cancel(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry)
+    scheduled: list[tuple[object, ...]] = []
+
+    control.cancel_and_follow_up(
+        db,
+        editor_access(run.project),
+        run,
+        add_task=lambda *args, **kwargs: scheduled.append(args),
+    )
+
+    assert scheduled == [(control.stop_job, run.id)]
 
 
 def test_cancel_loses_to_a_terminal_write_from_another_session(
@@ -152,7 +187,7 @@ def test_cancel_loses_to_a_terminal_write_from_another_session(
         row.status_reason = "boom"
         other.commit()
 
-    assert control.cancel_run(db, run) is None
+    assert control.cancel_run(db, editor_access(run.project), run) is None
 
     row = _load(run.id)
     assert row.status == RunStatus.FAILED
@@ -173,39 +208,25 @@ def test_delete_run_in_local_mode_fires_the_backend_delete(
     assert fake.deleted == [str(run_id)]
 
 
-def test_stop_job_on_the_local_sentinel_in_server_mode_skips_the_backend_call(
+def test_delete_run_settles_an_active_run_cancelled_and_closes_its_job(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
-    run = _local_run(db, app.state.backend_registry)
-    monkeypatch.setattr(settings_module.settings, "mode", "server")
-
-    control.stop_job(run.id)
-
-    assert fake.cancelled == []
-
-
-def test_delete_run_on_the_local_sentinel_in_server_mode_skips_the_backend_call(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
+    install_fake_backend(monkeypatch, FakeComputeBackend())
     registry = app.state.backend_registry
     run = _local_run(db, registry)
-    monkeypatch.setattr(settings_module.settings, "mode", "server")
+    run_id = run.id
 
     control.delete_run(db, run, registry)
 
-    assert fake.deleted == []
+    assert db.get(Run, run_id) is None
+    assert jobs.open_job(db, "run", run_id) is None
 
 
-def test_stop_job_on_a_non_local_backend_in_server_mode_still_calls_it(
+def test_stop_job_asks_the_backend_in_server_mode(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Skipping applies only to the local sentinel."""
     fake = install_fake_backend(monkeypatch, FakeComputeBackend())
     run = _local_run(db, app.state.backend_registry)
-    run.backend.type = BackendType.SLURM_SSH
-    db.commit()
     monkeypatch.setattr(settings_module.settings, "mode", "server")
 
     control.stop_job(run.id)
@@ -246,3 +267,96 @@ def test_stop_job_on_a_vanished_job_returns_quietly(
         control.stop_job(run.id)
 
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_cancel_of_an_unclaimed_queued_run_settles_it_and_schedules_the_stop(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry, RunStatus.QUEUED)
+    run.callback_url = "https://example.invalid/hook"
+    db.commit()
+    scheduled: list[tuple[object, ...]] = []
+
+    response = control.cancel_and_follow_up(
+        db,
+        editor_access(run.project),
+        run,
+        add_task=lambda *args, **kwargs: scheduled.append(args),
+    )
+
+    assert response.message == "Run cancelled"
+    assert _load(run.id).status == RunStatus.CANCELLED
+    assert jobs.open_job(db, "run", run.id) is None
+    assert [task[0] for task in scheduled] == [
+        control.stop_job,
+        control.send_pending,
+    ]
+
+
+def test_cancel_of_a_held_run_only_flags_the_job(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry)
+    run.callback_url = "https://example.invalid/hook"
+    db.commit()
+    _hold(db, run)
+    scheduled: list[tuple[object, ...]] = []
+
+    response = control.cancel_and_follow_up(
+        db,
+        editor_access(run.project),
+        run,
+        add_task=lambda *args, **kwargs: scheduled.append(args),
+    )
+
+    assert response.message == "Run cancellation requested"
+    assert scheduled == []
+    assert fake.cancelled == []
+    assert _load(run.id).status == RunStatus.RUNNING
+    job = jobs.open_job(db, "run", run.id)
+    assert job is not None
+    assert job.cancel_requested is True
+    outcome = control.cancel_run(db, editor_access(run.project), run)
+    assert outcome == control.CancelOutcome(None, settled=False)
+
+
+def test_cancel_of_a_run_with_an_expired_lease_settles_it(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry)
+    _hold(db, run)
+    job = jobs.open_job(db, "run", run.id)
+    assert job is not None
+    job.lease_until = job.created_at
+    db.commit()
+
+    outcome = control.cancel_run(db, editor_access(run.project), run)
+
+    assert outcome is not None
+    assert outcome.settled is True
+    assert _load(run.id).status == RunStatus.CANCELLED
+
+
+def test_cancel_of_a_terminal_run_is_a_no_op(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry, RunStatus.COMPLETED)
+    assert jobs.mark_done(db, "run", run.id)
+    db.commit()
+    scheduled: list[tuple[object, ...]] = []
+
+    response = control.cancel_and_follow_up(
+        db,
+        editor_access(run.project),
+        run,
+        add_task=lambda *args, **kwargs: scheduled.append(args),
+    )
+
+    assert response.message == "Run already finished"
+    assert scheduled == []
+    assert fake.cancelled == []
+    assert _load(run.id).status == RunStatus.COMPLETED

@@ -28,3 +28,7 @@ def test_health_ok(anon: httpx.Client) -> None:
         check["status"] in {"healthy", "skipped", "unconfined"}
         for check in body["checks"].values()
     )
+
+    # The worker container's heartbeat rows are what the api's probe reads.
+    assert body["checks"]["worker"]["status"] == "healthy"
+    assert "prefect" not in body["checks"]
