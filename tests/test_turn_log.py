@@ -9,13 +9,20 @@ from collections.abc import AsyncIterator
 import pytest
 import redis.asyncio as aioredis
 
+from pypsa_app.backend.schemas.turn_events import (
+    DoneEvent,
+    FailureEvent,
+    TextDeltaEvent,
+)
 from pypsa_app.backend.services.agent import turn_log as turn_log_module
 from pypsa_app.backend.services.agent.turn_log import (
     LOG_TTL,
     LogEntry,
+    LogFrame,
     MemoryTurnLog,
     RedisTurnLog,
     TurnLog,
+    frame_of,
 )
 
 
@@ -48,13 +55,43 @@ async def turn_log(request: pytest.FixtureRequest) -> AsyncIterator[TurnLog]:
 
 
 def _entries(*seqs: int) -> list[LogEntry]:
-    return [LogEntry(seq=s, event="text", data={"n": s}) for s in seqs]
+    return [LogEntry(seq=s, event=TextDeltaEvent(delta=str(s))) for s in seqs]
+
+
+def _frames(*seqs: int) -> list[LogFrame]:
+    return [frame_of(e) for e in _entries(*seqs)]
+
+
+def test_a_frame_carries_the_event_name_and_json_with_the_event_key() -> None:
+    frame = frame_of(LogEntry(4, FailureEvent(kind="timeout", message="slow")))
+
+    assert frame == LogFrame(
+        4,
+        "failure",
+        '{"event":"failure","kind":"timeout","message":"slow","status":null}',
+    )
+
+
+async def test_frames_round_trip_without_validation(turn_log: TurnLog) -> None:
+    turn = uuid.uuid4()
+    await turn_log.append(
+        turn,
+        [
+            LogEntry(1, TextDeltaEvent(delta="x")),
+            LogEntry(2, DoneEvent(outcome="error")),
+        ],
+    )
+
+    assert await turn_log.read_after(turn, 0) == [
+        LogFrame(1, "text-delta", '{"event":"text-delta","delta":"x"}'),
+        LogFrame(2, "done", '{"event":"done","outcome":"error"}'),
+    ]
 
 
 async def test_append_then_read_returns_entries_in_order(turn_log: TurnLog) -> None:
     turn = uuid.uuid4()
     await turn_log.append(turn, _entries(1, 2, 3))
-    assert await turn_log.read_after(turn, 0) == _entries(1, 2, 3)
+    assert await turn_log.read_after(turn, 0) == _frames(1, 2, 3)
 
 
 async def test_reappend_is_a_noop(turn_log: TurnLog) -> None:
@@ -63,13 +100,13 @@ async def test_reappend_is_a_noop(turn_log: TurnLog) -> None:
     await turn_log.append(turn, _entries(1, 2, 3))
     await turn_log.append(turn, _entries(2))
     await turn_log.append(turn, _entries(3, 4))
-    assert await turn_log.read_after(turn, 0) == _entries(1, 2, 3, 4)
+    assert await turn_log.read_after(turn, 0) == _frames(1, 2, 3, 4)
 
 
 async def test_read_after_excludes_the_given_seq(turn_log: TurnLog) -> None:
     turn = uuid.uuid4()
     await turn_log.append(turn, _entries(1, 2, 3))
-    assert await turn_log.read_after(turn, 2) == _entries(3)
+    assert await turn_log.read_after(turn, 2) == _frames(3)
     assert await turn_log.read_after(turn, 3) == []
 
 
@@ -79,7 +116,7 @@ async def test_wait_after_returns_on_concurrent_append(turn_log: TurnLog) -> Non
     await asyncio.sleep(0.2)
     assert not waiter.done()
     await turn_log.append(turn, _entries(1))
-    assert await asyncio.wait_for(waiter, 5.0) == _entries(1)
+    assert await asyncio.wait_for(waiter, 5.0) == _frames(1)
 
 
 async def test_wait_after_returns_at_once_when_entries_exist(
@@ -87,7 +124,7 @@ async def test_wait_after_returns_at_once_when_entries_exist(
 ) -> None:
     turn = uuid.uuid4()
     await turn_log.append(turn, _entries(1, 2))
-    assert await turn_log.wait_after(turn, 1, 10.0) == _entries(2)
+    assert await turn_log.wait_after(turn, 1, 10.0) == _frames(2)
 
 
 async def test_wait_after_times_out_empty(turn_log: TurnLog) -> None:
@@ -103,8 +140,8 @@ async def test_turns_are_isolated(turn_log: TurnLog) -> None:
     a, b = uuid.uuid4(), uuid.uuid4()
     await turn_log.append(a, _entries(1))
     await turn_log.append(b, _entries(1, 2))
-    assert await turn_log.read_after(a, 0) == _entries(1)
-    assert await turn_log.read_after(b, 0) == _entries(1, 2)
+    assert await turn_log.read_after(a, 0) == _frames(1)
+    assert await turn_log.read_after(b, 0) == _frames(1, 2)
 
 
 async def test_memory_log_prunes_turns_untouched_past_the_ttl(
@@ -119,7 +156,7 @@ async def test_memory_log_prunes_turns_untouched_past_the_ttl(
     await log.append(fresh, _entries(1))
 
     assert await log.read_after(old, 0) == []
-    assert await log.read_after(fresh, 0) == _entries(1)
+    assert await log.read_after(fresh, 0) == _frames(1)
 
 
 @pytest.mark.skipif(
@@ -161,4 +198,4 @@ async def test_memory_waiter_on_another_loop_is_woken() -> None:
     await log.append(turn, _entries(1))
     await asyncio.to_thread(thread.join, 5.0)
     assert not thread.is_alive()
-    assert result == [_entries(1)]
+    assert result == [_frames(1)]

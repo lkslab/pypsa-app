@@ -846,7 +846,7 @@ describe("shell header chat toggle", () => {
   it("closes the live stream while hidden and reattaches to the same message on reveal", async () => {
     vi.stubGlobal("EventSource", ScriptedEventSource)
     ScriptedEventSource.instances = []
-    ScriptedEventSource.script = [["text-delta", { delta: "Replayed answer." }]]
+    ScriptedEventSource.script = [{ event: "text-delta", delta: "Replayed answer." }]
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     http.route("/api/v1/agent/sessions/s1", {
       ...session("s1", "Grid capacity", ALPHA),

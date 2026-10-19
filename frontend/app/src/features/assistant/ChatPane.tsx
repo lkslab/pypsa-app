@@ -26,7 +26,7 @@ import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "
 
 /**
  * One conversation. The turns so far, the turn in flight, and the composer.
- * A project id scopes the tool-effects table (workdir, workflow status) a streamed tool call refreshes; this pane's own session and
+ * A project id scopes the caches a streamed tool result's `touched` resources refresh, while this pane's own session and
  * message queries key off `sessionId` alone. An `initialMessage` is the first
  * message of a just-created session, sent once on mount then cleared by the
  * parent through `onInitialSent`.
@@ -135,12 +135,10 @@ export function ChatPane({
 
   // Hand a finished turn over to its persisted message. The id guards on entry and
   // on clear stop a second refetch and keep a send that lands mid-refetch armed.
-  // Only the messages list and this session's own detail refresh here - a tool
-  // call's own effects (report writes, charts, workdir changes, …) are
-  // caught live through the tool-effects table inside useAgentTurn instead.
+  // Only the messages list and this session's detail refresh here, a tool result's `touched` resources refresh live in useAgentTurn through `effectKeys`.
   useEffect(() => {
     if (!liveMessageId) return
-    if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
+    if (turn.status === "idle" || turn.status === "streaming") return
     finishedRef.current.add(liveMessageId)
     if (turn.error) liveErrorsRef.current.set(liveMessageId, { error: turn.error, configError: turn.configError })
     handoverPendingRef.current = true

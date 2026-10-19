@@ -16,11 +16,11 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import AgentSession, ProjectRole, Report
 from pypsa_app.backend.policy import require
-from pypsa_app.backend.schemas.agent import AgentReportResponse
 from pypsa_app.backend.services.agent.errors import (
     ReportConflictError,
     ReportNotInProjectError,
 )
+from pypsa_app.backend.services.agent.results import AgentReportResponse
 from pypsa_app.backend.services.reports.report import (
     ReportSnippetNotFoundError,
     edit_report,

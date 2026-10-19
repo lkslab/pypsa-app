@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from agent_contract.skills import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
 from pypsa_app.backend.agent.context import (
     CONTEXT_ROOT,
     DEFAULT_REQUEST_LIMIT,
@@ -15,6 +14,7 @@ from pypsa_app.backend.agent.context import (
     check_skill_names,
     load_tree,
 )
+from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
 from tests.helpers.agent import STUDY_HEADINGS, study_sections
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"

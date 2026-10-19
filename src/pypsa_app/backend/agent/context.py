@@ -26,7 +26,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, Field, ValidationError
 
-from agent_contract.skills import LOAD_TOOL_NAME, SKILL_NAMES
+from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, SKILL_NAMES
 
 # A subagent config's request budget when its frontmatter names none.
 DEFAULT_REQUEST_LIMIT = 12
@@ -412,7 +412,7 @@ def check_skill_names(tree: ContextTree) -> None:
     missing = sorted(SKILL_NAMES - tree.skill_names)
     extra = sorted(tree.skill_names - SKILL_NAMES)
     msg = (
-        "the context tree's skills differ from agent_contract.skills.SKILL_NAMES: "
+        "the context tree's skills differ from schemas.agent.SKILL_NAMES: "
         f"missing from the tree {missing}, not in SKILL_NAMES {extra}"
     )
     raise RuntimeError(msg)

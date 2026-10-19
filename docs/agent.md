@@ -45,8 +45,13 @@ Policy Context section cites real targets and rules instead of the model's memor
 
 ## Tools
 
-A model-facing tool must cross the auth boundary (a service call with the turn's `Access`), emit a UI-rendered
-ref event, or be a reliability-critical structured op; anything else is skill instructions plus
+Every tool registers through `effects.tool(toolset, touches=frozenset({...}), ...)`, stating the
+resources a call can change, an empty set included; `tools.py` fails at import for an undeclared
+tool. The turn stream carries the set on each `tool-result` as `touched`, and the frontend
+invalidates the matching caches.
+
+A model-facing tool must cross the auth boundary (a service call with the turn's `Access`), add a UI-rendered
+part, or be a reliability-critical structured op; anything else is skill instructions plus
 exec. Analysis is the exec path (`run_python` over the project's records); actions the app must own
 stay typed. Each current family stands on at least one leg:
 
@@ -66,8 +71,8 @@ stay typed. Each current family stands on at least one leg:
   alone would not give: the host-side verified read, and the write refusals while a run is live.
 - Report (`read_report`, `edit_report`, `save_report`): reliability-critical structured ops, with an
   `updated_at` token guarding concurrent edits, and a ref the UI renders.
-- Charts (`list_chart_sources`, `create_chart`): UI-rendered ref events.
-- `list_networks`: auth boundary and ref event, since it returns the ref strings the UI renders.
+- Charts (`list_chart_sources`, `create_chart`): the result adds a chart part the UI renders.
+- `list_networks`: auth boundary and ref strings, since it returns the ref strings the UI renders.
 - Knowledge (`list_topics`, `get_topic_card`, `get_data_quality`, ...) and policy
   (`get_policy_coverage`, `query_policy`): reliability-critical structured ops. Each is the
   per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does
@@ -96,6 +101,14 @@ replica serves the SSE from it, resuming on `Last-Event-ID`. One open (queued or
 session, enforced by a partial unique index. Cancel is a flag on the turn's job: the api settles an
 unclaimed job `cancelled` at once and leaves a held one to its worker, which sees the flag within
 seconds. The reaper interrupts a turn whose job heartbeat is older than 30 s.
+
+The turn stream is typed. `schemas/turn_events.py` defines the eight wire events (`snapshot`,
+`text-delta`, `part`, `tool-result`, `usage`, `title`, `failure`, `done`) and `WireEvent`, their
+discriminated union. The agent yields wire events plus signals only the sink reads (`History`,
+`DelegationEnd`, `TitleProposed`, `Compacted`, `NewPart`, defined in `services/agent/turn_sink.py`);
+`TurnSink` is the one fold over the message's parts and the only writer of `title` and `done`. A
+failure's `message` is user-facing, built where the exception is caught (`loop.failure_message`),
+so the frontend shows it as sent.
 
 Report cell runs take the same shape: the api inserts a `report_runs` row (one running per
 report, partial unique index) and a `cell_run` job, the worker runs the cells and lands each event

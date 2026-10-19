@@ -42,6 +42,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorResponse
+from pypsa_app.backend.schemas.turn_events import DoneEvent, TextDeltaEvent
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.artifacts import (
@@ -1484,7 +1485,7 @@ def test_events_for_finished_turn_replays_done(agent_client, db: Session) -> Non
         "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={finished.id}"
     ) as resp:
         body = "".join(chunk for chunk in resp.iter_text())
-    assert body == "event: done\ndata: {}\n\n"
+    assert body == 'event: done\ndata: {"event":"done","outcome":"complete"}\n\n'
 
 
 def test_events_for_streaming_row_resume_from_the_log_and_leave_the_row(
@@ -1503,8 +1504,8 @@ def test_events_for_streaming_row_resume_from_the_log_and_leave_the_row(
         app.state.turn_log.append(
             live.id,
             [
-                LogEntry(1, "text-delta", {"delta": "a"}),
-                LogEntry(2, "done", {}),
+                LogEntry(1, TextDeltaEvent(delta="a")),
+                LogEntry(2, DoneEvent(outcome="complete")),
             ],
         )
     )
@@ -1515,7 +1516,9 @@ def test_events_for_streaming_row_resume_from_the_log_and_leave_the_row(
         headers={"Last-Event-ID": "1"},
     ) as resp:
         body = "".join(chunk for chunk in resp.iter_text())
-    assert body == "id: 2\nevent: done\ndata: {}\n\n"
+    assert body == (
+        'id: 2\nevent: done\ndata: {"event":"done","outcome":"complete"}\n\n'
+    )
 
     db.refresh(live)
     assert live.status == "streaming"

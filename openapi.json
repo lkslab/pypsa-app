@@ -2099,6 +2099,24 @@
     "title": "DirectoryListingResponse",
     "type": "object"
    },
+   "DoneEvent": {
+    "properties": {
+     "event": {
+      "const": "done",
+      "default": "done",
+      "title": "Event",
+      "type": "string"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/Outcome"
+     }
+    },
+    "required": [
+     "outcome"
+    ],
+    "title": "DoneEvent",
+    "type": "object"
+   },
    "Encoding": {
     "description": "Which frame column sits on x, which splits series, and whether x is time.",
     "properties": {
@@ -2132,6 +2150,49 @@
     },
     "title": "Encoding",
     "type": "object"
+   },
+   "FailureEvent": {
+    "properties": {
+     "event": {
+      "const": "failure",
+      "default": "failure",
+      "title": "Event",
+      "type": "string"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/FailureKind"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     }
+    },
+    "required": [
+     "kind",
+     "message"
+    ],
+    "title": "FailureEvent",
+    "type": "object"
+   },
+   "FailureKind": {
+    "enum": [
+     "budget",
+     "provider",
+     "timeout",
+     "refused"
+    ],
+    "type": "string"
    },
    "FeedbackAdminResponse": {
     "description": "One feedback row as the admin listing sees it, with the rater's\nusername and the ratings-only conversation snapshot.",
@@ -3810,6 +3871,82 @@
     "title": "NetworkUploadUrlRequest",
     "type": "object"
    },
+   "Outcome": {
+    "enum": [
+     "complete",
+     "error",
+     "cancelled",
+     "interrupted"
+    ],
+    "type": "string"
+   },
+   "PartEvent": {
+    "description": "A part set at ``index``, appended when new and replaced when it exists.",
+    "properties": {
+     "event": {
+      "const": "part",
+      "default": "part",
+      "title": "Event",
+      "type": "string"
+     },
+     "index": {
+      "title": "Index",
+      "type": "integer"
+     },
+     "part": {
+      "discriminator": {
+       "mapping": {
+        "change-card": "#/components/schemas/ChangeCardPart",
+        "chart": "#/components/schemas/ChartPart",
+        "compaction": "#/components/schemas/CompactionPart",
+        "report-ref": "#/components/schemas/ReportRefPart",
+        "run-ref": "#/components/schemas/RunRefPart",
+        "skill": "#/components/schemas/SkillPart",
+        "task-ref": "#/components/schemas/TaskRefPart",
+        "text": "#/components/schemas/TextPart",
+        "tool-call": "#/components/schemas/ToolCallPart"
+       },
+       "propertyName": "type"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/TextPart"
+       },
+       {
+        "$ref": "#/components/schemas/SkillPart"
+       },
+       {
+        "$ref": "#/components/schemas/ToolCallPart"
+       },
+       {
+        "$ref": "#/components/schemas/RunRefPart"
+       },
+       {
+        "$ref": "#/components/schemas/TaskRefPart"
+       },
+       {
+        "$ref": "#/components/schemas/ChangeCardPart"
+       },
+       {
+        "$ref": "#/components/schemas/ChartPart"
+       },
+       {
+        "$ref": "#/components/schemas/ReportRefPart"
+       },
+       {
+        "$ref": "#/components/schemas/CompactionPart"
+       }
+      ],
+      "title": "Part"
+     }
+    },
+    "required": [
+     "index",
+     "part"
+    ],
+    "title": "PartEvent",
+    "type": "object"
+   },
    "PasswordChangeRequest": {
     "description": "Body for a signed-in user changing their own password.",
     "properties": {
@@ -4794,6 +4931,18 @@
     ],
     "title": "ReportUpdate",
     "type": "object"
+   },
+   "Resource": {
+    "enum": [
+     "runs",
+     "session",
+     "project-contents",
+     "workflow",
+     "workdir",
+     "networks",
+     "reports"
+    ],
+    "type": "string"
    },
    "RuleAggregate": {
     "description": "Per-rule roll-up of a run's job rows.",
@@ -6057,6 +6206,71 @@
     "title": "SkillPart",
     "type": "object"
    },
+   "SnapshotEvent": {
+    "description": "The parts folded so far, sent first to a fresh joiner.",
+    "properties": {
+     "event": {
+      "const": "snapshot",
+      "default": "snapshot",
+      "title": "Event",
+      "type": "string"
+     },
+     "parts": {
+      "items": {
+       "discriminator": {
+        "mapping": {
+         "change-card": "#/components/schemas/ChangeCardPart",
+         "chart": "#/components/schemas/ChartPart",
+         "compaction": "#/components/schemas/CompactionPart",
+         "report-ref": "#/components/schemas/ReportRefPart",
+         "run-ref": "#/components/schemas/RunRefPart",
+         "skill": "#/components/schemas/SkillPart",
+         "task-ref": "#/components/schemas/TaskRefPart",
+         "text": "#/components/schemas/TextPart",
+         "tool-call": "#/components/schemas/ToolCallPart"
+        },
+        "propertyName": "type"
+       },
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/TextPart"
+        },
+        {
+         "$ref": "#/components/schemas/SkillPart"
+        },
+        {
+         "$ref": "#/components/schemas/ToolCallPart"
+        },
+        {
+         "$ref": "#/components/schemas/RunRefPart"
+        },
+        {
+         "$ref": "#/components/schemas/TaskRefPart"
+        },
+        {
+         "$ref": "#/components/schemas/ChangeCardPart"
+        },
+        {
+         "$ref": "#/components/schemas/ChartPart"
+        },
+        {
+         "$ref": "#/components/schemas/ReportRefPart"
+        },
+        {
+         "$ref": "#/components/schemas/CompactionPart"
+        }
+       ]
+      },
+      "title": "Parts",
+      "type": "array"
+     }
+    },
+    "required": [
+     "parts"
+    ],
+    "title": "SnapshotEvent",
+    "type": "object"
+   },
    "SnapshotWindow": {
     "additionalProperties": false,
     "description": "A snapshot range to restrict a time metric to.\n\nAn app extension on top of pypsa's statistics, so it is not parity-gated.",
@@ -6889,6 +7103,25 @@
     "title": "TaskStatusResponse",
     "type": "object"
    },
+   "TextDeltaEvent": {
+    "properties": {
+     "delta": {
+      "title": "Delta",
+      "type": "string"
+     },
+     "event": {
+      "const": "text-delta",
+      "default": "text-delta",
+      "title": "Event",
+      "type": "string"
+     }
+    },
+    "required": [
+     "delta"
+    ],
+    "title": "TextDeltaEvent",
+    "type": "object"
+   },
    "TextPart": {
     "properties": {
      "text": {
@@ -6906,6 +7139,50 @@
      "type"
     ],
     "title": "TextPart",
+    "type": "object"
+   },
+   "TitleEvent": {
+    "properties": {
+     "event": {
+      "const": "title",
+      "default": "title",
+      "title": "Event",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "project_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Name"
+     },
+     "session_title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Title"
+     }
+    },
+    "required": [
+     "session_title",
+     "project_name",
+     "project_id"
+    ],
+    "title": "TitleEvent",
     "type": "object"
    },
    "ToolCallPart": {
@@ -6964,6 +7241,38 @@
     "title": "ToolCallPart",
     "type": "object"
    },
+   "ToolResultEvent": {
+    "properties": {
+     "event": {
+      "const": "tool-result",
+      "default": "tool-result",
+      "title": "Event",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "summary": {
+      "title": "Summary",
+      "type": "string"
+     },
+     "touched": {
+      "items": {
+       "$ref": "#/components/schemas/Resource"
+      },
+      "title": "Touched",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "summary",
+     "touched"
+    ],
+    "title": "ToolResultEvent",
+    "type": "object"
+   },
    "TurnStartedResponse": {
     "properties": {
      "message_id": {
@@ -6976,6 +7285,40 @@
      "message_id"
     ],
     "title": "TurnStartedResponse",
+    "type": "object"
+   },
+   "UsageEvent": {
+    "properties": {
+     "cache_read_tokens": {
+      "title": "Cache Read Tokens",
+      "type": "integer"
+     },
+     "cache_write_tokens": {
+      "title": "Cache Write Tokens",
+      "type": "integer"
+     },
+     "event": {
+      "const": "usage",
+      "default": "usage",
+      "title": "Event",
+      "type": "string"
+     },
+     "input_tokens": {
+      "title": "Input Tokens",
+      "type": "integer"
+     },
+     "output_tokens": {
+      "title": "Output Tokens",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "input_tokens",
+     "output_tokens",
+     "cache_read_tokens",
+     "cache_write_tokens"
+    ],
+    "title": "UsageEvent",
     "type": "object"
    },
    "UserCreate": {
@@ -7318,6 +7661,47 @@
     ],
     "title": "VersionResponse",
     "type": "object"
+   },
+   "WireEvent": {
+    "discriminator": {
+     "mapping": {
+      "done": "#/components/schemas/DoneEvent",
+      "failure": "#/components/schemas/FailureEvent",
+      "part": "#/components/schemas/PartEvent",
+      "snapshot": "#/components/schemas/SnapshotEvent",
+      "text-delta": "#/components/schemas/TextDeltaEvent",
+      "title": "#/components/schemas/TitleEvent",
+      "tool-result": "#/components/schemas/ToolResultEvent",
+      "usage": "#/components/schemas/UsageEvent"
+     },
+     "propertyName": "event"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/SnapshotEvent"
+     },
+     {
+      "$ref": "#/components/schemas/TextDeltaEvent"
+     },
+     {
+      "$ref": "#/components/schemas/PartEvent"
+     },
+     {
+      "$ref": "#/components/schemas/ToolResultEvent"
+     },
+     {
+      "$ref": "#/components/schemas/UsageEvent"
+     },
+     {
+      "$ref": "#/components/schemas/TitleEvent"
+     },
+     {
+      "$ref": "#/components/schemas/FailureEvent"
+     },
+     {
+      "$ref": "#/components/schemas/DoneEvent"
+     }
+    ]
    },
    "WorkdirEntryResponse": {
     "description": "One child of a listed workdir directory, keyed by its relative path.",
@@ -9126,8 +9510,11 @@
     "responses": {
      "200": {
       "content": {
-       "application/json": {
-        "schema": {}
+       "text/event-stream": {
+        "schema": {
+         "$ref": "#/components/schemas/WireEvent",
+         "type": "string"
+        }
        }
       },
       "description": "Successful Response"

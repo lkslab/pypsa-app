@@ -3,9 +3,10 @@
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent_contract.skills import LOAD_TOOL_NAME
+from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME
 
 skill_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -19,7 +20,7 @@ def toolsets_in_effect(deps: TurnDeps) -> frozenset[str]:
     return frozenset(names)
 
 
-@skill_toolset.tool(name=LOAD_TOOL_NAME)
+@effects.tool(skill_toolset, touches=frozenset(), name=LOAD_TOOL_NAME)
 async def load_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, str | bool]:
     """Load a skill listed in your instructions. Its method and tools apply
     from your next step and stay in effect on later turns.

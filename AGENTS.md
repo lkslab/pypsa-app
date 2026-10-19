@@ -80,7 +80,7 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
 - Import direction is gated by `[tool.importlinter]` in `pyproject.toml` (the `lint-imports`
   hook); [docs/architecture.md](docs/architecture.md)'s "Import contracts" section renders every
   contract. `backend/agent` sits beside `api`, imports services and nothing below them
-  (`agent-above-services`); shared types go in `src/agent_contract`.
+  (`agent-above-services`); wire types go in `backend/schemas/`; `src/agent_contract` holds only the knowledge loader until #299.
 
 ## Invariants
 

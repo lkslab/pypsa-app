@@ -8,9 +8,10 @@ from pypsa_app.backend.agent.chart_tools import (
     list_chart_sources_impl,
 )
 from pypsa_app.backend.agent.context import TREE
-from pypsa_app.backend.agent.events import ref_event
+from pypsa_app.backend.agent.events import ref_part
 from pypsa_app.backend.agent.tools import TurnDeps
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.schemas.agent import ChartPart
 from pypsa_app.backend.schemas.charts import (
     ChartDefinition,
     ChartLint,
@@ -193,9 +194,16 @@ async def test_create_chart_result_fires_a_chart_event(
     stub_service(monkeypatch, chart_tools, "render_chart_response", returns=_rendered())
     result = await create_chart_impl(deps, "statistics", [NETWORK_ID])
 
-    assert ref_event("create_chart", result) == ("chart", result)
-    assert result["definition"]["source"] == "statistics"
-    assert ref_event("create_chart", {"error": "x"}) is None
+    ref = ref_part("create_chart", result)
+    assert ref is not None
+    assert isinstance(ref.part, ChartPart)
+    assert ref.part.directive == result["directive"]
+    assert ref.part.title == result["title"]
+    assert str(ref.part.project_id) == result["project_id"]
+    assert ref.part.definition.source == "statistics"
+    assert "lint" not in ref.part.model_dump()
+    assert "lint" in result
+    assert ref_part("create_chart", {"error": "x"}) is None
 
 
 async def test_chart_tools_visible_with_project(deps: TurnDeps) -> None:

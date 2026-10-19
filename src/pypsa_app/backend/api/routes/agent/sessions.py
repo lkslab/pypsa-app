@@ -6,7 +6,6 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
-from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -17,6 +16,7 @@ from pypsa_app.backend.api.deps import (
     require_editable_session,
     resolve_body_project,
 )
+from pypsa_app.backend.api.sse import EventStreamResponse
 from pypsa_app.backend.models import (
     AgentSession,
     ProjectRole,
@@ -34,6 +34,7 @@ from pypsa_app.backend.schemas.agent import (
     TurnStartedResponse,
 )
 from pypsa_app.backend.schemas.artifacts import ArtifactContent
+from pypsa_app.backend.schemas.turn_events import WireEvent
 from pypsa_app.backend.services.agent.artifacts import (
     check_artifacts,
     peek_artifact,
@@ -227,7 +228,11 @@ def _last_event_id(raw: str | None) -> int | None:
         return None
 
 
-@router.get("/sessions/{session_id}/events")
+@router.get(
+    "/sessions/{session_id}/events",
+    response_class=EventStreamResponse,
+    responses={200: {"model": WireEvent}},
+)
 def stream_events(
     session_id: uuid.UUID,
     message: Annotated[uuid.UUID, Query()],
@@ -235,17 +240,14 @@ def stream_events(
     user: Annotated[User, Depends(get_active_user)],
     log: Annotated[TurnLog, Depends(get_turn_log)],
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
-) -> StreamingResponse:
+) -> EventStreamResponse:
     """SSE for one turn, served from the turn log by any replica.
 
     A fresh join opens with a snapshot of the parts folded so far, then the
     tail. A reconnect sends ``Last-Event-ID`` and gets only later events.
     """
     get_session_message(db, get_own_session(db, user, session_id), message)
-    return StreamingResponse(
-        turn_sse(log, message, _last_event_id(last_event_id)),
-        media_type="text/event-stream",
-    )
+    return EventStreamResponse(turn_sse(log, message, _last_event_id(last_event_id)))
 
 
 @router.post("/sessions/{session_id}/cancel")

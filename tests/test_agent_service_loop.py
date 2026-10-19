@@ -14,7 +14,8 @@ from pydantic_ai.models.test import TestModel
 
 from pypsa_app.backend.agent import calls, chart_tools, tools
 from pypsa_app.backend.agent.context import TREE
-from pypsa_app.backend.agent.loop import turn_deps
+from pypsa_app.backend.agent.effects import touched
+from pypsa_app.backend.agent.loop import GENERIC_FAILURE, RATE_LIMITED, turn_deps
 from pypsa_app.backend.agent.tools import agent
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import (
@@ -27,13 +28,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.schemas.agent import (
-    AgentBundleSubmitResponse,
-    AgentReportResponse,
-    AgentReportSaved,
-    AgentRunCreatedResponse,
-    AgentWorkflowClonedResponse,
-)
+from pypsa_app.backend.schemas.agent import ChartPart, ReportRefPart
 from pypsa_app.backend.schemas.charts import (
     ChartDefinition,
     ChartLint,
@@ -49,14 +44,29 @@ from pypsa_app.backend.schemas.turn import (
     RecordedEntry,
     TextEntry,
 )
+from pypsa_app.backend.schemas.turn_events import (
+    DoneEvent,
+    FailureEvent,
+    TextDeltaEvent,
+    ToolResultEvent,
+    UsageEvent,
+)
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.errors import ReportConflictError
+from pypsa_app.backend.services.agent.results import (
+    AgentBundleSubmitResponse,
+    AgentReportResponse,
+    AgentReportSaved,
+    AgentRunCreatedResponse,
+    AgentWorkflowClonedResponse,
+)
 from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.agent.turn_sink import History, NewPart
 from pypsa_app.backend.services.runs.access import RunRequestError
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import ExecResult, LocalExecutor
 from runner.percall.models import ExecConfig
-from tests.helpers.agent import collect_events, make_turn
+from tests.helpers.agent import collect_events, make_turn, of, tool_calls
 from tests.helpers.agent_services import stub_service
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -192,13 +202,12 @@ async def test_plain_text_turn() -> None:
         model=TestModel(call_tools=[], custom_output_text="Hello there")
     ):
         events = await collect_events(_request())
-    names = [n for n, _ in events]
-    assert names[-1] == "done"
-    text_deltas = [d for n, d in events if n == "text-delta"]
+    text_deltas = of(events, TextDeltaEvent)
     assert len(text_deltas) > 1
-    text = "".join(d.get("delta", "") for d in text_deltas)
-    assert text == "Hello there"
-    assert any(n == "usage" for n, _ in events)
+    assert "".join(d.delta for d in text_deltas) == "Hello there"
+    assert isinstance(events[-1], UsageEvent)
+    assert isinstance(events[-2], History)
+    assert not of(events, DoneEvent)
 
 
 async def test_tool_call_turn_emits_tool_events(
@@ -215,11 +224,12 @@ async def test_tool_call_turn_emits_tool_events(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(_exec_request())
 
-    names = [n for n, _ in events]
-    assert "tool-call" in names
-    assert "tool-result" in names
-    tool_call = next(d for n, d in events if n == "tool-call")
-    assert tool_call["name"] == "list_networks"
+    calls = tool_calls(events)
+    assert [c.name for c in calls] == ["list_networks"]
+    results = of(events, ToolResultEvent)
+    assert [r.id for r in results] == [calls[0].id]
+    assert results[0].touched == touched("list_networks")
+    assert events.index(NewPart(calls[0])) < events.index(results[0])
 
 
 async def test_tool_calling_turn_emits_one_history_event_with_call_and_return(
@@ -236,17 +246,18 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(_exec_request())
 
-    history_events = [d for n, d in events if n == "history"]
+    history_events = of(events, History)
     assert len(history_events) == 1
-    messages = history_events[0]["messages"]
+    messages = history_events[0].messages
     part_kinds = {
         part["part_kind"] for message in messages for part in message["parts"]
     }
     assert "tool-call" in part_kinds
     assert "tool-return" in part_kinds
     # Emitted right before usage, per the wire contract.
-    names = [n for n, _ in events]
-    assert names.index("history") == names.index("usage") - 1
+    assert (
+        events.index(history_events[0]) == events.index(of(events, UsageEvent)[0]) - 1
+    )
 
 
 async def test_replaying_recorded_history_hands_tool_return_to_the_model(
@@ -265,7 +276,7 @@ async def test_replaying_recorded_history_hands_tool_return_to_the_model(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         first_events = await collect_events(_exec_request())
 
-    recorded_messages = next(d for n, d in first_events if n == "history")["messages"]
+    recorded_messages = of(first_events, History)[0].messages
 
     received: list[list] = []
 
@@ -312,15 +323,14 @@ async def test_text_entry_history_becomes_user_and_assistant_messages() -> None:
     assert seen[2].parts[0].content == "and then?"
 
 
-async def test_invalid_recorded_history_yields_error_and_single_done() -> None:
+async def test_invalid_recorded_history_yields_a_failure_and_no_done() -> None:
     request = _request(history=[RecordedEntry(messages=[{"not": "a valid message"}])])
 
     events = await collect_events(request)
 
-    names = [n for n, _ in events]
-    assert names.count("done") == 1
-    assert "error" in names
-    assert names[-1] == "done"
+    assert [f.kind for f in of(events, FailureEvent)] == ["provider"]
+    assert isinstance(events[-1], FailureEvent)
+    assert not of(events, DoneEvent)
 
 
 async def test_session_instructions_reach_the_model_request() -> None:
@@ -477,7 +487,7 @@ async def test_unknown_skill_is_dropped_with_a_warning(
 
     assert "submit_bundle" not in received[0][-1].instructions
     assert "submit_bundle" not in {t.name for t in infos[0].function_tools}
-    assert events[-1] == ("done", {})
+    assert isinstance(events[-1], UsageEvent)
     record = next(r for r in caplog.records if r.levelno == logging.WARNING)
     assert record.session_id == str(SESSION_ID)
     assert record.skill == "gone"
@@ -700,12 +710,21 @@ async def test_usage_carries_cache_token_counts() -> None:
     ):
         events = await collect_events(_request())
 
-    usage = next(d for n, d in events if n == "usage")
-    assert usage["cache_read_tokens"] == 0
-    assert usage["cache_write_tokens"] == 0
+    usage = of(events, UsageEvent)[0]
+    assert usage.cache_read_tokens == 0
+    assert usage.cache_write_tokens == 0
 
 
 RID = uuid.UUID("8a3a2e6e-0000-0000-0000-000000000000")
+
+
+def _ref_parts(events: list) -> list[ReportRefPart]:
+    """The report-ref parts the events add."""
+    return [e.part for e in of(events, NewPart) if isinstance(e.part, ReportRefPart)]
+
+
+def _touched(events: list) -> list:
+    return of(events, ToolResultEvent)[0].touched
 
 
 async def _report_turn(calls: list[tuple[str, dict]]) -> list:
@@ -732,9 +751,11 @@ async def test_save_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> 
         ),
     )
     events = await _report_turn([("save_report", {"markdown": "## A\nx"})])
-    refs = [d for n, d in events if n == "report-ref"]
+    refs = _ref_parts(events)
     assert len(refs) == 1
-    assert refs[0]["report_id"] == str(RID)
+    assert refs[0].report_id == RID
+    assert refs[0].name == "Findings"
+    assert _touched(events) == ["project-contents", "reports"]
 
 
 async def test_edit_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -752,10 +773,10 @@ async def test_edit_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> 
     events = await _report_turn(
         [("edit_report", {"old_string": "", "new_string": "y"})]
     )
-    refs = [d for n, d in events if n == "report-ref"]
+    refs = _ref_parts(events)
     assert len(refs) == 1
-    assert refs[0]["report_id"] == str(RID)
-    assert refs[0]["name"] == "Findings"
+    assert refs[0].report_id == RID
+    assert refs[0].name == "Findings"
 
 
 async def test_edit_report_422_emits_no_report_ref(
@@ -770,9 +791,8 @@ async def test_edit_report_422_emits_no_report_ref(
     events = await _report_turn(
         [("edit_report", {"old_string": "q", "new_string": "y"})]
     )
-    assert not [d for n, d in events if n == "report-ref"]
-    result = next(d for n, d in events if n == "tool-result")
-    assert "not found" in result["summary"]
+    assert not _ref_parts(events)
+    assert "not found" in of(events, ToolResultEvent)[0].summary
 
 
 async def test_save_report_409_surfaces_current_and_emits_no_report_ref(
@@ -802,13 +822,13 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_ref(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(_request())
 
-    assert not [d for n, d in events if n == "report-ref"]
-    result = next(d for n, d in events if n == "tool-result")
-    assert "current" in result["summary"]
-    assert "server copy" in result["summary"]
+    assert not _ref_parts(events)
+    summary = of(events, ToolResultEvent)[0].summary
+    assert "current" in summary
+    assert "server copy" in summary
 
 
-async def test_snakemake_execute_emits_no_run_created(
+async def test_snakemake_execute_yields_a_tool_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stub_service(
@@ -825,12 +845,12 @@ async def test_snakemake_execute_emits_no_run_created(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(_exec_request())
 
-    names = [n for n, _ in events]
-    assert "tool-result" in names
-    assert "run-created" not in names
+    assert of(events, ToolResultEvent)
 
 
-async def test_run_config_emits_no_run_created(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_run_config_passes_the_route_kwargs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     route = stub_service(
         monkeypatch, turn_actions, "start_session_run", returns=_created()
     )
@@ -843,7 +863,7 @@ async def test_run_config_emits_no_run_created(monkeypatch: pytest.MonkeyPatch) 
             yield "Dispatched."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request())
+        await collect_events(_exec_request())
 
     assert route.called
     assert route.kwargs == {
@@ -853,8 +873,6 @@ async def test_run_config_emits_no_run_created(monkeypatch: pytest.MonkeyPatch) 
         "pull": None,
         "backend": None,
     }
-    names = [n for n, _ in events]
-    assert "run-created" not in names
 
 
 async def test_run_config_posts_the_named_backend(
@@ -922,8 +940,8 @@ async def test_run_config_backend_refusal_is_an_error_result_without_a_halt(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(_exec_request())
 
-    result = next(d for n, d in events if n == "tool-result")
-    assert detail in result["summary"]
+    result = of(events, ToolResultEvent)[0]
+    assert detail in result.summary
     # A halted turn strips every tool from the model's next request.
     assert "run_config" in tools_on_retry[0]
 
@@ -958,8 +976,8 @@ async def test_run_config_available_without_exec_config(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(request)
 
-    result = next(d for n, d in events if n == "tool-result")
-    assert str(RUN_ID) in result["summary"]
+    result = of(events, ToolResultEvent)[0]
+    assert str(RUN_ID) in result.summary
 
 
 async def test_run_config_unknown_configfile_surfaces_error(
@@ -984,13 +1002,11 @@ async def test_run_config_unknown_configfile_surfaces_error(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(_exec_request())
 
-    names = [n for n, _ in events]
-    assert "run-created" not in names
-    result = next(d for n, d in events if n == "tool-result")
-    assert "does-not-exist" in result["summary"]
+    result = of(events, ToolResultEvent)[0]
+    assert "does-not-exist" in result.summary
 
 
-async def test_submit_bundle_emits_no_run_created(
+async def test_submit_bundle_summary_names_the_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stub_service(
@@ -1018,13 +1034,11 @@ async def test_submit_bundle_emits_no_run_created(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(_exec_request(skills=["study"]))
 
-    result = next(d for n, d in events if n == "tool-result")
-    assert str(RUN_ID) in result["summary"]
-    names = [n for n, _ in events]
-    assert "run-created" not in names
+    result = of(events, ToolResultEvent)[0]
+    assert str(RUN_ID) in result.summary
 
 
-async def test_snakemake_dry_run_emits_no_run_created(
+async def test_snakemake_dry_run_yields_a_tool_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = ProjectDirInfo(
@@ -1049,9 +1063,7 @@ async def test_snakemake_dry_run_emits_no_run_created(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(_exec_request(project))
 
-    names = [n for n, _ in events]
-    assert "tool-result" in names
-    assert "run-created" not in names
+    assert of(events, ToolResultEvent)
 
 
 async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
@@ -1134,13 +1146,15 @@ async def test_create_chart_emits_chart_event(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(request)
 
-    created = next(d for n, d in events if n == "chart")
+    charts = [e.part for e in of(events, NewPart) if isinstance(e.part, ChartPart)]
     assert route.called
-    assert created["definition"] == definition
-    assert "spec" not in created
-    assert created["project_id"] == str(PROJECT_ID)
-    assert created["title"] == "Capacity mix"
-    assert created["directive"] == directive
+    assert len(charts) == 1
+    created = charts[0]
+    assert created.definition == ChartDefinition.model_validate(definition)
+    assert created.project_id == PROJECT_ID
+    assert created.title == "Capacity mix"
+    assert created.directive == directive
+    assert "lint" not in created.model_dump()
 
 
 async def test_provider_error_becomes_error_event() -> None:
@@ -1151,8 +1165,10 @@ async def test_provider_error_becomes_error_event() -> None:
 
     with agent.override(model=FunctionModel(stream_function=stream_boom)):
         events = await collect_events(_request())
-    assert events[-1][0] == "done"
-    assert any(n == "error" for n, _ in events)
+    failure = of(events, FailureEvent)[0]
+    assert events[-1] == failure
+    assert failure.message == GENERIC_FAILURE
+    assert not of(events, DoneEvent)
 
 
 async def test_provider_http_error_event_carries_its_status() -> None:
@@ -1165,9 +1181,40 @@ async def test_provider_http_error_event_carries_its_status() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_refused)):
         events = await collect_events(_request())
 
-    error = next(d for n, d in events if n == "error")
-    assert error["kind"] == "provider"
-    assert error["status"] == 401
+    error = of(events, FailureEvent)[0]
+    assert error.kind == "provider"
+    assert error.status == 401
+    assert error.message == "The model provider refused the request (HTTP 401)."
+
+
+async def test_a_429_becomes_the_rate_limit_sentence() -> None:
+    async def stream_limited(messages, info: AgentInfo):
+        raise ModelHTTPError(
+            status_code=429,
+            model_name="llama3",
+            body={"error": {"message": "cooldown"}},
+        )
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    with agent.override(model=FunctionModel(stream_function=stream_limited)):
+        events = await collect_events(_request())
+
+    error = of(events, FailureEvent)[0]
+    assert error.message == RATE_LIMITED
+    assert error.status == 429
+
+
+async def test_a_long_provider_message_is_cut_to_500_characters() -> None:
+    async def stream_refused(messages, info: AgentInfo):
+        raise ModelHTTPError(
+            status_code=400, model_name="llama3", body={"error": {"message": "x" * 900}}
+        )
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    with agent.override(model=FunctionModel(stream_function=stream_refused)):
+        events = await collect_events(_request())
+
+    assert of(events, FailureEvent)[0].message == "x" * 500
 
 
 @pytest.mark.parametrize(
@@ -1184,8 +1231,7 @@ async def test_provider_http_error_event_carries_the_providers_message(
     with agent.override(model=FunctionModel(stream_function=stream_refused)):
         events = await collect_events(_request())
 
-    error = next(d for n, d in events if n == "error")
-    assert error["message"] == "model not allowed"
+    assert of(events, FailureEvent)[0].message == "model not allowed"
 
 
 async def test_non_http_provider_failure_event_has_null_status() -> None:
@@ -1197,9 +1243,11 @@ async def test_non_http_provider_failure_event_has_null_status() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_boom)):
         events = await collect_events(_request())
 
-    error = next(d for n, d in events if n == "error")
-    assert error["kind"] == "provider"
-    assert error["status"] is None
+    error = of(events, FailureEvent)[0]
+    assert error.kind == "provider"
+    assert error.status is None
+    assert error.message == GENERIC_FAILURE
+    assert "connection reset" not in error.message
 
 
 async def test_unreachable_endpoint_becomes_error_event() -> None:
@@ -1208,8 +1256,8 @@ async def test_unreachable_endpoint_becomes_error_event() -> None:
         roles={"chat": ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1")},
     )
     events = await collect_events(request)
-    assert events[-1][0] == "done"
-    assert any(n == "error" for n, _ in events)
+    assert isinstance(events[-1], FailureEvent)
+    assert events[-1].message == GENERIC_FAILURE
 
 
 async def test_run_config_monitor_halts_and_hides_every_tool(
@@ -1242,9 +1290,8 @@ async def test_run_config_monitor_halts_and_hides_every_tool(
         f"Tools are off for the rest of this turn: monitor {MONITOR_ID} armed on run "
         "config.yaml. Tell the user what is running and end your reply."
     ) in instructions
-    names = [n for n, _ in events]
-    assert names.count("tool-call") == 1
-    assert "done" in names
+    assert len(tool_calls(events)) == 1
+    assert isinstance(events[-1], UsageEvent)
 
 
 async def test_tool_call_budget_exhausted_yields_budget_error(
@@ -1260,22 +1307,18 @@ async def test_tool_call_budget_exhausted_yields_budget_error(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(_exec_request())
 
-    names = [n for n, _ in events]
-    assert names.count("tool-call") == 25
-    error = next(d for n, d in events if n == "error")
-    assert error == {
-        "kind": "budget",
-        "message": "Tool-call budget of 25 exhausted for this turn",
-    }
-    assert names[-1] == "done"
+    assert len(tool_calls(events)) == 25
+    error = of(events, FailureEvent)[0]
+    assert error == FailureEvent(
+        kind="budget", message="Tool-call budget of 25 exhausted for this turn"
+    )
+    assert events[-1] == error
     # The 25 tool calls the model made before hitting the budget must still
     # land in history and usage, not vanish with the exhausted run.
-    assert "history" in names
-    assert "usage" in names
-    history = next(d for n, d in events if n == "history")
-    assert history["messages"]
-    assert names.index("history") < names.index("error")
-    assert names.index("usage") < names.index("error")
+    [history] = of(events, History)
+    assert history.messages
+    [usage] = of(events, UsageEvent)
+    assert events.index(history) < events.index(usage) < events.index(error)
 
 
 async def test_tree_request_budget_exhausted_yields_budget_error(
@@ -1292,13 +1335,12 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = await collect_events(_exec_request())
 
-    names = [n for n, _ in events]
-    assert names.index("usage") < names.index("error")
-    error = next(d for n, d in events if n == "error")
-    assert error["kind"] == "budget"
-    assert "Request budget of 3" in error["message"]
-    assert names.count("done") == 1
-    assert names[-1] == "done"
+    error = of(events, FailureEvent)[0]
+    assert events.index(of(events, UsageEvent)[0]) < events.index(error)
+    assert error.kind == "budget"
+    assert "Request budget of 3" in error.message
+    assert events[-1] == error
+    assert not of(events, DoneEvent)
 
 
 def test_to_history_maps_a_summary_to_one_user_request() -> None:

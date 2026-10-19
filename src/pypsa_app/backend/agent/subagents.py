@@ -27,9 +27,10 @@ from pydantic_ai.usage import RunUsage, UsageLimits
 from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.agent.context import ContextError, ContextTree
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.agent.events import TreeBudgetExceeded, stream_nodes
+from pypsa_app.backend.agent.events import Tag, TreeBudgetExceeded, stream_nodes
 from pypsa_app.backend.agent.llm import build_model
 from pypsa_app.backend.schemas.turn import ModelConfig
+from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
 
 if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
@@ -141,16 +142,6 @@ def dump_output(output: object) -> Any:
     return _ANY.dump_python(output, mode="json")
 
 
-def _usage_data(usage: RunUsage) -> dict[str, int]:
-    return {
-        "requests": usage.requests,
-        "input_tokens": usage.input_tokens,
-        "output_tokens": usage.output_tokens,
-        "cache_read_tokens": usage.cache_read_tokens,
-        "cache_write_tokens": usage.cache_write_tokens,
-    }
-
-
 def _child_model(role: ModelConfig | None, parent: AbstractModel) -> Model:
     """The subagent's own role model, else the parent turn's."""
     if role is not None:
@@ -166,26 +157,15 @@ async def run_subagent[OutputT](
     brief: str,
     ctx: RunContext[TurnDeps],
 ) -> Delegated[OutputT] | DelegationFailure:
-    """Run `spec`'s agent in-process on the prose `brief` and return its typed output.
-
-    Child tool events ride the turn's queue tagged, between `delegation-start` and
-    `delegation-end`. When the child hits its own request limit, one tool-less
-    request salvages a `partial` output from what it found so far. Every other
-    child failure, and a failed salvage, comes back as a `DelegationFailure`.
-    """
+    """Run `spec`'s agent on `brief`, returning its output or a `DelegationFailure`."""
     if ctx.tool_call_id is None:
         msg = "run_subagent must run inside a tool call"
         raise RuntimeError(msg)
     deps = ctx.deps
     delegation_id = uuid4().hex
-    started_at = datetime.now(UTC).isoformat()
-    tag = {"agent": spec.name, "parent_id": ctx.tool_call_id}
-    await deps.events.put(
-        (
-            "delegation-start",
-            {"id": delegation_id, **tag, "input": {"brief": brief}},
-        )
-    )
+    # Naive UTC, matching the row's TIMESTAMP WITHOUT TIME ZONE column.
+    started_at = datetime.now(UTC).replace(tzinfo=None)
+    tag = Tag(agent=spec.name, parent_id=ctx.tool_call_id)
     child_deps = SubagentDeps(turn=deps)
     usage = RunUsage()
     role = deps.roles.get(f"subagent:{spec.name}")
@@ -247,19 +227,20 @@ async def run_subagent[OutputT](
         # Tool calls stay parent-only: the parent's tool-call budget is its own.
         ctx.usage.incr(replace(usage, tool_calls=0))
     await deps.events.put(
-        (
-            "delegation-end",
-            {
-                "id": delegation_id,
-                **tag,
-                "input": {"brief": brief},
-                "started_at": started_at,
-                "status": "failed" if failure is not None else "succeeded",
-                "partial": result is not None and result.partial,
-                "output": dump_output(result.output) if result is not None else None,
-                "error": failure.reason if failure is not None else None,
-                "usage": _usage_data(usage),
-            },
+        DelegationEnd(
+            call_id=delegation_id,
+            agent=spec.name,
+            parent_call_id=ctx.tool_call_id,
+            input={"brief": brief},
+            output=dump_output(result.output) if result is not None else None,
+            status="failed" if failure is not None else "succeeded",
+            error=failure.reason if failure is not None else None,
+            requests=usage.requests,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            cache_read_tokens=usage.cache_read_tokens,
+            cache_write_tokens=usage.cache_write_tokens,
+            started_at=started_at,
         )
     )
     if failure is not None:

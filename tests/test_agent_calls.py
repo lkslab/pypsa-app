@@ -10,15 +10,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
-from agent_contract.errors import ErrorCode
 from pypsa_app.backend.agent import calls
 from pypsa_app.backend.agent.calls import CallFailure, CallRefusal
 from pypsa_app.backend.audit import AUDIT_LOGGER
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import DomainError, ErrorCode
 from pypsa_app.backend.models import ProjectRole, User, UserRole, UserStatus
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
 from recordstats.errors import ComponentNotFoundError
 from tests.helpers.agent import deps_for
 from tests.helpers.agent_monitors import add_session
@@ -264,7 +264,7 @@ def _with_clone_monitor(engine_db: Session) -> tuple[Any, ArmedMonitor]:
         id="m1",
         kind="task",
         subject_id="t1",
-        name=calls.WORKFLOW_CLONE_TASK_NAME,
+        name=WORKFLOW_CLONE_TASK_NAME,
         started_at="2026-01-01T00:00:00+00:00",
     )
     return deps_for(engine_db, monitors=MonitorContext(armed=[monitor])), monitor

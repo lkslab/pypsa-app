@@ -12,6 +12,7 @@ from pydantic import TypeAdapter
 
 from pypsa_app.backend.kernel.workdir import live_run, project_dir
 from pypsa_app.backend.models import AgentMessage, AgentSession, Project, User
+from pypsa_app.backend.schemas.agent import AgentMessageParts, MessagePart
 from pypsa_app.backend.schemas.turn import (
     BackendInfo,
     HistoryEntry,
@@ -74,6 +75,8 @@ class TurnInput:
     local_mode: bool
     timeout: float
     title: TitlePlan | None
+    # The parts already on the row (resume and skill chips), seeding the sink.
+    parts: tuple[MessagePart, ...]
 
 
 def _model_block(model: str | None, db: Session) -> dict[str, Any]:
@@ -222,6 +225,7 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
         local_mode=settings.backends_editable,
         timeout=float(settings.agent_turn_timeout),
         title=title_plan(db, session),
+        parts=tuple(AgentMessageParts.model_validate(message.parts or {}).parts),
     )
 
 

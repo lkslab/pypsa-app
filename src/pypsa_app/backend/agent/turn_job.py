@@ -22,15 +22,21 @@ from pypsa_app.backend.agent.deps import JobRef, JobSignals, wait_for
 from pypsa_app.backend.agent.loop import to_history, turn_deps, turn_events
 from pypsa_app.backend.agent.title import title_turn
 from pypsa_app.backend.schemas.turn import SummaryEntry
+from pypsa_app.backend.schemas.turn_events import FailureEvent, TextDeltaEvent
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_log import TurnLog
-from pypsa_app.backend.services.agent.turn_sink import TurnSink, fail_turn
+from pypsa_app.backend.services.agent.turn_sink import (
+    Compacted,
+    History,
+    TurnSink,
+    fail_turn,
+)
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.runtime import ExecRuntime
 
 if TYPE_CHECKING:
-    from agent_contract.events import Outcome
+    from pypsa_app.backend.schemas.turn_events import Outcome
 
 logger = logging.getLogger(__name__)
 
@@ -64,19 +70,20 @@ async def _forward(
     try:
         async with asyncio.timeout(turn.timeout):
             async with contextlib.aclosing(turn_events(turn, deps)) as events:
-                async for event, data in events:
-                    if event == "done":
-                        continue
-                    if event == "error":
-                        run.outcome = "error"
-                    elif event == "history":
-                        run.messages = data["messages"]
-                    elif event == "text-delta" and "agent" not in data:
-                        run.text.append(str(data.get("delta", "")))
-                    sink.put(event, data)
+                async for event in events:
+                    match event:
+                        case History():
+                            run.messages = event.messages
+                        case FailureEvent():
+                            run.outcome = "error"
+                        case TextDeltaEvent():
+                            run.text.append(event.delta)
+                        case _:
+                            pass
+                    sink.put(event)
     except TimeoutError:
         run.outcome = "error"
-        sink.put("error", {"kind": "timeout", "message": "Turn timed out"})
+        sink.put(FailureEvent(kind="timeout", message="Turn timed out"))
 
 
 async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
@@ -84,16 +91,16 @@ async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
     text = "".join(run.text).strip()
     if turn.title is None or not text:
         return
-    proposals = None
+    proposed = None
     try:
-        proposals = await asyncio.wait_for(
+        proposed = await asyncio.wait_for(
             title_turn(turn.title, turn.roles, text, session_id=str(turn.session_id)),
             TITLE_TIMEOUT,
         )
     except TimeoutError:
         logger.warning("Title timed out", extra={"session_id": str(turn.session_id)})
-    if proposals is not None:
-        sink.put("title", proposals)
+    if proposed is not None:
+        sink.put(proposed)
 
 
 async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
@@ -131,7 +138,7 @@ async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
         )
         return
     if text is not None:
-        sink.put("compaction", {"summary": text})
+        sink.put(Compacted(text))
 
 
 async def _extras(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
@@ -176,7 +183,7 @@ async def _drive(
             exc_info=None if forward.cancelled() else forward.exception(),
         )
         run.outcome = "error"
-        sink.put("error", {"kind": "provider", "message": "Turn failed"})
+        sink.put(FailureEvent(kind="provider", message="Turn failed"))
     # A drain skips the optional extras, or ends them if it starts meanwhile.
     if waited == "finished" and run.outcome == "complete" and not signals.stop.is_set():
         waited = await wait_for(
@@ -191,7 +198,6 @@ async def _drive(
         return
     if waited == "cancelled":
         run.outcome = "cancelled"
-        sink.put("error", {"kind": "cancelled", "message": "Turn cancelled"})
     await sink.finish(run.outcome)
 
 
@@ -211,10 +217,12 @@ async def run_turn(
     if begun is None:
         return
     if isinstance(begun, TurnRefused):
-        await fail_turn(log, job.ref_id, "refused", begun.detail)
+        await fail_turn(
+            log, job.ref_id, FailureEvent(kind="refused", message=begun.detail)
+        )
         return
     turn = begun if runtime.exec_allowed else replace(begun, exec=None)
-    sink = TurnSink(log, turn.message_id)
+    sink = TurnSink(log, turn.message_id, parts=turn.parts)
     try:
         await _drive(turn, runtime, registry, sink, signals)
     except asyncio.CancelledError:

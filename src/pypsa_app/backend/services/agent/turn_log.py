@@ -1,7 +1,6 @@
 """Per-turn event log with memory and Redis stream implementations."""
 
 import asyncio
-import json
 import threading
 import time
 import uuid
@@ -12,6 +11,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 import redis.asyncio as aioredis
 from redis.exceptions import ResponseError
 
+from pypsa_app.backend.schemas.turn_events import WireEvent
+
 if TYPE_CHECKING:
     from pypsa_app.backend.settings import Settings
 
@@ -21,11 +22,24 @@ LOG_MAXLEN = 10_000
 
 @dataclass(frozen=True)
 class LogEntry:
-    """One event of a turn, numbered by a per-turn sequence."""
+    """One wire event of a turn, numbered by a per-turn sequence."""
+
+    seq: int
+    event: WireEvent
+
+
+@dataclass(frozen=True)
+class LogFrame:
+    """A stored entry: the SSE event name and the JSON ``data`` that carries it too."""
 
     seq: int
     event: str
-    data: dict[str, Any]
+    data: str
+
+
+def frame_of(entry: LogEntry) -> LogFrame:
+    """Serialise ``entry`` once, for both the log and the SSE stream."""
+    return LogFrame(entry.seq, entry.event.event, entry.event.model_dump_json())
 
 
 class TurnLog(Protocol):
@@ -35,7 +49,7 @@ class TurnLog(Protocol):
         """Store entries, skipping those at or below the stored last seq."""
         ...
 
-    async def read_after(self, turn_id: uuid.UUID, after: int) -> list[LogEntry]:
+    async def read_after(self, turn_id: uuid.UUID, after: int) -> list[LogFrame]:
         """Entries with seq strictly greater than `after`, ascending."""
         ...
 
@@ -44,7 +58,7 @@ class TurnLog(Protocol):
         turn_id: uuid.UUID,
         after: int,
         timeout: float,  # noqa: ASYNC109 - the blocking-read bound
-    ) -> list[LogEntry]:
+    ) -> list[LogFrame]:
         """Like `read_after`, but blocks up to `timeout` seconds for a first entry."""
         ...
 
@@ -58,7 +72,7 @@ class MemoryTurnLog:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._entries: dict[uuid.UUID, list[LogEntry]] = {}
+        self._entries: dict[uuid.UUID, list[LogFrame]] = {}
         self._touched: dict[uuid.UUID, float] = {}
         self._waiters: dict[
             uuid.UUID, list[tuple[asyncio.AbstractEventLoop, asyncio.Event]]
@@ -75,7 +89,7 @@ class MemoryTurnLog:
             fresh = []
             for entry in entries:
                 if entry.seq > last:
-                    fresh.append(entry)
+                    fresh.append(frame_of(entry))
                     last = entry.seq
             stored.extend(fresh)
             self._touched[turn_id] = now
@@ -87,11 +101,11 @@ class MemoryTurnLog:
                 # The waiter's loop closed; its wait is gone with it.
                 continue
 
-    def _read(self, turn_id: uuid.UUID, after: int) -> list[LogEntry]:
+    def _read(self, turn_id: uuid.UUID, after: int) -> list[LogFrame]:
         with self._lock:
             return [e for e in self._entries.get(turn_id, []) if e.seq > after]
 
-    async def read_after(self, turn_id: uuid.UUID, after: int) -> list[LogEntry]:
+    async def read_after(self, turn_id: uuid.UUID, after: int) -> list[LogFrame]:
         return self._read(turn_id, after)
 
     async def wait_after(
@@ -99,7 +113,7 @@ class MemoryTurnLog:
         turn_id: uuid.UUID,
         after: int,
         timeout: float,  # noqa: ASYNC109 - the blocking-read bound
-    ) -> list[LogEntry]:
+    ) -> list[LogFrame]:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         while True:
@@ -143,12 +157,12 @@ class RedisTurnLog:
         return f"turn-log:{turn_id}"
 
     @staticmethod
-    def _decode(raw: list[Any]) -> list[LogEntry]:
+    def _decode(raw: list[Any]) -> list[LogFrame]:
         return [
-            LogEntry(
+            LogFrame(
                 seq=int(entry_id.split("-", 1)[0]),
                 event=fields["event"],
-                data=json.loads(fields["data"]),
+                data=fields["data"],
             )
             for entry_id, fields in raw
         ]
@@ -159,9 +173,10 @@ class RedisTurnLog:
         key = self._key(turn_id)
         pipe = self._client.pipeline(transaction=False)
         for entry in entries:
+            frame = frame_of(entry)
             pipe.xadd(
                 key,
-                {"event": entry.event, "data": json.dumps(entry.data)},
+                {"event": frame.event, "data": frame.data},
                 id=f"{entry.seq}-0",
                 maxlen=LOG_MAXLEN,
                 approximate=True,
@@ -175,7 +190,7 @@ class RedisTurnLog:
             if isinstance(result, Exception):
                 raise result
 
-    async def read_after(self, turn_id: uuid.UUID, after: int) -> list[LogEntry]:
+    async def read_after(self, turn_id: uuid.UUID, after: int) -> list[LogFrame]:
         raw = await self._client.xrange(self._key(turn_id), min=f"({after}-0")
         return self._decode(raw)
 
@@ -184,7 +199,7 @@ class RedisTurnLog:
         turn_id: uuid.UUID,
         after: int,
         timeout: float,  # noqa: ASYNC109 - the blocking-read bound
-    ) -> list[LogEntry]:
+    ) -> list[LogFrame]:
         found = await self.read_after(turn_id, after)
         if found:
             return found

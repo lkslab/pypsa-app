@@ -19,17 +19,6 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import MonitorKind, ProjectRole
 from pypsa_app.backend.policy import require
-from pypsa_app.backend.schemas.agent import (
-    AgentBundleSubmitResponse,
-    AgentLiveRunResponse,
-    AgentReportResponse,
-    AgentReportSaved,
-    AgentRunCancelResponse,
-    AgentRunCreatedResponse,
-    AgentRunStatusResponse,
-    AgentWorkflowClonedResponse,
-    MonitorResponse,
-)
 from pypsa_app.backend.services.agent.bundle import (
     MANIFEST_NAME,
     read_manifest,
@@ -44,6 +33,16 @@ from pypsa_app.backend.services.agent.monitors import (
     arm_monitor,
     monitor_run_status,
     to_response,
+)
+from pypsa_app.backend.services.agent.results import (
+    AgentBundleSubmitResponse,
+    AgentLiveRunResponse,
+    AgentReportResponse,
+    AgentReportSaved,
+    AgentRunCancelResponse,
+    AgentRunCreatedResponse,
+    AgentRunStatusResponse,
+    AgentWorkflowClonedResponse,
 )
 from pypsa_app.backend.services.agent.run_view import build_run_view, get_project_run
 from pypsa_app.backend.services.agent.session_report import (
@@ -68,6 +67,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import AgentSession, Report
     from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.schemas.agent import MonitorResponse
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
@@ -75,6 +75,8 @@ logger = logging.getLogger(__name__)
 CONFIGFILE_MAX = 512
 REPORT_TEXT_MAX = 200_000
 MONITOR_TIMEOUT_MAX = 7200
+# Names the clone's task monitor so a not-ready site can find it in `deps.monitors`.
+WORKFLOW_CLONE_TASK_NAME = "workflow clone"
 
 
 def _check_text(name: str, value: str, *, longest: int, shortest: int = 0) -> None:
@@ -259,7 +261,7 @@ async def clone_session_workflow(
         session=session,
         kind=MonitorKind.TASK,
         subject_id=uuid.UUID(queued.task_id),
-        name="workflow clone",
+        name=WORKFLOW_CLONE_TASK_NAME,
         message="Started workflow clone.",
     )
     return AgentWorkflowClonedResponse(task_id=queued.task_id, monitor_id=monitor.id)

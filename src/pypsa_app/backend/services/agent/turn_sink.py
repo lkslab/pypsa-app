@@ -1,9 +1,4 @@
-"""The in-process half of a turn: the event fold, the sink and the terminal writes.
-
-``TurnSink`` numbers a turn's events, appends them to the turn log and folds
-closed parts into the message row. ``fail_turn`` settles a turn that never
-started and ``interrupt_turn`` one whose worker died mid-stream.
-"""
+"""The in-process half of a turn, with its sink, signals and terminal writes."""
 
 from __future__ import annotations
 
@@ -11,12 +6,10 @@ import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, assert_never
 
 from sqlalchemy import select
 
-from agent_contract.events import BOUNDARY_EVENTS, UNLOGGED_EVENTS, Outcome
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import has_workflow
@@ -26,6 +19,29 @@ from pypsa_app.backend.models import (
     AgentSession,
     MessageStatus,
     utcnow,
+)
+from pypsa_app.backend.schemas.agent import (
+    AgentMessageParts,
+    ChangeCardPart,
+    ChangedFileEntry,
+    ChartPart,
+    CompactionPart,
+    MessagePart,
+    ReportRefPart,
+    TextPart,
+    ToolCallPart,
+)
+from pypsa_app.backend.schemas.turn_events import (
+    DoneEvent,
+    FailureEvent,
+    Outcome,
+    PartEvent,
+    SnapshotEvent,
+    TextDeltaEvent,
+    TitleEvent,
+    ToolResultEvent,
+    UsageEvent,
+    WireEvent,
 )
 from pypsa_app.backend.services.agent.session import apply_generated_title
 from pypsa_app.backend.services.agent.skills import record_loads
@@ -42,25 +58,13 @@ from pypsa_app.backend.services.projects.project import apply_generated_project_
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
+    from datetime import datetime
 
     from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-# Event name -> (part type, fields copied from the event data). These events
-# all just wrap a tool's reference into a display part.
-REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "chart": ("chart", ("project_id", "definition", "title", "directive")),
-    "report-ref": ("report-ref", ("report_id", "name")),
-}
-# Event name -> the key identifying the document it points at. A repeat
-# event with the same key replaces the earlier part.
-REF_KEYS = {
-    "chart": "directive",
-    "report-ref": "report_id",
-}
-
-FINALS = {
+FINALS: dict[Outcome, MessageStatus] = {
     "complete": MessageStatus.COMPLETE,
     "error": MessageStatus.ERROR,
     "cancelled": MessageStatus.CANCELLED,
@@ -68,79 +72,77 @@ FINALS = {
 }
 
 
-def _tool_call_part(data: dict[str, Any]) -> dict[str, Any]:
-    part: dict[str, Any] = {
-        "type": "tool-call",
-        "id": data.get("id", ""),
-        "name": data.get("name", ""),
-        "args": data.get("args", {}),
-        "summary": "",
-    }
-    for key in ("agent", "parent_id"):
-        if key in data:
-            part[key] = data[key]
-    return part
+@dataclass(frozen=True)
+class History:
+    """The turn's new model messages, written to the row."""
+
+    messages: list[dict[str, Any]]
 
 
-def _fold_ref(out: list[dict[str, Any]], entry: LogEntry) -> None:
-    """Append a `REF_PARTS` chip, replacing the part sharing its document key."""
-    part_type, fields = REF_PARTS[entry.event]
-    ref = {"type": part_type} | {f: entry.data.get(f, "") for f in fields}
-    key = REF_KEYS.get(entry.event)
-    if key is not None:
-        for i, existing in enumerate(out):
-            if existing["type"] == part_type and existing.get(key) == ref.get(key):
-                out[i] = ref
-                return
-    out.append(ref)
+@dataclass(frozen=True)
+class DelegationEnd:
+    """A finished delegation, written as an ``AgentRun`` row."""
+
+    call_id: str
+    agent: str
+    parent_call_id: str
+    input: dict[str, Any]
+    output: dict[str, Any] | None
+    status: Literal["succeeded", "failed"]
+    error: str | None
+    requests: int
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    started_at: datetime
 
 
-def fold_parts(
-    parts: list[dict[str, Any]], entries: Sequence[LogEntry]
-) -> list[dict[str, Any]]:
-    """Fold ``entries`` into ``parts``, returning a new list and leaving the
-    input and its part dicts untouched.
+@dataclass(frozen=True)
+class TitleProposed:
+    """Names the turn proposes, applied through the guards at commit."""
 
-    Adjacent text deltas merge, a tool-result fills its tool-call's summary by
-    id, a reference event appends (or replaces the part sharing its
-    ``directive``/``report_id``), the change card appends, and a compaction
-    appends a bare marker.
-    """
-    out = list(parts)
-    for entry in entries:
-        data = entry.data
-        if entry.event == "text-delta":
-            delta = data.get("delta", "")
-            if out and out[-1]["type"] == "text":
-                out[-1] = {**out[-1], "text": out[-1]["text"] + delta}
-            else:
-                out.append({"type": "text", "text": delta})
-        elif entry.event == "tool-call":
-            out.append(_tool_call_part(data))
-        elif entry.event == "tool-result":
-            for i, existing in enumerate(out):
-                if existing["type"] == "tool-call" and existing["id"] == data.get("id"):
-                    out[i] = {**existing, "summary": data.get("summary", "")}
-        elif entry.event in REF_PARTS:
-            _fold_ref(out, entry)
-        elif entry.event == "change-card":
-            out.append(dict(data) | {"type": "change-card"})
-        elif entry.event == "compaction":
-            out.append({"type": "compaction"})
-    return out
+    session_title: str | None
+    project_name: str | None
+
+
+@dataclass(frozen=True)
+class Compacted:
+    """The history summary, written to the row beside a compaction part."""
+
+    summary: str
+
+
+@dataclass(frozen=True)
+class NewPart:
+    """A part to set: replaces its identity twin, else appends."""
+
+    part: MessagePart
+
+
+type TurnSignal = History | DelegationEnd | TitleProposed | Compacted | NewPart
+
+
+def place(parts: Sequence[MessagePart], part: MessagePart) -> int:
+    """The index ``part`` takes, its identity twin's or else the end."""
+    for i, existing in enumerate(parts):
+        if (
+            isinstance(part, ChartPart)
+            and isinstance(existing, ChartPart)
+            and existing.directive == part.directive
+        ) or (
+            isinstance(part, ReportRefPart)
+            and isinstance(existing, ReportRefPart)
+            and existing.report_id == part.report_id
+        ):
+            return i
+    return len(parts)
 
 
 def snapshot_turn(
     db: Session, session_id: uuid.UUID, message_id: uuid.UUID
-) -> dict[str, Any] | None:
-    """Snapshot the workflow tree at turn end, store its SHA, and diff to a card.
-
-    Works on the caller's session and never commits, so the snapshot lands in
-    the caller's transaction. Degrades to a no-op (returns None) when the
-    session has no project or no local workflow clone. Stores the snapshot on
-    the message either way, but only returns a change-card dict when the tree
-    moved from the previous turn's base.
-    """
+) -> ChangeCardPart | None:
+    """Snapshot the workflow tree without committing, returning a change card."""
     session = db.get(AgentSession, session_id)
     project = session.project if session is not None else None
     if project is None or not has_workflow(project):
@@ -181,165 +183,85 @@ def snapshot_turn(
         return None
     files = diff_summary(project, from_tree, to_tree)
 
-    return {
-        "type": "change-card",
-        "files": [
-            {
-                "path": f.path,
-                "status": f.status,
-                "additions": f.additions,
-                "deletions": f.deletions,
-            }
+    return ChangeCardPart(
+        type="change-card",
+        files=[
+            ChangedFileEntry(
+                path=f.path,
+                status=f.status,
+                additions=f.additions,
+                deletions=f.deletions,
+            )
             for f in files
         ],
-        "from_tree": from_tree,
-        "to_tree": to_tree,
-    }
-
-
-def _as_naive_utc(value: Any) -> datetime:
-    """A naive UTC datetime from an ISO string or epoch number, now if unusable."""
-    if isinstance(value, str):
-        try:
-            parsed = datetime.fromisoformat(value)
-        except ValueError:
-            return utcnow()
-        return parsed.astimezone(UTC).replace(tzinfo=None) if parsed.tzinfo else parsed
-    if isinstance(value, int | float):
-        return datetime.fromtimestamp(value, UTC).replace(tzinfo=None)
-    return utcnow()
+        from_tree=from_tree,
+        to_tree=to_tree,
+    )
 
 
 def _run_from(
-    event: LogEntry, session_id: uuid.UUID, message_id: uuid.UUID
+    signal: DelegationEnd, session_id: uuid.UUID, message_id: uuid.UUID
 ) -> AgentRun:
-    data = event.data
-    usage = data.get("usage") or {}
     return AgentRun(
         session_id=session_id,
         message_id=message_id,
-        call_id=data.get("id"),
-        agent=data.get("agent", ""),
-        parent_call_id=data.get("parent_id"),
-        input=data.get("input"),
-        output=data.get("output"),
-        status=data.get("status", "failed"),
-        error=data.get("error"),
-        requests=usage.get("requests", 0),
-        input_tokens=usage.get("input_tokens", 0),
-        output_tokens=usage.get("output_tokens", 0),
-        cache_read_tokens=usage.get("cache_read_tokens", 0),
-        cache_write_tokens=usage.get("cache_write_tokens", 0),
-        started_at=_as_naive_utc(data.get("started_at")),
+        call_id=signal.call_id,
+        agent=signal.agent,
+        parent_call_id=signal.parent_call_id,
+        input=signal.input,
+        output=signal.output,
+        status=signal.status,
+        error=signal.error,
+        requests=signal.requests,
+        input_tokens=signal.input_tokens,
+        output_tokens=signal.output_tokens,
+        cache_read_tokens=signal.cache_read_tokens,
+        cache_write_tokens=signal.cache_write_tokens,
+        started_at=signal.started_at,
         finished_at=utcnow(),
     )
 
 
 def apply_title(
-    db: Session, session_id: uuid.UUID, data: dict[str, Any]
-) -> dict[str, Any] | None:
+    db: Session, session_id: uuid.UUID, proposed: TitleProposed
+) -> TitleEvent | None:
     """Write the proposed names through their guards, inside the caller's
     transaction. The event to log, or None when neither write landed."""
     session = db.get(AgentSession, session_id)
     assert session is not None  # noqa: S101 - the locked row's FK
-    title = data.get("session_title")
-    name = data.get("project_name")
     applied_session = (
-        apply_generated_title(db, session_id, title, commit=False)
-        if isinstance(title, str)
+        apply_generated_title(db, session_id, proposed.session_title, commit=False)
+        if proposed.session_title is not None
         else None
     )
     applied_project = (
-        apply_generated_project_name(db, session.project_id, name, commit=False)
-        if isinstance(name, str)
+        apply_generated_project_name(
+            db, session.project_id, proposed.project_name, commit=False
+        )
+        if proposed.project_name is not None
         else None
     )
     if applied_session is None and applied_project is None:
         return None
-    return {
-        "session_title": applied_session,
-        "project_name": applied_project,
-        "project_id": str(session.project_id),
-    }
+    return TitleEvent(
+        session_title=applied_session,
+        project_name=applied_project,
+        project_id=session.project_id,
+    )
 
 
-def apply_event(
-    db: Session,
-    row: AgentMessage,
-    entry: LogEntry,
-    after_commit: list[LogEntry],
-) -> None:
-    """The row-side effect of one event that is not a part."""
-    if entry.event == "history":
-        row.model_messages = entry.data.get("messages")
-    elif entry.event == "compaction":
-        row.compact_summary = entry.data["summary"]
-    elif entry.event == "usage":
-        row.input_tokens = entry.data.get("input_tokens")
-        row.output_tokens = entry.data.get("output_tokens")
-        row.cache_read_tokens = entry.data.get("cache_read_tokens")
-        row.cache_write_tokens = entry.data.get("cache_write_tokens")
-    elif entry.event == "delegation-end":
-        db.add(_run_from(entry, row.session_id, row.id))
-    elif entry.event == "title":
-        title = apply_title(db, row.session_id, entry.data)
-        if title is not None:
-            after_commit.append(LogEntry(entry.seq, "title", title))
-
-
-def fold_pending(
-    row: AgentMessage,
-    log_entries: list[LogEntry],
-    fresh: list[LogEntry],
-    *,
-    closing: bool,
-) -> list[dict[str, Any]] | None:
-    """Fold the entries above ``parts_seq`` into the row's parts.
-
-    Through the last part boundary, or all of them when ``closing`` (a title
-    in the batch counts as one, since its post-commit append may fail and the
-    text behind it would then reach neither log nor parts), so otherwise the
-    trailing open text stays in the log. The folded parts, None when nothing
-    was folded.
-    """
-    # The batch's own events too, so a log that lost them still folds.
-    pending = {e.seq: e for e in log_entries if e.seq > row.parts_seq} | {
-        e.seq: e
-        for e in fresh
-        if e.seq > row.parts_seq and e.event not in UNLOGGED_EVENTS
-    }
-    ordered = [pending[s] for s in sorted(pending)]
-    if not closing:
-        boundary = max(
-            (i for i, e in enumerate(ordered) if e.event in BOUNDARY_EVENTS),
-            default=-1,
-        )
-        ordered = ordered[: boundary + 1]
-    if not ordered:
-        return None
-    stored = row.parts or {}
-    base = stored.get("parts", []) if isinstance(stored, dict) else []
-    parts = fold_parts(base, ordered)
-    row.parts = {"version": 1, "parts": parts}
-    row.parts_seq = ordered[-1].seq
-    return parts
+def _dump(parts: Sequence[MessagePart]) -> dict[str, Any]:
+    return AgentMessageParts(parts=list(parts)).model_dump(mode="json")
 
 
 def finalize_row(
     db: Session,
     row: AgentMessage,
     status: MessageStatus,
-    parts: list[dict[str, Any]] | None,
-) -> tuple[bool, dict[str, Any] | None]:
-    """Settle the locked row with its parts, the snapshot's change card included.
-
-    ``parts`` None keeps the stored ones. Returns whether the guard won and the
-    card appended, if any. Never commits.
-    """
-    if parts is None:
-        stored = row.parts or {}
-        parts = list(stored.get("parts", [])) if isinstance(stored, dict) else []
-    card: dict[str, Any] | None = None
+    parts: list[MessagePart],
+) -> tuple[bool, ChangeCardPart | None]:
+    """Settle the locked row with ``parts`` plus the snapshot's change card."""
+    card: ChangeCardPart | None = None
     try:
         card = snapshot_turn(db, row.session_id, row.id)
     except Exception:
@@ -350,13 +272,14 @@ def finalize_row(
         )
     if card is not None:
         parts = [*parts, card]
+    stored = _dump(parts)
     # Sessions here do not autoflush, and the guarded UPDATE must land last.
     db.flush()
     won = settle_message(
         db,
         row.id,
         status,
-        parts={"version": 1, "parts": parts},
+        parts=stored,
         parts_seq=row.parts_seq,
         input_tokens=row.input_tokens,
         output_tokens=row.output_tokens,
@@ -366,7 +289,7 @@ def finalize_row(
         compact_summary=row.compact_summary,
     )
     if won and status is MessageStatus.COMPLETE:
-        record_loads(db, row.session_id, parts, row.created_at)
+        record_loads(db, row.session_id, stored["parts"], row.created_at)
     return won, card
 
 
@@ -376,6 +299,15 @@ def _lock_row(db: Session, message_id: uuid.UUID) -> AgentMessage | None:
     ).one_or_none()
 
 
+@dataclass(frozen=True)
+class _Entry:
+    """One numbered put: the item as given and the wire event it logs, if any."""
+
+    seq: int
+    item: WireEvent | TurnSignal
+    wire: WireEvent | None
+
+
 @dataclass
 class _Flushed:
     """What a flush's locked transaction decided, for the post-commit appends."""
@@ -383,20 +315,26 @@ class _Flushed:
     after_commit: list[LogEntry] = field(default_factory=list)
 
 
-class TurnSink:
-    """Numbers a turn's events and persists them until ``finish``.
+def _logged(entries: Sequence[_Entry]) -> list[LogEntry]:
+    return [LogEntry(e.seq, e.wire) for e in entries if e.wire is not None]
 
-    ``put`` never blocks, a flush task drains the queue every ``window`` seconds.
-    ``gone`` is set when a flush finds the row deleted or settled by someone else.
-    """
+
+class TurnSink:
+    """The one fold over a turn's message, numbering events and persisting the parts."""
 
     def __init__(
-        self, log: TurnLog, message_id: uuid.UUID, *, window: float = 0.075
+        self,
+        log: TurnLog,
+        message_id: uuid.UUID,
+        *,
+        parts: Sequence[MessagePart],
+        window: float = 0.075,
     ) -> None:
         self._log = log
         self._message_id = message_id
         self._window = window
-        self._entries: list[LogEntry] = []
+        self._parts: list[MessagePart] = list(parts)
+        self._entries: list[_Entry] = []
         self._flushed = 0
         # Set before a flush awaits, so text merges only above it.
         self._sent_max = 0
@@ -405,23 +343,67 @@ class TurnSink:
         self._task: asyncio.Task[None] | None = None
         self.gone = asyncio.Event()
 
-    def put(self, event: str, data: dict[str, Any]) -> None:
-        """Queue the next numbered event, merging adjacent text deltas."""
+    def put(self, event: WireEvent | TurnSignal) -> None:
+        """Number ``event``, fold it into the parts and queue it for the next flush."""
+        wire: WireEvent | None
+        match event:
+            case SnapshotEvent() | TitleEvent() | DoneEvent() | PartEvent():
+                msg = f"{event.event} is written by the sink, not put"
+                raise ValueError(msg)
+            case TextDeltaEvent():
+                self._put_delta(event)
+                return
+            case NewPart(part=part):
+                index = place(self._parts, part)
+                self._set(index, part)
+                wire = PartEvent(index=index, part=part)
+            case Compacted():
+                marker = CompactionPart(type="compaction")
+                self._set(len(self._parts), marker)
+                wire = PartEvent(index=len(self._parts) - 1, part=marker)
+            case ToolResultEvent():
+                self._fill_summary(event)
+                wire = event
+            case UsageEvent() | FailureEvent():
+                wire = event
+            case History() | DelegationEnd() | TitleProposed():
+                wire = None
+            case _:
+                assert_never(event)
+        self._queue(event, wire)
+
+    def _queue(self, item: WireEvent | TurnSignal, wire: WireEvent | None) -> None:
+        self._entries.append(_Entry(len(self._entries) + 1, item, wire))
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._pump())
+
+    def _set(self, index: int, part: MessagePart) -> None:
+        if index == len(self._parts):
+            self._parts.append(part)
+        else:
+            self._parts[index] = part
+
+    def _put_delta(self, event: TextDeltaEvent) -> None:
         last = self._entries[-1] if self._entries else None
         if (
             last is not None
-            and event == "text-delta"
-            and last.event == "text-delta"
+            and isinstance(last.item, TextDeltaEvent)
             and last.seq > self._sent_max
-            and set(data) == {"delta"} == set(last.data)
         ):
-            self._entries[-1] = LogEntry(
-                last.seq, "text-delta", {"delta": last.data["delta"] + data["delta"]}
-            )
-            return
-        self._entries.append(LogEntry(len(self._entries) + 1, event, dict(data)))
-        if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._pump())
+            merged = TextDeltaEvent(delta=last.item.delta + event.delta)
+            self._entries[-1] = _Entry(last.seq, merged, merged)
+        else:
+            self._queue(event, event)
+        tail = self._parts[-1] if self._parts else None
+        if isinstance(tail, TextPart):
+            self._parts[-1] = TextPart(type="text", text=tail.text + event.delta)
+        else:
+            self._parts.append(TextPart(type="text", text=event.delta))
+
+    def _fill_summary(self, event: ToolResultEvent) -> None:
+        for i, existing in enumerate(self._parts):
+            if isinstance(existing, ToolCallPart) and existing.id == event.id:
+                self._parts[i] = existing.model_copy(update={"summary": event.summary})
 
     async def _pump(self) -> None:
         while self._flushed < len(self._entries) and not self.gone.is_set():
@@ -465,38 +447,34 @@ class TurnSink:
             return False
         taken = len(self._entries)
         batch = self._entries[self._flushed : taken]
+        # A copy, so a put racing the commit never tears this flush.
+        parts = list(self._parts)
         self._sent_max = taken
-        loggable = [e for e in batch if e.event not in UNLOGGED_EVENTS]
         first_title = next(
-            (i for i, e in enumerate(loggable) if e.event == "title"), None
+            (i for i, e in enumerate(batch) if isinstance(e.item, TitleProposed)),
+            len(batch),
         )
-        head = loggable if first_title is None else loggable[:first_title]
-        tail = [] if first_title is None else loggable[first_title:]
-        await self._log.append(self._message_id, head)
+        await self._log.append(self._message_id, _logged(batch[:first_title]))
 
         flushed = await asyncio.to_thread(
-            self._commit, self._entries[:taken], batch, tail, outcome
+            self._commit, parts, batch, batch[first_title:], outcome, taken
         )
         if flushed is None:
             self.gone.set()
             return False
         self._flushed = taken
-        if flushed.after_commit:
-            await self._log.append(self._message_id, flushed.after_commit)
+        await self._log.append(self._message_id, flushed.after_commit)
         return True
 
     def _commit(
         self,
-        entries: list[LogEntry],
-        batch: list[LogEntry],
-        tail: list[LogEntry],
+        parts: list[MessagePart],
+        batch: list[_Entry],
+        tail: list[_Entry],
         outcome: Outcome | None,
+        last_seq: int,
     ) -> _Flushed | None:
-        """The locked transaction of one flush. None when the row is gone or settled.
-
-        ``tail`` is the loggable events from the first title on, logged after commit.
-        """
-        last_seq = entries[-1].seq if entries else 0
+        """The locked transaction of one flush, None when the row is gone or settled."""
         with new_session() as db:
             row = _lock_row(db, self._message_id)
             if row is None or row.status not in OPEN_STATUSES:
@@ -505,16 +483,16 @@ class TurnSink:
                 jobs.mark_done(db, "turn", self._message_id)
                 db.commit()
                 return None
-            flushed = _Flushed()
+            flushed = _Flushed(after_commit=_logged(tail))
             for entry in batch:
-                apply_event(db, row, entry, flushed.after_commit)
-            # A title is applied above, so the rest of the tail waits behind it.
-            flushed.after_commit += [e for e in tail if e.event != "title"]
+                title = self._apply(db, row, entry.item)
+                if title is not None:
+                    flushed.after_commit.append(LogEntry(entry.seq, title))
             flushed.after_commit.sort(key=lambda e: e.seq)
 
-            parts = fold_pending(
-                row, [], entries, closing=outcome is not None or bool(tail)
-            )
+            if batch:
+                row.parts_seq = batch[-1].seq
+                row.parts = _dump(parts)
             if outcome is not None:
                 won, card = finalize_row(db, row, FINALS[outcome], parts)
                 if not won:
@@ -525,11 +503,47 @@ class TurnSink:
                 jobs.mark_done(db, "turn", row.id)
                 if card is not None:
                     flushed.after_commit.append(
-                        LogEntry(last_seq + 1, "change-card", card)
+                        LogEntry(last_seq + 1, PartEvent(index=len(parts), part=card))
                     )
-                flushed.after_commit.append(LogEntry(last_seq + 2, "done", {}))
+                flushed.after_commit.append(
+                    LogEntry(last_seq + 2, DoneEvent(outcome=outcome))
+                )
             db.commit()
             return flushed
+
+    @staticmethod
+    def _apply(
+        db: Session, row: AgentMessage, item: WireEvent | TurnSignal
+    ) -> TitleEvent | None:
+        """Write one entry to the locked row, returning the title to log, if any."""
+        match item:
+            case History():
+                row.model_messages = item.messages
+            case Compacted():
+                row.compact_summary = item.summary
+            case UsageEvent():
+                row.input_tokens = item.input_tokens
+                row.output_tokens = item.output_tokens
+                row.cache_read_tokens = item.cache_read_tokens
+                row.cache_write_tokens = item.cache_write_tokens
+            case DelegationEnd():
+                db.add(_run_from(item, row.session_id, row.id))
+            case TitleProposed():
+                return apply_title(db, row.session_id, item)
+            case (
+                TextDeltaEvent()
+                | PartEvent()
+                | ToolResultEvent()
+                | FailureEvent()
+                | NewPart()
+                | SnapshotEvent()
+                | DoneEvent()
+                | TitleEvent()
+            ):
+                pass
+            case _:
+                assert_never(item)
+        return None
 
 
 def interrupt_turn(db: Session, message_id: uuid.UUID) -> bool:
@@ -542,7 +556,8 @@ def interrupt_turn(db: Session, message_id: uuid.UUID) -> bool:
     return won
 
 
-def _fail(message_id: uuid.UUID, kind: str, message: str) -> list[LogEntry]:
+def _fail(message_id: uuid.UUID) -> bool:
+    """Settle the row ERROR and close its job, True when the closing is to be logged."""
     with new_session() as db:
         row = _lock_row(db, message_id)
         # A row already ERROR was settled by a refusing claim, which left the log empty.
@@ -553,35 +568,19 @@ def _fail(message_id: uuid.UUID, kind: str, message: str) -> list[LogEntry]:
         # Gone or settled elsewhere: the turn is over, its job still closes.
         jobs.mark_done(db, "turn", message_id)
         db.commit()
-    if not won and not already_error:
-        return []
-    return _closing_entries(kind, message)
-
-
-def _closing_entries(kind: str, message: str) -> list[LogEntry]:
-    return [
-        LogEntry(1, "error", {"kind": kind, "message": message}),
-        LogEntry(2, "done", {}),
-    ]
+    return won or already_error
 
 
 async def announce_cancelled(log: TurnLog, message_ids: list[uuid.UUID]) -> None:
-    """End the streams of turns cancelled before any worker claimed them.
-
-    Such a turn never wrote to its log, so the error and ``done`` take seqs 1 and 2.
-    """
+    """End the streams of turns cancelled before any worker claimed them."""
     for message_id in message_ids:
-        await log.append(message_id, _closing_entries("cancelled", "Turn cancelled"))
+        await log.append(message_id, [LogEntry(1, DoneEvent(outcome="cancelled"))])
 
 
-async def fail_turn(
-    log: TurnLog, message_id: uuid.UUID, kind: str, message: str
-) -> None:
-    """Settle a turn ERROR through the guard, close its job and tell its viewers.
-
-    The error and ``done`` take seqs 1 and 2 and reach the log after the commit.
-    A gone row, or one settled other than by a refusing claim, is left alone.
-    """
-    entries = await asyncio.to_thread(_fail, message_id, kind, message)
-    if entries:
-        await log.append(message_id, entries)
+async def fail_turn(log: TurnLog, message_id: uuid.UUID, failure: FailureEvent) -> None:
+    """Settle a turn ERROR through the guard, close its job and tell its viewers."""
+    if await asyncio.to_thread(_fail, message_id):
+        await log.append(
+            message_id,
+            [LogEntry(1, failure), LogEntry(2, DoneEvent(outcome="error"))],
+        )

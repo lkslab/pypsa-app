@@ -19,13 +19,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, object_session
 
 import pypsa_app.backend.services.projects.workflow as workflow_module
-from agent_contract.errors import ErrorCode
 from pypsa_app.backend.api.routes.project_networks import (
     router as project_networks_router,
 )
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import ErrorCode
 from pypsa_app.backend.kernel.workdir import (
     project_dir,
     report_file_path,

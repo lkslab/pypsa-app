@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
+import type { AgentTurnStatus } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
-import { toTurnView } from "./turn"
+import { liveStatus, toTurnView } from "./turn"
 
 const message = (status: AgentMessageResponse["status"]): AgentMessageResponse => ({
   id: "m1",
@@ -26,5 +27,16 @@ describe("toTurnView", () => {
     const failure = { error: "boom", configError: false }
     expect(toTurnView(message("complete"), "s1", failure).status).toBe("complete")
     expect(toTurnView(message("interrupted"), "s1").status).toBe("interrupted")
+  })
+})
+
+describe("liveStatus", () => {
+  it("shows a stream that has not settled as streaming", () => {
+    expect(liveStatus("idle")).toBe("streaming")
+    expect(liveStatus("streaming")).toBe("streaming")
+  })
+
+  it.each<AgentTurnStatus>(["complete", "error", "cancelled", "interrupted"])("passes the %s outcome through", (outcome) => {
+    expect(liveStatus(outcome)).toBe(outcome)
   })
 })

@@ -16,9 +16,9 @@ from pypsa_app.backend.agent import bundle_tools, tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import RunStatus
-from pypsa_app.backend.schemas.agent import AgentBundleSubmitResponse
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.agent.results import AgentBundleSubmitResponse
 from runner.percall.models import ExecConfig
 from tests.helpers.agent import collect_events, deps_for, make_turn, tool_names
 from tests.helpers.agent_services import stub_service
