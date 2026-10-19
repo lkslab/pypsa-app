@@ -40,6 +40,26 @@ Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per m
 and retrieved inputs plus the result-path templates and specs rules. Adding a profiled model is a
 new YAML file; a workflow without one runs with generic bundle and referee behavior.
 
+## Usage-test preflight
+
+Run `uv run python scripts/preflight.py` before a usage test. It only reads, never fixes, and
+prints one table of `ok`, `warn` and `block` rows with the fix next to each failing one. It exits
+1 when anything blocks; `--json` prints the same rows for a harness.
+
+- `repo`, always: the fork pin and checkout, the knowledge tree and its anchors, the knowledge
+  validators, the toy results, the Python env and frontend bundle, the working tree and `.env`.
+- `instance`, with `--data-dir <dir>` or `--launch <name>` (an entry of the gitignored
+  `.claude/launch.json`): the Alembic revision, the LLM provider, `backends.yaml`, leftover
+  snakemake locks, and a local-mode instance already on the port.
+
+The fork pin and knowledge anchor rows apply the pin-trio rule that
+`tests/test_preflight_real_tree.py` enforces in CI: the profile's `pinned_ref`, the
+`workflows/pypsa-eur` gitlink, the knowledge `EUR_ANCHOR` and every eur topic and carrier card's
+`version_anchor.ref` name one commit. A fork bump therefore ships with the knowledge re-anchor
+(the recipe in the knowledge tree's `CLAUDE.md`). The test reads the bundled submodule while the
+preflight honours `KNOWLEDGE_DIR`. Both read the gitlink from `HEAD`, so commit a fork bump
+before trusting the row.
+
 ## Previews (dev.pypsa.org)
 
 `.github/workflows/release-docker.yaml` builds and pushes a per-SHA image to
