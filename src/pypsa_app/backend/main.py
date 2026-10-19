@@ -156,6 +156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # The lifespan builds and starts the worker, local mode only.
     app.state.worker = None
     app.state.worker_task = None
+    app.state.job_nudge = None
     boot.install_health_probes(app)
 
     _add_middleware(app, settings)

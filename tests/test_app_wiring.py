@@ -7,6 +7,9 @@ build the real thing.
 
 import json
 import logging
+import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -15,9 +18,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend import boot, liveness
+from pypsa_app.backend import boot, jobs_nudge, liveness
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import Instance, User, UserRole, UserStatus
@@ -422,6 +426,50 @@ def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(
     assert task.exception() is None
 
 
+def test_local_lifespan_installs_a_memory_nudge_and_hands_it_to_the_worker(
+    app_factory, real_worker: None
+) -> None:
+    app_factory()
+    app = create_app()
+
+    with TestClient(app):
+        nudge = app.state.job_nudge
+        assert isinstance(nudge, MemoryJobNudge)
+        assert jobs_nudge.current() is nudge
+        assert app.state.worker._nudge is nudge
+
+
+def test_server_mode_api_import_leaves_agent_and_worker_loop_unloaded(
+    tmp_path: Path,
+) -> None:
+    """A server api never runs the worker, so it never loads the agent or the loop.
+
+    In a subprocess, since this test process imports the worker loop itself.
+    """
+    probe = (
+        "import sys, pypsa_app.backend.main; "
+        "loaded = [m for m in ('pypsa_app.backend.agent', 'pypsa_app.worker.loop') "
+        "if m in sys.modules]; "
+        "assert not loaded, loaded"
+    )
+    env = os.environ | {
+        "MODE": "server",
+        "DATABASE_URL": POSTGRES_URL,
+        "REDIS_URL": REDIS_URL,
+    }
+
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_local_lifespan_registers_the_worker_kinds(
     app_factory, real_worker: None
 ) -> None:
@@ -462,7 +510,7 @@ def test_a_crashed_worker_loop_is_logged_and_unhealthy(
             msg = "loop broke"
             raise RuntimeError(msg)
 
-    monkeypatch.setattr("pypsa_app.backend.boot.Worker", _CrashingWorker)
+    monkeypatch.setattr("pypsa_app.worker.loop.Worker", _CrashingWorker)
     app_factory()
     app = create_app()
 

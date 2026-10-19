@@ -80,7 +80,10 @@ takes a job with `claims.claim_job`, one query on both databases (`FOR UPDATE SK
 Postgres, `BEGIN IMMEDIATE` on SQLite) that skips groups already held. The claim sets a 60 s
 lease, and the worker renews every held lease every 10 s; a worker that stops renewing loses its
 jobs to the next claim. Lease and heartbeat writes belong to `backend/jobs.py`. A worker polls for
-work every second.
+work every second. The commit that enqueues a job also nudges the workers, over the Redis pub/sub
+channel `jobs` in server mode and an in-process event in local mode, so the next claim pass starts
+at once. The poll is the source of truth and the nudge a hint: a lost nudge costs at most one
+interval.
 
 A worker claims only the kinds in `WORKER_KINDS` (default `run,task`), at most `WORKER_RUNS` runs
 and `WORKER_TASKS` short tasks at once (default 2 each; 0 never claims that kind). A claimed run
