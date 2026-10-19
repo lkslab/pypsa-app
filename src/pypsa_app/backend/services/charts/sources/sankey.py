@@ -11,6 +11,7 @@ out sector by sector, and a multi-period record draws one panel per period
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -47,6 +48,8 @@ _REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK, *_PASSIVE})
 # Relative floor under which a value is float noise, not a flow.
 _NOISE = 1e-9
 _ENERGY_UNIT = "MWh"
+# How many folded-away bus carriers a note names before counting the rest.
+_LISTED = 6
 
 Row = tuple[str, str, float]
 
@@ -61,12 +64,13 @@ class SankeyQuery(BaseModel):
         description="Focus: keep only the flows into or out of this bus carrier.",
     )
     threshold: float = Field(
-        default=0.01,
+        default=0.02,
         ge=0,
         lt=1,
         description=(
             "Flows under this share of their bus carrier's flow are pooled into "
-            "one 'other' node per side, so every bus carrier stays balanced."
+            "one 'other' node per side, so every bus carrier stays balanced; a "
+            "bus carrier under this share of the largest one folds away entirely."
         ),
     )
     window: SnapshotWindow | None = Field(
@@ -184,23 +188,46 @@ def _edges(
     return edges, raw, own_ports, (noise_count, noise_total)
 
 
+@dataclass(frozen=True)
+class Pooling:
+    """What `_pool_small` did to the edges."""
+
+    edges: list[Edge]
+    #: flows folded into an `other` node that is drawn, and their total
+    pooled: int
+    pooled_total: float
+    #: flows whose pool stayed under the threshold itself, or sat on a minor
+    #: bus carrier, left out; and their total
+    left_out: int
+    left_out_total: float
+    #: bus carriers under the threshold of the largest, folded away entirely
+    minor: tuple[str, ...]
+
+
+# `_pool_small`'s verdict on an edge that leaves the drawing without a pool.
+_DROP = ("", False)
+
+
 def _pool_small(
     edges: list[Edge], bus_carriers: set[str], threshold: float, raw: dict[str, str]
-) -> tuple[list[Edge], int, float]:
-    """`edges` with every flow under `threshold` of its bus carrier's throughput
-    pooled into one `<X> other supply` or `<X> other use` edge per side, and how
-    many flows and how much that pooled.
+) -> Pooling:
+    """`edges` with the small flows folded into one `<X> other supply` or
+    `<X> other use` edge per bus carrier and side.
 
-    The share is measured against the bus carrier the flow touches (the larger
-    of its two sides), not the whole network: on a sector-coupled network one
-    per cent of everything is more than most of a bus carrier's suppliers, and
-    dropping them one by one left the bus visibly unbalanced. A pooled edge
-    stands in for the dropped ones, so the node's two sides still agree. A flow
-    between two bus carriers (a link named like the bus it feeds) is kept: it
-    belongs to both balances. `raw` learns the bus behind each pooled node.
+    Two levels. A bus carrier whose throughput is under `threshold` of the
+    largest one is minor: its own flows leave the drawing, and what reaches it
+    from a major bus carrier pools on that side, so a home battery or a water
+    tank does not draw a chain of its own. On a major bus carrier a flow under
+    `threshold` of its throughput pools on the side it is on; a pool that
+    stays under the threshold itself is left out rather than drawn as a
+    sliver. The share is the bus carrier's own, not the network's: on a
+    sector-coupled network one per cent of everything is more than most of a
+    bus carrier's suppliers. A flow between two major bus carriers (a link
+    named like the bus it feeds) is kept: it belongs to both balances. `raw`
+    learns the bus behind each pooled node.
     """
     if threshold <= 0:
-        return edges, 0, 0.0
+        return Pooling(edges, 0, 0.0, 0, 0.0, ())
     flow_in: dict[str, float] = {}
     flow_out: dict[str, float] = {}
     for e in edges:
@@ -209,28 +236,44 @@ def _pool_small(
     throughput = {
         b: max(flow_in.get(b, 0.0), flow_out.get(b, 0.0)) for b in bus_carriers
     }
+    largest = max(throughput.values(), default=0.0)
+    minor = {b for b, t in throughput.items() if t < threshold * largest}
 
-    def side(e: Edge) -> tuple[str, bool] | None:
-        """The bus carrier a small edge pools on and whether it supplies it."""
-        at_target, at_source = e.target in throughput, e.source in throughput
-        if at_target == at_source:
+    def verdict(e: Edge) -> tuple[str, bool] | None:
+        """None to keep; `(bus, supplies)` to pool on that side; `_DROP`."""
+        ends = [b for b in (e.source, e.target) if b in throughput]
+        majors = [b for b in ends if b not in minor]
+        if not ends:
             return None
-        bus = e.target if at_target else e.source
-        return (bus, at_target) if e.value < threshold * throughput[bus] else None
+        if not majors:
+            return _DROP
+        if len(majors) > 1:
+            return None
+        bus = majors[0]
+        if len(ends) == 1 and e.value >= threshold * throughput[bus]:
+            return None
+        return (bus, e.target == bus)
 
-    pooled: dict[tuple[str, bool], float] = {}
+    pools: dict[tuple[str, bool], float] = {}
     for e in edges:
-        if (key := side(e)) is not None:
-            pooled[key] = pooled.get(key, 0.0) + e.value
+        key = verdict(e)
+        if key is not None and key != _DROP:
+            pools[key] = pools.get(key, 0.0) + e.value
+    shown = {k for k, v in pools.items() if v >= threshold * throughput[k[0]]}
     kept: list[Edge] = []
     placed: set[tuple[str, bool]] = set()
-    count = 0
+    pooled, pooled_total, left_out, left_out_total = 0, 0.0, 0, 0.0
     for e in edges:
-        key = side(e)
+        key = verdict(e)
         if key is None:
             kept.append(e)
             continue
-        count += 1
+        if key == _DROP or key not in shown:
+            left_out += 1
+            left_out_total += e.value
+            continue
+        pooled += 1
+        pooled_total += e.value
         if key in placed:
             continue
         placed.add(key)
@@ -238,11 +281,13 @@ def _pool_small(
         node = f"{bus} other {'supply' if supplies else 'use'}"
         raw[node] = bus
         kept.append(
-            Edge(node, bus, pooled[key], bus)
+            Edge(node, bus, pools[key], bus)
             if supplies
-            else Edge(bus, node, pooled[key], bus)
+            else Edge(bus, node, pools[key], bus)
         )
-    return kept, count, sum(pooled.values())
+    return Pooling(
+        kept, pooled, pooled_total, left_out, left_out_total, tuple(sorted(minor))
+    )
 
 
 class SankeySource:
@@ -400,13 +445,28 @@ def _panel_edges(
     if params.bus_carrier is not None and not edges:
         msg = f"bus_carrier: no flow touches {params.bus_carrier!r}"
         raise ChartRenderError(msg)
-    edges, pooled, pooled_total = _pool_small(
-        edges, bus_carriers, params.threshold, raw
-    )
-    if pooled:
+    pooling = _pool_small(edges, bus_carriers, params.threshold, raw)
+    edges = pooling.edges
+    share = f"{params.threshold:.1%}"
+    if pooling.minor:
+        names = ", ".join(pooling.minor[:_LISTED]) + (
+            f" and {len(pooling.minor) - _LISTED} more"
+            if len(pooling.minor) > _LISTED
+            else ""
+        )
         notes.append(
-            f"{pooled} flows under {params.threshold:.1%} of their bus "
-            f"carrier's flow pooled as other ({pooled_total:g} {unit})"
+            f"{len(pooling.minor)} bus carriers under {share} of the largest "
+            f"folded into their neighbours' other: {names}"
+        )
+    if pooling.pooled:
+        notes.append(
+            f"{pooling.pooled} flows under {share} of their bus carrier's flow "
+            f"pooled as other ({pooling.pooled_total:g} {unit})"
+        )
+    if pooling.left_out:
+        notes.append(
+            f"{pooling.left_out} flows under {share} of their bus carrier's flow "
+            f"left out, too small to pool ({pooling.left_out_total:g} {unit})"
         )
     if noise_count:
         notes.append(

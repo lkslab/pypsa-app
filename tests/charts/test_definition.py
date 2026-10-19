@@ -88,7 +88,7 @@ def test_an_invalid_query_field_reports_loc_and_message() -> None:
 
 def test_the_cache_key_ignores_spelled_out_defaults(tmp_path: Path) -> None:
     bare = parse_definition("sankey", None, {}, ["a"])
-    explicit = parse_definition("sankey", None, {"threshold": 0.01}, ["a"])
+    explicit = parse_definition("sankey", None, {"threshold": 0.02}, ["a"])
     assert bare.query != explicit.query
     assert cache_key(cache_dump(bare), [tmp_path], ["1"]) == cache_key(
         cache_dump(explicit), [tmp_path], ["1"]

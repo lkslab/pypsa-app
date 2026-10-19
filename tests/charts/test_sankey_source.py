@@ -162,21 +162,21 @@ def test_threshold_pools_small_flows_as_other_and_notes_them(
     spec = render(stats_fixtures, "storage_hvdc", threshold=0.1)
     links = spec["option"]["series"][0]["links"]
     assert all(link["source"] != "gas" and link["target"] != "gas" for link in links)
-    assert any(link["source"].endswith(" other supply") for link in links)
-    assert any("pooled as other" in n for n in spec["notes"])
+    # pooled where the pool shows, left out where it stays under the floor
+    assert any("under 10.0%" in n for n in spec["notes"]), spec["notes"]
 
 
 def test_pooled_small_flows_keep_every_bus_carrier_balanced(
     stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # AC: 100 in from wind, 4 + 3 from two small generators; 90 out to a load,
-    # 17 to two small links. The threshold is measured against AC's own 107,
-    # not the network: the small flows pool per side and AC stays balanced.
+    # AC: 93 in from wind, 2 + 4 from two small generators; 90 out to a load,
+    # 4.5 + 4.5 to two small links. The threshold is measured against AC's own
+    # 99, not the network: the small flows pool per side and AC stays balanced.
     frame = pd.DataFrame(
         {
             "carrier": ["wind", "ror", "oil", "demand", "heat pump", "electrolysis"],
             "bus_carrier": ["AC"] * 6,
-            "value": [100.0, 4.0, 3.0, -90.0, -10.0, -7.0],
+            "value": [93.0, 2.0, 4.0, -90.0, -4.5, -4.5],
         }
     )
     calls: list[int] = []
@@ -187,37 +187,64 @@ def test_pooled_small_flows_keep_every_bus_carrier_balanced(
         return StatisticsFrame(part, "MWh", ("carrier", "bus_carrier"))
 
     monkeypatch.setattr(aggregate, "compute_statistics", fake)
-    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0.1)
+    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0.05)
     links = spec["option"]["series"][0]["links"]
     into = {link["source"]: link["value"] for link in links if link["target"] == "AC"}
     out = {link["target"]: link["value"] for link in links if link["source"] == "AC"}
-    assert into == {"wind net discharge": 100.0, "AC other supply": 7.0}
-    assert out == {"demand net charge": 90.0, "AC other use": 17.0}
+    assert into == {"wind net discharge": 93.0, "AC other supply": 6.0}
+    assert out == {"demand net charge": 90.0, "AC other use": 9.0}
     assert sum(into.values()) == pytest.approx(sum(out.values()))
     nodes = {n["name"]: n for n in spec["option"]["series"][0]["data"]}
     assert nodes["AC other supply"]["colorKey"] == {
         "dimension": "carrier",
         "value": "AC",
     }
-    assert nodes["AC"]["value"] == pytest.approx(107.0)
+    assert nodes["AC"]["value"] == pytest.approx(99.0)
     assert any(
-        "4 flows under 10.0%" in n and "pooled as other (24 MWh)" in n
+        "4 flows under 5.0%" in n and "pooled as other (15 MWh)" in n
         for n in spec["notes"]
     ), spec["notes"]
 
 
-def test_flow_between_two_bus_carriers_is_never_pooled() -> None:
+def test_flow_between_two_major_bus_carriers_is_never_pooled() -> None:
     edges = [
         Edge("wind", "AC", 100.0, "wind"),
-        Edge("AC", "gas for industry", 0.5, "gas for industry"),
-        Edge("gas for industry", "industry", 0.5, "industry"),
+        Edge("AC", "gas for industry", 30.0, "gas for industry"),
+        Edge("gas for industry", "industry", 30.0, "industry"),
     ]
     raw: dict[str, str] = {}
-    kept, count, total = sankey_source._pool_small(
-        edges, {"AC", "gas for industry"}, 0.1, raw
-    )
-    assert kept == edges
-    assert (count, total, raw) == (0, 0.0, {})
+    pooling = sankey_source._pool_small(edges, {"AC", "gas for industry"}, 0.1, raw)
+    assert pooling.edges == edges
+    assert (pooling.pooled, pooling.left_out, pooling.minor, raw) == (0, 0, (), {})
+
+
+def test_minor_bus_carrier_folds_into_its_neighbours_other() -> None:
+    # a home battery: 15 in from AC through a charger, 12 back through a
+    # discharger; its own 15 is under a tenth of AC's 115, so its chain goes
+    edges = [
+        Edge("wind", "AC", 200.0, "wind"),
+        Edge("AC", "charger", 15.0, "charger"),
+        Edge("charger", "battery", 15.0, "charger"),
+        Edge("battery", "discharger", 12.0, "discharger"),
+        Edge("discharger", "AC", 12.0, "discharger"),
+        Edge("AC", "demand", 180.0, "demand"),
+        Edge("AC", "tiny", 10.0, "tiny"),
+    ]
+    raw: dict[str, str] = {}
+    pooling = sankey_source._pool_small(edges, {"AC", "battery"}, 0.1, raw)
+    drawn = {(e.source, e.target): e.value for e in pooling.edges}
+    # the battery's 15 is under a tenth of AC's 212: what AC sends it pools
+    # with the other small use (25, shown); what comes back (12) pools alone,
+    # stays under AC's 21.2 and is left out, as are the battery's own flows
+    assert drawn == {
+        ("wind", "AC"): 200.0,
+        ("AC", "AC other use"): 25.0,
+        ("AC", "demand"): 180.0,
+    }
+    assert pooling.minor == ("battery",)
+    assert (pooling.pooled, pooling.pooled_total) == (2, 25.0)
+    assert (pooling.left_out, pooling.left_out_total) == (3, 39.0)
+    assert raw == {"AC other use": "AC"}
 
 
 def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
