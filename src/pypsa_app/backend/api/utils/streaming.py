@@ -11,8 +11,10 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
 
-from fastapi import HTTPException, UploadFile
+from fastapi import UploadFile
 from fastapi.responses import StreamingResponse
+
+from pypsa_app.backend.errors import NotFoundError
 
 
 def iter_file(path: Path, chunk_size: int = 65536) -> Iterator[bytes]:
@@ -37,7 +39,8 @@ def file_download_response(
     sanitize the filename and set the disposition the same way.
     """
     if not file_path.is_file():
-        raise HTTPException(404, "File not found")
+        msg = "File not found"
+        raise NotFoundError(msg)
     if output_format == "text":
         return StreamingResponse(
             iter_file(file_path),

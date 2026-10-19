@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import ProjectRole, UserRole, UserStatus
+from pypsa_app.backend.services.accounts.auth import AccountDisabledError
 from pypsa_app.backend.services.agent.access import (
-    ProjectAccessError,
     load_turn_session,
     resolve_turn_access,
     turn_scope,
@@ -34,7 +34,7 @@ def test_a_member_resolves_their_role(engine_db: Session) -> None:
 def test_a_stranger_is_refused_as_not_found(engine_db: Session) -> None:
     project = add_project(engine_db, add_user(engine_db))
 
-    with pytest.raises(ProjectAccessError) as exc_info:
+    with pytest.raises(NotFoundError) as exc_info:
         resolve_turn_access(
             engine_db, add_user(engine_db).id, project.id, action="turn"
         )
@@ -43,11 +43,11 @@ def test_a_stranger_is_refused_as_not_found(engine_db: Session) -> None:
     assert exc_info.value.detail == "Project not found"
 
 
-def test_a_disabled_member_is_refused(engine_db: Session) -> None:
+def test_a_disabled_member_is_refused_as_disabled(engine_db: Session) -> None:
     owner = add_user(engine_db, status=UserStatus.DISABLED)
     project = add_project(engine_db, owner)
 
-    with pytest.raises(ProjectAccessError):
+    with pytest.raises(AccountDisabledError):
         resolve_turn_access(engine_db, owner.id, project.id, action="turn")
 
 
@@ -55,9 +55,9 @@ def test_a_missing_user_or_project_is_refused(engine_db: Session) -> None:
     owner = add_user(engine_db)
     project = add_project(engine_db, owner)
 
-    with pytest.raises(ProjectAccessError):
+    with pytest.raises(NotFoundError):
         resolve_turn_access(engine_db, uuid.uuid4(), project.id, action="turn")
-    with pytest.raises(ProjectAccessError):
+    with pytest.raises(NotFoundError):
         resolve_turn_access(engine_db, owner.id, uuid.uuid4(), action="turn")
 
 
@@ -129,7 +129,7 @@ def test_turn_scope_refuses_a_user_disabled_since(engine_db: Session) -> None:
     engine_db.commit()
 
     with (
-        pytest.raises(ProjectAccessError),
+        pytest.raises(AccountDisabledError),
         turn_scope(owner.id, project.id, action="turn"),
     ):
         pass

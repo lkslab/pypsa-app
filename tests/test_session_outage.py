@@ -8,11 +8,11 @@ The first test fails against the builtin spelling, which is the point of it.
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from pypsa_app.backend.auth import authenticate
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
 
 
@@ -57,7 +57,7 @@ def test_store_outage_is_503(
     monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
     monkeypatch.setattr(authenticate, "get_session_store", lambda: BrokenStore(exc))
 
-    with pytest.raises(HTTPException) as raised:
+    with pytest.raises(UnavailableError) as raised:
         authenticate.resolve_current_user(signed_in_request, db=None)
 
     assert raised.value.status_code == 503

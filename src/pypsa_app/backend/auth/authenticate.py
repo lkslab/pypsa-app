@@ -4,12 +4,13 @@ import logging
 from functools import lru_cache
 from uuid import UUID
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.session import STORE_TRANSIENT_ERRORS, get_session_store
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
 
@@ -124,10 +125,7 @@ def _resolve_identity(request: Request, db: Session) -> User | None:
         # Redis outage surfaced as a 500 instead of the 503 below.
         except STORE_TRANSIENT_ERRORS as e:
             logger.exception("Session store connection error")
-            raise HTTPException(
-                status_code=503,
-                detail="Authentication service temporarily unavailable."
-                " Please try again.",
-            ) from e
+            msg = "Authentication service temporarily unavailable. Please try again."
+            raise UnavailableError(msg) from e
 
     return None

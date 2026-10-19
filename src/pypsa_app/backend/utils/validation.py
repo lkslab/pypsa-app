@@ -16,7 +16,7 @@ class InvalidPathError(DomainError):
     """A path was refused. Carries the status the API layer should answer with.
 
     Not an HTTPException: a background flow loads networks through the same
-    validation, and an HTTPException escaping there degrades to a generic
+    validation, and an HTTP error escaping there degrades to a generic
     "unexpected error" instead of saying what was wrong. The DomainError
     handler translates this one, the same way it translates ComputeError.
     """

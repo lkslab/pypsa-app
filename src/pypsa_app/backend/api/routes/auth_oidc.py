@@ -21,7 +21,8 @@ from pypsa_app.backend.auth.federation import (
 )
 from pypsa_app.backend.auth.oidc import OIDCError, get_oidc_client
 from pypsa_app.backend.auth.session import _cookie_secure, attach_session_cookie
-from pypsa_app.backend.models import User, UserStatus
+from pypsa_app.backend.errors import ErrorCode
+from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_login
 from pypsa_app.backend.services.accounts import auth as auth_service
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
@@ -93,6 +94,12 @@ def login(next: str | None = None) -> RedirectResponse:  # noqa: A002 query para
     return response
 
 
+_STATUS_ERROR_CODES = {
+    ErrorCode.ACCOUNT_PENDING: "pending",
+    ErrorCode.ACCOUNT_DISABLED: "disabled",
+}
+
+
 def _resolve_or_error_code(
     db: Session, code: str, state: str, redirect_uri: str
 ) -> tuple[User, str] | str:
@@ -110,10 +117,10 @@ def _resolve_or_error_code(
     except EmailConflictError:
         return "email_conflict"
 
-    if user.status == UserStatus.PENDING:
-        return "pending"
-    if user.status == UserStatus.DISABLED:
-        return "disabled"
+    try:
+        user = auth_service.require_active(user)
+    except (auth_service.AccountPendingError, auth_service.AccountDisabledError) as e:
+        return _STATUS_ERROR_CODES[e.code]
 
     return user, next_path
 

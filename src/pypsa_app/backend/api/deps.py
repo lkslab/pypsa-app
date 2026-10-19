@@ -5,14 +5,14 @@ from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Path, Request
+from fastapi import Depends, Path, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import NotFoundError
+from pypsa_app.backend.errors import ForbiddenError, NotFoundError
 from pypsa_app.backend.models import (
     AgentSession,
     ComputeBackendRow,
@@ -22,10 +22,10 @@ from pypsa_app.backend.models import (
     Report,
     Run,
     User,
-    UserStatus,
 )
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, require
+from pypsa_app.backend.services.accounts.auth import require_active
 from pypsa_app.backend.services.agent.session import get_own_session
 from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -59,34 +59,25 @@ def get_current_user_optional(
 ) -> User | None:
     """Return the authenticated user, or None when there is no valid identity.
 
-    Passes through the 503 resolve_current_user raises on a session store outage.
+    Passes through the 503 `UnavailableError` resolve_current_user raises on a
+    session store outage.
     """
     return resolve_current_user(request, db)
-
-
-def _require_active(user: User | None) -> User:
-    """Validate user is authenticated and active. Raises 401/403."""
-    if user is None:
-        raise HTTPException(401, "Authentication required. Please log in.")
-    if user.status == UserStatus.PENDING:
-        raise HTTPException(403, "Your account is pending approval.")
-    if user.status == UserStatus.DISABLED:
-        raise HTTPException(403, "Your account is disabled.")
-    return user
 
 
 def get_active_user(
     user: User | None = Depends(get_current_user_optional),
 ) -> User:
     """Require an active (ACTIVE status) user. Raises 401/403."""
-    return _require_active(user)
+    return require_active(user)
 
 
 def _require_user_with_permission(user: User | None, permission: Permission) -> User:
     """Validate user is authenticated and has permission. Raises 401/403."""
-    user = _require_active(user)
+    user = require_active(user)
     if not has_permission(user, permission):
-        raise HTTPException(403, "You don't have permission to perform this action.")
+        msg = "You don't have permission to perform this action."
+        raise ForbiddenError(msg)
     return user
 
 
@@ -148,7 +139,7 @@ def resolve_access(
     is a plain read of a project already open to everyone.
     """
     if project is None:
-        raise HTTPException(404, not_found)
+        raise NotFoundError(not_found)
 
     instance_visible_enabled = settings.sharing_instance_visible_enabled
     access = effective_role(
@@ -157,7 +148,7 @@ def resolve_access(
         instance_visible_enabled=instance_visible_enabled,
     )
     if access.role is None:
-        raise HTTPException(404, not_found)
+        raise NotFoundError(not_found)
     require(access, minimum)
 
     # The GET exemption below only holds while the setting is on: with it off,
@@ -261,7 +252,8 @@ def require_report(
     ) -> Authorized[Report]:
         report = load_report(db, report_id)
         if report is None:
-            raise HTTPException(404, "Report not found")
+            msg = "Report not found"
+            raise NotFoundError(msg)
         access = resolve_access(
             user, report.project, minimum, not_found="Report not found", request=request
         )
@@ -344,7 +336,8 @@ def get_backend(
         _require_user_with_permission(actor, permission)
         backend = db.get(ComputeBackendRow, backend_id)
         if not backend:
-            raise HTTPException(404, "Backend not found")
+            msg = "Backend not found"
+            raise NotFoundError(msg)
         return backend
 
     return _dep
@@ -366,7 +359,8 @@ def get_user(
         _require_user_with_permission(actor, permission)
         user = db.get(User, user_id)
         if not user:
-            raise HTTPException(404, "User not found")
+            msg = "User not found"
+            raise NotFoundError(msg)
         return user
 
     return _dep

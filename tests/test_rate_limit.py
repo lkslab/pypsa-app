@@ -14,6 +14,7 @@ import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import boot
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.statistics import router as statistics_router
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
@@ -147,6 +148,7 @@ def _limits_app(
 ) -> FastAPI:
     """Real dependency functions on test routes, MemoryStorage-backed."""
     app = FastAPI()
+    install_exception_handlers(app)
     if limiter:
         app.state.rate_limiter = build_rate_limiter(
             settings, storage=storage if storage is not None else MemoryStorage()

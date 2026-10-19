@@ -9,7 +9,12 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.auth.password import hash_password, verify_password
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import (
+    ConflictError,
+    ErrorCode,
+    ForbiddenError,
+    UnauthenticatedError,
+)
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
 from pypsa_app.backend.settings import settings
@@ -17,11 +22,22 @@ from pypsa_app.backend.settings import settings
 logger = logging.getLogger(__name__)
 
 
-class AuthError(DomainError):
-    """An auth request was refused. Status is per refusal."""
+class AccountPendingError(ForbiddenError):
+    """The account exists but an admin has not approved it yet."""
 
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
+    code = ErrorCode.ACCOUNT_PENDING
+
+    def __init__(self) -> None:
+        super().__init__("Your account is pending approval")
+
+
+class AccountDisabledError(ForbiddenError):
+    """The account was disabled by an admin."""
+
+    code = ErrorCode.ACCOUNT_DISABLED
+
+    def __init__(self) -> None:
+        super().__init__("Your account is disabled")
 
 
 @dataclass(frozen=True)
@@ -35,6 +51,7 @@ class Registration:
 # Verified against when the identifier matches no user, so a missing account
 # costs the same argon2 work as a wrong password and cannot be timed apart.
 _DUMMY_HASH = hash_password("timing-equalizer")
+_INVALID_CREDENTIALS = "Invalid credentials"
 
 
 def login_capable_user_exists(db: Session) -> bool:
@@ -60,7 +77,8 @@ def setup(db: Session, body: SetupRequest) -> User:
     # the backstop against a concurrent same-username setup; two racing setups
     # with different usernames are left to the login rate limit.
     if login_capable_user_exists(db):
-        raise AuthError(409, "Setup has already been completed")
+        msg = "Setup has already been completed"
+        raise ConflictError(msg)
 
     user = User(
         username=body.username,
@@ -74,7 +92,8 @@ def setup(db: Session, body: SetupRequest) -> User:
         db.commit()
     except IntegrityError as e:
         db.rollback()
-        raise AuthError(409, "Setup has already been completed") from e
+        msg = "Setup has already been completed"
+        raise ConflictError(msg) from e
     db.refresh(user)
     return user
 
@@ -82,7 +101,8 @@ def setup(db: Session, body: SetupRequest) -> User:
 def register(db: Session, body: RegisterRequest) -> Registration:
     """Register an account. Pending admin approval, unless the instance skips it."""
     if not settings.auth_registration_enabled:
-        raise AuthError(403, "Registration is disabled")
+        msg = "Registration is disabled"
+        raise ForbiddenError(msg)
 
     conflict = db.scalar(
         select(User).where(
@@ -90,7 +110,8 @@ def register(db: Session, body: RegisterRequest) -> Registration:
         )
     )
     if conflict is not None:
-        raise AuthError(409, "Username or email is already taken")
+        msg = "Username or email is already taken"
+        raise ConflictError(msg)
 
     status = (
         UserStatus.ACTIVE
@@ -108,7 +129,8 @@ def register(db: Session, body: RegisterRequest) -> Registration:
         db.commit()
     except IntegrityError as e:
         db.rollback()
-        raise AuthError(409, "Username or email is already taken") from e
+        msg = "Username or email is already taken"
+        raise ConflictError(msg) from e
     db.refresh(user)
 
     # Nothing to approve once the account is already active.
@@ -136,16 +158,13 @@ def login(db: Session, body: LoginRequest) -> User:
     if user is None or user.password_hash is None:
         # Still verify against a dummy hash so the timing matches a real miss.
         verify_password(body.password, _DUMMY_HASH)
-        raise AuthError(401, "Invalid credentials")
+        raise UnauthenticatedError(_INVALID_CREDENTIALS)
     if not verify_password(body.password, user.password_hash):
-        raise AuthError(401, "Invalid credentials")
+        raise UnauthenticatedError(_INVALID_CREDENTIALS)
 
     # Credentials are correct past this point, so account status is disclosed
     # only to whoever actually holds its password.
-    if user.status == UserStatus.PENDING:
-        raise AuthError(403, "pending")
-    if user.status == UserStatus.DISABLED:
-        raise AuthError(403, "disabled")
+    require_active(user)
 
     record_login(db, user)
     return user
@@ -157,10 +176,15 @@ def record_login(db: Session, user: User) -> None:
     db.commit()
 
 
-def require_signed_in(user: User | None) -> User:
-    """The signed-in user, or a 401."""
+def require_active(user: User | None) -> User:
+    """The user when active. 401 with no identity, 403 when pending or disabled."""
     if user is None:
-        raise AuthError(401, "Authentication required")
+        msg = "Authentication required"
+        raise UnauthenticatedError(msg)
+    if user.status == UserStatus.PENDING:
+        raise AccountPendingError
+    if user.status == UserStatus.DISABLED:
+        raise AccountDisabledError
     return user
 
 
@@ -182,7 +206,8 @@ def change_password(
     if user.password_hash is None or not verify_password(
         current_password, user.password_hash
     ):
-        raise AuthError(403, "Current password is incorrect")
+        msg = "Current password is incorrect"
+        raise ForbiddenError(msg)
 
     user.password_hash = hash_password(new_password)
     db.commit()

@@ -15,6 +15,11 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import (
+    ConflictError,
+    ForbiddenError,
+    UnauthenticatedError,
+)
 from pypsa_app.backend.models import (
     Project,
     ProjectMember,
@@ -101,7 +106,7 @@ def test_second_setup_conflicts(db: Session) -> None:
         SetupRequest(username="root", email="root@example.com", password=GOOD_PASSWORD),
     )
 
-    with pytest.raises(auth_service.AuthError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         auth_service.setup(
             db,
             SetupRequest(
@@ -132,7 +137,7 @@ def test_register_disabled_raises_403(
 ) -> None:
     monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", False)
 
-    with pytest.raises(auth_service.AuthError) as exc_info:
+    with pytest.raises(ForbiddenError) as exc_info:
         auth_service.register(
             db,
             RegisterRequest(
@@ -185,7 +190,7 @@ def test_register_duplicate_username_is_409(
     monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", True)
     _seed_user(db, "taken", email="taken@example.com")
 
-    with pytest.raises(auth_service.AuthError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         auth_service.register(
             db,
             RegisterRequest(
@@ -202,7 +207,7 @@ def test_register_duplicate_email_is_409(
     monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", True)
     _seed_user(db, "taken", email="dup@example.com")
 
-    with pytest.raises(auth_service.AuthError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         auth_service.register(
             db,
             RegisterRequest(
@@ -274,9 +279,9 @@ def test_login_by_email(db: Session) -> None:
 def test_login_unknown_and_wrong_password_are_identical(db: Session) -> None:
     _seed_user(db, "alice", email="alice@example.com")
 
-    with pytest.raises(auth_service.AuthError) as wrong_exc:
+    with pytest.raises(UnauthenticatedError) as wrong_exc:
         auth_service.login(db, LoginRequest(identifier="alice", password="nope"))
-    with pytest.raises(auth_service.AuthError) as missing_exc:
+    with pytest.raises(UnauthenticatedError) as missing_exc:
         auth_service.login(db, LoginRequest(identifier="ghost", password=GOOD_PASSWORD))
 
     assert wrong_exc.value.status_code == missing_exc.value.status_code == 401
@@ -286,19 +291,19 @@ def test_login_unknown_and_wrong_password_are_identical(db: Session) -> None:
 def test_login_pending_with_correct_password_is_403_pending(db: Session) -> None:
     _seed_user(db, "waiter", status=UserStatus.PENDING, email="w@example.com")
 
-    with pytest.raises(auth_service.AuthError) as exc_info:
+    with pytest.raises(auth_service.AccountPendingError) as exc_info:
         auth_service.login(
             db, LoginRequest(identifier="waiter", password=GOOD_PASSWORD)
         )
 
     assert exc_info.value.status_code == 403
-    assert exc_info.value.detail == "pending"
+    assert exc_info.value.detail == "Your account is pending approval"
 
 
 def test_login_pending_with_wrong_password_is_401(db: Session) -> None:
     _seed_user(db, "waiter", status=UserStatus.PENDING, email="w@example.com")
 
-    with pytest.raises(auth_service.AuthError) as exc_info:
+    with pytest.raises(UnauthenticatedError) as exc_info:
         auth_service.login(db, LoginRequest(identifier="waiter", password="nope"))
 
     assert exc_info.value.status_code == 401
@@ -307,19 +312,19 @@ def test_login_pending_with_wrong_password_is_401(db: Session) -> None:
 def test_login_disabled_with_correct_password_is_403_disabled(db: Session) -> None:
     _seed_user(db, "outcast", status=UserStatus.DISABLED, email="o@example.com")
 
-    with pytest.raises(auth_service.AuthError) as exc_info:
+    with pytest.raises(auth_service.AccountDisabledError) as exc_info:
         auth_service.login(
             db, LoginRequest(identifier="outcast", password=GOOD_PASSWORD)
         )
 
     assert exc_info.value.status_code == 403
-    assert exc_info.value.detail == "disabled"
+    assert exc_info.value.detail == "Your account is disabled"
 
 
 def test_login_disabled_with_wrong_password_is_401(db: Session) -> None:
     _seed_user(db, "outcast", status=UserStatus.DISABLED, email="o@example.com")
 
-    with pytest.raises(auth_service.AuthError) as exc_info:
+    with pytest.raises(UnauthenticatedError) as exc_info:
         auth_service.login(db, LoginRequest(identifier="outcast", password="nope"))
 
     assert exc_info.value.status_code == 401
@@ -334,7 +339,7 @@ def test_change_password_wrong_current_raises_403_and_keeps_hash(
     user = _seed_user(db, "alice", email="alice@example.com")
     old_hash = user.password_hash
 
-    with pytest.raises(auth_service.AuthError) as exc_info:
+    with pytest.raises(ForbiddenError) as exc_info:
         auth_service.change_password(
             db, user, "wrong", "brand-new-secret", keep_session_id=None
         )

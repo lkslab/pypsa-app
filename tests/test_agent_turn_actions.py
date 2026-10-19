@@ -12,6 +12,7 @@ import pytest
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend import settings as settings_module
+from pypsa_app.backend.errors import ForbiddenError
 from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
@@ -25,7 +26,6 @@ from pypsa_app.backend.models import (
     Task,
     User,
 )
-from pypsa_app.backend.policy import Access, RoleRequiredError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.errors import (
@@ -43,6 +43,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.policy import Access
 
 
 class _Turn:
@@ -236,7 +238,7 @@ def test_cancel_refuses_a_run_the_session_did_not_dispatch(
 def test_cancel_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
     run = _own_run(engine_db, turn)
 
-    with pytest.raises(RoleRequiredError):
+    with pytest.raises(ForbiddenError):
         turn_actions.cancel_session_run_action(
             engine_db, turn.viewer, turn.session, run.id
         )
@@ -287,7 +289,7 @@ def test_arm_monitor_gives_a_task_its_deadline_and_honours_a_timeout(
 def test_arm_monitor_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
     run = add_run(engine_db, project=turn.project, status=RunStatus.RUNNING)
 
-    with pytest.raises(RoleRequiredError):
+    with pytest.raises(ForbiddenError):
         turn_actions.arm_session_monitor(
             engine_db, turn.viewer, turn.session, subject_id=run.id, timeout=None
         )
@@ -326,7 +328,7 @@ async def test_clone_queues_the_task_and_arms_its_monitor(
 
 
 async def test_clone_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
-    with pytest.raises(RoleRequiredError):
+    with pytest.raises(ForbiddenError):
         await turn_actions.clone_session_workflow(
             engine_db, turn.viewer, turn.session, workflow=None, ref=None
         )
@@ -414,7 +416,7 @@ async def test_start_run_without_targets_or_args_passes_none(
 
 
 async def test_start_run_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
-    with pytest.raises(RoleRequiredError):
+    with pytest.raises(ForbiddenError):
         await turn_actions.start_session_run(
             engine_db,
             turn.viewer,
@@ -479,7 +481,7 @@ async def test_submit_bundle_dispatches_and_arms_its_monitor(
 
 
 async def test_submit_bundle_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
-    with pytest.raises(RoleRequiredError):
+    with pytest.raises(ForbiddenError):
         await turn_actions.submit_session_bundle(
             engine_db, turn.viewer, turn.session, backend=None
         )
@@ -525,13 +527,13 @@ def test_a_stale_report_save_conflicts_with_the_current_report(
 
 
 def test_report_actions_refuse_a_viewer(engine_db: Session, turn: _Turn) -> None:
-    with pytest.raises(RoleRequiredError):
+    with pytest.raises(ForbiddenError):
         turn_actions.read_report_action(engine_db, turn.viewer, turn.session)
-    with pytest.raises(RoleRequiredError):
+    with pytest.raises(ForbiddenError):
         turn_actions.save_report_action(
             engine_db, turn.viewer, turn.session, expected=None, markdown="x"
         )
-    with pytest.raises(RoleRequiredError):
+    with pytest.raises(ForbiddenError):
         turn_actions.edit_report_action(engine_db, turn.viewer, turn.session, "", "x")
 
 

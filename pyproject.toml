@@ -476,12 +476,7 @@ ignore = [
     'ANN',      # flake8-annotations
     'SLF001',   # private-member-access, tests legitimately reach into internals
 ]
-"src/pypsa_app/backend/api/deps.py" = ['TID251']
 "src/pypsa_app/backend/api/error_handlers.py" = ['TID251']
-"src/pypsa_app/backend/api/utils/**" = ['TID251']
-"src/pypsa_app/backend/spa.py" = ['TID251']
-"src/pypsa_app/backend/auth/**" = ['TID251']
-"src/pypsa_app/backend/ratelimit.py" = ['TID251']
 "src/runner/**" = ['TID251']
 # Relative imports are the only form that resolves both in-repo and deployed.
 "src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = ['TID252']

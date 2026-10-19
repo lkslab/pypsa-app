@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
+from pypsa_app.backend.errors import ForbiddenError
 from pypsa_app.backend.models import (
     AgentMonitor,
     BackendType,
@@ -27,7 +28,7 @@ from pypsa_app.backend.models import (
     Task,
     User,
 )
-from pypsa_app.backend.policy import Access, RoleRequiredError, effective_role
+from pypsa_app.backend.policy import Access, effective_role
 from pypsa_app.backend.services.agent import monitors
 from pypsa_app.backend.services.agent.artifacts import (
     ArtifactError,
@@ -202,7 +203,7 @@ def test_a_viewer_is_refused_before_any_write(name: str, setup: Setup) -> None:
     (call,) = SYNC_CASES[name]
     before = setup.count()
 
-    with pytest.raises(RoleRequiredError) as exc:
+    with pytest.raises(ForbiddenError) as exc:
         call(setup, setup.viewer)
 
     assert exc.value.status_code == 403
@@ -217,7 +218,7 @@ async def test_a_viewer_is_refused_before_any_async_write(
     call, _ = ASYNC_CASES[name]
     before = setup.count()
 
-    with pytest.raises(RoleRequiredError):
+    with pytest.raises(ForbiddenError):
         await call(setup, setup.viewer)
 
     assert setup.count() == before

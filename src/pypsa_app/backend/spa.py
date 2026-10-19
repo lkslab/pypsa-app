@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
@@ -64,7 +64,7 @@ def add_spa_routes(app: FastAPI) -> None:
     def spa_catch_all(full_path: str) -> Response:
         """SPA fallback, client-side routes get index.html and real files get served."""
         if full_path.startswith(SPA_EXCLUDED_PREFIXES):
-            raise HTTPException(status_code=404)
+            return PlainTextResponse("Not found", status_code=404)
         candidate = (SPA_DIR / full_path).resolve()
         if candidate.is_file() and candidate.is_relative_to(SPA_DIR.resolve()):
             return FileResponse(candidate)

@@ -121,9 +121,10 @@ Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/test
   `route-thinness` hook (rules `sqlalchemy-import`, `session-call`, `schema-call`,
   `response-model`) and the `routes-stay-thin` import contract enforce it, and routes never
   import other route modules.
-- Services, tasks, filters and utils raise `DomainError` subclasses, never `fastapi.HTTPException`
-  (ruff `TID251`; exemptions in `pyproject.toml`). `DomainError.detail` is client-facing: name the
-  artifact or the rule, never a filesystem path.
+- Raise a kind from `backend/errors.py` with a sentence at the call site; subclass a kind only to
+  set `code` or add body fields through `extras()`. `fastapi.HTTPException` lives only in
+  `api/error_handlers.py` (ruff `TID251`; exemptions in `pyproject.toml`). `DomainError.detail` is
+  client-facing: name the artifact or the rule, never a filesystem path.
 - `except Exception` logs at WARNING+ with `exc_info=True` and the subject id, or records the
   failure in the result the caller reads. Every `# noqa: BLE001` carries a trailing reason.
 - Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`).

@@ -369,7 +369,7 @@ def test_disable_blocks_login_and_sets_disabled(auth_app: FastAPI) -> None:
         "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
     )
     assert login.status_code == 403
-    assert login.json()["detail"] == "disabled"
+    assert login.json()["code"] == "account_disabled"
 
     assert client.get(f"/admin/users/{user_id}").json()["status"] == "disabled"
 

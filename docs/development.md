@@ -119,11 +119,11 @@ any `sqlalchemy` import other than `Session` (`sqlalchemy-import`), any attribut
 `routes-stay-thin` import-linter contract forbids routes importing `kernel`, `settings`, `pathlib`,
 `os` and `tempfile`.
 
-**Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from
-`backend/errors.py` or their own module, never `fastapi.HTTPException`. Ruff's `TID251` bans it
-everywhere except the per-file ignores in `pyproject.toml`: the `api/` top-level modules listed by
-name (`deps.py`, `error_handlers.py`, since ruff's `*` crosses `/`),
-`api/utils/**`, `main.py`, `auth/**`, `ratelimit.py`, `src/runner/**` and `tests/**`.
+**Errors.** Raise a kind from `backend/errors.py` with a sentence at the call site; subclass a
+kind only to set `code` or add body fields through `extras()`. `fastapi.HTTPException` appears only
+in `api/error_handlers.py`: ruff's `TID251` bans it everywhere except the per-file ignores in
+`pyproject.toml` (`error_handlers.py`, `src/runner/**`, `src/recordstats/**`,
+`kernel/record.py` and `tests/**`).
 `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never
 `try/except` a domain error to re-raise it as HTTP. Background jobs and `sanitize_task_error`
 render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the
