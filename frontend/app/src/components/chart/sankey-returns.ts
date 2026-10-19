@@ -7,8 +7,9 @@
  * the target's left face (the bottom band of a face is the part ECharts leaves
  * free when a node's value counts the return). Each pipe is cased in ink and
  * carries an arrow and its name mid-lane. The lanes take room under the
- * diagram; the diagram is pushed up to make it and laid out again. Plain
- * module, no React or DOM, so the headless gallery renderer draws the same arcs.
+ * diagram and the U-turns reach past its sides; the diagram is pushed in to
+ * make that room and laid out again. Plain module, no React or DOM, so the
+ * headless gallery renderer draws the same arcs.
  */
 import type { ECharts } from "echarts"
 import { parseColor } from "@/lib/registry/colour"
@@ -64,8 +65,12 @@ export interface ReturnArc {
 
 /** Gap between lanes, and between the diagram and the first lane. */
 const LANE_GAP = 8
-/** The least horizontal reach of a U-turn; a wide pipe turns on its own width. */
+/** The least horizontal reach of a U-turn's control points; a wide pipe turns on its own width. */
 const TURN = 28
+/** How far a cubic U-turn's crown gets, as a share of its control points' reach (at t = 1/2). */
+const CROWN = 0.75
+/** The stroke of the page-ground halo behind a caption. */
+const CAPTION_HALO = 3
 /** How much of the page ground is mixed into a pipe's colour, like a link at the house opacity. */
 const TINT = 0.45
 const MIN_WIDTH = 2
@@ -89,20 +94,31 @@ function arcWidth(node: NodeLayout, value: number): number {
   return node.value > 0 ? Math.max(MIN_WIDTH, (value / node.value) * node.dy) : 0
 }
 
+/** The room arcs need around the series box: below it, and past its left and right edges. */
+export interface ArcRoom {
+  arcs: ReturnArc[]
+  depth: number
+  reach: { left: number; right: number }
+}
+
 /**
  * Arcs for `returns` over placed `nodes` (coordinates relative to the series
- * box, as ECharts keeps them) in canvas pixels, and the depth below the box
- * they need. Lanes are stacked in the order given, the widest first by the
- * compiler's sorting, each as deep as its arc is wide.
+ * box, as ECharts keeps them) in canvas pixels, with the depth below the box
+ * and the reach past its sides they need. Lanes are stacked in the order
+ * given, the widest first by the compiler's sorting, each as deep as its arc
+ * is wide; a U-turn's outer edge gets `CROWN` of its reach plus half the pipe
+ * and the casing past the face it leaves.
  */
 export function returnArcs(
   nodes: Map<string, NodeLayout>,
   box: SeriesBox,
   returns: ReturnLink[],
   style: ReturnStyle = DEFAULT_STYLE,
-): { arcs: ReturnArc[]; depth: number } {
+): ArcRoom {
   const arcs: ReturnArc[] = []
   let laneTop = box.y + box.height + LANE_GAP
+  let reachLeft = 0
+  let reachRight = 0
   for (const link of returns) {
     const source = nodes.get(link.source)
     const target = nodes.get(link.target)
@@ -116,6 +132,9 @@ export function returnArcs(
     const lane = laneTop + width / 2
     laneTop += width + LANE_GAP
     const reach = Math.max(TURN, width)
+    const crown = CROWN * reach + width / 2 + CASING
+    reachRight = Math.max(reachRight, sx + crown - (box.x + box.width))
+    reachLeft = Math.max(reachLeft, box.x - (tx - crown))
     const segments: ArcSegment[] = [
       {
         type: "bezierCurve",
@@ -136,7 +155,11 @@ export function returnArcs(
       label: link.label ?? link.source,
     })
   }
-  return { arcs, depth: arcs.length ? laneTop - (box.y + box.height) : 0 }
+  return {
+    arcs,
+    depth: arcs.length ? laneTop - (box.y + box.height) : 0,
+    reach: { left: px(Math.max(0, reachLeft)), right: px(Math.max(0, reachRight)) },
+  }
 }
 
 // What this reads off ECharts' model: internal but stable since 5.0.
@@ -144,7 +167,7 @@ interface SankeySeriesModel {
   seriesIndex: number
   subType?: string
   layoutInfo?: SeriesBox
-  option: { returns?: unknown; returnStyle?: unknown; bottom?: unknown }
+  option: { returns?: unknown; returnStyle?: unknown; bottom?: unknown; left?: unknown; right?: unknown }
   getData(): { count(): number; getName(i: number): string; getItemLayout(i: number): NodeLayout | undefined }
 }
 
@@ -182,7 +205,7 @@ function styleOf(series: SankeySeriesModel): ReturnStyle {
   return raw && typeof raw === "object" ? { ...DEFAULT_STYLE, ...(raw as Partial<ReturnStyle>) } : DEFAULT_STYLE
 }
 
-function arcsOf(series: SankeySeriesModel): { arcs: ReturnArc[]; depth: number } | null {
+function arcsOf(series: SankeySeriesModel): ArcRoom | null {
   const box = series.layoutInfo
   if (!box) return null
   return returnArcs(placedNodes(series), box, series.option.returns as ReturnLink[], styleOf(series))
@@ -223,11 +246,12 @@ function elements(arc: ReturnArc, style: ReturnStyle, id: string): Element[] {
       style: {
         text: arc.label,
         fill: style.ink,
+        // a page-ground halo, drawn under the letters, where the caption crosses a link
+        stroke: style.surface,
+        lineWidth: CAPTION_HALO,
         fontFamily: style.fontFamily,
         fontSize: style.fontSize,
         verticalAlign: "middle",
-        backgroundColor: style.surface,
-        padding: [1, 3],
       },
     },
   ]
@@ -241,16 +265,22 @@ function elements(arc: ReturnArc, style: ReturnStyle, id: string): Element[] {
 export function overlaySankeyReturns(chart: ECharts): void {
   let found = sankeySeries(chart)
   if (found.length === 0) return
-  // First pass: push the diagram up where the arcs need room under it, then
-  // let ECharts lay it out again.
+  // First pass: push the diagram up and in where the arcs need room under
+  // and beside it, then let ECharts lay it out again.
   const height = chart.getHeight()
+  const width = chart.getWidth()
+  const margin = (value: unknown) => (typeof value === "number" ? value : 0)
   const pushes = found.flatMap((series) => {
     const placed = arcsOf(series)
     const box = series.layoutInfo
     if (!placed || !box) return []
-    const available = height - (box.y + box.height)
-    const bottom = typeof series.option.bottom === "number" ? series.option.bottom : 0
-    return placed.depth > available ? [{ seriesIndex: series.seriesIndex, bottom: bottom + placed.depth - available }] : []
+    const push: Record<string, number> = {}
+    const below = height - (box.y + box.height)
+    if (placed.depth > below) push.bottom = px(margin(series.option.bottom) + placed.depth - below)
+    const beside = width - (box.x + box.width)
+    if (placed.reach.right > beside) push.right = px(margin(series.option.right) + placed.reach.right - beside)
+    if (placed.reach.left > box.x) push.left = px(margin(series.option.left) + placed.reach.left - box.x)
+    return Object.keys(push).length ? [{ seriesIndex: series.seriesIndex, ...push }] : []
   })
   if (pushes.length) {
     chart.setOption({ series: pushes } as Parameters<ECharts["setOption"]>[0])

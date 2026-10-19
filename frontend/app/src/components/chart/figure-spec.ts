@@ -596,10 +596,11 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     // A bare `{b}` template is the raw id: bind it to the display name like an unset formatter.
     const rawTemplate = (formatter: unknown) => formatter === undefined || formatter === "{b}"
     if (named && rawTemplate(entry.label?.formatter)) {
-      // A sankey node is lettered with its amount too ("Electricity 1.4 TWh"), like its return arcs.
+      // A sankey node carries its amount on a second row in the house style's `amount` rich
+      // style (smaller, muted); its return arcs letter name and amount on one line.
       const amount =
         entry.type === "sankey"
-          ? (value: unknown) => (typeof value === "number" ? ` ${formatQuantity(value, spec.unit)}` : "")
+          ? (value: unknown) => (typeof value === "number" ? `\n{amount|${formatQuantity(value, spec.unit)}}` : "")
           : () => ""
       entry.label = {
         ...entry.label,

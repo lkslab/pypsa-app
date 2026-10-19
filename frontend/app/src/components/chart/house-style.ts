@@ -31,6 +31,12 @@ const SWATCH = 10
 const SANKEY_NODE_WIDTH = 12
 const SANKEY_NODE_GAP = 12
 const SANKEY_LINK_OPACITY = 0.55
+/** The corner radius of a sankey node: softened, not round. */
+const SANKEY_NODE_RADIUS = 2
+/** The page-ground halo behind a label that sits on links, in px of stroke. */
+export const HALO = 2.5
+/** The amount under a sankey node's name, a step smaller than the name. */
+export const AMOUNT_SIZE = 9.5
 
 /** What every chart gets before its own option; the option's own keys win. */
 export const HOUSE_DEFAULTS = {
@@ -107,13 +113,23 @@ function styleBar(series: Obj, theme: ChartTheme): void {
   set(series, "itemStyle", { borderColor: theme.ink, borderWidth: stacked ? SEAM : MARK, borderRadius: 0 })
 }
 
-/** Nodes outlined in ink, links translucent in their carrier's colour, labels in ink. */
+/**
+ * Nodes outlined in ink with softened corners, links translucent in their
+ * carrier's colour, labels in ink over a page-ground halo so they read on a
+ * link: the name on one row, the amount (`{amount|…}`, lettered by the
+ * binding) smaller and muted on the next.
+ */
 function styleSankey(series: Obj, theme: ChartTheme): void {
   series.nodeWidth = SANKEY_NODE_WIDTH
   series.nodeGap = SANKEY_NODE_GAP
-  set(series, "itemStyle", { borderColor: theme.ink, borderWidth: MARK })
+  set(series, "itemStyle", { borderColor: theme.ink, borderWidth: MARK, borderRadius: SANKEY_NODE_RADIUS })
   set(series, "lineStyle", { opacity: SANKEY_LINK_OPACITY, curveness: 0.5 })
-  set(series, "label", text(theme))
+  const halo = { textBorderColor: theme.surface, textBorderWidth: HALO }
+  set(
+    series,
+    "label",
+    text(theme, { ...halo, rich: { amount: { fontFamily: CHART_FONT, fontSize: AMOUNT_SIZE, color: theme.muted, ...halo } } }),
+  )
   // a label that would sit on its neighbour's is dropped rather than drawn over it
   set(series, "labelLayout", { hideOverlap: true })
   // what the return-arc overlay (`sankey-returns.ts`) cases, grounds and letters its pipes with

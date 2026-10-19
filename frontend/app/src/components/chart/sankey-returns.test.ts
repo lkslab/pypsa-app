@@ -41,6 +41,18 @@ describe("returnArcs", () => {
     expect(depth).toBe(36)
   })
 
+  it("measures how far the U-turns reach past the box's sides", () => {
+    // a 20 px pipe turning on 28 px control points: crown at 21 px, plus half the pipe and the casing
+    const { reach } = returnArcs(nodes, box, [{ source: "c", target: "a", value: 2 }], style)
+    expect(reach).toEqual({ left: 31.86, right: 31.86 })
+    // a 40 px pipe turns on its own width: 30 + 20 + 0.86
+    expect(returnArcs(nodes, box, [{ source: "c", target: "a", value: 4 }], style).reach.right).toBe(50.86)
+    // a source short of the box's right edge reaches less
+    const inset = new Map(nodes)
+    inset.set("c", { x: 360, y: 0, dx: 12, dy: 80, value: 8 })
+    expect(returnArcs(inset, box, [{ source: "c", target: "a", value: 2 }], style).reach.right).toBe(3.86)
+  })
+
   it("stacks several returns in their own lanes and skips what it cannot place", () => {
     const { arcs, depth } = returnArcs(
       nodes,
@@ -60,7 +72,7 @@ describe("returnArcs", () => {
   })
 
   it("is empty without returns", () => {
-    expect(returnArcs(nodes, box, [], style)).toEqual({ arcs: [], depth: 0 })
+    expect(returnArcs(nodes, box, [], style)).toEqual({ arcs: [], depth: 0, reach: { left: 0, right: 0 } })
   })
 
   it("tints a colour towards the page ground and passes an unparseable one through", () => {
@@ -76,14 +88,14 @@ describe("overlaySankeyReturns", () => {
     const chart = {
       setOption,
       getHeight: () => 300,
+      getWidth: () => 600,
       getModel: () => ({ getSeriesCount: () => 1, getSeriesByIndex: () => ({ subType: "bar", option: {} }) }),
     } as unknown as ECharts
     overlaySankeyReturns(chart)
     expect(setOption).not.toHaveBeenCalled()
   })
 
-  it("draws casing, core, arrow and caption per arc, pushing the diagram up when the lane needs room", () => {
-    const calls: unknown[] = []
+  function sankeyChart(returns: unknown[], size: { width: number; height: number }, calls: unknown[], boxX = box.x) {
     const data = {
       count: () => nodes.size,
       getName: (i: number) => [...nodes.keys()][i],
@@ -92,23 +104,26 @@ describe("overlaySankeyReturns", () => {
     const series = {
       seriesIndex: 0,
       subType: "sankey",
-      layoutInfo: { ...box },
-      option: {
-        returns: [{ source: "c", target: "a", value: 2, label: "C 2 GWh", lineStyle: { color: "#000000" } }],
-        returnStyle: style,
-        bottom: 28,
-      },
+      layoutInfo: { ...box, x: boxX },
+      option: { returns, returnStyle: style, left: boxX, right: 28, bottom: 28 },
       getData: () => data,
     }
-    const chart = {
+    return {
       setOption: (option: unknown) => calls.push(option),
-      // 10 + 200 leaves 20 px, the lane needs 36: the diagram is pushed up by 16
-      getHeight: () => 230,
+      getHeight: () => size.height,
+      getWidth: () => size.width,
       getModel: () => ({ getSeriesCount: () => 1, getSeriesByIndex: () => series }),
     } as unknown as ECharts
-    overlaySankeyReturns(chart)
+  }
+
+  it("draws casing, core, arrow and caption per arc, pushing the diagram up and in where the arcs need room", () => {
+    const calls: unknown[] = []
+    const returns = [{ source: "c", target: "a", value: 2, label: "C 2 GWh", lineStyle: { color: "#000000" } }]
+    // 10 + 200 leaves 20 px, the lane needs 36: the diagram is pushed up by 16;
+    // the box's 20 px left margin is short of the 31.86 the turn reaches, the 80 px on the right is not
+    overlaySankeyReturns(sankeyChart(returns, { width: 500, height: 230 }, calls))
     expect(calls).toHaveLength(2)
-    expect(calls[0]).toEqual({ series: [{ seriesIndex: 0, bottom: 44 }] })
+    expect(calls[0]).toEqual({ series: [{ seriesIndex: 0, bottom: 44, left: 31.86 }] })
     const graphic = (
       calls[1] as { graphic: Array<{ id: string; children: Array<{ type: string; style: Record<string, unknown> }> }> }
     ).graphic
@@ -120,7 +135,23 @@ describe("overlaySankeyReturns", () => {
     ])
     expect(graphic[0].children[0].style).toMatchObject({ stroke: "#1f2a36", lineWidth: 20 + 2 * 0.86 })
     expect(graphic[0].children[3].style).toMatchObject({ stroke: "#737373", lineWidth: 20, fill: "none" })
-    expect(graphic[0].children[7].style).toMatchObject({ text: "C 2 GWh", fill: "#1f2a36", fontFamily: "Plex" })
+    expect(graphic[0].children[7].style).toMatchObject({ text: "C 2 GWh", fill: "#1f2a36", stroke: "#ffffff", lineWidth: 3, fontFamily: "Plex" })
+    expect(graphic[0].children[7].style).not.toHaveProperty("backgroundColor")
+  })
+
+  it("pushes the right margin when a wide turn would leave the canvas", () => {
+    const calls: unknown[] = []
+    // a 40 px pipe reaches 50.86 past c's face, which sits on the box's right edge 28 px from the canvas edge
+    overlaySankeyReturns(sankeyChart([{ source: "c", target: "a", value: 4 }], { width: 448, height: 400 }, calls))
+    expect(calls[0]).toEqual({ series: [{ seriesIndex: 0, right: 50.86, left: 50.86 }] })
+  })
+
+  it("leaves the margins alone when the arcs fit", () => {
+    const calls: unknown[] = []
+    // a 10 px pipe reaches 26.86 past a's face; the box sits 60 px in
+    overlaySankeyReturns(sankeyChart([{ source: "b", target: "a", value: 1 }], { width: 600, height: 400 }, calls, 60))
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toHaveProperty("graphic")
   })
 })
 
@@ -153,7 +184,7 @@ describe("bindFigure", () => {
     }
     expect(out.series[0].returns[0].lineStyle.color).toBe("#123456")
     expect(out.series[0].returns[0].label).toBe("Fuel cell 1.5 GWh")
-    expect(out.series[0].label.formatter({ name: "b", value: 1500 })).toBe("Fuel cell 1.5 GWh")
+    expect(out.series[0].label.formatter({ name: "b", value: 1500 })).toBe("Fuel cell\n{amount|1.5 GWh}")
     expect(out.series[0].label.formatter({ name: "a" })).toBe("a")
   })
 

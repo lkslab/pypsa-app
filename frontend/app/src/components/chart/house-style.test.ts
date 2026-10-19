@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ChartTheme } from "./figure-spec"
-import { applyHouseStyle, CHART_FONT, EMPHASIS, FONT_SIZE, HOUSE_DEFAULTS, MARK, OUTLINE, SEAM } from "./house-style"
+import { AMOUNT_SIZE, applyHouseStyle, CHART_FONT, EMPHASIS, FONT_SIZE, HALO, HOUSE_DEFAULTS, MARK, OUTLINE, SEAM } from "./house-style"
 
 const theme: ChartTheme = {
   categorical: ["#111111"],
@@ -81,11 +81,21 @@ describe("applyHouseStyle", () => {
     applyHouseStyle(option, theme)
     const [sankey] = option.series as Obj[]
     expect(sankey).toMatchObject({ nodeWidth: 12, nodeGap: 12 })
-    expect(sankey.itemStyle).toEqual({ borderColor: theme.ink, borderWidth: MARK })
+    expect(sankey.itemStyle).toEqual({ borderColor: theme.ink, borderWidth: MARK, borderRadius: 2 })
     expect(sankey.lineStyle).toEqual({ opacity: 0.55, curveness: 0.5 })
     expect(sankey.labelLayout).toEqual({ hideOverlap: true })
     expect(sankey.returnStyle).toEqual({ ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE })
-    expect(sankey.label).toEqual({ overflow: "truncate", width: 120, fontFamily: CHART_FONT, fontSize: FONT_SIZE, color: theme.ink })
+    // the name in ink over a page-ground halo, the amount row smaller and muted under the same halo
+    const halo = { textBorderColor: theme.surface, textBorderWidth: HALO }
+    expect(sankey.label).toEqual({
+      overflow: "truncate",
+      width: 120,
+      fontFamily: CHART_FONT,
+      fontSize: FONT_SIZE,
+      color: theme.ink,
+      ...halo,
+      rich: { amount: { fontFamily: CHART_FONT, fontSize: AMOUNT_SIZE, color: theme.muted, ...halo } },
+    })
     expect((sankey.data as Obj[])[0].itemStyle).toEqual({ color: "#abcdef" })
     expect(option.tooltip).toMatchObject({ trigger: "item", formatter: "{b}", backgroundColor: theme.surface, borderColor: theme.steelLight })
   })
