@@ -16,7 +16,6 @@
     "test:coverage": "vitest run --coverage",
     "preview": "vite preview",
     "gen:echarts-keys": "node scripts/echarts-function-keys.mjs",
-    "render:gallery": "node scripts/render-gallery.mjs",
     "gallery": "GALLERY_IN=${GALLERY_IN:-../../data/chart-gallery/specs} GALLERY_OUT=${GALLERY_OUT:-../../data/chart-gallery} vitest run --config vitest.gallery.config.ts"
   },
   "dependencies": {

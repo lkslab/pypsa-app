@@ -46,7 +46,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev scenarios knowledge check check-compose migration render-gallery down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture chart-gallery chart-sweep bench
+.PHONY: dev scenarios knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture chart-gallery chart-sweep bench
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -98,14 +98,6 @@ check:
 # each, in a fresh data dir, on the usual port. Pristine on every start.
 scenarios:
 	uv run pypsa-app --scenario all
-
-# Every chart of the assistant's figure gallery as PNGs, light and dark, for
-# judging the charts by eye without a browser session: the backend dumps the
-# rows, node renders them with ECharts' SVG renderer, headless Chrome
-# rasterises. Output under frontend/screenshots/gallery/ (gitignored).
-render-gallery:
-	uv run --no-sync python scripts/dump_gallery.py frontend/screenshots/gallery.json
-	cd frontend/app && node scripts/render-gallery.mjs
 
 # Read-path benchmarks, serial on purpose (never `-n`), parallel workers would skew the timings.
 # One process per module: the scale export peaks at ~46 GB on top of what earlier modules hold.
