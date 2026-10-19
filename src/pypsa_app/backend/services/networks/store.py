@@ -544,7 +544,9 @@ def download_upload(project: Project, upload_id: str, url: str) -> None:
         if resp.is_redirect:
             msg = "URL returned a redirect. Provide a direct download link."
             raise UnprocessableError(msg)
-        resp.raise_for_status()
+        if resp.is_error:
+            msg = f"The remote server answered {resp.status_code}"
+            raise UnprocessableError(msg)
         content_length = resp.headers.get("content-length")
         if content_length and int(content_length) > max_bytes:
             msg = f"Remote file too large. Maximum: {settings.max_upload_size_mb} MB"

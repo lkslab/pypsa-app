@@ -23,7 +23,7 @@ describe("errorMessage", () => {
   })
 
   it("does not show a FastAPI 422 body to the user", () => {
-    const body = [{ loc: ["body", "workflow"], msg: "field required" }]
+    const body = { detail: [{ loc: ["body", "workflow"], msg: "field required" }] }
     const error = catchError(() =>
       unwrap({ error: body, response: new Response(null, { status: 422 }) }),
     )
@@ -50,7 +50,7 @@ describe("errorMessage", () => {
 
   it("keeps the status text for a non-JSON body", () => {
     const response = new Response(null, { status: 502, statusText: "Bad Gateway" })
-    const error = catchError(() => unwrap({ error: undefined, response: Object.defineProperty(response, "ok", { value: false }) })) as ApiError
+    const error = catchError(() => unwrap({ error: undefined, response })) as ApiError
     expect(error.detail).toBe("Bad Gateway")
     expect(error.body).toEqual({})
   })

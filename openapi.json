@@ -9913,7 +9913,7 @@
   },
   "/api/v1/auth/me": {
    "get": {
-    "description": "The signed-in user, or 401. Never 400.",
+    "description": "The signed-in user, 401 when signed out, 403 for an inactive account.",
     "operationId": "me_api_v1_auth_me_get",
     "responses": {
      "200": {

@@ -84,6 +84,17 @@ describe("LoginPage", () => {
     expect(screen.getByLabelText("Password")).toBeInTheDocument()
   })
 
+  it("does not claim awaiting approval for a 403 without the account_pending code", async () => {
+    http.route("/api/v1/auth/login", { detail: "pending" }, 403)
+    setup()
+    await userEvent.type(screen.getByLabelText("Username or email"), "ada")
+    await userEvent.type(screen.getByLabelText("Password"), "hunter2")
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
+
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/login")).toBe(true))
+    expect(screen.queryByText(/awaiting approval/i)).not.toBeInTheDocument()
+  })
+
   it("shows a generic message on bad credentials", async () => {
     http.route("/api/v1/auth/login", { detail: "Invalid credentials" }, 401)
     setup()

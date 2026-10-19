@@ -168,7 +168,11 @@ def _register(target: Path) -> None:
     """
     from pypsa_app.backend.auth.authenticate import ensure_system_user  # noqa: PLC0415
     from pypsa_app.backend.database import get_engine, new_session  # noqa: PLC0415
-    from pypsa_app.backend.errors import DomainError  # noqa: PLC0415
+    from pypsa_app.backend.errors import (  # noqa: PLC0415
+        ForbiddenError,
+        NotFoundError,
+        UnprocessableError,
+    )
     from pypsa_app.backend.kernel.record import (  # noqa: PLC0415
         ACCEPTED_SOURCE_SUFFIXES,
         SUPPORTED_SOURCE_SUFFIXES,
@@ -208,7 +212,7 @@ def _register(target: Path) -> None:
             else:
                 project = open_file.open_network_file(db, target, user)
                 click.echo(f"   Project: {project.name} ({target})")
-        except DomainError as exc:
+        except (ForbiddenError, NotFoundError, UnprocessableError) as exc:
             raise click.ClickException(str(exc)) from exc
 
 

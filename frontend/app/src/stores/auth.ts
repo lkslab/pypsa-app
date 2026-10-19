@@ -108,11 +108,12 @@ export interface MeResult {
   user: UserResponse | null
 }
 
-// /auth/me now answers 200 or 401 only. It is consulted solely when auth is on;
+// /auth/me answers 200, 401 (signed out) or 403 (the session's account is no
+// longer active); both refusals mean there is no signed-in user. It is consulted solely when auth is on;
 // with it off the deployment is single-user and there is no session to read.
 export async function fetchMe(): Promise<MeResult> {
   const res = await api.GET("/api/v1/auth/me")
-  if (res.response.status === 401) return { mode: "anonymous", user: null }
+  if (res.response.status === 401 || res.response.status === 403) return { mode: "anonymous", user: null }
   const user = unwrap(res)
   return { mode: "authenticated", user }
 }

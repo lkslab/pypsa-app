@@ -1,5 +1,22 @@
-import { describe, expect, it } from "vitest"
-import { capabilities } from "./auth"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { stubFetch, type FetchStub } from "@/test/query-harness"
+import { capabilities, fetchMe } from "./auth"
+
+describe("fetchMe", () => {
+  let http: FetchStub
+  beforeEach(() => {
+    http = stubFetch()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    [401, { detail: "Not signed in" }],
+    [403, { detail: "Your account is pending approval", code: "account_pending" }],
+  ])("treats a %i from /auth/me as no signed-in user", async (status, body) => {
+    http.route("/api/v1/auth/me", body, status)
+    expect(await fetchMe()).toEqual({ mode: "anonymous", user: null })
+  })
+})
 
 describe("capabilities", () => {
   it("reads admin rights from the server's permission set, not the role name", () => {

@@ -123,7 +123,7 @@ def logout(request: Request) -> Response:
 def me(
     user: Annotated[User | None, Depends(get_current_user_optional)],
 ) -> UserResponse:
-    """The signed-in user, or 401. Never 400."""
+    """The signed-in user, 401 when signed out, 403 for an inactive account."""
     return user_response(auth_service.require_active(user))
 
 

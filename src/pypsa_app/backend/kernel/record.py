@@ -16,9 +16,9 @@ record.
 Write-side failures cross the door as `UnprocessableError` (`UnavailableError`
 when a retry may succeed), never as whatever pypsa, duckdb or narwhals happened
 to raise underneath. Callers refuse a bad file on these two instead of guessing
-at a library's exception tree. Their
-messages are written for the user and name no path the app chose, since a
-`ValueError` reaches the client verbatim (`utils.errors.sanitize_task_error`).
+at a library's exception tree. Their messages are written for the user and name
+no path the app chose, since a refusal's detail reaches the client verbatim
+(`utils.errors.sanitize_task_error`).
 The underlying error stays chained, for the logs.
 """
 
