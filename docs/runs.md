@@ -68,7 +68,7 @@ run job's monitor, which fails that run.
 exec host, through one `VmCap` (`runner/vmlifecycle.py`; VMs carry the label `pypsa-app.kind`
 `run` or `call`). The two surfaces handle a full cap
 differently: a tool call (`/calls/*`) waits up to `EXEC_HOST_BUSY_WAIT` (default 30 s) for a slot
-and then answers 503; the job surface answers 503 at once, which surfaces as `ComputeBusyError`,
+and then answers 503; the job surface answers 503 at once, which surfaces as `BackendBusyError`,
 and the run job's `launch` retries `create` every `BUSY_POLL_SECONDS` (10 s), so the run stays
 QUEUED.
 

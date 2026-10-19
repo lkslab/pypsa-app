@@ -488,7 +488,7 @@ def test_health_is_degraded_not_raised_when_sinfo_fails(
     make_backend: Callable[..., SlurmSshComputeBackend],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A stalled `slurmctld` (a `sinfo` timeout, surfacing as `ComputeError`
+    """A stalled `slurmctld` (a `sinfo` timeout, surfacing as `UnavailableError`
     from `SshSession.run`) must degrade `health()`, not escape it -- the run
     flow's own `_backend_runtime` calls this and must not blow up over it.
     """

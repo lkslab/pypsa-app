@@ -866,15 +866,17 @@ def check_provider(ctx: Ctx, data_dir: Path, from_data_dir: Path) -> None:
 
 
 def check_backends(ctx: Ctx, data_dir: Path) -> None:
+    from pypsa_app.backend.errors import (  # noqa: PLC0415 heavy import, only with a data dir
+        UnavailableError,
+    )
     from pypsa_app.backend.services.runs.backends_file import (  # noqa: PLC0415 heavy import, only with a data dir
-        BackendsFileError,
         load_backends_file,
     )
 
     path = data_dir / "backends.yaml"
     try:
         specs = load_backends_file(path)
-    except BackendsFileError as e:
+    except UnavailableError as e:
         ctx.add(
             "instance", "backends.yaml", BLOCK, "loads", str(e.detail), f"fix {path}"
         )
