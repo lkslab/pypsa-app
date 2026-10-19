@@ -609,9 +609,9 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     }
     if (entry.type === "sankey") {
       for (const arc of asList<{ source?: unknown; value?: unknown; label?: unknown }>(entry.returns)) {
+        // the amount alone: the arc leaves a node that already carries the name
         if (arc.label !== undefined || typeof arc.source !== "string") continue
-        const value = typeof arc.value === "number" ? ` ${formatQuantity(arc.value, spec.unit)}` : ""
-        arc.label = `${nameFor(arc.source)}${value}`
+        arc.label = typeof arc.value === "number" ? formatQuantity(arc.value, spec.unit) : ""
       }
     }
     if (entry.type === "treemap" && rawTemplate(entry.upperLabel?.formatter)) {

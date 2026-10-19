@@ -67,7 +67,7 @@ describe("returnArcs", () => {
     )
     expect(arcs.map((a) => a.width)).toEqual([40, 10])
     expect(arcs.map((a) => a.arrow.y)).toEqual([238, 271])
-    expect(arcs[1].label).toBe("b")
+    expect(arcs[1].label).toBe("")
     expect(depth).toBe(8 + 40 + 8 + 10 + 8)
   })
 
@@ -190,7 +190,7 @@ describe("overlaySankeyReturns", () => {
 })
 
 describe("bindFigure", () => {
-  it("colours a sankey's return arcs by their carrier and captions them with name and amount", () => {
+  it("colours a sankey's return arcs by their carrier and captions them with the amount alone", () => {
     const style: FigureStyle = {
       colorFor: (name) => (name === "H2" ? "#123456" : undefined),
       nameFor: (n) => (n === "b" ? "Fuel cell" : n),
@@ -217,7 +217,7 @@ describe("bindFigure", () => {
       }>
     }
     expect(out.series[0].returns[0].lineStyle.color).toBe("#123456")
-    expect(out.series[0].returns[0].label).toBe("Fuel cell 1.5 GWh")
+    expect(out.series[0].returns[0].label).toBe("1.5 GWh")
     expect(out.series[0].label.formatter({ name: "b", value: 1500 })).toBe("Fuel cell\n{amount|1.5 GWh}")
     expect(out.series[0].label.formatter({ name: "a" })).toBe("a")
   })

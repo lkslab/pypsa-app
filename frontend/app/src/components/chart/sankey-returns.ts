@@ -6,7 +6,7 @@
  * face, down into a lane under the diagram, left, and up into the bottom of
  * the target's left face (the bottom band of a face is the part ECharts leaves
  * free when a node's value counts the return). Each pipe is cased in ink and
- * carries an arrow and its name mid-lane. The lanes take room under the
+ * carries an arrow and its amount mid-lane (the name is on the node it leaves). The lanes take room under the
  * diagram and the U-turns reach past its sides; the diagram is pushed in to
  * make that room and laid out again. Plain module, no React or DOM, so the
  * headless gallery renderer draws the same arcs.
@@ -33,7 +33,7 @@ export interface ReturnLink {
   source: string
   target: string
   value: number
-  /** The display name and amount the arc is captioned with, set by the binding. */
+  /** The caption beside the arrow (the amount, set by the binding); none when empty. */
   label?: string
   lineStyle?: { color?: unknown; [key: string]: unknown }
   [key: string]: unknown
@@ -152,7 +152,7 @@ export function returnArcs(
       width: px(width),
       color: tinted(raw, style.surface),
       arrow: { x: px((sx + tx) / 2), y: px(lane) },
-      label: link.label ?? link.source,
+      label: link.label ?? "",
     })
   }
   return {
@@ -233,6 +233,24 @@ function elements(arc: ReturnArc, style: ReturnStyle, id: string): Element[] {
     }))
   const half = Math.max(5, Math.min(arc.width / 2, 7))
   const { x, y } = arc.arrow
+  const caption: Element = {
+    type: "text",
+    id: `${id}-label`,
+    silent: true,
+    z: 2,
+    x: x + half + 6,
+    y,
+    style: {
+      text: arc.label,
+      fill: style.ink,
+      // a page-ground halo, drawn under the letters, where the caption crosses a link
+      stroke: style.surface,
+      lineWidth: CAPTION_HALO,
+      fontFamily: style.fontFamily,
+      fontSize: style.fontSize,
+      verticalAlign: "middle",
+    },
+  }
   return [
     ...stroke(style.ink, arc.width + 2 * CASING, "casing"),
     ...stroke(arc.color, arc.width, "core"),
@@ -244,24 +262,7 @@ function elements(arc: ReturnArc, style: ReturnStyle, id: string): Element[] {
       shape: { points: [[x + half, y - half], [x + half, y + half], [x - half, y]] },
       style: { fill: arc.color, stroke: style.ink, lineWidth: CASING },
     },
-    {
-      type: "text",
-      id: `${id}-label`,
-      silent: true,
-      z: 2,
-      x: x + half + 6,
-      y,
-      style: {
-        text: arc.label,
-        fill: style.ink,
-        // a page-ground halo, drawn under the letters, where the caption crosses a link
-        stroke: style.surface,
-        lineWidth: CAPTION_HALO,
-        fontFamily: style.fontFamily,
-        fontSize: style.fontSize,
-        verticalAlign: "middle",
-      },
-    },
+    ...(arc.label ? [caption] : []),
   ]
 }
 
