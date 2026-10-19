@@ -1,0 +1,179 @@
+# The chart corpus: the only list of corpus networks. `scripts/build_chart_corpus.py`
+# builds one record per entry under data/chart-corpus/<slug>.record (gitignored);
+# tests/corpus/manifest.py validates the shape and the `stresses` vocabulary.
+# Every `stresses` claim was checked against the built record (2026-10-19), never guessed:
+# many_bus_carriers means ~30 or more, horizon means one planning horizon in the
+# metadata wildcards, no_colours means no Carrier carries a color.
+version: 1
+records:
+- slug: eur-sector-2030
+  title: PyPSA-Eur reference run, sector-coupled, solved 2030
+  origin:
+    kind: local
+    path: pypsa-eur/results/reference/networks/solved_2030.nc
+  licence: CC-BY-4.0
+  kind: sector
+  region: EU
+  solved: true
+  size_mb: 1
+  stresses: [solved, sectors, mass_bus_carriers, many_bus_carriers, storage, weighted_snapshots, horizon]
+  notes: The canonical sector-coupled case (DE, 38 bus carriers, four in t_co2, 9 snapshots weighted 760-1000 h); the sankey must group by sector and leave the tonne-denominated carriers out.
+
+- slug: eur-composed-2030
+  title: PyPSA-Eur reference run, sector-coupled, composed 2030 (unsolved)
+  origin:
+    kind: local
+    path: pypsa-eur/resources/reference/networks/composed_2030.nc
+  licence: CC-BY-4.0
+  kind: sector
+  region: EU
+  solved: false
+  size_mb: 1
+  stresses: [unsolved, sectors, mass_bus_carriers, many_bus_carriers, storage, weighted_snapshots, horizon]
+  notes: The refusal row, the same sector-coupled network as eur-sector-2030 before solving, so every plot over results must decline cleanly.
+
+- slug: eur-clustered-elec
+  title: PyPSA-Eur reference run, clustered electricity-only (unsolved)
+  origin:
+    kind: local
+    path: pypsa-eur/resources/reference/networks/clustered.nc
+  licence: CC-BY-4.0
+  kind: elec
+  region: EU
+  solved: false
+  size_mb: 0.2
+  stresses: [unsolved, hourly_year, no_colours, horizon]
+  notes: Four AC buses, lines and links only, no generators or storage, 8760 hourly snapshots and uncoloured carriers; plots over statics alone must still draw, and nothing may assume a load.
+
+- slug: eur-validation-24
+  title: PyPSA-Eur validation run, 24 weighted snapshots
+  origin:
+    kind: local
+    path: scripts/seed-networks/eur-validation-run.nc
+  licence: CC-BY-4.0
+  kind: sector
+  region: EU
+  solved: true
+  size_mb: 9.5
+  stresses: [solved, sectors, mass_bus_carriers, many_bus_carriers, storage, weighted_snapshots, multi_country, horizon]
+  notes: Thirty-four countries, 1255 buses and 33 bus carriers over 24 snapshots weighted 365 each, so energy totals depend on the weighting, not the count.
+
+- slug: eur-scale-8760
+  title: PyPSA-Eur validation run tiled to a full hourly year
+  origin:
+    kind: builder
+    callable: tests.helpers.scale_network:build_scale_network
+  licence: CC-BY-4.0
+  kind: sector
+  region: EU
+  solved: true
+  size_mb: 37
+  stresses: [solved, sectors, mass_bus_carriers, many_bus_carriers, storage, multi_country, hourly_year, large, horizon]
+  large: true
+  notes: eur-validation-24 tiled to 8760 unit-weighted hourly snapshots, the full-year sector-coupled case; time-series plots must stay within budget here. Not built yet, the conversion was OOM-killed under 8G and 12G memory scopes on 2026-10-19; stresses are those of eur-validation-24 plus the hourly year, unverified.
+
+- slug: gb-nodal-2024
+  title: GBPower nodal market model, 48 half-hourly settlement periods of 2024-06-05
+  origin:
+    kind: local
+    path: ~/Desktop/GBPower/results/2024-06-05/network_flex_s_nodal_solved.nc
+  licence: MIT
+  kind: market
+  region: GB
+  solved: true
+  size_mb: 2
+  stresses: [solved, step_30min, single_day, unit_level, storage, multi_country, no_colours]
+  notes: 720 unit-level generators under 8 carriers at half-hourly steps over one day, no carrier colours, and interconnector buses that carry neighbour country names next to GB.
+
+- slug: earth-cn-50-3h
+  title: PyPSA-Earth China, 50 nodes, 3-hourly, net-zero
+  origin:
+    kind: local
+    path: ~/Desktop/pypsa-earth-app/results/CN-zero/networks/elec_s_50_ec_lcopt_Co2L0-3h.nc
+  licence: private
+  kind: elec
+  region: CN
+  solved: true
+  size_mb: 51
+  stresses: [solved, non_european, step_3h, storage]
+  notes: A non-European electricity system at 3-hourly resolution over a year, the largest single-country record; its Line.dc is cast from bool to float so the record door accepts it.
+
+- slug: earth-in-50-8h-2050
+  title: PyPSA-Earth India, 50 nodes, 8-hourly, horizon 2050
+  origin:
+    kind: local
+    path: ~/Desktop/pypsa-earth-app/results/IN-mtest/networks/elec_s_50_ec_lcopt_8h_2050.nc
+  licence: private
+  kind: elec
+  region: IN
+  solved: true
+  size_mb: 32
+  stresses: [solved, non_european, step_8h, horizon, storage]
+  notes: Carries planning_horizons 2050 in its metadata wildcards and an 8-hourly step, so horizon-aware labels and coarse steps both show.
+
+- slug: earth-tutorial-ng-bj
+  title: PyPSA-Earth tutorial, Nigeria and Benin, 6 nodes, 4-hourly, solved
+  origin:
+    kind: url
+    url: https://zenodo.org/api/records/7265504/files/networks.rar/content
+    sha256: e9865b6e3cba73fe010978aba063f4a7e84e2d503b495a9763595ead0f9f70fc
+    member: networks/solved/elec_s_6_ec_lcopt_Co2L-4H.nc
+  licence: CC-BY-4.0
+  kind: elec
+  region: NG-BJ
+  solved: true
+  size_mb: 0.3
+  stresses: [solved, non_european, multi_country, weighted_snapshots, storage]
+  notes: The one public non-European record, two countries over 36 snapshots weighted 243.3 h each; written by pypsa 0.20, so it also exercises name deduplication and the undeclared-carrier repair.
+
+- slug: synthetic-multi-period
+  title: Synthetic three-period investment network, solved
+  origin:
+    kind: builder
+    callable: tests.statistics.fixtures:BUILDERS['multi_period']
+  licence: MIT
+  kind: synthetic
+  region: none
+  solved: true
+  size_mb: 0.1
+  stresses: [solved, multi_period, weighted_snapshots, storage, no_colours]
+  notes: Three investment periods (2030, 2035, 2040) with distinct objective weightings and an irregular snapshot step, so any plot that assumes one period must refuse or pick.
+
+- slug: example-model-energy
+  title: PyPSA example model_energy, solved
+  origin:
+    kind: builder
+    callable: tests.statistics.fixtures:BUILDERS['model_energy']
+  licence: MIT
+  kind: example
+  region: none
+  solved: true
+  size_mb: 1
+  stresses: [solved, step_3h, storage]
+  notes: The smallest public example with a store and a link chain, solved by the parity fixture builder, the baseline every plot must draw.
+
+- slug: earth-sg-sector-2030
+  title: PyPSA-Earth Singapore, one node, sector-coupled, 3-hourly 2030
+  origin:
+    kind: local
+    path: ~/Desktop/pypsa-earth-app/results/SG-sector/postnetworks/elec_s_1_ec_lcopt_3h_3h_2030_0.071.nc
+  licence: private
+  kind: sector
+  region: SG
+  solved: true
+  size_mb: 7
+  stresses: [solved, non_european, sectors, many_bus_carriers, step_3h, storage, horizon]
+  notes: Sector coupling outside Europe on a single node with 29 bus carriers, so sector grouping must not depend on spatial structure; its co2 buses carry no unit, so mass detection by unit finds nothing here.
+
+- slug: earth-mea-18-3h
+  title: PyPSA-Earth Middle East, 18 nodes, 3-hourly, current policy
+  origin:
+    kind: local
+    path: ~/Desktop/pypsa-earth-app/results/MEA-now/networks/elec_s_18_ec_lcopt_ATKc-3h.nc
+  licence: private
+  kind: elec
+  region: MEA
+  solved: true
+  size_mb: 9.5
+  stresses: [solved, non_european, multi_country, step_3h, storage]
+  notes: Eighteen countries in one non-European electricity network with one bus carrier, a multi-country case larger than the tutorial.

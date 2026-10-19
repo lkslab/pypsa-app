@@ -46,7 +46,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev scenarios knowledge check check-compose migration render-gallery down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture chart-gallery bench
+.PHONY: dev scenarios knowledge check check-compose migration render-gallery down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture chart-gallery chart-corpus bench
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -120,6 +120,15 @@ chart-gallery:
 	CHART_GALLERY_DIR=$(CURDIR)/data/chart-gallery/specs uv run pytest tests/charts/test_gallery.py -q
 	cd frontend/app && GALLERY_IN=$(CURDIR)/data/chart-gallery/specs GALLERY_OUT=$(CURDIR)/data/chart-gallery npm run gallery
 	@echo "open data/chart-gallery/index.html"
+
+# Builds one record per entry of tests/corpus/manifest.yaml under
+# data/chart-corpus/ (gitignored), the networks the chart sweep draws over.
+# Idempotent: a record whose source is unchanged is skipped; sources this
+# machine lacks are skipped too. Entries marked `large` (the hourly year, whose
+# conversion needs more memory than a desktop has to spare) are left out; build
+# one on purpose with `--only <slug>` under a memory scope, see docs/testing.md.
+chart-corpus:
+	uv run python scripts/build_chart_corpus.py --skip-large --out $(CURDIR)/data/chart-corpus
 
 # Docker-only, so kept out of `check`, which stays Docker-free.
 check-compose:

@@ -58,6 +58,33 @@ resource carry the same `pytest.mark.xdist_group` (the `db_engine` fixture's pos
 Shared helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network
 fixtures). Extend those instead of redefining per-file `_git`-style helpers.
 
+## Chart corpus
+
+A set of diverse network records the chart sweep draws every plot over: pypsa-eur stages solved
+and unsolved, a full hourly year, a half-hourly GB market day, PyPSA-Earth runs outside Europe, a
+multi-period synthetic. `tests/corpus/manifest.yaml` is the only list of them; each entry names a
+slug, an origin (a repo-relative or `~` local file, a download with its sha256, or a builder
+callable), the licence, and the `stresses` it is in the corpus to exercise, a closed vocabulary
+in `tests/corpus/manifest.py` that `tests/corpus/test_manifest.py` enforces.
+
+`make chart-corpus` (`scripts/build_chart_corpus.py`) builds `data/chart-corpus/<slug>.record`
+through `kernel.record.convert_to_record`, so each record carries the app's conversion stamp, and
+skips a record whose source is unchanged. A local source this machine lacks (the user's private
+runs) is skipped, never an error; `--only <slug>`, `--force`, `--dry-run` and `--skip-large` narrow
+a run. The target passes `--skip-large`: the hourly-year entry's conversion was OOM-killed under
+a 12 GB scope, so build it on purpose, on a machine with the memory, with
+`systemd-run --user --scope -p MemoryMax=<n>G uv run python scripts/build_chart_corpus.py --only
+eur-scale-8760 --out data/chart-corpus`. A file the record door refuses as written (undeclared
+carriers, one custom attribute under
+two dtypes) is repaired into a copy under `data/chart-corpus/.sources/<slug>/` and converted from
+there, and the final table says so. The Zenodo entry is a RAR archive: install `bsdtar`, `unrar`
+or `7z`, or run the script under `uv run --with unrar-cffi`.
+
+Tests take the corpus through the session fixture `corpus_store` (`tests/corpus/store.py`):
+`get(slug)` skips with "corpus record <slug> not built: make chart-corpus" when the record is
+absent, or fails when `CHART_CORPUS_REQUIRED=1`; `CHART_CORPUS_DIR` points it elsewhere. The
+output is gitignored and CI never builds it.
+
 ## Stack suites
 
 In CI the two stack suites share one stack boot: e2e runs first, then the integration suite, each
