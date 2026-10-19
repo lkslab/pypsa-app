@@ -26,7 +26,15 @@ services:
       timeout: 3s
       retries: 5
 
+  # The worker makes the turn's model calls, the api reads the same settings.
   api:
+    environment:
+      AGENT_LLM_BASE_URL: http://fakellm:8080/v1
+      AGENT_LLM_API_KEY: fake
+    depends_on:
+      fakellm:
+        condition: service_healthy
+  worker:
     environment:
       AGENT_LLM_BASE_URL: http://fakellm:8080/v1
       AGENT_LLM_API_KEY: fake

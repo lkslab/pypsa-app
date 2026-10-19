@@ -19,11 +19,9 @@ from pypsa_app.backend.services.agent.errors import TurnInProgressError
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.turn_open import open_regenerate_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent import capture_turn_specs
+from tests.helpers.agent import capture_opened_turns
 from tests.helpers.agent_llm import stub_models_fetch
 from tests.test_agent_routes import _add_project, _caller, _create_session
-
-pytestmark = pytest.mark.prefect
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -42,8 +40,6 @@ def app(app_factory) -> FastAPI:
         (agent_router, AGENT_PREFIX),
         (feedback_router, API_V1_PREFIX),
         mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
         agent_llm_api_key="sk-test",
     )
 
@@ -56,7 +52,7 @@ def client(app: FastAPI) -> TestClient:
 @pytest.fixture
 def specs(monkeypatch: pytest.MonkeyPatch) -> list:
     """Every spec handed to the agent, in order; no turn runs."""
-    return capture_turn_specs(monkeypatch)
+    return capture_opened_turns(monkeypatch)
 
 
 def _seed(
@@ -196,8 +192,9 @@ def test_activating_the_active_version_is_a_no_op(
     assert _text(_listed(client, session_id)[1]) == "v2"
 
 
-def test_regenerate_while_a_row_streams_is_refused(
-    client: TestClient, db: Session, specs: list
+@pytest.mark.parametrize("status", ["queued", "streaming"])
+def test_regenerate_while_a_row_is_open_is_refused(
+    client: TestClient, db: Session, specs: list, status: str
 ) -> None:
     session_id = _chat(client, db)
     prompt, reply = _pair(db, session_id)
@@ -207,7 +204,7 @@ def test_regenerate_while_a_row_streams_is_refused(
         "assistant",
         "",
         prompt_id=prompt.id,
-        status="streaming",
+        status=status,
         active=False,
         seconds=2,
     )

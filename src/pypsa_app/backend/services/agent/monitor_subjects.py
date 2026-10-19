@@ -71,14 +71,8 @@ def clear_subject_monitors(db: Session, subject_id: uuid.UUID) -> int:
 
 
 def json_safe(outcome: dict[str, Any]) -> dict[str, Any]:
-    """Coerce ``outcome`` to plain JSON before it reaches the JSON column.
-
-    A task-kind outcome carries a flow's persisted ``TaskResult`` almost
-    verbatim (``_decide_task_monitor``), so a value that slipped past that
-    boundary as something other than plain JSON (a stray ``UUID``, say)
-    would otherwise only surface as a crash at commit time here, taking the
-    whole ``evaluate_monitors`` batch down with it. ``default=str`` is the
-    same fallback ``_task_success_text`` already applies to a task's result.
+    """Coerce ``outcome`` to plain JSON before the JSON column, so a stray non-JSON
+    value cannot crash the commit of a whole ``evaluate_monitors`` batch.
     """
     return cast("dict[str, Any]", json.loads(json.dumps(outcome, default=str)))
 

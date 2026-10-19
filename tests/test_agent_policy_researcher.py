@@ -4,10 +4,8 @@ The dispatch prefetches the registry and the specs into the prompt, so the
 common brief costs no nested tool call; `query_policy` is the one follow-up.
 """
 
-import asyncio
 from pathlib import Path
 
-import httpx
 import pytest
 from pydantic_ai import ModelRetry
 from pydantic_ai.messages import (
@@ -19,18 +17,25 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.artifact_tools import render_specs
-from agent.deps import TurnDeps
-from agent.nested_agents import SUBAGENTS
-from agent.policy_researcher import (
+from pypsa_app.backend.agent.artifact_tools import render_specs
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.nested_agents import SUBAGENTS
+from pypsa_app.backend.agent.policy_researcher import (
     POLICY_REQUEST_LIMIT,
     PolicyBrief,
     PolicyFailure,
     policy_agent,
     run_policy_researcher,
 )
-from agent.registry import record_ids
-from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
+from pypsa_app.backend.agent.registry import record_ids
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import create_session_dir, session_dir
+from pypsa_app.backend.schemas.agent import ToolCallPart as CallPart
+from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
+from pypsa_app.backend.services.agent import artifacts
+from tests.helpers.agent import bare_deps, deps_for, tool_calls
+from tests.helpers.agent_monitors import add_session
+from tests.helpers.agent_services import stub_service
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 PROJECT = ProjectDirInfo(
@@ -49,27 +54,26 @@ keys:
 """
 
 
-def _specs_transport(status: int = 200) -> httpx.MockTransport:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/v1/agent/artifacts/specs.yaml"
-        assert request.headers["Authorization"] == "Bearer tok"
-        if status != 200:
-            return httpx.Response(status, json={"detail": "no session dir"})
-        return httpx.Response(200, json={"name": "specs.yaml", "content": SPECS})
-
-    return httpx.MockTransport(handler)
+@pytest.fixture
+def deps() -> TurnDeps:
+    return bare_deps(knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)))
 
 
 @pytest.fixture
-async def deps():
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
-            events=asyncio.Queue(),
-        )
+def session_deps(store_env) -> TurnDeps:
+    """Deps over committed rows: a session with a dir, its specs written."""
+    db, user, project = store_env
+    session = add_session(db, user, project)
+    create_session_dir(project, session.id)
+    (session_dir(project, session.id) / "specs.yaml").write_text(SPECS)
+    return deps_for(
+        db,
+        user=user,
+        project_row=project,
+        session=session,
+        project=PROJECT,
+        knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
+    )
 
 
 def _prompt(messages) -> str:
@@ -95,15 +99,14 @@ def _call(name: str, **args: object) -> ModelResponse:
     return ModelResponse(parts=[ToolCallPart(tool_name=name, args=args)])
 
 
-def _events(deps: TurnDeps) -> list[tuple[str, dict]]:
+def _calls(deps: TurnDeps) -> list[CallPart]:
+    """The tool-call parts the nested run forwarded; the rest of its events
+    (results, the delegation record) are run_nested's own, tested there."""
     assert deps.events is not None
     out = []
     while not deps.events.empty():
-        event = deps.events.get_nowait()
-        # The delegation framing is run_nested's own, tested there.
-        if not event[0].startswith("delegation-"):
-            out.append(event)
-    return out
+        out.append(deps.events.get_nowait())
+    return tool_calls(out)
 
 
 def _brief(info: AgentInfo, coal_id: str) -> ModelResponse:
@@ -170,7 +173,7 @@ async def test_the_brief_comes_from_the_prefetched_prompt_without_a_tool_call(
     assert "- regulation: complete," in prompt
     assert "record_id: DE-coal-phaseout-2038-kvbg" in prompt
     assert "- assets: missing, not collected" in prompt
-    assert _events(deps) == []
+    assert _calls(deps) == []
 
 
 async def test_a_follow_up_query_is_the_only_nested_call(deps: TurnDeps) -> None:
@@ -202,14 +205,14 @@ async def test_a_follow_up_query_is_the_only_nested_call(deps: TurnDeps) -> None
     assert isinstance(outcome, PolicyBrief)
     rows = seen["assets"]["tables"]["assets"]["rows"]
     assert [r["record_id"] for r in rows] == ["DE-wind_offshore-borkum3-2025"]
-    events = _events(deps)
-    assert [d["name"] for n, d in events if n == "tool-call"] == ["query_policy"]
-    assert all(d["agent"] == "policy_researcher" for _, d in events)
-    assert all(d["parent_id"] == "policy-2" for _, d in events)
+    calls = _calls(deps)
+    assert [c.name for c in calls] == ["query_policy"]
+    assert all(c.agent == "policy_researcher" for c in calls)
+    assert all(c.parent_id == "policy-2" for c in calls)
 
 
-async def test_the_specs_is_read_over_the_back_channel_into_the_prompt(
-    deps: TurnDeps,
+async def test_the_specs_is_read_from_the_session_into_the_prompt(
+    session_deps: TurnDeps,
 ) -> None:
     seen: dict[str, str] = {}
 
@@ -217,13 +220,10 @@ async def test_the_specs_is_read_over_the_back_channel_into_the_prompt(
         seen["prompt"] = _prompt(messages)
         return _brief(info, "DE-coal-phaseout-2038-kvbg")
 
-    async with httpx.AsyncClient(transport=_specs_transport()) as http:
-        deps.http = http
-        deps.project = PROJECT
-        with policy_agent.override(model=FunctionModel(model_fn)):
-            outcome = await run_policy_researcher(
-                deps, question="offshore?", countries=["DE"], usage=RunUsage()
-            )
+    with policy_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_policy_researcher(
+            session_deps, question="offshore?", countries=["DE"], usage=RunUsage()
+        )
 
     assert isinstance(outcome, PolicyBrief)
     prompt = seen["prompt"]
@@ -234,7 +234,7 @@ async def test_the_specs_is_read_over_the_back_channel_into_the_prompt(
 
 
 async def test_an_unreadable_specs_leaves_the_prompt_without_one(
-    deps: TurnDeps,
+    session_deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: dict[str, str] = {}
 
@@ -242,13 +242,16 @@ async def test_an_unreadable_specs_leaves_the_prompt_without_one(
         seen["prompt"] = _prompt(messages)
         return _brief(info, "DE-coal-phaseout-2038-kvbg")
 
-    async with httpx.AsyncClient(transport=_specs_transport(404)) as http:
-        deps.http = http
-        deps.project = PROJECT
-        with policy_agent.override(model=FunctionModel(model_fn)):
-            outcome = await run_policy_researcher(
-                deps, question="offshore?", countries=["DE"], usage=RunUsage()
-            )
+    stub_service(
+        monkeypatch,
+        artifacts,
+        "read_artifact",
+        raises=DomainError("no session dir", status_code=404),
+    )
+    with policy_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_policy_researcher(
+            session_deps, question="offshore?", countries=["DE"], usage=RunUsage()
+        )
 
     assert isinstance(outcome, PolicyBrief)
     assert "no specs" in seen["prompt"]
@@ -306,12 +309,11 @@ async def test_the_request_cap_is_tight(deps: TurnDeps) -> None:
         )
 
     assert isinstance(outcome, PolicyFailure)
-    calls = [d for n, d in _events(deps) if n == "tool-call"]
-    assert len(calls) == POLICY_REQUEST_LIMIT
+    assert len(_calls(deps)) == POLICY_REQUEST_LIMIT
 
 
 async def test_query_policy_retries_on_an_unknown_technology(deps: TurnDeps) -> None:
-    from agent.policy_tools import query_policy_impl
+    from pypsa_app.backend.agent.policy_tools import query_policy_impl
 
     with pytest.raises(ModelRetry, match="warp"):
         await query_policy_impl(
@@ -323,6 +325,8 @@ def test_the_researcher_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["policy_researcher"]
 
     assert spec.agent is policy_agent
-    assert spec.source == "src/agent/context/agents/policy_researcher.md"
+    assert spec.source == (
+        "src/pypsa_app/backend/agent/context/agents/policy_researcher.md"
+    )
     assert "directly relevant" in spec.instructions
     assert "background" in spec.instructions

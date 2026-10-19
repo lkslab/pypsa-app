@@ -7,8 +7,8 @@ from pydantic import BaseModel
 
 from pypsa_app.backend.schemas.common import ListMeta
 
-# The public states every Prefect state type collapses onto, shared by the
-# status poll and the task listing so both read the one vocabulary.
+# The public states every task status collapses onto, shared by the status
+# poll and the task listing so both read the one vocabulary.
 TaskState = Literal["PENDING", "PROGRESS", "SUCCESS", "FAILURE", "REVOKED"]
 
 
@@ -33,7 +33,7 @@ class TaskStatusResponse(BaseModel):
 
 
 class TaskListItem(BaseModel):
-    """One owned task row in the listing, with its live Prefect-mapped state."""
+    """One owned task row in the listing, with its public state."""
 
     task_id: str
     label: str

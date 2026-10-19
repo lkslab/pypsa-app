@@ -1,35 +1,28 @@
-"""Cancel and delete for a run: settle the row, then stop the job.
+"""Cancel and delete for a run.
 
-``cancel_run`` only settles the row, so the response never waits on a cluster.
-``stop_cancelled_run`` is the best-effort follow-up scheduled after the
-response, with a Prefect cancel only for a run that was still QUEUED.
+``cancel_run`` flags a held run or settles the row, so the response never waits on a
+cluster. ``stop_job`` is the best-effort follow-up scheduled after the
+response.
 """
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import logging
-from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, NamedTuple
 
-from prefect import get_client
-from prefect.exceptions import ObjectNotFound
-from prefect.states import Cancelling
-
+from pypsa_app.backend import jobs
 from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.models import Run, RunStatus
+from pypsa_app.backend.models import ProjectRole, Run, RunStatus
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services.runs import backend_registry
-from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
 from pypsa_app.backend.services.runs.storage import delete_run_storage
-from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
@@ -38,87 +31,21 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import User
+    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
     from pypsa_app.backend.services.runs.callback import PendingCallback
 
 logger = logging.getLogger(__name__)
 
 
-async def cancel_prefect_run(flow_run_id: uuid.UUID) -> None:
-    """Ask Prefect to cancel a flow run. Best-effort: a vanished run is fine.
-
-    Setting Cancelling rather than Cancelled hands the transition to Prefect's
-    own orchestration and to the flow itself, which is what actually tears
-    down the snakemake process group through runner, run from the
-    flow's ``finally``.
-    """
-    async with get_client() as client:
-        with contextlib.suppress(ObjectNotFound):
-            await client.set_flow_run_state(flow_run_id, Cancelling())
-
-
-def _cancel_prefect_run_blocking(run_id: uuid.UUID) -> None:
-    """Bridge into async ``cancel_prefect_run`` from sync code, loop or no loop.
-
-    Every known caller runs on a plain OS thread with no event loop of its
-    own, so ``asyncio.run`` is the common path taken below: the cancel/delete
-    routes' own sync handlers get FastAPI's automatic threadpool dispatch,
-    and the project/user delete cascades that reach here through
-    ``services.projects.project.delete_project_cascade`` do the same
-    explicitly, via ``starlette.concurrency.run_in_threadpool``, deliberately,
-    so this call's own blocking ``ThreadPoolExecutor.result()`` fallback below
-    never has an event loop to actually block. A caller that somehow already
-    had a loop running in this thread would make ``asyncio.run`` raise
-    "cannot be called from a running event loop"; the fallback bridges through
-    a short-lived thread instead, so this stays safe without forcing the
-    whole call chain up to the route to become async.
-    """
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        asyncio.run(cancel_prefect_run(run_id))
-        return
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        pool.submit(asyncio.run, cancel_prefect_run(run_id)).result()
-
-
-def _best_effort_prefect_cancel(run_id: uuid.UUID) -> None:
-    try:
-        _cancel_prefect_run_blocking(run_id)
-    except Exception:
-        logger.warning("Prefect cancel failed for run %s", run_id, exc_info=True)
-
-
-def _skip_local_backend_in_server_mode(run: Run) -> bool:
-    """True when this row runs on the `local` sentinel and this process is
-    server mode's API, not the worker.
-
-    In server mode the local sentinel's job lives in the worker container's
-    own pid/VM namespace, not this process's, so cancelling or deleting by a
-    stale pid here could hit an unrelated process on this host. Prefect's own
-    `Cancelling` state, chased by the flow's own `finally`, is the whole
-    teardown, so a deleted run's control directory is left behind, one per
-    deleted run, growing without bound. Accepted by design since the leftover
-    directories are dot-hidden and small.
-    """
-    return not settings.prefect_embedded and is_local_backend(run.backend)
-
-
 def stop_job(run_id: uuid.UUID) -> None:
-    """Ask the run's compute backend to stop its job. Best-effort, never raises.
-
-    A no-op when the row, project or backend row is gone, or for the local
-    sentinel in server mode.
+    """Ask the run's compute backend to stop its job, best-effort and never raising, a
+    no-op when the row, project or backend row is gone.
     """
     try:
         with new_session() as db:
             run = db.get(Run, run_id)
-            if (
-                run is None
-                or run.project is None
-                or run.backend is None
-                or _skip_local_backend_in_server_mode(run)
-            ):
+            if run is None or run.project is None or run.backend is None:
                 return
             backend = backend_registry.compute_backend_for(run.backend)
             workdir = str(project_dir(run.project))
@@ -129,20 +56,9 @@ def stop_job(run_id: uuid.UUID) -> None:
         logger.warning("Backend cancel failed for run %s", run_id, exc_info=True)
 
 
-def stop_cancelled_run(run_id: uuid.UUID, *, prefect_cancel: bool) -> None:
-    """Stop the job after a won cancel, and the flow run if asked."""
-    stop_job(run_id)
-    if prefect_cancel:
-        _best_effort_prefect_cancel(run_id)
-
-
 def _best_effort_backend_delete(run: Run, registry: BackendRegistry) -> None:
-    """Ask the run's compute backend to remove its job, swallowing any failure.
-
-    Skips the local sentinel in server mode, see
-    `_skip_local_backend_in_server_mode`.
-    """
-    if run.project is None or _skip_local_backend_in_server_mode(run):
+    """Ask the run's compute backend to remove its job, swallowing any failure."""
+    if run.project is None:
         return
     backend = registry.get_backend(run.backend_id)
     if backend is None:
@@ -155,38 +71,51 @@ def _best_effort_backend_delete(run: Run, registry: BackendRegistry) -> None:
 
 class CancelOutcome(NamedTuple):
     callback: PendingCallback | None
-    prefect_cancel: bool  # the row was QUEUED when the cancel won
+    # False when the worker holds the run and settles the row itself.
+    settled: bool
 
 
-def cancel_run(db: Session, run: Run) -> CancelOutcome | None:
-    """Settle a run CANCELLED. None when the row was already terminal."""
-    was_queued = run.status is RunStatus.QUEUED
+def cancel_run(db: Session, access: Access, run: Run) -> CancelOutcome | None:
+    """Cancel a run, None when the row was already terminal.
+
+    A run whose job a worker holds only gets the cancel flag and the worker settles it,
+    any other run is settled CANCELLED here.
+    """
+    require(access, ProjectRole.EDITOR)
+    target = jobs.request_cancel(db, "run", run.id)
+    if target.held:
+        db.commit()
+        return CancelOutcome(None, settled=False)
     won = transition(db, run.id, RunStatus.CANCELLED)
     db.commit()
     if won is None:
         return None
-    return CancelOutcome(won.callback, prefect_cancel=was_queued)
+    return CancelOutcome(won.callback, settled=True)
 
 
 def schedule_cancel_followup(
     add_task: Callable[..., object], run_id: uuid.UUID, outcome: CancelOutcome
 ) -> None:
-    """Queue the job stop and the completion callback behind a won cancel.
-
-    ``add_task`` is a ``BackgroundTasks.add_task``.
+    """Queue the job stop and the completion callback behind a settled cancel,
+    ``add_task`` being a ``BackgroundTasks.add_task``.
     """
-    add_task(stop_cancelled_run, run_id, prefect_cancel=outcome.prefect_cancel)
+    if not outcome.settled:
+        return
+    add_task(stop_job, run_id)
     if outcome.callback is not None:
         add_task(send_pending, outcome.callback)
 
 
 def cancel_and_follow_up(
-    db: Session, run: Run, *, add_task: Callable[..., object]
+    db: Session, access: Access, run: Run, *, add_task: Callable[..., object]
 ) -> MessageResponse:
-    """Settle the run CANCELLED and queue the job stop and callback."""
-    outcome = cancel_run(db, run)
-    if outcome is not None:
-        schedule_cancel_followup(add_task, run.id, outcome)
+    """Cancel the run and queue the job stop and callback once it is settled."""
+    outcome = cancel_run(db, access, run)
+    if outcome is None:
+        return MessageResponse(message="Run already finished")
+    schedule_cancel_followup(add_task, run.id, outcome)
+    if not outcome.settled:
+        return MessageResponse(message="Run cancellation requested")
     return MessageResponse(message="Run cancelled")
 
 
@@ -203,25 +132,24 @@ class RunNotCancellableError(DomainError):
 
 
 def cancel_session_run(
-    db: Session, run: Run, session_id: uuid.UUID
+    db: Session, access: Access, run: Run, session_id: uuid.UUID
 ) -> CancelOutcome | None:
     """Cancel a run only if this assistant session dispatched it."""
+    require(access, ProjectRole.EDITOR)
     if run.agent_session_id != session_id:
         raise RunNotCancellableError(run.id)
-    return cancel_run(db, run)
+    return cancel_run(db, access, run)
 
 
 def delete_run(db: Session, run: Run, registry: BackendRegistry) -> MessageResponse:
-    """Delete a run: cancel if still active, clean up, then drop the row.
+    """Delete a run, settling it CANCELLED first if still active, then removing its
+    backend job and log directory.
 
-    A still-non-terminal row is cancelled through Prefect first, since
-    deleting it without cancelling would orphan its execution. The backend
-    delete and the app-side log directory are removed regardless of status.
-    Never touches the workdir either way — the row and its storage are
-    bookkeeping, the workflow's own files are not.
+    Never touches the workdir.
     """
     if run.status not in TERMINAL_STATUSES:
-        _best_effort_prefect_cancel(run.id)
+        transition(db, run.id, RunStatus.CANCELLED)
+        db.commit()
 
     _best_effort_backend_delete(run, registry)
     delete_run_storage(run.id)
@@ -247,10 +175,8 @@ __all__ = [
     "RunNotCancellableError",
     "admin_delete_run",
     "cancel_and_follow_up",
-    "cancel_prefect_run",
     "cancel_run",
     "cancel_session_run",
     "delete_run",
-    "stop_cancelled_run",
     "stop_job",
 ]

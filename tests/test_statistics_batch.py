@@ -12,8 +12,6 @@ import pytest
 from pypsa_app.backend.services.networks.statistics import get_statistics_batch
 from pypsa_app.backend.settings import settings
 
-pytestmark = pytest.mark.prefect
-
 
 @pytest.fixture
 def stored_record(app_factory, make_record) -> Path:

@@ -41,6 +41,12 @@ class ReportConflictError(DomainError):
         return {**super().body(), "current": self.current}
 
 
+class InvalidTurnArgumentError(DomainError):
+    """Refused: a tool argument the assistant sent is out of range."""
+
+    status_code = 422
+
+
 class NotLastReplyError(DomainError):
     """Refused: the target is not the session's active last reply, so it is
     superseded, mid-thread or frozen behind a newer prompt."""
@@ -70,7 +76,7 @@ class TurnInProgressError(DomainError):
 
 
 class AgentServiceError(DomainError):
-    """Error communicating with the agent service."""
+    """The assistant cannot be built: no model configured, or a missing session."""
 
     def __init__(self, status_code: int, detail: str) -> None:
         super().__init__(detail, status_code=status_code)

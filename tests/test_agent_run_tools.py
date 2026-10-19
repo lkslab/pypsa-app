@@ -3,45 +3,42 @@
 The failed-run diagnosis is `tests/test_agent_diagnostician.py`.
 """
 
-import httpx
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.deps import TurnDeps
-from agent.results_analyst import results_agent
-from agent.run_tools import analyse_results
-from agent_contract.schemas import ExecConfig, ProjectDirInfo
-from tests.helpers.agent import tool_names
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.results_analyst import results_agent
+from pypsa_app.backend.agent.run_tools import analyse_results
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
+from runner.percall.models import ExecConfig
+from tests.helpers.agent import deps_for, tool_names
 
-PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 DISPATCHES = {"analyse_results"}
 
 
 @pytest.fixture
-async def deps():
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            # The study skill in effect: the diagnostician is the study's.
-            skills={"study"},
-            exec_config=ExecConfig(
-                python="python3",
-                timeout=30,
-                output_cap=4096,
-                default_repo_url="x",
-                dryrun_timeout=300,
-                report_run_timeout=600,
-            ),
-            project=ProjectDirInfo(
-                project_id=PROJECT_ID,
-                workdir=f"/nonexistent/projects/{PROJECT_ID}",
-                stage="post-oracle",
-            ),
-        )
+def deps(engine_db) -> TurnDeps:
+    deps = deps_for(
+        engine_db,
+        # The study skill in effect: the diagnostician is the study's.
+        skills={"study"},
+        exec_config=ExecConfig(
+            python="python3",
+            timeout=30,
+            output_cap=4096,
+            default_repo_url="x",
+            dryrun_timeout=300,
+            report_run_timeout=600,
+        ),
+    )
+    deps.project = ProjectDirInfo(
+        project_id=str(deps.project_id),
+        workdir=f"/nonexistent/projects/{deps.project_id}",
+        stage="post-oracle",
+    )
+    return deps
 
 
 def _final(info: AgentInfo, kind: str, data: dict) -> ModelResponse:

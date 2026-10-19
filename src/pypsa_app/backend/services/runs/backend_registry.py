@@ -12,7 +12,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
-from pypsa_app.backend.observability.health import Check, healthy, unconfined
 from pypsa_app.backend.services.runs.backends_file import (
     BackendsFileError,
     BackendSpec,
@@ -30,8 +29,6 @@ logger = logging.getLogger(__name__)
 
 # Local mode's single backend row. Its type resolves to the in-process
 # LocalComputeBackend (compute_backend_for), never a real HTTP backend.
-# Local runs execute through the same run flow (tasks/run_flow.py) as every
-# other backend.
 LOCAL_BACKEND_NAME = "local"
 
 
@@ -182,7 +179,7 @@ def load_configured_backends(
         msg = f"BACKENDS_FILE={settings.backends_file} does not exist"
         raise BackendsFileError(msg)
     specs: list[BackendSpec] = list(load_backends_file(settings.backends_file_path))
-    if settings.resolved_run_runtime != "disabled":
+    if settings.resolved_exec_runtime != "disabled":
         specs.insert(0, LocalBackendSpec())
     rows = sync_backends(db, specs)
     registry.load(rows)
@@ -190,14 +187,8 @@ def load_configured_backends(
 
 
 def is_local_backend(backend: ComputeBackendRow | None) -> bool:
-    """True when ``backend`` is the local Prefect sentinel backend.
-
-    Distinct from a null git_sha on a run: an HPC run has none set either,
-    for the brief window between dispatch and the run flow's own ``launch``
-    task actually landing (``tasks/run_flow.py``). ``backend`` is None when
-    a run's backend row was since deleted (SET NULL), which has no way left
-    to tell, so it resolves to False here — never local — and callers fall
-    through to whichever check they already apply for that case.
+    """True when ``backend`` is the local sentinel backend, never for a None backend
+    (its row was deleted, SET NULL).
     """
     return backend is not None and backend.type == BackendType.LOCAL
 
@@ -205,7 +196,6 @@ def is_local_backend(backend: ComputeBackendRow | None) -> bool:
 __all__ = [
     "LOCAL_BACKEND_NAME",
     "BackendRegistry",
-    "RunsProbe",
     # Re-exported: the reconcile poller's adoption probe resolves backends
     # through this module attribute, so one test patch covers registry and probe.
     "compute_backend_for",
@@ -213,20 +203,3 @@ __all__ = [
     "load_configured_backends",
     "sync_backends",
 ]
-
-
-class RunsProbe:
-    """The resolved run runtime, read from this process's own config.
-
-    Server-mode `unsafe-process` is `unconfined`, any other runtime is healthy,
-    and `detail` is always the resolved runtime.
-    """
-
-    name = "runs"
-
-    async def check(self) -> Check:
-        runtime = settings.resolved_run_runtime
-        # The configured field is server-only, so local mode stays healthy.
-        if settings.run_runtime == "unsafe-process":
-            return unconfined(runtime)
-        return healthy(runtime)

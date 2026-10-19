@@ -4,24 +4,22 @@ Bob is the context tree's default agent (`agents/bob.md` under the
 `SYSTEM.md` root); the landing block is `agent.prompt.landing_text`.
 """
 
-import httpx
-import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent import tools
-from agent.artifact_tools import SPECS_HEADING
-from agent.context import TREE
-from agent.deps import TurnDeps
-from agent.prompt import landing_text, project_instructions_text
-from agent_contract.schemas import (
-    ExecConfig,
+from pypsa_app.backend.agent import tools
+from pypsa_app.backend.agent.artifact_tools import SPECS_HEADING
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.prompt import landing_text, project_instructions_text
+from pypsa_app.backend.referee.specs import specs_scaffold
+from pypsa_app.backend.schemas.turn import (
     KnowledgeConfig,
     ProjectDirInfo,
     ProjectNetwork,
 )
-from pypsa_app.backend.referee.specs import specs_scaffold
-from tests.helpers.agent import backticked_tool_mentions, tool_names
+from runner.percall.models import ExecConfig
+from tests.helpers.agent import backticked_tool_mentions, bare_deps, tool_names
 from tests.helpers.prompts import (
     BOB_INSTRUCTIONS as INSTRUCTIONS,
 )
@@ -158,12 +156,6 @@ def test_landing_text_without_networks_or_specs() -> None:
 # --- the prompt -----------------------------------------------------------------
 
 
-@pytest.fixture
-async def http():
-    async with httpx.AsyncClient() as client:
-        yield client
-
-
 async def _instructions(deps: TurnDeps) -> str:
     seen: dict[str, object] = {}
 
@@ -175,14 +167,9 @@ async def _instructions(deps: TurnDeps) -> str:
     return str(seen["instructions"])
 
 
-async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own(
-    http: httpx.AsyncClient,
-) -> None:
+async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own() -> None:
     project = _project(networks=[_network()], specs=SPECS, workflow_status="ready")
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         instructions="Answer in German.",
         study_type="capacity-expansion",
@@ -206,13 +193,8 @@ async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own(
     assert order == sorted(order)
 
 
-async def test_bob_without_a_study_type_carries_no_tile_block(
-    http: httpx.AsyncClient,
-) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+async def test_bob_without_a_study_type_carries_no_tile_block() -> None:
+    deps = bare_deps(
         project=_project(networks=[], specs=SPECS),
     )
 
@@ -221,10 +203,8 @@ async def test_bob_without_a_study_type_carries_no_tile_block(
     assert "tile" not in text
 
 
-async def test_bob_without_a_project_carries_no_landing_block(
-    http: httpx.AsyncClient,
-) -> None:
-    deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
+async def test_bob_without_a_project_carries_no_landing_block() -> None:
+    deps = bare_deps()
 
     text = await _instructions(deps)
 
@@ -243,15 +223,10 @@ def test_bobs_text_is_under_the_line_budget() -> None:
     assert INSTRUCTIONS.count("\n") < 120
 
 
-async def test_every_bob_tool_mention_is_one_bob_can_call(
-    http: httpx.AsyncClient,
-) -> None:
+async def test_every_bob_tool_mention_is_one_bob_can_call() -> None:
     """At his widest (project, exec, post-oracle, knowledge) every backticked
     tool in Bob's text is a tool the model can call."""
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         exec_config=ExecConfig(
             python="python3",
             timeout=30,

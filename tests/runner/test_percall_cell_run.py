@@ -11,9 +11,11 @@ from typing import Any
 
 import pytest
 
+from runner.percall.cell_events import CellEvent, CellResult, CellRunEnd, CellStarted
 from runner.percall.cell_run import _TRUNCATED_DETAIL, CellSpec, run_cells
 from runner.percall.executor import ExecResult, LocalExecutor
 from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
+from runner.percall.policy import MountPolicy
 from tests.helpers.waiting import wait_for
 
 PRINT_CODE = "print('hi')"
@@ -53,13 +55,19 @@ def _project(workdir: Path, **overrides: Any) -> ExecProject:
     return ExecProject(**values)
 
 
-def _cell_events(events: list[dict]) -> list[dict]:
-    return [e for e in events if e["event"] == "cell"]
+def _cell_events(events: list[CellEvent]) -> list[CellResult]:
+    return [e for e in events if isinstance(e, CellResult)]
+
+
+def _end(events: list[CellEvent]) -> CellRunEnd:
+    end = events[-1]
+    assert isinstance(end, CellRunEnd)
+    return end
 
 
 async def _collect(
     executor: Any, *, cells: list[CellSpec], project: ExecProject, **overrides: Any
-) -> list[dict]:
+) -> list[CellEvent]:
     return [
         event
         async for event in run_cells(
@@ -67,6 +75,7 @@ async def _collect(
             cells=cells,
             exec_config=_exec_config(**overrides),
             project=project,
+            policy=MountPolicy(),
         )
     ]
 
@@ -86,6 +95,23 @@ class _BareIntLineExecutor:
         )
 
 
+class _LinesExecutor:
+    """A stub `Executor` streaming the given NDJSON lines, then a clean exit."""
+
+    def __init__(self, *lines: str) -> None:
+        self._lines = lines
+
+    async def run(self, *args: Any, **kwargs: Any) -> ExecResult:
+        raise NotImplementedError
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        for line in self._lines:
+            yield line
+        yield ExecResult(
+            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
+        )
+
+
 async def test_three_cell_fixture_prints_figures_then_stops_on_error(
     tmp_path: Path,
 ) -> None:
@@ -93,37 +119,37 @@ async def test_three_cell_fixture_prints_figures_then_stops_on_error(
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    assert [e["event"] for e in events] == [
-        "started",
-        "cell",
-        "started",
-        "cell",
-        "started",
-        "cell",
-        "end",
+    assert [type(e) for e in events] == [
+        CellStarted,
+        CellResult,
+        CellStarted,
+        CellResult,
+        CellStarted,
+        CellResult,
+        CellRunEnd,
     ]
     cell0, cell1, cell2 = _cell_events(events)
     end = events[-1]
 
-    assert cell0["ok"] is True
-    assert cell0["index"] == 0
-    assert cell0["hash"] == _hash(PRINT_CODE)
+    assert cell0.ok is True
+    assert cell0.index == 0
+    assert cell0.hash == _hash(PRINT_CODE)
     assert any(
-        o["output_type"] == "stream" and "hi" in o["text"] for o in cell0["outputs"]
+        o["output_type"] == "stream" and "hi" in o["text"] for o in cell0.outputs
     )
 
-    assert cell1["ok"] is True
+    assert cell1.ok is True
     assert any(
         o["output_type"] == "display_data" and "image/png" in o["data"]
-        for o in cell1["outputs"]
+        for o in cell1.outputs
     )
 
-    assert cell2["ok"] is False
-    error_outputs = [o for o in cell2["outputs"] if o["output_type"] == "error"]
+    assert cell2.ok is False
+    error_outputs = [o for o in cell2.outputs if o["output_type"] == "error"]
     assert len(error_outputs) == 1
     assert error_outputs[0]["ename"] == "ZeroDivisionError"
 
-    assert end == {"event": "end", "outcome": "error", "detail": None}
+    assert end == CellRunEnd(outcome="error", detail=None)
 
 
 async def test_two_good_cells_end_done(tmp_path: Path) -> None:
@@ -131,8 +157,8 @@ async def test_two_good_cells_end_done(tmp_path: Path) -> None:
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
-    assert all(e["ok"] for e in events if e["event"] == "cell")
+    assert events[-1] == CellRunEnd(outcome="done", detail=None)
+    assert all(e.ok for e in _cell_events(events))
 
 
 async def test_each_cell_is_announced_before_it_runs(tmp_path: Path) -> None:
@@ -140,16 +166,16 @@ async def test_each_cell_is_announced_before_it_runs(tmp_path: Path) -> None:
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    assert [(e["event"], e.get("index")) for e in events] == [
-        ("started", 0),
-        ("cell", 0),
-        ("started", 1),
-        ("cell", 1),
-        ("end", None),
+    assert [type(e) for e in events] == [
+        CellStarted,
+        CellResult,
+        CellStarted,
+        CellResult,
+        CellRunEnd,
     ]
-    assert events[0] == {"event": "started", "index": 0, "hash": _hash(PRINT_CODE)}
-    assert events[2] == {"event": "started", "index": 1, "hash": _hash("1 + 1")}
-    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
+    assert events[0] == CellStarted(index=0, hash=_hash(PRINT_CODE))
+    assert events[2] == CellStarted(index=1, hash=_hash("1 + 1"))
+    assert events[-1] == CellRunEnd(outcome="done", detail=None)
 
 
 async def test_non_plotting_run_never_imports_pyplot(tmp_path: Path) -> None:
@@ -159,7 +185,7 @@ async def test_non_plotting_run_never_imports_pyplot(tmp_path: Path) -> None:
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
     cell1 = _cell_events(events)[1]
-    stream = next(o for o in cell1["outputs"] if o["output_type"] == "stream")
+    stream = next(o for o in cell1.outputs if o["output_type"] == "stream")
     assert stream["text"].strip() == "False"
 
 
@@ -169,9 +195,7 @@ async def test_expression_cell_yields_execute_result(tmp_path: Path) -> None:
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
     cell0 = _cell_events(events)[0]
-    execute_results = [
-        o for o in cell0["outputs"] if o["output_type"] == "execute_result"
-    ]
+    execute_results = [o for o in cell0.outputs if o["output_type"] == "execute_result"]
     assert len(execute_results) == 1
     assert execute_results[0]["data"]["text/plain"] == "2"
 
@@ -194,7 +218,7 @@ async def test_networks_are_available_in_user_namespace_keyed_by_path(
     events = await _collect(LocalExecutor(), cells=cells, project=project)
 
     cell0 = _cell_events(events)[0]
-    stream = next(o for o in cell0["outputs"] if o["output_type"] == "stream")
+    stream = next(o for o in cell0.outputs if o["output_type"] == "stream")
     assert "/data/base.nc" in stream["text"]
 
 
@@ -203,10 +227,10 @@ async def test_run_stops_at_first_error(tmp_path: Path) -> None:
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    cell_events = [e for e in events if e["event"] == "cell"]
+    cell_events = _cell_events(events)
     assert len(cell_events) == 1
-    assert cell_events[0]["index"] == 0
-    assert events[-1]["outcome"] == "error"
+    assert cell_events[0].index == 0
+    assert _end(events).outcome == "error"
 
 
 async def test_raw_fd1_write_does_not_corrupt_the_ndjson_stream(
@@ -220,18 +244,18 @@ async def test_raw_fd1_write_does_not_corrupt_the_ndjson_stream(
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    assert [e["event"] for e in events] == [
-        "started",
-        "cell",
-        "started",
-        "cell",
-        "end",
+    assert [type(e) for e in events] == [
+        CellStarted,
+        CellResult,
+        CellStarted,
+        CellResult,
+        CellRunEnd,
     ]
     cell0, cell1 = _cell_events(events)
-    assert cell0["ok"] is True
-    assert cell1["ok"] is True
-    assert cell1["index"] == 1
-    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
+    assert cell0.ok is True
+    assert cell1.ok is True
+    assert cell1.index == 1
+    assert events[-1] == CellRunEnd(outcome="done", detail=None)
 
 
 async def test_subprocess_inheriting_fd1_does_not_corrupt_the_ndjson_stream(
@@ -249,14 +273,14 @@ async def test_subprocess_inheriting_fd1_does_not_corrupt_the_ndjson_stream(
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    assert [e["event"] for e in events] == [
-        "started",
-        "cell",
-        "started",
-        "cell",
-        "end",
+    assert [type(e) for e in events] == [
+        CellStarted,
+        CellResult,
+        CellStarted,
+        CellResult,
+        CellRunEnd,
     ]
-    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
+    assert events[-1] == CellRunEnd(outcome="done", detail=None)
 
 
 async def test_bare_int_line_is_skipped_not_a_crash(tmp_path: Path) -> None:
@@ -273,11 +297,41 @@ async def test_bare_int_line_is_skipped_not_a_crash(tmp_path: Path) -> None:
             cells=cells,
             exec_config=_exec_config(),
             project=_project(tmp_path),
+            policy=MountPolicy(),
         )
     ]
 
-    assert [e["event"] for e in events] == ["end"]
-    assert events[-1]["outcome"] == "error"
+    assert [type(e) for e in events] == [CellRunEnd]
+    assert _end(events).outcome == "error"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '{"index": "0", "hash": "h", "ok": true}',
+        '{"index": 0, "hash": 1, "ok": true}',
+        '{"index": 0, "hash": "h", "ok": "yes"}',
+        '{"index": 0, "hash": "h", "ok": true, "outputs": "x"}',
+        '{"event": "started", "index": "0", "hash": "h"}',
+        '{"event": "started", "index": 0, "hash": 1}',
+    ],
+)
+async def test_mistyped_line_is_skipped_not_a_crash(tmp_path: Path, line: str) -> None:
+    """A line with the right keys but wrong field types is skipped like a
+    non-cell line, never built into an event that crashes the consumer."""
+    events = [
+        event
+        async for event in run_cells(
+            _LinesExecutor(line),
+            cells=[_cell(0, PRINT_CODE)],
+            exec_config=_exec_config(),
+            project=_project(tmp_path),
+            policy=MountPolicy(),
+        )
+    ]
+
+    assert [type(e) for e in events] == [CellRunEnd]
+    assert _end(events).outcome == "error"
 
 
 async def test_os_exit_zero_reports_error_not_done(tmp_path: Path) -> None:
@@ -288,8 +342,8 @@ async def test_os_exit_zero_reports_error_not_done(tmp_path: Path) -> None:
 
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
-    assert not any(e["event"] == "cell" for e in events)
-    assert events[-1]["outcome"] == "error"
+    assert _cell_events(events) == []
+    assert _end(events).outcome == "error"
 
 
 async def test_syntax_error_cell_yields_clean_error_no_ansi(tmp_path: Path) -> None:
@@ -299,14 +353,14 @@ async def test_syntax_error_cell_yields_clean_error_no_ansi(tmp_path: Path) -> N
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
     cell0 = _cell_events(events)[0]
-    assert cell0["ok"] is False
-    error_outputs = [o for o in cell0["outputs"] if o["output_type"] == "error"]
+    assert cell0.ok is False
+    error_outputs = [o for o in cell0.outputs if o["output_type"] == "error"]
     assert len(error_outputs) == 1
     assert "SyntaxError" in error_outputs[0]["ename"]
-    for output in cell0["outputs"]:
+    for output in cell0.outputs:
         if output["output_type"] == "stream":
             assert "\x1b[" not in output["text"]
-    assert events[-1]["outcome"] == "error"
+    assert _end(events).outcome == "error"
 
 
 async def test_history_disabled_creates_no_sqlite_file(
@@ -325,7 +379,7 @@ async def test_history_disabled_creates_no_sqlite_file(
         project=_project(workdir),
     )
 
-    assert events[-1]["outcome"] == "done"
+    assert _end(events).outcome == "done"
     assert list(home.rglob("*.sqlite")) == []
     assert not (home / ".ipython").exists()
 
@@ -333,8 +387,8 @@ async def test_history_disabled_creates_no_sqlite_file(
     # mkdtemp'd IPYTHONDIR by the time the subprocess (and so this run) has
     # finished -- otherwise a long-lived agent container leaks one such
     # directory per run.
-    cell1 = next(e for e in events if e.get("event") == "cell" and e["index"] == 1)
-    stream = next(o for o in cell1["outputs"] if o["output_type"] == "stream")
+    cell1 = next(e for e in _cell_events(events) if e.index == 1)
+    stream = next(o for o in cell1.outputs if o["output_type"] == "stream")
     ipython_dir = stream["text"].strip()
     assert ipython_dir
     assert not await asyncio.to_thread(Path(ipython_dir).exists)
@@ -358,7 +412,7 @@ async def test_execute_result_repr_is_not_formatted_twice(tmp_path: Path) -> Non
     events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
 
     cell1 = _cell_events(events)[1]
-    stream = next(o for o in cell1["outputs"] if o["output_type"] == "stream")
+    stream = next(o for o in cell1.outputs if o["output_type"] == "stream")
     assert stream["text"].strip() == "1"
 
 
@@ -376,8 +430,8 @@ async def test_truncated_stderr_with_all_cells_ok_still_reports_done(
         LocalExecutor(), cells=cells, project=_project(tmp_path), output_cap=10
     )
 
-    assert _cell_events(events)[0]["ok"] is True
-    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
+    assert _cell_events(events)[0].ok is True
+    assert events[-1] == CellRunEnd(outcome="done", detail=None)
 
 
 async def test_truncated_stderr_with_missing_cell_reports_stderr_tail(
@@ -394,9 +448,9 @@ async def test_truncated_stderr_with_missing_cell_reports_stderr_tail(
         LocalExecutor(), cells=cells, project=_project(tmp_path), output_cap=10
     )
 
-    assert events[-1]["outcome"] == "error"
-    assert events[-1]["detail"] != _TRUNCATED_DETAIL
-    assert events[-1]["detail"] == "e" * 10
+    assert _end(events).outcome == "error"
+    assert _end(events).detail != _TRUNCATED_DETAIL
+    assert _end(events).detail == "e" * 10
 
 
 class _LineTruncatedExecutor:
@@ -433,10 +487,11 @@ async def test_line_truncated_with_missing_cell_reports_cap_detail(
             cells=cells,
             exec_config=_exec_config(),
             project=_project(tmp_path),
+            policy=MountPolicy(),
         )
     ]
 
-    assert events == [{"event": "end", "outcome": "error", "detail": _TRUNCATED_DETAIL}]
+    assert events == [CellRunEnd(outcome="error", detail=_TRUNCATED_DETAIL)]
 
 
 async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None:
@@ -454,15 +509,16 @@ async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None
         cells=cells,
         exec_config=_exec_config(report_run_timeout=60),
         project=_project(tmp_path),
+        policy=MountPolicy(),
     )
 
     # Cell 0 has fully run (and so already written the pid file) by the time
     # its `cell` event reaches us - consuming it is what puts us "mid-stream",
     # with cell 1's 30 s sleep next, no sleep needed to get there.
-    assert (await anext(gen))["event"] == "started"
+    assert isinstance(await anext(gen), CellStarted)
     first_event = await anext(gen)
-    assert first_event["event"] == "cell"
-    assert first_event["ok"] is True
+    assert isinstance(first_event, CellResult)
+    assert first_event.ok is True
 
     def _pid_written() -> int | None:
         if pidfile.exists():

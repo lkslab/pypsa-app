@@ -65,6 +65,8 @@ class ReportRun(BaseModel):
     reason: str | None
     # The cell the driver last reported starting, None during VM boot and setup.
     current: int | None = None
+    # A cancel was requested and the worker has not settled the run yet.
+    cancelling: bool
 
 
 class ReportCellEntry(BaseModel):

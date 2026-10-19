@@ -37,7 +37,8 @@ export function useUpdateAgentLLMSettings() {
       toast.success("Assistant settings saved")
       // The settings form itself reflects the saved values once it refetches.
       qc.invalidateQueries({ queryKey: keys.agentLLMSettings() })
-      // A base URL change drops every curated model, so the table must reload too.
+      // A base URL change drops every curated model and a key change re-probes the
+      // starred one, so the table must reload too.
       qc.invalidateQueries({ queryKey: keys.agentModels() })
       qc.invalidateQueries({ queryKey: keys.version() })
     },

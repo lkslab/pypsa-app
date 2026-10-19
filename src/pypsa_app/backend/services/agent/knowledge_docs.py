@@ -18,28 +18,16 @@ citation loaders and the local-mode transport (see CLAUDE.md).
 """
 
 import logging
+import uuid
 from pathlib import Path
-from typing import Any, cast, get_args
+from typing import TYPE_CHECKING, Any, cast, get_args
 
-import httpx
 import yaml
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from agent.deps import TurnDeps
-from agent.inventory import subagent_tools, visible_tools
-from agent.nested_agents import SUBAGENTS, SubagentSpec
-from agent.prompt import compose
-from agent.registry import (
-    TABLES,
-    RegistryError,
-    Table,
-    coverage,
-    query,
-)
 from agent_contract import knowledge
 from agent_contract.knowledge import CarrierBook, Model
-from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo, ToolSpec
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
@@ -52,11 +40,10 @@ from pypsa_app.backend.schemas.agent import (
     KnowledgeDocumentKind,
     SubagentSummary,
 )
+from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo, ToolSpec
 from pypsa_app.backend.services.agent.landing import landing_state
-from pypsa_app.backend.services.projects.workflow import (
-    default_workflow_url,
-    workflow_status,
-)
+from pypsa_app.backend.services.agent.turn_input import exec_payload, workflow_state
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from runner.percall.models import ExecConfig
 
@@ -67,14 +54,14 @@ POLICY_PREFIX = "policy"
 TOOLS_PREFIX = "tools"
 SUBAGENTS_PREFIX = "subagents"
 # Where the subagent registry lives, for the index document.
-SUBAGENTS_SOURCE = "src/agent/nested_agents.py"
+SUBAGENTS_SOURCE = "src/pypsa_app/backend/agent/nested_agents.py"
 # Where the tool definitions are assembled from, for the reader who wants to
 # see the code behind a description.
-TOOLS_SOURCE = "src/agent/tools.py"
+TOOLS_SOURCE = "src/pypsa_app/backend/agent/tools.py"
 # Where the instruction text lives in this repo, for the reader who wants to
 # see or change the words themselves: the context tree, one `agents/<name>.md`
 # per agent beside the fragments the code renders.
-CONTEXT_SOURCE = "src/agent/context"
+CONTEXT_SOURCE = "src/pypsa_app/backend/agent/context"
 
 Kind = KnowledgeDocumentKind
 
@@ -83,10 +70,13 @@ _BOOKS: frozenset[str] = frozenset(get_args(CarrierBook))
 # "recipes" is the carriers shelf's pre-rename name; sessions stored before
 # the rename replay their tool calls as that path.
 _CARRIER_SHELVES: frozenset[str] = frozenset({"carriers", "recipes"})
-_TABLES: frozenset[str] = frozenset(TABLES)
 # The playground's shelf: the index, a model's card (with its results) or
 # its code.
 TOYMODELS_SHELF = "toymodels"
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.agent.deps import TurnDeps
+    from pypsa_app.backend.agent.nested_agents import SubagentSpec
 
 
 class KnowledgeDocumentError(DomainError):
@@ -166,16 +156,10 @@ async def instructions_text(
     the tile the chat was opened from and the session's own instructions.
     No monitor notice: an observer is not a turn.
     """
-    async with httpx.AsyncClient() as http:
-        deps = _session_deps(db, session, http, stage)
-    if deps.project is not None and session.project is not None:
-        workflow = await workflow_status(session.project)
-        deps.project = deps.project.model_copy(
-            update={
-                "workflow_status": workflow.status,
-                "workflow_error": workflow.error,
-            }
-        )
+    # The agent package loads on first use: a server-mode api never imports it.
+    from pypsa_app.backend.agent.prompt import compose  # noqa: PLC0415
+
+    deps = _session_deps(db, session, stage)
     deps.instructions = session.instructions
     return compose(deps) + "\n"
 
@@ -190,34 +174,41 @@ async def session_tools(
     has a knowledge path. The client is never used, the hooks only read the
     deps.
     """
-    async with httpx.AsyncClient() as http:
-        return await visible_tools(_session_deps(db, session, http, stage))
+    # The agent package loads on first use: a server-mode api never imports it.
+    from pypsa_app.backend.agent.inventory import visible_tools  # noqa: PLC0415
+
+    return await visible_tools(_session_deps(db, session, stage))
 
 
 async def session_subagents(
     db: Session | None, session: AgentSession
 ) -> list[SubagentSummary]:
     """The subagents a turn of this session can dispatch, with their tools."""
-    async with httpx.AsyncClient() as http:
-        deps = _session_deps(db, session, http)
-        return [
-            SubagentSummary(
-                name=spec.name,
-                source=spec.source,
-                tools=await subagent_tools(spec, deps),
-            )
-            for spec in SUBAGENTS.values()
-        ]
+    # The agent package loads on first use: a server-mode api never imports it.
+    from pypsa_app.backend.agent.inventory import subagent_tools  # noqa: PLC0415
+    from pypsa_app.backend.agent.nested_agents import SUBAGENTS  # noqa: PLC0415
+
+    deps = _session_deps(db, session)
+    return [
+        SubagentSummary(
+            name=spec.name,
+            source=spec.source,
+            tools=await subagent_tools(spec, deps),
+        )
+        for spec in SUBAGENTS.values()
+    ]
 
 
 def _project_info(
     db: Session | None, session: AgentSession, stage: Stage
 ) -> ProjectDirInfo | None:
     """The `ProjectDirInfo` a turn of this session carries, built the way
-    `turns._build_payload` builds it; None when the checkout is not there.
+    `turn_input.build_turn_input` builds it; None when the checkout is not
+    there.
 
     Without a `db` (a session built in memory, as the observer tests do) the
-    landing state is empty: no networks, no specs."""
+    landing state is empty (no networks, no specs) and the workflow reads
+    absent."""
     project = session.project
     if project is None:
         return None
@@ -227,40 +218,43 @@ def _project_info(
         # No checkout yet, so a turn would not carry the block either.
         return None
     landing = landing_state(db, project, session.id) if db is not None else None
-    return ProjectDirInfo(
-        project_id=str(project.id),
-        workflow_url=project.workflow_url,
-        workdir=str(root),
-        stage=stage,
-        networks=landing.networks if landing else [],
-        specs=landing.specs if landing else None,
+    status, error = workflow_state(db, project) if db is not None else ("absent", None)
+    return ProjectDirInfo.model_validate(
+        {
+            "project_id": str(project.id),
+            "workflow_url": project.workflow_url,
+            "workflow_status": status,
+            "workflow_error": error,
+            "workdir": str(root),
+            "stage": stage,
+            "networks": landing.networks if landing else [],
+            "specs": landing.specs if landing else None,
+        }
     )
 
 
 def _session_deps(
     db: Session | None,
     session: AgentSession,
-    http: httpx.AsyncClient,
     stage: Stage = "scoping",
-) -> TurnDeps:
-    """Deps the way a turn builds them, for listing tools; never used to call."""
-    project_info = _project_info(db, session, stage)
-    exec_config: ExecConfig | None = None
-    if settings.agent_exec_active:
-        exec_config = ExecConfig(
-            python=settings.agent_exec_python,
-            timeout=settings.agent_exec_timeout,
-            output_cap=settings.agent_exec_output_cap,
-            default_repo_url=default_workflow_url(),
-            dryrun_timeout=settings.agent_dryrun_timeout,
-            report_run_timeout=settings.report_run_timeout,
-        )
+) -> "TurnDeps":
+    """Deps the way a turn builds them, for listing tools; never used to call.
+
+    No turn is running, so the message id is a fresh one no row carries and
+    the backend registry is empty.
+    """
+    # The agent package loads on first use: a server-mode api never imports it.
+    from pypsa_app.backend.agent.deps import TurnDeps  # noqa: PLC0415
+
+    exec_block = exec_payload()
     return TurnDeps(
-        app_base_url="http://unused.invalid",
-        turn_token="",
-        http=http,
-        exec_config=exec_config,
-        project=project_info,
+        user_id=session.user_id,
+        project_id=session.project_id,
+        session_id=session.id,
+        message_id=uuid.uuid4(),
+        registry=BackendRegistry(),
+        exec_config=ExecConfig.model_validate(exec_block) if exec_block else None,
+        project=_project_info(db, session, stage),
         knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
         study_type=session.study_type,
         skills=set(session.skills or []),
@@ -301,6 +295,10 @@ async def _subagent_document(
     db: Session | None, session: AgentSession, rest: list[str]
 ) -> KnowledgeDocument:
     """The index, one subagent's instructions, or its tools index or one tool."""
+    # The agent package loads on first use: a server-mode api never imports it.
+    from pypsa_app.backend.agent.inventory import subagent_tools  # noqa: PLC0415
+    from pypsa_app.backend.agent.nested_agents import SUBAGENTS  # noqa: PLC0415
+
     if not rest:
         summaries = await session_subagents(db, session)
         rows = [{"name": s.name, "tools": [t.name for t in s.tools]} for s in summaries]
@@ -324,8 +322,7 @@ async def _subagent_document(
             source=spec.source,
         )
     if shelf == TOOLS_PREFIX:
-        async with httpx.AsyncClient() as http:
-            tools = await subagent_tools(spec, _session_deps(db, session, http))
+        tools = await subagent_tools(spec, _session_deps(db, session))
         return _tools_document(
             tools,
             tail,
@@ -411,6 +408,14 @@ def _load_card(  # noqa: PLR0911 one return per shelf shape
 def _policy_document(
     root: Path, parts: list[str], filters: PolicyFilters
 ) -> KnowledgeDocument:
+    # The agent package loads on first use: a server-mode api never imports it.
+    from pypsa_app.backend.agent.registry import (  # noqa: PLC0415
+        TABLES,
+        RegistryError,
+        coverage,
+        query,
+    )
+
     if len(parts) != 2:  # noqa: PLR2004 country plus table or coverage
         raise KnowledgeDocumentError
     country, table = parts[0].upper(), parts[1]
@@ -425,12 +430,12 @@ def _policy_document(
                 content=_dump(doc),
                 source=_relative(root, knowledge.policy_dir(root) / "coverage.csv"),
             )
-        if table not in _TABLES:
+        if table not in TABLES:
             raise KnowledgeDocumentError
         rows = query(
             root,
             country,
-            cast("Table", table),
+            table,
             year=filters.year,
             technology=filters.technology,
             scenario=filters.scenario,

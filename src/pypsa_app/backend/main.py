@@ -35,8 +35,6 @@ from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings, current, install
-from pypsa_app.backend.tasks.serving import LocalPrefect
-from pypsa_app.backend.tasks.tick import TickHealth
 
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
@@ -112,12 +110,8 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     )
     if settings.runs_enabled:
         api.include_router(runs.router, prefix=f"{API_V1_PREFIX}/runs", tags=["runs"])
-    # Local always mounts and gates each turn on the per-request capability.
-    # Server gates the whole router on its env config.
-    if settings.agent_enabled:
-        api.include_router(
-            agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"]
-        )
+    # Each turn gates on the per-request capability.
+    api.include_router(agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"])
     app.include_router(api)
 
 
@@ -159,8 +153,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # schema-only build, or a route test with its own lifespan) still has one.
     app.state.backend_registry = BackendRegistry()
     app.state.turn_log = build_turn_log(settings)
-    app.state.tick_health = TickHealth()
-    app.state.local_prefect = LocalPrefect()
+    # The lifespan builds and starts the worker, local mode only.
+    app.state.worker = None
+    app.state.worker_task = None
+    app.state.job_nudge = None
     boot.install_health_probes(app)
 
     _add_middleware(app, settings)

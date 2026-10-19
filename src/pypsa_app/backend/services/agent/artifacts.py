@@ -1,9 +1,7 @@
 """Artifact service: specs.yaml and bundle.yaml, both session-dir files.
 
-Each artifact is read, written, and edited through the back-channel. Every
-write runs the matching referee check, so the returned Verdict tells the
-caller whether the file it just wrote passes -- the write itself always
-persists, even on a failing verdict, so the agent can fix the file in a
+Every write runs the matching referee check and returns its Verdict. The write
+always persists, even on a failing verdict, so the agent can fix the file in a
 follow-up edit. A bundle write also stages the files the bundle needs
 (`services/agent/staging.py`), so a malformed payload, a core-file change or
 a missing data source surfaces here, at write time, not at submit.
@@ -18,6 +16,8 @@ from pypsa_app.backend.kernel.workdir import (
     project_dir,
     session_dir,
 )
+from pypsa_app.backend.models import ProjectRole
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.bundle_static import check_bundle_static
 from pypsa_app.backend.referee.specs import check_specs, runs_rewrite, specs_scaffold
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     import uuid
 
     from pypsa_app.backend.models import AgentSession, Project
+    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.referee.verdict import Stage, Verdict
 
 SPECS = "specs.yaml"
@@ -157,6 +158,7 @@ def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict
 
 
 def write_artifact(
+    access: Access,
     session: AgentSession,
     name: str,
     content: str,
@@ -171,6 +173,7 @@ def write_artifact(
     ArtifactError before anything persists, since a persisted rewrite would
     erase the history.
     """
+    require(access, ProjectRole.EDITOR)
     _require_known(name)
     if name == SPECS:
         refusal = runs_rewrite(read_artifact(session, name), content)
@@ -181,6 +184,7 @@ def write_artifact(
 
 
 def edit_artifact(
+    access: Access,
     session: AgentSession,
     name: str,
     old_string: str,
@@ -192,6 +196,7 @@ def edit_artifact(
     Not-found and non-unique old_string both raise ArtifactError, before
     anything is written.
     """
+    require(access, ProjectRole.EDITOR)
     _require_known(name)
     content = read_artifact(session, name)
     count = content.count(old_string)
@@ -202,7 +207,7 @@ def edit_artifact(
         msg = f"old_string is not unique in {name} ({count} matches), add more context"
         raise ArtifactError(msg)
     new_content = content.replace(old_string, new_string)
-    return write_artifact(session, name, new_content, stage)
+    return write_artifact(access, session, name, new_content, stage)
 
 
 def check_artifacts(session: AgentSession, stage: Stage) -> Verdict:

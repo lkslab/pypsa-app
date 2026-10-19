@@ -1,57 +1,105 @@
 """Exec tools run and edit inside the session's project directory."""
 
-import json
 import re
+import uuid
 from pathlib import Path
 
-import httpx
 import pytest
-import respx
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
-from agent import exec_tools, project_tools, tools, workdir
-from agent.back_channel import workflow_not_ready
-from agent.prompt import compose, project_instructions_text
-from agent.tools import TurnDeps
-from agent_contract.errors import ErrorCode
-from agent_contract.schemas import (
+from pypsa_app.backend.agent import calls, exec_tools, project_tools, tools, workdir
+from pypsa_app.backend.agent.calls import workflow_not_ready
+from pypsa_app.backend.agent.prompt import compose, project_instructions_text
+from pypsa_app.backend.agent.tools import TurnDeps
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import WorkflowNotReadyError
+from pypsa_app.backend.models import User, UserStatus
+from pypsa_app.backend.schemas.agent import MonitorResponse
+from pypsa_app.backend.schemas.project import WorkflowStatusResponse
+from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
-    ExecConfig,
     MonitorContext,
     ProjectDirInfo,
 )
+from pypsa_app.backend.services.agent import turn_actions, workdir_actions
+from pypsa_app.backend.services.agent.results import (
+    AgentLiveRunResponse,
+    AgentNetworkListed,
+    AgentNetworkQueryResponse,
+    AgentRunCancelResponse,
+    AgentRunCreatedResponse,
+    AgentRunStatusResponse,
+    AgentWorkflowClonedResponse,
+    AgentWorkflowConfigsResponse,
+)
+from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from runner.percall.executor import (
     ExecResult,
     LocalExecutor,
     VmBusyError,
 )
-from tests.helpers.agent import run_context, tool_names
-from tests.helpers.back_channel import refusal
+from runner.percall.models import ExecConfig
+from runner.percall.policy import MountPolicy
+from tests.helpers.agent import deps_for, run_context, tool_names
+from tests.helpers.agent_services import Stub, stub_service
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 CHARTS = ".pypsa-app/charts/"
-QUERY_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/query"
-NETWORKS_BACKCHANNEL = "http://app:8000/api/v1/agent/networks"
-WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
-RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
-WORKFLOW_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow"
-WORKFLOW_STATUS_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/workflow"
-MONITORS_BACKCHANNEL = "http://app:8000/api/v1/agent/monitors"
-
-LIVE_RUN_BACKCHANNEL = "http://app:8000/api/v1/agent/workdir/live-run"
-IDLE = {"run_id": None, "status": None, "name": None, "cancellable": False}
 LIVE_ID = "22222222-2222-2222-2222-222222222222"
+MONITOR_ID = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
+STARTED = "2026-01-01T00:00:00"
 
 
-@pytest.fixture(autouse=True)
-def live_route():
-    """Every test starts with no live run, so the write guard passes."""
-    with respx.mock(assert_all_called=False) as router:
-        router.get(LIVE_RUN_BACKCHANNEL).mock(
-            return_value=httpx.Response(200, json=IDLE)
+def _workflow(monkeypatch: pytest.MonkeyPatch, **fields: object):
+    return stub_service(
+        monkeypatch,
+        calls,
+        "workflow_status",
+        returns=WorkflowStatusResponse(**fields),
+    )
+
+
+def _live_run(monkeypatch: pytest.MonkeyPatch, *, cancellable: bool | None):
+    """The live run the write guard sees: none when ``cancellable`` is None."""
+    response = (
+        AgentLiveRunResponse(run_id=None, status=None, name=None, cancellable=False)
+        if cancellable is None
+        else AgentLiveRunResponse(
+            run_id=uuid.UUID(LIVE_ID),
+            status="RUNNING",
+            name="base",
+            cancellable=cancellable,
         )
-        yield router
+    )
+    return stub_service(monkeypatch, turn_actions, "session_live_run", returns=response)
+
+
+def _run_view(run_id: str, **fields: object) -> AgentRunStatusResponse:
+    return AgentRunStatusResponse(
+        run_id=uuid.UUID(run_id),
+        kind="run",
+        cancelling=False,
+        dispatched_by_session=True,
+        **{"status": "RUNNING", **fields},
+    )
+
+
+def _monitor(
+    kind: str = "run", name: str = "config.yaml", subject: uuid.UUID | None = None
+) -> MonitorResponse:
+    return MonitorResponse(
+        id=MONITOR_ID,
+        kind=kind,
+        subject_id=subject or uuid.uuid4(),
+        name=name,
+        state="armed",
+        started_at=STARTED,
+    )
+
+
+def _cloned() -> AgentWorkflowClonedResponse:
+    return AgentWorkflowClonedResponse(task_id="t1", monitor_id=MONITOR_ID)
 
 
 @pytest.fixture
@@ -80,36 +128,139 @@ def project(tmp_path: Path) -> ProjectDirInfo:
 
 
 @pytest.fixture
-async def deps(exec_config: ExecConfig, project: ProjectDirInfo):
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            exec_config=exec_config,
-            project=project,
-            executor=LocalExecutor(),
-        )
+def deps(engine_db, exec_config: ExecConfig, project: ProjectDirInfo) -> TurnDeps:
+    return deps_for(
+        engine_db,
+        exec_config=exec_config,
+        project=project,
+        executor=LocalExecutor(),
+    )
 
 
 def _project_path(deps: TurnDeps) -> Path:
     return Path(deps.project.workdir)
 
 
-def _missing_project_deps(exec_config: ExecConfig, tmp_path: Path) -> TurnDeps:
+def _missing_project_deps(db, exec_config: ExecConfig, tmp_path: Path) -> TurnDeps:
     missing = ProjectDirInfo(
         project_id=PROJECT_ID,
         workflow_url="http://repo",
         workdir=str(tmp_path / "projects" / "missing"),
     )
-    return TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=httpx.AsyncClient(),
-        exec_config=exec_config,
-        project=missing,
-        executor=LocalExecutor(),
+    return deps_for(
+        db, exec_config=exec_config, project=missing, executor=LocalExecutor()
     )
+
+
+async def test_exec_tools_refuse_before_the_workflow_exists(
+    engine_db, exec_config: ExecConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A launcher-fresh project has no workdir on disk yet, and the exec
+    tools must say so instead of leaking the subprocess errno. `absent` with
+    no armed clone monitor is the ordinary case, nothing has ever tried to
+    clone it, so this just points at clone_workflow."""
+    _workflow(monkeypatch, status="absent")
+    deps = _missing_project_deps(engine_db, exec_config, tmp_path)
+
+    with pytest.raises(
+        ModelRetry, match="workflow not ready, call clone_workflow first"
+    ):
+        await exec_tools.run_shell_impl(deps, "ls")
+    assert deps.halt is None
+
+
+async def test_exec_tools_refuse_when_the_clone_failed(
+    engine_db, exec_config: ExecConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _workflow(monkeypatch, status="failed", error="git clone timed out")
+    deps = _missing_project_deps(engine_db, exec_config, tmp_path)
+
+    with pytest.raises(
+        ModelRetry,
+        match=re.escape(
+            "workflow clone failed: git clone timed out. Call clone_workflow to retry."
+        ),
+    ):
+        await exec_tools.run_shell_impl(deps, "ls")
+    assert deps.halt is None
+
+
+async def test_exec_tools_refuse_and_halt_when_the_clone_is_armed(
+    engine_db, exec_config: ExecConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`cloning` with an armed clone-task monitor names it and halts, the
+    session resumes on its own once the clone lands, so the exec tool must
+    not offer the model anything else to try this turn."""
+    _workflow(monkeypatch, status="cloning")
+    deps = _missing_project_deps(engine_db, exec_config, tmp_path)
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="task",
+                subject_id="task-1",
+                name="workflow clone",
+                started_at=STARTED,
+            )
+        ]
+    )
+
+    with pytest.raises(
+        ModelRetry,
+        match=(
+            "workflow not ready: monitor mon-1 on the clone task is armed, "
+            "the session resumes when it lands"
+        ),
+    ):
+        await exec_tools.run_shell_impl(deps, "ls")
+    assert deps.halt == "monitor mon-1 armed on task workflow clone"
+
+
+async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
+    engine_db, exec_config: ExecConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An armed task monitor that is not the clone (e.g. a bundle-run task
+    the model itself armed) must not be mistaken for the clone monitor, the
+    workflow is still just cloning and unwatched from this tool's view."""
+    _workflow(monkeypatch, status="cloning")
+    deps = _missing_project_deps(engine_db, exec_config, tmp_path)
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-2",
+                kind="task",
+                subject_id="task-2",
+                name="some other task",
+                started_at=STARTED,
+            )
+        ]
+    )
+
+    with pytest.raises(ModelRetry, match="workflow clone in progress, wait for it"):
+        await exec_tools.run_shell_impl(deps, "ls")
+    assert deps.halt is None
+
+
+async def test_workflow_not_ready_surfaces_a_failed_status_read_as_error_dict(
+    engine_db, exec_config: ExecConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed workflow status read comes back refusal-shaped instead of raising."""
+    stub_service(
+        monkeypatch,
+        calls,
+        "workflow_status",
+        raises=DomainError("internal error", status_code=500),
+    )
+    deps = _missing_project_deps(engine_db, exec_config, tmp_path)
+
+    result = await workflow_not_ready(deps)
+
+    assert result == {
+        "error": (
+            "Could not read the workflow status: workflow_status failed: internal error"
+        )
+    }
+    assert deps.halt is None
 
 
 async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
@@ -332,7 +483,13 @@ async def test_exec_read_file_refuses_the_app_control_dir_in_any_case(
 
 
 class RecordingExecutor:
-    """Records every run call and returns a canned success result."""
+    """Records every run call and returns a canned success result.
+
+    Shadows the app dir like the microVM backing, so the checkout is mounted
+    read-only on every call.
+    """
+
+    shadows_app_dir = True
 
     def __init__(self) -> None:
         self.calls: list[dict] = []
@@ -345,10 +502,8 @@ class RecordingExecutor:
         output_cap,
         *,
         job="tool",
-        readonly_paths=(),
         stage=None,
-        workdir_readonly=False,
-        writable_paths=(),
+        policy=MountPolicy(),
     ):
         self.calls.append(
             {
@@ -358,7 +513,7 @@ class RecordingExecutor:
                 "output_cap": output_cap,
                 "job": job,
                 "stage": dict(stage or {}),
-                "workdir_readonly": workdir_readonly,
+                "workdir_readonly": policy.workdir_readonly,
             }
         )
         return ExecResult(
@@ -369,6 +524,8 @@ class RecordingExecutor:
 class BusyExecutor:
     """Always raises VmBusyError, simulating admission exhaustion."""
 
+    shadows_app_dir = True
+
     async def run(
         self,
         argv,
@@ -377,10 +534,8 @@ class BusyExecutor:
         output_cap,
         *,
         job="tool",
-        readonly_paths=(),
         stage=None,
-        workdir_readonly=False,
-        writable_paths=(),
+        policy=None,
     ):
         raise VmBusyError("no VM slot available, try again shortly")
 
@@ -398,9 +553,9 @@ async def test_run_shell_idle_still_passes_a_read_only_workdir(
 
 
 async def test_run_shell_while_live_passes_a_read_only_workdir(
-    deps: TurnDeps, live_route
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+    _live_run(monkeypatch, cancellable=True)
     recorder = RecordingExecutor()
     deps.executor = recorder
 
@@ -409,10 +564,20 @@ async def test_run_shell_while_live_passes_a_read_only_workdir(
     assert recorder.calls[0]["workdir_readonly"] is True
 
 
-async def test_dry_run_while_live_passes_a_read_only_workdir(
-    deps: TurnDeps, live_route
+async def test_run_shell_under_local_executor_while_live_reports_the_refusal(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+    _live_run(monkeypatch, cancellable=True)
+
+    result = await exec_tools.run_shell_impl(deps, "ls")
+
+    assert "A run is live on this project" in result["error"]
+
+
+async def test_dry_run_while_live_passes_a_read_only_workdir(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _live_run(monkeypatch, cancellable=True)
     recorder = RecordingExecutor()
     deps.executor = recorder
 
@@ -423,10 +588,13 @@ async def test_dry_run_while_live_passes_a_read_only_workdir(
 
 
 async def test_run_shell_reports_a_live_run_lookup_failure_as_an_error(
-    deps: TurnDeps, live_route
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    live_route.get(LIVE_RUN_BACKCHANNEL).mock(
-        return_value=httpx.Response(500, json={"detail": "boom"})
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "session_live_run",
+        raises=DomainError("boom", status_code=500),
     )
     recorder = RecordingExecutor()
     deps.executor = recorder
@@ -548,21 +716,25 @@ async def test_snakemake_dry_run_merges_repeated_sticky_flags(
 )
 @pytest.mark.parametrize("execute", [False, True])
 async def test_snakemake_refuses_listed_flag_before_any_side_effect(
-    deps: TurnDeps, extra_args: list[str], named: list[str], *, execute: bool
+    deps: TurnDeps,
+    monkeypatch: pytest.MonkeyPatch,
+    extra_args: list[str],
+    named: list[str],
+    *,
+    execute: bool,
 ) -> None:
     rec = RecordingExecutor()
     deps.executor = rec
-    with respx.mock(assert_all_called=False) as router:
-        route = router.post(RUNS_BACKCHANNEL)
+    dispatch = stub_service(monkeypatch, turn_actions, "start_session_run")
 
-        result = await exec_tools.snakemake_impl(
-            deps, extra_args=extra_args, execute=execute
-        )
+    result = await exec_tools.snakemake_impl(
+        deps, extra_args=extra_args, execute=execute
+    )
 
     for fragment in named:
         assert fragment in result["error"]
     assert rec.calls == []
-    assert not route.called
+    assert not dispatch.called
 
 
 async def test_snakemake_dry_run_uses_dryrun_timeout_and_job_class(
@@ -580,21 +752,20 @@ async def test_snakemake_dry_run_uses_dryrun_timeout_and_job_class(
     assert rec.calls[0]["cwd"] == _project_path(deps)
 
 
-@respx.mock
 async def test_snakemake_execute_dispatches_and_returns_reference(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
-    route = respx.post(RUNS_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "run_id": run_id,
-                "status": "queued",
-                "name": "run-x",
-                "monitor_id": "mon-1",
-            },
-        )
+    dispatch = stub_service(
+        monkeypatch,
+        turn_actions,
+        "start_session_run",
+        returns=AgentRunCreatedResponse(
+            run_id=uuid.UUID(run_id),
+            status="queued",
+            name="run-x",
+            monitor_id=MONITOR_ID,
+        ),
     )
 
     result = await exec_tools.snakemake_impl(
@@ -605,31 +776,32 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
         execute=True,
     )
 
-    assert route.called
-    body = json.loads(route.calls[0].request.content)
-    assert body == {
+    assert dispatch.called
+    assert dispatch.args[3] is deps.registry
+    assert dispatch.kwargs == {
         "configfile": "config.yaml",
         "targets": ["all"],
         "snakemake_args": ["-p"],
+        "pull": None,
         "backend": None,
     }
-    assert result == {
+    assert {k: v for k, v in result.items() if k != "ref"} == {
         "run_id": run_id,
         "status": "queued",
         "name": "run-x",
-        "monitor_id": "mon-1",
+        "monitor_id": str(MONITOR_ID),
     }
-    assert deps.halt == "monitor mon-1 armed on run run-x"
+    assert deps.halt == f"monitor {MONITOR_ID} armed on run run-x"
 
 
-@respx.mock
 async def test_snakemake_execute_surfaces_409_as_readable_error(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    respx.post(RUNS_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            409, json={"detail": "Session has no project to run against"}
-        )
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "start_session_run",
+        raises=DomainError("Session has no project to run against", status_code=409),
     )
 
     result = await exec_tools.snakemake_impl(
@@ -641,29 +813,56 @@ async def test_snakemake_execute_surfaces_409_as_readable_error(
     assert "run_id" not in result
 
 
-@respx.mock
-async def test_snakemake_execute_surfaces_transport_error(deps: TurnDeps) -> None:
-    respx.post(RUNS_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
+async def test_snakemake_execute_surfaces_an_unexpected_exception(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(monkeypatch, turn_actions, "start_session_run", raises=OSError("boom"))
 
     result = await exec_tools.snakemake_impl(
         deps, configfile="config.yaml", execute=True
     )
 
-    assert "error" in result
+    assert result == {"error": "run failed: boom"}
+    assert deps.halt is None
 
 
-@respx.mock
-async def test_list_networks_returns_the_back_channels_listing_verbatim(
+async def test_snakemake_execute_without_a_configfile_is_a_refusal(
     deps: TurnDeps,
 ) -> None:
-    """The tool is a thin passthrough: the app's `AgentNetworkListed` rows,
-    `ref` already computed server-side, travel unchanged."""
-    payload = [
+    result = await exec_tools.snakemake_impl(deps, execute=True)
+
+    assert "configfile" in result["error"]
+
+
+BASE_RUN = uuid.UUID("0000000a-0000-0000-0000-000000000001")
+
+
+async def test_list_networks_returns_the_services_listing_verbatim(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tool is a thin passthrough: the service's `AgentNetworkListed` rows,
+    `ref` computed on the schema, travel unchanged."""
+    listing = stub_service(
+        monkeypatch,
+        workdir_actions,
+        "list_networks",
+        returns=[
+            AgentNetworkListed(
+                path="results/base.record", name="base", solved=True, run_id=BASE_RUN
+            ),
+            AgentNetworkListed(path='weird "x"%.record', name="weird", solved=False),
+        ],
+    )
+
+    result = await project_tools.list_networks(run_context(deps))
+
+    assert listing.called
+    assert result == [
         {
             "path": "results/base.record",
             "name": "base",
             "solved": True,
-            "run_id": "r1",
+            "run_id": str(BASE_RUN),
             "snapshots": None,
             "bus_carriers": [],
             "countries": [],
@@ -680,54 +879,68 @@ async def test_list_networks_returns_the_back_channels_listing_verbatim(
             "ref": ':network{id="weird %22x%22%25.record"}',
         },
     ]
-    route = respx.get(NETWORKS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json=payload)
-    )
+
+
+async def test_list_networks_of_a_deleted_project_is_an_error(
+    engine_db, deps: TurnDeps
+) -> None:
+    from pypsa_app.backend.models import Project
+
+    engine_db.delete(engine_db.get(Project, deps.project_id))
+    engine_db.commit()
 
     result = await project_tools.list_networks(run_context(deps))
 
-    assert route.called
-    assert result == payload
+    assert result == {"error": "Project not found"}
 
 
-async def test_project_scoped_tools_without_a_project_return_an_error(
-    deps: TurnDeps,
+async def test_project_scoped_calls_after_the_user_is_disabled_are_refused(
+    engine_db, deps: TurnDeps
 ) -> None:
-    deps.project = None
+    user = engine_db.get(User, deps.user_id)
+    user.status = UserStatus.DISABLED
+    engine_db.commit()
 
     not_ready = await workflow_not_ready(deps)
 
-    assert "no project on this turn" in not_ready["error"]
+    assert not_ready == {
+        "error": "Could not read the workflow status: Project not found"
+    }
 
 
-@respx.mock
-async def test_get_run_status_passes_through_fields(deps: TurnDeps) -> None:
+async def test_get_run_status_passes_through_fields(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
-    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "run_id": run_id,
-                "status": "running",
-                "exit_code": None,
-                "jobs_finished": 2,
-                "total_job_count": 10,
-                "completed_at": None,
-                "failed_jobs": [{"snakemake_job_id": 4, "traceback": "Traceback"}],
-            },
-        )
+    view = stub_service(
+        monkeypatch,
+        turn_actions,
+        "session_run_view",
+        returns=_run_view(
+            run_id,
+            status="running",
+            jobs_finished=2,
+            total_job_count=10,
+            failed_jobs=[
+                {"snakemake_job_id": 4, "rule": "r", "traceback": "Traceback"}
+            ],
+        ),
     )
 
     result = await workdir.get_run_status_impl(deps, run_id)
 
+    assert view.args[3] == uuid.UUID(run_id)
+    assert view.kwargs == {"log_lines": 0}
     assert result["status"] == "running"
     assert result["jobs_finished"] == 2
     assert result["total_job_count"] == 10
-    assert result["failed_jobs"] == [{"snakemake_job_id": 4, "traceback": "Traceback"}]
+    assert result["failed_jobs"][0]["snakemake_job_id"] == 4
+    assert result["failed_jobs"][0]["traceback"] == "Traceback"
 
 
-@respx.mock
-async def test_get_run_status_monitored_and_running_halts(deps: TurnDeps) -> None:
+async def test_get_run_status_monitored_and_running_halts(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A monitored running run halts instead of reporting, the model would
     otherwise be tempted to poll it back itself next turn."""
     run_id = "11111111-2222-3333-4444-555555555555"
@@ -738,18 +951,28 @@ async def test_get_run_status_monitored_and_running_halts(deps: TurnDeps) -> Non
                 kind="run",
                 subject_id=run_id,
                 name="config.yaml",
-                started_at="2026-01-01T00:00:00",
+                started_at=STARTED,
             )
         ]
     )
-    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
-    )
+    _view(monkeypatch, status="RUNNING")
 
     await exec_tools.get_run_status_impl(deps, run_id)
     await exec_tools.get_run_status_impl(deps, run_id)
 
     assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+def _view(monkeypatch: pytest.MonkeyPatch, **fields: object) -> Stub:
+    """Serve `session_run_view` as the run of whichever id it is asked for."""
+    stub = Stub()
+
+    def serve(*args: object, **kwargs: object) -> AgentRunStatusResponse:
+        stub.calls.append((args, kwargs))
+        return _run_view(str(args[3]), **fields)
+
+    monkeypatch.setattr(turn_actions, "session_run_view", serve)
+    return stub
 
 
 def _arm(deps: TurnDeps, *run_ids: str) -> None:
@@ -767,15 +990,12 @@ def _arm(deps: TurnDeps, *run_ids: str) -> None:
     )
 
 
-@respx.mock
 async def test_get_run_status_first_watched_read_is_free_then_halts(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
     _arm(deps, run_id)
-    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
-    )
+    _view(monkeypatch, status="RUNNING")
 
     first = await exec_tools.get_run_status_impl(deps, run_id)
 
@@ -789,19 +1009,13 @@ async def test_get_run_status_first_watched_read_is_free_then_halts(
     assert deps.halt == "monitor mon-0 armed on run config-0.yaml"
 
 
-@respx.mock
 async def test_get_run_status_each_watched_run_gets_one_free_read(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     a = "11111111-2222-3333-4444-555555555555"
     b = "66666666-2222-3333-4444-555555555555"
     _arm(deps, a, b)
-    for run_id in (a, b):
-        respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-            return_value=httpx.Response(
-                200, json={"run_id": run_id, "status": "RUNNING"}
-            )
-        )
+    _view(monkeypatch, status="RUNNING")
 
     await exec_tools.get_run_status_impl(deps, a)
     await exec_tools.get_run_status_impl(deps, b)
@@ -810,24 +1024,21 @@ async def test_get_run_status_each_watched_run_gets_one_free_read(
     assert deps.run_reads == {a, b}
 
 
-@respx.mock
-async def test_get_run_status_forwards_log_lines(deps: TurnDeps) -> None:
+async def test_get_run_status_forwards_log_lines(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
-    route = respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(200, json={"run_id": run_id, "status": "FAILED"})
-    )
+    view = _view(monkeypatch, status="FAILED")
 
     await exec_tools.get_run_status_impl(deps, run_id, log_lines=40)
 
-    assert route.calls.last.request.url.params["log_lines"] == "40"
+    assert view.kwargs == {"log_lines": 40}
 
 
-@respx.mock
 async def test_get_run_status_noncanonical_id_still_matches_the_monitor(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The match keys off the body's own run_id, not the id the model passed
-    in, so a differently-cased id still halts on the armed monitor."""
+    """The match keys off the run's own id, so a differently-cased id still halts."""
     run_id = "11111111-2222-3333-4444-555555555555"
     noncanonical = run_id.upper()
     deps.monitors = MonitorContext(
@@ -837,13 +1048,11 @@ async def test_get_run_status_noncanonical_id_still_matches_the_monitor(
                 kind="run",
                 subject_id=run_id,
                 name="config.yaml",
-                started_at="2026-01-01T00:00:00",
+                started_at=STARTED,
             )
         ]
     )
-    respx.get(f"{RUNS_BACKCHANNEL}/{noncanonical}").mock(
-        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
-    )
+    _view(monkeypatch, status="RUNNING")
 
     await exec_tools.get_run_status_impl(deps, noncanonical)
     await exec_tools.get_run_status_impl(deps, noncanonical)
@@ -851,19 +1060,14 @@ async def test_get_run_status_noncanonical_id_still_matches_the_monitor(
     assert deps.halt == "monitor mon-1 armed on run config.yaml"
 
 
-@respx.mock
 async def test_get_run_status_unmonitored_and_running_hints_without_halting(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An unmonitored running run stays reportable, but points at monitor()
     instead of a bare status the model might be tempted to poll. The body
     carries `error: null`, as the app's own run status does."""
     run_id = "11111111-2222-3333-4444-555555555555"
-    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(
-            200, json={"run_id": run_id, "status": "RUNNING", "error": None}
-        )
-    )
+    _view(monkeypatch, status="RUNNING", error=None)
 
     result = await workdir.get_run_status_impl(deps, run_id)
 
@@ -871,26 +1075,24 @@ async def test_get_run_status_unmonitored_and_running_hints_without_halting(
     assert result["hint"] == f"call monitor({run_id}) to be woken when it settles"
 
 
-@respx.mock
 async def test_get_run_status_passive_never_halts_or_points_at_monitor(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A subagent's read of a monitored running run returns instead of halting,
     and its hint does not send it to monitor()."""
     run_id = "11111111-2222-3333-4444-555555555555"
-    armed = [
-        ArmedMonitor(
-            id="mon-1",
-            kind="run",
-            subject_id=run_id,
-            name="config.yaml",
-            started_at="2026-01-01T00:00:00",
-        )
-    ]
-    deps.monitors = MonitorContext(armed=list(armed))
-    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="run",
+                subject_id=run_id,
+                name="config.yaml",
+                started_at=STARTED,
+            )
+        ]
     )
+    _view(monkeypatch, status="RUNNING")
 
     result = await exec_tools.get_run_status_impl(deps, run_id, passive=True)
 
@@ -898,9 +1100,8 @@ async def test_get_run_status_passive_never_halts_or_points_at_monitor(
     assert "monitor" not in result["hint"]
 
 
-@respx.mock
 async def test_get_run_status_terminal_neither_halts_nor_hints(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
     deps.monitors = MonitorContext(
@@ -910,13 +1111,11 @@ async def test_get_run_status_terminal_neither_halts_nor_hints(
                 kind="run",
                 subject_id=run_id,
                 name="config.yaml",
-                started_at="2026-01-01T00:00:00",
+                started_at=STARTED,
             )
         ]
     )
-    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=httpx.Response(200, json={"run_id": run_id, "status": "COMPLETED"})
-    )
+    _view(monkeypatch, status="COMPLETED")
 
     result = await workdir.get_run_status_impl(deps, run_id)
 
@@ -924,11 +1123,15 @@ async def test_get_run_status_terminal_neither_halts_nor_hints(
     assert "hint" not in result
 
 
-@respx.mock
-async def test_get_run_status_surfaces_404_as_readable_error(deps: TurnDeps) -> None:
+async def test_get_run_status_surfaces_404_as_readable_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
-    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
-        return_value=refusal(404, "Run not found.")
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "session_run_view",
+        raises=DomainError("Run not found.", status_code=404),
     )
 
     result = await workdir.get_run_status_impl(deps, run_id)
@@ -937,133 +1140,133 @@ async def test_get_run_status_surfaces_404_as_readable_error(deps: TurnDeps) -> 
     assert "not found" in result["error"].lower()
 
 
+async def test_get_run_status_with_a_bad_run_id_is_an_error(deps: TurnDeps) -> None:
+    result = await workdir.get_run_status_impl(deps, "not-a-uuid")
+
+    assert "run_id" in result["error"]
+
+
 # --- monitor -----------------------------------------------------------------
 
 
-@respx.mock
-async def test_monitor_posts_subject_and_timeout_and_halts(deps: TurnDeps) -> None:
-    route = respx.post(MONITORS_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "id": "mon-1",
-                "kind": "run",
-                "subject_id": "run-1",
-                "name": "config.yaml",
-                "state": "armed",
-                "started_at": "2026-01-01T00:00:00",
-                "run_status": "RUNNING",
-            },
-        )
+async def test_monitor_arms_the_subject_with_its_timeout_and_halts(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subject = uuid.uuid4()
+    arm = stub_service(
+        monkeypatch,
+        turn_actions,
+        "arm_session_monitor",
+        returns=_monitor(subject=subject),
     )
 
-    result = await workdir.monitor_impl(deps, "run-1", timeout=600)
+    result = await workdir.monitor_impl(deps, str(subject), timeout=600)
 
-    assert route.called
-    assert json.loads(route.calls[0].request.content) == {
-        "subject_id": "run-1",
-        "timeout": 600,
-    }
-    assert result["id"] == "mon-1"
-    assert deps.halt == "monitor mon-1 armed on run config.yaml"
+    assert arm.kwargs == {"subject_id": subject, "timeout": 600}
+    assert result["id"] == str(MONITOR_ID)
+    assert deps.halt == f"monitor {MONITOR_ID} armed on run config.yaml"
 
 
-@respx.mock
-async def test_monitor_omits_timeout_by_default(deps: TurnDeps) -> None:
-    route = respx.post(MONITORS_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "id": "mon-2",
-                "kind": "task",
-                "subject_id": "task-1",
-                "name": "some task",
-                "state": "armed",
-                "started_at": "2026-01-01T00:00:00",
-                "run_status": None,
-            },
-        )
+async def test_monitor_omits_timeout_by_default(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subject = uuid.uuid4()
+    arm = stub_service(
+        monkeypatch,
+        turn_actions,
+        "arm_session_monitor",
+        returns=_monitor("task", "some task", subject),
     )
 
-    await workdir.monitor_impl(deps, "task-1")
+    await workdir.monitor_impl(deps, str(subject))
 
-    assert json.loads(route.calls[0].request.content) == {
-        "subject_id": "task-1",
-        "timeout": None,
-    }
+    assert arm.kwargs == {"subject_id": subject, "timeout": None}
 
 
-@respx.mock
-async def test_monitor_surfaces_error(deps: TurnDeps) -> None:
-    respx.post(MONITORS_BACKCHANNEL).mock(return_value=refusal(404, "Run not found."))
+async def test_monitor_surfaces_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "arm_session_monitor",
+        raises=DomainError("Run not found.", status_code=404),
+    )
 
-    result = await workdir.monitor_impl(deps, "unknown-1")
+    result = await workdir.monitor_impl(deps, str(uuid.uuid4()))
 
-    assert "error" in result
+    assert result == {"error": "Run not found."}
     assert deps.halt is None
 
 
-@respx.mock
-async def test_clone_workflow_dispatches_and_returns_pending(deps: TurnDeps) -> None:
+async def test_monitor_with_a_bad_subject_id_is_an_error(deps: TurnDeps) -> None:
+    result = await workdir.monitor_impl(deps, "unknown-1")
+
+    assert "subject_id" in result["error"]
+    assert deps.halt is None
+
+
+async def test_clone_workflow_dispatches_and_returns_pending(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A successful dispatch keeps the turn alive, so the model carries on
     while the armed monitor waits on the background clone."""
-    route = respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
-        )
+    clone = stub_service(
+        monkeypatch, turn_actions, "clone_session_workflow", returns=_cloned()
     )
 
     result = await workdir.clone_workflow_impl(deps, url="http://repo", ref="main")
 
-    assert route.called
-    body = json.loads(route.calls[0].request.content)
-    assert body == {"workflow": "http://repo", "ref": "main"}
-    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+    assert clone.kwargs == {"workflow": "http://repo", "ref": "main"}
+    assert result == {
+        "status": "pending",
+        "task_id": "t1",
+        "monitor_id": str(MONITOR_ID),
+    }
     assert deps.halt is None
     assert "clone_workflow" in await tool_names(deps)
     assert deps.monitors is not None
     armed = deps.monitors.armed
     assert [(m.id, m.kind, m.name) for m in armed] == [
-        ("mon-1", "task", "workflow clone")
+        (str(MONITOR_ID), "task", "workflow clone")
     ]
 
 
-@respx.mock
-async def test_clone_dispatch_arms_the_checkout_gate_same_turn(deps: TurnDeps) -> None:
+async def test_clone_dispatch_arms_the_checkout_gate_same_turn(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The monitor a dispatch arms is recorded on the turn, so a tool that
     needs the checkout halts on it in the same turn instead of telling the
     model to wait."""
-    respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
-        )
-    )
-    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json={"status": "cloning"})
-    )
+    stub_service(monkeypatch, turn_actions, "clone_session_workflow", returns=_cloned())
+    _workflow(monkeypatch, status="cloning")
 
     await workdir.clone_workflow_impl(deps, url="http://repo")
     result = await workflow_not_ready(deps)
 
     assert "error" in result
-    assert deps.halt == "monitor mon-1 armed on task workflow clone"
+    assert deps.halt == f"monitor {MONITOR_ID} armed on task workflow clone"
 
 
 async def test_clone_workflow_pending_hides_every_tool(deps: TurnDeps) -> None:
     """Once a tool that needs the checkout halts on the pending clone, the
     next model request carries no tools at all, not just clone_workflow
     itself."""
-    deps.halt = "monitor mon-1 armed on task workflow clone"
+    deps.halt = f"monitor {MONITOR_ID} armed on task workflow clone"
 
     names = await tool_names(deps)
 
     assert names == set()
 
 
-@respx.mock
-async def test_clone_workflow_repeat_reports_ready(deps: TurnDeps) -> None:
-    respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=refusal(409, code=ErrorCode.WORKFLOW_READY)
+async def test_clone_workflow_repeat_reports_ready(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "clone_session_workflow",
+        raises=WorkflowReadyError(),
     )
 
     result = await workdir.clone_workflow_impl(deps)
@@ -1074,9 +1277,8 @@ async def test_clone_workflow_repeat_reports_ready(deps: TurnDeps) -> None:
     assert "clone_workflow" in await tool_names(deps)
 
 
-@respx.mock
 async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A clone already running defers to workflow_not_ready,
     which halts on the armed clone monitor rather than surfacing a bare
@@ -1088,16 +1290,17 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
                 kind="task",
                 subject_id="task-1",
                 name="workflow clone",
-                started_at="2026-01-01T00:00:00",
+                started_at=STARTED,
             )
         ]
     )
-    respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "clone_session_workflow",
+        raises=WorkflowNotReadyError(),
     )
-    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json={"status": "cloning"})
-    )
+    _workflow(monkeypatch, status="cloning")
 
     result = await workdir.clone_workflow_impl(deps, url="http://other")
 
@@ -1106,19 +1309,17 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
     assert deps.halt == "monitor mon-1 armed on task workflow clone"
 
 
-@respx.mock
 async def test_clone_workflow_already_in_progress_then_landed_says_retry(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The clone can land between the app's 409 and this follow-up read: the
-    model should be told to retry its call, not that nothing is ready and
-    not left waiting on a monitor that will never fire again."""
-    respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
+    """A clone landing between the refusal and the follow-up read says to retry."""
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "clone_session_workflow",
+        raises=WorkflowNotReadyError(),
     )
-    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json={"status": "ready"})
-    )
+    _workflow(monkeypatch, status="ready")
 
     result = await workdir.clone_workflow_impl(deps, url="http://other")
 
@@ -1126,10 +1327,14 @@ async def test_clone_workflow_already_in_progress_then_landed_says_retry(
     assert deps.halt is None
 
 
-@respx.mock
-async def test_clone_workflow_surfaces_refusal(deps: TurnDeps) -> None:
-    respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=refusal(409, "a clone is already running")
+async def test_clone_workflow_surfaces_refusal(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "clone_session_workflow",
+        raises=DomainError("a clone is already running", status_code=409),
     )
 
     result = await workdir.clone_workflow_impl(deps, url="bad")
@@ -1137,12 +1342,14 @@ async def test_clone_workflow_surfaces_refusal(deps: TurnDeps) -> None:
     assert result == {"error": "a clone is already running"}
 
 
-@respx.mock
 async def test_clone_workflow_422_returns_the_detail_as_an_error(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=refusal(422, "workflow must be an http(s) git URL")
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "clone_session_workflow",
+        raises=DomainError("workflow must be an http(s) git URL", status_code=422),
     )
 
     result = await workdir.clone_workflow_impl(deps, url="bad")
@@ -1150,87 +1357,93 @@ async def test_clone_workflow_422_returns_the_detail_as_an_error(
     assert result == {"error": "workflow must be an http(s) git URL"}
 
 
-@respx.mock
-async def test_clone_workflow_model_posts_it_as_workflow(deps: TurnDeps) -> None:
-    route = respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
-        )
+async def test_clone_workflow_model_is_the_workflow(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clone = stub_service(
+        monkeypatch, turn_actions, "clone_session_workflow", returns=_cloned()
     )
 
     result = await workdir.clone_workflow_impl(deps, model="pypsa-eur")
 
-    assert route.called
-    body = json.loads(route.calls[0].request.content)
-    assert body == {"workflow": "pypsa-eur", "ref": None}
-    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+    assert clone.kwargs == {"workflow": "pypsa-eur", "ref": None}
+    assert result == {
+        "status": "pending",
+        "task_id": "t1",
+        "monitor_id": str(MONITOR_ID),
+    }
 
 
-@respx.mock
-async def test_clone_workflow_url_posts_the_url(deps: TurnDeps) -> None:
-    route = respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
-        )
+async def test_clone_workflow_url_is_the_workflow(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clone = stub_service(
+        monkeypatch, turn_actions, "clone_session_workflow", returns=_cloned()
     )
 
     result = await workdir.clone_workflow_impl(deps, url="http://repo", ref="main")
 
-    assert route.called
-    body = json.loads(route.calls[0].request.content)
-    assert body == {"workflow": "http://repo", "ref": "main"}
-    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+    assert clone.kwargs == {"workflow": "http://repo", "ref": "main"}
+    assert result == {
+        "status": "pending",
+        "task_id": "t1",
+        "monitor_id": str(MONITOR_ID),
+    }
 
 
-@respx.mock
 async def test_clone_workflow_model_and_url_both_set_errors_without_a_call(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    route = respx.post(WORKFLOW_BACKCHANNEL)
+    clone = stub_service(monkeypatch, turn_actions, "clone_session_workflow")
 
     result = await workdir.clone_workflow_impl(
         deps, model="pypsa-eur", url="http://repo"
     )
 
     assert result == {"error": "pass model or url, not both"}
-    assert not route.called
+    assert not clone.called
 
 
-@respx.mock
-async def test_clone_workflow_neither_set_posts_null_workflow(deps: TurnDeps) -> None:
-    route = respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
-        )
+async def test_clone_workflow_neither_set_clones_the_default_workflow(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clone = stub_service(
+        monkeypatch, turn_actions, "clone_session_workflow", returns=_cloned()
     )
 
     result = await workdir.clone_workflow_impl(deps)
 
-    assert route.called
-    body = json.loads(route.calls[0].request.content)
-    assert body == {"workflow": None, "ref": None}
-    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+    assert clone.kwargs == {"workflow": None, "ref": None}
+    assert result == {
+        "status": "pending",
+        "task_id": "t1",
+        "monitor_id": str(MONITOR_ID),
+    }
 
 
-@respx.mock
-async def test_list_workflow_configs_returns_configs(deps: TurnDeps) -> None:
-    route = respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200, json={"configs": ["config.yaml", "config/test/config.validator.yaml"]}
-        )
+async def test_list_workflow_configs_returns_configs(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listing = stub_service(
+        monkeypatch,
+        workdir_actions,
+        "workflow_configs",
+        returns=AgentWorkflowConfigsResponse(
+            configs=["config.yaml", "config/test/config.validator.yaml"]
+        ),
     )
 
     result = await workdir.list_workflow_configs_impl(deps)
 
-    assert route.called
+    assert listing.called
     assert result == {"configs": ["config.yaml", "config/test/config.validator.yaml"]}
 
 
-@respx.mock
 async def test_list_workflow_configs_409_names_the_armed_clone_monitor(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A 409 whose clone monitor is armed names it and halts, path-free."""
+    """A not-ready refusal whose clone monitor is armed names it and halts,
+    path-free."""
     deps.monitors = MonitorContext(
         armed=[
             ArmedMonitor(
@@ -1238,16 +1451,17 @@ async def test_list_workflow_configs_409_names_the_armed_clone_monitor(
                 kind="task",
                 subject_id="task-1",
                 name="workflow clone",
-                started_at="2026-01-01T00:00:00",
+                started_at=STARTED,
             )
         ]
     )
-    respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
+    stub_service(
+        monkeypatch,
+        workdir_actions,
+        "workflow_configs",
+        raises=WorkflowNotReadyError(),
     )
-    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json={"status": "cloning"})
-    )
+    _workflow(monkeypatch, status="cloning")
 
     result = await workdir.list_workflow_configs_impl(deps)
 
@@ -1261,18 +1475,16 @@ async def test_list_workflow_configs_409_names_the_armed_clone_monitor(
     assert deps.halt == "monitor mon-1 armed on task workflow clone"
 
 
-@respx.mock
 async def test_list_workflow_configs_reports_the_failed_clones_error(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
+    stub_service(
+        monkeypatch,
+        workdir_actions,
+        "workflow_configs",
+        raises=WorkflowNotReadyError(),
     )
-    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200, json={"status": "failed", "error": "git clone timed out"}
-        )
-    )
+    _workflow(monkeypatch, status="failed", error="git clone timed out")
 
     result = await workdir.list_workflow_configs_impl(deps)
 
@@ -1284,17 +1496,17 @@ async def test_list_workflow_configs_reports_the_failed_clones_error(
     assert deps.halt is None
 
 
-@respx.mock
 async def test_list_workflow_configs_suggests_clone_workflow_when_absent(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`absent` with no monitor armed has nothing to wait on yet."""
-    respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
+    stub_service(
+        monkeypatch,
+        workdir_actions,
+        "workflow_configs",
+        raises=WorkflowNotReadyError(),
     )
-    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json={"status": "absent"})
-    )
+    _workflow(monkeypatch, status="absent")
 
     result = await workdir.list_workflow_configs_impl(deps)
 
@@ -1315,41 +1527,42 @@ async def test_list_workflow_configs_visible_without_exec_config(
     assert names & EXEC_TOOLS == set()
 
 
-@respx.mock
-async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
+async def test_query_network_passes_the_sql_and_returns_rows(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = "results/base.record"
-    route = respx.post(QUERY_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "columns": ["carrier", "p_nom"],
-                "rows": [["wind", 10.0]],
-                "row_count": 1,
-                "truncated": False,
-                "views": ["static_generators"],
-            },
-        )
+    query = stub_service(
+        monkeypatch,
+        workdir_actions,
+        "query_network",
+        returns=AgentNetworkQueryResponse(
+            columns=["carrier", "p_nom"],
+            rows=[["wind", 10.0]],
+            row_count=1,
+            truncated=False,
+            views=["static_generators"],
+        ),
     )
 
     result = await project_tools.query_network(
         run_context(deps), path, "SELECT carrier, p_nom FROM static_generators"
     )
 
-    assert route.called
-    assert json.loads(route.calls[0].request.content) == {
-        "path": path,
-        "sql": "SELECT carrier, p_nom FROM static_generators",
-    }
+    assert query.args[1:] == (path, "SELECT carrier, p_nom FROM static_generators")
     assert result["rows"] == [["wind", 10.0]]
 
 
-@respx.mock
 async def test_query_network_422_is_retryable_naming_the_detail(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = "results/base.record"
-    respx.post(QUERY_BACKCHANNEL).mock(
-        return_value=refusal(422, "only SELECT/WITH/DESCRIBE/SHOW statements allowed")
+    stub_service(
+        monkeypatch,
+        workdir_actions,
+        "query_network",
+        raises=DomainError(
+            "only SELECT/WITH/DESCRIBE/SHOW statements allowed", status_code=422
+        ),
     )
 
     with pytest.raises(ModelRetry, match="only SELECT"):
@@ -1358,14 +1571,18 @@ async def test_query_network_422_is_retryable_naming_the_detail(
         )
 
 
-@respx.mock
 async def test_query_network_404_is_retryable_naming_the_detail(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A network outside the project or whose record has gone from disk is
     retryable, not a turn-ending exception."""
     path = "results/base.record"
-    respx.post(QUERY_BACKCHANNEL).mock(return_value=refusal(404, "Network not found"))
+    stub_service(
+        monkeypatch,
+        workdir_actions,
+        "query_network",
+        raises=DomainError("Network not found", status_code=404),
+    )
 
     with pytest.raises(ModelRetry, match="Network not found"):
         await project_tools.query_network(
@@ -1373,12 +1590,13 @@ async def test_query_network_404_is_retryable_naming_the_detail(
         )
 
 
-@respx.mock
-async def test_query_network_transport_error_is_retryable(deps: TurnDeps) -> None:
+async def test_query_network_unexpected_error_is_retryable(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = "results/base.record"
-    respx.post(QUERY_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
+    stub_service(monkeypatch, workdir_actions, "query_network", raises=OSError("boom"))
 
-    with pytest.raises(ModelRetry, match="Could not query the network"):
+    with pytest.raises(ModelRetry, match="query_network failed: boom"):
         await project_tools.query_network(
             run_context(deps), path, "SELECT 1 FROM static_generators"
         )
@@ -1647,17 +1865,18 @@ async def test_workflow_status_shows_with_a_project_only(deps: TurnDeps) -> None
     assert "workflow_status" not in await tool_names(deps)
 
 
-@respx.mock
-async def test_workflow_status_relays_a_failed_clone(deps: TurnDeps) -> None:
-    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "status": "failed",
-                "workflow_url": None,
-                "error": "fatal: could not read Username for 'https://github.com'",
-            },
-        )
+async def test_workflow_status_relays_a_failed_clone(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(
+        monkeypatch,
+        workdir,
+        "workflow_status",
+        returns=WorkflowStatusResponse(
+            status="failed",
+            workflow_url=None,
+            error="fatal: could not read Username for 'https://github.com'",
+        ),
     )
 
     result = await workdir.workflow_status_impl(deps)
@@ -1668,14 +1887,16 @@ async def test_workflow_status_relays_a_failed_clone(deps: TurnDeps) -> None:
     }
 
 
-@respx.mock
 async def test_workflow_status_reports_ready_without_an_error_key(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200, json={"status": "ready", "workflow_url": "http://repo", "error": None}
-        )
+    stub_service(
+        monkeypatch,
+        workdir,
+        "workflow_status",
+        returns=WorkflowStatusResponse(
+            status="ready", workflow_url="http://repo", error=None
+        ),
     )
 
     assert await workdir.workflow_status_impl(deps) == {"status": "ready"}
@@ -1733,7 +1954,6 @@ async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
         await workdir.read_file_impl(deps, "data.txt")
 
 
-@respx.mock
 async def test_exec_read_file_refuses_a_symlink_swapped_in_after_the_check(
     deps: TurnDeps, tmp_path: Path, monkeypatch
 ) -> None:
@@ -1748,27 +1968,38 @@ async def test_exec_read_file_refuses_a_symlink_swapped_in_after_the_check(
         await exec_tools.read_file_impl(deps, "data2.txt")
 
 
-@respx.mock
-async def test_cancel_run_returns_the_body_and_never_halts(deps: TurnDeps) -> None:
+async def test_cancel_run_returns_the_body_and_never_halts(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
-    route = respx.post(f"{RUNS_BACKCHANNEL}/{run_id}/cancel").mock(
-        return_value=httpx.Response(
-            200, json={"run_id": run_id, "status": "CANCELLED", "cancelled": True}
-        )
+    cancel = stub_service(
+        monkeypatch,
+        turn_actions,
+        "cancel_session_run_action",
+        returns=AgentRunCancelResponse(
+            run_id=uuid.UUID(run_id),
+            status="CANCELLED",
+            cancelled=True,
+            cancelling=False,
+        ),
     )
 
     result = await exec_tools.cancel_run_impl(deps, run_id)
 
-    assert route.called
+    assert cancel.args[3] == uuid.UUID(run_id)
     assert result["cancelled"] is True
     assert deps.halt is None
 
 
-@respx.mock
-async def test_cancel_run_refusal_comes_back_as_an_error(deps: TurnDeps) -> None:
+async def test_cancel_run_refusal_comes_back_as_an_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
-    respx.post(f"{RUNS_BACKCHANNEL}/{run_id}/cancel").mock(
-        return_value=httpx.Response(403, json={"detail": "not yours"})
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "cancel_session_run_action",
+        raises=DomainError("not yours", status_code=403),
     )
 
     result = await exec_tools.cancel_run_impl(deps, run_id)
@@ -1777,25 +2008,13 @@ async def test_cancel_run_refusal_comes_back_as_an_error(deps: TurnDeps) -> None
     assert deps.halt is None
 
 
-def _live(*, cancellable: bool) -> httpx.Response:
-    body = {
-        "run_id": LIVE_ID,
-        "status": "RUNNING",
-        "name": "base",
-        "cancellable": cancellable,
-    }
-    return httpx.Response(200, json=body)
-
-
-@respx.mock
-async def test_clone_workflow_forwards_an_arbitrary_model_id(deps: TurnDeps) -> None:
-    route = respx.post(WORKFLOW_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
-        )
+async def test_clone_workflow_forwards_an_arbitrary_model_id(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clone = stub_service(
+        monkeypatch, turn_actions, "clone_session_workflow", returns=_cloned()
     )
 
     await workdir.clone_workflow_impl(deps, model="pypsa-brand-new")
 
-    body = json.loads(route.calls[0].request.content)
-    assert body == {"workflow": "pypsa-brand-new", "ref": None}
+    assert clone.kwargs == {"workflow": "pypsa-brand-new", "ref": None}

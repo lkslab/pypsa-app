@@ -7,6 +7,7 @@ process-global, so the autouse fixture resets it and the telemetry singleton
 around every test.
 """
 
+import uuid
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
@@ -16,14 +17,12 @@ from opentelemetry.trace import StatusCode, get_current_span
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from agent import telemetry
-from agent.loop import turn_events
-from agent.tools import agent
-from agent_contract.schemas import (
-    AppConfig,
-    ModelConfig,
-    TurnRequest,
-)
+from pypsa_app.backend.agent import telemetry
+from pypsa_app.backend.agent.tools import agent
+from pypsa_app.backend.schemas.turn import ModelConfig
+from pypsa_app.backend.schemas.turn_events import DoneEvent, FailureEvent, UsageEvent
+from pypsa_app.backend.services.agent.turn_input import TurnInput
+from tests.helpers.agent import collect_events, make_turn
 
 
 @pytest.fixture(autouse=True)
@@ -34,15 +33,14 @@ def _reset_telemetry() -> Iterator[None]:
     telemetry.reset()
 
 
-SESSION_ID = "sess-1"
-MESSAGE_ID = "msg-1"
+SESSION_ID = uuid.uuid4()
+MESSAGE_ID = uuid.uuid4()
 
 
-def _request(prompt: str = "list my networks") -> TurnRequest:
-    return TurnRequest(
+def _request(prompt: str = "list my networks") -> TurnInput:
+    return make_turn(
         session_id=SESSION_ID,
         message_id=MESSAGE_ID,
-        user_id="u1",
         prompt=prompt,
         skills=["study"],
         roles={
@@ -52,12 +50,11 @@ def _request(prompt: str = "list my networks") -> TurnRequest:
                 base_url="https://api.anthropic.com/v1/",
             )
         },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
 
 
-async def _drain(request: TurnRequest) -> list[tuple[str, dict]]:
-    return [e async for e in turn_events(request)]
+async def _drain(request: TurnInput) -> list[tuple[str, dict]]:
+    return await collect_events(request)
 
 
 def _finished(exporter: InMemorySpanExporter) -> list[ReadableSpan]:
@@ -96,8 +93,8 @@ async def test_configured_turn_emits_one_turn_span_with_correlation() -> None:
     turns = [s for s in spans if s.name == telemetry.TURN_SPAN_NAME]
     assert len(turns) == 1
     turn = turns[0]
-    assert turn.attributes[telemetry.ATTR_SESSION_ID] == SESSION_ID
-    assert turn.attributes[telemetry.ATTR_MESSAGE_ID] == MESSAGE_ID
+    assert turn.attributes[telemetry.ATTR_SESSION_ID] == str(SESSION_ID)
+    assert turn.attributes[telemetry.ATTR_MESSAGE_ID] == str(MESSAGE_ID)
 
 
 async def test_pydantic_ai_spans_nest_under_the_turn_span() -> None:
@@ -158,10 +155,8 @@ async def test_raising_model_marks_turn_span_error_and_stream_still_ends() -> No
     with agent.override(model=FunctionModel(stream_function=boom)):
         events = await _drain(_request())
 
-    names = [n for n, _ in events]
-    assert names[-1] == "done"
-    assert names.count("done") == 1
-    assert "error" in names
+    assert isinstance(events[-1], FailureEvent)
+    assert not [e for e in events if isinstance(e, DoneEvent)]
     spans = _finished(exporter)
     turn = _by_name(spans, telemetry.TURN_SPAN_NAME)
     assert turn.status.status_code == StatusCode.ERROR
@@ -178,7 +173,7 @@ async def test_env_unset_configures_nothing_and_leaves_no_recording_span() -> No
     with agent.override(model=FunctionModel(stream_function=capturing)):
         events = await _drain(_request())
 
-    assert events[-1][0] == "done"
+    assert isinstance(events[-1], UsageEvent)
     assert captured["recording"] is False
 
 

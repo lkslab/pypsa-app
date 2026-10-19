@@ -94,3 +94,30 @@ def utc_old() -> datetime:
 
 def _lit(value: uuid.UUID | None) -> ColumnElement[uuid.UUID | None]:
     return literal(value, Uuid())
+
+
+def test_live_worker_exists_sees_only_fresh_serving_instances(engine_db) -> None:
+    assert not liveness.live_worker_exists(engine_db, "run")
+    api = liveness.register()
+    assert not liveness.live_worker_exists(engine_db, "run")
+    worker = liveness.register(["run"])
+    assert liveness.live_worker_exists(engine_db, "run")
+    assert not liveness.live_worker_exists(engine_db, "task")
+    liveness.heartbeat()  # keeps the kinds after a reap
+    assert api != worker
+    engine_db.execute(
+        update(Instance)
+        .where(Instance.id == worker)
+        .values(heartbeat_at=db_now(-liveness.STALE_AFTER - timedelta(seconds=5)))
+    )
+    engine_db.commit()
+    assert not liveness.live_worker_exists(engine_db, "run")
+
+
+def test_reinserted_row_keeps_its_kinds(engine_db) -> None:
+    instance_id = liveness.register(["run", "task"])
+    liveness.deregister()
+    liveness.heartbeat()
+    row = _row(instance_id)
+    assert row is not None
+    assert row.kinds == ",run,task,"

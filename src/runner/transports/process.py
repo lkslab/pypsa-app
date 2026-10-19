@@ -153,9 +153,6 @@ class ProcessTransport(Transport):
     async def remove_tree(self, path: str) -> None:
         await asyncio.to_thread(shutil.rmtree, path, ignore_errors=True)
 
-    async def cancel_scheduler_jobs(self, workdir: str) -> None:
-        """Local execution has no external scheduler, nothing to cancel."""
-
     async def probe(self) -> bool:
         """Local execution is always reachable."""
         return True

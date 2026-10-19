@@ -11,11 +11,11 @@ it exists (`services/runs/access.py::get_user_backends`, the allowlist).
 `BACKENDS_FILE` (setting `backends_file`) defaults to `backends.yaml` under `data_dir` in
 either deployment mode. The compose stack sets it explicitly to
 `/etc/pypsa-app/backends.yaml`, mounting `compose/backends.yaml` read-only into the `api`
-and `prefect-worker` containers at that path; local mode has no such override, so it reads
+and `worker` containers at that path; local mode has no such override, so it reads
 straight out of `data_dir/backends.yaml`. Pointing `BACKENDS_FILE` at a path that does not
 exist fails boot outright; leaving it unset and having no file at the default location does
-not, it just means zero backends configured (server mode with `RUN_RUNTIME=disabled`) or
-the local sentinel alone (local mode, or server mode with a `RUN_RUNTIME` configured).
+not, it just means zero backends configured (server mode with `EXEC_RUNTIME=disabled`) or
+the local sentinel alone (local mode, or server mode with an `EXEC_RUNTIME` configured).
 
 At boot, every parsed entry is upserted into the `compute_backends` table by `name`:
 a name that already has a row updates its type and flips `is_active` back on, a new
@@ -23,18 +23,19 @@ name inserts an active row, and a row whose name is no longer present in the fil
 deactivated (`is_active = False`), never deleted -- a run that still points at it keeps a
 display name instead of losing its backend reference. Local mode always prepends a reserved
 sentinel row, the in-process `local` backend, ahead of the file's own entries; server mode
-prepends the same sentinel whenever `RUN_RUNTIME` is not `disabled`, so the `prefect-worker`
-container executes those runs directly on its own host, running the runtime `RUN_RUNTIME`
-names (`microvm` needs the container's own `/dev/kvm`; `unsafe-process` needs none), no
-separate service needed. Turning `RUN_RUNTIME` back to `disabled` retires the row the next
+prepends the same sentinel whenever `EXEC_RUNTIME` is not `disabled`, so the `exec-host`
+service executes those runs, running the runtime `EXEC_RUNTIME` names (`microvm` needs the
+exec host's own `/dev/kvm`; `unsafe-process` needs none). Server mode therefore requires
+`EXEC_HOST_URL` and `EXEC_HOST_SECRET` (the same secret the exec host is started with) whenever
+`EXEC_RUNTIME` is not `disabled`. Turning `EXEC_RUNTIME` back to `disabled` retires the row the next
 time boot syncs, the same deactivation a removed file entry gets. A file entry is not
 allowed to name itself `local` (`RESERVED_LOCAL_NAME`), and a duplicate name within the file
 itself fails to load.
 
-`unsafe-process` runs workflow code directly inside the `prefect-worker` container, with that
-container's own environment (including `DATABASE_URL`) and network position, so it is for
+`unsafe-process` runs workflow code directly inside the `exec-host` container, with that
+container's own network position (it holds no database or Redis credentials), so it is for
 dev/test/CI with trusted workflows only. `microvm` is the production runtime: the workflow
-runs in an ephemeral guest with no access to the worker's environment or network.
+runs in an ephemeral guest with no access to the exec host's environment or network.
 
 ## The `slurm-ssh` entry
 
@@ -279,10 +280,10 @@ fetches).
 Boot never probes a configured backend: a `slurm-ssh` entry gets its `compute_backends`
 row from the file alone, appears in `GET /api/v1/runs/backends`, and a user with access to it
 can create a run against it, whether or not the login node is actually reachable right now.
-That run is accepted and queued; it only fails once the run flow actually reaches the host,
-and its first ssh call (a control-file `stat`) fails instead. `GET /health`'s `checks["runs"]`
-reports the resolved run runtime this process is configured for (`RUN_RUNTIME`, pinned to
-`unsafe-process` in local mode), not a probe of any backend -- a lying config fails the run
+That run is accepted and queued; it only fails once the run job actually reaches the host,
+and its first ssh call (a control-file `stat`) fails instead. `GET /health`'s `checks["exec_host"]`
+probes the exec host and reports its runtime (detail `unsafe-process` or `microvm <digest>`;
+`EXEC_RUNTIME`, pinned to `unsafe-process` in local mode, where it is not probed), not a probe of any backend -- a lying config fails the run
 itself, not this check.
 
 ## Choosing a backend from chat
@@ -369,7 +370,7 @@ under the alias's resolved `HostName`, while a jump host's own key lives in the 
 ## Compose example
 
 A real cluster reaches a compose stack as one read-only directory mounted at the same path
-in `api` and `prefect-worker`, holding the backends file, the private key and the
+in `api` and `worker`, holding the backends file, the private key and the
 `known_hosts`, none of them in the repository. The persistent dev.pypsa.org stack does this
 in `compose/compose.dev.yaml`:
 
@@ -381,7 +382,7 @@ services:
     volumes:
     - /etc/pypsa-app/cluster:/etc/pypsa-app/cluster:ro
 
-  prefect-worker:
+  worker:
     environment:
       BACKENDS_FILE: /etc/pypsa-app/cluster/backends.yaml
     volumes:
@@ -411,7 +412,7 @@ the directory before the first deploy with the mount: Docker creates a missing b
 as an empty root-owned directory, and a `BACKENDS_FILE` naming a missing file refuses to
 boot.
 
-The run flow itself executes in `prefect-worker`, not `api`: it rebuilds the backend from
+The run body executes in the worker child, not `api`: it rebuilds the backend from
 `BACKENDS_FILE` independently at run start, so both containers need the same environment
 and mount, or every Slurm run fails on an unset `HPC_USER` or a missing key file even
 though `api` boots and lists the backend fine. `user` may equally be written literally.

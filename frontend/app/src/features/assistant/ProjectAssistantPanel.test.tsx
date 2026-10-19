@@ -78,7 +78,7 @@ afterEach(() => {
 })
 
 interface SetupOptions {
-  agent?: "unavailable" | "unconfigured" | "ready"
+  agent?: "unconfigured" | "ready"
   mode?: "local" | "server"
   sessions?: ReturnType<typeof session>[]
   permissions?: string[]
@@ -662,20 +662,6 @@ describe("ProjectAssistantPanel", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument()
   })
 
-  it("points at the admin, with no button, when the instance has no assistant", async () => {
-    routes({ agent: "unavailable", sessions: [session("s1", "x", ALPHA)] })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-
-    expect(await screen.findByText("Assistant unavailable")).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        "The assistant is not configured on this instance. Contact your admin.",
-      ),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument()
-    expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
-  })
-
   it("shows the new-chat heading in the wide pane when the project has no sessions", async () => {
     routes({ sessions: [] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} fill />)
@@ -877,7 +863,7 @@ describe("shell header chat toggle", () => {
   it("closes the live stream while hidden and reattaches to the same message on reveal", async () => {
     vi.stubGlobal("EventSource", ScriptedEventSource)
     ScriptedEventSource.instances = []
-    ScriptedEventSource.script = [["text-delta", { delta: "Replayed answer." }]]
+    ScriptedEventSource.script = [{ event: "text-delta", delta: "Replayed answer." }]
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     http.route("/api/v1/agent/sessions/s1", {
       ...session("s1", "Grid capacity", ALPHA),

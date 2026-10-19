@@ -49,7 +49,7 @@ const run: RefKindSpec<RunResponse> = {
   useEntity: useRun,
   projectId: (r) => r.project_id,
   label: (r) => r.configfile ?? runLabel(undefined, r.workflow),
-  Icon: (r) => (r ? <RunStatusDot status={r.status} className="size-3" /> : <Play className="size-3" />),
+  Icon: (r) => (r ? <RunStatusDot status={r.status} cancelling={r.cancelling} className="size-3" /> : <Play className="size-3" />),
   target: { kind: "tab", descriptor: (id) => ({ kind: "run", runId: id }) },
   Card: RunCard,
 }

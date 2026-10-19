@@ -18,7 +18,7 @@ const AUTH: AuthState = {
   user: null,
   version: null,
   runsEnabled: true,
-  agent: "unavailable",
+  agent: "unconfigured",
   agentModels: [],
   execEnabled: false,
   setupRequired: false,
@@ -175,33 +175,6 @@ describe("ChatMessage parts", () => {
 
     expect(screen.getByText("config/config.yaml")).toBeInTheDocument()
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
-  })
-})
-
-describe("reasoning part", () => {
-  const reasoningTurn = (status: TurnView["status"]): TurnView => ({
-    id: "m1",
-    sessionId: "s1",
-    role: "assistant",
-    status,
-    parts: [
-      { type: "reasoning", content: "Considering the network topology" },
-    ] as unknown as MessagePart[],
-  })
-
-  it("opens the block while the turn is streaming", () => {
-    stubFetch()
-    renderTurn(reasoningTurn("streaming"))
-
-    expect(screen.getByText("Considering the network topology")).toBeInTheDocument()
-  })
-
-  it("folds the block away once the turn is complete", () => {
-    stubFetch()
-    renderTurn(reasoningTurn("complete"))
-
-    expect(screen.getByText(/thought for/i)).toBeInTheDocument()
-    expect(screen.queryByText("Considering the network topology")).not.toBeInTheDocument()
   })
 })
 

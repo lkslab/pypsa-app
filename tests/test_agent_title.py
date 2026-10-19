@@ -8,9 +8,9 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-import agent.title as title_module
-from agent.decide import DecisionRequest, DecisionResponse, NoulAnswer
-from agent.title import (
+import pypsa_app.backend.agent.title as title_module
+from pypsa_app.backend.agent.decide import DecisionRequest, DecisionResponse, NoulAnswer
+from pypsa_app.backend.agent.title import (
     TITLE_INPUT_BUDGET,
     TitleRequest,
     accept_title,
@@ -20,7 +20,8 @@ from agent.title import (
     title_agent,
     title_turn,
 )
-from agent_contract.schemas import ModelConfig, TitlePlan
+from pypsa_app.backend.schemas.turn import ModelConfig, TitlePlan
+from pypsa_app.backend.services.agent.turn_sink import TitleProposed
 
 
 def _model_config() -> ModelConfig:
@@ -179,7 +180,7 @@ async def test_title_turn_first_names_the_session() -> None:
     ):
         proposals = await title_turn(plan, _roles(), "It depends.")
 
-    assert proposals == {"session_title": "Storage Needs", "project_name": None}
+    assert proposals == TitleProposed("Storage Needs", None)
 
 
 async def test_title_turn_first_with_project_names_both() -> None:
@@ -192,10 +193,7 @@ async def test_title_turn_first_with_project_names_both() -> None:
     ):
         proposals = await title_turn(plan, _roles(), "It depends.")
 
-    assert proposals == {
-        "session_title": "Storage Needs",
-        "project_name": "Storage Study",
-    }
+    assert proposals == TitleProposed("Storage Needs", "Storage Study")
 
 
 @pytest.mark.parametrize(
@@ -221,7 +219,7 @@ async def test_title_turn_drift_retitles_only_above_the_threshold(
 
     assert (proposals is not None) is retitled
     if proposals is not None:
-        assert proposals == {"session_title": "Wind Study", "project_name": None}
+        assert proposals == TitleProposed("Wind Study", None)
     (request,) = seen
     assert request.state.startswith("Title: Solar\nuser: hi\nassistant: xxx")
     assert request.state.endswith("x" * 1500)
@@ -234,12 +232,12 @@ async def test_title_turn_failure_returns_none_and_warns(
     plan = TitlePlan(kind="first", user_text="Storage?")
     with (
         title_agent.override(model=_failing_model()),
-        caplog.at_level(logging.WARNING, logger="agent.title"),
+        caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.title"),
     ):
         proposals = await title_turn(plan, _roles(), "x", session_id="sess-1")
 
     assert proposals is None
-    (record,) = [r for r in caplog.records if r.name == "agent.title"]
+    (record,) = [r for r in caplog.records if r.name == "pypsa_app.backend.agent.title"]
     assert record.session_id == "sess-1"
 
 
@@ -250,9 +248,13 @@ async def test_title_turn_keeps_the_session_title_when_only_the_project_fails(
     with (
         title_agent.override(model=TestModel(custom_output_text="Storage Needs")),
         project_title_agent.override(model=_failing_model()),
-        caplog.at_level(logging.WARNING, logger="agent.title"),
+        caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.title"),
     ):
         proposals = await title_turn(plan, _roles(), "It depends.", session_id="s1")
 
-    assert proposals == {"session_title": "Storage Needs", "project_name": None}
-    assert [r.session_id for r in caplog.records if r.name == "agent.title"] == ["s1"]
+    assert proposals == TitleProposed("Storage Needs", None)
+    assert [
+        r.session_id
+        for r in caplog.records
+        if r.name == "pypsa_app.backend.agent.title"
+    ] == ["s1"]

@@ -3,7 +3,7 @@
 `vmguest.py` imports `microsandbox` at module level (like `transports/microvm.py`),
 so these tests are still gated on `pytest.importorskip("microsandbox")` since
 they build real SDK types (`MountConfig`). `boot_probe` lives in
-`runner.vmlaunch` (see `test_vmlaunch.py`), the one module that calls
+`runner.vmlifecycle` (see `test_vmlifecycle.py`), the one module that calls
 `Sandbox.create`.
 """
 

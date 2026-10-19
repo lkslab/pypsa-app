@@ -8,9 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import select, update
 from sqlalchemy.orm import joinedload
 
-from agent.study_types import PLAYGROUND as PLAYGROUND_TILE
-from agent.study_types import is_known_study_type
-from agent_contract.skills import PLAYGROUND_SKILL
+from pypsa_app.backend import jobs
 from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.errors import DomainError, NotFoundError
 from pypsa_app.backend.filters import (
@@ -31,12 +29,14 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
+    PLAYGROUND_SKILL,
     AgentCancelResponse,
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
 from pypsa_app.backend.services.agent.artifacts import ensure_specs
-from pypsa_app.backend.services.agent.capability import agent_capability
+from pypsa_app.backend.services.agent.llm import agent_capability
+from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
 from pypsa_app.backend.services.agent.versions import active_messages
 
 if TYPE_CHECKING:
@@ -141,37 +141,49 @@ def apply_generated_title(
 
 def validate_study_type(study_type: str | None) -> str | None:
     """The tile a new session is opened from: null passes through, anything
-    else must be a registered tile id (`agent.study_types`)."""
+    else must be a registered tile id (`agent.study_types`).
+
+    Imported here: a server-mode api never loads the agent package at import.
+    """
+    from pypsa_app.backend.agent.study_types import (  # noqa: PLC0415
+        is_known_study_type,
+    )
+
     if study_type is not None and not is_known_study_type(study_type):
         msg = f"Unknown study type: {study_type!r}"
         raise UnknownStudyTypeError(msg)
     return study_type
 
 
-def request_cancel(db: Session, session: AgentSession) -> AgentCancelResponse:
-    """Flag ``session``'s streaming turn for cancellation.
+def request_cancel(
+    db: Session, session: AgentSession
+) -> tuple[AgentCancelResponse, list[uuid.UUID]]:
+    """Flag the cancel on ``session``'s open turn's job.
 
-    The agent reads the flag off its next push ack and ends the turn, so any
-    api replica can cancel a turn another replica started.
+    A job no worker holds is settled CANCELLED here, a held one is left to its worker.
+    Also returns the ids settled here, whose log streams the caller ends.
     """
-    result = db.execute(
-        update(AgentMessage)
-        .where(
+    open_ids = db.scalars(
+        select(AgentMessage.id).where(
             AgentMessage.session_id == session.id,
-            AgentMessage.status == MessageStatus.STREAMING,
+            AgentMessage.status.in_(OPEN_STATUSES),
         )
-        .values(cancel_requested=True)
-    )
+    ).all()
+    cancelled = False
+    settled: list[uuid.UUID] = []
+    for message_id in open_ids:
+        target = jobs.request_cancel(db, "turn", message_id)
+        cancelled = cancelled or target.found
+        if target.found and not target.held:
+            settle_message(db, message_id, MessageStatus.CANCELLED)
+            jobs.mark_done(db, "turn", message_id)
+            settled.append(message_id)
     db.commit()
-    return AgentCancelResponse(cancelled=cast("CursorResult[Any]", result).rowcount > 0)
+    return AgentCancelResponse(cancelled=cancelled), settled
 
 
 def delete_agent_session(session: AgentSession, db: Session) -> None:
-    """Delete a session. The project directory is untouched.
-
-    ORM cascades take care of its messages and monitors. A turn still running
-    for it ends on its agent's next push, which gets 410.
-    """
+    """Delete a session, leaving the project directory."""
     db.delete(session)
     db.commit()
 
@@ -248,19 +260,17 @@ def list_sessions_page(
 def live_message_ids(
     db: Session, session_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, uuid.UUID]:
-    """Each of ``session_ids`` currently streaming assistant message id, for
-    the session response's ``live_message_id``.
+    """Each of ``session_ids`` currently open (queued or streaming) assistant
+    message id, for the session response's ``live_message_id``.
 
-    The partial unique index on ``agent_messages`` guarantees at most one
-    streaming row per session, so the mapping is unambiguous; a session with
-    no streaming row is simply absent from the result.
+    At most one row per session is open, so the mapping is unambiguous.
     """
     if not session_ids:
         return {}
     rows = db.execute(
         select(AgentMessage.session_id, AgentMessage.id).where(
             AgentMessage.session_id.in_(session_ids),
-            AgentMessage.status == MessageStatus.STREAMING,
+            AgentMessage.status.in_(OPEN_STATUSES),
         )
     ).all()
     return dict(cast("Sequence[tuple[uuid.UUID, uuid.UUID]]", rows))
@@ -331,6 +341,10 @@ def create_session(
 ) -> AgentSession:
     """Persist a new session in ``project``, create its session dir and
     scaffold its specs.yaml."""
+    from pypsa_app.backend.agent.study_types import (  # noqa: PLC0415 see validate_study_type
+        PLAYGROUND as PLAYGROUND_TILE,
+    )
+
     study_type = validate_study_type(body.study_type)
     session = AgentSession(
         user_id=user.id,

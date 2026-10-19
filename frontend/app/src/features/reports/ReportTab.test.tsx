@@ -316,7 +316,7 @@ describe("ReportTab", () => {
     // fires the run mutation.
     http.reply(report({ updated_at: "2026-08-04T10:05:00" }))
     http.reply(
-      { state: "running", started: "2026-08-04T10:05:00", finished: null, total: 1, index: 0, reason: null },
+      { state: "running", started: "2026-08-04T10:05:00", finished: null, total: 1, index: 0, reason: null, cancelling: false },
       202,
     )
 
@@ -355,7 +355,7 @@ describe("ReportTab", () => {
     http.route(OUTPUTS_ROUTE, { cells: [], run: null })
     http.route(
       RUN_ROUTE,
-      { state: "running", started: "2026-08-04T10:05:00", finished: null, total: 1, index: 0, reason: null },
+      { state: "running", started: "2026-08-04T10:05:00", finished: null, total: 1, index: 0, reason: null, cancelling: false },
       202,
     )
     setup()
@@ -376,7 +376,7 @@ describe("ReportTab", () => {
     http.route("/api/v1/reports/r1", withCell)
     http.route(OUTPUTS_ROUTE, {
       cells: [],
-      run: { state: "running", started: "2026-08-04T10:00:00Z", finished: null, total: 2, index: 0, reason: null },
+      run: { state: "running", started: "2026-08-04T10:00:00Z", finished: null, total: 2, index: 0, reason: null, cancelling: false },
     })
     setup()
 
@@ -395,6 +395,7 @@ describe("ReportTab", () => {
         index: 0,
         current: null,
         reason: null,
+        cancelling: false,
       },
     })
     setup()
@@ -420,6 +421,7 @@ describe("ReportTab", () => {
         index: 0,
         current: 0,
         reason: null,
+        cancelling: false,
       },
     })
     setup()
@@ -476,7 +478,7 @@ describe("ReportTab", () => {
     http.route("/api/v1/reports/r1", report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }))
     http.route(OUTPUTS_ROUTE, {
       cells: [{ hash, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
-      run: { state: "running", started: "2026-08-04T10:00:00Z", finished: null, total: 1, index: 0, reason: null },
+      run: { state: "running", started: "2026-08-04T10:00:00Z", finished: null, total: 1, index: 0, reason: null, cancelling: false },
     })
     setup()
 

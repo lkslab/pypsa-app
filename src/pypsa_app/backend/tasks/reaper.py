@@ -1,4 +1,4 @@
-"""The reaper: settle rows whose owner stopped heartbeating."""
+"""The reaper: settle rows whose owner stopped heartbeating, prune finished jobs."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import delete
 
+from pypsa_app.backend import jobs
 from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.liveness import STALE_AFTER, current_instance_id
@@ -26,10 +27,13 @@ class ReapResult:
     claims: int = 0
     report_runs: int = 0
     instances: int = 0
+    pruned: int = 0
 
     @property
     def total(self) -> int:
-        return self.turns + self.claims + self.report_runs + self.instances
+        return (
+            self.turns + self.claims + self.report_runs + self.instances + self.pruned
+        )
 
 
 def reap() -> ReapResult:
@@ -47,16 +51,18 @@ def reap() -> ReapResult:
                 Instance.id != current_instance_id(),
             )
         ).rowcount  # type: ignore[attr-defined]
+        pruned = jobs.prune(db)
         db.commit()
-    result = ReapResult(turns, claims, report_runs, instances)
+    result = ReapResult(turns, claims, report_runs, instances, pruned)
     if result.total:
         logger.info(
             "Reaped %d turn(s) and %d claim(s) of stopped instances, "
-            "%d report run(s) by heartbeat, %d instance row(s)",
+            "%d report run(s) by heartbeat, %d instance row(s), %d old job/task row(s)",
             turns,
             claims,
             report_runs,
             instances,
+            pruned,
         )
     return result
 

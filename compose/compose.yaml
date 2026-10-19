@@ -1,4 +1,4 @@
-# The full dev stack: postgres/redis/prefect + API, worker and the agent, all
+# The full dev stack: postgres/redis, exec host + API and worker, all
 # in Docker. Backend source is bind-mounted with --reload everywhere, so edits
 # are live. Run it through `make dev`, or directly with:
 #   docker compose -f compose/compose.yaml --env-file compose/.env.local up --build
@@ -19,7 +19,7 @@ services:
     container_name: pypsa-app-api
     restart: unless-stopped
     # Bind-mounted src + --reload, so backend edits are live without `make dev` again
-    # (matches the worker/agent).
+    # (matches the worker).
     command: ["pypsa-app", "--reload"]
     env_file: .env.local
     environment:
@@ -29,15 +29,9 @@ services:
       DATA_DIR: /data
       BASE_URL: http://localhost:${APP_PORT:-8000}
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
-      AGENT_SERVICE_URL: http://agent:8000
-      AGENT_APP_URL: http://api:8000
-      # Absolute in-container mount path, shared with the agent.
+      EXEC_HOST_URL: http://exec-host:8000
+      # Absolute in-container mount path, shared with the worker.
       PROJECTS_ROOT: /data/projects
-      # Container-perspective overrides of the host-relative .env.local values.
-      # The storage path must be the same string in the api and worker
-      # containers: persisted results record it absolutely.
-      PREFECT_API_URL: http://prefect-server:4200/api
-      PREFECT_LOCAL_STORAGE_PATH: /data/prefect-results
     ports:
     - "${APP_PORT:-8000}:8000"
     volumes:
@@ -45,8 +39,7 @@ services:
     # Live backend source for --reload.
     - ../src:/app/src
     - ../alembic.ini:/app/alembic.ini:ro
-    # The one project tree, shared with the worker and the agent so a run's outputs
-    # are visible in place. A named volume here would not be shared across containers.
+    # The one project tree, shared with the worker so a run's outputs are visible in place.
     - ../data/projects:/data/projects
     - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
     depends_on:
@@ -54,7 +47,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      prefect-server:
+      exec-host:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -63,9 +56,11 @@ services:
       retries: 5
       start_period: 30s
 
-  # Executes the background flows. Persisted flow results record absolute paths,
-  # so the worker must see /data exactly as the API does.
-  prefect-worker:
+  # Claims and executes jobs (workflow runs, short tasks, assistant turns and report
+  # cell runs) and runs the tick. Its egress reaches the LLM provider API and
+  # github.com for workflow clones. It must see /data exactly as the API does,
+  # since runs record absolute paths.
+  worker:
     build:
       context: ..
       dockerfile: Dockerfile
@@ -74,8 +69,10 @@ services:
         # Host-computed version, passed in by `make dev`. Empty default so non-build
         # compose commands never need it, the Dockerfile requires it at build time.
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
-    container_name: pypsa-app-prefect-worker
+    container_name: pypsa-app-worker
     restart: unless-stopped
+    # Room to drain in-flight jobs before SIGKILL.
+    stop_grace_period: 30s
     env_file: .env.local
     environment:
       MODE: server
@@ -83,26 +80,20 @@ services:
       REDIS_URL: redis://redis:6379/0
       DATA_DIR: /data
       PROJECTS_ROOT: /data/projects
-      PREFECT_API_URL: http://prefect-server:4200/api
-      PREFECT_LOCAL_STORAGE_PATH: /data/prefect-results
-      # How many workflow runs (local + HPC wrapper flows) this worker
-      # executes at once. Runs are heavy, but the HPC wrapper flow only
-      # submits and polls, so it can afford far more than the default of 1.
-      RUN_CONCURRENCY: "10"
-      # The run flow (prepare/launch/monitor/finalize/collect) executes here, not
-      # in the api container, so the worker needs the same backends file the api
-      # reads for backend sync: without it compute_backend_for falls back to the
-      # absent /data/backends.yaml default and every slurm-ssh run fails at flow
-      # start.
+      # Workflow runs this worker executes at once, an HPC run only submits and polls.
+      WORKER_RUNS: "10"
+      # Runs execute here, so the worker needs the api's backends file or every
+      # slurm-ssh run fails at launch.
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
-      # A run executes pixi in-process here (unsafe-process by default, the
-      # microvm overlay flips this to microvm). Puts pixi's package cache
-      # on the /data bind mount instead of the container's writable layer, so
-      # a CI cache step can persist it.
-      PIXI_CACHE_DIR: /data/runner/pixi-cache
+      EXEC_HOST_URL: http://exec-host:8000
+      # Assistant turns this worker runs at once.
+      WORKER_TURNS: "20"
+      # Only the worker runs the turn loop, so only it exports assistant traces.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
-    # on src changes, matching the API's --reload.
-    command: ["watchfiles", "--filter", "python", "python -m pypsa_app.worker", "/app/src"]
+    # on src changes, matching the API's --reload. Its --sigint-timeout stays just
+    # under stop_grace_period.
+    command: ["watchfiles", "--filter", "python", "--sigint-timeout", "25", "python -m pypsa_app.worker", "/app/src"]
     volumes:
     - ../src:/app/src
     - ../data:/data
@@ -113,8 +104,44 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      prefect-server:
+      exec-host:
         condition: service_healthy
+      # The api migrates the schema the worker verifies at boot.
+      api:
+        condition: service_healthy
+
+  # Executes workflow runs and tool calls. It holds no database, Redis, LLM key or
+  # backends file, which scripts/check_exec_host_isolation.py enforces.
+  exec-host:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: backend
+      args:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
+    container_name: pypsa-app-exec-host
+    restart: unless-stopped
+    stop_grace_period: 30s
+    command: ["watchfiles", "--filter", "python", "python -m runner.exechost", "/app/src"]
+    environment:
+      # No env_file here, so nothing else from .env.local leaks in.
+      EXEC_RUNTIME: ${EXEC_RUNTIME:-disabled}
+      EXEC_HOST_SECRET: ${EXEC_HOST_SECRET}
+      EXEC_HOST_PROJECTS_ROOT: /data/projects
+      # On the bind mount so a CI cache step can persist it. The host side lives in
+      # data-exec/, outside the ../data tree the api and worker mount.
+      PIXI_CACHE_DIR: /data/runner/pixi-cache
+    volumes:
+    - ../src:/app/src
+    - ../data/projects:/data/projects
+    - ../data-exec/runner:/data/runner
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # compose.microvm.yaml raises this, the guest image loads at boot.
+      start_period: 30s
 
   postgres:
     image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
@@ -129,9 +156,6 @@ services:
     - "${POSTGRES_PORT:-5432}:5432"
     volumes:
     - postgres_data:/var/lib/postgresql
-    # First-boot bootstrap of the separate `prefect` database. Only runs on an
-    # empty volume; an existing stack needs `docker compose down -v` first.
-    - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -150,82 +174,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
-
-  # Orchestrates the background flows. State lives in its own `prefect` database
-  # on the shared Postgres; finished flow runs are vacuumed so it stays bounded
-  # (durable history lives in the app DB). Runs from the app image so the server
-  # is the prefect uv.lock pins for its clients, never a separately bumped tag.
-  prefect-server:
-    build:
-      context: ..
-      dockerfile: Dockerfile
-      target: backend
-      args:
-        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
-    container_name: pypsa-app-prefect-server
-    restart: unless-stopped
-    command: ["prefect", "server", "start", "--host", "0.0.0.0"]
-    environment:
-      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/prefect
-      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
-      PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED: events,flow_runs
-    ports:
-    - "${PREFECT_PORT:-4200}:4200"
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:4200/api/health\")'"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-
-  # Assistant + execution host: serves the assistant (/turns, /titles, /decisions) and
-  # hosts runner's per-call execution (/figures/run, /cell-runs) for backend features,
-  # since this container holds /dev/kvm. Reached by the API through the service name (AGENT_SERVICE_URL
-  # above), with no published port, unauthenticated /turns has no business being
-  # reachable off-stack. Egress from this container deliberately reaches the app, the
-  # LLM provider API, and git hosting (github.com) for cloning workflow repos into
-  # agent workdirs.
-  agent:
-    build:
-      context: ..
-      dockerfile: Dockerfile
-      target: backend
-      args:
-        # Host-computed version, passed in by `make dev`. Empty default so non-build
-        # compose commands never need it, the Dockerfile requires it at build time.
-        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
-    container_name: pypsa-app-agent
-    # Room for the agent's own 25s drain of in-flight turns before SIGKILL.
-    stop_grace_period: 30s
-    # watchfiles SIGINTs uvicorn and kills it after --sigint-timeout (default 5s): sized
-    # past the drain so the stop grace period, not watchfiles, is the limit.
-    command: ["watchfiles", "--filter", "python", "--sigint-timeout", "28", "uvicorn agent.main:app --host 0.0.0.0 --port 8000", "/app/src"]
-    environment:
-      # Only the agent runs the turn loop in server mode, so it alone exports
-      # assistant traces. An empty passthrough counts as unset, leaving tracing
-      # off unless a real OTLP/HTTP endpoint is set on the host.
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      # This container's own AGENT_EXEC_RUNTIME (no env_file here, unlike api):
-      # interpolated from the same .env.local value passed via --env-file, so
-      # the one line there feeds both containers.
-      AGENT_EXEC_RUNTIME: ${AGENT_EXEC_RUNTIME:-disabled}
-    volumes:
-    - ../src:/app/src
-    # The agent execs in the project tree, at the absolute path the app hands it per turn.
-    # Records live in each workdir, so this one mount exposes them at their absolute path.
-    - ../data/projects:/data/projects
-    healthcheck:
-      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      # Bumped to 180s by compose.microvm.yaml: a microvm runtime loads the
-      # guest image tarball at boot, which takes far longer than a plain
-      # uvicorn start.
-      start_period: 30s
 
 volumes:
   postgres_data:

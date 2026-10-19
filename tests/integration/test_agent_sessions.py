@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from tests.integration.conftest import (
+    OPEN_MESSAGE_STATUSES,
     POLL_INTERVAL,
     TOOL_TIMEOUT,
     create_session,
@@ -143,7 +144,7 @@ def test_a_failed_clone_wakes_the_session_with_the_git_error(
         if (
             event_message is not None
             and resumed_message is not None
-            and resumed_message["status"] != "streaming"
+            and resumed_message["status"] not in OPEN_MESSAGE_STATUSES
         ):
             break
         time.sleep(POLL_INTERVAL)
@@ -155,7 +156,7 @@ def test_a_failed_clone_wakes_the_session_with_the_git_error(
     assert resumed_message is not None, (
         f"no assistant message followed the event message in session {session_id}"
     )
-    assert resumed_message["status"] != "streaming", resumed_message
+    assert resumed_message["status"] not in OPEN_MESSAGE_STATUSES, resumed_message
 
     workflow = api.get(f"/api/v1/projects/{project['id']}/workflow")
     assert workflow.status_code == 200, workflow.text

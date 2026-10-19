@@ -10,28 +10,23 @@ a rerun the exec config).
 
 from pathlib import Path
 
-import httpx
 import pytest
 from pydantic_ai import ModelRetry
 
-from agent import toymodel_tools
-from agent.deps import TurnDeps
-from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
-from tests.helpers.agent import tool_names
+from pypsa_app.backend.agent import toymodel_tools
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
+from tests.helpers.agent import bare_deps, tool_names
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 
 @pytest.fixture
-async def deps():
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
-            skills=frozenset({"playground"}),
-        )
+def deps() -> TurnDeps:
+    return bare_deps(
+        knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
+        skills=frozenset({"playground"}),
+    )
 
 
 def _project(tmp_path: Path) -> ProjectDirInfo:
@@ -60,10 +55,7 @@ def test_the_index_text_names_the_directory_and_every_model(deps: TurnDeps) -> N
 
 
 def test_the_index_text_is_empty_without_the_shelf(tmp_path: Path) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=httpx.AsyncClient(),
+    deps = bare_deps(
         knowledge=KnowledgeConfig(root=str(tmp_path)),
     )
     assert toymodel_tools.toy_index_text(deps) == ""

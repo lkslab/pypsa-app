@@ -4,14 +4,16 @@ Each test builds a fresh git checkout and a fake `pixi`
 (`tests.runner.fakes.write_fake_pixi`), then drives the same
 `ComputeBackend` surface through whichever adapter the `kind` fixture
 parametrizes: `LocalComputeBackend` over a real in-process
-`ShellBackend`/`ProcessTransport`, or `SlurmSshComputeBackend` over shimmed
-`ssh`/`rsync` binaries. Anything that passes for one adapter and not the
+`ShellBackend`/`ProcessTransport` (`local`), the same over an `ExecHostClient`
+and the exec-host app on an ASGI transport (`http`, and `microvm` in the KVM
+job), or `SlurmSshComputeBackend` over shimmed `ssh`/`rsync` binaries.
+Anything that passes for one adapter and not the
 other is a compliance gap in that adapter, not a test bug.
 """
 
 from __future__ import annotations
 
-import json
+import asyncio
 import os
 import shutil
 import threading
@@ -27,16 +29,21 @@ from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from pypsa_app.backend.services.runs.compute.slurm_env import pixi_binary_path
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
-from runner.backend import ShellBackend
+from runner.backend import ShellBackend, build_backend
 from runner.config import RunnerConfig
+from runner.events import parse_events
 from runner.models import JobCreate
+from runner.percall.runtime import ProcessRuntime
+from runner.settings import VmSettings
 from runner.transports.process import ProcessTransport
+from tests.helpers.events import progress
+from tests.helpers.exec_host_asgi import exec_host_over_asgi, exec_host_settings
 from tests.helpers.git import git
 from tests.helpers.slurm_shim import write_slurm_profile, write_slurm_shims
 from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from pypsa_app.backend.services.runs.compute import ComputeBackend
     from runner.models import JobStatusResponse
@@ -63,6 +70,8 @@ def workdir(tmp_path: Path) -> Path:
 @pytest.fixture(
     params=[
         "local",
+        "http",
+        pytest.param("microvm", marks=pytest.mark.kvm),
         pytest.param(
             "slurm",
             marks=pytest.mark.skipif(
@@ -99,16 +108,72 @@ def _build_slurm_backend(
     return SlurmSshComputeBackend(spec, session)
 
 
+def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend:
+    from runner.vmlifecycle import VmCap
+
+    pixi_cache_dir = tmp_path / "pixi-cache"
+    pixi_cache_dir.mkdir(exist_ok=True)
+    config = RunnerConfig(
+        local_runtime="microvm",
+        pixi_path=str(pixi),
+        cache_dir=str(tmp_path / "cache"),
+        launch_timeout=60.0,
+        max_vms=2,
+        vm=VmSettings(
+            image=guest_image,
+            pixi_cache_dir=str(pixi_cache_dir),
+            run_cpus=1,
+            run_memory_mib=1024,
+        ),
+    )
+    return build_backend(config, VmCap(2, 0))
+
+
 @pytest.fixture
 def make_backend(
-    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Callable[..., ComputeBackend]:
+    kind: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> Iterator[Callable[..., ComputeBackend]]:
+    teardowns: list[Callable[[], None]] = []
+
+    def _http_backend(shell: ShellBackend) -> ComputeBackend:
+        """`LocalComputeBackend` over the exec-host app."""
+        host = exec_host_over_asgi(
+            shell,
+            ProcessRuntime(),
+            exec_host_settings(tmp_path),
+        )
+        # The client must run on the backend's loop, so enter the lifespan there.
+        loop = asyncio.new_event_loop()
+        client = loop.run_until_complete(host.__aenter__())
+        backend = LocalComputeBackend(client)
+        backend._loop.close()
+        backend._loop = loop
+
+        def _teardown() -> None:
+            loop.run_until_complete(host.__aexit__(None, None, None))
+            loop.close()
+
+        teardowns.append(_teardown)
+        return backend
+
     def _make(**pixi_kwargs: object) -> ComputeBackend:
         if kind == "slurm":
             pixi_dir = Path(pixi_binary_path(str(tmp_path / "remote"))).parent
             pixi_dir.mkdir(parents=True, exist_ok=True)
             write_fake_pixi(pixi_dir, **pixi_kwargs)
             return _build_slurm_backend(tmp_path, monkeypatch)
+        if kind == "microvm":
+            # The guest sees only the workdir, so the fake pixi lives inside it.
+            pixi_dir = tmp_path / "workdir" / ".fake-bin"
+            pixi_dir.mkdir(parents=True, exist_ok=True)
+            pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
+            shell = _microvm_shell(
+                tmp_path, pixi, request.getfixturevalue("guest_image")
+            )
+            return _http_backend(shell)
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
@@ -117,9 +182,14 @@ def make_backend(
             pixi_path=str(pixi),
             launch_timeout=5.0,
         )
-        return LocalComputeBackend(ShellBackend(ProcessTransport(), config))
+        shell = ShellBackend(ProcessTransport(), config)
+        if kind == "http":
+            return _http_backend(shell)
+        return LocalComputeBackend(shell)
 
-    return _make
+    yield _make
+    for teardown in reversed(teardowns):
+        teardown()
 
 
 def _wait_for_exit(
@@ -168,15 +238,13 @@ def test_create_is_idempotent_no_second_wrapper_spawn(
 def test_events_tail_returns_the_fakes_lines_and_advances_offset(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
-    backend = make_backend(
-        events_lines=[json.dumps({"event": "workflow_started"})], sleep=0.1
-    )
+    backend = make_backend(events=[progress(1, 2)], sleep=0.1)
     backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     _wait_for_exit(backend, JOB_ID, str(workdir))
 
     tail = backend.tail(JOB_ID, str(workdir), "events", 0)
 
-    assert "workflow_started" in tail.data
+    assert parse_events(tail.data) == [progress(1, 2)]
     assert tail.next_offset > 0
 
 
@@ -239,7 +307,8 @@ def test_health_reports_the_backends_own_runtime(
     health = backend.health()
 
     assert health is not None
-    assert health.runtime == ("slurm" if kind == "slurm" else "unsafe-process")
+    expected = {"slurm": "slurm", "microvm": "microvm"}.get(kind, "unsafe-process")
+    assert health.runtime == expected
     assert health.transport is True
 
 

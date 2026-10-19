@@ -95,6 +95,8 @@ class RunSummary(BaseModel):
     telemetry_missing: bool | None = None
     # Whether a config snapshot was captured. The content is served separately.
     has_config_snapshot: bool = False
+    # A cancel was requested and the worker has not settled the run yet.
+    cancelling: bool = False
     # Whether the requesting user has an ARMED monitor on this run, stamped
     # by the route/service that resolved it, never read off the ORM row.
     monitored: bool = False

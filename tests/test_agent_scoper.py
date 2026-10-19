@@ -9,7 +9,6 @@ import asyncio
 from dataclasses import replace
 from pathlib import Path
 
-import httpx
 import pytest
 from pydantic_ai.messages import (
     ModelResponse,
@@ -21,9 +20,9 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.deps import TurnDeps
-from agent.nested_agents import SUBAGENTS
-from agent.scoper import (
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.nested_agents import SUBAGENTS
+from pypsa_app.backend.agent.scoper import (
     ScoperDeps,
     ScopingBrief,
     ScopingFailure,
@@ -31,21 +30,19 @@ from agent.scoper import (
     run_scoper,
     scoper_agent,
 )
-from agent_contract.schemas import KnowledgeConfig
+from pypsa_app.backend.schemas.agent import ToolCallPart as CallPart
+from pypsa_app.backend.schemas.turn import KnowledgeConfig
+from tests.helpers.agent import bare_deps, tool_calls
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 
 @pytest.fixture
-async def deps():
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
-            events=asyncio.Queue(),
-        )
+def deps() -> TurnDeps:
+    return bare_deps(
+        knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
+        events=asyncio.Queue(),
+    )
 
 
 def _last_part(messages, tool_name: str, part_type: type):
@@ -108,15 +105,14 @@ BRIEF = {
 }
 
 
-def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
+def _calls(deps: TurnDeps) -> list[CallPart]:
+    """The tool-call parts the nested run forwarded; the rest of its events
+    (results, the delegation record) are run_nested's own, tested there."""
     assert deps.events is not None
     events = []
     while not deps.events.empty():
-        event = deps.events.get_nowait()
-        # The delegation framing is run_nested's own, tested there.
-        if not event[0].startswith("delegation-"):
-            events.append(event)
-    return events
+        events.append(deps.events.get_nowait())
+    return tool_calls(events)
 
 
 async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> None:
@@ -186,21 +182,18 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
     assert seen["carrier"]["section"]["boundary"][0]["rung"] == "L1"
     assert [m["id"] for m in seen["methods"]] == ["flat"]
     assert seen["methods"][0]["notes"].startswith("Needs both networks solved")
-    events = _drain(deps)
-    assert [(n, d["name"]) for n, d in events if n == "tool-call"] == [
-        ("tool-call", "get_data_quality"),
-        ("tool-call", "list_topics"),
-        ("tool-call", "get_topic_card"),
-        ("tool-call", "list_carriers"),
-        ("tool-call", "get_carrier"),
-        ("tool-call", "get_methods"),
+    calls = _calls(deps)
+    assert [c.name for c in calls] == [
+        "get_data_quality",
+        "list_topics",
+        "get_topic_card",
+        "list_carriers",
+        "get_carrier",
+        "get_methods",
     ]
-    assert all(
-        d["agent"] == "scoper" and d["parent_id"] == "scope-1" for _, d in events
-    )
+    assert all(c.agent == "scoper" and c.parent_id == "scope-1" for c in calls)
     # The nested reads keep the args the Context tab attributes documents by.
-    first = events[0][1]
-    assert first["args"] == {}
+    assert calls[0].args == {}
 
 
 async def test_get_methods_reads_only_what_the_open_card_names(
@@ -278,11 +271,7 @@ async def test_a_follow_up_dispatch_opens_the_card_and_the_carriers_only(
     assert outcome.methods == []
     assert outcome.data_quality.families == {}
     assert prompts[0].endswith("Carriers: wind\nTopic: alpha (already scoped)")
-    events = _drain(deps)
-    assert [(n, d["name"]) for n, d in events if n == "tool-call"] == [
-        ("tool-call", "get_topic_card"),
-        ("tool-call", "get_carrier"),
-    ]
+    assert [c.name for c in _calls(deps)] == ["get_topic_card", "get_carrier"]
 
 
 async def test_a_card_without_a_section_for_the_model_retries_the_scoper(
@@ -342,7 +331,7 @@ def test_the_scoper_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["scoper"]
 
     assert spec.agent is scoper_agent
-    assert spec.source == "src/agent/context/agents/scoper.md"
+    assert spec.source == "src/pypsa_app/backend/agent/context/agents/scoper.md"
     assert "get_data_quality first" in spec.instructions
     assert "never a flag on its own" in spec.instructions
     assert "policy_relevant" not in spec.instructions

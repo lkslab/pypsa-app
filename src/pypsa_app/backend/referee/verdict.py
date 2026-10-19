@@ -4,13 +4,25 @@ Ports zygon's referee/common.py Report, replacing the print-based emit()
 with a structured Verdict that callers render or inspect programmatically.
 """
 
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, Field
 
 Level = Literal["pass", "warn", "fail", "skip"]
 # Which phase of the harness a check runs at (later tasks route on this).
 Stage = Literal["scoping", "pre-bundle", "post-oracle"]
+
+# The cause classes a failed job is filed under.
+CauseClass = Literal[
+    "config",
+    "input-data",
+    "solver",
+    "resource-kill",
+    "external-transient",
+    "scheduler-infra",
+    "unknown",
+]
+CAUSE_CLASSES: tuple[str, ...] = get_args(CauseClass)
 
 _LEVELS: tuple[Level, ...] = ("pass", "warn", "fail", "skip")
 

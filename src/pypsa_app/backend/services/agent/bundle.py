@@ -65,7 +65,14 @@ from pypsa_app.backend.kernel.workdir import (
     submission_reldir,
     write_submission_file,
 )
-from pypsa_app.backend.models import Project, Run, RunJobCauseClass, RunStatus
+from pypsa_app.backend.models import (
+    Project,
+    ProjectRole,
+    Run,
+    RunJobCauseClass,
+    RunStatus,
+)
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.referee.bundle import (
     DEFAULT_SCENARIO,
     Bundle,
@@ -140,6 +147,7 @@ if TYPE_CHECKING:
 
     from agent_contract.knowledge import Model
     from pypsa_app.backend.models import AgentSession, ComputeBackendRow, User
+    from pypsa_app.backend.policy import Access
 
 logger = logging.getLogger(__name__)
 
@@ -299,7 +307,7 @@ def _gate(
             f"'{resolved.model_id}'",
         )
 
-    if _extraction_declared(bundle) and not settings.agent_exec_active:
+    if _extraction_declared(bundle) and not settings.exec_active:
         verdict.fail(
             "extraction-disabled",
             "extraction scripts cannot run in this deployment, drop the "
@@ -712,9 +720,8 @@ def _materialize(
 def stage_bundle(
     db: Session,
     *,
-    user: User,
+    access: Access,
     session: AgentSession,
-    project: Project,
     registry: BackendRegistry,
     backend_id: uuid.UUID | None = None,
     backend_name: str | None = None,
@@ -722,9 +729,11 @@ def stage_bundle(
     """Gate the session's bundle and materialize the next submission in its
     own dir without dispatching it, so the agent can dry-run the fold first.
     `dispatch_staged` runs it; a bundle edited in between is refused there."""
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     _backend, _workflow, place = _resolve_place(
         db,
-        user=user,
+        user=access.user,
         project=project,
         registry=registry,
         backend_id=backend_id,
@@ -734,12 +743,11 @@ def stage_bundle(
     return _materialize(project, session.id, index, place)
 
 
-async def dispatch_staged(  # noqa: PLR0913 the run's whole address
+async def dispatch_staged(
     db: Session,
     *,
-    user: User,
+    access: Access,
     session: AgentSession,
-    project: Project,
     registry: BackendRegistry,
     submission: int,
     backend_id: uuid.UUID | None = None,
@@ -759,6 +767,8 @@ async def dispatch_staged(  # noqa: PLR0913 the run's whole address
     the dispatch: pypsa-eur reads a missing scenarios file as "no scenarios"
     without complaint, so a run row must never exist ahead of its files.
     """
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     try:
         manifest = read_manifest(project, session.id, submission)
     except OSError as exc:
@@ -772,7 +782,7 @@ async def dispatch_staged(  # noqa: PLR0913 the run's whole address
         raise BundleError(msg)
     backend, workflow, place = _resolve_place(
         db,
-        user=user,
+        user=access.user,
         project=project,
         registry=registry,
         backend_id=backend_id,
@@ -803,9 +813,7 @@ async def dispatch_staged(  # noqa: PLR0913 the run's whole address
         kind="bundle",
     )
     try:
-        run = await dispatch_run(
-            db, user=user, project=project, backend=backend, params=params
-        )
+        run = await dispatch_run(db, access=access, backend=backend, params=params)
     except DomainError as exc:
         msg = f"the submission could not be dispatched: {exc.detail}"
         raise BundleError(msg) from exc
@@ -817,12 +825,11 @@ async def dispatch_staged(  # noqa: PLR0913 the run's whole address
     )
 
 
-async def submit_bundle(  # noqa: PLR0913 the run's whole address
+async def submit_bundle(
     db: Session,
     *,
-    user: User,
+    access: Access,
     session: AgentSession,
-    project: Project,
     registry: BackendRegistry,
     backend_id: uuid.UUID | None = None,
     backend_name: str | None = None,
@@ -834,18 +841,16 @@ async def submit_bundle(  # noqa: PLR0913 the run's whole address
     if submission is None:
         submission = stage_bundle(
             db,
-            user=user,
+            access=access,
             session=session,
-            project=project,
             registry=registry,
             backend_id=backend_id,
             backend_name=backend_name,
         ).submission.index
     return await dispatch_staged(
         db,
-        user=user,
+        access=access,
         session=session,
-        project=project,
         registry=registry,
         submission=submission,
         backend_id=backend_id,
@@ -1044,7 +1049,7 @@ def _settle_scenario(
             )
         )
         if _extraction_declared(bundle):
-            if settings.agent_exec_active:
+            if settings.exec_active:
                 checks.merge(
                     run_extraction(bundle, workdir, network, extraction_dir / name)
                 )

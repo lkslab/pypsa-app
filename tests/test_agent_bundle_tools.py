@@ -1,86 +1,80 @@
 """The bundle tool: submit_bundle.
 
-Three back-channel steps: stage the submission, dry-run the fold through the
-turn's executor, dispatch it by index. Visibility is gated on the session
-having a project, same as the artifact tools.
+Three steps, each through a service: stage the submission, dry-run the
+fold through the turn's executor, dispatch it by index. Visibility is gated
+on the session having a project, same as the artifact tools.
 """
 
-import json
+import uuid
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
-import respx
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent import bundle_tools, tools
-from agent.deps import TurnDeps
-from agent_contract.schemas import ProjectDirInfo
+from pypsa_app.backend.agent import bundle_tools, tools
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
+from pypsa_app.backend.services.agent import bundle_actions
+from pypsa_app.backend.services.agent.results import (
+    AgentBundleStageResponse,
+    AgentBundleSubmitResponse,
+)
 from runner.percall.executor import ExecResult
 from runner.percall.models import ExecConfig
-from tests.helpers.agent import tool_names
-from tests.helpers.back_channel import refusal
+from tests.helpers.agent import collect_events, deps_for, make_turn, tool_names
+from tests.helpers.agent_services import Stub, stub_service
 
-BUNDLE_STAGE_BACKCHANNEL = "http://app:8000/api/v1/agent/bundle/stage"
-BUNDLE_SUBMIT_BACKCHANNEL = "http://app:8000/api/v1/agent/bundle/submit"
-LIVE_RUN_BACKCHANNEL = "http://app:8000/api/v1/agent/workdir/live-run"
-PROJECT_ID = "11111111-1111-1111-1111-111111111111"
-FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
-
-RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
+RUN_ID = uuid.UUID("8a3a2e6e-0000-0000-0000-000000000000")
+MONITOR_ID = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
 RUN_DIR = ".pypsa-app/sessions/s1/runs/1"
 FLAGS = ["--workflow-profile", "none", "--cores", "4"]
 TARGET = "results/study/networks/solved_2040.nc"
 
-STAGE_BODY = {
-    "submission": 1,
-    "model": "pypsa-eur",
-    "configfile": f"{RUN_DIR}/config.yaml",
-    "scenarios_file": f"{RUN_DIR}/scenarios.yaml",
-    "run_names": ["study"],
-    "targets": [TARGET],
-    "snakemake_args": [*FLAGS, TARGET],
-    "shared_resources": {
-        "policy": "base",
-        "exclude": [],
-        "reason": "",
-        "unshared_keys": [],
-    },
-    "manifest_path": "runs/1/manifest.json",
-    "staged_files": [{"path": "rules/x.smk", "role": "rule", "origin": "1/2"}],
-    "bundle_sha256": "ab" * 32,
-}
+STAGED = AgentBundleStageResponse.model_validate(
+    {
+        "submission": 1,
+        "model": "pypsa-eur",
+        "configfile": f"{RUN_DIR}/config.yaml",
+        "scenarios_file": f"{RUN_DIR}/scenarios.yaml",
+        "run_names": ["study"],
+        "targets": [TARGET],
+        "snakemake_args": [*FLAGS, TARGET],
+        "shared_resources": {
+            "policy": "base",
+            "exclude": [],
+            "reason": "",
+            "unshared_keys": [],
+        },
+        "manifest_path": "runs/1/manifest.json",
+        "staged_files": [{"path": "rules/x.smk", "role": "rule", "origin": "1/2"}],
+        "bundle_sha256": "ab" * 32,
+    }
+)
 
-SUCCESS_BODY = {
-    "submission": 1,
-    "model": "pypsa-eur",
-    "run_id": RUN_ID,
-    "name": "bundle-run-1",
-    "status": "queued",
-    "configfile": ".pypsa-app/sessions/s1/runs/1/config.yaml",
-    "scenarios_file": ".pypsa-app/sessions/s1/runs/1/scenarios.yaml",
-    "run_names": ["study"],
-    "targets": ["results/study/networks/solved_2040.nc"],
-    "shared_resources": {
-        "policy": "base",
-        "exclude": [],
-        "reason": "",
-        "unshared_keys": [],
-    },
-    "manifest_path": "runs/1/manifest.json",
-    "staged_files": [],
-    "monitor_id": "mon-1",
-}
-
-
-@pytest.fixture
-def project() -> ProjectDirInfo:
-    return ProjectDirInfo(
-        project_id=PROJECT_ID,
-        workflow_url="http://repo",
-        workdir=f"/nonexistent/projects/{PROJECT_ID}",
-        stage="pre-bundle",
-    )
+SUCCESS = AgentBundleSubmitResponse.model_validate(
+    {
+        "submission": 1,
+        "model": "pypsa-eur",
+        "run_id": str(RUN_ID),
+        "name": "bundle-run-1",
+        "status": "QUEUED",
+        "configfile": f"{RUN_DIR}/config.yaml",
+        "scenarios_file": f"{RUN_DIR}/scenarios.yaml",
+        "run_names": ["study"],
+        "targets": [TARGET],
+        "shared_resources": {
+            "policy": "base",
+            "exclude": [],
+            "reason": "",
+            "unshared_keys": [],
+        },
+        "manifest_path": "runs/1/manifest.json",
+        "staged_files": [],
+        "monitor_id": str(MONITOR_ID),
+    }
+)
 
 
 @pytest.fixture
@@ -96,15 +90,21 @@ def exec_config() -> ExecConfig:
 
 
 @pytest.fixture
-async def deps(project: ProjectDirInfo):
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            project=project,
-            skills={"study"},
-        )
+def deps(engine_db) -> TurnDeps:
+    deps = deps_for(engine_db, skills={"study"})
+    deps.project = ProjectDirInfo(
+        project_id=str(deps.project_id),
+        workflow_url="http://repo",
+        workdir=f"/nonexistent/projects/{deps.project_id}",
+        stage="pre-bundle",
+    )
+    return deps
+
+
+@pytest.fixture
+def project(deps: TurnDeps) -> ProjectDirInfo:
+    assert deps.project is not None
+    return deps.project
 
 
 class RecordingExecutor:
@@ -144,18 +144,12 @@ def _with_exec(deps: TurnDeps, workdir: Path, executor: RecordingExecutor) -> No
     deps.executor = executor
 
 
-def _stage_and_submit() -> tuple[respx.Route, respx.Route]:
-    respx.get(LIVE_RUN_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            200,
-            json={"run_id": None, "status": None, "name": None, "cancellable": False},
-        )
+def _stage_and_submit(monkeypatch: pytest.MonkeyPatch) -> tuple[Stub, Stub]:
+    stage = stub_service(
+        monkeypatch, bundle_actions, "stage_session_bundle", returns=STAGED
     )
-    stage = respx.post(BUNDLE_STAGE_BACKCHANNEL).mock(
-        return_value=httpx.Response(201, json=STAGE_BODY)
-    )
-    submit = respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
-        return_value=httpx.Response(201, json=SUCCESS_BODY)
+    submit = stub_service(
+        monkeypatch, bundle_actions, "submit_session_bundle", returns=SUCCESS
     )
     return stage, submit
 
@@ -186,41 +180,38 @@ async def test_submit_bundle_hidden_without_a_project(deps: TurnDeps) -> None:
 # --- submit_bundle_impl -------------------------------------------------------
 
 
-@respx.mock
 async def test_submit_bundle_stages_then_dispatches_by_index(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Without an exec runtime the dry run is skipped, said so, and the
     staged submission is dispatched by its index."""
-    stage, submit = _stage_and_submit()
+    stage, submit = _stage_and_submit(monkeypatch)
 
     result = await bundle_tools.submit_bundle_impl(deps, "z3")
 
-    assert json.loads(stage.calls[0].request.content) == {"backend": "z3"}
-    assert json.loads(submit.calls[0].request.content) == {
-        "backend": "z3",
-        "submission": 1,
-    }
+    assert stage.kwargs == {"backend": "z3"}
+    assert stage.args[2].id == deps.session_id
+    assert submit.kwargs == {"backend": "z3", "submission": 1}
+    assert submit.args[2].id == deps.session_id
     assert result == {
-        **SUCCESS_BODY,
+        **SUCCESS.model_dump(mode="json"),
         "dry_run": {
             "status": "skipped",
             "reason": "no exec runtime in this deployment",
         },
     }
-    assert deps.halt == "monitor mon-1 armed on run bundle-run-1"
+    assert deps.halt == f"monitor {MONITOR_ID} armed on run bundle-run-1"
 
 
-@respx.mock
 async def test_submit_bundle_dry_runs_the_staged_fold_before_dispatch(
-    deps: TurnDeps, tmp_path: Path
+    deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The dry run is the run's own command, minus execution: `-n` over the
     staged config with the profile's flags and every target, run before the
     dispatch and reported on the result."""
     executor = RecordingExecutor()
     _with_exec(deps, tmp_path / "project", executor)
-    stage, submit = _stage_and_submit()
+    stage, submit = _stage_and_submit(monkeypatch)
 
     result = await bundle_tools.submit_bundle_impl(deps)
 
@@ -240,18 +231,17 @@ async def test_submit_bundle_dry_runs_the_staged_fold_before_dispatch(
     assert stage.called
     assert submit.called
     assert result["dry_run"] == {"status": "passed"}
-    assert result["run_id"] == RUN_ID
+    assert result["run_id"] == str(RUN_ID)
 
 
-@respx.mock
 async def test_a_failed_dry_run_returns_the_tail_and_never_dispatches(
-    deps: TurnDeps, tmp_path: Path
+    deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     executor = RecordingExecutor(
         exit_code=1, stderr="NameError: name 'networks' is not defined"
     )
     _with_exec(deps, tmp_path / "project", executor)
-    _stage, submit = _stage_and_submit()
+    _stage, submit = _stage_and_submit(monkeypatch)
 
     result = await bundle_tools.submit_bundle_impl(deps)
 
@@ -263,9 +253,8 @@ async def test_a_failed_dry_run_returns_the_tail_and_never_dispatches(
     assert deps.halt is None
 
 
-@respx.mock
 async def test_an_executor_shadowing_the_app_dir_gets_the_submission_files(
-    deps: TurnDeps, tmp_path: Path
+    deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Under the microVM the guest sees an empty scratch over .pypsa-app, so
     the fold the dry run must read goes through `stage`, read off the host."""
@@ -278,7 +267,7 @@ async def test_an_executor_shadowing_the_app_dir_gets_the_submission_files(
     (run_dir / "config.yaml").write_text("countries: [SE]\n")
     (run_dir / "scenarios.yaml").write_text("study: {}\n")
     (run_dir / "rules" / "x.smk").write_text("rule x:\n    shell: 'true'\n")
-    _stage_and_submit()
+    _stage_and_submit(monkeypatch)
 
     await bundle_tools.submit_bundle_impl(deps)
 
@@ -293,49 +282,56 @@ async def test_an_executor_shadowing_the_app_dir_gets_the_submission_files(
 async def test_submit_bundle_success_hides_every_tool(deps: TurnDeps) -> None:
     """A halted turn hides every tool on the next request, submit_bundle
     included, so the model cannot re-submit in the same turn."""
-    deps.halt = "monitor mon-1 armed on run bundle-run-1"
+    deps.halt = f"monitor {MONITOR_ID} armed on run bundle-run-1"
 
     names = await tool_names(deps)
 
     assert names == set()
 
 
-@respx.mock
-async def test_submit_bundle_422_returns_the_detail_as_an_error(
-    deps: TurnDeps,
+async def test_submit_bundle_refusal_returns_the_detail_as_an_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The gate runs at staging, so a refusal comes back from the stage call."""
-    respx.post(BUNDLE_STAGE_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            422, json={"detail": "bundle.yaml: [FAIL] core-file-change"}
-        )
+    stub_service(
+        monkeypatch,
+        bundle_actions,
+        "stage_session_bundle",
+        raises=DomainError("bundle.yaml: [FAIL] core-file-change", status_code=422),
     )
-    submit = respx.post(BUNDLE_SUBMIT_BACKCHANNEL)
+    submit = stub_service(monkeypatch, bundle_actions, "submit_session_bundle")
 
     result = await bundle_tools.submit_bundle_impl(deps)
 
     assert result == {"error": "bundle.yaml: [FAIL] core-file-change"}
     assert not submit.called
+    assert deps.halt is None
 
 
-@respx.mock
-async def test_submit_bundle_surfaces_500_as_error(deps: TurnDeps) -> None:
-    respx.post(BUNDLE_STAGE_BACKCHANNEL).mock(
-        return_value=refusal(500, "internal error")
+async def test_submit_bundle_surfaces_a_service_failure_as_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(
+        monkeypatch,
+        bundle_actions,
+        "stage_session_bundle",
+        raises=DomainError("internal error", status_code=500),
     )
 
     result = await bundle_tools.submit_bundle_impl(deps)
 
-    assert result == {"error": "POST /agent/bundle/stage failed: internal error"}
+    assert result == {"error": "stage_bundle failed: internal error"}
 
 
-@respx.mock
-async def test_submit_bundle_surfaces_a_dispatch_refusal(deps: TurnDeps) -> None:
-    respx.post(BUNDLE_STAGE_BACKCHANNEL).mock(
-        return_value=httpx.Response(201, json=STAGE_BODY)
-    )
-    respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
-        return_value=httpx.Response(422, json={"detail": "stale-submission: edited"})
+async def test_submit_bundle_surfaces_a_dispatch_refusal(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(monkeypatch, bundle_actions, "stage_session_bundle", returns=STAGED)
+    stub_service(
+        monkeypatch,
+        bundle_actions,
+        "submit_session_bundle",
+        raises=DomainError("stale-submission: edited", status_code=422),
     )
 
     result = await bundle_tools.submit_bundle_impl(deps)
@@ -343,49 +339,47 @@ async def test_submit_bundle_surfaces_a_dispatch_refusal(deps: TurnDeps) -> None
     assert result == {"error": "stale-submission: edited"}
 
 
-@respx.mock
-async def test_submit_bundle_surfaces_transport_error(deps: TurnDeps) -> None:
-    respx.post(BUNDLE_STAGE_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
+async def test_submit_bundle_surfaces_a_dispatch_failure(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(monkeypatch, bundle_actions, "stage_session_bundle", returns=STAGED)
+    stub_service(
+        monkeypatch,
+        bundle_actions,
+        "submit_session_bundle",
+        raises=DomainError("internal error", status_code=500),
+    )
 
     result = await bundle_tools.submit_bundle_impl(deps)
 
-    assert "error" in result
+    assert result == {"error": "submit_bundle failed: internal error"}
+
+
+async def test_submit_bundle_surfaces_an_unexpected_exception(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(
+        monkeypatch, bundle_actions, "stage_session_bundle", raises=OSError("boom")
+    )
+
+    result = await bundle_tools.submit_bundle_impl(deps)
+
+    assert result == {"error": "stage_bundle failed: boom"}
 
 
 # --- instructions ------------------------------------------------------------
 
 
-@respx.mock
 async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> None:
-    from pydantic_ai.models.function import AgentInfo, FunctionModel
-
-    from agent.loop import turn_events
-    from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
-
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
         received.append(list(messages))
         yield "ok"
 
-    request = TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
-        prompt="submit the bundle",
-        roles={
-            "chat": ModelConfig(
-                model="claude-sonnet-4-5",
-                api_key="k",
-                base_url="https://api.anthropic.com/v1/",
-            )
-        },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
-        project=project,
-        skills={"study"},
-    )
+    request = make_turn(prompt="submit the bundle", project=project, skills=["study"])
     with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(request)]
+        await collect_events(request)
 
     assert received
     instructions = received[0][-1].instructions or ""
@@ -403,28 +397,39 @@ async def test_submit_bundle_hidden_without_the_study_skill(deps: TurnDeps) -> N
 
 # --- close_study ------------------------------------------------------------
 
-CLOSE_STUDY_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/close-study"
+
+async def test_close_study_closes_the_run_through_the_skills_service(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    close = stub_service(monkeypatch, bundle_tools, "close_study_for_run")
+
+    result = await bundle_tools.close_study_impl(deps, str(RUN_ID))
+
+    assert close.args[2] == RUN_ID
+    assert result == {"closed": True, "run_id": str(RUN_ID)}
 
 
-@respx.mock
-async def test_close_study_posts_the_run_id(deps: TurnDeps) -> None:
-    route = respx.post(CLOSE_STUDY_BACKCHANNEL).mock(return_value=httpx.Response(204))
-
-    result = await bundle_tools.close_study_impl(deps, RUN_ID)
-
-    assert json.loads(route.calls[0].request.content) == {"run_id": RUN_ID}
-    assert result == {"closed": True, "run_id": RUN_ID}
-
-
-@respx.mock
-async def test_close_study_refusal_is_an_error_result(deps: TurnDeps) -> None:
-    respx.post(CLOSE_STUDY_BACKCHANNEL).mock(
-        return_value=refusal(409, "specs.yaml must settle solved_network")
+async def test_close_study_refusal_is_an_error_result(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(
+        monkeypatch,
+        bundle_tools,
+        "close_study_for_run",
+        raises=DomainError("specs.yaml must settle solved_network", status_code=409),
     )
 
-    result = await bundle_tools.close_study_impl(deps, RUN_ID)
+    result = await bundle_tools.close_study_impl(deps, str(RUN_ID))
 
     assert result == {"error": "specs.yaml must settle solved_network"}
+
+
+async def test_close_study_with_a_bad_run_id_is_an_error_result(
+    deps: TurnDeps,
+) -> None:
+    result = await bundle_tools.close_study_impl(deps, "not-a-uuid")
+
+    assert "run_id" in result["error"]
 
 
 @pytest.mark.parametrize(

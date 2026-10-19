@@ -8,7 +8,7 @@ import asyncio
 import contextlib
 import os
 import signal
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
@@ -17,6 +17,16 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 from runner.control import APP_DIR
+from runner.percall.errors import ExecutorError
+from runner.percall.policy import (
+    MountPolicy,
+    WriteRefusedError,
+    check_stage,
+    check_write_path,
+)
+
+# Re-exported: the seam's errors are imported from here.
+__all__ = ["ExecutorError", "WriteRefusedError"]
 
 # "dryrun" jobs run in the runner image with network and the shared pixi
 # cache. "tool" jobs stay isolated with no network. Only MicroVMExecutor
@@ -27,7 +37,7 @@ JobClass = Literal["tool", "dryrun"]
 # growing an unbounded buffer waiting for a newline that may never come
 STREAM_LINE_CAP = 8 * 1024 * 1024
 
-# ponytail: in-process lock dict, fine for single-process agent service
+# ponytail: in-process lock dict, fine for a single process
 # asyncio.Lock binds to the running event loop, fine for a single-loop service
 _workdir_locks: dict[Path, asyncio.Lock] = {}
 
@@ -52,7 +62,7 @@ class Executor(Protocol):
     # the command must read has to be passed through `stage`.
     shadows_app_dir: bool
 
-    async def run(  # noqa: PLR0913 Executor protocol surface
+    async def run(
         self,
         argv: list[str],
         cwd: Path,
@@ -60,13 +70,11 @@ class Executor(Protocol):
         output_cap: int,
         *,
         job: JobClass = "tool",
-        readonly_paths: Sequence[Path] = (),
         stage: Mapping[str, str] | None = None,
-        workdir_readonly: bool = False,
-        writable_paths: Sequence[Path] = (),
+        policy: MountPolicy = MountPolicy(),
     ) -> ExecResult: ...
 
-    def stream(  # noqa: PLR0913 Executor protocol surface
+    def stream(
         self,
         argv: list[str],
         cwd: Path,
@@ -74,23 +82,18 @@ class Executor(Protocol):
         output_cap: int,
         *,
         job: JobClass = "tool",
-        readonly_paths: Sequence[Path] = (),
         stage: Mapping[str, str] | None = None,
-        workdir_readonly: bool = False,
-        writable_paths: Sequence[Path] = (),
+        policy: MountPolicy = MountPolicy(),
     ) -> AsyncGenerator[str | ExecResult]: ...
 
     async def write_text(
-        self, path: str, content: str, cwd: Path, *, workdir_readonly: bool = False
+        self,
+        path: str,
+        content: str,
+        cwd: Path,
+        *,
+        policy: MountPolicy = MountPolicy(),
     ) -> None: ...
-
-
-class ExecutorError(Exception):
-    """Base error the executor seam raises; `detail` is model-facing text."""
-
-    def __init__(self, detail: str) -> None:
-        super().__init__(detail)
-        self.detail = detail
 
 
 class VmBusyError(ExecutorError):
@@ -101,8 +104,19 @@ class VmStartError(ExecutorError):
     """A VM failed to start."""
 
 
-class WriteRefusedError(ExecutorError):
-    """The execution environment refused a `write_text`. `detail` names the path."""
+class WorkdirReadonlyError(ExecutorError):
+    """The workdir is read-only (a run is live) and the call cannot be confined."""
+
+
+def _check_exec(stage: Mapping[str, str] | None, policy: MountPolicy) -> None:
+    """Refuse a call `LocalExecutor` cannot confine, before anything spawns."""
+    check_stage(stage)
+    if policy.workdir_readonly:
+        msg = (
+            "A run is live on this project; code execution is unavailable "
+            "until it finishes"
+        )
+        raise WorkdirReadonlyError(msg)
 
 
 def stage_path(suffix: str) -> str:
@@ -305,7 +319,7 @@ class LocalExecutor:
 
     shadows_app_dir = False
 
-    async def run(  # noqa: PLR0913 Executor protocol surface
+    async def run(
         self,
         argv: list[str],
         cwd: Path,
@@ -313,11 +327,10 @@ class LocalExecutor:
         output_cap: int,
         *,
         job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
-        readonly_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are readable as-is
         stage: Mapping[str, str] | None = None,
-        workdir_readonly: bool = False,  # noqa: ARG002 no mount table here; the file tools and routes hold the line
-        writable_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are writable as-is
+        policy: MountPolicy = MountPolicy(),
     ) -> ExecResult:
+        _check_exec(stage, policy)
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve, acceptable
         lock = workdir_lock(resolved_cwd)
         async with lock:
@@ -330,13 +343,10 @@ class LocalExecutor:
         content: str,
         cwd: Path,
         *,
-        workdir_readonly: bool = False,  # noqa: ARG002 no mount table here; the file tools refuse first
+        policy: MountPolicy = MountPolicy(),
     ) -> None:
-        """Write one workdir-relative file to disk.
-
-        No policy here. Path checks are the calling tool's guard, and under
-        this backing the host filesystem is the execution environment.
-        """
+        """Write one workdir-relative file to disk, after the policy's path checks."""
+        check_write_path(policy, path)
         target = cwd / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
@@ -405,7 +415,7 @@ class LocalExecutor:
             timed_out=timed_out,
         )
 
-    async def stream(  # noqa: PLR0913 Executor protocol surface
+    async def stream(
         self,
         argv: list[str],
         cwd: Path,
@@ -413,10 +423,8 @@ class LocalExecutor:
         output_cap: int,
         *,
         job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
-        readonly_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are readable as-is
         stage: Mapping[str, str] | None = None,
-        workdir_readonly: bool = False,  # noqa: ARG002 no mount table here; the file tools and routes hold the line
-        writable_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are writable as-is
+        policy: MountPolicy = MountPolicy(),
     ) -> AsyncGenerator[str | ExecResult]:
         """Yield each stdout line as it arrives, then exactly one terminal
         `ExecResult`.
@@ -426,6 +434,7 @@ class LocalExecutor:
         `_stream_locked`'s `finally` the same way a timeout does, killing the
         process group.
         """
+        _check_exec(stage, policy)
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve, acceptable
         async with workdir_lock(resolved_cwd):
             with _staged_files(cwd, stage):

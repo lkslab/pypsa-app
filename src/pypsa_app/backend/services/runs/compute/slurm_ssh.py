@@ -69,7 +69,7 @@ from pypsa_app.backend.workflows.profile import profile_for_url
 from runner import control
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.pixi import PIXI_RELEASE_BASE, PIXI_VERSION
-from runner.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from runner.plugin import plugin_files
 from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.wrapper import build_wrapper_script
 
@@ -236,19 +236,13 @@ class SlurmSshComputeBackend:
 
     @classmethod
     def from_spec(cls, spec: SlurmSshBackendSpec) -> SlurmSshComputeBackend:
-        """Build over a fresh `SshSession`, its ControlMaster socket
-        directly under `_ssh_control_root()`.
+        """Build over a fresh `SshSession`, its ControlMaster socket directly under
+        `_ssh_control_root()`.
 
-        Deliberately not under the app's data dir: a mux socket is
-        per-process runtime state, not durable data. A bind or network mount
-        (a gRPC-FUSE/VirtioFS Docker Desktop mount, NFS, ...) can refuse the
-        link() a unix socket needs there, and `/data` is shared between the
-        api and prefect-worker containers, either of which may build this
-        backend, so a path under it would let two processes in different
-        containers collide on the same socket path for one master neither
-        of them can reach. Not one subdirectory per backend name either: the
-        name lives in `SshSession`'s own socket filename digest instead, so
-        the path length stays independent of how long a backend's name is.
+        Not under the app's data dir, since `/data` is shared between the api and worker
+        containers and a bind or network mount can refuse the link() a unix socket
+        needs. The backend name enters the socket filename as a digest, so the path
+        length does not depend on it.
         """
         return cls(spec, SshSession(spec, _ssh_control_root()))
 
@@ -537,9 +531,10 @@ class SlurmSshComputeBackend:
             (hctl_path / control.GIT_FILE).write_text(
                 json.dumps({"sha": git_sha, "dirty": git_dirty})
             )
-            plugin_path = hctl_path / control.PLUGIN_DIR / DEPLOYED_PLUGIN_PATH
-            plugin_path.parent.mkdir(parents=True, exist_ok=True)
-            plugin_path.write_text(plugin_source())
+            for relpath, text in plugin_files().items():
+                plugin_path = hctl_path / control.PLUGIN_DIR / relpath
+                plugin_path.parent.mkdir(parents=True, exist_ok=True)
+                plugin_path.write_text(text)
 
             script = build_wrapper_script(
                 pixi_path=self.pixi_path,

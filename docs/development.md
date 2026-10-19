@@ -44,13 +44,35 @@ Runless by design, provisioned projects only, `scenarios/local/` for private one
 - Tests build settings with `settings_override(**overrides)` from `tests/helpers/settings.py`,
   the one way to get a validated, installed `Settings`. Attribute patches
   (`monkeypatch.setattr(settings, ...)`) are legacy (#309).
+- Server mode needs `EXEC_HOST_SECRET` (shared by `api`, `worker` and `exec-host`) with
+  `EXEC_HOST_URL` whenever `EXEC_RUNTIME` is not `disabled`; `compose/.env.local` sets a dev value.
 - Local mode's env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the
-  both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is
-  server-only and rejected with "is a server-mode setting".
+  both-mode `worker` knobs (the Worker settings: `WORKER_KINDS`, `WORKER_RUNS`,
+  `WORKER_TASKS`, `WORKER_TURNS`, `WORKER_CELL_RUNS`); every other setting is server-only and rejected with "is a server-mode setting".
 
 Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per model: the repo pin
 and retrieved inputs plus the result-path templates and specs rules. Adding a profiled model is a
 new YAML file; a workflow without one runs with generic bundle and referee behavior.
+
+## Usage-test preflight
+
+Run `uv run python scripts/preflight.py` before a usage test. It only reads, never fixes, and
+prints one table of `ok`, `warn` and `block` rows with the fix next to each failing one. It exits
+1 when anything blocks; `--json` prints the same rows for a harness.
+
+- `repo`, always: the fork pin and checkout, the knowledge tree and its anchors, the knowledge
+  validators, the toy results, the Python env and frontend bundle, the working tree and `.env`.
+- `instance`, with `--data-dir <dir>` or `--launch <name>` (an entry of the gitignored
+  `.claude/launch.json`): the Alembic revision, the LLM provider, `backends.yaml`, leftover
+  snakemake locks, and a local-mode instance already on the port.
+
+The fork pin and knowledge anchor rows apply the pin-trio rule that
+`tests/test_preflight_real_tree.py` enforces in CI: the profile's `pinned_ref`, the
+`workflows/pypsa-eur` gitlink, the knowledge `EUR_ANCHOR` and every eur topic and carrier card's
+`version_anchor.ref` name one commit. A fork bump therefore ships with the knowledge re-anchor
+(the recipe in the knowledge tree's `CLAUDE.md`). The test reads the bundled submodule while the
+preflight honours `KNOWLEDGE_DIR`. Both read the gitlink from `HEAD`, so commit a fork bump
+before trusting the row.
 
 ## Previews (dev.pypsa.org)
 
@@ -61,8 +83,8 @@ separate infra repo watches those tags and deploys each open PR to `pr-<n>.dev.p
 topology: pulls the tag instead of building, no host ports, routed through the VM's traefik).
 
 The persistent `dev.pypsa.org` adds `compose/compose.dev.yaml` on top and tracks `:main`, plus
-`compose/compose.preview-sandbox.yaml`: the image-run counterpart of `compose.microvm.yaml` (exec,
-cells and runs in microVMs, guest images pulled from ghcr at the app's short sha,
+`compose/compose.preview-sandbox.yaml`: the image-run counterpart of `compose.microvm.yaml` (the
+`exec-host` runs exec, cells and runs in microVMs, guest images pulled from ghcr at the app's short sha,
 `KVM_GID`/`SANDBOX_TAG` from the reconciler). The persistent stack reads an infra-owned
 `/etc/pypsa-app/cluster/backends.yaml` through `compose.dev.yaml`, so previews never see a cluster.
 
@@ -84,11 +106,9 @@ barrel rule (curated named re-exports, no `export *`; intra-feature imports stay
 `import()` keeps deep paths for code splitting), with overrides for tests and the files that
 legitimately lazy-import deep feature paths.
 
-**API types.** Regenerate after backend route or schema changes with the two commands in the
-README's Frontend section: `scripts/dump_openapi.py` merges server and local mode into repo-root
+**API types.** Regenerate after backend route or schema changes with `uv run python scripts/dump_openapi.py && scripts/generate_schema_types.sh`, both enforced by pre-commit. `scripts/dump_openapi.py` merges server and local mode into repo-root
 `openapi.json` (auth, feedback and admin mount when `auth_enabled`, OIDC when `auth_enabled` and
-`oidc_enabled`, `projects.local_router` when `is_local`, runs when `runs_enabled`, the agent when
-`is_local or agent_enabled`, settings always), then `openapi-typescript`
+`oidc_enabled`, `projects.local_router` when `is_local`, runs when `runs_enabled`, the agent and settings always); `scripts/generate_schema_types.sh` then runs `openapi-typescript`
 pinned to typescript 5.9.3, because the repo's typescript 7 native preview breaks a bare
 `npx openapi-typescript`.
 
@@ -109,17 +129,17 @@ else in a service. The `route-thinness` pre-commit hook (`scripts/check_route_th
 any `sqlalchemy` import other than `Session` (`sqlalchemy-import`), any attribute call on a
 `Session` parameter (`session-call`), any call to a name imported from `backend/schemas`
 (`schema-call`) and any `response_model` keyword on a decorator (`response-model`) under
-`api/routes/`; `agent/backchannel/` is exempt from the two schema rules until #285. The
+`api/routes/`. The
 `routes-stay-thin` import-linter contract forbids routes importing `kernel`, `settings`, `pathlib`,
 `os` and `tempfile`.
 
 **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from
 `backend/errors.py` or their own module, never `fastapi.HTTPException`. Ruff's `TID251` bans it
 everywhere except the per-file ignores in `pyproject.toml`: the `api/` top-level modules listed by
-name (`deps.py`, `backchannel_deps.py`, `error_handlers.py`, since ruff's `*` crosses `/`),
+name (`deps.py`, `error_handlers.py`, since ruff's `*` crosses `/`),
 `api/utils/**`, `main.py`, `auth/**`, `ratelimit.py`, `src/runner/**` and `tests/**`.
 `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never
-`try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error`
+`try/except` a domain error to re-raise it as HTTP. Background jobs and `sanitize_task_error`
 render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the
 rule, never a filesystem path.
 
@@ -128,11 +148,11 @@ rule, never a filesystem path.
 1. cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed);
 2. a best-effort side effect whose failure must not fail the caller (cancel, callback, cache
    access, startup backend probe);
-3. fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds;
+3. fault isolation so the rest of a batch, loop, job wrapper, or referee check proceeds;
 4. a liveness probe whose `False` return is the whole report.
 
 Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or
-records the failure in the result the caller reads (a referee `Verdict`, a flow's error field).
+records the failure in the result the caller reads (a referee `Verdict`, a task row's error field).
 Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with
 `exc_info`, and every such noqa carries a trailing reason.
 

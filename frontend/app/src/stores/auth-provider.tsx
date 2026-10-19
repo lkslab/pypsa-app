@@ -51,7 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user,
     version: version ?? null,
     runsEnabled: version?.runs_enabled ?? false,
-    agent: version?.agent ?? "unavailable",
+    agent: version?.agent ?? "unconfigured",
     agentModels: version?.agent_models ?? [],
     execEnabled: version?.exec_enabled ?? false,
     setupRequired,

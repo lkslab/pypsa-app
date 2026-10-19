@@ -1,57 +1,15 @@
-/** Typed SSE stream of one agent turn, resumed by cursor.
- *
- * Every server event carries `id: <seq>`, so the browser's native EventSource
- * reconnect sends `Last-Event-ID` and the server resumes strictly after it.
- * Accumulated state therefore survives a reconnect and only the missed events
- * fold in. A fresh join mid-turn opens with a `snapshot` of the parts folded
- * so far, which replaces local state without firing tool effects (those calls
- * ran before this viewer joined). `done` is always the last event and closes
- * the source; a `title` event, when there is one, arrives before it.
- */
+/** Typed SSE stream of one agent turn, resumed by `Last-Event-ID`, whose `snapshot` replaces state without firing tool effects. */
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import type { ChangeCardPart, ChartPart, MessagePart, ReportRefPart, ToolCallPart } from "./client"
+import type { MessagePart, TokenUsage, TurnOutcome, WireEvent } from "./client"
 import { applyGeneratedTitles } from "./queries/agent"
-import { keys } from "./queries/keys"
-import { toolEffectKeys, type ToolEffectContext } from "./tool-effects"
-
-/** Invalidates every key in the list. Shared by the tool-effects table and
- * the stream's own events, so both stale caches the same way. */
-function invalidateAll(qc: QueryClient, keyList: readonly (readonly unknown[])[]) {
-  for (const key of keyList) void qc.invalidateQueries({ queryKey: key })
-}
+import { effectKeys, type ToolEffectContext } from "./tool-effects"
 
 const MAX_RECONNECTS = 5
 
-export type AgentTurnStatus = "idle" | "streaming" | "done" | "error" | "cancelled"
+export type AgentTurnStatus = "idle" | "streaming" | TurnOutcome
 
-export interface AgentUsage {
-  input_tokens: number
-  output_tokens: number
-  cache_read_tokens: number
-  cache_write_tokens: number
-}
-
-// The backend condenses a provider failure into one readable line (the model,
-// the status and the provider's own reason), shown as it is. Rate limits get
-// a plainer line, and anything still shaped like a raw pydantic-ai dump is
-// scrubbed as a fallback.
-function friendlyError(message: string): string {
-  const m = message?.trim()
-  if (!m) return "Something went wrong."
-  if (/cool(ing)?[\s_-]?down|rate.?limit|\b429\b/i.test(m))
-    return "The assistant is temporarily rate-limited. Please try again later."
-  if (/status_code|model_name|\bbody\b|[{}]/.test(m))
-    return "The assistant ran into an error. Please try again."
-  return m
-}
-
-/** A provider 4xx other than 429 means the model or its credentials are wrong,
- * so a resend cannot help and the admin has to fix the settings. */
-function isConfigError(data: { kind?: string; status?: number | null }): boolean {
-  const { status } = data
-  return data.kind === "provider" && typeof status === "number" && status >= 400 && status < 500 && status !== 429
-}
+type Handlers = { [K in WireEvent["event"]]: (data: Extract<WireEvent, { event: K }>) => void }
 
 export function useAgentTurn(
   sessionId: string | null,
@@ -60,7 +18,7 @@ export function useAgentTurn(
 ) {
   const [parts, setParts] = useState<MessagePart[]>([])
   const [status, setStatus] = useState<AgentTurnStatus>("idle")
-  const [usage, setUsage] = useState<AgentUsage | null>(null)
+  const [usage, setUsage] = useState<TokenUsage | null>(null)
   const [error, setError] = useState<string | null>(null)
   // A provider refusal of the model settings, shown verbatim and not retryable.
   const [configError, setConfigError] = useState(false)
@@ -75,7 +33,7 @@ export function useAgentTurn(
   // not the app's module-level singleton, so a test can render against its
   // own isolated client instead of clearing the shared one between tests.
   const qc = useQueryClient()
-  const qcRef = useRef(qc)
+  const qcRef = useRef<QueryClient>(qc)
   qcRef.current = qc
 
   useEffect(() => {
@@ -89,9 +47,7 @@ export function useAgentTurn(
     setError(null)
     setConfigError(false)
     setStatus("streaming")
-    // One fired set per message id, deliberately not cleared in `onopen`: a
-    // resume can redeliver a tool-result around the cursor, and one this
-    // client already applied the table for must not re-fire it.
+    // Not cleared in `onopen`, since a resume can redeliver a tool-result this client already handled.
     const firedToolIds = new Set<string>()
 
     const source = new EventSource(
@@ -110,173 +66,87 @@ export function useAgentTurn(
     // Counts the browser's own reconnect attempts instead of recreating the source.
     let reconnects = 0
 
-    // Parses one event's JSON. On failure it errors out and returns null so
-    // the caller can bail.
-    function parse<T>(e: MessageEvent, name: string): T | null {
-      try {
-        return JSON.parse(e.data) as T
-      } catch {
-        setError(`Received a malformed ${name} event from the server.`)
-        setStatus("error")
+    const handlers: Handlers = {
+      snapshot: (data) => {
+        partsRef.current = data.parts
+        publish()
+      },
+      "text-delta": ({ delta }) => {
+        const last = partsRef.current.at(-1)
+        partsRef.current =
+          last?.type === "text"
+            ? [...partsRef.current.slice(0, -1), { ...last, text: last.text + delta }]
+            : [...partsRef.current, { type: "text", text: delta }]
+        dirty = true
+      },
+      part: ({ index, part }) => {
+        const next = [...partsRef.current]
+        if (index >= next.length) next.push(part)
+        else next[index] = part
+        partsRef.current = next
+        dirty = true
+      },
+      "tool-result": (data) => {
+        partsRef.current = partsRef.current.map((part) =>
+          part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
+        )
+        if (ctxRef.current && !firedToolIds.has(data.id)) {
+          firedToolIds.add(data.id)
+          for (const queryKey of effectKeys(data.touched, ctxRef.current))
+            void qcRef.current.invalidateQueries({ queryKey })
+        }
+        dirty = true
+      },
+      usage: ({ event: _event, ...counts }) => setUsage(counts),
+      title: (data) =>
+        applyGeneratedTitles(qcRef.current, {
+          sessionId,
+          sessionTitle: data.session_title,
+          projectName: data.project_name,
+          projectId: data.project_id,
+        }),
+      failure: (data) => {
+        setError(data.message)
+        // A provider 4xx other than 429 is a settings fault, so a resend cannot help.
+        const { status: code } = data
+        setConfigError(
+          data.kind === "provider" && typeof code === "number" && code >= 400 && code < 500 && code !== 429,
+        )
+      },
+      done: (data) => {
+        publish()
+        setStatus(data.outcome)
         source.close()
-        return null
-      }
+      },
     }
 
     source.onopen = () => {
       // A reconnect resumes after Last-Event-ID, so state is kept.
       reconnects = 0
     }
-    source.addEventListener("snapshot", (e) => {
-      const data = parse<{ parts: MessagePart[] }>(e, "snapshot")
-      if (!data) return
-      partsRef.current = data.parts
-      publish()
-    })
-    source.addEventListener("text-delta", (e) => {
-      const data = parse<{ delta: string }>(e, "text-delta")
-      if (!data) return
-      const { delta } = data
-      const last = partsRef.current.at(-1)
-      if (last?.type === "text") {
-        partsRef.current = [...partsRef.current.slice(0, -1), { ...last, text: last.text + delta }]
-      } else {
-        partsRef.current = [...partsRef.current, { type: "text", text: delta }]
+    // A transport drop carries no payload, so count it unless the source is closed or the cap is hit.
+    source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED || ++reconnects > MAX_RECONNECTS) {
+        source.close()
+        setError("Connection to the assistant was lost.")
+        setStatus("error")
       }
-      dirty = true
-    })
-    source.addEventListener("tool-call", (e) => {
-      const data = parse<Omit<ToolCallPart, "type" | "summary">>(e, "tool-call")
-      if (!data) return
-      // A nested agent's call carries its agent name and the dispatching
-      // call's id; an outer call carries neither.
-      partsRef.current = [
-        ...partsRef.current,
-        {
-          type: "tool-call",
-          id: data.id,
-          name: data.name,
-          args: data.args,
-          summary: "",
-          ...(data.agent ? { agent: data.agent } : {}),
-          ...(data.parent_id ? { parent_id: data.parent_id } : {}),
-        },
-      ]
-      dirty = true
-    })
-    source.addEventListener("tool-result", (e) => {
-      const data = parse<{ id: string; name?: string; summary: string }>(e, "tool-result")
-      if (!data) return
-      let toolName = data.name
-      partsRef.current = partsRef.current.map((part) => {
-        if (part.type !== "tool-call" || part.id !== data.id) return part
-        toolName ??= part.name
-        return { ...part, summary: data.summary }
-      })
-      // Apply the tool-effects table once per call id: a resume can redeliver
-      // a tool-result this client already handled.
-      if (toolName && ctxRef.current && !firedToolIds.has(data.id)) {
-        firedToolIds.add(data.id)
-        invalidateAll(qcRef.current, toolEffectKeys(toolName, ctxRef.current))
-      }
-      dirty = true
-    })
-    source.addEventListener("report-ref", (e) => {
-      const data = parse<{ report_id: string; name: string }>(e, "report-ref")
-      if (!data) return
-      const part: ReportRefPart = { type: "report-ref", report_id: data.report_id, name: data.name }
-      // One chip per report per message: a later write replaces the earlier chip.
-      const replaces = partsRef.current.some((p) => p.type === "report-ref" && p.report_id === data.report_id)
-      partsRef.current = replaces
-        ? partsRef.current.map((p) => (p.type === "report-ref" && p.report_id === data.report_id ? part : p))
-        : [...partsRef.current, part]
-      // A first write creates the row, so the list refreshes too.
-      invalidateAll(qcRef.current, [keys.report(data.report_id), keys.reports()])
-      dirty = true
-    })
-    source.addEventListener("change-card", (e) => {
-      const data = parse<Omit<ChangeCardPart, "type">>(e, "change-card")
-      if (!data) return
-      partsRef.current = [
-        ...partsRef.current,
-        { type: "change-card", files: data.files, from_tree: data.from_tree, to_tree: data.to_tree },
-      ]
-      // End-of-turn safety net for projects with a workflow clone: covers
-      // tools without a row in the tool-effects table.
-      const projectId = ctxRef.current?.projectId
-      if (projectId) invalidateAll(qcRef.current, [keys.projectWorkdirRoot(projectId)])
-      dirty = true
-    })
-    source.addEventListener("compaction", () => {
-      partsRef.current = [...partsRef.current, { type: "compaction" }]
-      dirty = true
-    })
-    source.addEventListener("chart", (e) => {
-      const data = parse<Omit<ChartPart, "type">>(e, "chart")
-      if (!data) return
-      const part: ChartPart = {
-        type: "chart",
-        definition: data.definition,
-        project_id: data.project_id,
-        title: data.title,
-        directive: data.directive,
-      }
-      // A repeat of the same directive replaces that chart in place.
-      const replaces = partsRef.current.some((p) => p.type === "chart" && p.directive === data.directive)
-      partsRef.current = replaces
-        ? partsRef.current.map((p) => (p.type === "chart" && p.directive === data.directive ? part : p))
-        : [...partsRef.current, part]
-      dirty = true
-    })
-    source.addEventListener("usage", (e) => {
-      const data = parse<AgentUsage>(e, "usage")
-      if (!data) return
-      setUsage(data)
-    })
-    source.addEventListener("error", (e: MessageEvent) => {
-      // A transport drop fires the same event type without a payload. The
-      // browser retries on its own, so just count it, unless the source is
-      // already closed or the reconnect cap is hit, then error at once.
-      if (!e.data) {
-        if (source.readyState === EventSource.CLOSED || ++reconnects > MAX_RECONNECTS) {
-          source.close()
-          setError("Connection to the assistant was lost.")
+    }
+    function listen<K extends WireEvent["event"]>(name: K) {
+      source.addEventListener(name, (e) => {
+        let data: Extract<WireEvent, { event: K }>
+        try {
+          data = JSON.parse((e as MessageEvent<string>).data) as Extract<WireEvent, { event: K }>
+        } catch {
+          setError(`Received a malformed ${name} event from the server.`)
           setStatus("error")
+          source.close()
+          return
         }
-        return
-      }
-      const data = parse<{ kind?: string; message: string; status?: number | null }>(e, "error")
-      if (!data) return
-      if (data.kind === "cancelled") {
-        setStatus("cancelled")
-        return
-      }
-      if (isConfigError(data)) {
-        setError(data.message?.trim() || "The model provider refused the request.")
-        setConfigError(true)
-      } else {
-        setError(friendlyError(data.message))
-      }
-      setStatus("error")
-    })
-    source.addEventListener("done", () => {
-      publish()
-      setStatus((s) => (s === "streaming" ? "done" : s))
-      source.close()
-    })
-    source.addEventListener("title", (e) => {
-      const data = parse<{ session_title: string | null; project_name: string | null; project_id: string }>(
-        e,
-        "title",
-      )
-      if (!data) return
-      applyGeneratedTitles(qcRef.current, {
-        sessionId,
-        sessionTitle: data.session_title,
-        projectName: data.project_name,
-        projectId: data.project_id,
+        handlers[name](data)
       })
-    })
+    }
+    for (const name of Object.keys(handlers) as WireEvent["event"][]) listen(name)
 
     return () => {
       clearInterval(flushTimer)

@@ -1,8 +1,6 @@
-"""Turn a session's message log into the agent service's history entries.
+"""Turn a session's message log into the model's history entries.
 
-The only place `TurnRequest.history` is built. A caller passes the final user
-or event row's text as the separate `prompt` keyword instead, so it is never
-duplicated into history here.
+The final user or event row is the new prompt, never part of history.
 """
 
 from typing import Any
@@ -38,15 +36,10 @@ def _compaction_cut(
 
 
 def build_history(session: AgentSession) -> list[dict[str, Any]]:
-    """Prior turns as history entries, the payload the agent service takes.
+    """Prior turns as history entries, the payload the turn loop takes.
 
-    A user or event row immediately followed by a complete assistant row that
-    carries `model_messages` is skipped: that recorded blob already starts
-    with its own copy of the prompt. The final user or event row is the new
-    prompt, not history, and is dropped regardless of what follows it.
-
-    After a compaction, history opens with its summary entry and carries on
-    from the compacting turn's prompt.
+    A prompt row followed by a complete assistant row with `model_messages` is
+    skipped, since that blob already holds the prompt.
     """
     messages = active_messages(session)
     final_prompt_index = max(

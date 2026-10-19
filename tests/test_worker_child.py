@@ -1,0 +1,327 @@
+"""The job child's decisions, in-process over the per-test database.
+
+``child.main`` is called the way ``python -m pypsa_app.worker.child`` calls it;
+``FakeComputeBackend`` stands in for the compute backend.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import uuid
+from typing import TYPE_CHECKING
+
+import pytest
+
+from pypsa_app.backend import jobs
+from pypsa_app.backend.jobs import RUN_ATTEMPTS_CAP, TASK_ATTEMPTS_CAP
+from pypsa_app.backend.kernel.workdir import project_dir
+from pypsa_app.backend.models import (
+    BackendType,
+    ComputeBackendRow,
+    Project,
+    Run,
+    RunStatus,
+    Task,
+    TaskStatus,
+)
+from pypsa_app.backend.services.runs.status import REASON_WORKER_LOST
+from pypsa_app.backend.tasks import run_job, task_job
+from pypsa_app.worker import child
+from runner.models import JobStatusResponse
+from tests.helpers.compute import FakeComputeBackend, install_fake_backend
+from tests.helpers.git import mark_checkout
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+WORKFLOW_URL = "https://example.invalid/workflow.git"
+
+
+@pytest.fixture
+def app(app_factory):
+    return app_factory()
+
+
+@pytest.fixture(autouse=True)
+def _fast_monitor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_job, "MONITOR_INTERVAL", 0.0)
+    monkeypatch.setattr(run_job, "LAUNCH_RETRY_SECONDS", 0.0)
+
+
+def _run(db: Session, status: RunStatus, **fields: object) -> Run:
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
+    backend = ComputeBackendRow(
+        name=f"b-{uuid.uuid4().hex[:6]}", type=BackendType.SLURM_SSH, is_active=True
+    )
+    db.add_all([project, backend])
+    db.flush()
+    mark_checkout(project_dir(project))
+    run = Run(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        backend_id=backend.id,
+        workflow=WORKFLOW_URL,
+        status=status,
+        **fields,
+    )
+    db.add(run)
+    jobs.enqueue(db, "run", run.id, group_key=f"project:{project.id}")
+    db.commit()
+    return run
+
+
+def _set_attempts(db: Session, kind: str, ref_id: uuid.UUID, attempts: int) -> None:
+    job = jobs.open_job(db, kind, ref_id)  # type: ignore[arg-type]
+    assert job is not None
+    job.attempts = attempts
+    db.commit()
+
+
+def _fake_exited(**kwargs: object) -> FakeComputeBackend:
+    return FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0, **kwargs)]
+    )
+
+
+def _settled(db: Session, run: Run) -> Run:
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row is not None
+    return row
+
+
+def test_adopts_a_running_row(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _run(db, RunStatus.RUNNING)
+    fake = install_fake_backend(monkeypatch, _fake_exited())
+
+    assert child.main(["run", str(run.id)]) == 0
+
+    assert fake.created == []
+    assert _settled(db, run).status is RunStatus.COMPLETED
+    assert jobs.open_job(db, "run", run.id) is None
+
+
+def test_starts_a_queued_row(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _run(db, RunStatus.QUEUED)
+    fake = install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend(
+            [
+                JobStatusResponse(job_id="x", state="running"),
+                JobStatusResponse(job_id="x", state="exited", exit_code=0),
+            ]
+        ),
+    )
+
+    assert child.main(["run", str(run.id)]) == 0
+
+    assert len(fake.created) == 1
+    assert _settled(db, run).status is RunStatus.COMPLETED
+
+
+def test_a_failed_run_still_exits_zero(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run(db, RunStatus.RUNNING)
+    install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend(
+            [JobStatusResponse(job_id="x", state="exited", exit_code=1)]
+        ),
+    )
+
+    assert child.main(["run", str(run.id)]) == 0
+
+    assert _settled(db, run).status is RunStatus.FAILED
+
+
+def test_a_run_past_the_attempts_cap_is_settled_crashed(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run(db, RunStatus.RUNNING)
+    _set_attempts(db, "run", run.id, RUN_ATTEMPTS_CAP + 1)
+    fake = install_fake_backend(monkeypatch, _fake_exited())
+
+    assert child.main(["run", str(run.id)]) == 0
+
+    row = _settled(db, run)
+    assert row.status is RunStatus.CRASHED
+    assert row.status_reason == REASON_WORKER_LOST
+    assert fake.created == []
+    assert jobs.open_job(db, "run", run.id) is None
+
+
+def test_a_run_at_the_attempts_cap_still_runs(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run(db, RunStatus.RUNNING)
+    _set_attempts(db, "run", run.id, RUN_ATTEMPTS_CAP)
+    install_fake_backend(monkeypatch, _fake_exited())
+
+    assert child.main(["run", str(run.id)]) == 0
+
+    assert _settled(db, run).status is RunStatus.COMPLETED
+
+
+def test_a_settled_or_missing_run_only_closes_its_job(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done = _run(db, RunStatus.COMPLETED)
+    gone = uuid.uuid4()
+    jobs.enqueue(db, "run", gone, group_key=None)
+    db.commit()
+    fake = install_fake_backend(monkeypatch, _fake_exited())
+
+    assert child.main(["run", str(done.id)]) == 0
+    assert child.main(["run", str(gone)]) == 0
+
+    db.expire_all()
+    assert jobs.open_job(db, "run", done.id) is None
+    assert jobs.open_job(db, "run", gone) is None
+    assert fake.created == []
+    assert _settled(db, done).status is RunStatus.COMPLETED
+
+
+class _StoppingFake(FakeComputeBackend):
+    def __init__(self, stop: object) -> None:
+        super().__init__([JobStatusResponse(job_id="x", state="running")])
+        self._stop = stop
+
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+        if callable(self._stop):
+            self._stop()
+        raise run_job.WorkerStopping
+
+
+def test_worker_stopping_exits_one_and_leaves_the_row_running(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run(db, RunStatus.RUNNING)
+    install_fake_backend(monkeypatch, _StoppingFake(stop=None))
+
+    assert child.main(["run", str(run.id)]) == 1
+
+    row = _settled(db, run)
+    assert row.status is RunStatus.RUNNING
+    assert row.completed_at is None
+    assert jobs.open_job(db, "run", run.id) is not None
+
+
+def test_sigterm_outside_the_committed_region_stops_the_run(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run(db, RunStatus.RUNNING)
+    install_fake_backend(
+        monkeypatch,
+        _StoppingFake(stop=lambda: os.kill(os.getpid(), signal.SIGTERM)),
+    )
+    before = signal.getsignal(signal.SIGTERM)
+
+    assert child.main(["run", str(run.id)]) == 1
+
+    assert signal.getsignal(signal.SIGTERM) is before
+    assert _settled(db, run).status is RunStatus.RUNNING
+
+
+def test_sigterm_inside_the_committed_region_finishes_the_callback(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run(db, RunStatus.RUNNING, callback_url="http://listener.invalid/hook")
+    install_fake_backend(monkeypatch, _fake_exited())
+    sent: list[object] = []
+
+    def send(pending: object) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        sent.append(pending)
+
+    monkeypatch.setattr(run_job, "send_pending", send)
+
+    assert child.main(["run", str(run.id)]) == 0
+
+    assert len(sent) == 1
+    assert sent[0] is not None
+    assert _settled(db, run).status is RunStatus.COMPLETED
+
+
+def test_stop_gate_raises_outside_and_is_deferred_inside() -> None:
+    with pytest.raises(run_job.WorkerStopping):
+        run_job.deliver_stop()
+    with run_job.stop_deferred():
+        run_job.deliver_stop()
+    with pytest.raises(run_job.WorkerStopping):
+        run_job.deliver_stop()
+
+
+def _task(db: Session, status: TaskStatus) -> Task:
+    task = Task(
+        id=uuid.uuid4(), kind="upload", status=status, label="t", payload={"k": 1}
+    )
+    db.add(task)
+    jobs.enqueue(db, "task", task.id, group_key=None)
+    db.commit()
+    return task
+
+
+def test_a_task_past_the_attempts_cap_is_settled_failed(db: Session) -> None:
+    task = _task(db, TaskStatus.QUEUED)
+    _set_attempts(db, "task", task.id, TASK_ATTEMPTS_CAP + 1)
+
+    assert child.main(["task", str(task.id)]) == 0
+
+    db.expire_all()
+    row = db.get(Task, task.id)
+    assert row is not None
+    assert row.status is TaskStatus.FAILED
+    assert row.error == f"gave up after {TASK_ATTEMPTS_CAP + 1} attempts"
+    assert row.finished_at is not None
+    assert jobs.open_job(db, "task", task.id) is None
+
+
+def test_a_settled_task_only_closes_its_job(db: Session) -> None:
+    task = _task(db, TaskStatus.SUCCEEDED)
+
+    assert child.main(["task", str(task.id)]) == 0
+
+    db.expire_all()
+    assert jobs.open_job(db, "task", task.id) is None
+
+
+def test_a_task_runs_its_body(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    task = _task(db, TaskStatus.QUEUED)
+    seen: list[dict[str, object]] = []
+
+    def body(payload: dict[str, object]) -> dict[str, object]:
+        seen.append(payload)
+        return {"ok": True}
+
+    monkeypatch.setitem(task_job.TASK_BODIES, "upload", body)
+
+    assert child.main(["task", str(task.id)]) == 0
+
+    db.expire_all()
+    row = db.get(Task, task.id)
+    assert row is not None
+    assert row.status is TaskStatus.SUCCEEDED
+    assert seen == [{"k": 1}]
+    assert jobs.open_job(db, "task", task.id) is None
+
+
+def test_a_crashing_body_other_than_the_task_exits_one(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = _task(db, TaskStatus.QUEUED)
+
+    def boom(*_args: object) -> object:
+        raise RuntimeError
+
+    monkeypatch.setattr(child, "execute_task", boom)
+
+    assert child.main(["task", str(task.id)]) == 1
+
+
+@pytest.mark.parametrize(
+    "argv", [[], ["run"], ["bogus", str(uuid.uuid4())], ["run", "not-a-uuid"]]
+)
+def test_bad_arguments_exit_two(argv: list[str]) -> None:
+    assert child.main(argv) == 2

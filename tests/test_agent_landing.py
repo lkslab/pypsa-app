@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.kernel.workdir import create_session_dir, project_dir
 from pypsa_app.backend.models import AgentMessage, utcnow
 from pypsa_app.backend.services.agent.artifacts import ensure_specs
@@ -18,7 +17,7 @@ from pypsa_app.backend.services.agent.landing import (
     project_networks,
 )
 from tests.helpers.networks import add_network, add_record_network, solved, stamp_record
-from tests.test_agent_bundle import AGENT_PREFIX, KNOWLEDGE_ROOT, _system_session
+from tests.test_agent_bundle import KNOWLEDGE_ROOT, _system_session
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -31,13 +30,7 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory(
-        (agent_router, AGENT_PREFIX),
-        mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
-        knowledge_root=KNOWLEDGE_ROOT,
-    )
+    return app_factory(mode="server", knowledge_root=KNOWLEDGE_ROOT)
 
 
 @pytest.mark.usefixtures("app")

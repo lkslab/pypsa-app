@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from agent import projections
-from agent.registry import RegistryError
 from agent_contract.knowledge import KnowledgeError
+from pypsa_app.backend.agent import projections
+from pypsa_app.backend.agent.registry import RegistryError
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 

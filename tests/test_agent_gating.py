@@ -10,11 +10,12 @@ matrix instead of scattering it across the per-tool test files.
 
 from typing import Any
 
-import httpx
 import pytest
 
-from agent.deps import TurnDeps
-from agent_contract.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
+from runner.percall.models import ExecConfig
+from tests.helpers.agent import bare_deps
 from tests.helpers.agent import tool_names as _tool_names
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -43,12 +44,6 @@ def project() -> ProjectDirInfo:
         workdir=f"/nonexistent/projects/{PROJECT_ID}",
         stage="pre-bundle",
     )
-
-
-@pytest.fixture
-async def http():
-    async with httpx.AsyncClient() as client:
-        yield client
 
 
 BOB_FLOOR = {
@@ -96,10 +91,10 @@ def _exec() -> ExecConfig:
     )
 
 
-async def test_bob_without_a_project_carries_the_floor(http: httpx.AsyncClient) -> None:
+async def test_bob_without_a_project_carries_the_floor() -> None:
     """Bob's floor: the networks listing and the way into the study; the
     scoper's dispatches once the turn carries a knowledge config."""
-    deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
+    deps = bare_deps()
     assert await tool_names(deps, skills=()) == BOB_FLOOR
 
     deps.knowledge = KnowledgeConfig(root="/nonexistent")
@@ -107,13 +102,11 @@ async def test_bob_without_a_project_carries_the_floor(http: httpx.AsyncClient) 
 
 
 async def test_bob_with_a_project_gets_the_analyst_and_workspace_tools(
-    project: ProjectDirInfo, http: httpx.AsyncClient
+    project: ProjectDirInfo,
 ) -> None:
     """A project, no exec, any stage gets the network analyst and the clone
     tools, nothing that reads the checkout or a run."""
-    deps = TurnDeps(
-        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
-    )
+    deps = bare_deps(project=project)
 
     names = await tool_names(deps, skills=())
 
@@ -132,16 +125,12 @@ async def test_bob_with_a_project_gets_the_analyst_and_workspace_tools(
 )
 async def test_bob_reads_the_checkout_with_exec_and_analyses_results_at_post_oracle(
     project: ProjectDirInfo,
-    http: httpx.AsyncClient,
     stage: str,
     exec_on: bool,  # noqa: FBT001 a parametrized case
     expected: set[str],
 ) -> None:
     project.stage = stage  # type: ignore[assignment]
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         exec_config=_exec() if exec_on else None,
     )
@@ -152,15 +141,12 @@ async def test_bob_reads_the_checkout_with_exec_and_analyses_results_at_post_ora
 
 
 async def test_bob_never_sees_the_study_or_diagnosis_tools(
-    project: ProjectDirInfo, http: httpx.AsyncClient
+    project: ProjectDirInfo,
 ) -> None:
     """At his widest, Bob has neither the study's tools nor the diagnostician:
     a fix he could not submit."""
     project.stage = "post-oracle"
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         exec_config=_exec(),
         knowledge=KnowledgeConfig(root="/nonexistent"),
@@ -172,14 +158,10 @@ async def test_bob_never_sees_the_study_or_diagnosis_tools(
     assert "analyse_results" in names
 
 
-async def test_study_tools_hidden_in_bobs_turn(
-    project: ProjectDirInfo, http: httpx.AsyncClient
-) -> None:
+async def test_study_tools_hidden_in_bobs_turn(project: ProjectDirInfo) -> None:
     """Bob's turn (no active agent), even with a project: none of the study
     tools show up."""
-    deps = TurnDeps(
-        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
-    )
+    deps = bare_deps(project=project)
 
     names = await tool_names(deps)
 
@@ -187,14 +169,9 @@ async def test_study_tools_hidden_in_bobs_turn(
     assert ALWAYS_ON_TOOLS <= names
 
 
-async def test_study_tools_present_when_study_active(
-    project: ProjectDirInfo, http: httpx.AsyncClient
-) -> None:
+async def test_study_tools_present_when_study_active(project: ProjectDirInfo) -> None:
     """the study skill exposes every study tool alongside the always-on ones."""
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         skills={"study"},
     )
@@ -206,13 +183,10 @@ async def test_study_tools_present_when_study_active(
 
 
 async def test_report_tools_present_when_playground_active(
-    project: ProjectDirInfo, http: httpx.AsyncClient
+    project: ProjectDirInfo,
 ) -> None:
     """the report tools are Bob's core toolset, so a playground turn has them."""
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         skills={"playground"},
     )
@@ -226,7 +200,7 @@ def test_a_tool_refusal_gets_a_few_retries_before_the_turn_fails() -> None:
     """A tool without its own `retries` falls back to the agent's, so a
     ModelRetry refusal (show_assumptions with no charted data) is corrected
     a few times instead of failing the turn on its second raise."""
-    from agent.tools import TOOL_RETRIES, agent
+    from pypsa_app.backend.agent.tools import TOOL_RETRIES, agent
 
     assert TOOL_RETRIES >= 3
     assert agent._max_tool_retries == TOOL_RETRIES

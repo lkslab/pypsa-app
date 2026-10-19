@@ -129,11 +129,10 @@ class WorkflowCloneRequest(BaseModel):
 
 
 class WorkflowStatusResponse(BaseModel):
-    """A project's workflow clone status, derived from disk and Prefect.
+    """A project's workflow clone status, derived from disk and the latest clone task.
 
-    `failed` reports the last clone attempt's error text, a retry clears it
-    back to `absent` until the clone lands. `branch` is null once the
-    checkout is detached, and always null before `ready`.
+    `failed` carries the last clone attempt's error, and `branch` is null once the
+    checkout is detached and always before `ready`.
     """
 
     status: Literal["absent", "cloning", "ready", "failed"]

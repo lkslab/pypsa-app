@@ -11,7 +11,7 @@ from pypsa_app.backend.schemas.version import (
     VersionResponse,
 )
 from pypsa_app.backend.services.accounts.auth import login_capable_user_exists
-from pypsa_app.backend.services.agent.capability import agent_capability
+from pypsa_app.backend.services.agent.llm import agent_capability
 from pypsa_app.backend.settings import settings
 
 
@@ -63,7 +63,7 @@ def version_response(db: Session) -> VersionResponse:
         runs_enabled=settings.runs_enabled,
         agent=agent.state,
         agent_models=agent.models,
-        exec_enabled=settings.agent_exec_active,
+        exec_enabled=settings.exec_active,
         auth=_auth_capabilities(db),
         sharing=_sharing_capabilities(),
         map_style_url=settings.map_style_url,

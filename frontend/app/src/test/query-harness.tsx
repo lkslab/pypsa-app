@@ -1,5 +1,5 @@
 /**
- * Minimal rig for exercising the hooks in lib/api/queries.ts: a QueryClient with
+ * Minimal rig for exercising the hooks in lib/api/queries/: a QueryClient with
  * retries off, and a fetch stub that records what was asked for. Tests assert on
  * the request that went out and on the cache keys that were invalidated, which
  * is where the interesting behaviour of that module lives.
@@ -180,7 +180,7 @@ export const VERSION: components["schemas"]["VersionResponse"] = {
   mode: "server",
   auth_enabled: true,
   runs_enabled: false,
-  agent: "unavailable" as const,
+  agent: "ready" as const,
   agent_models: [],
   exec_enabled: true,
   auth: {
@@ -222,6 +222,7 @@ export const RUN: components["schemas"]["RunResponse"] = {
   project_id: "p1",
   effective_role: "editor",
   has_config_snapshot: false,
+  cancelling: false,
   monitored: false,
   keep: [],
 }

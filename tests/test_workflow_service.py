@@ -2,31 +2,27 @@
 
 `resolve_workflow_selection` is the choke point every clone path routes
 through, built on the workflow catalog and the default_workflow setting.
-`clone_workflow` and `workflow_status` are exercised against the Prefect test
-harness, since status reads the latest tagged flow run when there is no
+`workflow_status` reads the project's latest clone task when there is no
 checkout on disk yet.
 """
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from prefect import flow
-from prefect.client.orchestration import get_client
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import (
     has_workflow,
     project_dir,
 )
-from pypsa_app.backend.models import Project
+from pypsa_app.backend.models import Project, Task, TaskStatus
 from pypsa_app.backend.services.projects.workflow import (
-    WORKFLOW_CLONE_TAG,
     WorkflowRequestError,
     clone_workflow,
     default_workflow_url,
-    project_tag,
     resolve_workflow_selection,
     workflow_status,
 )
@@ -39,8 +35,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
-
-pytestmark = pytest.mark.prefect
 
 PYPSA_EUR = PROFILES["pypsa-eur"]
 
@@ -255,7 +249,7 @@ async def test_workflow_status_is_ready_with_branch_for_a_branch_checkout(
     project.workflow_sha = git("rev-parse", "HEAD", cwd=project_dir(project))
     db.commit()
 
-    info = await workflow_status(project)
+    info = await workflow_status(db, project)
 
     assert info.status == "ready"
     assert info.branch == "feature"
@@ -276,7 +270,7 @@ async def test_workflow_status_is_ready_for_a_registered_project_with_an_unborn_
     git("init", "-b", "main", cwd=dest)
     assert project.workflow_sha is None
 
-    info = await workflow_status(project)
+    info = await workflow_status(db, project)
 
     assert info.status == "ready"
     assert info.branch is None
@@ -296,53 +290,57 @@ async def test_workflow_status_branch_is_none_for_a_detached_checkout(
     # object needs a refresh to see it before the `ready` gate reads it.
     db.refresh(project)
 
-    info = await workflow_status(project)
+    info = await workflow_status(db, project)
 
     assert info.status == "ready"
     assert info.branch is None
 
 
-async def test_workflow_status_is_absent_with_no_flow_run(db: Session) -> None:
+def _clone_task(
+    db: Session, project: Project, status: TaskStatus, error: str | None = None
+) -> Task:
+    task = Task(
+        kind="clone",
+        status=status,
+        project_id=project.id,
+        payload={"project_id": str(project.id)},
+        error=error,
+    )
+    db.add(task)
+    db.commit()
+    return task
+
+
+async def test_workflow_status_is_absent_with_no_clone_task(db: Session) -> None:
     project = Project(name="p")
     db.add(project)
     db.commit()
 
-    info = await workflow_status(project)
+    info = await workflow_status(db, project)
 
     assert info.status == "absent"
 
 
-@flow
-def _noop_clone() -> None:  # pragma: no cover, never actually run
-    pass
-
-
-async def test_workflow_status_is_cloning_with_a_scheduled_tagged_run(
-    db: Session,
+@pytest.mark.parametrize("status", [TaskStatus.QUEUED, TaskStatus.RUNNING])
+async def test_workflow_status_is_cloning_while_the_clone_task_is_open(
+    db: Session, status: TaskStatus
 ) -> None:
-    """A freshly created flow run defaults to a non-terminal state (PENDING in
-    the app's own vocabulary), the same shape a just-queued clone is in."""
     project = Project(name="p")
     db.add(project)
     db.commit()
+    _clone_task(db, project, status)
 
-    async with get_client() as client:
-        await client.create_flow_run(
-            _noop_clone, tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)]
-        )
-
-    info = await workflow_status(project)
+    info = await workflow_status(db, project)
 
     assert info.status == "cloning"
 
 
-async def test_workflow_status_with_a_git_dir_but_no_sha_reads_the_tagged_run(
+async def test_workflow_status_with_a_git_dir_but_no_sha_reads_the_clone_task(
     db: Session, tmp_path: Path
 ) -> None:
-    """A `.git` dir lands (`git init`) well before the clone's fetch
-    finishes and its sha is written, so a project caught in that window
-    must fall through to the tagged flow run rather than reading `ready`
-    off the half-materialized checkout."""
+    """A `.git` dir lands before the clone's sha is written, so a project caught in that
+    window falls through to the clone task rather than reading `ready`.
+    """
     project = Project(name="p")
     db.add(project)
     db.commit()
@@ -350,13 +348,9 @@ async def test_workflow_status_with_a_git_dir_but_no_sha_reads_the_tagged_run(
     dest.mkdir(parents=True)
     git("init", "-b", "main", cwd=dest)
     assert project.workflow_sha is None
+    _clone_task(db, project, TaskStatus.RUNNING)
 
-    async with get_client() as client:
-        await client.create_flow_run(
-            _noop_clone, tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)]
-        )
-
-    info = await workflow_status(project)
+    info = await workflow_status(db, project)
 
     assert info.status == "cloning"
 
@@ -388,34 +382,49 @@ def test_a_registered_checkout_without_a_sha_is_ready(
     assert has_workflow(project)
 
 
-async def test_workflow_status_is_failed_for_a_completed_run_whose_result_errors(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (TaskStatus.FAILED, "repository not found"),
+        (TaskStatus.CANCELLED, "Task was cancelled"),
+    ],
+)
+async def test_workflow_status_is_failed_for_a_failed_or_cancelled_clone(
+    db: Session, status: TaskStatus, error: str
 ) -> None:
-    """The mapping from a completed run's own error-shaped result, isolated
-    from actually running and persisting a flow. The tagged lookup is real,
-    only the terminal task-status read is stubbed."""
-    from pypsa_app.backend.schemas.task import TaskStatusResponse
-    from pypsa_app.backend.tasks import dispatch as dispatch_module
-
     project = Project(name="p")
     db.add(project)
     db.commit()
+    _clone_task(db, project, status, error="repository not found")
 
-    async with get_client() as client:
-        await client.create_flow_run(
-            _noop_clone, tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)]
-        )
-
-    async def _fake_status(task_id: str, _flow_run: object) -> TaskStatusResponse:
-        return TaskStatusResponse(
-            task_id=task_id,
-            state="SUCCESS",
-            result={"status": "error", "error": "repository not found"},
-        )
-
-    monkeypatch.setattr(dispatch_module, "status_from_flow_run", _fake_status)
-
-    info = await workflow_status(project)
+    info = await workflow_status(db, project)
 
     assert info.status == "failed"
-    assert info.error == "repository not found"
+    assert info.error == error
+
+
+async def test_workflow_status_is_absent_for_a_succeeded_clone_missing_on_disk(
+    db: Session,
+) -> None:
+    project = Project(name="p")
+    db.add(project)
+    db.commit()
+    _clone_task(db, project, TaskStatus.SUCCEEDED)
+
+    info = await workflow_status(db, project)
+
+    assert info.status == "absent"
+
+
+async def test_workflow_status_reads_the_newest_clone_task(db: Session) -> None:
+    project = Project(name="p")
+    db.add(project)
+    db.commit()
+    old = _clone_task(db, project, TaskStatus.FAILED, error="boom")
+    old.created_at = old.created_at - timedelta(minutes=5)
+    db.commit()
+    _clone_task(db, project, TaskStatus.RUNNING)
+
+    info = await workflow_status(db, project)
+
+    assert info.status == "cloning"

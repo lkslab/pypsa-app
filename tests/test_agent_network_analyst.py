@@ -1,18 +1,16 @@
 """The network analyst: reads a network by record path through the app and
 renders its charts from the chart sources.
 
-The analyst's model is scripted; the network listing, the render route and the
-specs back-channel are stubbed by respx. No exec config and no workdir: the
-analyst must work for a network the user brought.
+The analyst's model is scripted; the network listing, the chart render and the
+specs read are stubbed at the services the tools call. No exec config and no
+workdir: the analyst must work for a network the user brought.
 """
 
 import asyncio
 import json
 from http import HTTPStatus
 
-import httpx
 import pytest
-import respx
 from pydantic_ai.messages import (
     ModelResponse,
     RetryPromptPart,
@@ -22,23 +20,34 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.artifact_tools import SPECS_HEADING
-from agent.deps import TurnDeps
-from agent.nested_agents import SUBAGENTS
-from agent.network_analyst import (
+from pypsa_app.backend.agent import chart_tools
+from pypsa_app.backend.agent.artifact_tools import SPECS_HEADING
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.nested_agents import SUBAGENTS
+from pypsa_app.backend.agent.network_analyst import (
     NETWORK_INSTRUCTIONS,
     NetworkBrief,
     NetworkFailure,
     network_agent,
     run_network_analyst,
 )
-from agent_contract.schemas import ProjectDirInfo
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.schemas.agent import ChartPart
+from pypsa_app.backend.schemas.charts import (
+    ChartDefinition,
+    ChartLint,
+    ChartRenderRequest,
+    ChartRenderResponse,
+)
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
+from pypsa_app.backend.services.agent import artifacts, workdir_actions
+from pypsa_app.backend.services.agent.results import AgentNetworkListed
+from pypsa_app.backend.services.agent.turn_sink import NewPart
+from tests.helpers.agent import deps_for
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 NETWORK_ID = "22222222-2222-2222-2222-222222222222"
 OTHER_ID = "33333333-3333-3333-3333-333333333333"
-BASE = "http://app:8000/api/v1/agent"
-RENDER_URL = "http://app:8000/api/v1/charts/render"
 
 
 def _directive(body: dict) -> str:
@@ -51,7 +60,8 @@ def _rendered(body: dict) -> dict[str, object]:
     return {
         "definition": {
             "source": body["source"],
-            "form": body.get("form"),
+            # The source's own form when the request named none.
+            "form": body.get("form") or "default",
             "query": body.get("query") or {},
             "networks": body["networks"],
             "facet": body.get("facet"),
@@ -93,53 +103,76 @@ def _listing(*, solved: bool) -> list[dict]:
     ]
 
 
-def _mock_listing(*, solved: bool) -> respx.Route:
-    return respx.get(f"{BASE}/networks").mock(
-        return_value=httpx.Response(200, json=_listing(solved=solved))
+def _serve_listing(monkeypatch: pytest.MonkeyPatch, rows: list[dict]) -> None:
+    monkeypatch.setattr(
+        workdir_actions,
+        "list_networks",
+        lambda _access: [AgentNetworkListed.model_validate(row) for row in rows],
     )
 
 
-def _mock_pair(*, other_solved: bool = True) -> respx.Route:
+def _mock_listing(monkeypatch: pytest.MonkeyPatch, *, solved: bool) -> None:
+    _serve_listing(monkeypatch, _listing(solved=solved))
+
+
+def _mock_pair(monkeypatch: pytest.MonkeyPatch, *, other_solved: bool = True) -> None:
     """Two networks: `mine` solved, `other` as asked."""
     other = {**_listing(solved=other_solved)[0], "path": OTHER_ID, "name": "other"}
-    return respx.get(f"{BASE}/networks").mock(
-        return_value=httpx.Response(200, json=[*_listing(solved=True), other])
-    )
+    _serve_listing(monkeypatch, [*_listing(solved=True), other])
 
 
-def _mock_specs(status: int = HTTPStatus.OK) -> respx.Route:
-    body = {"name": "specs.yaml", "content": "schema_version: '1'\nkeys: {}\n"}
-    return respx.get(f"{BASE}/artifacts/specs.yaml").mock(
-        return_value=httpx.Response(
-            status, json=body if status == HTTPStatus.OK else {}
-        )
-    )
+def _mock_specs(monkeypatch: pytest.MonkeyPatch, *, readable: bool = True) -> None:
+    def read(_session: object, name: str) -> str:
+        assert name == "specs.yaml"
+        if not readable:
+            raise DomainError("Artifact not found", status_code=HTTPStatus.NOT_FOUND)
+        return "schema_version: '1'\nkeys: {}\n"
+
+    monkeypatch.setattr(artifacts, "read_artifact", read)
 
 
-def _mock_render(*, refuse: set[str] = frozenset()) -> respx.Route:
-    def respond(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
+class _Render:
+    """The chart service stand-in: the requests it rendered, as JSON bodies."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+
+def _mock_render(
+    monkeypatch: pytest.MonkeyPatch, *, refuse: frozenset[str] = frozenset()
+) -> _Render:
+    render = _Render()
+
+    def respond(_project: object, request: ChartRenderRequest) -> ChartRenderResponse:
+        body = request.model_dump(mode="json")
         if body["source"] in refuse:
-            return httpx.Response(
-                422, json={"detail": f"{body['source']}: no bus has coordinates"}
+            raise DomainError(
+                f"{body['source']}: no bus has coordinates", status_code=422
             )
-        return httpx.Response(200, json=_rendered(body))
+        render.calls.append(body)
+        rendered = _rendered(body)
+        return ChartRenderResponse.model_construct(
+            definition=ChartDefinition.model_construct(**rendered["definition"]),
+            spec=None,
+            networks=[],
+            directive=rendered["directive"],
+            title=rendered["title"],
+            lint=ChartLint.model_validate(rendered["lint"]),
+        )
 
-    return respx.post(RENDER_URL).mock(side_effect=respond)
+    monkeypatch.setattr(chart_tools, "render_chart_response", respond)
+    return render
 
 
 @pytest.fixture
-async def deps():
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            project=ProjectDirInfo(
-                project_id=PROJECT_ID, workdir=f"/nonexistent/projects/{PROJECT_ID}"
-            ),
-            events=asyncio.Queue(),
-        )
+def deps(engine_db) -> TurnDeps:
+    return deps_for(
+        engine_db,
+        project=ProjectDirInfo(
+            project_id=PROJECT_ID, workdir=f"/nonexistent/projects/{PROJECT_ID}"
+        ),
+        events=asyncio.Queue(),
+    )
 
 
 def _last_part(messages, tool_name: str, part_type: type):
@@ -159,20 +192,20 @@ def _final(info: AgentInfo, kind: str, data: dict) -> ModelResponse:
     return ModelResponse(parts=[ToolCallPart(tool_name=tool_name, args=data)])
 
 
-def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
-    """The chart chips the analyst announced; the forwarded tool calls are
-    `run_nested`'s business and left out."""
+def _drain(deps: TurnDeps) -> list[ChartPart]:
+    """The chart chips the analyst's renders add to the message; the other
+    forwarded events are `run_nested`'s business and left out."""
     assert deps.events is not None
-    events = []
+    chips = []
     while not deps.events.empty():
         event = deps.events.get_nowait()
-        if event[0] == "chart":
-            events.append(event)
-    return events
+        if isinstance(event, NewPart) and isinstance(event.part, ChartPart):
+            chips.append(event.part)
+    return chips
 
 
-def _posted(route: respx.Route) -> list[dict]:
-    return [json.loads(c.request.content) for c in route.calls]
+def _posted(render: _Render) -> list[dict]:
+    return render.calls
 
 
 def _sweep(charts: list[tuple[str, str | None]], *, gaps: list[str] | None = None):
@@ -227,13 +260,12 @@ def _sweep(charts: list[tuple[str, str | None]], *, gaps: list[str] | None = Non
     return model_fn
 
 
-@respx.mock
 async def test_an_unsolved_network_gets_the_two_structural_charts(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mock_listing(solved=False)
-    _mock_specs()
-    render = _mock_render()
+    _mock_listing(monkeypatch, solved=False)
+    _mock_specs(monkeypatch)
+    render = _mock_render(monkeypatch)
     model = FunctionModel(_sweep(UNSOLVED_SET))
 
     with network_agent.override(model=model):
@@ -247,20 +279,18 @@ async def test_an_unsolved_network_gets_the_two_structural_charts(
     assert [(b["source"], b["form"]) for b in _posted(render)] == UNSOLVED_SET
     assert all(b["networks"] == [NETWORK_ID] for b in _posted(render))
     assert brief.figures[0].directive.startswith("::chart{")
-    events = _drain(deps)
-    assert [e[0] for e in events] == ["chart"] * 2
-    assert events[0][1]["anchor"] == "net-structure"
-    assert events[0][1]["directive"] == brief.figures[0].directive
-    assert events[0][1]["project_id"] == PROJECT_ID
+    chips = _drain(deps)
+    assert len(chips) == 2
+    assert [c.directive for c in chips] == [f.directive for f in brief.figures]
+    assert str(chips[0].project_id) == PROJECT_ID
 
 
-@respx.mock
 async def test_a_solved_network_gets_the_flows_and_the_dispatch_too(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mock_listing(solved=True)
-    _mock_specs()
-    render = _mock_render()
+    _mock_listing(monkeypatch, solved=True)
+    _mock_specs(monkeypatch)
+    render = _mock_render(monkeypatch)
     model = FunctionModel(_sweep(SOLVED_SET))
 
     with network_agent.override(model=model):
@@ -274,13 +304,12 @@ async def test_a_solved_network_gets_the_flows_and_the_dispatch_too(
     assert len(_drain(deps)) == 4
 
 
-@respx.mock
 async def test_a_solved_only_source_is_refused_locally_on_an_unsolved_network(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mock_listing(solved=False)
-    _mock_specs()
-    render = _mock_render()
+    _mock_listing(monkeypatch, solved=False)
+    _mock_specs(monkeypatch)
+    render = _mock_render(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -303,11 +332,12 @@ async def test_a_solved_only_source_is_refused_locally_on_an_unsolved_network(
     assert not render.calls
 
 
-@respx.mock
-async def test_a_render_before_get_network_is_refused(deps: TurnDeps) -> None:
-    _mock_listing(solved=True)
-    _mock_specs()
-    render = _mock_render()
+async def test_a_render_before_get_network_is_refused(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_listing(monkeypatch, solved=True)
+    _mock_specs(monkeypatch)
+    render = _mock_render(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -328,13 +358,12 @@ async def test_a_render_before_get_network_is_refused(deps: TurnDeps) -> None:
     assert not render.calls
 
 
-@respx.mock
 async def test_a_refused_render_comes_back_as_an_error_to_fix(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mock_listing(solved=True)
-    _mock_specs()
-    _mock_render(refuse={"capacity_map"})
+    _mock_listing(monkeypatch, solved=True)
+    _mock_specs(monkeypatch)
+    _mock_render(monkeypatch, refuse=frozenset({"capacity_map"}))
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -359,10 +388,11 @@ async def test_a_refused_render_comes_back_as_an_error_to_fix(
     assert _drain(deps) == []
 
 
-@respx.mock
-async def test_an_unknown_network_is_reported(deps: TurnDeps) -> None:
-    _mock_listing(solved=True)
-    _mock_specs()
+async def test_an_unknown_network_is_reported(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_listing(monkeypatch, solved=True)
+    _mock_specs(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -386,10 +416,11 @@ async def test_an_empty_network_id_fails_without_a_model(deps: TurnDeps) -> None
     assert outcome == NetworkFailure(error="no network path given")
 
 
-@respx.mock
-async def test_the_request_and_the_specs_frame_the_analyst(deps: TurnDeps) -> None:
-    _mock_listing(solved=True)
-    _mock_specs()
+async def test_the_request_and_the_specs_frame_the_analyst(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_listing(monkeypatch, solved=True)
+    _mock_specs(monkeypatch)
     seen: dict[str, str] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -410,10 +441,11 @@ async def test_the_request_and_the_specs_frame_the_analyst(deps: TurnDeps) -> No
     assert "no keys settled yet" in prompt
 
 
-@respx.mock
-async def test_an_unreadable_specs_leaves_the_framing_out(deps: TurnDeps) -> None:
-    _mock_listing(solved=True)
-    _mock_specs(HTTPStatus.NOT_FOUND)
+async def test_an_unreadable_specs_leaves_the_framing_out(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_listing(monkeypatch, solved=True)
+    _mock_specs(monkeypatch, readable=False)
     seen: dict[str, str] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -431,7 +463,9 @@ def test_the_analyst_is_registered_for_the_context_tab() -> None:
 
     assert spec.agent is network_agent
     assert spec.instructions == NETWORK_INSTRUCTIONS
-    assert spec.source == "src/agent/context/agents/network_analyst.md"
+    assert (
+        spec.source == "src/pypsa_app/backend/agent/context/agents/network_analyst.md"
+    )
     assert (
         list(SUBAGENTS).index("network_analyst")
         == list(SUBAGENTS).index("results_analyst") + 1
@@ -474,11 +508,12 @@ def test_the_instructions_keep_time_off_bars_and_read_the_lint() -> None:
     assert "facet" in text
 
 
-@respx.mock
-async def test_a_set_is_compared_then_the_reference_is_charted(deps: TurnDeps) -> None:
-    _mock_pair()
-    _mock_specs()
-    render = _mock_render()
+async def test_a_set_is_compared_then_the_reference_is_charted(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_pair(monkeypatch)
+    _mock_specs(monkeypatch)
+    render = _mock_render(monkeypatch)
     plan = [
         ("net-capacity", "statistics", "bar", "network", [NETWORK_ID, OTHER_ID]),
         ("net-cost", "statistics", "stacked_bar", "network", [NETWORK_ID, OTHER_ID]),
@@ -529,18 +564,20 @@ async def test_a_set_is_compared_then_the_reference_is_charted(deps: TurnDeps) -
         ("network", [NETWORK_ID, OTHER_ID]),
         (None, [NETWORK_ID]),
     ]
-    assert [e[1]["anchor"] for e in _drain(deps)] == [
-        "net-capacity",
-        "net-cost",
-        "net-structure",
+    # One chip per render, in order (net-capacity, net-cost, net-structure).
+    assert [(c.definition.source, c.definition.form) for c in _drain(deps)] == [
+        ("statistics", "bar"),
+        ("statistics", "stacked_bar"),
+        ("conversion_graph", "default"),
     ]
 
 
-@respx.mock
-async def test_a_network_outside_the_set_is_refused_locally(deps: TurnDeps) -> None:
-    _mock_pair()
-    _mock_specs()
-    render = _mock_render()
+async def test_a_network_outside_the_set_is_refused_locally(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_pair(monkeypatch)
+    _mock_specs(monkeypatch)
+    render = _mock_render(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -568,13 +605,12 @@ async def test_a_network_outside_the_set_is_refused_locally(deps: TurnDeps) -> N
     assert not render.calls
 
 
-@respx.mock
 async def test_a_solved_only_source_is_refused_with_an_unsolved_member(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mock_pair(other_solved=False)
-    _mock_specs()
-    render = _mock_render()
+    _mock_pair(monkeypatch, other_solved=False)
+    _mock_specs(monkeypatch)
+    render = _mock_render(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:

@@ -15,6 +15,7 @@ from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
+    Job,
     Project,
     ProjectMember,
     ProjectRole,
@@ -23,6 +24,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.agent import AgentMessageCreate
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import session as session_service
 from pypsa_app.backend.services.agent.session import apply_generated_title
 from pypsa_app.backend.services.agent.skills import close_study
@@ -30,10 +32,12 @@ from pypsa_app.backend.services.agent.turn_open import (
     AssistantUnavailableError,
     TurnInProgressError,
     open_interactive_turn,
-    open_regenerate_turn,
 )
-from pypsa_app.backend.settings import settings
-from tests.helpers.agent import seed_first_exchange_session
+from tests.helpers.agent import (
+    open_interactive,
+    open_regenerate,
+    seed_first_exchange_session,
+)
 from tests.helpers.agent_llm import stub_models_fetch
 
 
@@ -47,8 +51,6 @@ def app(app_factory, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     stub_models_fetch(monkeypatch, {"data": [{"id": "stub-model"}]})
     return app_factory(
         mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
         agent_llm_api_key="sk-test",
     )
 
@@ -69,15 +71,14 @@ def _session(db: Session, user: User, **kwargs: object) -> AgentSession:
     return session
 
 
-def test_open_interactive_turn_while_a_message_streams_raises_and_adds_no_rows(
-    db: Session,
+@pytest.mark.parametrize("status", ["queued", "streaming"])
+def test_open_interactive_turn_while_a_message_is_open_raises_and_adds_no_rows(
+    db: Session, status: str
 ) -> None:
     user = _user(db)
     session = _session(db, user)
     db.add(
-        AgentMessage(
-            session_id=session.id, role="assistant", parts={}, status="streaming"
-        )
+        AgentMessage(session_id=session.id, role="assistant", parts={}, status=status)
     )
     db.commit()
 
@@ -93,22 +94,27 @@ def test_open_interactive_turn_while_a_message_streams_raises_and_adds_no_rows(
 # --- uq_agent_messages_streaming: the model-level index directly -----------
 
 
-def test_streaming_index_rejects_a_second_streaming_row_in_one_session(
-    db: Session,
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("streaming", "streaming"),
+        ("queued", "queued"),
+        ("queued", "streaming"),
+        ("streaming", "queued"),
+    ],
+)
+def test_streaming_index_rejects_a_second_open_row_in_one_session(
+    db: Session, first: str, second: str
 ) -> None:
     user = _user(db)
     session = _session(db, user)
     db.add(
-        AgentMessage(
-            session_id=session.id, role="assistant", parts={}, status="streaming"
-        )
+        AgentMessage(session_id=session.id, role="assistant", parts={}, status=first)
     )
     db.commit()
 
     db.add(
-        AgentMessage(
-            session_id=session.id, role="assistant", parts={}, status="streaming"
-        )
+        AgentMessage(session_id=session.id, role="assistant", parts={}, status=second)
     )
     with pytest.raises(IntegrityError):
         db.commit()
@@ -165,15 +171,30 @@ def test_streaming_index_allows_a_second_non_streaming_row_in_one_session(
     assert len(db.scalars(select(AgentMessage)).all()) == 2
 
 
+def test_open_interactive_turn_queues_the_reply_with_its_turn_job(db: Session) -> None:
+    session = _session(db, _user(db))
+    message_id = uuid.uuid4()
+
+    open_interactive_turn(db, session, "hello", message_id)
+
+    reply = db.get(AgentMessage, message_id)
+    assert reply is not None
+    assert reply.status == "queued"
+    job = db.scalars(select(Job).where(Job.kind == "turn")).one()
+    assert (job.ref_id, job.group_key, job.done_at) == (
+        message_id,
+        f"session:{session.id}",
+        None,
+    )
+
+
 def test_open_interactive_turn_titles_session_history_ends_with_user_message(
     db: Session,
 ) -> None:
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
 
-    spec = open_interactive_turn(
-        db, session, "  What is\n the peak   load?  ", uuid.uuid4()
-    )
+    spec = open_interactive(db, session, "  What is\n the peak   load?  ")
 
     assert session.name == "What is the peak load?"
     # The new pair's own user message is the prompt, not history: the very
@@ -184,7 +205,7 @@ def test_open_interactive_turn_titles_session_history_ends_with_user_message(
         message.status = "complete"
     db.commit()
 
-    spec_again = open_interactive_turn(db, session, "and now?", uuid.uuid4())
+    spec_again = open_interactive(db, session, "and now?")
 
     assert session.name == "What is the peak load?", "only the first message titles"
     assert spec_again.history[-1] == {
@@ -194,13 +215,12 @@ def test_open_interactive_turn_titles_session_history_ends_with_user_message(
     }
 
 
-def test_open_interactive_turn_when_the_capability_is_disabled_raises(
+def test_open_interactive_turn_without_a_usable_model_raises(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = _user(db)
     session = _session(db, user)
-    monkeypatch.setattr(settings, "agent_service_url", None)
-    monkeypatch.setattr(settings, "agent_service_secret", None)
+    monkeypatch.setattr(llm, "allowed_models", lambda _db: [])
 
     with pytest.raises(AssistantUnavailableError):
         open_interactive_turn(db, session, "hello", uuid.uuid4())
@@ -353,7 +373,7 @@ def test_a_skill_post_loads_and_marks_the_skill_on_session_and_spec(
 ) -> None:
     session = _session(db, _user(db))
 
-    spec = open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
+    spec = open_interactive(db, session, "hi", skill="study")
 
     assert session.skills == ["study"]
     assert session.invoked_skills == ["study"]
@@ -367,7 +387,7 @@ def test_a_later_plain_turn_still_carries_the_skill_and_its_mark(db: Session) ->
     open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
     _settle_rows(db)
 
-    spec = open_interactive_turn(db, session, "and now?", uuid.uuid4())
+    spec = open_interactive(db, session, "and now?")
 
     assert spec.skills == ("study",)
     assert spec.invoked_skills == ("study",)
@@ -378,7 +398,7 @@ def test_the_user_row_stores_the_skill_part_and_a_blank_invocation_prompts_slash
 ) -> None:
     session = _session(db, _user(db))
 
-    spec = open_interactive_turn(db, session, "  ", uuid.uuid4(), skill="study")
+    spec = open_interactive(db, session, "  ", skill="study")
 
     assert spec.prompt == "/study"
     assert _user_row(db).parts["parts"] == [{"type": "skill", "name": "study"}]
@@ -400,7 +420,7 @@ def test_a_blank_invocation_is_history_as_slash_study(db: Session) -> None:
     open_interactive_turn(db, session, "", uuid.uuid4(), skill="study")
     _settle_rows(db)
 
-    spec = open_interactive_turn(db, session, "next", uuid.uuid4())
+    spec = open_interactive(db, session, "next")
 
     assert spec.history[0] == {"kind": "text", "role": "user", "content": "/study"}
 
@@ -420,7 +440,7 @@ def test_regenerating_an_invocation_keeps_the_prompt(db: Session) -> None:
     db.refresh(session)
     reply = next(m for m in session.messages if m.role == "assistant")
 
-    spec = open_regenerate_turn(db, session, reply.id, uuid.uuid4())
+    spec = open_regenerate(db, session, reply.id)
 
     assert spec.prompt == "/study"
     assert spec.invoked_skills == ("study",)
@@ -450,7 +470,7 @@ def test_close_study_clears_both_lists(db: Session) -> None:
 def test_invoking_an_already_loaded_skill_only_adds_the_mark(db: Session) -> None:
     session = _session(db, _user(db), skills=["study"])
 
-    spec = open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
+    spec = open_interactive(db, session, "hi", skill="study")
 
     assert session.skills == ["study"]
     assert spec.invoked_skills == ("study",)

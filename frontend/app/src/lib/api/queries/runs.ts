@@ -87,6 +87,7 @@ export function useResolvedRun(runId: string, fallbackStatus?: RunStatus | null)
     startedAt: source?.started_at,
     completedAt: source?.completed_at,
     exitCode: source?.exit_code,
+    cancelling: source?.cancelling ?? false,
   }
 }
 

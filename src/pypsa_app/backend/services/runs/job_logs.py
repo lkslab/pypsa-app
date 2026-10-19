@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs.cause import cause_line, classify
 from pypsa_app.backend.services.runs.compute import ComputeError
-from pypsa_app.backend.services.runs.record import TAIL_BYTES, TAIL_HEADER
+from pypsa_app.backend.services.runs.record import TAIL_HEADER
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 MAX_LOG_FILES = 3
 MAX_JOB_LOG_FILES = 2
+TAIL_BYTES = 4096
 ENRICH_BUDGET_SECONDS = 30.0
 
 

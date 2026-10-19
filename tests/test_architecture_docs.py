@@ -168,6 +168,24 @@ def test_forbidden_contract_under_one_parent_renders_open_surface(
     assert "pkg.lib.hidden" not in surface
 
 
+def test_nested_forbidden_module_keeps_its_parent_child_open(tmp_path: Path) -> None:
+    pyproject = _FORBIDDEN_PYPROJECT.replace(
+        '["pkg.lib.secret", "pkg.lib.hidden"]',
+        '["pkg.lib.secret", "pkg.lib.sub.vm"]',
+    )
+    _scaffold(tmp_path, pyproject)
+    _write_module(tmp_path / "src" / "pkg" / "lib" / "__init__.py", "lib.")
+    _write_module(tmp_path / "src" / "pkg" / "lib" / "secret.py", "secret.")
+    _write_module(tmp_path / "src" / "pkg" / "lib" / "open_one.py", "open one.")
+    _write_module(tmp_path / "src" / "pkg" / "lib" / "sub" / "__init__.py", "sub.")
+    _write_module(tmp_path / "src" / "pkg" / "lib" / "sub" / "vm.py", "vm.")
+    doc = generate_architecture_docs(root=tmp_path)
+    (surface,) = [ln for ln in doc.splitlines() if ln.startswith("- Open surface:")]
+    assert "`pkg.lib.sub`" in surface
+    assert "`pkg.lib.open_one`" in surface
+    assert "pkg.lib.secret" not in surface
+
+
 def test_real_runner_toolkit_open_surface_lists_public_modules() -> None:
     doc = generate_architecture_docs(root=REPO_ROOT)
     section = doc.split("### runner-toolkit", 1)[1].split("\n### ", 1)[0]

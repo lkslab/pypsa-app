@@ -18,7 +18,7 @@ const AUTH: AuthState = {
   user: null,
   version: { ...VERSION, version: "2026.9.0", pypsa_version: "0.35" },
   runsEnabled: true,
-  agent: "unavailable",
+  agent: "unconfigured",
   agentModels: [],
   execEnabled: false,
   setupRequired: false,

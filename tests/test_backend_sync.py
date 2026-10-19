@@ -1,9 +1,8 @@
 """Startup backend-sync: the DB half (`sync_backends`) and the registry it
 feeds (`BackendRegistry.load`), plus dispatch by type (`compute_backend_for`).
 
-Boot does not probe any compute backend. `/health`'s `checks["runs"]`
-(`tests/test_health.py`) reports the resolved run runtime straight from
-config, no round trip.
+Boot does not probe any compute backend. `/health`'s `checks["exec_host"]`
+(`tests/test_health.py`) asks the exec host itself, outside this module.
 
 The lifespan assertion (a real `create_app` run populating
 `app.state.backend_registry`) lives in `test_run_reconcile.py`, extending its
@@ -22,7 +21,6 @@ from pypsa_app.backend.services.runs.access import default_backend
 from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
-    RunsProbe,
     is_local_backend,
     load_configured_backends,
     sync_backends,
@@ -36,7 +34,6 @@ from pypsa_app.backend.services.runs.compute import ComputeError, compute_backen
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.settings import settings
-from tests.helpers.settings import settings_override
 
 
 @pytest.fixture
@@ -257,11 +254,11 @@ def test_load_configured_backends_retires_an_entry_removed_from_the_file(
     assert registry.get_backend(cluster.id) is None
 
 
-def test_load_configured_backends_has_no_sentinel_without_a_run_runtime(
+def test_load_configured_backends_has_no_sentinel_without_an_exec_runtime(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "mode", "server")
-    monkeypatch.setattr(settings, "run_runtime", "disabled")
+    monkeypatch.setattr(settings, "exec_runtime", "disabled")
 
     rows = load_configured_backends(db, BackendRegistry())
 
@@ -354,33 +351,3 @@ def test_load_on_an_unrelated_backend_id_is_a_noop() -> None:
     registry.load([])
 
     assert registry.get_backend(uuid.uuid4()) is None
-
-
-# --- RunsProbe ---------------------------------------------------------------
-
-SERVER = {
-    "mode": "server",
-    "database_url": "postgresql://x/y",
-    "redis_url": "redis://localhost:6379/0",
-}
-
-
-@pytest.mark.parametrize(
-    ("overrides", "check"),
-    [
-        ({"mode": "local"}, {"status": "healthy", "detail": "unsafe-process"}),
-        (SERVER, {"status": "healthy", "detail": "disabled"}),
-        (
-            SERVER | {"run_runtime": "unsafe-process"},
-            {"status": "unconfined", "detail": "unsafe-process"},
-        ),
-    ],
-    ids=["local", "server-default", "server-unsafe-process"],
-)
-async def test_runs_probe_reports_the_resolved_runtime(
-    overrides: dict[str, object], check: dict[str, str]
-) -> None:
-    settings_override(**overrides)
-
-    assert RunsProbe.name == "runs"
-    assert await RunsProbe().check() == check

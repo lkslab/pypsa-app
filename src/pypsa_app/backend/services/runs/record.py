@@ -1,25 +1,19 @@
 """Projects the backend's event stream onto ``run_jobs`` rows.
 
-``apply_events`` is the one place that turns the JSONL events
-``runner.events.parse_events`` returns into ``RunJob`` row mutations,
-called by the run flow's monitor tick (``tasks/run_flow.py``) on every drain
-of a run's events tail. Rows are keyed by ``(run_id, snakemake_job_id)`` and
-every field write is a plain assignment, so replaying the same events twice
-(the offset-based tail can re-deliver a chunk it already applied) leaves the
-rows exactly as a single application would.
+``apply_events`` turns the JSONL events ``runner.events.parse_events`` returns into
+``RunJob`` row mutations on every drain of a run's events tail. Every field write is a
+plain assignment, so replaying a chunk the offset-based tail re-delivered leaves the
+rows as a single application would.
 
-The rest of the module reads those rows back: ``job_rows`` and
-``rule_aggregates`` back the jobs API route, ``failed_job_of`` backs
-``RunResponse.failed_job`` (Task 5), each over the same ``Run.jobs``
-relationship ``apply_events`` writes through.
+The rest of the module reads those rows back, ``job_rows`` and ``rule_aggregates`` for
+the jobs API route and ``failed_job_of`` for ``RunResponse.failed_job``.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -29,6 +23,18 @@ from pypsa_app.backend.services.runs.cause import (
     VERDICT_HEADER,
     SchedulerVerdict,
     classify,
+)
+from runner.events import (
+    SCHEMA_VERSION,
+    Benchmark,
+    Error,
+    JobError,
+    JobFinished,
+    JobInfo,
+    JobStarted,
+    Progress,
+    Rulegraph,
+    WorkflowStarted,
 )
 
 if TYPE_CHECKING:
@@ -47,72 +53,13 @@ _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP colu
 # Opens every section of a traceback built from rule log tails (`job_logs`).
 TAIL_HEADER = "== tail of "
 
-# Must match the plugin's `TAIL_BYTES`.
-TAIL_BYTES = 4096
-
-# Kept in step with the logger plugin's copy, which cannot import this module.
-# Mirrors the plugin's external job id validation; fits `scheduler_job_id`.
-_EXTERNAL_JOBID = re.compile(r"[0-9]+(_[0-9]+)?")
-_EXTERNAL_JOBID_MAX = 64
-_FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
-_ERROR_HEADER = re.compile(r'(\w+)(?: in rule \S+)?(?: in file "[^"]*", line \d+)?[:.]')
-
-# Maps the plugin's lowercase wire values to the StrEnum members. Any other
-# value, including a missing key, is left for the caller to leave untouched.
+# Maps the plugin's lowercase wire values to the StrEnum members.
 _CACHE_OUTCOMES = {"hit": RunJobCache.HIT, "stored": RunJobCache.STORED}
 
 
-def _parse_ts(value: object) -> datetime | None:
-    """ISO 8601 UTC (as the plugin writes it) -> naive UTC datetime.
-
-    None for anything not a well-formed timestamp string, so a malformed or
-    missing ``ts`` degrades to "unknown time" rather than raising.
-    """
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
-    return parsed
-
-
-def _opt_str(value: object) -> str | None:
-    return None if value is None else str(value)
-
-
-def _opt_text(value: object) -> str | None:
-    return value if isinstance(value, str) else None
-
-
-def _first_log_path(value: object) -> str | None:
-    if isinstance(value, list) and value:
-        first = value[0]
-        return first if isinstance(first, str) else None
-    return None
-
-
-def _log_paths(value: object) -> list[str]:
-    """The string entries of an event's `log` list, deduped, order kept."""
-    if not isinstance(value, list):
-        return []
-    return list(dict.fromkeys(entry for entry in value if isinstance(entry, str)))
-
-
-def _external_jobid(value: object) -> str | None:
-    """The scheduler's own id for the job, from the event's `aux` data.
-
-    A remote executor (slurm, cluster-generic) puts it there as
-    `external_jobid`; a local run has none.
-    """
-    if not isinstance(value, dict):
-        return None
-    jobid = value.get("external_jobid")
-    if isinstance(jobid, bool) or not isinstance(jobid, str | int):
-        return None
-    return str(jobid) or None
+def _naive(ts: datetime) -> datetime:
+    """An aware timestamp as naive UTC, for the TIMESTAMP columns."""
+    return ts.astimezone(UTC).replace(tzinfo=None)
 
 
 @dataclass(frozen=True)
@@ -127,6 +74,15 @@ class FailedJobLogs:
     job: RunJob
     log_paths: list[str]
     external_jobid: str | None = None
+
+
+@dataclass(frozen=True)
+class Applied:
+    """What `apply_events` leaves for its caller."""
+
+    failures: list[FailedJobLogs]
+    # A header version other than `SCHEMA_VERSION`, which leaves the batch unapplied.
+    schema_mismatch: int | None = None
 
 
 class _EventProjector:
@@ -145,79 +101,71 @@ class _EventProjector:
         self._benchmarked: set[int] = set()
         self._failed: dict[int, FailedJobLogs] = {}
 
-    def apply(self, events: Iterable[RunEvent]) -> list[FailedJobLogs]:
-        handlers = {
-            "rulegraph": self._apply_rulegraph,
-            "progress": self._apply_progress,
-            "job_info": self._apply_job_info,
-            "job_started": self._apply_job_started,
-            "job_finished": self._apply_job_finished,
-            "job_error": self._apply_job_error,
-            "benchmark": self._apply_benchmark,
-            "error": self._apply_error,
-        }
+    def apply(self, events: Iterable[RunEvent]) -> Applied:
         for event in events:
-            name = event.get("event")
-            handler = handlers.get(name) if isinstance(name, str) else None
-            if handler is not None:
-                handler(event)
-        return list(self._failed.values())
+            match event:
+                case WorkflowStarted():
+                    if event.schema_version != SCHEMA_VERSION:
+                        return Applied(
+                            list(self._failed.values()), event.schema_version
+                        )
+                case Rulegraph():
+                    self._apply_rulegraph(event)
+                case Progress():
+                    self._apply_progress(event)
+                case JobInfo():
+                    self._apply_job_info(event)
+                case JobStarted():
+                    self._apply_job_started(event)
+                case JobFinished():
+                    self._apply_job_finished(event)
+                case JobError():
+                    self._apply_job_error(event)
+                case Benchmark():
+                    self._apply_benchmark(event)
+                case Error():
+                    self._apply_error(event)
+        return Applied(list(self._failed.values()))
 
     def _row(self, jobid: int) -> RunJob:
-        row = self._rows.get(jobid)
-        if row is None:
+        if jobid not in self._rows:
             row = RunJob(run_id=self._run.id, snakemake_job_id=jobid, rule="")
             self._db.add(row)
             self._rows[jobid] = row
-        return row
+        return self._rows[jobid]
 
-    def _apply_rulegraph(self, event: RunEvent) -> None:
-        self._run.rulegraph = event.get("rulegraph")
+    def _apply_rulegraph(self, event: Rulegraph) -> None:
+        self._run.rulegraph = event.rulegraph
 
-    def _apply_progress(self, event: RunEvent) -> None:
-        self._run.jobs_finished = event.get("done")
-        self._run.total_job_count = event.get("total")
+    def _apply_progress(self, event: Progress) -> None:
+        self._run.jobs_finished = event.done
+        self._run.total_job_count = event.total
 
-    def _apply_job_info(self, event: RunEvent) -> None:
-        jobid = event.get("jobid")
-        if not isinstance(jobid, int):
-            return
-        row = self._row(jobid)
-        row.rule = event.get("rule") or ""
-        row.wildcards = event.get("wildcards")
-        row.resources = event.get("resources")
-        row.threads = event.get("threads")
-        row.shellcmd = event.get("shellcmd")
-        row.log_path = _first_log_path(event.get("log"))
-        row.benchmark_path = event.get("benchmark")
-        reason = event.get("reason")
-        row.reason = (
-            reason if reason is None or isinstance(reason, str) else str(reason)
-        )
+    def _apply_job_info(self, event: JobInfo) -> None:
+        row = self._row(event.jobid)
+        row.rule = event.rule
+        row.wildcards = event.wildcards
+        row.resources = event.resources
+        row.threads = event.threads
+        row.shellcmd = event.shellcmd
+        row.log_path = event.log[0] if event.log else None
+        row.benchmark_path = event.benchmark
+        row.reason = event.reason
 
-    def _apply_job_started(self, event: RunEvent) -> None:
-        ts = _parse_ts(event.get("ts"))
-        for jobid in event.get("jobs") or []:
-            if not isinstance(jobid, int):
-                continue
+    def _apply_job_started(self, event: JobStarted) -> None:
+        ts = _naive(event.ts)
+        for jobid in event.jobs:
             row = self._row(jobid)
             row.status = RunJobStatus.RUNNING
             row.started_at = ts
 
-    def _apply_job_finished(self, event: RunEvent) -> None:
-        jobid = event.get("jobid")
-        if not isinstance(jobid, int):
-            return
-        ts = _parse_ts(event.get("ts"))
-        row = self._row(jobid)
+    def _apply_job_finished(self, event: JobFinished) -> None:
+        ts = _naive(event.ts)
+        row = self._row(event.jobid)
         row.status = RunJobStatus.COMPLETED
         row.finished_at = ts
-        cache_value = event.get("cache")
-        cache = (
-            _CACHE_OUTCOMES.get(cache_value) if isinstance(cache_value, str) else None
-        )
-        if cache is not None:
-            row.cache = cache
+        if event.cache is not None:
+            row.cache = _CACHE_OUTCOMES[event.cache]
         # Only computed from the started/finished delta when a `benchmark`
         # for this job has not already set a more precise value, this batch
         # or an earlier one (the plugin always emits `benchmark`, when it
@@ -226,92 +174,70 @@ class _EventProjector:
         # replayed `job_finished` must not clobber a benchmark applied in a
         # prior `apply_events` call).
         if (
-            jobid not in self._benchmarked
+            event.jobid not in self._benchmarked
             and row.wall_seconds is None
             and row.started_at is not None
-            and ts
         ):
             row.wall_seconds = (ts - row.started_at).total_seconds()
 
-    def _apply_job_error(self, event: RunEvent) -> None:
-        jobid = event.get("jobid")
-        if not isinstance(jobid, int):
-            return
-        row = self._row(jobid)
+    def _apply_job_error(self, event: JobError) -> None:
+        row = self._row(event.jobid)
         row.status = RunJobStatus.FAILED
-        row.finished_at = _parse_ts(event.get("ts"))
-        evidence = event.get("evidence")
-        if isinstance(evidence, dict):
-            self._apply_evidence(row, event, evidence)
+        row.finished_at = _naive(event.ts)
+        row.scheduler_job_id = event.external_jobid
+        if event.traceback or event.sections or event.sacct is not None:
+            self._apply_evidence(row, event)
             return
-        if not event.get("traceback") and (row.traceback or "").startswith(TAIL_HEADER):
+        if (row.traceback or "").startswith(TAIL_HEADER):
             # A replayed drain: the row already carries its log-tail enrichment.
-            self._failed.pop(jobid, None)
+            self._failed.pop(event.jobid, None)
             return
-        message = event.get("message")
-        exception = event.get("exception")
-        row.error_message = f"{exception}\n{message}" if exception else message
-        row.traceback = event.get("traceback")
-        # The last event per job decides, so a later traceback drops the entry.
-        if row.traceback:
-            self._failed.pop(jobid, None)
-        else:
-            paths = _log_paths(event.get("log"))
-            if not paths and row.log_path:
-                paths = [row.log_path]
-            self._failed[jobid] = FailedJobLogs(
-                job=row,
-                log_paths=paths,
-                external_jobid=_external_jobid(event.get("aux")),
+        row.error_message = (
+            f"{event.exception}\n{event.message}" if event.exception else event.message
+        )
+        row.traceback = None
+        if event.exception:
+            # Kept when log enrichment later finds nothing to classify.
+            result = classify(
+                exception=event.exception, traceback=None, tails=[], verdict=None
             )
+            row.cause = result.cause
+            row.cause_class = result.cause_class
+        paths = list(dict.fromkeys(event.log))
+        if not paths and row.log_path:
+            paths = [row.log_path]
+        self._failed[event.jobid] = FailedJobLogs(
+            job=row, log_paths=paths, external_jobid=event.external_jobid
+        )
 
-    def _apply_evidence(
-        self, row: RunJob, event: RunEvent, evidence: dict[str, Any]
-    ) -> None:
-        """Project a plugin-gathered `evidence` payload onto the failed row.
+    def _apply_evidence(self, row: RunJob, event: JobError) -> None:
+        """Project a failed job's traceback, log tails and scheduler verdict.
 
         The job never enters `self._failed`: the plugin already read the logs.
         """
-        external = event.get("external_jobid")
-        row.scheduler_job_id = (
-            external
-            if isinstance(external, str)
-            and len(external) <= _EXTERNAL_JOBID_MAX
-            and _EXTERNAL_JOBID.fullmatch(external)
-            else None
-        )
-        raw_sections = evidence.get("sections")
-        sections = [
-            section
-            for section in (raw_sections if isinstance(raw_sections, list) else [])
-            if isinstance(section, dict) and isinstance(section.get("tail"), str)
-        ]
-        signals = evidence.get("signals")
-        sacct = signals.get("sacct") if isinstance(signals, dict) else None
         verdict = (
             SchedulerVerdict(
-                job_id=row.scheduler_job_id or "",
-                state=str(sacct.get("state") or ""),
-                exit_code=_opt_str(sacct.get("exit_code")),
-                reason=_opt_str(sacct.get("reason")),
+                job_id=event.external_jobid or "",
+                state=event.sacct.state,
+                exit_code=event.sacct.exit_code,
+                reason=event.sacct.reason,
             )
-            if isinstance(sacct, dict)
+            if event.sacct is not None
             else None
         )
-        traceback = _opt_text(event.get("traceback"))
-        exception = _opt_text(event.get("exception"))
         parts: list[str] = []
-        if traceback:
-            parts.append(traceback)
-        for section in sections:
-            label = (
-                f"scheduler job {row.scheduler_job_id}, "
-                if section.get("kind") == "scheduler-log"
+        if event.traceback:
+            parts.append(event.traceback)
+        for section in event.sections:
+            scheduler = (
+                f"scheduler job {event.external_jobid}, "
+                if section.kind == "scheduler-log"
                 else ""
             )
             parts.append(
-                f"{TAIL_HEADER}{section.get('path')} "
-                f"({label}last {TAIL_BYTES} bytes) ==\n{section['tail']}"
+                f"{TAIL_HEADER}{section.path} ({scheduler}last "
+                f"{len(section.tail.encode())} of {section.size} bytes) ==\n"
+                f"{section.tail}"
             )
         if verdict is not None:
             parts.append(
@@ -321,43 +247,35 @@ class _EventProjector:
                 f"Reason: {verdict.reason}"
             )
         result = classify(
-            exception=exception,
-            traceback=traceback,
-            tails=[section["tail"] for section in sections],
+            exception=event.exception,
+            traceback=event.traceback,
+            tails=[section.tail for section in event.sections],
             verdict=verdict,
         )
-        message = event.get("message")
-        head = exception or result.cause
+        head = event.exception or result.cause
         row.traceback = "\n".join(parts) if parts else None
         row.cause = result.cause
         row.cause_class = result.cause_class
-        row.error_message = f"{head}\n{message}" if head else message
+        row.error_message = f"{head}\n{event.message}" if head else event.message
         self._failed.pop(row.snakemake_job_id, None)
 
-    def _apply_benchmark(self, event: RunEvent) -> None:
-        jobid = event.get("jobid")
-        if not isinstance(jobid, int):
-            return
-        row = self._row(jobid)
-        row.wall_seconds = event.get("s")
-        row.max_rss_mb = event.get("max_rss")
-        row.cpu_seconds = event.get("cpu_time")
-        row.io_in_mb = event.get("io_in")
-        row.io_out_mb = event.get("io_out")
-        self._benchmarked.add(jobid)
+    def _apply_benchmark(self, event: Benchmark) -> None:
+        row = self._row(event.jobid)
+        row.wall_seconds = event.s
+        row.max_rss_mb = event.max_rss
+        row.cpu_seconds = event.cpu_time
+        row.io_in_mb = event.io_in
+        row.io_out_mb = event.io_out
+        self._benchmarked.add(event.jobid)
 
-    def _apply_error(self, event: RunEvent) -> None:
+    def _apply_error(self, event: Error) -> None:
         # First wins, so a later error event or a replayed drain keeps the
         # first failure's line.
         if self._run.error is None:
-            self._run.error = (
-                exception_line(event.get("message")) or event.get("exception") or None
-            )
+            self._run.error = event.exception
 
 
-def apply_events(
-    db: Session, run: Run, events: Iterable[RunEvent]
-) -> list[FailedJobLogs]:
+def apply_events(db: Session, run: Run, events: Iterable[RunEvent]) -> Applied:
     """Fold a batch of run events into `run`'s job rows and progress fields.
 
     Mutates rows reached through a direct query (not `run.jobs`, which may
@@ -366,33 +284,13 @@ def apply_events(
     for it arrives), so `job_started` racing ahead of `job_info` never loses
     events.
 
-    Returns the jobs that failed without a traceback or plugin evidence, with
-    the log paths their last `job_error` named (the row's `log_path` when
-    none), for enrichment.
+    `Applied.failures` holds the jobs that failed without a traceback or
+    plugin evidence, with the log paths their last `job_error` named (the
+    row's `log_path` when none), for enrichment. A `workflow_started` header
+    whose version is not `SCHEMA_VERSION` ends the batch there and is reported
+    in `Applied.schema_mismatch`.
     """
     return _EventProjector(db, run).apply(events)
-
-
-def exception_line(text: str | None) -> str | None:
-    """The `Class: message` line of a Snakemake-logged error, or None."""
-    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
-    if not lines:
-        return None
-    first = lines[0]
-    if first.startswith("Traceback"):
-        return lines[-1]
-    # `format_error` shape: `Class[ in rule R][ in file "F", line N]:`, the
-    # message, then frame lines, so the last line is a frame, not the cause.
-    header = _ERROR_HEADER.fullmatch(first)
-    if header is None:
-        return first
-    name = header.group(1)
-    # A wrapper header (`RuleException:`) over the cause's own header.
-    if first.endswith(":") and len(lines) > 1 and _ERROR_HEADER.fullmatch(lines[1]):
-        return exception_line("\n".join(lines[1:]))
-    if first.endswith(":") and len(lines) > 1 and not _FRAME_LINE.match(lines[1]):
-        return f"{name}: {lines[1]}"
-    return name
 
 
 def failed_jobs_of(run: Run) -> list[RunJob]:
@@ -464,9 +362,9 @@ def jobs_response(db: Session, run: Run) -> RunJobsResponse:
 
 
 __all__ = [
+    "Applied",
     "FailedJobLogs",
     "apply_events",
-    "exception_line",
     "failed_job_of",
     "failed_jobs_of",
     "job_rows",

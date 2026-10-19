@@ -95,6 +95,13 @@ class ComputeError(DomainError):
         super().__init__(detail, status_code=status_code)
 
 
+class ComputeBusyError(ComputeError):
+    """The exec host has no free slot. No other 503 means busy."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(503, detail)
+
+
 class JobNotFoundError(ComputeError):
     """No job with this id exists on this backend. Always constructed with 404."""
 
@@ -107,11 +114,9 @@ TRANSIENT_STATUSES = frozenset({502, 503, 504})
 
 
 class ComputeBackend(Protocol):
-    """Where a run's job actually executes, in-process or over SSH.
+    """Where a run's job executes, in-process or over SSH.
 
-    Synchronous: the run flow is a sync Prefect flow polling in a loop, so
-    the seam is sync too, each adapter hides its own async surface (an
-    in-process event loop, a blocking SSH session) behind it.
+    Synchronous, each adapter hides its own async surface behind the seam.
     """
 
     @property

@@ -1,16 +1,14 @@
 """The study-type registry: the landing tiles, lookups and the prompt block."""
 
-import httpx
-
-from agent.deps import TurnDeps
-from agent.prompt import instruction_blocks
-from agent.study_types import (
+from pypsa_app.backend.agent.prompt import instruction_blocks
+from pypsa_app.backend.agent.study_types import (
     IMPORT_NETWORK,
     PLAYGROUND,
     STUDY_TYPES,
     is_known_study_type,
     study_type_text,
 )
+from tests.helpers.agent import bare_deps
 
 TILE_ORDER = [
     "capacity-expansion",
@@ -83,10 +81,7 @@ def test_study_type_text_of_none_or_unknown_is_empty() -> None:
 
 
 def test_the_turn_carries_the_tile_it_was_opened_from() -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=httpx.AsyncClient(),
+    deps = bare_deps(
         study_type="storage-dispatch",
     )
 

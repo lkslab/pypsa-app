@@ -13,13 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from runner.vmhost import VmImageError
+
 if TYPE_CHECKING:
     from microsandbox import PullPolicy
-
-
-class VmImageError(RuntimeError):
-    """The configured guest image could not be resolved. The message names
-    the setting and the SDK failure."""
 
 
 @dataclass(frozen=True)

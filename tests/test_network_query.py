@@ -1,24 +1,20 @@
-"""The agent's read-only ad hoc SQL over a record: the guard and the back channel."""
+"""The agent's read-only ad hoc SQL over a record: the guard and the service the
+`query_network` tool calls."""
 
 import uuid
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend import settings as settings_module
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
+from pypsa_app.backend.policy import Access
+from pypsa_app.backend.services.agent import workdir_actions
 from pypsa_app.backend.services.networks.sql import QueryError, check_readonly
-from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent import mint_turn
 from tests.helpers.networks import add_network, add_record_network, sited_network
-
-pytestmark = pytest.mark.prefect
-
-AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
-
+from tests.helpers.users import editor_access
 
 # --- check_readonly, as a pure function -----------------------------------
 
@@ -104,23 +100,25 @@ def test_check_readonly_strips_comment_after_escaped_double_quote() -> None:
     assert check_readonly(sql) == 'SELECT \'x\' AS "y""z"'
 
 
-# --- HTTP back channel -------------------------------------------------
+# --- the turn's query service ---------------------------------------------
 
 
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(
-        (agent_router, AGENT_PREFIX),
-        mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
-        agent_llm_api_key="sk-test",
-    )
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
 
 
-@pytest.fixture
-def agent_client(app: FastAPI) -> TestClient:
-    return TestClient(app)
+class _Answer:
+    """A service call's outcome in the shape the old route answered: a status
+    and the body, the refusal's detail for a `DomainError`."""
+
+    def __init__(self, status_code: int, body: dict) -> None:
+        self.status_code = status_code
+        self._body = body
+        self.text = str(body)
+
+    def json(self) -> dict:
+        return self._body
 
 
 def _add_project(db: Session, owner: User) -> Project:
@@ -153,23 +151,26 @@ def _add_network_with_record(
     return add_record_network(project, f"{name}.record", sited_network())
 
 
-def _query(agent_client: TestClient, token: str, path: str, sql: str):
-    return agent_client.post(
-        f"{AGENT_PREFIX}/networks/query",
-        json={"path": path, "sql": sql},
-        headers={"Authorization": f"Bearer {token}"},
-    )
+def _access(user: User, project: Project) -> Access:
+    """The turn's read access: a viewer is enough to query."""
+    return editor_access(project, user, ProjectRole.VIEWER)
 
 
-def test_query_select_over_static_generator(
-    agent_client: TestClient, db: Session, tmp_path: Path
-) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network_with_record(db, project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+def _query(access: Access, path: str, sql: str) -> _Answer:
+    try:
+        answer = workdir_actions.query_network(access, path, sql)
+    except DomainError as e:
+        return _Answer(e.status_code, {"detail": e.detail})
+    return _Answer(200, answer.model_dump(mode="json"))
 
-    r = _query(agent_client, token, network, "SELECT * FROM static_Generator")
+
+def test_query_select_over_static_generator(engine_db: Session, tmp_path: Path) -> None:
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, project, tmp_path)
+    access = _access(user, project)
+
+    r = _query(access, network, "SELECT * FROM static_Generator")
 
     assert r.status_code == 200, r.text
     body = r.json()
@@ -181,57 +182,51 @@ def test_query_select_over_static_generator(
     assert names == {"wind1", "solarX"}
 
 
-def test_query_with_statement(
-    agent_client: TestClient, db: Session, tmp_path: Path
-) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network_with_record(db, project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+def test_query_with_statement(engine_db: Session, tmp_path: Path) -> None:
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, project, tmp_path)
+    access = _access(user, project)
 
     sql = "WITH g AS (SELECT * FROM static_Generator) SELECT * FROM g"
-    r = _query(agent_client, token, network, sql)
+    r = _query(access, network, sql)
 
     assert r.status_code == 200, r.text
     assert len(r.json()["rows"]) == 2
 
 
-def test_query_describe(agent_client: TestClient, db: Session, tmp_path: Path) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network_with_record(db, project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+def test_query_describe(engine_db: Session, tmp_path: Path) -> None:
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, project, tmp_path)
+    access = _access(user, project)
 
-    r = _query(agent_client, token, network, "DESCRIBE static_Bus")
+    r = _query(access, network, "DESCRIBE static_Bus")
 
     assert r.status_code == 200, r.text
     assert "column_name" in r.json()["columns"]
 
 
-def test_query_show_tables(
-    agent_client: TestClient, db: Session, tmp_path: Path
-) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network_with_record(db, project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+def test_query_show_tables(engine_db: Session, tmp_path: Path) -> None:
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, project, tmp_path)
+    access = _access(user, project)
 
-    r = _query(agent_client, token, network, "SHOW TABLES")
+    r = _query(access, network, "SHOW TABLES")
 
     assert r.status_code == 200, r.text
     names = {row[0] for row in r.json()["rows"]}
     assert "static_Generator" in names
 
 
-def test_query_truncates_at_cap(
-    agent_client: TestClient, db: Session, tmp_path: Path
-) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network_with_record(db, project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+def test_query_truncates_at_cap(engine_db: Session, tmp_path: Path) -> None:
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, project, tmp_path)
+    access = _access(user, project)
 
-    r = _query(agent_client, token, network, "SELECT * FROM range(201)")
+    r = _query(access, network, "SELECT * FROM range(201)")
 
     assert r.status_code == 200, r.text
     body = r.json()
@@ -240,64 +235,60 @@ def test_query_truncates_at_cap(
     assert body["truncated"] is True
 
 
-def test_query_denied_query_is_422(
-    agent_client: TestClient, db: Session, tmp_path: Path
-) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network_with_record(db, project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+def test_query_denied_query_is_422(engine_db: Session, tmp_path: Path) -> None:
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, project, tmp_path)
+    access = _access(user, project)
 
-    r = _query(agent_client, token, network, "INSERT INTO static_Bus VALUES (1)")
+    r = _query(access, network, "INSERT INTO static_Bus VALUES (1)")
 
     assert r.status_code == 422
     assert "insert" in r.json()["detail"].lower()
 
 
 def test_query_replacement_scan_outside_record_is_422(
-    agent_client: TestClient, db: Session, tmp_path: Path
+    engine_db: Session, tmp_path: Path
 ) -> None:
     """A bare `FROM '<path>'` replacement scan passes `check_readonly` (no
     denied keyword involved), so it is the connection-level lockdown in
     `query_record`, not the guard, that must refuse it.
     """
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network_with_record(db, project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, project, tmp_path)
+    access = _access(user, project)
     secret = tmp_path / "secret.txt"
     secret.write_text("top secret")
 
-    r = _query(agent_client, token, network, f"SELECT * FROM '{secret}'")
+    r = _query(access, network, f"SELECT * FROM '{secret}'")
 
     assert r.status_code == 422
 
 
-def test_query_alias_named_load_succeeds(
-    agent_client: TestClient, db: Session, tmp_path: Path
-) -> None:
+def test_query_alias_named_load_succeeds(engine_db: Session, tmp_path: Path) -> None:
     """`load` is a denied-statement keyword only as the first word, not as
     an ordinary column alias over a PyPSA record."""
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network_with_record(db, project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, project, tmp_path)
+    access = _access(user, project)
 
-    r = _query(agent_client, token, network, "SELECT 1 AS load")
+    r = _query(access, network, "SELECT 1 AS load")
 
     assert r.status_code == 200, r.text
     assert r.json()["columns"] == ["load"]
 
 
 def test_query_unknown_view_is_422_with_duckdb_message(
-    agent_client: TestClient, db: Session, tmp_path: Path
+    engine_db: Session, tmp_path: Path
 ) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network_with_record(db, project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, project, tmp_path)
+    access = _access(user, project)
 
-    r = _query(agent_client, token, network, "SELECT * FROM static_Nonesuch")
+    r = _query(access, network, "SELECT * FROM static_Nonesuch")
 
     assert r.status_code == 422
     assert "static_Nonesuch" in r.json()["detail"]
@@ -306,15 +297,15 @@ def test_query_unknown_view_is_422_with_duckdb_message(
 
 
 def test_query_network_outside_project_is_404(
-    agent_client: TestClient, db: Session, tmp_path: Path
+    engine_db: Session, tmp_path: Path
 ) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    other_project = _add_project(db, user)
-    network = _add_network_with_record(db, other_project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    other_project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, other_project, tmp_path)
+    access = _access(user, project)
 
-    r = _query(agent_client, token, network, "SELECT 1")
+    r = _query(access, network, "SELECT 1")
 
     assert r.status_code == 404
     assert r.json()["detail"] == "Network not found"
@@ -323,33 +314,24 @@ def test_query_network_outside_project_is_404(
 @pytest.mark.parametrize(
     "path", ["gone.record", "../escape.record", ".pypsa-app/x.record", "net.record"]
 )
-def test_query_path_that_is_no_record_is_404(
-    agent_client: TestClient, db: Session, path: str
-) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    token, _session = mint_turn(db, user, project)
+def test_query_path_that_is_no_record_is_404(engine_db: Session, path: str) -> None:
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    access = _access(user, project)
 
-    r = _query(agent_client, token, path, "SELECT 1")
+    r = _query(access, path, "SELECT 1")
 
     assert r.status_code == 404
     assert r.json()["detail"] == "Network not found"
 
 
-def test_list_networks_lists_the_projects_ready_records(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
+def test_list_networks_lists_the_projects_ready_records(engine_db: Session) -> None:
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
     path = add_network(project, name="present")
-    token, _session = mint_turn(db, user, project)
+    access = _access(user, project)
 
-    r = agent_client.get(
-        f"{AGENT_PREFIX}/networks", headers={"Authorization": f"Bearer {token}"}
-    )
-
-    assert r.status_code == 200, r.text
-    items = r.json()
+    items = [n.model_dump(mode="json") for n in workdir_actions.list_networks(access)]
     by_name = {item["name"]: item for item in items}
     assert set(by_name) == {"present"}
     assert by_name["present"]["path"] == path
@@ -357,14 +339,14 @@ def test_list_networks_lists_the_projects_ready_records(
 
 
 def test_query_lists_the_weighting_and_meta_views(
-    agent_client: TestClient, db: Session, tmp_path: Path
+    engine_db: Session, tmp_path: Path
 ) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
-    network = _add_network_with_record(db, project, tmp_path)
-    token, _session = mint_turn(db, user, project)
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
+    network = _add_network_with_record(engine_db, project, tmp_path)
+    access = _access(user, project)
 
-    r = _query(agent_client, token, network, "SELECT * FROM network_meta")
+    r = _query(access, network, "SELECT * FROM network_meta")
 
     assert r.status_code == 200, r.text
     body = r.json()
@@ -380,20 +362,20 @@ def test_query_lists_the_weighting_and_meta_views(
 
 
 def test_query_network_metadata_filtered_by_key(
-    agent_client: TestClient, db: Session, tmp_path: Path
+    engine_db: Session, tmp_path: Path
 ) -> None:
-    user = _add_user(db)
-    project = _add_project(db, user)
+    user = _add_user(engine_db)
+    project = _add_project(engine_db, user)
     n = sited_network()
     n.meta = {"run": {"clustering": {"n_clusters": 37}}, "version": "1.2"}
     network = add_record_network(project, "meta-net.record", n)
-    token, _session = mint_turn(db, user, project)
+    access = _access(user, project)
 
     sql = (
         "SELECT CAST(json_extract(value, '$.clustering.n_clusters') AS INTEGER) "
         "AS n FROM network_metadata WHERE key = 'run'"
     )
-    r = _query(agent_client, token, network, sql)
+    r = _query(access, network, sql)
 
     assert r.status_code == 200, r.text
     body = r.json()

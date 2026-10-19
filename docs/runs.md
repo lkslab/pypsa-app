@@ -5,24 +5,26 @@ through the API.
 
 ## Runtimes
 
-`AGENT_EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
-`agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
-defaults to `unsafe-process` (tool calls run unconfined).
+`EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
+`exec-host` both read it, and `/health` compares the api's expectation with the runtime the exec
+host reports. The exec host is the one process that executes workflow runs and assistant tool
+calls; the `api` and `worker` reach it over HTTP with `EXEC_HOST_SECRET`. The
+setting defaults to `disabled` (fail-safe); `compose/.env.local` sets it to `unsafe-process` for
+the dev and test stacks, and the preview overlay sets it explicitly. Local mode pins
+`unsafe-process` in process, with no exec host.
 
-`RUN_RUNTIME` is the same shape for runs: one line feeding the `api` and `prefect-worker`
-containers, so the api's own `/health` reflects the worker's resolved runtime. `Settings` defaults
-it to `disabled` (fail-safe, mirroring `AGENT_EXEC_RUNTIME`); `compose/.env.local` sets it to
-`unsafe-process` for the dev and test stacks, and the preview overlay sets it explicitly.
-
-The `agent` container's `data/projects` mount carries every network record too, since a record is
+The `exec-host` container's `data/projects` mount carries every network record too, since a record is
 a directory inside its project's workdir, at the same absolute path `ProjectNetworkInfo.record_path`
 stores. Under `microvm`, every exec tool call and the figure-script runner bind those records
 read-only (the mount table is the write policy), so they read a project's networks without
-writing to them; `unsafe-process` runs unconfined.
+writing to them. Under `unsafe-process` the same `MountPolicy` is enforced by path: while a run
+is live in the workdir, `run` and `stream` are refused outright and `write_text` is refused by
+path (`.pixi/**` and `.snakemake/**` stay writable, `.git/**` and `.pypsa-app/**` are always
+refused).
 
 ## KVM overlay
 
-`compose/compose.microvm.yaml` is an opt-in overlay switching both runtimes to `microvm`, picked
+`compose/compose.microvm.yaml` is an opt-in overlay switching `EXEC_RUNTIME` to `microvm`, picked
 up only on a host with `/dev/kvm`. The Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no
 overlay, on any host without the device, including a Mac, where `stat -c` isn't even the right
@@ -34,7 +36,9 @@ Where the overlay is in play, `make dev`, `make test-stack-up` and `make test-st
 also depend on `make guest-image`, which calls the build script's own `--check` first so a tarball
 already reflecting the current Dockerfile and pinned tool lock isn't rebuilt every time.
 
-The overlay gives the `agent` and `prefect-worker` containers `/dev/kvm` and `KVM_GID`.
+The overlay gives the `exec-host` container, and only it, `/dev/kvm` and `KVM_GID`; the `api` and
+`worker` containers get none (the overlay only mirrors `EXEC_RUNTIME` into
+the `api` and `worker`).
 `entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the host's doesn't
 exist in the container) before dropping to it via `gosu`, so the microvm runtime opens the device
 without the container running as root or gaining capabilities. It refuses to boot if
@@ -42,62 +46,76 @@ without the container running as root or gaining capabilities. It refuses to boo
 
 ## Pixi cache
 
-Both `microvm` runtimes need a warm pixi cache. One setting, `VM_PIXI_CACHE_DIR`
-(`runner.settings.VmSettings`, plus the optional `VM_DOWNLOAD_CACHE_DIR`), points every container
-(api, prefect-worker and agent) at the same host-side `data/runner/pixi-cache` bind mount. A cold
+The `microvm` runtime needs a warm pixi cache. One setting, `VM_PIXI_CACHE_DIR`
+(`runner.settings.VmSettings`, plus the optional `VM_DOWNLOAD_CACHE_DIR`), points the `exec-host`
+container, the only one that holds it, at the host-side `data-exec/runner/pixi-cache` bind mount. `data-exec/`
+(guest image and caches) sits beside `data/`, not inside it, because the api and worker mount all
+of `data/` and `scripts/check_exec_host_isolation.py` rejects any other service whose bind contains
+those paths. A cold
 cache measured 48x slower installing a workflow's conda env than a warm one. Warm it once with
-`docker compose exec prefect-worker pixi install --manifest-path <workdir>/pyproject.toml`, or by
-running a workflow once under `RUN_RUNTIME=unsafe-process` first.
+`docker compose exec exec-host pixi install --manifest-path <workdir>/pyproject.toml`, or by
+running a workflow once under `EXEC_RUNTIME=unsafe-process` first.
 
-microsandbox keeps no state outside the spawner container (`/home/appuser/.microsandbox`), so
-restarting `agent` ends every tool-call VM it held and restarting `prefect-worker` (the run
-spawner) ends every run VM it held; the tick loop (`run_sync_interval`) notices and marks those
-runs crashed.
+microsandbox keeps no state outside the `exec-host` container (`/home/appuser/.microsandbox`), so
+restarting the `exec-host` container ends every run and call VM (an in-container process restart, the
+dev `watchfiles` reload, reattaches run VMs); restarting
+`worker` ends none. A run VM the exec host cannot reattach is noticed by the
+run job's monitor, which fails that run.
 
 ## Concurrency
 
-`RUN_VM_SLOTS` (`Settings`, server-only) caps concurrent run VMs host-wide. It is mirrored into a
-Prefect global concurrency limit (`services/runs/limits.py`) the run flow acquires before
-launching, and doubles as the library's own `max_vms` cap, so one setting feeds both and there is
-no cross-knob mismatch to check at boot. Every run, on any runtime, also holds its project's
-size-1 `project-run-<id>` limit, so a second run on the same project waits QUEUED instead of
-hitting a workdir-busy refusal.
+`EXEC_HOST_MAX_VMS` (`runner.exechost.settings`, default 4) caps run and call VMs together on the
+exec host, through one `VmCap` (`runner/vmlifecycle.py`; VMs carry the label `pypsa-app.kind`
+`run` or `call`). The two surfaces handle a full cap
+differently: a tool call (`/calls/*`) waits up to `EXEC_HOST_BUSY_WAIT` (default 30 s) for a slot
+and then answers 503; the job surface answers 503 at once, which surfaces as `ComputeBusyError`,
+and the run job's `launch` retries `create` every `BUSY_POLL_SECONDS` (10 s), so the run stays
+QUEUED.
 
-A run waiting on either limit stays QUEUED and alive rather than blocking or crashing:
-`limits.py` acquires both through explicit lease primitives (a per-attempt acquire timeout, a
-background renewal while held, release by id) instead of Prefect's own `concurrency()` context
-manager, and the run flow bumps the row's `heartbeat_at` every ~30s while it waits. The reconciler
-(`services/runs/reconcile.py`) reads a fresh-heartbeat QUEUED row as alive and never promotes it to
-RUNNING on Prefect's say-so alone; only the row's own `launch` step does that.
+Every run and every workflow clone is a row in the `jobs` table (`kind` `run` or `task`), inserted
+in the same transaction as the business row. Its `group_key` is `project:<id>`, so one project
+has at most one live job: a second run, or a clone, on the same project waits QUEUED instead of
+hitting a workdir-busy refusal. A partial unique index on held `group_key`s backs that. A worker
+takes a job with `claims.claim_job`, one query on both databases (`FOR UPDATE SKIP LOCKED` on
+Postgres, `BEGIN IMMEDIATE` on SQLite) that skips groups already held. The claim sets a 60 s
+lease, and the worker renews every held lease every 10 s; a worker that stops renewing loses its
+jobs to the next claim. Lease and heartbeat writes belong to `backend/jobs.py`. A worker polls for
+work every second. The commit that enqueues a job also nudges the workers, over the Redis pub/sub
+channel `jobs` in server mode and an in-process event in local mode, so the next claim pass starts
+at once. The poll is the source of truth and the nudge a hint: a lost nudge costs at most one
+interval.
 
-The lease id lives on the row (`Run.concurrency_lease_id`). When a flow dies mid-wait or mid-run,
-the reconciler renews that stored lease before dispatching adoption, and the adoption flow resumes
-holding the same slots rather than racing a fresh acquire against the dead flow's still-live lease.
+A worker claims only the kinds in `WORKER_KINDS` (default `run,task`), at most `WORKER_RUNS` runs
+and `WORKER_TASKS` short tasks at once (default 2 each; 0 never claims that kind). A claimed run
+is alive: the reconcile sweep (`services/runs/reconcile.py`) reads it as such, and only the run
+job's own `launch` promotes it to RUNNING.
 
 ## Execution flow
 
-Client → FastAPI → the run flow (`tasks/run_flow.py`) → `ComputeBackend`. Every run, local or HPC,
-is one Prefect flow run. The flow-run id is the run id, so the flow loads its own row instead of
-being handed one, and executes the same four Prefect tasks (prepare, launch, monitor, finalize)
-over a synchronous `ComputeBackend` protocol (`services/runs/compute/`) whose vocabulary is
-runner's own pydantic models. `LocalComputeBackend` wraps runner's `ShellBackend`, built from the
-app's `RUN_*` settings, running in-process over `unsafe-process` or a `microvm` transport (the same
-`/dev/kvm` mechanism the agent container uses) in both deployment modes. The api process only ever
-constructs the adapter; the worker's per-flow instance lazily starts the shell, and so pays any
-guest-image boot probe, on its first `create`.
+Client → FastAPI → the run job (`tasks/run_job.py`) → `ComputeBackend`. Every run, local or HPC,
+is one claimed `run` job. The worker spawns a child process (`python -m pypsa_app.worker.child`)
+for it, which loads the run row by id and executes four steps (prepare, launch, monitor,
+finalize) over a synchronous `ComputeBackend` protocol (`services/runs/compute/`) whose vocabulary is
+runner's own pydantic models. `LocalComputeBackend` wraps an `ExecHostClient` in server mode, so
+the run executes on the `exec-host` process over its job surface (`PUT/GET/POST/DELETE
+/jobs/{id}`); in local mode it wraps an in-process `ShellBackend` over `ProcessTransport`. The api
+process only ever constructs the adapter; the worker child's instance does the calls.
 
-`launch` and `monitor` only observe (the RUNNING move, events, console, heartbeats): `monitor`
+`launch` and `monitor` only observe (the RUNNING move, events, console): `monitor`
 tails the backend's console and event streams by byte offset, appending console text to the
 app-side log (`services/runs/storage.py`) and projecting events onto `run_jobs` rows
-(`services/runs/record.py`). The flow computes its ending once, and `finalize` pulls the results
-back under a heartbeat inside the held lease, then writes the flow's one terminal status and fires
+(`services/runs/record.py`). The job computes its ending once, and `finalize` pulls the results
+back while the worker keeps renewing the lease, then writes the job's one terminal status and fires
 the callback. A terminal row therefore means the hub workdir holds the outputs, and a failed pull
 settles FAILED. `finalize` stamps `telemetry_missing` on a job-reported terminal that produced no
 events, the app-side backstop for a stream the wrapper contract could not guard.
 
 The event stream is mandatory. The run wrapper probes that the Snakemake logger plugin loads in the
 workflow environment before snakemake starts, and a run whose environment cannot load it fails with
-that reason instead of running blind. Snakemake 9 is the floor. The local backends run
+that reason instead of running blind. Snakemake 9 is the floor. The stream is a versioned typed
+contract that the plugin and the backend share. A header with another schema version stops
+telemetry for that run and marks it `telemetry_missing` while the run finishes on its exit code, and
+the parser logs and skips a single invalid line. The local backends run
 `pixi install` once per run before the probe (an install failure ends the run with its own install
 reason), slurm-ssh installs through its setup fragment, and every `pixi run` in the wrapper is
 `--no-install`, so nothing after the install step mutates the environment.
@@ -106,14 +124,18 @@ The logger plugin attaches failure evidence and the scheduler job id to `job_err
 classifies it into the cause taxonomy and stores the class on the job row. A `job_error` without
 evidence falls back to hub-side tail scraping.
 
-The reconciler and the cancel service are the only other terminal writers. The tick loop
-(`run_sync_interval`) is the crash net; it also enforces `RUN_MAX_QUEUE_AGE` and
-`RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produces, and its health
+A cancel request sets `cancel_requested` on the run's open job row, which the run job reads on
+every monitor tick and during the busy poll; the UI shows the run as "cancelling" until the job
+settles it CANCELLED. A worker that dies mid-run stops renewing, its lease expires, and another
+worker claims the job and resumes at `monitor`. The reconcile sweep
+(`services/runs/reconcile.py`) is the only reconcile rule left: it fails a QUEUED run older than `RUN_MAX_QUEUE_AGE` while no live worker serves runs, and
+enforces `RUN_MAX_DURATION`, writing `status_reason` on the forced
+terminal it produces. The worker's tick calls it every `run_sync_interval`, and its health
 (consecutive-failure escalation) lives on `app.state.tick_health`.
 
 Every status change of an existing run row goes through `transition()` in
 `services/runs/status.py`, a guarded conditional UPDATE, so exactly one writer wins and fires the
-completion callback; a row settled by anyone else is a command the flow obeys by stopping its job.
+completion callback; a row settled by anyone else is a command the run job obeys by stopping its job.
 Only the QUEUED insert in `dispatch.py` writes a status elsewhere.
 
 Compute backends themselves (`compose/backends.yaml`, `slurm-ssh`) are covered in

@@ -45,7 +45,6 @@ _ALL_LABELS = (
     "linklocal6",
     "rebinding",
     "stack-api",
-    "stack-prefect",
     "stack-postgres",
     "stack-redis",
     "public",

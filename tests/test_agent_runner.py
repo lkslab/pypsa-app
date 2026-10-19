@@ -1,7 +1,7 @@
 """The Runner: reads the specs and the cards, writes bundle.yaml, previews the fold.
 
-The Runner's model is scripted; the artifact and preview back-channels are
-stubbed by respx, the cards come from the fixture knowledge tree. The
+The Runner's model is scripted; the artifact and preview services are
+stubbed, the cards come from the fixture knowledge tree. The
 consultant's `compile_bundle` tool is exercised through the outer agent with
 the Runner overridden.
 """
@@ -10,20 +10,19 @@ import asyncio
 import json
 from pathlib import Path
 
-import httpx
 import pytest
-import respx
 import yaml
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
-from agent import tools
-from agent.deps import TurnDeps
-from agent.diagnostician import Fix
-from agent.nested_agents import SUBAGENTS
-from agent.runner import (
+from pypsa_app.backend.agent import tools
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.diagnostician import Fix
+from pypsa_app.backend.agent.events import TurnEvent
+from pypsa_app.backend.agent.nested_agents import SUBAGENTS
+from pypsa_app.backend.agent.runner import (
     RUNNER_INSTRUCTIONS,
     BundleBrief,
     BundleFailure,
@@ -32,11 +31,16 @@ from agent.runner import (
     run_runner,
     runner_agent,
 )
-from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo, Stage
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.referee.verdict import Verdict
+from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo, Stage
+from pypsa_app.backend.services.agent import artifacts, bundle_actions
+from pypsa_app.backend.services.agent.results import AgentBundlePreviewResponse
+from tests.helpers.agent import deps_for, tool_calls
+from tests.helpers.agent_services import stub_service
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
-BASE = "http://app:8000/api/v1/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 # The fixture wind card carries an earth section, so a specs settling
@@ -140,26 +144,23 @@ PREVIEW = {
 
 
 @pytest.fixture
-async def deps():
-    async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            # The study skill in effect: compile_bundle is the study's.
-            skills={"study"},
-            project=ProjectDirInfo(
-                project_id=PROJECT_ID,
-                workdir=f"/nonexistent/projects/{PROJECT_ID}",
-                stage="pre-bundle",
-            ),
-            knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT)),
-            events=asyncio.Queue(),
-        )
-        # The dispatch guards on a configured model; the overrides below mean
-        # it is never called.
-        deps.model = object()  # type: ignore[assignment]
-        yield deps
+def deps(engine_db) -> TurnDeps:
+    deps = deps_for(
+        engine_db,
+        # The study skill in effect: compile_bundle is the study's.
+        skills={"study"},
+        project=ProjectDirInfo(
+            project_id=PROJECT_ID,
+            workdir=f"/nonexistent/projects/{PROJECT_ID}",
+            stage="pre-bundle",
+        ),
+        knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT)),
+        events=asyncio.Queue(),
+    )
+    # The dispatch guards on a configured model; the overrides below mean
+    # it is never called.
+    deps.model = object()  # type: ignore[assignment]
+    return deps
 
 
 def _last_part(messages, tool_name: str, part_type: type):
@@ -179,7 +180,7 @@ def _call(tool: str, **args: object) -> ModelResponse:
     return ModelResponse(parts=[ToolCallPart(tool_name=tool, args=args)])
 
 
-def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
+def _drain(deps: TurnDeps) -> list[TurnEvent]:
     assert deps.events is not None
     events = []
     while not deps.events.empty():
@@ -187,44 +188,63 @@ def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
     return events
 
 
-def _stub_backchannel(
-    *, bundle: dict | None = None, write_verdict: dict = PASS_VERDICT
-) -> dict[str, respx.Route]:
-    bundle_route = (
-        respx.get(f"{BASE}/artifacts/bundle.yaml").mock(
-            return_value=httpx.Response(
-                200,
-                json={"name": "bundle.yaml", "content": yaml.safe_dump(bundle)},
-            )
-        )
-        if bundle is not None
-        else respx.get(f"{BASE}/artifacts/bundle.yaml").mock(
-            return_value=httpx.Response(
-                422, json={"detail": "bundle.yaml does not exist yet"}
-            )
-        )
+class _Services:
+    """What the stubbed artifact services were asked to write and edit."""
+
+    def __init__(self) -> None:
+        self.writes: list[str] = []
+        self.edits: list[tuple[str, str]] = []
+
+
+def _stub_preview(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    returns: dict | None = None,
+    raises: BaseException | None = None,
+) -> None:
+    stub_service(
+        monkeypatch,
+        bundle_actions,
+        "preview_session_bundle",
+        returns=None
+        if returns is None
+        else AgentBundlePreviewResponse.model_validate(returns),
+        raises=raises,
     )
-    return {
-        "specs": respx.get(f"{BASE}/artifacts/specs.yaml").mock(
-            return_value=httpx.Response(
-                200, json={"name": "specs.yaml", "content": SPECS}
-            )
-        ),
-        "bundle": bundle_route,
-        "write": respx.put(f"{BASE}/artifacts/bundle.yaml").mock(
-            return_value=httpx.Response(
-                200, json={"name": "bundle.yaml", "verdict": write_verdict}
-            )
-        ),
-        "edit": respx.post(f"{BASE}/artifacts/bundle.yaml/edit").mock(
-            return_value=httpx.Response(
-                200, json={"name": "bundle.yaml", "verdict": PASS_VERDICT}
-            )
-        ),
-        "preview": respx.get(f"{BASE}/bundle/preview").mock(
-            return_value=httpx.Response(200, json=PREVIEW)
-        ),
-    }
+
+
+def _stub_services(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    bundle: dict | None = None,
+    write_verdict: dict = PASS_VERDICT,
+) -> _Services:
+    """The Runner's artifact reads, writes and edits and the preview, at the
+    services its tools call; the stage read stays real."""
+    seen = _Services()
+
+    def read(_session: object, name: str) -> str:
+        if name == "specs.yaml":
+            return SPECS
+        if bundle is None:
+            raise DomainError("bundle.yaml does not exist yet", status_code=422)
+        return yaml.safe_dump(bundle)
+
+    def write(_access, _session, name: str, content: str, _stage=None) -> Verdict:
+        assert name == "bundle.yaml"
+        seen.writes.append(content)
+        return Verdict.model_validate(write_verdict)
+
+    def edit(_access, _session, name: str, old: str, new: str, _stage=None):
+        assert name == "bundle.yaml"
+        seen.edits.append((old, new))
+        return Verdict.model_validate(PASS_VERDICT)
+
+    monkeypatch.setattr(artifacts, "read_artifact", read)
+    monkeypatch.setattr(artifacts, "write_artifact", write)
+    monkeypatch.setattr(artifacts, "edit_artifact", edit)
+    _stub_preview(monkeypatch, returns=PREVIEW)
+    return seen
 
 
 BRIEF_ONE = {
@@ -259,11 +279,10 @@ BRIEF_ONE = {
 }
 
 
-@respx.mock
 async def test_reads_the_specs_and_cards_writes_the_bundle_and_previews(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    routes = _stub_backchannel()
+    routes = _stub_services(monkeypatch)
     calls = {"n": 0}
     seen: dict[str, object] = {}
 
@@ -314,9 +333,7 @@ async def test_reads_the_specs_and_cards_writes_the_bundle_and_previews(
     assert seen["preview"]["run_names"] == ["reference", "dense-wind"]
     assert seen["preview"]["shared_resources"]["policy"] is False
     assert seen["preview"]["fix"] == []
-    written = yaml.safe_load(
-        json.loads(routes["write"].calls[0].request.content)["content"]
-    )
+    written = yaml.safe_load(routes.writes[0])
     assert written["iterations"][0]["trigger"] == {"kind": "initial"}
     assert written["iterations"][0]["changes"][0]["justified_by"] == {
         "book": "specs",
@@ -327,21 +344,22 @@ async def test_reads_the_specs_and_cards_writes_the_bundle_and_previews(
         "reference",
         "dense-wind",
     ]
-    assert not routes["edit"].called
-    runner = [d for n, d in _drain(deps) if n == "tool-call" and d["agent"] == "runner"]
-    assert [d["name"] for d in runner] == [
+    assert routes.edits == []
+    runner = [c for c in tool_calls(_drain(deps)) if c.agent == "runner"]
+    assert [c.name for c in runner] == [
         "read_artifact",
         "get_carrier",
         "get_method",
         "write_bundle",
         "preview_submission",
     ]
-    assert all(d["parent_id"] == "compile-1" for d in runner)
+    assert all(c.parent_id == "compile-1" for c in runner)
 
 
-@respx.mock
-async def test_a_failing_verdict_is_worked_down_with_an_edit(deps: TurnDeps) -> None:
-    routes = _stub_backchannel(write_verdict=FAIL_VERDICT)
+async def test_a_failing_verdict_is_worked_down_with_an_edit(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    routes = _stub_services(monkeypatch, write_verdict=FAIL_VERDICT)
     calls = {"n": 0}
     seen: dict[str, object] = {}
 
@@ -367,15 +385,11 @@ async def test_a_failing_verdict_is_worked_down_with_an_edit(deps: TurnDeps) -> 
     assert isinstance(outcome, BundleBrief)
     assert seen["write"]["verdict"] == FAIL_VERDICT
     assert seen["edit"]["verdict"] == PASS_VERDICT
-    assert json.loads(routes["edit"].calls[0].request.content) == {
-        "old_string": "changes: []",
-        "new_string": "changes:\n  - kind: config",
-    }
+    assert routes.edits == [("changes: []", "changes:\n  - kind: config")]
 
 
-@respx.mock
 async def test_the_preview_carries_the_gates_remaining_fail_lines(
-    deps: TurnDeps,
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     refused = {
         "passed": False,
@@ -383,9 +397,7 @@ async def test_the_preview_carries_the_gates_remaining_fail_lines(
             {"level": "fail", "code": "run-key-reserved", "msg": "1/0: 'run.name'"}
         ],
     }
-    respx.get(f"{BASE}/bundle/preview").mock(
-        return_value=httpx.Response(200, json=refused)
-    )
+    _stub_preview(monkeypatch, returns=refused)
 
     body = await preview_submission_impl(deps)
 
@@ -393,12 +405,12 @@ async def test_the_preview_carries_the_gates_remaining_fail_lines(
     assert body["fix"] == ["[FAIL] run-key-reserved: 1/0: 'run.name'"]
 
 
-@respx.mock
-async def test_the_preview_surfaces_a_back_channel_error(deps: TurnDeps) -> None:
-    respx.get(f"{BASE}/bundle/preview").mock(
-        return_value=httpx.Response(
-            422, json={"detail": "bundle.yaml does not exist yet"}
-        )
+async def test_the_preview_surfaces_a_refusal(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_preview(
+        monkeypatch,
+        raises=DomainError("bundle.yaml does not exist yet", status_code=422),
     )
 
     assert await preview_submission_impl(deps) == {
@@ -406,18 +418,20 @@ async def test_the_preview_surfaces_a_back_channel_error(deps: TurnDeps) -> None
     }
 
 
-@respx.mock
-async def test_the_preview_surfaces_a_transport_error(deps: TurnDeps) -> None:
-    respx.get(f"{BASE}/bundle/preview").mock(side_effect=httpx.ConnectError("boom"))
+async def test_the_preview_surfaces_an_unexpected_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_preview(monkeypatch, raises=OSError("boom"))
 
     result = await preview_submission_impl(deps)
 
     assert "error" in result
 
 
-@respx.mock
-async def test_a_fix_iteration_appends_a_result_observation(deps: TurnDeps) -> None:
-    routes = _stub_backchannel(bundle=BUNDLE_ONE)
+async def test_a_fix_iteration_appends_a_result_observation(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    routes = _stub_services(monkeypatch, bundle=BUNDLE_ONE)
     fix = Fix(
         key="renewable.onwind.capacity_per_sqkm",
         old_value="6",
@@ -503,9 +517,7 @@ async def test_a_fix_iteration_appends_a_result_observation(deps: TurnDeps) -> N
     assert "key=renewable.onwind.capacity_per_sqkm" in prompt
     assert "new='4'" in prompt
     assert yaml.safe_load(str(seen["bundle"]))["iterations"][0]["id"] == 1
-    written = yaml.safe_load(
-        json.loads(routes["write"].calls[0].request.content)["content"]
-    )
+    written = yaml.safe_load(routes.writes[0])
     assert [it["id"] for it in written["iterations"]] == [1, 2]
     assert written["iterations"][1]["trigger"]["kind"] == "result-observation"
     assert written["iterations"][1]["trigger"]["source"] == RUN_ID
@@ -522,9 +534,10 @@ async def test_a_fix_iteration_without_the_fix_never_runs(deps: TurnDeps) -> Non
     assert "fix" in outcome.error
 
 
-@respx.mock
-async def test_a_runner_that_gives_up_returns_the_failure(deps: TurnDeps) -> None:
-    _stub_backchannel()
+async def test_a_runner_that_gives_up_returns_the_failure(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_services(monkeypatch)
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         return _final(
@@ -652,7 +665,7 @@ def test_the_runner_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["runner"]
 
     assert spec.agent is runner_agent
-    assert spec.source == "src/agent/context/agents/runner.md"
+    assert spec.source == "src/pypsa_app/backend/agent/context/agents/runner.md"
     assert "run-key-reserved" in spec.instructions
     assert "preview_submission" in spec.instructions
     assert "Never write run.*" in RUNNER_INSTRUCTIONS

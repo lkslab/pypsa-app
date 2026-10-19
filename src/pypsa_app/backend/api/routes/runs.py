@@ -24,6 +24,7 @@ from pypsa_app.backend.models import (
     Run,
     User,
 )
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.run import (
@@ -72,24 +73,22 @@ async def create_run(
     user: Annotated[User, Depends(get_active_user)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> RunResponse:
-    """Submit a new run inside its project's workdir.
+    """Queue a run in its project's workdir, needing EDITOR on ``body.project_id``.
 
-    Demands EDITOR on ``body.project_id``. A provisioned project runs its
-    pinned workflow, a registered one the user's own checkout in place. One
-    creation path for every backend: every run is the same Prefect flow
-    (``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,
-    in-process for local, over SSH for slurm-ssh.
+    Inserts the QUEUED row and its ``run`` job together, a worker claims the job.
     """
     project = load_project(db, body.project_id)
     access = resolve_access(
         user,
         project,
-        ProjectRole.EDITOR,
+        ProjectRole.VIEWER,
         not_found="Project not found",
         request=request,
     )
     # resolve_access already raised if project is None, so this cast is safe.
     project = cast("Project", project)
+    # Ahead of target resolution, so a viewer is refused before any 409 or 422.
+    require(access, ProjectRole.EDITOR)
 
     backend, workflow = resolve_run_target(
         db,
@@ -106,9 +105,7 @@ async def create_run(
         pull=body.pull,
         callback_url=str(body.callback_url) if body.callback_url else None,
     )
-    run = await dispatch_run(
-        db, user=user, project=project, backend=backend, params=params
-    )
+    run = await dispatch_run(db, access=access, backend=backend, params=params)
 
     logger.info(
         "Run created",
@@ -137,12 +134,7 @@ def get_run(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> RunResponse:
-    """Get run detail, read straight off the row.
-
-    Progress, job counts and status all come off the run's own flow
-    (``tasks/run_flow.py``, with the reconcile poller as crash net), so this
-    never refreshes anything live.
-    """
+    """Get run detail, read straight off the row."""
     monitored = auth.model.id in armed_subject_ids(
         db, user=user, subject_ids=[auth.model.id]
     )
@@ -190,13 +182,10 @@ async def stream_run_logs(
         Query(alias="format", description="'text' for plain text logs"),
     ] = None,
 ) -> StreamingResponse:
-    """Stream the run's app-side console log via SSE, or plain text with
-    ?format=text.
+    """Stream the run's console log via SSE, or plain text with ?format=text.
 
-    Reads only ``services/runs/logs.py``'s tail over the log file the flow
-    itself appended to (``services/runs/storage.py``) plus the row's own
-    status; no backend and no Prefect involved. A run that has not launched
-    yet streams an empty file until its row turns terminal or lines land.
+    A run that has not launched yet streams an empty file until its row turns terminal
+    or lines land.
     """
     run_id = auth.model.id
     if output_format == "text":
@@ -222,15 +211,18 @@ def download_run_output(
 @router.post("/{run_id}/cancel")
 def cancel_run(
     background_tasks: BackgroundTasks,
-    auth: Annotated[Authorized[Run], Depends(require_run(ProjectRole.EDITOR))],
+    auth: Annotated[Authorized[Run], Depends(require_run())],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    """Cancel a running run. Keeps the record visible.
+    """Cancel a run, keeping its record visible. Needs the EDITOR role.
 
-    Settles the row first. The job stop and callback run after the response.
+    A run a worker holds only gets the cancel flag and reports ``cancelling`` until the
+    worker settles it.
     """
     run = auth.model
-    response = control.cancel_and_follow_up(db, run, add_task=background_tasks.add_task)
+    response = control.cancel_and_follow_up(
+        db, auth.access, run, add_task=background_tasks.add_task
+    )
 
     logger.info(
         "Run cancelled",
@@ -249,7 +241,7 @@ def delete_run(
     db: Annotated[Session, Depends(get_db)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
-    """Delete a run, cancel if still active, and delete the DB row."""
+    """Delete a run: settle it CANCELLED if still active, then remove the row."""
     run = auth.model
     run_id = str(run.id)
     response = control.delete_run(db, run, registry)

@@ -1,7 +1,7 @@
 """Unit tests for MicroVMRuntime.start()/health(), the SDK monkeypatched.
 
 No KVM and no real microVM boot: every microsandbox symbol `runner.percall.vm`
-calls (via `runner.vmlaunch`, the one module `create_vm`'s `Sandbox.create`
+calls (via `runner.vmlifecycle`, the one module `create_vm`'s `Sandbox.create`
 and `boot_probe` live in) is replaced with an in-process fake, and the shared
 host/image helpers (`runner.vmhost.check_vm_host`, `runner.vmimage.prepare_image`)
 are monkeypatched directly rather than the lower-level pieces they wrap.
@@ -22,17 +22,18 @@ pytest.importorskip("microsandbox")
 from microsandbox import ExecEventType, MicrosandboxError, PullPolicy
 
 import runner.percall.vm as vm_module
-from runner import vmlaunch
+from runner import vmlifecycle
 from runner.caching import output_cache_path
 from runner.control import APP_DIR
-from runner.percall.admission import VmAdmission
 from runner.percall.executor import ExecutorError, WriteRefusedError
+from runner.percall.policy import MountPolicy
 from runner.percall.runtime import RuntimeUnavailableError
 from runner.percall.vm import MicroVMRuntime
 from runner.settings import VmSettings
 from runner.vmguest import HostPermissions
-from runner.vmhost import VmHostError
-from runner.vmimage import PreparedImage, VmImageError
+from runner.vmhost import VmHostError, VmImageError
+from runner.vmimage import PreparedImage
+from runner.vmlifecycle import VmCap
 from tests.helpers.git import mark_checkout
 
 # A real dir, since `vmguest.cache_mount` creates its host path.
@@ -89,8 +90,18 @@ class _FakeImageHandle:
         self.manifest_digest = manifest_digest
 
 
-def _admission() -> VmAdmission:
-    return VmAdmission(4, 2, 30.0)
+@pytest.fixture(autouse=True)
+def _no_live_vms(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake SDKs have no `list_with`, so the cap sees an empty host."""
+
+    async def _none() -> set[str]:
+        return set()
+
+    monkeypatch.setattr(vmlifecycle, "live_vm_names", _none)
+
+
+def _cap() -> VmCap:
+    return VmCap(4, 30.0)
 
 
 def _vm(**overrides: Any) -> VmSettings:
@@ -120,9 +131,9 @@ def _patch_healthy_start(
 
     fake_image = _FakeImage()
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
-    monkeypatch.setattr(vmlaunch, "prepare_image", fake_prepare_image)
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", fake_image)
+    monkeypatch.setattr(vmlifecycle, "prepare_image", fake_prepare_image)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", fake_image)
     return fake_sandbox
 
 
@@ -134,7 +145,7 @@ async def test_start_raises_kvm_message_when_check_vm_host_reports_it(
         raise VmHostError(msg)
 
     monkeypatch.setattr(vm_module, "check_vm_host", fake_check_vm_host)
-    runtime = MicroVMRuntime(_vm(), _admission())
+    runtime = MicroVMRuntime(_vm(), _cap())
 
     with pytest.raises(RuntimeUnavailableError, match="KVM device /dev/kvm"):
         await runtime.start()
@@ -148,7 +159,7 @@ async def test_start_raises_kernel_message_when_check_vm_host_reports_it(
         raise VmHostError(msg)
 
     monkeypatch.setattr(vm_module, "check_vm_host", fake_check_vm_host)
-    runtime = MicroVMRuntime(_vm(), _admission())
+    runtime = MicroVMRuntime(_vm(), _cap())
 
     with pytest.raises(
         RuntimeUnavailableError, match=r"kernel 5\.4 is older than 5\.6"
@@ -165,8 +176,8 @@ async def test_start_raises_when_prepare_image_fails(
         raise VmImageError(msg)
 
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
-    monkeypatch.setattr(vmlaunch, "prepare_image", fake_prepare_image)
-    runtime = MicroVMRuntime(_vm(), _admission())
+    monkeypatch.setattr(vmlifecycle, "prepare_image", fake_prepare_image)
+    runtime = MicroVMRuntime(_vm(), _cap())
 
     with pytest.raises(
         RuntimeUnavailableError, match=r"guest image .* could not be loaded"
@@ -182,7 +193,7 @@ async def test_start_raises_when_image_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
-    runtime = MicroVMRuntime(_vm(image=None), _admission())
+    runtime = MicroVMRuntime(_vm(image=None), _cap())
 
     with pytest.raises(RuntimeUnavailableError, match="VM_IMAGE is required"):
         await runtime.start()
@@ -192,7 +203,7 @@ async def test_start_raises_when_pixi_cache_dir_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
-    runtime = MicroVMRuntime(_vm(pixi_cache_dir=None), _admission())
+    runtime = MicroVMRuntime(_vm(pixi_cache_dir=None), _cap())
 
     with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
         await runtime.start()
@@ -205,7 +216,7 @@ async def test_start_checks_pixi_cache_dir_ahead_of_the_image(
     missing, so the operator sees the cache dir problem without first fixing
     the image setting and re-running to discover the next one."""
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
-    runtime = MicroVMRuntime(_vm(image=None, pixi_cache_dir=None), _admission())
+    runtime = MicroVMRuntime(_vm(image=None, pixi_cache_dir=None), _cap())
 
     with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
         await runtime.start()
@@ -215,7 +226,7 @@ async def test_start_raises_image_message_when_boot_probe_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_healthy_start(monkeypatch, fail_exec=True)
-    runtime = MicroVMRuntime(_vm(), _admission())
+    runtime = MicroVMRuntime(_vm(), _cap())
 
     with pytest.raises(RuntimeUnavailableError, match="could not be booted"):
         await runtime.start()
@@ -225,7 +236,7 @@ async def test_health_after_successful_start_carries_digest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_healthy_start(monkeypatch)
-    runtime = MicroVMRuntime(_vm(), _admission())
+    runtime = MicroVMRuntime(_vm(), _cap())
 
     await runtime.start()
 
@@ -238,7 +249,7 @@ async def test_health_after_successful_start_carries_digest(
 async def test_start_prepares_the_image(monkeypatch: pytest.MonkeyPatch) -> None:
     """`start()` boot-probes the one shared image."""
     fake_sandbox = _patch_healthy_start(monkeypatch)
-    runtime = MicroVMRuntime(_vm(), _admission())
+    runtime = MicroVMRuntime(_vm(), _cap())
 
     await runtime.start()
 
@@ -266,8 +277,8 @@ async def test_start_reads_digest_after_probe_when_prepare_image_reports_none(
         assert reference == "ghcr.io/example/runner:latest"
         return _FakeImageHandle(manifest_digest="sha256:afterboot")
 
-    monkeypatch.setattr(vmlaunch.Image, "get", fake_get, raising=False)
-    runtime = MicroVMRuntime(_vm(), _admission())
+    monkeypatch.setattr(vmlifecycle.Image, "get", fake_get, raising=False)
+    runtime = MicroVMRuntime(_vm(), _cap())
 
     await runtime.start()
 
@@ -289,8 +300,8 @@ async def test_start_raises_when_late_digest_read_fails(
         msg = "digest lookup failed"
         raise MicrosandboxError(msg)
 
-    monkeypatch.setattr(vmlaunch.Image, "get", fake_get, raising=False)
-    runtime = MicroVMRuntime(_vm(), _admission())
+    monkeypatch.setattr(vmlifecycle.Image, "get", fake_get, raising=False)
+    runtime = MicroVMRuntime(_vm(), _cap())
 
     with pytest.raises(RuntimeUnavailableError, match="could not be booted"):
         await runtime.start()
@@ -308,7 +319,7 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
         digest="sha256:cafef00d",
     )
     fake_sandbox = _patch_healthy_start(monkeypatch, prepared=prepared)
-    runtime = MicroVMRuntime(_vm(image="/some/tarball.tar"), _admission())
+    runtime = MicroVMRuntime(_vm(image="/some/tarball.tar"), _cap())
 
     await runtime.start()
 
@@ -389,7 +400,10 @@ def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
     record_b = tmp_path / "networks" / "b"
 
     volumes = vm_module.tool_volumes(
-        cwd, shadow_root, workdir_quota_mib=512, readonly_paths=[record_a, record_b]
+        cwd,
+        shadow_root,
+        workdir_quota_mib=512,
+        policy=MountPolicy(readonly_paths=[str(record_a), str(record_b)]),
     )
 
     # The three base entries (workdir, app dir shadow, .git) plus one per path.
@@ -411,7 +425,10 @@ def test_tool_volumes_workdir_readonly_keeps_pixi_and_snakemake_writable(
     shadow_root.mkdir()
 
     volumes = vm_module.tool_volumes(
-        cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+        cwd,
+        shadow_root,
+        workdir_quota_mib=512,
+        policy=MountPolicy(workdir_readonly=True),
     )
 
     assert volumes[str(cwd)].readonly is True
@@ -437,7 +454,10 @@ def test_tool_volumes_workdir_readonly_creates_the_shadowed_mountpoints(
     shadow_root.mkdir()
 
     volumes = vm_module.tool_volumes(
-        cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+        cwd,
+        shadow_root,
+        workdir_quota_mib=512,
+        policy=MountPolicy(workdir_readonly=True),
     )
 
     assert (cwd / APP_DIR).is_dir()
@@ -458,7 +478,10 @@ def test_tool_volumes_workdir_readonly_refuses_a_symlinked_sub_dir(
 
     with pytest.raises(ExecutorError, match=r"\.pixi.*plain directory"):
         vm_module.tool_volumes(
-            cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+            cwd,
+            shadow_root,
+            workdir_quota_mib=512,
+            policy=MountPolicy(workdir_readonly=True),
         )
 
 
@@ -473,7 +496,10 @@ def test_tool_volumes_workdir_readonly_refuses_a_dangling_symlink_sub_dir(
 
     with pytest.raises(ExecutorError, match="plain directory"):
         vm_module.tool_volumes(
-            cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+            cwd,
+            shadow_root,
+            workdir_quota_mib=512,
+            policy=MountPolicy(workdir_readonly=True),
         )
 
 
@@ -488,7 +514,10 @@ def test_tool_volumes_workdir_readonly_refuses_a_regular_file_sub_dir(
 
     with pytest.raises(ExecutorError, match=r"\.snakemake.*plain directory"):
         vm_module.tool_volumes(
-            cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+            cwd,
+            shadow_root,
+            workdir_quota_mib=512,
+            policy=MountPolicy(workdir_readonly=True),
         )
 
 
@@ -519,8 +548,7 @@ def test_tool_volumes_writable_paths_add_read_write_binds(tmp_path: Path) -> Non
         cwd,
         shadow_root,
         workdir_quota_mib=512,
-        workdir_readonly=True,
-        writable_paths=[scratch],
+        policy=MountPolicy(workdir_readonly=True, writable_paths=[str(scratch)]),
     )
 
     mount = volumes[str(scratch)]
@@ -538,7 +566,10 @@ def test_dryrun_volumes_carry_the_workdir_readonly_flags(tmp_path: Path) -> None
     vm = _vm(pixi_cache_dir=str(tmp_path / "pixi-cache"))
 
     volumes = vm_module.dryrun_volumes(
-        cwd, shadow_root, vm, workdir_readonly=True, writable_paths=[scratch]
+        cwd,
+        shadow_root,
+        vm,
+        policy=MountPolicy(workdir_readonly=True, writable_paths=[str(scratch)]),
     )
 
     assert volumes[str(cwd)].readonly is True
@@ -745,7 +776,7 @@ class _FakeNetwork:
 
 async def _started_runtime(monkeypatch: pytest.MonkeyPatch) -> MicroVMRuntime:
     _patch_healthy_start(monkeypatch)
-    runtime = MicroVMRuntime(_vm(), _admission())
+    runtime = MicroVMRuntime(_vm(), _cap())
     await runtime.start()
     return runtime
 
@@ -756,9 +787,9 @@ async def test_tool_run_boots_the_shared_image_with_no_network(
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _FakeExecutorVmSdk()
     fake_network = _FakeNetwork()
-    monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", exec_sdk)
     monkeypatch.setattr(vm_module, "Network", fake_network)
-    executor = runtime.executor_for("user-1")
+    executor = runtime.executor()
 
     result = await executor.run(["echo", "hi"], tmp_path, timeout=5, output_cap=1024)
 
@@ -768,6 +799,7 @@ async def test_tool_run_boots_the_shared_image_with_no_network(
     assert call["image"] == f"oci:{runtime.image.ref}"
     assert call["network"] == fake_network.NONE
     assert call["env"] == vm_module.tool_env()
+    assert call["labels"] == {vmlifecycle.LABEL_KIND: vmlifecycle.KIND_CALL}
 
 
 async def test_run_threads_readonly_paths_into_the_vm_volumes(
@@ -776,9 +808,9 @@ async def test_run_threads_readonly_paths_into_the_vm_volumes(
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _FakeExecutorVmSdk()
     fake_network = _FakeNetwork()
-    monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", exec_sdk)
     monkeypatch.setattr(vm_module, "Network", fake_network)
-    executor = runtime.executor_for("user-1")
+    executor = runtime.executor()
     record_path = tmp_path / "networks" / "a"
 
     result = await executor.run(
@@ -786,7 +818,7 @@ async def test_run_threads_readonly_paths_into_the_vm_volumes(
         tmp_path,
         timeout=5,
         output_cap=1024,
-        readonly_paths=[record_path],
+        policy=MountPolicy(readonly_paths=[str(record_path)]),
     )
 
     assert result.exit_code == 0
@@ -803,9 +835,9 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_pixi_ca
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _FakeExecutorVmSdk()
     fake_network = _FakeNetwork()
-    monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", exec_sdk)
     monkeypatch.setattr(vm_module, "Network", fake_network)
-    executor = runtime.executor_for("user-1")
+    executor = runtime.executor()
 
     result = await executor.run(
         ["pixi", "run", "snakemake", "-n"],
@@ -838,7 +870,7 @@ def _patch_exec_sdk(
     monkeypatch: pytest.MonkeyPatch, *, fail_writes: bool = False
 ) -> _FakeExecutorVmSdk:
     exec_sdk = _FakeExecutorVmSdk(fail_writes=fail_writes)
-    monkeypatch.setattr(vmlaunch, "Sandbox", exec_sdk)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", exec_sdk)
     monkeypatch.setattr(vm_module, "Network", _FakeNetwork())
     return exec_sdk
 
@@ -850,7 +882,7 @@ async def test_run_places_staged_files_in_the_guest_before_the_exec(
     and the agent process never writes it to the host."""
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _patch_exec_sdk(monkeypatch)
-    executor = runtime.executor_for("user-1")
+    executor = runtime.executor()
     rel = ".pypsa-app/.stage-abc.py"
 
     result = await executor.run(
@@ -873,7 +905,7 @@ async def test_stream_places_staged_files_in_the_guest_before_the_exec(
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _patch_exec_sdk(monkeypatch)
-    executor = runtime.executor_for("user-1")
+    executor = runtime.executor()
     rel = ".pypsa-app/.stage-abc.json"
 
     items = [
@@ -900,10 +932,14 @@ async def test_run_workdir_readonly_records_a_read_only_workdir_volume(
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _patch_exec_sdk(monkeypatch)
-    executor = runtime.executor_for("user-1")
+    executor = runtime.executor()
 
     await executor.run(
-        ["true"], tmp_path, timeout=5, output_cap=1024, workdir_readonly=True
+        ["true"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        policy=MountPolicy(workdir_readonly=True),
     )
     await executor.run(["true"], tmp_path, timeout=5, output_cap=1024)
 
@@ -917,9 +953,11 @@ async def test_write_text_threads_workdir_readonly_into_the_mount_table(
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _patch_exec_sdk(monkeypatch)
-    executor = runtime.executor_for("user-1")
+    executor = runtime.executor()
 
-    await executor.write_text("a.txt", "x", tmp_path, workdir_readonly=True)
+    await executor.write_text(
+        "a.txt", "x", tmp_path, policy=MountPolicy(workdir_readonly=True)
+    )
 
     [call] = exec_sdk.create_calls
     assert call["volumes"][str(tmp_path)].readonly is True
@@ -932,7 +970,7 @@ async def test_run_reports_a_staging_failure_as_a_result_not_a_raise(
     reports rather than a turn failure."""
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _patch_exec_sdk(monkeypatch, fail_writes=True)
-    executor = runtime.executor_for("user-1")
+    executor = runtime.executor()
 
     result = await executor.run(
         ["python3", "x.py"],
@@ -954,7 +992,7 @@ async def test_write_text_writes_through_the_guest_fs_with_the_tool_mount_table(
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _patch_exec_sdk(monkeypatch)
-    executor = runtime.executor_for("user-1")
+    executor = runtime.executor()
 
     await executor.write_text("results/notes/a.txt", "hello", tmp_path)
 
@@ -978,7 +1016,7 @@ async def test_write_text_refused_by_the_vm_raises_naming_the_path(
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
     exec_sdk = _patch_exec_sdk(monkeypatch, fail_writes=True)
-    executor = runtime.executor_for("user-1")
+    executor = runtime.executor()
 
     with pytest.raises(WriteRefusedError, match=r"'\.git/config'"):
         await executor.write_text(".git/config", "[core]", tmp_path)

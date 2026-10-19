@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from runner import control
 from runner.caching import storage_prefix_path
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
-from runner.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from runner.plugin import plugin_files
 from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.transports.process import ProcessTransport
 from runner.vmhost import host_memory_mib
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from runner.models import JobCreate, JobState
     from runner.settings import VmSettings
     from runner.transport import Transport
+    from runner.vmlifecycle import VmCap
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +75,9 @@ class RunnerBusyError(RuntimeError):
     """Every run VM slot this backend is configured for is already held.
 
     Raised by the microVM transport when `max_vms` VMs are already
-    live. `routes.py` maps it to 503 so the app's own retry on
-    `TRANSIENT_STATUSES` gives a slot time to free up.
+    live. `services/runs/compute/local.py` maps it to `ComputeBusyError`
+    (503) so the run flow's `launch` keeps polling `create` until a slot
+    frees.
     """
 
     def __init__(
@@ -178,12 +180,11 @@ class ShellBackend:
             json.dumps({"sha": git_sha, "dirty": git_dirty}),
         )
 
-        plugin_path = str(
-            control.control_file(
-                workdir, job_id, f"{control.PLUGIN_DIR}/{DEPLOYED_PLUGIN_PATH}"
+        for relpath, text in plugin_files().items():
+            plugin_path = str(
+                control.control_file(workdir, job_id, f"{control.PLUGIN_DIR}/{relpath}")
             )
-        )
-        await self._transport.write_file(plugin_path, plugin_source())
+            await self._transport.write_file(plugin_path, text)
 
         control_dir = str(control.control_dir(workdir, job_id))
         script = build_wrapper_script(
@@ -396,7 +397,6 @@ class ShellBackend:
         if alive:
             await self._transport.terminate(job_id, workdir, force=True)
 
-        await self._transport.cancel_scheduler_jobs(workdir)
         await self._remove_storage_prefix(job_id)
         return await self.status(job_id, workdir)
 
@@ -458,8 +458,8 @@ class ShellBackend:
         )
 
 
-def build_backend(config: RunnerConfig) -> ShellBackend:
-    """Build the `ShellBackend` for `config.local_runtime`."""
+def build_backend(config: RunnerConfig, cap: VmCap | None = None) -> ShellBackend:
+    """Build the `ShellBackend` for `config.local_runtime`, `microvm` needing `cap`."""
     transport: Transport
     if config.local_runtime == "microvm":
         try:
@@ -469,7 +469,10 @@ def build_backend(config: RunnerConfig) -> ShellBackend:
         except ModuleNotFoundError as exc:
             msg = "microsandbox is not installed, install the microvm extra"
             raise LaunchError(msg) from exc
-        transport = MicroVMTransport(config)
+        if cap is None:
+            msg = "a VmCap is required for the microvm runtime"
+            raise LaunchError(msg)
+        transport = MicroVMTransport(config, cap)
     else:
         transport = ProcessTransport()
     return ShellBackend(transport, config)
