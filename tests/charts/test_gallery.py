@@ -190,4 +190,4 @@ def test_sweep_names_split_cleanly() -> None:
     """`<case>--<slug>` is the sweep's file stem, so neither side carries `--`."""
     names = [c.name for c in SWEEP_CASES]
     assert len(names) == len(set(names))
-    assert not [n for n in names + load_manifest().slugs if "--" in n]
+    assert not [n for n in [*names, *load_manifest().slugs] if "--" in n]
