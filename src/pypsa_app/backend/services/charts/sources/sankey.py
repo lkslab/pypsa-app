@@ -101,13 +101,28 @@ def _refuse_undrawable(profile: RecordProfile, period: int | None) -> None:
         raise ChartRenderError(msg)
 
 
-def _sector_order(row: tuple[str, str, str, float]) -> tuple[int, str, str]:
-    """Sort key grouping rows by the bus carrier's sector, then bus carrier, then
-    carrier: the compiler lays nodes out in first-appearance order, so this
-    alone groups the drawing by sector.
+def _sort_rows(rows: list[tuple[str, str, str, float]]) -> None:
+    """Sorts `rows` in place by the bus carrier's sector, then the bus
+    carriers by throughput (largest first), then the flows by size (largest
+    first), names breaking ties. The compiler lays nodes out in first-appearance
+    order and ECharts relaxes from there, so this groups the drawing by sector
+    and starts every column with its biggest flows at the top.
     """
-    _kind, carrier, bus_carrier, _value = row
-    return sector_rank(sector_of(bus_carrier)), bus_carrier, carrier
+    throughput: dict[str, float] = {}
+    for _kind, _carrier, bus_carrier, value in rows:
+        throughput[bus_carrier] = throughput.get(bus_carrier, 0.0) + abs(value)
+
+    def key(row: tuple[str, str, str, float]) -> tuple[int, float, str, float, str]:
+        _kind, carrier, bus_carrier, value = row
+        return (
+            sector_rank(sector_of(bus_carrier)),
+            -throughput[bus_carrier],
+            bus_carrier,
+            -abs(value),
+            carrier,
+        )
+
+    rows.sort(key=key)
 
 
 def _own_flows(rows: list[tuple[str, str, str, float]]) -> int:
@@ -429,7 +444,7 @@ def _panel_edges(
         if not rows:
             msg = f"bus_carrier: no flow touches {focus!r}"
             raise ChartRenderError(msg)
-    rows.sort(key=_sector_order)
+    _sort_rows(rows)
     edges, raw, own_ports, (noise_count, noise_total) = _edges(rows, bus_carriers)
     notes: list[str] = []
     if own_flows:

@@ -477,12 +477,12 @@ def test_nodes_are_laid_out_sector_by_sector(
     stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # the engine answers heat first and the carriers out of order; the drawing
-    # still puts the Power bus carrier's flows before Heat's, carriers sorted
+    # still puts the Power bus carrier's flows before Heat's, the biggest first
     frame = pd.DataFrame(
         {
             "carrier": ["boiler", "wind", "CCGT", "resistive heater"],
             "bus_carrier": ["rural heat", "AC", "AC", "rural heat"],
-            "value": [5.0, 3.0, 2.0, 1.0],
+            "value": [5.0, 2.0, 3.0, 1.0],
         }
     )
     calls: list[int] = []
