@@ -22,6 +22,7 @@ from pypsa_app.backend.services.charts.definition import (
     AttributeForm,
     StatisticsForm,
 )
+from recordstats.errors import RecordStatsError
 from tests.charts.gallery_cases import (
     GALLERY_CASES,
     SWEEP_CASES,
@@ -147,6 +148,9 @@ def test_sweep_case_renders(
     except DomainError as exc:
         # a refusal is a row of the sheet, not a failure of the sweep
         error = {"type": exc.__class__.__name__, "message": str(exc.detail or exc)}
+    except RecordStatsError as exc:
+        # the engine's own refusal (a query the record cannot answer), likewise
+        error = {"type": exc.__class__.__name__, "message": str(exc)}
     if spec is not None:
         spec = json.loads(_check_spec(spec))
 

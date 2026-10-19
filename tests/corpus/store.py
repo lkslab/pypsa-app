@@ -57,13 +57,18 @@ class CorpusStore:
         """The built record for `slug`.
 
         Skips the calling test when the record is not built, unless
-        `CHART_CORPUS_REQUIRED=1`, which fails it instead. A slug the manifest
+        `CHART_CORPUS_REQUIRED=1`, which fails it instead; a `large` entry
+        always skips, since the default build leaves it out. A slug the manifest
         lacks is a `KeyError`: that is a wrong test, not a missing build.
         """
         entry = self.manifest.get(slug)
         path = self.path_of(slug)
         if not is_record_dir(path):
             reason = f"corpus record {slug} not built: make chart-corpus"
+            if entry.large:
+                # `make chart-corpus` skips large entries by design (see the
+                # Makefile), so their absence is never a failure of a sweep
+                pytest.skip(f"{reason} --only {slug}")
             if required():
                 pytest.fail(reason)
             pytest.skip(reason)
