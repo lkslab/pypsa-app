@@ -18,6 +18,7 @@ from pypsa_app.backend.models import (
     AgentSession,
     BackendType,
     ComputeBackendRow,
+    MessageStatus,
     MonitorKind,
     Project,
     ProjectMember,
@@ -477,7 +478,7 @@ def test_open_spec_leaves_the_session_skills_for_the_input(
 ) -> None:
     _ready_model(db, monkeypatch)
     _, session, msg = seed_streaming_message(db)
-    msg.status = "completed"
+    msg.status = MessageStatus.COMPLETE
     session.skills = ["study"]
     db.commit()
     message_id = uuid.uuid4()
@@ -485,7 +486,12 @@ def test_open_spec_leaves_the_session_skills_for_the_input(
     open_spec(
         db,
         session,
-        AgentMessage(session_id=session.id, role="user", parts={}, status="completed"),
+        AgentMessage(
+            session_id=session.id,
+            role="user",
+            parts={},
+            status=MessageStatus.COMPLETE,
+        ),
         message_id=message_id,
     )
     db.commit()
