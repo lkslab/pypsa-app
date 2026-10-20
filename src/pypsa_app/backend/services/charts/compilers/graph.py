@@ -57,6 +57,12 @@ _PULL = 0.6
 FRAME_KIND = "frame"
 # Below this distance two sector centres count as one point.
 _COINCIDENT = 1e-9
+# A bounding box side under this is a line, not a box.
+_THIN = 1e-9
+# Room the frame leaves for the sector names, which sit left of and above the
+# ellipses' upper-left diagonal, in the fitted width's pixels.
+_FRAME_PAD_LEFT = 64.0
+_FRAME_PAD_TOP = 14.0
 
 Key = tuple[str, str]
 Edge = tuple[Key, Key, str, float]
@@ -218,6 +224,18 @@ def _local_layout(graph: Any, members: list[Key]) -> dict[Key, Point]:
     return positions
 
 
+def _radii(local: dict[Key, Point], w: float, h: float) -> tuple[float, float]:
+    """The smallest ellipse in the bounding box's proportions, centred on it,
+    that holds every node of a sector, plus the label room, never under the
+    floors. A point set along a line gets a flat ellipse, a full box the
+    circumscribed one."""
+    half_w, half_h = max(w / 2, _THIN), max(h / 2, _THIN)
+    reach = max(
+        (math.hypot(x / half_w, y / half_h) for x, y in local.values()), default=0.0
+    )
+    return (max(_MIN_RX, half_w * reach + _PAD), max(_MIN_RY, half_h * reach + _PAD))
+
+
 def _radius_along(rx: float, ry: float, dx: float, dy: float) -> float:
     """How far an axis-aligned ellipse reaches along the direction `(dx, dy)`."""
     d = math.hypot(dx, dy)
@@ -284,10 +302,7 @@ def _layout(
     for sector in order:
         positions, w, h = _at_origin(_local_layout(graph, groups[sector]))
         local[sector] = {k: (x - w / 2, y - h / 2) for k, (x, y) in positions.items()}
-        radii[sector] = (
-            max(_MIN_RX, w / math.sqrt(2) + _PAD),
-            max(_MIN_RY, h / math.sqrt(2) + _PAD),
-        )
+        radii[sector] = _radii(local[sector], w, h)
     centres = _centres(order, radii, between)
     placed: dict[Key, Point] = {}
     for sector in order:
@@ -328,9 +343,10 @@ def _capped(keys: list[Key], edges: list[Edge]) -> tuple[list[Key], list[Edge]]:
 
 def _frame(ellipses: list[Ellipse]) -> list[dict[str, Any]]:
     """Two invisible nodes at the ellipses' extent, so the view fits them."""
-    left = min(e.cx - e.rx for e in ellipses)
+    # the sector names sit outside the ellipses' upper left: room for them
+    left = min(e.cx - e.rx for e in ellipses) - _FRAME_PAD_LEFT
     right = max(e.cx + e.rx for e in ellipses)
-    top = min(e.cy - e.ry for e in ellipses)
+    top = min(e.cy - e.ry for e in ellipses) - _FRAME_PAD_TOP
     bottom = max(e.cy + e.ry for e in ellipses)
     return [
         {

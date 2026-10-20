@@ -101,7 +101,14 @@ def test_the_frame_spans_the_ellipses_and_the_fit_fills_the_width() -> None:
     assert all(n["symbolSize"] == 0 and n["silent"] for n in frame)
     left = min(e["cx"] - e["rx"] for e in series["sectors"])
     right = max(e["cx"] + e["rx"] for e in series["sectors"])
-    assert (frame[0]["x"], frame[1]["x"]) == (round(left, 1), round(right, 1))
+    # the frame spans the ellipses, plus room for the sector names at the left and top
+    assert (frame[0]["x"], frame[1]["x"]) == (
+        round(left - graph._FRAME_PAD_LEFT, 1),
+        round(right, 1),
+    )
+    assert frame[0]["y"] == round(
+        min(e["cy"] - e["ry"] for e in series["sectors"]) - graph._FRAME_PAD_TOP, 1
+    )
     assert left == 0.0
     assert right == graph._WIDTH
 
