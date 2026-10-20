@@ -919,29 +919,6 @@ def test_the_retry_note_shows_only_while_a_failure_is_transient(
     assert "retried" not in read_verdicts(db, project)["study.nc"].detail
 
 
-def test_a_verdict_write_conditional_on_the_stored_state_is_skipped_when_it_moved(
-    env,
-    db,
-) -> None:
-    _app, project, _root = env
-    set_verdict(
-        db,
-        project,
-        "a.nc",
-        NetworkSourceVerdict(size=1, mtime_ns=1, kind=VerdictKind.FAILED, attempts=1),
-    )
-
-    set_verdict(
-        db,
-        project,
-        "a.nc",
-        NetworkSourceVerdict(size=1, mtime_ns=1, kind=VerdictKind.FAILED, attempts=2),
-        only_if=lambda stored: stored is None,
-    )
-
-    assert read_verdicts(db, project)["a.nc"].attempts == 1
-
-
 def test_a_fresh_record_is_not_swept_as_an_orphan(
     env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:

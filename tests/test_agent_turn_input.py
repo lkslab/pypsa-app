@@ -31,7 +31,10 @@ from pypsa_app.backend.schemas.turn import role_config
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.agent.turn_input import build_turn_input
+from pypsa_app.backend.services.agent.turn_input import (
+    build_turn_input,
+    project_networks_payload,
+)
 from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
@@ -514,3 +517,21 @@ def test_jev_timeout_leaves_headroom_inside_the_title_budget() -> None:
     from pypsa_app.backend.agent.turn_job import TITLE_TIMEOUT
 
     assert JEV_TIMEOUT_SECONDS < TITLE_TIMEOUT / 2
+
+
+def test_the_network_scan_leaves_the_callers_open_transaction_alone(
+    db: Session,
+) -> None:
+    """A verdict written by the scan must not commit the caller's pending claim."""
+    project = Project(name="p")
+    db.add(project)
+    db.commit()
+    workdir = project_dir(project)
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / "notes.nc").write_bytes(b"not a network")
+    project.name = "claimed"  # pending, uncommitted, like begin_turn's claim
+
+    project_networks_payload(project)
+    db.rollback()
+
+    assert db.get(Project, project.id).name == "p"

@@ -38,7 +38,7 @@ def read_verdicts(db: Session, project: Project) -> dict[str, NetworkSourceVerdi
 
 def db_clock(db: Session) -> datetime:
     """The database clock, the one a verdict's `retry_at` is compared against."""
-    return db.scalar(select(db_now()))  # type: ignore[return-value]
+    return db.execute(select(db_now())).scalar_one()
 
 
 def set_verdict(
