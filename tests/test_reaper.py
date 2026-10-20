@@ -100,8 +100,8 @@ class _Rows:
         db: Session,
         tmp_path: Path,
         owner: uuid.UUID | None,
-        turn_age: timedelta = _LIVE_LEASE,
-        run_age: timedelta = _LIVE_LEASE,
+        turn_lease: timedelta = _LIVE_LEASE,
+        run_lease: timedelta = _LIVE_LEASE,
     ) -> None:
         user = add_user(db)
         project = add_project(db, user)
@@ -117,7 +117,7 @@ class _Rows:
         )
         db.add(self.message)
         db.flush()
-        _open_job(db, "turn", self.message.id, f"session:{session.id}", turn_age)
+        _open_job(db, "turn", self.message.id, f"session:{session.id}", turn_lease)
         run = add_run(db, project=project)
         self.monitor = AgentMonitor(
             session_id=session.id,
@@ -139,7 +139,7 @@ class _Rows:
         )
         db.add(self.run)
         db.flush()
-        _open_job(db, "cell_run", self.run.id, f"report:{self.report.id}", run_age)
+        _open_job(db, "cell_run", self.run.id, f"report:{self.report.id}", run_lease)
         db.commit()
         self.run_id = self.run.id
         self.message_id = self.message.id
@@ -158,7 +158,7 @@ class _Rows:
 
 
 def test_reaps_a_stale_instances_rows(engine_db: Session, tmp_path: Path) -> None:
-    rows = _Rows(engine_db, tmp_path, _stale(), turn_age=_LAPSED, run_age=_LAPSED)
+    rows = _Rows(engine_db, tmp_path, _stale(), turn_lease=_LAPSED, run_lease=_LAPSED)
 
     result = reaper.reap()
 
@@ -186,7 +186,9 @@ def test_leaves_a_live_instances_rows(engine_db: Session, tmp_path: Path) -> Non
 def test_reaps_rows_whose_owner_has_no_instance_row(
     engine_db: Session, tmp_path: Path
 ) -> None:
-    rows = _Rows(engine_db, tmp_path, uuid.uuid4(), turn_age=_LAPSED, run_age=_LAPSED)
+    rows = _Rows(
+        engine_db, tmp_path, uuid.uuid4(), turn_lease=_LAPSED, run_lease=_LAPSED
+    )
 
     result = reaper.reap()
 
@@ -369,7 +371,7 @@ def test_a_settled_run_is_left_alone_and_reaping_touches_no_file(
 ) -> None:
     from pypsa_app.backend.services.reports import cell_runs
 
-    rows = _Rows(engine_db, tmp_path, _live(), run_age=_LAPSED)
+    rows = _Rows(engine_db, tmp_path, _live(), run_lease=_LAPSED)
     with new_session() as s:
         s.execute(
             update(ReportCellRun)
@@ -412,7 +414,7 @@ def test_concurrent_reap_returns_zeros_while_the_lock_is_held(
 ) -> None:
     if engine_db.get_bind().dialect.name != "postgresql":
         pytest.skip("advisory locks need postgres")
-    _Rows(engine_db, tmp_path, _stale(), turn_age=_LAPSED, run_age=_LAPSED)
+    _Rows(engine_db, tmp_path, _stale(), turn_lease=_LAPSED, run_lease=_LAPSED)
     holding = threading.Event()
     release = threading.Event()
 
@@ -439,7 +441,7 @@ def test_boot_leaves_stale_rows_for_the_reaper(app_factory, tmp_path: Path) -> N
     app_factory()
     owner = uuid.uuid4()
     with new_session() as db:
-        rows = _Rows(db, tmp_path, owner, turn_age=_LAPSED, run_age=_LAPSED)
+        rows = _Rows(db, tmp_path, owner, turn_lease=_LAPSED, run_lease=_LAPSED)
 
     with TestClient(create_app()):
         pass

@@ -63,7 +63,8 @@ def reap_stale_turns(db: Session) -> int:
     """Settle open turns whose job lease lapsed to interrupted.
 
     Stale means a lapsed lease, or a row older than ``agent_turn_timeout`` plus
-    ``TURN_BACKSTOP_SLACK``. Caller commits. Returns the count reaped.
+    ``TURN_BACKSTOP_SLACK``. The backstop alone covers a row no worker claimed
+    (``lease_until`` NULL never matches). Caller commits. Returns the count reaped.
     """
     backstop = db_now(
         -(timedelta(seconds=settings.agent_turn_timeout) + TURN_BACKSTOP_SLACK)

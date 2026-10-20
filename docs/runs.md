@@ -89,9 +89,10 @@ has at most one live job: a second run, or a clone, on the same project waits QU
 hitting a workdir-busy refusal. A partial unique index on held `group_key`s backs that. A worker
 takes a job with `jobs.claim_job`, one query on both databases (`FOR UPDATE SKIP LOCKED` on
 Postgres, `BEGIN IMMEDIATE` on SQLite) that skips groups already held. The claim sets the kind's
-lease (30 s for a turn and a cell run, 60 s for a run and a task), and the worker renews every
-held lease every 10 s; a worker that stops renewing loses its jobs to the next claim. Lease writes belong to `backend/jobs.py`. A worker polls for
-work every second. The commit that enqueues a job also nudges the workers, over the Redis pub/sub
+lease (30 s for a turn and a cell run, 60 s for a run and a task), and the worker renews held
+leases every 10 s (every 2 s for in-loop turns and cell runs); a worker that stops renewing loses
+its jobs to the next claim. Lease writes belong to `backend/jobs.py`. A worker polls for work
+every second. The commit that enqueues a job also nudges the workers, over the Redis pub/sub
 channel `jobs` in server mode and an in-process event in local mode, so the next claim pass starts
 at once. The poll is the source of truth and the nudge a hint: a lost nudge costs at most one
 interval.

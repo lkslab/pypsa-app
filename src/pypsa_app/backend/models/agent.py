@@ -300,7 +300,8 @@ class AgentMonitor(Base):
     # Set once the monitor's one early wake went out for the run's first failed job.
     early_fired_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     delivered_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    # The resume event message carrying this outcome. No FK, the service cascades.
+    # The resume event message carrying this outcome. No FK, it would be circular with agent_messages in the squashed
+    # migration, so the service cascades.
     delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
         index=True, default=None
     )

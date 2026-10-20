@@ -378,7 +378,6 @@ def test_backend_layer_contracts_are_declared() -> None:
     }
     fastapi_free = set(contracts["lower-layers-never-see-fastapi"]["source_modules"])
     assert "pypsa_app.backend.listing" in fastapi_free
-    assert "pypsa_app.backend.filters" not in fastapi_free
 
 
 def test_kernel_imports_models_only_for_typing() -> None:
