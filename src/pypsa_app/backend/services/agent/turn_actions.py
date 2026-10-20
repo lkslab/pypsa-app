@@ -12,10 +12,6 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
-from pypsa_app.backend.kernel.workdir import (
-    SESSION_RUNS_DIR,
-    read_report_file,
-)
 from pypsa_app.backend.models import MonitorKind, ProjectRole
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.services.agent.bundle import (
@@ -55,6 +51,10 @@ from pypsa_app.backend.services.runs.dispatch import (
     resolve_run_target,
 )
 from pypsa_app.backend.services.runs.live import live_run, run_label
+from pypsa_app.backend.workdir.workdir import (
+    SESSION_RUNS_DIR,
+    read_report_file,
+)
 
 if TYPE_CHECKING:
     from datetime import datetime

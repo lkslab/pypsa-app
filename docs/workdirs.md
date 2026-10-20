@@ -1,7 +1,7 @@
 # Project workdirs
 
 A project's workdir *is* the workflow git checkout: repo content at the root, so a rule's
-`results/output.txt` lists as `results/output.txt` with no prefix. `backend/kernel/workdir.py` is
+`results/output.txt` lists as `results/output.txt` with no prefix. `backend/workdir/workdir.py` is
 the only module allowed to touch workdir paths. The app hands runner and the agent the resolved
 absolute path (`workdir_path`, `ProjectDirInfo.workdir`); neither derives a project directory from
 an id.

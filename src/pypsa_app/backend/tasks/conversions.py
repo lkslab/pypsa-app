@@ -17,7 +17,6 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.models import NetworkSourceVerdict, Project, TaskStatus
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.services.networks.store import (
@@ -33,15 +32,16 @@ from pypsa_app.backend.services.tasks.queue import (
     queue_task,
     upload_tasks,
 )
+from pypsa_app.backend.workdir import workdir
 
 if TYPE_CHECKING:
     from uuid import UUID
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.kernel.workdir import ScannedSource
     from pypsa_app.backend.models import User
     from pypsa_app.backend.schemas.task import TaskQueuedResponse
+    from pypsa_app.backend.workdir.workdir import ScannedSource
 
 logger = logging.getLogger(__name__)
 

@@ -30,14 +30,6 @@ from pypsa_app.backend.errors import (
     PayloadTooLargeError,
     UnprocessableError,
 )
-from pypsa_app.backend.kernel import workdir as workdir_mod
-from pypsa_app.backend.kernel.record import read_stamp
-from pypsa_app.backend.kernel.workdir import (
-    dir_holds_only_app_dir,
-    list_staged_uploads,
-    project_dir,
-    stage_upload,
-)
 from pypsa_app.backend.models import (
     Project,
     ProjectRole,
@@ -52,6 +44,14 @@ from pypsa_app.backend.services.runs.live import RunInProgressError
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import conversions
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
+from pypsa_app.backend.workdir import workdir as workdir_mod
+from pypsa_app.backend.workdir.record import read_stamp
+from pypsa_app.backend.workdir.workdir import (
+    dir_holds_only_app_dir,
+    list_staged_uploads,
+    project_dir,
+    stage_upload,
+)
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import git
 from tests.helpers.networks import await_task, dtype_clash_network, upload

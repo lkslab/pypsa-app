@@ -24,12 +24,6 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.database import db_now, new_session
-from pypsa_app.backend.kernel.workdir import (
-    project_dir,
-    read_report_outputs,
-    report_outputs_path,
-    write_report_file,
-)
 from pypsa_app.backend.models import (
     Job,
     Project,
@@ -44,6 +38,12 @@ from pypsa_app.backend.services.reports import report as report_service
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import reaper
+from pypsa_app.backend.workdir.workdir import (
+    project_dir,
+    read_report_outputs,
+    report_outputs_path,
+    write_report_file,
+)
 from runner.percall.runtime import ProcessRuntime
 from tests.helpers.streaming_asgi import StreamingASGITransport
 from tests.helpers.users import (

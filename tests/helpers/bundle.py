@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 import yaml
 from sqlalchemy import select
 
-from pypsa_app.backend.kernel.workdir import bundle_run_dir, bundle_run_reldir
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -24,6 +23,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
+from pypsa_app.backend.workdir.workdir import bundle_run_dir, bundle_run_reldir
 
 if TYPE_CHECKING:
     from pathlib import Path

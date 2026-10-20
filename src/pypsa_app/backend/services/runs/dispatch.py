@@ -16,11 +16,6 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.errors import ConflictError, UnprocessableError
-from pypsa_app.backend.kernel.workdir import (
-    WorkflowNotReadyError,
-    has_workflow,
-    read_workflow_layout,
-)
 from pypsa_app.backend.models import ComputeBackendRow, ProjectRole, Run, RunStatus
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.services.runs.access import (
@@ -29,6 +24,11 @@ from pypsa_app.backend.services.runs.access import (
 )
 from pypsa_app.backend.services.runs.callback import check_callback_domain
 from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
+from pypsa_app.backend.workdir.workdir import (
+    WorkflowNotReadyError,
+    has_workflow,
+    read_workflow_layout,
+)
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 
 if TYPE_CHECKING:

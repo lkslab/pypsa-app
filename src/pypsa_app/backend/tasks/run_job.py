@@ -29,7 +29,6 @@ from sqlalchemy import select
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError, NotFoundError, UnavailableError
-from pypsa_app.backend.kernel.workdir import exclude_app_dir, project_dir
 from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
 from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.runs import storage
@@ -54,6 +53,7 @@ from pypsa_app.backend.services.runs.status import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.scope import job_scope
+from pypsa_app.backend.workdir.workdir import exclude_app_dir, project_dir
 from runner.events import SCHEMA_VERSION, parse_events
 from runner.models import JobCreate
 

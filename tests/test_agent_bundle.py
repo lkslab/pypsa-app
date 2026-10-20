@@ -21,14 +21,6 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.kernel.record import convert_to_record
-from pypsa_app.backend.kernel.workdir import (
-    bundle_run_dir,
-    bundle_run_reldir,
-    create_session_dir,
-    project_dir,
-    record_dest,
-)
 from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
@@ -57,6 +49,14 @@ from pypsa_app.backend.services.agent.bundle import (
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.agent.turn_actions import submit_session_bundle
+from pypsa_app.backend.workdir.record import convert_to_record
+from pypsa_app.backend.workdir.workdir import (
+    bundle_run_dir,
+    bundle_run_reldir,
+    create_session_dir,
+    project_dir,
+    record_dest,
+)
 from tests.helpers.agent import capture_opened_turns
 from tests.helpers.bundle import (
     MODEL,

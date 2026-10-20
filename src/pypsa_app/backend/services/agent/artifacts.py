@@ -10,10 +10,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
-from pypsa_app.backend.kernel.workdir import (
-    project_dir,
-    session_dir,
-)
 from pypsa_app.backend.models import ProjectRole, RunStatus
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.referee.bundle import check_bundle
@@ -32,6 +28,10 @@ from pypsa_app.backend.services.agent.stage import (
 )
 from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.workdir import (
+    project_dir,
+    session_dir,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

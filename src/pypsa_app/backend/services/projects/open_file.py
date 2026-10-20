@@ -18,13 +18,13 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.kernel import workdir
-from pypsa_app.backend.kernel.record import (
+from pypsa_app.backend.services.projects.project import create_project
+from pypsa_app.backend.workdir import workdir
+from pypsa_app.backend.workdir.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
     convert_to_record,
 )
-from pypsa_app.backend.services.projects.project import create_project
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

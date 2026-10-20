@@ -4,7 +4,7 @@
 `--local-storage-prefix <dir>` right after and callers insert the pair as a
 unit, before `--configfile`. The subdirs named here (`output-cache`, `storage`)
 under one `cache_dir` are the layout the runner's backend, wrapper, per-call
-VM runtime and exec-host settings share, as does the app's `kernel/workdir.py`,
+VM runtime and exec-host settings share, as does the app's `workdir/workdir.py`,
 which imports `SNAKEMAKE_CACHE_DIRNAME`. `output-cache` is shared across every
 run. `storage` is scoped one level deeper, per `job_id`, so a cancelled run's
 leftovers (and its `.snakemake/incomplete` markers under the old shared prefix)

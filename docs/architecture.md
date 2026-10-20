@@ -10,7 +10,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `pypsa_app.backend.api : pypsa_app.backend.agent`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
-  3. `pypsa_app.backend.kernel : pypsa_app.backend.schemas`
+  3. `pypsa_app.backend.workdir : pypsa_app.backend.schemas`
   4. `pypsa_app.backend.jobs : pypsa_app.backend.liveness`
   5. `pypsa_app.backend.database | pypsa_app.backend.models`
   6. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge`
@@ -26,7 +26,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
 - Forbidden: `pypsa_app.backend.*`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.kernel`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workdir`, `pypsa_app.backend.workflows`
 - Ignored imports:
   - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
@@ -34,13 +34,13 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.schemas`
-- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.kernel`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `pypsa_app.backend.database`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `fastapi`
+- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.workdir`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `pypsa_app.backend.database`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `fastapi`
 
 ### routes-stay-thin
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.api.routes`
-- Forbidden: `pypsa_app.backend.kernel`, `pypsa_app.backend.settings`, `pathlib`, `os`, `tempfile`
+- Forbidden: `pypsa_app.backend.workdir`, `pypsa_app.backend.settings`, `pathlib`, `os`, `tempfile`
 - Ignored imports:
   - `pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings`
 
@@ -50,7 +50,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `pypsa_app`, `agent_contract`, `runner`
 - Forbidden: `datarecord`
 - Ignored imports:
-  - `pypsa_app.backend.kernel.record -> datarecord`
+  - `pypsa_app.backend.workdir.record -> datarecord`
 
 ### recordstats-standalone
 
@@ -85,7 +85,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.agent`
-- Forbidden: `pypsa_app.backend.database`, `pypsa_app.backend.models`, `pypsa_app.backend.auth`, `pypsa_app.backend.kernel`, `pypsa_app.backend.process`
+- Forbidden: `pypsa_app.backend.database`, `pypsa_app.backend.models`, `pypsa_app.backend.auth`, `pypsa_app.backend.workdir`, `pypsa_app.backend.process`
 - Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 
 ### worker-above-backend
@@ -231,15 +231,6 @@ Authentication module
 - `password.py`: Argon2id password hashing for internal accounts.
 - `password_login.py`: Whether password login is offered, an auth decision over the runtime store.
 - `session.py`: Redis-based session management
-
-### src/pypsa_app/backend/kernel
-
-The kernel layer below the service domains: workdir paths, layout, record.
-
-- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
-- `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
-- `record.py`: The app's write-side door to `datarecord`.
-- `workdir.py`: Project workdir store, the one module that owns workdir paths.
 
 ### src/pypsa_app/backend/listing
 
@@ -509,6 +500,15 @@ Background work: the short task bodies and the job bodies of tasks and runs.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
+
+### src/pypsa_app/backend/workdir
+
+The one package that names the project root, the containment guard and the layout.
+
+- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
+- `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
+- `record.py`: The app's write-side door to `datarecord`.
+- `workdir.py`: Project workdir store, the one module that owns workdir paths.
 
 ### src/pypsa_app/backend/workflows
 

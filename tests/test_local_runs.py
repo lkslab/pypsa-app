@@ -24,7 +24,6 @@ from sqlalchemy.orm import object_session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.workdir import project_dir, snakemake_cache_dir
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
@@ -36,6 +35,7 @@ from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
+from pypsa_app.backend.workdir.workdir import project_dir, snakemake_cache_dir
 from runner import control
 from runner.caching import output_cache_path, storage_prefix_path
 from tests.helpers.events import TS, job_finished, job_info, job_started

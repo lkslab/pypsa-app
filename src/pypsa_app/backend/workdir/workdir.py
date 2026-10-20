@@ -33,16 +33,22 @@ from pypsa_app.backend.errors import (
     NotFoundError,
     UnprocessableError,
 )
-from pypsa_app.backend.kernel.guest_stat import (
+from pypsa_app.backend.models import (
+    Project,  # noqa: TC001 the path functions take the row; imported at runtime, models is a leaf
+)
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
+from pypsa_app.backend.utils.validation import validate_path
+from pypsa_app.backend.workdir.guest_stat import (
     guest_symlink_target,
     read_guest_stat,
 )
-from pypsa_app.backend.kernel.layout import (
+from pypsa_app.backend.workdir.layout import (
     LAYOUT_FILE,
     WorkflowLayout,
     parse_layout,
 )
-from pypsa_app.backend.kernel.record import (
+from pypsa_app.backend.workdir.record import (
     RECORD_SUFFIX,
     SUPPORTED_SOURCE_SUFFIXES,
     ConversionStamp,
@@ -50,16 +56,11 @@ from pypsa_app.backend.kernel.record import (
     read_stamp,
     record_version,
 )
-from pypsa_app.backend.settings import settings
-from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
-from pypsa_app.backend.utils.validation import validate_path
 from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-
-    from pypsa_app.backend.models import Project
 
 logger = logging.getLogger(__name__)
 

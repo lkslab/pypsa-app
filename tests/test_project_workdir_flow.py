@@ -22,7 +22,6 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ErrorCode
-from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     BackendType,
@@ -34,6 +33,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.tasks import run_job
+from pypsa_app.backend.workdir.workdir import project_dir
 from runner.models import JobStatusResponse
 from tests.helpers.compute import (
     FakeComputeBackend,

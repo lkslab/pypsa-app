@@ -5,17 +5,17 @@ from __future__ import annotations
 import posixpath
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.kernel.workdir import (
-    list_workdir,
-    resolve_workdir_file,
-    write_workdir_file,
-)
 from pypsa_app.backend.schemas.project import (
     WorkdirEntryResponse,
     WorkdirListingResponse,
 )
 from pypsa_app.backend.services.runs.live import require_workdir_writable
 from pypsa_app.backend.utils.uploads import max_upload_bytes
+from pypsa_app.backend.workdir.workdir import (
+    list_workdir,
+    resolve_workdir_file,
+    write_workdir_file,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -23,8 +23,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.kernel.workdir import WorkdirEntry
     from pypsa_app.backend.models import Project
+    from pypsa_app.backend.workdir.workdir import WorkdirEntry
 
 
 def _entry_response(entry: WorkdirEntry) -> WorkdirEntryResponse:

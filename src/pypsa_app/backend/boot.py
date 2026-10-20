@@ -17,7 +17,6 @@ from pypsa_app.backend.auth.authenticate import ensure_system_user
 from pypsa_app.backend.cache import CacheProbe, get_cache_service
 from pypsa_app.backend.database import DatabaseProbe, get_engine, new_session
 from pypsa_app.backend.jobs_nudge import build_job_nudge
-from pypsa_app.backend.kernel.workdir import pixi_store_dir
 from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.observability.health import (
     Check,
@@ -33,6 +32,7 @@ from pypsa_app.backend.services.runs.exec_host import (
 )
 from pypsa_app.backend.settings import JobKind, settings
 from pypsa_app.backend.tasks.tick import ReconcileProbe
+from pypsa_app.backend.workdir.workdir import pixi_store_dir
 from runner.percall.runtime import DisabledRuntime, ExecRuntime, ProcessRuntime
 from runner.pixi import PixiLayout
 

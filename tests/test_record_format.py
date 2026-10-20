@@ -17,7 +17,7 @@ import pypsa
 import pytest
 
 from pypsa_app.backend.errors import recordstats_status
-from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.workdir.record import write_network_record
 from recordstats.errors import StaleRecordError
 from recordstats.record import LONG_COLUMNS, load_network, open_record
 from recordstats.views import record_sql

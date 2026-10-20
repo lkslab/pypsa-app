@@ -11,11 +11,6 @@ from pathlib import Path
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.kernel.workdir import (
-    app_dir,
-    has_workflow,
-    project_dir,
-)
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import run_git
 from pypsa_app.backend.services.projects.git import (
@@ -32,6 +27,11 @@ from pypsa_app.backend.services.projects.git import (
     snapshot_tree,
 )
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.workdir import (
+    app_dir,
+    has_workflow,
+    project_dir,
+)
 from runner.control import APP_DIR
 from tests.helpers.git import git
 

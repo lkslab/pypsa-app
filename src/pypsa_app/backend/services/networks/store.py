@@ -29,21 +29,6 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.kernel import workdir
-from pypsa_app.backend.kernel.record import (
-    ACCEPTED_SOURCE_SUFFIXES,
-    RECORD_FORMAT,
-    SUPPORTED_SOURCE_SUFFIXES,
-    ConversionStamp,
-    convert_to_record,
-    is_network_source,
-    read_stamp,
-    record_version,
-)
-from pypsa_app.backend.kernel.workdir import (
-    ScannedRecord,
-    ScannedSource,
-)
 from pypsa_app.backend.models import NetworkSourceVerdict, SourceOrigin, VerdictKind
 from pypsa_app.backend.policy import resolved_role
 from pypsa_app.backend.schemas.common import MessageResponse
@@ -62,6 +47,21 @@ from pypsa_app.backend.utils.uploads import (
     stream_to_file_with_limit,
 )
 from pypsa_app.backend.utils.validation import validate_external_url
+from pypsa_app.backend.workdir import workdir
+from pypsa_app.backend.workdir.record import (
+    ACCEPTED_SOURCE_SUFFIXES,
+    RECORD_FORMAT,
+    SUPPORTED_SOURCE_SUFFIXES,
+    ConversionStamp,
+    convert_to_record,
+    is_network_source,
+    read_stamp,
+    record_version,
+)
+from pypsa_app.backend.workdir.workdir import (
+    ScannedRecord,
+    ScannedSource,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

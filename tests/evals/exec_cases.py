@@ -13,7 +13,7 @@ from typing import Literal
 
 import pypsa
 
-from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.workdir.record import write_network_record
 from tests.helpers.networks import example_network, solved
 
 RECORD_PATH = "networks/ac_dc_meshed.record"

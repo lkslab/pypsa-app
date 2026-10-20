@@ -11,10 +11,6 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
-from pypsa_app.backend.kernel.workdir import (
-    read_report_file,
-    write_report_file,
-)
 from pypsa_app.backend.models import AgentSession, ProjectRole, Report
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.services.agent.errors import (
@@ -24,6 +20,10 @@ from pypsa_app.backend.services.agent.results import AgentReportResponse
 from pypsa_app.backend.services.reports.report import (
     edit_report,
     save_report,
+)
+from pypsa_app.backend.workdir.workdir import (
+    read_report_file,
+    write_report_file,
 )
 
 if TYPE_CHECKING:

@@ -25,7 +25,6 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.map.catalog import (
     _static_entry,
     network_map_sources,
@@ -37,6 +36,7 @@ from pypsa_app.backend.services.statistics.sources import (
     time_varying_values,
     weight_crumb_threshold,
 )
+from pypsa_app.backend.workdir.record import write_network_record
 from recordstats.errors import ComponentNotFoundError
 from recordstats.time import Window
 from recordstats.views import RecordSQL, record_sql

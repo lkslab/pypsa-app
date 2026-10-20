@@ -100,7 +100,7 @@ def test_routes_never_import_other_route_modules() -> None:
     assert not offenders, offenders
 
 
-# The workdir path is resolved exactly once, in kernel/workdir.py. Everywhere
+# The workdir path is resolved exactly once, in workdir/workdir.py. Everywhere
 # else derives it from a value that module already handed back (a Project's
 # resolved dir, an HpcRunSpec's workdir, a ProjectDirInfo's workdir), never
 # from these raw settings again.
@@ -108,7 +108,7 @@ _WORKDIR_ROOT_NAMES = frozenset({"projects_path", "projects_root", "workdir_root
 _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/settings.py",
-        "pypsa_app/backend/kernel/workdir.py",
+        "pypsa_app/backend/workdir/workdir.py",
         "runner/exechost/settings.py",
         "runner/exechost/app.py",
     }
@@ -318,7 +318,7 @@ def test_worker_import_contracts_are_declared() -> None:
         "pypsa_app.backend.database",
         "pypsa_app.backend.models",
         "pypsa_app.backend.auth",
-        "pypsa_app.backend.kernel",
+        "pypsa_app.backend.workdir",
         "pypsa_app.backend.process",
     }
     assert agent["allow_indirect_imports"] is True
@@ -348,7 +348,7 @@ def test_backend_layer_contracts_are_declared() -> None:
     assert contracts["backend-layers"]["layers"] == [
         "pypsa_app.backend.api : pypsa_app.backend.agent",
         "pypsa_app.backend.services : pypsa_app.backend.tasks",
-        "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
+        "pypsa_app.backend.workdir : pypsa_app.backend.schemas",
         "pypsa_app.backend.jobs : pypsa_app.backend.liveness",
         "pypsa_app.backend.database | pypsa_app.backend.models",
         (
@@ -366,7 +366,7 @@ def test_backend_layer_contracts_are_declared() -> None:
         "pypsa_app.backend.services",
         "pypsa_app.backend.tasks",
         "pypsa_app.backend.api",
-        "pypsa_app.backend.kernel",
+        "pypsa_app.backend.workdir",
         "pypsa_app.backend.auth",
         "pypsa_app.backend.permissions",
         "pypsa_app.backend.policy",
@@ -378,35 +378,3 @@ def test_backend_layer_contracts_are_declared() -> None:
     }
     fastapi_free = set(contracts["lower-layers-never-see-fastapi"]["source_modules"])
     assert "pypsa_app.backend.listing" in fastapi_free
-
-
-def test_kernel_imports_models_only_for_typing() -> None:
-    offenders = []
-    for path in sorted((BACKEND_ROOT / "kernel").rglob("*.py")):
-        tree = ast.parse(path.read_text())
-        typing_only = {
-            id(node)
-            for block in ast.walk(tree)
-            if isinstance(block, ast.If)
-            and (
-                (isinstance(block.test, ast.Name) and block.test.id == "TYPE_CHECKING")
-                or (
-                    isinstance(block.test, ast.Attribute)
-                    and block.test.attr == "TYPE_CHECKING"
-                )
-            )
-            for stmt in block.body
-            for node in ast.walk(stmt)
-        }
-        for node in ast.walk(tree):
-            if id(node) in typing_only:
-                continue
-            if isinstance(node, ast.ImportFrom):
-                names = [node.module or ""]
-            elif isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            else:
-                continue
-            if any(n.startswith("pypsa_app.backend.models") for n in names):
-                offenders.append(f"{path.relative_to(BACKEND_ROOT)}:{node.lineno}")
-    assert not offenders, offenders

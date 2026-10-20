@@ -9,9 +9,9 @@ import pypsa
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts.compilers import graph
 from pypsa_app.backend.services.charts.definition import FORMS
+from pypsa_app.backend.workdir.record import write_network_record
 from tests.charts.helpers import render_spec
 from tests.helpers.networks import sited_network
 

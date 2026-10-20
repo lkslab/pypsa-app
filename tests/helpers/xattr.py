@@ -2,7 +2,7 @@
 
 The microVM file layer records a guest-created symlink (or any other guest
 stat override) as a regular file carrying `user.msb.override_stat`
-(`pypsa_app.backend.kernel.guest_stat`). Planting one for real needs a real
+(`pypsa_app.backend.workdir.guest_stat`). Planting one for real needs a real
 xattr, which Darwin (the dev host) has no `os.setxattr` for at all, so both
 `tests/test_guest_stat.py` and `tests/test_project_workdir_store.py` skip the
 same way through this one helper instead of each carrying its own copy.
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.kernel.guest_stat import GUEST_STAT_XATTR
+from pypsa_app.backend.workdir.guest_stat import GUEST_STAT_XATTR
 
 if TYPE_CHECKING:
     from pathlib import Path

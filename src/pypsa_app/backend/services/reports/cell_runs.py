@@ -21,13 +21,6 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.kernel.workdir import (
-    delete_report_outputs,
-    project_dir,
-    read_report_file,
-    read_report_outputs,
-    write_report_outputs,
-)
 from pypsa_app.backend.models import (
     Job,
     Project,
@@ -44,6 +37,13 @@ from pypsa_app.backend.services.agent.turn_input import (
 )
 from pypsa_app.backend.services.reports.run_sink import REASON_MAX
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.workdir import (
+    delete_report_outputs,
+    project_dir,
+    read_report_file,
+    read_report_outputs,
+    write_report_outputs,
+)
 from runner.percall.cell_run import CellRunRequest, CellSpec
 from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
 

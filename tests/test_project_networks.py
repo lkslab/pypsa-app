@@ -22,19 +22,6 @@ from sqlalchemy import delete, select
 
 from pypsa_app.backend.api.routes.project_networks import router
 from pypsa_app.backend.errors import UnavailableError, UnprocessableError
-from pypsa_app.backend.kernel.record import (
-    _STAMP_KEY,
-    RECORD_FORMAT,
-    convert_to_record,
-    read_stamp,
-)
-from pypsa_app.backend.kernel.workdir import (
-    discard_orphan_record,
-    place_upload_source,
-    project_dir,
-    publish_upload_source,
-    scan_networks,
-)
 from pypsa_app.backend.models import (
     NetworkSourceVerdict,
     ProjectRole,
@@ -54,6 +41,19 @@ from pypsa_app.backend.services.networks.verdicts import (
 )
 from pypsa_app.backend.services.projects.workdir import workdir_listing
 from pypsa_app.backend.tasks import conversions, short_tasks
+from pypsa_app.backend.workdir.record import (
+    _STAMP_KEY,
+    RECORD_FORMAT,
+    convert_to_record,
+    read_stamp,
+)
+from pypsa_app.backend.workdir.workdir import (
+    discard_orphan_record,
+    place_upload_source,
+    project_dir,
+    publish_upload_source,
+    scan_networks,
+)
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.networks import (
@@ -495,7 +495,7 @@ def test_the_queue_key_of_a_long_path_fits_the_column(
 ) -> None:
     import asyncio
 
-    from pypsa_app.backend.kernel.workdir import ScannedSource
+    from pypsa_app.backend.workdir.workdir import ScannedSource
 
     _app, project, _root = env
     source = ScannedSource(
@@ -1025,7 +1025,7 @@ def test_a_failed_publish_takes_the_placed_source_and_record_with_it(
 def test_the_kernel_classifies_a_full_disk_as_transient(
     env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from pypsa_app.backend.kernel import record as kernel_record
+    from pypsa_app.backend.workdir import record as kernel_record
 
     _app, _project, root = env
     source = write_nc(tiny(), root / "study.nc")

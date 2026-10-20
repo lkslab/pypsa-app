@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import get_engine
-from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     AgentMessage,
     Job,
@@ -24,6 +23,7 @@ from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.networks.verdicts import read_verdicts
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.workdir import project_dir
 from tests.helpers.agent import seed_turn
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.users import add_member, add_project, add_user

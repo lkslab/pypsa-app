@@ -1,7 +1,7 @@
 """Reports: owns the row+file invariant, plus response assembly.
 
 The row carries metadata and the concurrency token. The markdown body lives in
-a workdir file (`kernel.workdir.report_file_path`), read only where a caller
+a workdir file (`workdir.workdir.report_file_path`), read only where a caller
 actually needs the text. Create, save and delete all touch both the row and
 the file, so they live here rather than in the routes, which stay thin
 dependency/response wiring.
@@ -17,12 +17,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.errors import ConflictError, UnprocessableError
-from pypsa_app.backend.kernel.workdir import (
-    delete_report_file,
-    delete_report_outputs,
-    read_report_file,
-    write_report_file,
-)
 from pypsa_app.backend.listing import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import Project, Report, ReportCellRun, utcnow
 from pypsa_app.backend.policy import (
@@ -39,6 +33,12 @@ from pypsa_app.backend.services.charts.directive import (
 from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.refs import parse_entity_ref_offsets
+from pypsa_app.backend.workdir.workdir import (
+    delete_report_file,
+    delete_report_outputs,
+    read_report_file,
+    write_report_file,
+)
 
 if TYPE_CHECKING:
     import uuid

@@ -44,7 +44,6 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.kernel.layout import escape_pattern
 from pypsa_app.backend.process.command import run_git
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
@@ -66,6 +65,7 @@ from pypsa_app.backend.services.runs.compute.ssh import (
     SSH_TRANSPORT_FAILURE_EXIT,
     SshSession,
 )
+from pypsa_app.backend.workdir.layout import escape_pattern
 from pypsa_app.backend.workflows.profile import profile_for_url
 from runner import control
 from runner.models import HealthResponse, JobStatusResponse, TailResponse

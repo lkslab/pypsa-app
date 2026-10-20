@@ -20,14 +20,14 @@ from pypsa.network.names import unchecked_names
 from sqlalchemy import select, update
 
 from pypsa_app.backend.database import db_now, new_session
-from pypsa_app.backend.kernel.record import (
+from pypsa_app.backend.models import NetworkSourceVerdict, Project, User
+from pypsa_app.backend.workdir.record import (
     RECORD_FORMAT,
     ConversionStamp,
     _stamp_manifest,
     write_network_record,
 )
-from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.models import NetworkSourceVerdict, Project, User
+from pypsa_app.backend.workdir.workdir import project_dir
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_project
 from tests.helpers.waiting import wait_for

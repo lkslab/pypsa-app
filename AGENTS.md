@@ -68,10 +68,10 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
   service acts without an `Access`.
 - `src/recordstats` (standalone, like `runner`) owns read-side record opening, the SQL views over
   an opened record, the statistics vocabulary the agent imports and the read errors the backend maps
-  to statuses (`RECORDSTATS_STATUS`). `backend/kernel/record.py` is the write-side door (conversion,
+  to statuses (`RECORDSTATS_STATUS`). `backend/workdir/record.py` is the write-side door (conversion,
   stamps); nothing else imports datarecord (`record-doors`; ruff `TID251` bans
   `pypsa.network.io.datarecord` outside those two).
-- `backend/kernel/workdir.py` is the only module that touches workdir paths.
+- `backend/workdir/workdir.py` is the only module that touches workdir paths.
 - A new model-facing tool must meet the typed-tool criterion in docs/agent.md; otherwise it is skill
   text plus exec.
 - Agent tools write project paths through the executor seam (`Executor.write_text`, or `stage` for

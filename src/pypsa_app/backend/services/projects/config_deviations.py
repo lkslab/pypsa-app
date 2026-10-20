@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
-from pypsa_app.backend.kernel.workdir import has_workflow
 from pypsa_app.backend.schemas.run import ConfigDeviation, ConfigDeviationsResponse
 from pypsa_app.backend.services.projects.git import show_file
+from pypsa_app.backend.workdir.workdir import has_workflow
 from pypsa_app.backend.workflows.profile import GENERIC_CONFIG, resolve_workflow
 
 if TYPE_CHECKING:

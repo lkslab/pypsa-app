@@ -10,10 +10,6 @@ import pytest
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.workdir import (
-    read_report_outputs,
-    write_report_outputs,
-)
 from pypsa_app.backend.models import (
     Job,
     Project,
@@ -24,6 +20,10 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.reports import cell_runs
 from pypsa_app.backend.services.reports.cell_runs import begin_cell_run
 from pypsa_app.backend.services.reports.run_sink import CellRunSink
+from pypsa_app.backend.workdir.workdir import (
+    read_report_outputs,
+    write_report_outputs,
+)
 from runner.percall.cell_events import CellResult, CellRunEnd, CellStarted
 from tests.helpers.users import add_project, add_user
 

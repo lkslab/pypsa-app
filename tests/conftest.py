@@ -25,12 +25,12 @@ from pypsa_app.backend.auth import oidc as oidc_module
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.jobs_nudge import MemoryJobNudge
-from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.record import write_network_record
 from pypsa_app.worker.loop import Worker
 from runner.settings import VmSettings
 from runner.vmhost import kvm_available

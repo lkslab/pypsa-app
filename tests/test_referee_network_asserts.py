@@ -14,7 +14,6 @@ from pathlib import Path
 import pypsa
 import pytest
 
-from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.referee.bundle import (
     Bundle,
     Change,
@@ -27,6 +26,7 @@ from pypsa_app.backend.referee.bundle import (
 )
 from pypsa_app.backend.referee.network_asserts import check_network_asserts
 from pypsa_app.backend.referee.verdict import Verdict
+from pypsa_app.backend.workdir.record import write_network_record
 
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 EUR_MINI = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"

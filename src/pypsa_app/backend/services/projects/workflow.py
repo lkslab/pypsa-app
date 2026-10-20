@@ -15,7 +15,6 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError, ErrorCode, UnprocessableError
-from pypsa_app.backend.kernel import workdir as project_workdir
 from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
@@ -24,6 +23,7 @@ from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.tasks.queue import latest_task, queue_task, task_status
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
+from pypsa_app.backend.workdir import workdir as project_workdir
 from pypsa_app.backend.workflows.profile import (
     get_profile,
     profile_for_url,

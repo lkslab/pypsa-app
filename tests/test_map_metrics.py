@@ -18,11 +18,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
-from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.map.metrics import (
     bus_energy_unit,
     transmission_carriers,
 )
+from pypsa_app.backend.workdir.record import write_network_record
 from recordstats.errors import RecordReadError
 from recordstats.views import record_sql
 from tests.helpers.networks import (

@@ -10,10 +10,10 @@ from pydantic_ai.models.test import TestModel
 from pypsa_app.backend.agent import check_tools, tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.errors import UnavailableError
-from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.schemas.agent import AgentArtifactCheckResponse
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import artifacts
+from pypsa_app.backend.workdir.workdir import create_session_dir
 from tests.helpers.agent import deps_for
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.agent_services import stub_service

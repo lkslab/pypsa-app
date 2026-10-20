@@ -116,14 +116,14 @@ any `sqlalchemy` import other than `Session` (`sqlalchemy-import`), any attribut
 `Session` parameter (`session-call`), any call to a name imported from `backend/schemas`
 (`schema-call`) and any `response_model` keyword on a decorator (`response-model`) under
 `api/routes/`. The
-`routes-stay-thin` import-linter contract forbids routes importing `kernel`, `settings`, `pathlib`,
+`routes-stay-thin` import-linter contract forbids routes importing `workdir`, `settings`, `pathlib`,
 `os` and `tempfile`.
 
 **Errors.** Raise a kind from `backend/errors.py` with a sentence at the call site; subclass a
 kind only to set `code` or add body fields through `extras()`. `fastapi.HTTPException` appears only
 in `api/error_handlers.py`: ruff's `TID251` bans it everywhere except the per-file ignores in
 `pyproject.toml` (`error_handlers.py`, `src/runner/**`, `src/recordstats/**`,
-`kernel/record.py` and `tests/**`).
+`workdir/record.py` and `tests/**`).
 `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never
 `try/except` a domain error to re-raise it as HTTP. Background jobs and `sanitize_task_error`
 render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the

@@ -8,7 +8,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.workdir.record import write_network_record
 from recordstats.assets import (
     prepare,
     transmission_branches,
