@@ -370,3 +370,6 @@ def test_backend_layer_contracts_are_declared() -> None:
         "pypsa_app.backend.liveness",
         "fastapi",
     }
+    fastapi_free = set(contracts["lower-layers-never-see-fastapi"]["source_modules"])
+    assert "pypsa_app.backend.listing" in fastapi_free
+    assert "pypsa_app.backend.filters" not in fastapi_free

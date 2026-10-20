@@ -11,13 +11,15 @@ from sqlalchemy.orm import joinedload
 from pypsa_app.backend import jobs
 from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
-from pypsa_app.backend.filters import (
+from pypsa_app.backend.kernel.workdir import create_session_dir
+from pypsa_app.backend.listing import (
     FieldMap,
     FieldSpec,
     apply_filter_to_query,
+    apply_pagination,
+    list_meta,
     project_coercer,
 )
-from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -27,7 +29,6 @@ from pypsa_app.backend.models import (
     TitleSource,
     utcnow,
 )
-from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
     AgentCancelResponse,
     AgentSessionAdminResponse,

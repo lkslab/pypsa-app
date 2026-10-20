@@ -31,5 +31,5 @@ class FilteredListParams(PaginationParams):
     """Pagination plus an optional FilterAst payload used by list endpoints."""
 
     filter_q: str | None = Field(
-        None, description="JSON-encoded FilterAst (see backend.filters)."
+        None, description="JSON-encoded FilterAst (see backend.listing)."
     )

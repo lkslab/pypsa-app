@@ -14,7 +14,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
-from pypsa_app.backend.filters import FieldMap, FieldSpec, apply_filter_to_query
+from pypsa_app.backend.listing import (
+    FieldMap,
+    FieldSpec,
+    apply_filter_to_query,
+    apply_pagination,
+    list_meta,
+)
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -22,7 +28,6 @@ from pypsa_app.backend.models import (
     MessageStatus,
     User,
 )
-from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.feedback import (
     FeedbackAdminResponse,
     FeedbackCreate,
@@ -43,7 +48,7 @@ _FEEDBACK_KINDS = get_args(FeedbackKind)
 
 def coerce_kind(s: str) -> str:
     """Case-insensitive string-to-kind coercer for `Feedback.kind`'s plain
-    string column, mirroring `enum_coercer` in `filters/sqla.py`."""
+    string column, mirroring `enum_coercer` in `listing/sqla.py`."""
     target = s.casefold()
     if target not in _FEEDBACK_KINDS:
         msg = f"{s!r} is not a valid feedback kind"

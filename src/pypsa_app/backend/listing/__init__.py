@@ -1,6 +1,6 @@
-"""Filter AST + SQLAlchemy evaluator for list endpoints."""
+"""Filtering, sorting and pagination for list endpoints, free of FastAPI imports."""
 
-from pypsa_app.backend.filters.ast import (
+from pypsa_app.backend.listing.ast import (
     AndNode,
     FilterAst,
     FilterAstAdapter,
@@ -9,7 +9,8 @@ from pypsa_app.backend.filters.ast import (
     OrNode,
     TextNode,
 )
-from pypsa_app.backend.filters.sqla import (
+from pypsa_app.backend.listing.pagination import apply_pagination, list_meta
+from pypsa_app.backend.listing.sqla import (
     FieldMap,
     FieldSpec,
     apply_filter_to_query,
@@ -31,7 +32,9 @@ __all__ = [
     "OrNode",
     "TextNode",
     "apply_filter_to_query",
+    "apply_pagination",
     "enum_coercer",
+    "list_meta",
     "name_to_id",
     "project_coercer",
     "resolve_filter_ast",

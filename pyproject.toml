@@ -237,7 +237,7 @@ type = "forbidden"
 source_modules = [
     "pypsa_app.backend.services",
     "pypsa_app.backend.tasks",
-    "pypsa_app.backend.filters",
+    "pypsa_app.backend.listing",
     "pypsa_app.backend.utils",
     "pypsa_app.backend.observability",
     "pypsa_app.backend.referee",
