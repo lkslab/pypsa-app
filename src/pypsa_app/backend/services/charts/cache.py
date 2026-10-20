@@ -14,7 +14,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.cache import get_cache_service
-from pypsa_app.backend.kernel.record import record_version
+from pypsa_app.backend.kernel.record import record_state
 from pypsa_app.backend.kernel.workdir import NetworkNotFoundError
 from pypsa_app.backend.schemas.charts import ChartSpec
 from pypsa_app.backend.services.charts.spec import ENGINE_SALT
@@ -86,7 +86,7 @@ def cached_spec(
     never opens a record's SQL door; a record gone by then is a 404.
     """
     try:
-        versions = [record_version(p) for p in record_paths]
+        versions = [record_state(p) for p in record_paths]
     except OSError as exc:
         raise NetworkNotFoundError from exc
     key = cache_key(definition_dump, record_paths, versions)

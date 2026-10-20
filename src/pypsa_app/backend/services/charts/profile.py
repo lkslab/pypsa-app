@@ -5,7 +5,7 @@ period or several, which bus carriers carry mass rather than energy, which
 sector each belongs to, where the model books its emissions), so that
 knowledge lives here and not in the agent.
 The profile is built from one `record_sql` open and cached in-process by
-`(path, record_version)`.
+`(path, record_state)`: the record version and its annotations' stamps.
 
 The profile does not join the chart cache key: it is a pure function of the
 record version and of the code in this module and `sectors.py`. The rule that
@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Final, Literal
 import pandas as pd
 from pydantic import BaseModel
 
-from pypsa_app.backend.kernel.record import record_version
+from pypsa_app.backend.kernel.record import record_state
 from pypsa_app.backend.services.charts.sectors import SECTORS, sector_of
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.views import RESULT_OUTPUTS, record_sql
@@ -111,7 +111,7 @@ class RecordProfile(BaseModel, frozen=True):
 
 def record_profile(path: Path) -> RecordProfile:
     """The profile of the record at `path`, computed once per record version."""
-    return _cached_profile(str(path), record_version(path))
+    return _cached_profile(str(path), record_state(path))
 
 
 def refuse_undrawable(profile: RecordProfile, period: int | None, *, what: str) -> None:

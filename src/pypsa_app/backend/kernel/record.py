@@ -26,6 +26,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
 import shutil
 import tempfile
 import threading
@@ -74,6 +75,12 @@ RECORD_SUFFIX = ".record"
 
 _MANIFEST = "manifest.json"
 _STAMP_KEY = "pypsa_app"
+
+# What the app learns about a record after conversion (a carrier's sector, …)
+# lives here, one JSON object per kind, beside the manifest.
+ANNOTATIONS_DIR = "annotations"
+_ANNOTATION_SUFFIX = ".json"
+_ANNOTATION_KIND = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
 # Publishing swaps directories by rename, and two conversions of one source can
 # overlap in a single process (the local-mode task queue is a thread pool).
@@ -248,8 +255,62 @@ def read_stamp(record_dir: Path) -> ConversionStamp | None:
 
 
 def record_version(record_dir: Path) -> str:
-    """An opaque token that changes whenever the record is rewritten."""
+    """An opaque token that changes whenever the record is rewritten.
+
+    The manifest's mtime in nanoseconds, as a decimal string; the scanner reads
+    it back as a time, so it stays that.
+    """
     return str((record_dir / _MANIFEST).stat().st_mtime_ns)
+
+
+def record_state(record_dir: Path) -> str:
+    """The record version joined with every annotation's own mtime: what a
+    cache of anything read off the record and its annotations keys on."""
+    annotations = record_dir / ANNOTATIONS_DIR
+    stamps = (
+        f":{p.stem}={p.stat().st_mtime_ns}"
+        for p in sorted(annotations.glob(f"*{_ANNOTATION_SUFFIX}"))
+        if annotations.is_dir()
+    )
+    return record_version(record_dir) + "".join(stamps)
+
+
+def _annotation_path(record_dir: Path, kind: str) -> Path:
+    if not _ANNOTATION_KIND.fullmatch(kind):
+        msg = f"annotation kind {kind!r} must be a short lowercase word"
+        raise ValueError(msg)
+    return record_dir / ANNOTATIONS_DIR / f"{kind}{_ANNOTATION_SUFFIX}"
+
+
+def read_annotation(record_dir: Path, kind: str) -> dict[str, Any] | None:
+    """The annotation `kind` written beside the record's manifest, `None` when
+    there is none or it does not parse as an object."""
+    path = _annotation_path(record_dir, kind)
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def write_annotation(record_dir: Path, kind: str, payload: Mapping[str, Any]) -> None:
+    """Write the annotation `kind` atomically (a sibling temp file, then a
+    rename), under `annotations/` inside the record directory. datarecord reads
+    a record by its manifest alone, so the directory is invisible to it, and a
+    re-conversion, which replaces the whole record, drops it with the record.
+    An `OSError` is a `TransientRecordError`.
+    """
+    target = _annotation_path(record_dir, kind)
+    try:
+        target.parent.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w", dir=target.parent, prefix=f".{kind}-", suffix=".tmp", delete=False
+        ) as handle:
+            json.dump(dict(payload), handle)
+            staged = Path(handle.name)
+        staged.replace(target)
+    except OSError as exc:
+        raise TransientRecordError(_TRANSIENT_DETAIL) from exc
 
 
 def rename_note(renames: Mapping[str, Mapping[str, str]]) -> str | None:
