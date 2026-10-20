@@ -209,4 +209,10 @@ def test_drain_jobs_executes_every_queued_task(
 
 
 def test_every_task_kind_has_a_body() -> None:
-    assert set(short_tasks.TASK_BODIES) == {"clone", "upload", "upload_url", "convert"}
+    assert set(short_tasks.TASK_BODIES) == {
+        "clone",
+        "upload",
+        "upload_url",
+        "convert",
+        "annotate",
+    }

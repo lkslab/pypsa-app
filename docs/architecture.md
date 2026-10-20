@@ -401,6 +401,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `profile.py`: The record profile: what a network is, read once per record for every chart.
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache.
+- `sector_annotation.py`: Classify a record's carriers into sectors with the decision model, once.
 - `sectors.py`: The sector a bus carrier belongs to, read off its name, and the sector order.
 - `source.py`: The protocol every chart source satisfies.
 - `spec.py`: The rendered chart's engine constants, error and frame conversion.
@@ -526,11 +527,12 @@ Short background tasks (clone, upload, convert) as `tasks` rows.
 
 Background work: the short task bodies and the job bodies of tasks and runs.
 
+- `annotations.py`: Queueing sector classifications: one `annotate` task per record that lacks one.
 - `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating, prune finished jobs.
 - `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
-- `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.
+- `short_tasks.py`: The five short task bodies: clone, upload, upload from URL, convert, annotate.
 - `task_job.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
 - `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
 

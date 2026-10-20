@@ -1,4 +1,4 @@
-"""The four short task bodies: clone, upload, upload from URL, convert.
+"""The five short task bodies: clone, upload, upload from URL, convert, annotate.
 
 Each body takes the task's payload and returns the JSON-safe data
 ``execute_task`` stores in the result envelope. A body raises to fail its task.
@@ -12,10 +12,14 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import drop_staged_upload
 from pypsa_app.backend.models import Project, TaskKind
+from pypsa_app.backend.schemas.turn import ModelConfig
+from pypsa_app.backend.services.agent.llm import decision_model, resolve_connection
+from pypsa_app.backend.services.charts.sector_annotation import annotate_sectors
 from pypsa_app.backend.services.networks.store import (
     convert_project_source,
     convert_upload,
     download_upload,
+    require_network,
 )
 from pypsa_app.backend.services.projects.workflow import clone_workflow
 
@@ -63,9 +67,43 @@ def _convert(payload: dict[str, Any]) -> dict[str, Any]:
     return {"source_path": source_path}
 
 
+def _decision_config() -> ModelConfig:
+    """The decision model on the instance's connection, or a refusal naming
+    what is missing."""
+    with new_session() as db:
+        connection = resolve_connection(db)
+        model = decision_model(db)
+    if connection is None:
+        msg = "no assistant connection is configured"
+        raise DomainError(msg)
+    if model is None:
+        msg = "no decision model is configured"
+        raise DomainError(msg)
+    return ModelConfig(
+        model=model,
+        api_key=connection.api_key,
+        base_url=connection.base_url,
+        kind="decision",
+    )
+
+
+def _annotate(payload: dict[str, Any]) -> dict[str, Any]:
+    """Classify one record's carriers into sectors with the decision model."""
+    path = payload["path"]
+    record = require_network(_load_project(payload["project_id"]), path)
+    annotation = annotate_sectors(record, _decision_config())
+    return {
+        "path": path,
+        "carriers": len(annotation.sectors),
+        "cost": annotation.cost,
+        "unsure": list(annotation.unsure),
+    }
+
+
 TASK_BODIES: dict[TaskKind, TaskBody] = {
     "clone": _clone,
     "upload": _upload,
     "upload_url": _upload_url,
     "convert": _convert,
+    "annotate": _annotate,
 }

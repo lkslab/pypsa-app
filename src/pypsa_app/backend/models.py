@@ -970,7 +970,7 @@ class Run(Base):
     )
 
 
-TaskKind = Literal["clone", "upload", "upload_url", "convert"]
+TaskKind = Literal["clone", "upload", "upload_url", "convert", "annotate"]
 
 
 class TaskStatus(enum.StrEnum):
