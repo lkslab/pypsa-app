@@ -41,7 +41,7 @@ from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.workdir import project_dir
+from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.profile import resolve_workflow
 from runner.percall.models import ExecConfig
 

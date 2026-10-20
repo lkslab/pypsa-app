@@ -100,7 +100,7 @@ def test_routes_never_import_other_route_modules() -> None:
     assert not offenders, offenders
 
 
-# The workdir path is resolved exactly once, in workdir/workdir.py. Everywhere
+# The workdir path is resolved exactly once, in workdir/paths.py. Everywhere
 # else derives it from a value that module already handed back (a Project's
 # resolved dir, an HpcRunSpec's workdir, a ProjectDirInfo's workdir), never
 # from these raw settings again.
@@ -108,7 +108,7 @@ _WORKDIR_ROOT_NAMES = frozenset({"projects_path", "projects_root", "workdir_root
 _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/settings.py",
-        "pypsa_app/backend/workdir/workdir.py",
+        "pypsa_app/backend/workdir/paths.py",
         "runner/exechost/settings.py",
         "runner/exechost/app.py",
     }

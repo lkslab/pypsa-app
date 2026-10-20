@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 import httpx
 
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError
-from pypsa_app.backend.workdir.workdir import resolve_workdir_file
+from pypsa_app.backend.workdir.tree import resolve_workdir_file
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project

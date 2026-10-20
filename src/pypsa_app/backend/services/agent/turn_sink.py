@@ -53,7 +53,7 @@ from pypsa_app.backend.services.projects.git import (
     snapshot_tree,
 )
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
-from pypsa_app.backend.workdir.workdir import has_workflow
+from pypsa_app.backend.workdir.paths import has_workflow
 
 if TYPE_CHECKING:
     import uuid

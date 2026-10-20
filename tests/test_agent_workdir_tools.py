@@ -37,7 +37,7 @@ from pypsa_app.backend.services.agent.results import (
     AgentWorkflowClonedResponse,
 )
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
-from pypsa_app.backend.workdir.workdir import WorkflowNotReadyError
+from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
 from runner.envstore import EnvInstallError
 from runner.percall.executor import (
     ExecResult,

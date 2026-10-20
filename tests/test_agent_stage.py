@@ -27,10 +27,7 @@ from pypsa_app.backend.services.agent.stage import (
     session_stage,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from pypsa_app.backend.workdir.workdir import (
-    create_session_dir,
-    project_dir,
-)
+from pypsa_app.backend.workdir.paths import create_session_dir, project_dir
 from runner.percall.models import ExecConfig
 from tests.helpers.agent import bare_deps, run_context, tool_names, turn_input_for
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch

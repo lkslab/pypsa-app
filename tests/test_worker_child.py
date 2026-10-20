@@ -26,7 +26,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.runs.status import REASON_WORKER_LOST
 from pypsa_app.backend.tasks import run_job, task_job
-from pypsa_app.backend.workdir.workdir import project_dir
+from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker import child
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend

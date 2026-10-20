@@ -17,7 +17,7 @@ from pypsa_app.backend.services.networks.store import (
     download_upload,
 )
 from pypsa_app.backend.services.projects.workflow import clone_workflow
-from pypsa_app.backend.workdir.workdir import drop_staged_upload
+from pypsa_app.backend.workdir.uploads import drop_staged_upload
 
 TaskBody = Callable[[dict[str, Any]], Any]
 

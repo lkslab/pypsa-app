@@ -37,7 +37,7 @@ from pypsa_app.backend.services.agent.turn_input import (
 )
 from pypsa_app.backend.services.reports.run_sink import REASON_MAX
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.workdir import (
+from pypsa_app.backend.workdir.paths import (
     delete_report_outputs,
     project_dir,
     read_report_file,

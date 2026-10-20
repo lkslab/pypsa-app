@@ -58,18 +58,20 @@ from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_r
 from pypsa_app.backend.services.runs.record import failed_job_of
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.layout import escape_pattern
-from pypsa_app.backend.workdir.workdir import (
-    SESSION_RUNS_DIR,
+from pypsa_app.backend.workdir.networks import (
     ScannedSource,
+    record_dest,
+    record_matches,
+    record_rel_for,
+)
+from pypsa_app.backend.workdir.paths import (
+    SESSION_RUNS_DIR,
     WorkflowNotReadyError,
     bundle_run_dir,
     bundle_run_reldir,
     has_workflow,
     next_bundle_run_index,
     project_dir,
-    record_dest,
-    record_matches,
-    record_rel_for,
     session_dir,
 )
 from pypsa_app.backend.workflows.profile import (

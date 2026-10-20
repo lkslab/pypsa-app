@@ -23,10 +23,7 @@ from pypsa_app.backend.services.projects.workflow import (
     workflow_status,
 )
 from pypsa_app.backend.settings import Settings, settings
-from pypsa_app.backend.workdir.workdir import (
-    has_workflow,
-    project_dir,
-)
+from pypsa_app.backend.workdir.paths import has_workflow, project_dir
 from pypsa_app.backend.workflows.profile import PROFILES
 from tests.helpers.git import git, mark_checkout
 

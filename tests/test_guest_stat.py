@@ -1,10 +1,8 @@
 """Decoding of guest-written pseudo-symlinks (`user.msb.override_stat`).
 
-The pure decode path (`_decode_guest_stat`) runs on every platform, so it
-carries the byte-shape tests. `read_guest_stat`/`guest_symlink_target` need a
-real xattr, which Darwin (the dev host) has no `os.setxattr` for at all.
-Those tests skip cleanly there and on any Linux filesystem that rejects the
-xattr (`OSError(ENOTSUP)`), and only really run in CI.
+Every test plants a real xattr, which Darwin (the dev host) has no
+`os.setxattr` for at all. They skip cleanly there and on any Linux filesystem
+that rejects the xattr (`OSError(ENOTSUP)`), and only really run in CI.
 """
 
 from __future__ import annotations
@@ -14,12 +12,11 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.workdir.guest_stat import (
     GuestStat,
-    _decode_guest_stat,
-    _decode_symlink_target,
     guest_symlink_target,
     read_guest_stat,
 )
 from tests.helpers.xattr import plant_guest_stat as _plant_guest_stat
+from tests.helpers.xattr import plant_raw_guest_stat
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -29,37 +26,51 @@ if TYPE_CHECKING:
 _RECORDED_SYMLINK_VALUE = bytes.fromhex("01000000e8030000e8030000ffa1000000000000")
 
 
-# --- pure decode, runs on every platform ------------------------------------
+# --- the byte shapes read_guest_stat accepts and refuses ---------------------
 
 
-def test_decode_the_recorded_symlink_value() -> None:
-    assert _decode_guest_stat(_RECORDED_SYMLINK_VALUE) == GuestStat(
-        uid=1000, gid=1000, mode=0o120777
-    )
+def test_read_guest_stat_decodes_the_recorded_symlink_value(tmp_path: Path) -> None:
+    path = tmp_path / "pseudo-link"
+    path.write_text("../elsewhere")
+    plant_raw_guest_stat(path, _RECORDED_SYMLINK_VALUE)
+
+    assert read_guest_stat(path) == GuestStat(uid=1000, gid=1000, mode=0o120777)
 
 
-def test_decode_rejects_a_future_version() -> None:
-    raw = struct.pack("<5I", 2, 1000, 1000, 0o120777, 0)
+def test_read_guest_stat_rejects_a_future_version(tmp_path: Path) -> None:
+    path = tmp_path / "pseudo-link"
+    path.write_text("../elsewhere")
+    plant_raw_guest_stat(path, struct.pack("<5I", 2, 1000, 1000, 0o120777, 0))
 
-    assert _decode_guest_stat(raw) is None
-
-
-def test_decode_rejects_the_wrong_length() -> None:
-    raw = struct.pack("<3I", 1, 1000, 1000)
-
-    assert _decode_guest_stat(raw) is None
+    assert read_guest_stat(path) is None
 
 
-def test_decode_symlink_target_rejects_an_embedded_nul_byte() -> None:
+def test_read_guest_stat_rejects_the_wrong_length(tmp_path: Path) -> None:
+    path = tmp_path / "pseudo-link"
+    path.write_text("../elsewhere")
+    plant_raw_guest_stat(path, struct.pack("<3I", 1, 1000, 1000))
+
+    assert read_guest_stat(path) is None
+
+
+def test_guest_symlink_target_rejects_an_embedded_nul_byte(tmp_path: Path) -> None:
     """`Path(...).resolve()` raises `ValueError: embedded null character` on
     a string carrying a NUL, so a guest-controlled target text must never
     reach path resolution with one still inside it.
     """
-    assert _decode_symlink_target(b"foo\x00bar") is None
+    path = tmp_path / "pseudo-link"
+    path.write_bytes(b"foo\x00bar")
+    _plant_guest_stat(path, uid=1000, gid=1000, mode=0o120777)
+
+    assert guest_symlink_target(path) is None
 
 
-def test_decode_symlink_target_strips_and_decodes_plain_text() -> None:
-    assert _decode_symlink_target(b"results/net.nc\n") == "results/net.nc"
+def test_guest_symlink_target_strips_and_decodes_plain_text(tmp_path: Path) -> None:
+    path = tmp_path / "pseudo-link"
+    path.write_bytes(b"results/net.nc\n")
+    _plant_guest_stat(path, uid=1000, gid=1000, mode=0o120777)
+
+    assert guest_symlink_target(path) == "results/net.nc"
 
 
 # --- read_guest_stat, needs a real xattr ------------------------------------

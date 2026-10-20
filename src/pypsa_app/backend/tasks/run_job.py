@@ -53,7 +53,7 @@ from pypsa_app.backend.services.runs.status import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.scope import job_scope
-from pypsa_app.backend.workdir.workdir import exclude_app_dir, project_dir
+from pypsa_app.backend.workdir.paths import exclude_app_dir, project_dir
 from runner.events import SCHEMA_VERSION, parse_events
 from runner.models import JobCreate
 

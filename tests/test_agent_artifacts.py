@@ -30,10 +30,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     read_artifact,
     write_artifact,
 )
-from pypsa_app.backend.workdir.workdir import (
-    project_dir,
-    session_dir,
-)
+from pypsa_app.backend.workdir.paths import project_dir, session_dir
 from tests.helpers.agent import mint_turn
 from tests.helpers.git import mark_checkout
 from tests.test_referee_specs import GOOD_SPECS

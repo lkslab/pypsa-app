@@ -21,7 +21,7 @@ from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
 from pypsa_app.backend.services.runs.storage import delete_run_storage
-from pypsa_app.backend.workdir.workdir import project_dir
+from pypsa_app.backend.workdir.paths import project_dir
 
 if TYPE_CHECKING:
     import uuid

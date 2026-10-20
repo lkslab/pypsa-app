@@ -38,7 +38,7 @@ from pypsa_app.backend.services.reports import report as report_service
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import reaper
-from pypsa_app.backend.workdir.workdir import (
+from pypsa_app.backend.workdir.paths import (
     project_dir,
     read_report_outputs,
     report_outputs_path,

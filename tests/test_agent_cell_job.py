@@ -23,7 +23,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.reports import cell_runs
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.workdir.workdir import project_dir, write_report_outputs
+from pypsa_app.backend.workdir.paths import project_dir, write_report_outputs
 from pypsa_app.worker import loop
 from runner.percall.errors import ExecutorError
 from runner.percall.runtime import ProcessRuntime
@@ -151,7 +151,7 @@ async def test_a_run_completes_the_reports_cells_through_the_process_runtime(
 
 
 def _sidecar(run: _Run) -> list[dict[str, Any]]:
-    from pypsa_app.backend.workdir.workdir import read_report_outputs
+    from pypsa_app.backend.workdir.paths import read_report_outputs
 
     sidecar = read_report_outputs(run.project, run.report_id)
     assert sidecar is not None

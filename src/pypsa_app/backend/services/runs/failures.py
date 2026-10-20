@@ -18,7 +18,7 @@ from pypsa_app.backend.models import RunJobCauseClass
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.services.runs.cause import VERDICT_HEADER, cause_line
 from pypsa_app.backend.services.runs.record import TAIL_HEADER, failed_jobs_of
-from pypsa_app.backend.workdir.workdir import resolve_workdir_file
+from pypsa_app.backend.workdir.tree import resolve_workdir_file
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

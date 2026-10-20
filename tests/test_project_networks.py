@@ -6,7 +6,6 @@ next to them, and the listing is the only view of that.
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import tempfile
@@ -41,25 +40,21 @@ from pypsa_app.backend.services.networks.verdicts import (
 )
 from pypsa_app.backend.services.projects.workdir import workdir_listing
 from pypsa_app.backend.tasks import conversions, short_tasks
+from pypsa_app.backend.workdir.networks import discard_orphan_record, scan_networks
+from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.record import (
-    _STAMP_KEY,
     RECORD_FORMAT,
     convert_to_record,
     read_stamp,
 )
-from pypsa_app.backend.workdir.workdir import (
-    discard_orphan_record,
-    place_upload_source,
-    project_dir,
-    publish_upload_source,
-    scan_networks,
-)
+from pypsa_app.backend.workdir.uploads import place_upload_source, publish_upload_source
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.networks import (
     add_record_network,
     age_verdict,
     clashing_network_file,
+    corrupt_stamp,
     cutout_stub_nc,
     dtype_clash_network,
     sited_network,
@@ -280,10 +275,7 @@ def test_an_invalid_stamp_reconverts_instead_of_listing_as_workflow(env) -> None
     client = TestClient(app)
     before = settled(client, project, "study.record", "ready")
 
-    manifest = root / "study.record" / "manifest.json"
-    data = json.loads(manifest.read_text())
-    data["meta"][_STAMP_KEY] = {"unexpected": True}
-    manifest.write_text(json.dumps(data))
+    corrupt_stamp(root / "study.record", {"unexpected": True})
 
     def reconverted() -> dict | None:
         entry = listing(client, project).get("study.record")
@@ -495,7 +487,7 @@ def test_the_queue_key_of_a_long_path_fits_the_column(
 ) -> None:
     import asyncio
 
-    from pypsa_app.backend.workdir.workdir import ScannedSource
+    from pypsa_app.backend.workdir.networks import ScannedSource
 
     _app, project, _root = env
     source = ScannedSource(
@@ -561,14 +553,10 @@ def test_an_invalid_stamp_keeps_its_parsed_fields_and_lists_with_a_name(
     (root / "study.nc").unlink()
     write_nc(tiny(), root / "kept.nc")
 
-    manifest = root / "study.record" / "manifest.json"
-    data = json.loads(manifest.read_text())
-    data["meta"][_STAMP_KEY] = {
-        "origin": "upload",
-        "source_size": "bad",
-        "source_path": "kept.nc",
-    }
-    manifest.write_text(json.dumps(data))
+    corrupt_stamp(
+        root / "study.record",
+        {"origin": "upload", "source_size": "bad", "source_path": "kept.nc"},
+    )
 
     entry = listing(client, project)["study.record"]
     assert entry["name"] == "study"
@@ -737,10 +725,11 @@ def test_a_stamp_of_an_older_format_reconverts(env) -> None:
     client = TestClient(app)
     before = settled(client, project, "study.record", "ready")
 
-    manifest = root / "study.record" / "manifest.json"
-    data = json.loads(manifest.read_text())
-    data["meta"][_STAMP_KEY]["format"] = RECORD_FORMAT - 1
-    manifest.write_text(json.dumps(data))
+    current = read_stamp(root / "study.record")
+    assert current is not None
+    corrupt_stamp(
+        root / "study.record", {**current.model_dump(), "format": RECORD_FORMAT - 1}
+    )
 
     def reconverted() -> dict | None:
         entry = listing(client, project).get("study.record")
@@ -780,10 +769,7 @@ def test_a_non_dict_stamp_with_an_existing_source_is_not_swept(env) -> None:
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
     settled(client, project, "study.record", "ready")
-    manifest = root / "study.record" / "manifest.json"
-    data = json.loads(manifest.read_text())
-    data["meta"][_STAMP_KEY] = ["not", "a", "stamp"]
-    manifest.write_text(json.dumps(data))
+    corrupt_stamp(root / "study.record", ["not", "a", "stamp"])
 
     listing(client, project)
 

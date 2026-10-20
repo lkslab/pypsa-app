@@ -2,7 +2,7 @@
 
 The microVM file layer records a guest-created symlink as a regular file
 carrying an xattr (`user.msb.override_stat`) instead of a real symlink, with
-the link target as the file's text. `workdir.workdir` follows these the same
+the link target as the file's text. `workdir.tree` follows these the same
 way it follows a real symlink. This module owns only the decoding.
 """
 

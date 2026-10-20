@@ -13,10 +13,8 @@ from pypsa_app.backend.workdir.layout import (
     escape_pattern,
     parse_layout,
 )
-from pypsa_app.backend.workdir.workdir import (
-    project_dir,
-    read_workflow_layout,
-)
+from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.backend.workdir.tree import read_workflow_layout
 
 
 def test_empty_file_is_a_declared_empty_layout() -> None:

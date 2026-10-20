@@ -44,14 +44,10 @@ from pypsa_app.backend.services.runs.live import RunInProgressError
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import conversions
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
-from pypsa_app.backend.workdir import workdir as workdir_mod
+from pypsa_app.backend.workdir import uploads as workdir_uploads
+from pypsa_app.backend.workdir.paths import dir_holds_only_app_dir, project_dir
 from pypsa_app.backend.workdir.record import read_stamp
-from pypsa_app.backend.workdir.workdir import (
-    dir_holds_only_app_dir,
-    list_staged_uploads,
-    project_dir,
-    stage_upload,
-)
+from pypsa_app.backend.workdir.uploads import list_staged_uploads, stage_upload
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import git
 from tests.helpers.networks import await_task, dtype_clash_network, upload
@@ -722,7 +718,7 @@ def test_a_staging_dir_without_a_file_is_not_listed(db: Session) -> None:
 
     assert not list_staged_uploads(project)
     with pytest.raises(DomainError):
-        workdir_mod.staged_upload_path(project, upload_id)
+        workdir_uploads.staged_upload_path(project, upload_id)
 
 
 # --- workflow clone -------------------------------------------------------

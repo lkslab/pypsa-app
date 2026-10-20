@@ -47,7 +47,7 @@ from pypsa_app.backend.services.agent.turn_log import LogEntry
 from pypsa_app.backend.services.reports.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.workdir.workdir import (
+from pypsa_app.backend.workdir.paths import (
     create_session_dir,
     project_dir,
     read_report_file,

@@ -22,8 +22,8 @@ from pypsa_app.backend.errors import ForbiddenError, NotFoundError, Unprocessabl
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.workdir.paths import ensure_app_dir, exclude_app_dir
 from pypsa_app.backend.workdir.record import SUPPORTED_SOURCE_SUFFIXES
-from pypsa_app.backend.workdir.workdir import ensure_app_dir, exclude_app_dir
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:

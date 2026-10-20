@@ -43,7 +43,7 @@ from pypsa_app.backend.services.agent.turn_open import (
 from pypsa_app.backend.services.agent.turn_sink import NewPart
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.workdir.workdir import create_session_dir
+from pypsa_app.backend.workdir.paths import create_session_dir
 from runner.envstore import EnvRef
 from runner.percall.executor import Executor, LocalExecutor
 from tests.helpers.agent_monitors import add_session

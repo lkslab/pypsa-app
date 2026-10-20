@@ -47,7 +47,10 @@ from pypsa_app.backend.utils.uploads import (
     stream_to_file_with_limit,
 )
 from pypsa_app.backend.utils.validation import validate_external_url
-from pypsa_app.backend.workdir import workdir
+from pypsa_app.backend.workdir import networks as workdir_networks
+from pypsa_app.backend.workdir import tree as workdir_tree
+from pypsa_app.backend.workdir import uploads as workdir_uploads
+from pypsa_app.backend.workdir.networks import ScannedRecord, ScannedSource
 from pypsa_app.backend.workdir.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     RECORD_FORMAT,
@@ -57,10 +60,6 @@ from pypsa_app.backend.workdir.record import (
     is_network_source,
     read_stamp,
     record_version,
-)
-from pypsa_app.backend.workdir.workdir import (
-    ScannedRecord,
-    ScannedSource,
 )
 
 if TYPE_CHECKING:
@@ -175,7 +174,7 @@ def scan_project_networks(
     While a run is `live` its due sources list as converting but none is queued:
     the run's finalize converts them once the workdir is quiet.
     """
-    scan = workdir.scan_networks(project)
+    scan = workdir_networks.scan_networks(project)
     verdicts = read_verdicts(db, project)
     records = {record.path: record for record in scan.records}
     listing = NetworkListing(sources={source.path for source in scan.sources})
@@ -202,7 +201,7 @@ def scan_project_networks(
             verdict = None
         if verdict is None:
             if not is_network_source(
-                workdir.resolve_workdir_file(project, source.path)
+                workdir_tree.resolve_workdir_file(project, source.path)
             ):
                 set_verdict(
                     db,
@@ -250,7 +249,7 @@ def drop_orphans(db: Session, project: Project, listing: NetworkListing) -> None
     source a record still waits for.
     """
     for rel in listing.orphans:
-        workdir.discard_orphan_record(project, rel)
+        workdir_networks.discard_orphan_record(project, rel)
     prune_verdicts(db, project, listing.sources)
 
 
@@ -279,7 +278,7 @@ def _known_origin(db: Session, project: Project, rel: str) -> SourceOrigin:
     verdict = read_verdicts(db, project).get(rel)
     if verdict is not None and verdict.origin is SourceOrigin.UPLOAD:
         return SourceOrigin.UPLOAD
-    existing = read_stamp(workdir.record_dest(project, rel))
+    existing = read_stamp(workdir_networks.record_dest(project, rel))
     if existing and existing.origin == "upload":
         return SourceOrigin.UPLOAD
     return SourceOrigin.CONVERTED
@@ -338,20 +337,20 @@ def convert_project_source(
     its source. The producing run is stamped only when the file was written
     after the run started, so a source that predates it is not credited to it.
     """
-    source = workdir.resolve_workdir_file(project, source_rel)
+    source = workdir_tree.resolve_workdir_file(project, source_rel)
     try:
         stat = source.stat()
     except OSError:
         return
-    workdir.exclude_records(project)
+    workdir_networks.exclude_records(project)
     with new_session() as db:
         origin = _known_origin(db, project, source_rel)
     run_id = run.id if run and stat.st_mtime_ns >= (_started_ns(run) or 0) else None
     try:
         convert_to_record(
             source,
-            workdir.record_dest(project, source_rel),
-            staging_root=workdir.conversion_staging_root(project),
+            workdir_networks.record_dest(project, source_rel),
+            staging_root=workdir_networks.conversion_staging_root(project),
             origin=origin.value,
             source_path=source_rel,
             run_id=run_id,
@@ -365,7 +364,7 @@ def convert_project_source(
             exc_info=True,
         )
         detail = exc.detail if isinstance(exc, DomainError) else _UNREADABLE_DETAIL
-        workdir.discard_record(project, source_rel)
+        workdir_networks.discard_record(project, source_rel)
         transient = isinstance(exc, UnavailableError | OSError)
         with new_session() as db:
             _record_failure(
@@ -397,7 +396,7 @@ def mark_interrupted(project: Project, source: ScannedSource) -> None:
     A record that has meanwhile caught up with the source means the conversion
     finished after all, and nothing is marked.
     """
-    if workdir.record_matches(project, source):
+    if workdir_networks.record_matches(project, source):
         return
     with new_session() as db:
         _record_failure(
@@ -414,7 +413,7 @@ def mark_interrupted(project: Project, source: ScannedSource) -> None:
 
 def require_network(project: Project, path: str) -> Path:
     """The record directory at `path`, or `NotFoundError`."""
-    return workdir.network_record_dir(project, path)
+    return workdir_networks.network_record_dir(project, path)
 
 
 def optional_network(project: Project, path: str) -> Path | None:
@@ -434,7 +433,7 @@ def run_networks(project: Project, run_id: UUID) -> list[NetworkEntry]:
     """The ready networks whose record was stamped as produced by `run_id`."""
     return [
         _ready_entry(record)
-        for record in workdir.scan_networks(project).records
+        for record in workdir_networks.scan_networks(project).records
         if record.stamp is not None and record.stamp.run_id == str(run_id)
     ]
 
@@ -489,11 +488,11 @@ def delete_network(project: Project, path: str) -> MessageResponse:
         raise ConflictError(msg)
     # Source first: a failed unlink leaves a record-less source the sweep never
     # sees, but a record deleted ahead of it would resurrect as a converted one.
-    if stamp.source_path and workdir.record_rel_for(stamp.source_path) == path:
-        workdir.remove_source(project, stamp.source_path)
+    if stamp.source_path and workdir_networks.record_rel_for(stamp.source_path) == path:
+        workdir_uploads.remove_source(project, stamp.source_path)
     # A sweep that got there first leaves the delete done all the same.
     with contextlib.suppress(NotFoundError):
-        workdir.delete_network_record(project, path)
+        workdir_networks.delete_network_record(project, path)
     name = PurePosixPath(path).stem
     return MessageResponse(message=f"Network {name} deleted successfully")
 
@@ -522,7 +521,7 @@ def check_source_url(scheme: str, path: str | None) -> str:
         raise UnprocessableError(msg)
     name = PurePosixPath(path or "").name
     check_source_suffix(name)
-    return workdir.check_ingest_name(name)
+    return workdir_uploads.check_ingest_name(name)
 
 
 def stage_upload_file(
@@ -538,13 +537,13 @@ def stage_upload_file(
     """
     name = PurePosixPath(filename).name
     check_source_suffix(name)
-    workdir.check_ingest_name(name)
+    workdir_uploads.check_ingest_name(name)
     require_workdir_writable(db, project)
-    upload_id, path = workdir.stage_upload(project, name)
+    upload_id, path = workdir_uploads.stage_upload(project, name)
     try:
         stream_to_file_with_limit(chunks, path, max_upload_bytes())
     except Exception:
-        workdir.drop_staged_upload(project, upload_id)
+        workdir_uploads.drop_staged_upload(project, upload_id)
         raise
     return upload_id
 
@@ -558,7 +557,7 @@ def stage_upload_url(db: Session, project: Project, url: str) -> str:
     parsed = httpx.URL(url)
     name = check_source_url(parsed.scheme, parsed.path)
     require_workdir_writable(db, project)
-    upload_id, _path = workdir.stage_upload(project, name)
+    upload_id, _path = workdir_uploads.stage_upload(project, name)
     return upload_id
 
 
@@ -566,7 +565,7 @@ def download_upload(project: Project, upload_id: str, url: str) -> None:
     """Download `url` into the staged upload, refusing redirects and oversize bodies."""
     validate_external_url(url)
     max_bytes = max_upload_bytes()
-    path = workdir.staged_upload_path(project, upload_id)
+    path = workdir_uploads.staged_upload_path(project, upload_id)
     timeout = httpx.Timeout(connect=10, read=30, write=None, pool=5)
     with httpx.stream("GET", url, follow_redirects=False, timeout=timeout) as resp:
         if resp.is_redirect:
@@ -591,23 +590,25 @@ def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
     conversion takes the placed source with it. The source stays hidden
     until its record is published.
     """
-    staged = workdir.staged_upload_path(project, upload_id)
+    staged = workdir_uploads.staged_upload_path(project, upload_id)
     filename = staged.name
-    workdir.exclude_records(project)
+    workdir_networks.exclude_records(project)
     try:
         while True:
             # The staging-time check can be stale after a slow download or queued flow.
             with new_session() as db:
                 require_workdir_writable(db, project)
-            rel = workdir.upload_record_rel(project, filename)
-            source_rel = workdir.upload_source_rel(rel, filename)
+            rel = workdir_uploads.upload_record_rel(project, filename)
+            source_rel = workdir_uploads.upload_source_rel(rel, filename)
             # Hidden until the record is out, so no scan queues it meanwhile.
-            placed = workdir.place_upload_source(project, staged, source_rel, link=True)
+            placed = workdir_uploads.place_upload_source(
+                project, staged, source_rel, link=True
+            )
             try:
                 stamp = convert_to_record(
                     placed,
-                    workdir.upload_record_dest(project, rel),
-                    staging_root=workdir.conversion_staging_root(project),
+                    workdir_uploads.upload_record_dest(project, rel),
+                    staging_root=workdir_networks.conversion_staging_root(project),
                     origin="upload",
                     source_path=source_rel,
                     run_id=None,
@@ -621,9 +622,9 @@ def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
                 placed.unlink(missing_ok=True)
                 raise
             try:
-                workdir.publish_upload_source(project, placed, source_rel, rel)
+                workdir_uploads.publish_upload_source(project, placed, source_rel, rel)
             except FileExistsError:
                 continue
             return {"path": rel, "rename_note": stamp.rename_note}
     finally:
-        workdir.drop_staged_upload(project, upload_id)
+        workdir_uploads.drop_staged_upload(project, upload_id)

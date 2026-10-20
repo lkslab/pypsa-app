@@ -49,7 +49,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
-from pypsa_app.backend.workdir.workdir import create_session_dir
+from pypsa_app.backend.workdir.paths import create_session_dir
 from tests.helpers.agent import capture_opened_turns, deps_for
 from tests.helpers.jobs import drain_jobs
 

@@ -1,51 +1,31 @@
-"""The project workdir store, unit level.
+"""The visible workdir: resolution guards, listing and size-limited writes."""
 
-The store owns every workdir path decision. Covers key-based resolution and its
-escape guards, the dotfile-hiding listing, the size-limited write, the app-owned
-.pypsa-app/ dir, and the create/delete wiring around it.
-"""
-
-import json
 import os
-import shutil
 import stat
 import uuid
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, PayloadTooLargeError
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.networks.store import convert_project_source
-from pypsa_app.backend.services.projects.project import delete_project_cascade
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.guest_stat import guest_symlink_target
-from pypsa_app.backend.workdir.workdir import (
-    SESSION_RUNS_DIR,
-    WorkdirEntry,
+from pypsa_app.backend.workdir.paths import (
     WorkflowNotReadyError,
     app_dir,
-    bundle_run_dir,
-    bundle_run_reldir,
-    create_session_dir,
-    delete_project_dir,
     ensure_app_dir,
-    exclude_app_dir,
-    list_workdir,
-    next_bundle_run_index,
     project_dir,
-    resolve_workdir_file,
-    session_dir,
     snakemake_cache_dir,
-    under_projects_root,
+)
+from pypsa_app.backend.workdir.tree import (
+    WorkdirEntry,
+    list_workdir,
+    resolve_visible,
+    resolve_workdir_file,
+    top_level_symlinks,
     write_workdir_file,
 )
-from runner.caching import SNAKEMAKE_CACHE_DIRNAME
-from tests.helpers.git import mark_checkout
 from tests.helpers.workdir import (
     link_cached_output,
     pseudo_link,
@@ -65,7 +45,7 @@ def put_cache_file(rel_path: str, data: bytes = b"cached bytes") -> Path:
 def pseudo_link_with_nul_target(project: Project, rel_path: str) -> Path:
     """A pseudo-symlink whose raw target text carries an embedded NUL byte.
 
-    `guest_symlink_target` decodes this to `None` (`_decode_symlink_target`
+    `guest_symlink_target` decodes this to `None` (the symlink-target decoder
     refuses to hand back an undecodable target), even though the xattr's mode
     still says `S_ISLNK` — the gap `write_workdir_file`'s pre-write unlink
     check must not miss.
@@ -82,106 +62,6 @@ def _detached(**kwargs) -> Project:
     return Project(id=uuid.uuid4(), name="p", **kwargs)
 
 
-# --- resolution -----------------------------------------------------------
-
-
-def test_project_dir_is_keyed_under_projects_path(app_factory) -> None:
-    app_factory()
-    project = _detached()
-
-    path = project_dir(project)
-
-    assert path == settings.projects_path / str(project.id)
-    assert not path.exists()
-
-
-def test_project_dir_is_the_registered_path_when_set(app_factory, tmp_path) -> None:
-    app_factory()
-    project = _detached(path=str(tmp_path / "elsewhere" / "wf"))
-
-    assert project_dir(project) == tmp_path / "elsewhere" / "wf"
-
-
-def test_explicit_projects_root_wins(app_factory, tmp_path: Path) -> None:
-    app_factory(projects_root=str(tmp_path / "proot"))
-
-    assert settings.projects_path == tmp_path / "proot"
-
-
-def test_under_projects_root_is_true_for_a_provisioned_project(app_factory) -> None:
-    app_factory()
-    project = _detached()
-
-    assert under_projects_root(project_dir(project)) is True
-
-
-def test_under_projects_root_is_false_for_a_registered_path_outside_it(
-    app_factory, tmp_path: Path
-) -> None:
-    app_factory()
-    project = _detached(path=str(tmp_path / "elsewhere" / "wf"))
-
-    assert under_projects_root(project_dir(project)) is False
-
-
-def test_snakemake_cache_dir_is_under_projects_path(app_factory) -> None:
-    app_factory()
-
-    path = snakemake_cache_dir()
-
-    assert path == settings.projects_path / SNAKEMAKE_CACHE_DIRNAME
-    assert not path.exists()
-
-
-def test_snakemake_cache_dir_follows_an_explicit_projects_root(
-    app_factory, tmp_path: Path
-) -> None:
-    app_factory(projects_root=str(tmp_path / "proot"))
-
-    assert snakemake_cache_dir() == tmp_path / "proot" / SNAKEMAKE_CACHE_DIRNAME
-
-
-def test_app_dir_is_dot_hidden_inside_the_workdir(store_env) -> None:
-    _db, _user, project = store_env
-
-    assert app_dir(project) == project_dir(project) / ".pypsa-app"
-    assert not app_dir(project).exists()
-
-
-def test_ensure_app_dir_writes_the_project_identity(store_env) -> None:
-    _db, _user, project = store_env
-
-    path = ensure_app_dir(project)
-
-    assert path == app_dir(project)
-    assert json.loads((path / "project.json").read_text()) == {
-        "project_id": str(project.id)
-    }
-
-
-def test_ensure_app_dir_leaves_an_existing_identity_alone(store_env) -> None:
-    _db, _user, project = store_env
-    ensure_app_dir(project)
-    (app_dir(project) / "project.json").write_text('{"project_id": "kept"}')
-
-    ensure_app_dir(project)
-
-    assert json.loads((app_dir(project) / "project.json").read_text()) == {
-        "project_id": "kept"
-    }
-
-
-def test_ensure_app_dir_stamps_a_registered_directory(registered_env) -> None:
-    _db, _user, project = registered_env
-
-    path = ensure_app_dir(project)
-
-    assert path == Path(project.path) / ".pypsa-app"
-    assert json.loads((path / "project.json").read_text()) == {
-        "project_id": str(project.id)
-    }
-
-
 def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
     _db, _user, project = store_env
     ensure_app_dir(project)
@@ -190,29 +70,6 @@ def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
     assert [e.path for e in list_workdir(project)] == ["Snakefile"]
     with pytest.raises(NotFoundError):
         resolve_workdir_file(project, ".pypsa-app/project.json")
-
-
-def test_exclude_app_dir_hides_the_app_dir_and_script_temp_files(
-    tmp_path: Path,
-) -> None:
-    mark_checkout(tmp_path)
-
-    exclude_app_dir(tmp_path)
-
-    lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
-    assert ".pypsa-app/" in lines
-    assert ".script-*" in lines
-
-
-def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
-    mark_checkout(tmp_path)
-
-    exclude_app_dir(tmp_path)
-    exclude_app_dir(tmp_path)
-
-    lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
-    assert lines.count(".pypsa-app/") == 1
-    assert lines.count(".script-*") == 1
 
 
 def test_resolve_returns_the_file_inside_the_workdir(store_env) -> None:
@@ -584,105 +441,6 @@ def test_write_to_a_pseudo_symlink_replaces_it_without_touching_the_cache(
     assert written.read_bytes() == b"new bytes"
 
 
-# --- sessions ---------------------------------------------------------------
-
-
-def test_session_dir_sits_under_the_app_dir(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-
-    path = session_dir(project, sid)
-
-    assert path == app_dir(project) / "sessions" / str(sid)
-    assert not path.exists()
-
-
-def test_create_session_dir_creates_it(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-
-    path = create_session_dir(project, sid)
-
-    assert path == session_dir(project, sid)
-    assert path.is_dir()
-    assert (app_dir(project) / "project.json").exists()
-
-
-def test_create_session_dir_needs_no_checkout_for_a_provisioned_project(
-    app_factory,
-) -> None:
-    app_factory()
-    with new_session() as db:
-        project = Project(name="p")
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-
-        path = create_session_dir(project, uuid.uuid4())
-
-        assert path.is_dir()
-        assert not (project_dir(project) / ".git").exists()
-
-
-def test_create_session_dir_works_on_a_registered_directory(registered_env) -> None:
-    _db, _user, project = registered_env
-    sid = uuid.uuid4()
-
-    path = create_session_dir(project, sid)
-
-    assert path == Path(project.path) / ".pypsa-app" / "sessions" / str(sid)
-    assert path.is_dir()
-
-
-# --- bundle runs -------------------------------------------------------------
-
-
-def test_bundle_run_reldir_renders_the_posix_relpath() -> None:
-    sid = uuid.uuid4()
-
-    assert bundle_run_reldir(sid, 3) == f".pypsa-app/sessions/{sid}/runs/3"
-
-
-def test_bundle_run_dir_creates_it_under_the_session(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-
-    path = bundle_run_dir(project, sid, 1)
-
-    assert path == session_dir(project, sid) / SESSION_RUNS_DIR / "1"
-    assert path.is_dir()
-
-
-def test_bundle_run_dir_refuses_a_checkout_less_provisioned_project(
-    app_factory,
-) -> None:
-    app_factory()
-    with new_session() as db:
-        project = Project(name="p")
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-
-        with pytest.raises(WorkflowNotReadyError):
-            bundle_run_dir(project, uuid.uuid4(), 1)
-
-
-def test_next_bundle_run_index_is_one_when_none_exist(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-
-    assert next_bundle_run_index(project, sid) == 1
-
-
-def test_next_bundle_run_index_is_max_plus_one_with_gaps(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-    bundle_run_dir(project, sid, 1)
-    bundle_run_dir(project, sid, 4)
-
-    assert next_bundle_run_index(project, sid) == 5
-
-
 # --- listing --------------------------------------------------------------
 
 
@@ -849,65 +607,33 @@ def test_write_over_the_limit_raises_and_leaves_no_file(store_env) -> None:
     assert not (project_dir(project) / "data" / "big.bin").exists()
 
 
-# --- wiring ---------------------------------------------------------------
+# --- top-level symlinks and the bare guard ----------------------------------
 
 
-def test_create_project_route_leaves_only_the_app_dir(app_factory) -> None:
-    app = app_factory((projects_router, "/projects"))
-    client = TestClient(app)
-
-    response = client.post("/projects/", json={"name": "fresh"})
-
-    assert response.status_code == 201
-    project_id = response.json()["id"]
-    workdir = settings.projects_path / project_id
-    # The app-owned container exists the moment the row does, no clone needed.
-    assert (workdir / ".pypsa-app" / "project.json").is_file()
-    # But no workflow content yet, the clone still needs an empty-of-repo target.
-    assert not (workdir / ".git").exists()
-
-
-async def test_cascade_delete_removes_the_workdir(nc_workdir_env) -> None:
-    db, _user, project, _source = nc_workdir_env
-    convert_project_source(project, "results/net.nc")
-    db.commit()
-    workdir = project_dir(project)
-
-    await delete_project_cascade(project, db, BackendRegistry())
-
-    assert not workdir.exists()
-
-
-def test_delete_project_dir_leaves_a_registered_directory_in_place(
-    registered_env,
+def test_top_level_symlinks_lists_a_root_link_and_not_a_nested_one(
+    store_env, tmp_path: Path
 ) -> None:
-    _db, _user, project = registered_env
-    ensure_app_dir(project)
+    _db, _user, project = store_env
+    root = project_dir(project)
+    target = tmp_path / "shared"
+    target.mkdir()
+    (root / "results").symlink_to(target)
     put_file(project, "Snakefile")
+    (root / "sub").mkdir()
+    (root / "sub" / "inner").symlink_to(target)
 
-    delete_project_dir(project)
-
-    assert (Path(project.path) / "Snakefile").exists()
-    assert (Path(project.path) / ".pypsa-app" / "project.json").exists()
+    assert top_level_symlinks(project) == ["results"]
 
 
-async def test_cascade_delete_keeps_a_registered_directory(
-    registered_env, nc_file: Path
+def test_visible_key_resolution_allows_a_missing_key_only_when_not_required(
+    store_env,
 ) -> None:
-    db, _user, project = registered_env
-    ensure_app_dir(project)
-    source = Path(project.path) / "results" / "net.nc"
-    source.parent.mkdir(parents=True)
-    shutil.copy(nc_file, source)
-    convert_project_source(project, "results/net.nc")
-    promoted = Path(project.path) / "results" / "net.record"
-    db.commit()
-    owned = Path(project.path)
+    _db, _user, project = store_env
 
-    await delete_project_cascade(project, db, BackendRegistry())
-
-    assert owned.is_dir()  # noqa: ASYNC240 single cheap local-FS stat
-    assert source.exists()
-    assert (owned / ".pypsa-app" / "project.json").exists()
-    # A file inside the user's directory is never unlinked, only forgotten.
-    assert promoted.exists()
+    assert resolve_visible(project, "new/file.txt", must_exist=False) == (
+        project_dir(project).resolve() / "new" / "file.txt"
+    )
+    with pytest.raises(NotFoundError):
+        resolve_visible(project, "new/file.txt", must_exist=True)
+    with pytest.raises(NotFoundError):
+        resolve_visible(project, ".git/config", must_exist=False)

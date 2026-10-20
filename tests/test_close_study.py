@@ -17,7 +17,7 @@ from pypsa_app.backend.models import (
     User,
     utcnow,
 )
-from pypsa_app.backend.workdir.workdir import session_dir
+from pypsa_app.backend.workdir.paths import session_dir
 from tests.helpers.agent import mint_turn
 from tests.helpers.networks import add_network
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as

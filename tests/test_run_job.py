@@ -53,7 +53,7 @@ from pypsa_app.backend.services.runs.status import (
 )
 from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.tasks.run_job import execute_run
-from pypsa_app.backend.workdir.workdir import project_dir
+from pypsa_app.backend.workdir.paths import project_dir
 from runner.events import SCHEMA_VERSION, JobError
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers import evidence

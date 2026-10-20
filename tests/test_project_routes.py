@@ -48,7 +48,7 @@ from pypsa_app.backend.services.projects.workflow import (
     default_workflow_url,
 )
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.workdir import (
+from pypsa_app.backend.workdir.paths import (
     project_dir,
     report_file_path,
     write_report_file,

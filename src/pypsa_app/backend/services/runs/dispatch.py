@@ -24,11 +24,8 @@ from pypsa_app.backend.services.runs.access import (
 )
 from pypsa_app.backend.services.runs.callback import check_callback_domain
 from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
-from pypsa_app.backend.workdir.workdir import (
-    WorkflowNotReadyError,
-    has_workflow,
-    read_workflow_layout,
-)
+from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, has_workflow
+from pypsa_app.backend.workdir.tree import read_workflow_layout
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 
 if TYPE_CHECKING:

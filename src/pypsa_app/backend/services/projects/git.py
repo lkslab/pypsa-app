@@ -20,10 +20,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.process.command import CLONE_TIMEOUT, run_git
-from pypsa_app.backend.workdir.workdir import (
-    has_workflow,
-    project_dir,
-)
+from pypsa_app.backend.workdir.paths import has_workflow, project_dir
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project

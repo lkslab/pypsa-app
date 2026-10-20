@@ -28,10 +28,7 @@ from pypsa_app.backend.services.agent.stage import (
 )
 from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.workdir import (
-    project_dir,
-    session_dir,
-)
+from pypsa_app.backend.workdir.paths import project_dir, session_dir
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

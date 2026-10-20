@@ -60,7 +60,7 @@ from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.services.reports.report import report_network_paths
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.workdir import (
+from pypsa_app.backend.workdir.paths import (
     delete_project_dir,
     delete_report_file,
     delete_report_outputs,

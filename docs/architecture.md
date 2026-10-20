@@ -507,8 +507,11 @@ The one package that names the project root, the containment guard and the layou
 
 - `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
+- `networks.py`: Records and the sources they convert from, as the workdir holds them.
+- `paths.py`: The project root, the app-owned dir and the files the app keeps under it.
 - `record.py`: The app's write-side door to `datarecord`.
-- `workdir.py`: Project workdir store, the one module that owns workdir paths.
+- `tree.py`: The visible workdir: listing, resolution and writes under the containment guard.
+- `uploads.py`: Uploads: the staging of a received file and its placement beside its record.
 
 ### src/pypsa_app/backend/workflows
 

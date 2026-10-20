@@ -38,7 +38,7 @@ from pypsa_app.backend.services.agent.turn_input import (
 from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
-from pypsa_app.backend.workdir.workdir import project_dir
+from pypsa_app.backend.workdir.paths import project_dir
 from tests.helpers.agent import seed_turn
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.networks import add_network

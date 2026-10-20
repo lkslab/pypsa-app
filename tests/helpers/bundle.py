@@ -23,7 +23,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
-from pypsa_app.backend.workdir.workdir import bundle_run_dir, bundle_run_reldir
+from pypsa_app.backend.workdir.paths import bundle_run_dir, bundle_run_reldir
 
 if TYPE_CHECKING:
     from pathlib import Path

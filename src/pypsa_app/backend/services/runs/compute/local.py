@@ -27,7 +27,7 @@ from pypsa_app.backend.services.runs.compute import (
     require_valid_workdir,
 )
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.workdir import pixi_store_dir, snakemake_cache_dir
+from pypsa_app.backend.workdir.paths import pixi_store_dir, snakemake_cache_dir
 from runner.backend import JobNotFoundError as RunnerJobNotFoundError
 from runner.backend import (
     LaunchError,

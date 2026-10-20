@@ -32,7 +32,8 @@ from pypsa_app.backend.services.tasks.queue import (
     queue_task,
     upload_tasks,
 )
-from pypsa_app.backend.workdir import workdir
+from pypsa_app.backend.workdir import paths as workdir_paths
+from pypsa_app.backend.workdir import uploads as workdir_uploads
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -41,7 +42,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import User
     from pypsa_app.backend.schemas.task import TaskQueuedResponse
-    from pypsa_app.backend.workdir.workdir import ScannedSource
+    from pypsa_app.backend.workdir.networks import ScannedSource
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +134,7 @@ async def _uploading(project: Project) -> list[NetworkEntry]:
     """Entries for the uploads still converting, collecting the staging of any whose
     task ended without cleaning up.
     """
-    staged = await run_in_threadpool(workdir.list_staged_uploads, project)
+    staged = await run_in_threadpool(workdir_uploads.list_staged_uploads, project)
     if not staged:
         return []
     statuses = await run_in_threadpool(_upload_task_statuses, project.id)
@@ -147,12 +148,12 @@ async def _uploading(project: Project) -> list[NetworkEntry]:
         )
         if orphaned:
             await run_in_threadpool(
-                workdir.drop_staged_upload, project, upload.upload_id
+                workdir_uploads.drop_staged_upload, project, upload.upload_id
             )
             continue
         entries.append(
             NetworkEntry(
-                path=f"{workdir.UPLOADS_DIR}/{upload.filename}",
+                path=f"{workdir_paths.UPLOADS_DIR}/{upload.filename}",
                 state="converting",
                 name=PurePosixPath(upload.filename).stem,
                 origin="upload",
@@ -193,7 +194,7 @@ async def queue_upload(
                 payload={**payload, "url": url},
             )
     except Exception:
-        await run_in_threadpool(workdir.drop_staged_upload, project, upload_id)
+        await run_in_threadpool(workdir_uploads.drop_staged_upload, project, upload_id)
         raise
     return queued
 

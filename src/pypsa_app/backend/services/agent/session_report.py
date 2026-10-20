@@ -21,10 +21,7 @@ from pypsa_app.backend.services.reports.report import (
     edit_report,
     save_report,
 )
-from pypsa_app.backend.workdir.workdir import (
-    read_report_file,
-    write_report_file,
-)
+from pypsa_app.backend.workdir.paths import read_report_file, write_report_file
 
 if TYPE_CHECKING:
     from datetime import datetime

@@ -51,10 +51,7 @@ from pypsa_app.backend.services.runs.dispatch import (
     resolve_run_target,
 )
 from pypsa_app.backend.services.runs.live import live_run, run_label
-from pypsa_app.backend.workdir.workdir import (
-    SESSION_RUNS_DIR,
-    read_report_file,
-)
+from pypsa_app.backend.workdir.paths import SESSION_RUNS_DIR, read_report_file
 
 if TYPE_CHECKING:
     from datetime import datetime

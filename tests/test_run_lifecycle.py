@@ -26,7 +26,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.tasks import run_job
-from pypsa_app.backend.workdir.workdir import project_dir
+from pypsa_app.backend.workdir.paths import project_dir
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.git import mark_checkout
