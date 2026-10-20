@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
 import { bindFigure, breakAtHyphens, probeTooltip, type FigureSpec, type FigureStyle } from "./figure-spec"
+import { formatQuantity } from "./format"
+import { AMOUNT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
 const plain: FigureStyle = { colorFor: () => undefined, nameFor: (name) => name }
 const styled = (color: string | undefined, name?: string): FigureStyle => ({
@@ -782,6 +784,41 @@ describe("bindFigure colorKey and layout", () => {
       datasets: {},
     }
     expect((bindFigure(horizontal, plain, { width: 900 }).option as { grid: { left: unknown } }).grid.left).toBe(8)
+  })
+
+  it("cuts a sankey's labels to its column pitch and sizes each node's hover card to its whole name", () => {
+    const chart = (links: Array<{ source: string; target: string }>) =>
+      ({
+        version: 1,
+        unit: "MWh",
+        option: {
+          series: [
+            {
+              type: "sankey",
+              left: 28,
+              right: 28,
+              data: [{ name: "a", value: 1.5e6 }, { name: "b", value: 1.5e6 }, { name: "c", value: 1.5e6 }],
+              links,
+              label: { overflow: "truncate", width: 150 },
+            },
+          ],
+        },
+        datasets: {},
+      }) satisfies FigureSpec
+    type Out = { series: Array<{ label: Record<string, unknown>; data: Array<{ emphasis?: unknown }> }> }
+    const chain = [{ source: "a", target: "b" }, { source: "b", target: "c" }]
+    // three columns over 300 px: a pitch of (300 - 56 - 12) / 2 = 116, less the node and its gap
+    const tight = bindFigure(chart(chain), plain, { width: 300 }).option as Out
+    expect(tight.series[0].label).toMatchObject({ width: 98, overflow: "truncate" })
+    // the card takes the name or the amount row, whichever is wider
+    const card = Math.max(textWidth("a", FONT_SIZE), textWidth(formatQuantity(1.5e6, "MWh"), AMOUNT_SIZE))
+    expect(tight.series[0].data.map((d) => d.emphasis)).toEqual(Array(3).fill({ label: { width: card } }))
+    // room enough keeps the compiler's width; too little keeps it too, a few letters and an ellipsis name nothing
+    expect((bindFigure(chart(chain), plain, { width: 900 }).option as Out).series[0].label.width).toBe(150)
+    expect((bindFigure(chart(chain), plain, { width: 160 }).option as Out).series[0].label.width).toBe(150)
+    // links that loop place no columns and leave the width alone
+    const loop = [...chain, { source: "c", target: "a" }]
+    expect((bindFigure(chart(loop), plain, { width: 300 }).option as Out).series[0].label.width).toBe(150)
   })
 
   it("leaves a value axis in a unit the prefix cannot move as it is", () => {

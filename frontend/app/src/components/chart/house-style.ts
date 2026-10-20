@@ -31,8 +31,10 @@ const SWATCH = 10
 export const GROUND_INK = 6
 export const GROUND_STEEL = 3.4
 
-const SANKEY_NODE_WIDTH = 12
+export const SANKEY_NODE_WIDTH = 12
 const SANKEY_NODE_GAP = 12
+/** Around the name on a sankey node's hover card, [vertical, horizontal] px. */
+const SANKEY_CARD_PADDING = [2, 5]
 const SANKEY_LINK_OPACITY = 0.55
 /** The edge of a bar: the sankey node's weight, a step over the mark. */
 export const EDGE = 1.5
@@ -42,6 +44,28 @@ export const CORNER_RADIUS = 2
 export const HALO = 2.5
 /** The amount under a sankey node's name, or on a bar, a step smaller than the name. */
 export const AMOUNT_SIZE = 9.5
+
+/**
+ * Advance widths of the house face in em by glyph class, each a step over
+ * Plex Sans' and Arial's measured averages, so the estimate errs high: a card
+ * sized by it carries a little slack, never clipped text.
+ */
+const GLYPH_EM: [RegExp, number][] = [
+  [/[A-Z]/, 0.74],
+  [/[0-9]/, 0.58],
+  [/[mw]/, 0.84],
+  [/[ijl'.,:| ]/, 0.28],
+  [/[ftr()-]/, 0.33],
+  [/[a-z]/, 0.57],
+]
+const OTHER_GLYPH_EM = 0.8
+
+/** The px `text` takes in the house face at `fontSize`, estimated glyph by glyph, high. */
+export function textWidth(text: string, fontSize: number): number {
+  let em = 0
+  for (const glyph of text) em += GLYPH_EM.find(([of]) => of.test(glyph))?.[1] ?? OTHER_GLYPH_EM
+  return Math.ceil(em * fontSize)
+}
 
 /** What every chart gets before its own option; the option's own keys win. */
 export const HOUSE_DEFAULTS = {
@@ -169,7 +193,10 @@ function styleBar(series: Obj, theme: ChartTheme, place: BarPlace): void {
  * Nodes outlined in ink with softened corners, links translucent in their
  * carrier's colour, labels in ink over a page-ground halo so they read on a
  * link: the name on one row, the amount (`{amount|…}`, lettered by the
- * binding) smaller and muted on the next.
+ * binding) smaller and muted on the next. On hover the node's whole name on
+ * a card: the page ground under it with an ink edge, so it reads over the
+ * neighbouring label it lands on; the binding sizes each card to its text,
+ * since a state inherits the resting label's width and cannot unset it.
  */
 function styleSankey(series: Obj, theme: ChartTheme): void {
   series.nodeWidth = SANKEY_NODE_WIDTH
@@ -184,6 +211,18 @@ function styleSankey(series: Obj, theme: ChartTheme): void {
   )
   // a label that would sit on its neighbour's is dropped rather than drawn over it
   set(series, "labelLayout", { hideOverlap: true })
+  // ECharts shows a dropped label again on hover; the card makes that legible
+  set(series, "emphasis", {
+    label: {
+      show: true,
+      overflow: "none",
+      backgroundColor: theme.surface,
+      borderColor: theme.ink,
+      borderWidth: MARK,
+      borderRadius: CORNER_RADIUS,
+      padding: SANKEY_CARD_PADDING,
+    },
+  })
   // what the return-arc overlay (`sankey-returns.ts`) cases, grounds and letters its pipes with
   series.returnStyle = { ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE }
 }

@@ -6,7 +6,7 @@
 import type { ECharts, EChartsOption } from "echarts"
 import { inkOn } from "@/lib/registry/colour"
 import { axisScale, displayUnit, formatCompact, formatQuantity, isScalable } from "./format"
-import { applyHouseStyle } from "./house-style"
+import { AMOUNT_SIZE, applyHouseStyle, FONT_SIZE, SANKEY_NODE_WIDTH, textWidth } from "./house-style"
 import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout"
 
 export interface FigureSpec {
@@ -280,6 +280,75 @@ function fitFewBars(option: Record<string, unknown>, width: number): void {
   if (wanted >= width - CHART_SIDES) return
   Object.assign(grid, { left: "center", width: wanted })
   delete (grid as { right?: unknown }).right
+}
+
+/** Between a sankey node and the column after it, the label's gap to that column's nodes. */
+const SANKEY_LABEL_GAP = 6
+/** Under this room a label keeps the compiler's width: a few letters and an ellipsis name nothing. */
+const SANKEY_LABEL_MIN = 48
+
+/**
+ * The columns a sankey lays its nodes on: one more than the longest path
+ * from a source through `links`, which is where ECharts puts each node
+ * (sinks on the last column under `nodeAlign: "justify"`). 0 when the links
+ * are not a DAG.
+ */
+function sankeyColumns(links: GraphLink[]): number {
+  const next = new Map<string, string[]>()
+  const pending = new Map<string, number>()
+  for (const { source, target } of links) {
+    if (typeof source !== "string" || typeof target !== "string") continue
+    next.set(source, [...(next.get(source) ?? []), target])
+    pending.set(target, (pending.get(target) ?? 0) + 1)
+    if (!pending.has(source)) pending.set(source, 0)
+  }
+  const depth = new Map<string, number>()
+  const order = [...pending].filter(([, waiting]) => waiting === 0).map(([name]) => name)
+  for (let i = 0; i < order.length; i++) {
+    const name = order[i]
+    const here = depth.get(name) ?? 0
+    for (const target of next.get(name) ?? []) {
+      depth.set(target, Math.max(depth.get(target) ?? 0, here + 1))
+      const waiting = (pending.get(target) ?? 0) - 1
+      pending.set(target, waiting)
+      if (waiting === 0) order.push(target)
+    }
+  }
+  if (order.length !== pending.size) return 0
+  return Math.max(0, ...depth.values()) + 1
+}
+
+/**
+ * A sankey's labels fitted to its columns at `width`. A name wider than the
+ * gap to the next column is cut with an ellipsis rather than lost: ECharts
+ * drops the smaller node's label of two that overlap, and a long name runs
+ * into the next column's labels. Each node's hover card is sized to its whole
+ * name and amount, since the emphasis state inherits the cut width.
+ */
+function fitSankeyLabels(
+  option: Record<string, unknown>,
+  width: number,
+  unit: string | undefined,
+  nameFor: (raw: string) => string,
+): void {
+  const px = (value: unknown) => (typeof value === "number" ? value : 0)
+  for (const entry of asList<SeriesEntry>(option.series)) {
+    if (entry.type !== "sankey") continue
+    const columns = sankeyColumns(asList<GraphLink>(entry.links))
+    const label = entry.label ?? {}
+    const given = typeof label.width === "number" ? label.width : Infinity
+    if (columns > 1) {
+      const pitch = (width - px(entry.left) - px(entry.right) - SANKEY_NODE_WIDTH) / (columns - 1)
+      const room = Math.floor(pitch - SANKEY_NODE_WIDTH - SANKEY_LABEL_GAP)
+      if (room < given && room >= SANKEY_LABEL_MIN) entry.label = { ...label, width: room, overflow: "truncate" }
+    }
+    for (const node of asList<StyledItem & { value?: unknown; emphasis?: { label?: object } }>(entry.data)) {
+      if (!node?.name) continue
+      const rows = [textWidth(nameFor(node.name), FONT_SIZE)]
+      if (typeof node.value === "number") rows.push(textWidth(formatQuantity(node.value, unit), AMOUNT_SIZE))
+      node.emphasis = { ...node.emphasis, label: { ...node.emphasis?.label, width: Math.max(...rows) } }
+    }
+  }
 }
 
 /** Whether any data item (or a treemap child of one) names its own colorKey. */
@@ -821,6 +890,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   }
   const width = layout.width ?? DEFAULT_FIGURE_WIDTH
   fitFewBars(option, width)
+  fitSankeyLabels(option, width, spec.unit ?? undefined, nameFor)
   const legendExtra = layoutBottomLegends(option, nameFor, width)
 
   return {

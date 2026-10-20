@@ -15,6 +15,7 @@ import {
   MARK,
   OUTLINE,
   SEAM,
+  textWidth,
 } from "./house-style"
 
 const theme: ChartTheme = {
@@ -92,7 +93,15 @@ describe("applyHouseStyle", () => {
   it("styles a sankey's nodes, links and labels and keeps the compiler's label layout", () => {
     const option: Obj = {
       tooltip: { trigger: "item", formatter: "{b}" },
-      series: [{ type: "sankey", data: [{ name: "AC", itemStyle: { color: "#abcdef" } }], links: [], label: { overflow: "truncate", width: 120 } }],
+      series: [
+        {
+          type: "sankey",
+          data: [{ name: "AC", itemStyle: { color: "#abcdef" } }],
+          links: [],
+          emphasis: { focus: "adjacency" },
+          label: { overflow: "truncate", width: 120 },
+        },
+      ],
     }
     applyHouseStyle(option, theme)
     const [sankey] = option.series as Obj[]
@@ -100,6 +109,19 @@ describe("applyHouseStyle", () => {
     expect(sankey.itemStyle).toEqual({ borderColor: theme.ink, borderWidth: MARK, borderRadius: 2 })
     expect(sankey.lineStyle).toEqual({ opacity: 0.55, curveness: 0.5 })
     expect(sankey.labelLayout).toEqual({ hideOverlap: true })
+    // on hover the whole name on a page-ground card with an ink edge, the compiler's focus kept
+    expect(sankey.emphasis).toEqual({
+      focus: "adjacency",
+      label: {
+        show: true,
+        overflow: "none",
+        backgroundColor: theme.surface,
+        borderColor: theme.ink,
+        borderWidth: MARK,
+        borderRadius: 2,
+        padding: [2, 5],
+      },
+    })
     expect(sankey.returnStyle).toEqual({ ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE })
     // the name in ink over a page-ground halo, the amount row smaller and muted under the same halo
     const halo = { textBorderColor: theme.surface, textBorderWidth: HALO }
@@ -174,5 +196,14 @@ describe("applyHouseStyle", () => {
     expect(series.map((s) => s.markLine !== undefined)).toEqual([true, false, true, false])
     expect(series.map((s) => s.label)).toEqual([undefined, undefined, undefined, undefined])
     expect((option.xAxis as Obj[]).map((a) => a.axisLine)).toEqual([{ show: false }, { show: false }])
+  })
+
+  it("estimates text width glyph by glyph, capitals and m/w wide, i/l and points narrow", () => {
+    expect(textWidth("", 11)).toBe(0)
+    expect(textWidth("AC", 11)).toBe(Math.ceil(2 * 0.74 * 11))
+    expect(textWidth("ill", 11)).toBeLessThan(textWidth("www", 11) / 2)
+    // mixed case lands a little over Plex Sans' measured 0.47 em average (139 px here)
+    const name = "Urban central air heat pump"
+    expect(textWidth(name, 11)).toBe(142)
   })
 })
