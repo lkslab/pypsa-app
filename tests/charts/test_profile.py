@@ -59,6 +59,7 @@ def test_solved_hourly_power_network(stats_fixtures: FixtureStore) -> None:
     # no CO2 bus: emissions are the generators' primary energy times the factor
     assert profile.atmosphere is None
     assert profile.emission_factors == {"gas": pytest.approx(0.24)}
+    assert profile.co2_limit == pytest.approx(1000.0)
     assert profile.mass_bus_carriers == {}
     ac = bus_carrier(profile, "AC")
     assert ac.sector == "Power"
@@ -106,6 +107,8 @@ def test_sector_coupled_network_names_mass_carriers_and_sectors(
     assert profile.atmosphere == "co2"
     assert "co2" not in profile.emission_factors
     assert profile.emission_factors["geothermal"] == pytest.approx(0.03)
+    # the tightest of its CO2 constraints: the primary-energy cap of zero
+    assert profile.co2_limit == 0.0
 
 
 def test_multi_period_network_names_its_periods(stats_fixtures: FixtureStore) -> None:
@@ -175,12 +178,21 @@ def test_atmosphere_is_found_by_bus_name_when_the_carrier_is_named_otherwise(
     assert profile.atmosphere == "emissions"
 
 
+def test_a_placeholder_co2_cap_counts_as_no_cap(tmp_path: Path) -> None:
+    n = example_network("ac_dc_meshed")
+    n.c.global_constraints.static.loc["co2_limit", "constant"] = 1e21
+    record = tmp_path / "uncapped"
+    write_network_record(n, record)
+    assert record_profile(record).co2_limit is None
+
+
 def test_network_without_carbon_buses_or_factors_books_no_emissions(
     stats_fixtures: FixtureStore,
 ) -> None:
     profile = profile_of(stats_fixtures, "model_energy")
     assert profile.atmosphere is None
     assert profile.emission_factors == {}
+    assert profile.co2_limit is None
 
 
 def test_cached_per_record_version(

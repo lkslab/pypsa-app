@@ -129,6 +129,8 @@ class EmissionsSource:
         if not panels:
             msg = "nothing was emitted or removed in the window"
             raise ChartRenderError(msg)
+        if profile.co2_limit is not None:
+            notes.append(f"the network caps CO2 at {_amount(profile.co2_limit, unit)}")
         if params.period is not None:
             all_periods = ", ".join(str(p) for p in profile.periods)
             notes.append(f"period {params.period} drawn alone of {all_periods}")
@@ -241,9 +243,14 @@ def _from_factors(
         raise StatisticsResultTooLargeError(len(frame), MAX_ROWS)
     if frame.empty:
         listed = ", ".join(sorted(factors))
+        cap = (
+            f"; the network caps CO2 at {_amount(profile.co2_limit, MASS_UNIT)}"
+            if profile.co2_limit is not None
+            else ""
+        )
         msg = (
             f"nothing emitted: no generator of {listed} (the carriers with an "
-            "emission factor) dispatched in the window"
+            f"emission factor) dispatched in the window{cap}"
         )
         raise ChartRenderError(msg)
     if "scenario" in frame and (frame["scenario"] != frame["scenario"].iloc[0]).any():

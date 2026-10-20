@@ -47,6 +47,8 @@ _PROFILES_KEPT: Final = 64
 # bus name that marks it when the carrier is called something else.
 _ATMOSPHERE: Final = "co2"
 _ATMOSPHERE_IN_NAME: Final = "atmosphere"
+# A CO2 cap at or over this many tonnes (a teratonne) is a placeholder, not a cap.
+_UNBOUNDED: Final = 1e12
 
 
 class BusCarrierProfile(BaseModel, frozen=True):
@@ -89,6 +91,9 @@ class RecordProfile(BaseModel, frozen=True):
     emission_factors: dict[str, float]
     """`Carrier.co2_emissions` per carrier that sets one, the atmosphere's own
     carrier left out: what a generator's primary energy emits."""
+    co2_limit: float | None
+    """The tightest CO2 cap among the global constraints on `co2_emissions`
+    (pypsa's primary-energy cap or pypsa-eur's atmosphere cap), in tonnes."""
 
     @property
     def mass_bus_carriers(self) -> dict[str, str]:
@@ -168,6 +173,7 @@ def _profile(sql: RecordSQL) -> RecordProfile:
         sectors=tuple(s for s in SECTORS if s in seen),
         atmosphere=atmosphere,
         emission_factors=_emission_factors(sql, atmosphere),
+        co2_limit=_co2_limit(sql),
     )
 
 
@@ -272,6 +278,23 @@ def _emission_factors(sql: RecordSQL, atmosphere: str | None) -> dict[str, float
             continue
         factors[str(name)] = float(value)
     return factors
+
+
+def _co2_limit(sql: RecordSQL) -> float | None:
+    """The smallest upper bound a global constraint puts on `co2_emissions`."""
+    if "GlobalConstraint" not in sql.components:
+        return None
+    columns = sql.static_columns("GlobalConstraint")
+    if not {"carrier_attribute", "sense", "constant"} <= set(columns):
+        return None
+    frame = sql.query(
+        "SELECT constant FROM "  # noqa: S608 our own view name
+        f"{sql.static('GlobalConstraint')} WHERE carrier_attribute = 'co2_emissions' "
+        "AND sense IN ('<=', '==')"
+    )
+    # a bound no network could reach (pypsa-earth's tutorial writes 1e21) is no cap
+    bounds = [float(v) for v in frame["constant"] if not pd.isna(v) and v < _UNBOUNDED]
+    return min(bounds) if bounds else None
 
 
 def _unit_of(units: pd.Series) -> str | None:

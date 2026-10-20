@@ -66,6 +66,7 @@ def test_generator_factors_give_primary_energy_times_the_factor(
     assert spec["data"]["columns"] == ["carrier", "value"]
     assert spec["data"]["rows"] == [["gas", pytest.approx(expected)]]
     assert any("emission factors" in note for note in spec["notes"])
+    assert "the network caps CO2 at 1 kt_co2" in spec["notes"]
     (series,) = spec["option"]["series"]
     assert series["colorBy"] == "data"
     assert series["data"][0]["colorKey"] == {"dimension": "carrier", "value": "gas"}
