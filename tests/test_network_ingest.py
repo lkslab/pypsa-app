@@ -44,6 +44,7 @@ from pypsa_app.backend.models import Project, ProjectRole, RunStatus
 from pypsa_app.backend.services.networks import store
 from pypsa_app.backend.services.networks.tables import component_page
 from pypsa_app.backend.services.projects.workflow import clone_workflow
+from pypsa_app.backend.services.runs.live import RunInProgressError
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import conversions
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
@@ -642,7 +643,7 @@ def test_a_run_that_went_live_after_staging_fails_the_conversion(
     staged.write_bytes(sources[".nc"].read_bytes())
     add_live_run(db, project, RunStatus.RUNNING)
 
-    with pytest.raises(workdir_mod.RunInProgressError):
+    with pytest.raises(RunInProgressError):
         store.convert_upload(project, upload_id)
 
     root = workdir_of(project.id)

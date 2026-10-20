@@ -26,7 +26,6 @@ if TYPE_CHECKING:
 
 from pypsa_app.backend.database import for_update_skip_locked, new_session
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.kernel.workdir import run_label
 from pypsa_app.backend.liveness import current_instance_id, owner_gone
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -54,6 +53,7 @@ from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.networks.store import run_networks
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
+from pypsa_app.backend.services.runs.live import run_label
 from pypsa_app.backend.services.runs.record import failed_jobs_of
 from pypsa_app.backend.services.tasks.queue import task_status, tasks_by_ids
 from pypsa_app.backend.utils.refs import network_ref

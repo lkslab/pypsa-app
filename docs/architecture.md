@@ -110,7 +110,8 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `projects | map`
   2. `charts`
-  3. `runs | networks | statistics`
+  3. `networks | statistics`
+  4. `runs`
 - Ignored imports:
   - `pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store`
 
@@ -455,6 +456,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `exec_host.py`: Probe and boot-time verification of the exec host.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
 - `job_logs.py`: Enrich failed job rows with the tail of the logs their rule wrote.
+- `live.py`: The run guard: a project's live run, and the workdir-write refusal while one is live.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: The stuck-run sweep, the net for runs no worker will settle.

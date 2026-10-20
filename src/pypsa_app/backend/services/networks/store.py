@@ -50,6 +50,7 @@ from pypsa_app.backend.policy import resolved_role
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import NetworkDetail, NetworkEntry
 from pypsa_app.backend.services.networks.info import record_info
+from pypsa_app.backend.services.runs.live import require_workdir_writable
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.uploads import (
     max_upload_bytes,
@@ -511,7 +512,7 @@ def stage_upload_file(
     name = PurePosixPath(filename).name
     check_source_suffix(name)
     workdir.check_ingest_name(name)
-    workdir.require_workdir_writable(db, project)
+    require_workdir_writable(db, project)
     upload_id, path = workdir.stage_upload(project, name)
     try:
         stream_to_file_with_limit(chunks, path, max_upload_bytes())
@@ -529,7 +530,7 @@ def stage_upload_url(db: Session, project: Project, url: str) -> str:
         raise UnprocessableError(str(exc)) from exc
     parsed = httpx.URL(url)
     name = check_source_url(parsed.scheme, parsed.path)
-    workdir.require_workdir_writable(db, project)
+    require_workdir_writable(db, project)
     upload_id, _path = workdir.stage_upload(project, name)
     return upload_id
 
@@ -570,7 +571,7 @@ def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
         while True:
             # The staging-time check can be stale after a slow download or queued flow.
             with new_session() as db:
-                workdir.require_workdir_writable(db, project)
+                require_workdir_writable(db, project)
             rel = workdir.upload_record_rel(project, filename)
             source_rel = workdir.upload_source_rel(rel, filename)
             # Hidden until the record is out, so no scan queues it meanwhile.

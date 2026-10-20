@@ -26,6 +26,7 @@ from pypsa_app.backend.services.networks.store import (
     mark_interrupted,
     scan_project_networks,
 )
+from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.services.tasks.queue import (
     TERMINAL,
     enqueue_task,
@@ -100,7 +101,7 @@ async def list_networks(db: Session, project: Project) -> ProjectNetworkListResp
     """The project's networks, queueing a conversion for each due source."""
 
     def _scan() -> tuple[list[NetworkEntry], list[ScannedSource]]:
-        live = workdir.live_run(db, project) is not None
+        live = live_run(db, project) is not None
         listing = scan_project_networks(project, live=live)
         if not live:
             drop_orphans(project, listing)
@@ -203,7 +204,7 @@ async def queue_due_conversions(project_id: UUID) -> None:
             if project is None:
                 msg = "Project not found"
                 raise NotFoundError(msg)
-            live = workdir.live_run(db, project) is not None
+            live = live_run(db, project) is not None
             listing = scan_project_networks(project, live=live)
             if not live:
                 drop_orphans(project, listing)

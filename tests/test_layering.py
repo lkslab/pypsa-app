@@ -356,6 +356,12 @@ def test_backend_layer_contracts_are_declared() -> None:
             " : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge"
         ),
     ]
+    assert contracts["service-domains"]["layers"] == [
+        "projects | map",
+        "charts",
+        "networks | statistics",
+        "runs",
+    ]
     assert set(contracts["schemas-are-pure"]["forbidden_modules"]) == {
         "pypsa_app.backend.services",
         "pypsa_app.backend.tasks",
@@ -373,3 +379,35 @@ def test_backend_layer_contracts_are_declared() -> None:
     fastapi_free = set(contracts["lower-layers-never-see-fastapi"]["source_modules"])
     assert "pypsa_app.backend.listing" in fastapi_free
     assert "pypsa_app.backend.filters" not in fastapi_free
+
+
+def test_kernel_imports_models_only_for_typing() -> None:
+    offenders = []
+    for path in sorted((BACKEND_ROOT / "kernel").rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        typing_only = {
+            id(node)
+            for block in ast.walk(tree)
+            if isinstance(block, ast.If)
+            and (
+                (isinstance(block.test, ast.Name) and block.test.id == "TYPE_CHECKING")
+                or (
+                    isinstance(block.test, ast.Attribute)
+                    and block.test.attr == "TYPE_CHECKING"
+                )
+            )
+            for stmt in block.body
+            for node in ast.walk(stmt)
+        }
+        for node in ast.walk(tree):
+            if id(node) in typing_only:
+                continue
+            if isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            elif isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            else:
+                continue
+            if any(n.startswith("pypsa_app.backend.models") for n in names):
+                offenders.append(f"{path.relative_to(BACKEND_ROOT)}:{node.lineno}")
+    assert not offenders, offenders
