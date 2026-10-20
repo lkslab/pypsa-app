@@ -32,7 +32,11 @@ from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn import ModelConfig, MonitorContext, ProjectDirInfo
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
-from pypsa_app.backend.services.agent.turn_input import TurnInput, build_turn_input
+from pypsa_app.backend.services.agent.turn_input import (
+    TurnInput,
+    build_turn_input,
+    project_networks_payload,
+)
 from pypsa_app.backend.services.agent.turn_open import (
     open_interactive_turn,
     open_regenerate_turn,
@@ -234,7 +238,8 @@ def turn_input_for(
     if skills is not None:
         session.skills = skills
         db.commit()
-    return build_turn_input(db, queue_turn(db, session, status=MessageStatus.ERROR))
+    message = queue_turn(db, session, status=MessageStatus.ERROR)
+    return build_turn_input(db, message, project_networks_payload(session.project))
 
 
 def seed_turn(

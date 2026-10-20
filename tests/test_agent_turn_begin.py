@@ -1,9 +1,14 @@
 """`begin_turn`: the worker's claim of a queued turn, and every refusal it settles."""
 
+from pathlib import Path
+
 import pytest
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend import jobs
+from pypsa_app.backend.database import get_engine
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     AgentMessage,
     Job,
@@ -17,6 +22,8 @@ from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.networks.verdicts import read_verdicts
+from pypsa_app.backend.settings import settings
 from tests.helpers.agent import seed_turn
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.users import add_member, add_project, add_user
@@ -158,3 +165,30 @@ def test_an_input_that_cannot_be_built_is_refused(engine_db: Session) -> None:
     row = _row(engine_db, message)
     assert row.status == MessageStatus.ERROR
     assert _job_done(engine_db, message)
+
+
+def test_a_turn_over_an_unjudged_non_network_file_begins_and_records_the_verdict(
+    engine_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The scan's verdict write must not wait on the claim's write lock."""
+    if engine_db.get_bind().dialect.name == "sqlite":
+        # A deadlock fails in half a second, not after the 30 s default.
+        event.listen(
+            get_engine(),
+            "connect",
+            lambda conn, _: conn.execute("PRAGMA busy_timeout = 500"),
+        )
+        get_engine().dispose()
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    _ready(engine_db, monkeypatch)
+    message = _queued(engine_db)
+    project = message.session.project
+    workdir = project_dir(project)
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / "notes.nc").write_bytes(b"not a network")
+
+    turn = begin_turn(message.id)
+
+    assert isinstance(turn, TurnInput)
+    verdicts = read_verdicts(engine_db, project)
+    assert verdicts["notes.nc"].kind == "not_network"

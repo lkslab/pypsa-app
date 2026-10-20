@@ -133,7 +133,7 @@ def project_networks_payload(project: Project) -> list[dict[str, str]]:
     and is left out.
 
     The scan records verdicts and commits them, so it runs on its own short
-    session: the caller's open transaction (a turn claim, say) stays untouched.
+    session. A caller holding a write lock (a turn claim) must call it first.
     """
     payload: list[dict[str, str]] = []
     with new_session() as scan_db:
@@ -176,10 +176,14 @@ def backends_payload(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:
 _HISTORY = TypeAdapter(list[HistoryEntry])
 
 
-def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
+def build_turn_input(
+    db: Session, message: AgentMessage, networks: list[dict[str, str]]
+) -> TurnInput:
     """Assemble the input of the turn ``message`` (its assistant row) opens.
 
-    Claims any settled monitor the prompt does not carry yet, so the caller commits.
+    ``networks`` is the project's ``project_networks_payload``, scanned by the
+    caller before it takes any write lock. Claims any settled monitor the prompt
+    does not carry yet, so the caller commits.
     """
     session = db.get(AgentSession, message.session_id)
     if session is None:
@@ -217,7 +221,7 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
                 "workflow_model": (workflow.model_id if workflow_url else None),
                 "profiled": workflow_url is not None and profile is not None,
                 "workdir": str(project_dir(project)) if project is not None else "",
-                "networks": project_networks_payload(project) if project else [],
+                "networks": networks,
                 "live_run_id": live_run_id(db, session.project_id),
                 "stage": session_stage(db, session),
             }

@@ -32,6 +32,7 @@ from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.agent.turn_input import (
+    TurnInput,
     build_turn_input,
     project_networks_payload,
 )
@@ -59,6 +60,13 @@ def _isolate_discovery():
     llm._discovery_cache.clear()
     yield
     llm._discovery_cache.clear()
+
+
+def _build(db: Session, message: AgentMessage) -> TurnInput:
+    """`build_turn_input` with the networks the caller scans beforehand."""
+    return build_turn_input(
+        db, message, project_networks_payload(message.session.project)
+    )
 
 
 def _ready_model(db: Session, monkeypatch: pytest.MonkeyPatch, *ids: str) -> None:
@@ -113,7 +121,7 @@ def test_build_turn_input_local_mode_follows_the_deployment_mode(
 ) -> None:
     monkeypatch.setattr(settings, "mode", "local")
     _ready_model(db, monkeypatch)
-    assert build_turn_input(db, seed_turn(db)).local_mode is True
+    assert _build(db, seed_turn(db)).local_mode is True
 
 
 def test_build_turn_input_exec_absent_when_disabled(
@@ -122,7 +130,7 @@ def test_build_turn_input_exec_absent_when_disabled(
     # Server mode leaves exec off unless explicitly enabled.
     monkeypatch.setattr(settings, "mode", "server")
     _ready_model(db, monkeypatch)
-    request = build_turn_input(db, seed_turn(db))
+    request = _build(db, seed_turn(db))
     assert request.exec is None
 
 
@@ -142,7 +150,7 @@ def test_build_turn_input_exec_present_when_enabled(
         "https://github.com/PyPSA/pypsa-eur",
     )
     _ready_model(db, monkeypatch)
-    request = build_turn_input(db, seed_turn(db))
+    request = _build(db, seed_turn(db))
     assert request.exec.model_dump() == {
         "python": "/usr/bin/python3",
         "timeout": 120,
@@ -159,7 +167,7 @@ def test_build_turn_input_carries_the_user_id(
 ) -> None:
     _ready_model(db, monkeypatch)
     user = add_user(db)
-    turn = build_turn_input(db, seed_turn(db, user=user))
+    turn = _build(db, seed_turn(db, user=user))
     assert turn.user_id == user.id
 
 
@@ -168,7 +176,7 @@ def test_build_turn_input_project_always_present(
 ) -> None:
     """Every session lives in a project, so the block is never absent."""
     _ready_model(db, monkeypatch)
-    request = build_turn_input(db, seed_turn(db))
+    request = _build(db, seed_turn(db))
     assert request.project is not None
 
 
@@ -178,7 +186,7 @@ def test_build_turn_input_project_maps_fields(
     _ready_model(db, monkeypatch)
     message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
     session = db.get(AgentSession, message.session_id)
-    turn = build_turn_input(db, message)
+    turn = _build(db, message)
     assert turn.project.model_dump() == {
         "project_id": str(session.project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
@@ -204,7 +212,7 @@ def test_build_turn_input_networks_lists_ready_records_keyed_by_path(
     pending.export_to_netcdf(project_dir(project) / "pending.nc")
     _ready_model(db, monkeypatch)
 
-    request = build_turn_input(db, seed_turn(db, project=project))
+    request = _build(db, seed_turn(db, project=project))
 
     assert [n.model_dump() for n in request.project.networks] == [
         {
@@ -232,7 +240,7 @@ def test_build_turn_input_backends_flag_the_local_sentinel_default(
     _add_backend_row(db, "local", BackendType.LOCAL)
     _add_backend_row(db, "zecm")
 
-    request = build_turn_input(db, seed_turn(db, user=admin))
+    request = _build(db, seed_turn(db, user=admin))
 
     assert [b.model_dump() for b in request.backends] == [
         {"name": "local", "type": "local", "default": True},
@@ -251,7 +259,7 @@ def test_build_turn_input_backends_omit_one_allowlisted_to_someone_else(
     restricted.allowlist_users.append(other)
     db.commit()
 
-    request = build_turn_input(db, seed_turn(db, user=member))
+    request = _build(db, seed_turn(db, user=member))
 
     assert [b.name for b in request.backends] == ["local"]
 
@@ -264,7 +272,7 @@ def test_build_turn_input_backends_without_a_sentinel_flag_none(
     _add_backend_row(db, "one")
     _add_backend_row(db, "two")
 
-    request = build_turn_input(db, seed_turn(db, user=admin))
+    request = _build(db, seed_turn(db, user=admin))
 
     assert [b.name for b in request.backends] == ["one", "two"]
     assert not any(b.default for b in request.backends)
@@ -274,16 +282,13 @@ def test_build_turn_input_model_resolution(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _ready_model(db, monkeypatch, "default-model", "other-model")
+    assert _build(db, seed_turn(db, model=None)).roles["chat"].model == "default-model"
     assert (
-        build_turn_input(db, seed_turn(db, model=None)).roles["chat"].model
-        == "default-model"
-    )
-    assert (
-        build_turn_input(db, seed_turn(db, model="other-model")).roles["chat"].model
+        _build(db, seed_turn(db, model="other-model")).roles["chat"].model
         == "other-model"
     )
     # A model removed from the allowlist degrades to the default.
-    stale = build_turn_input(db, seed_turn(db, model="retired-model"))
+    stale = _build(db, seed_turn(db, model="retired-model"))
     assert stale.roles["chat"].model == "default-model"
 
 
@@ -298,7 +303,7 @@ def test_build_turn_input_model_resolves_an_enabled_but_unlisted_model(
     # The endpoint does not list "other-model", though its row is enabled.
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
 
-    request = build_turn_input(db, seed_turn(db, model="other-model"))
+    request = _build(db, seed_turn(db, model="other-model"))
 
     assert request.roles["chat"].model == "other-model"
 
@@ -312,7 +317,7 @@ def test_build_turn_input_model_resolves_a_curated_model_when_the_fetch_fails(
     seed_agent_models(db, "default-model", "other-model")
     stub_models_fetch(monkeypatch)  # no payload -> every fetch fails
 
-    request = build_turn_input(db, seed_turn(db, model="other-model"))
+    request = _build(db, seed_turn(db, model="other-model"))
 
     assert request.roles["chat"].model == "other-model"
 
@@ -322,7 +327,7 @@ def test_build_turn_input_roles_carry_only_chat_without_a_decision_model(
 ) -> None:
     _ready_model(db, monkeypatch)
 
-    request = build_turn_input(db, seed_turn(db))
+    request = _build(db, seed_turn(db))
 
     assert list(request.roles) == ["chat"]
     assert request.roles["chat"].kind == "chat"
@@ -336,7 +341,7 @@ def test_build_turn_input_roles_add_the_decision_model_on_the_connection(
     _ready_model(db, monkeypatch)
     runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
 
-    request = build_turn_input(db, seed_turn(db))
+    request = _build(db, seed_turn(db))
 
     decision = request.roles["decision"]
     assert decision.kind == "decision"
@@ -367,7 +372,7 @@ def test_build_turn_input_instructions_none_by_default(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _ready_model(db, monkeypatch)
-    request = build_turn_input(db, seed_turn(db))
+    request = _build(db, seed_turn(db))
     assert request.instructions is None
 
 
@@ -375,7 +380,7 @@ def test_build_turn_input_instructions_forwarded(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _ready_model(db, monkeypatch)
-    request = build_turn_input(db, seed_turn(db, instructions="Answer in French."))
+    request = _build(db, seed_turn(db, instructions="Answer in French."))
     assert request.instructions == "Answer in French."
 
 
@@ -383,7 +388,7 @@ def test_build_turn_input_knowledge_root(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _ready_model(db, monkeypatch)
-    request = build_turn_input(db, seed_turn(db))
+    request = _build(db, seed_turn(db))
     assert request.knowledge.root == str(settings.knowledge_path)
 
 
@@ -391,7 +396,7 @@ def test_build_turn_input_monitors_default_is_empty(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _ready_model(db, monkeypatch)
-    request = build_turn_input(db, seed_turn(db))
+    request = _build(db, seed_turn(db))
     assert request.monitors.model_dump() == {"armed": [], "notes": []}
 
 
@@ -411,7 +416,7 @@ def test_build_turn_input_monitors_carry_the_armed_ones(
         message="watching",
     )
 
-    turn = build_turn_input(db, message)
+    turn = _build(db, message)
 
     (armed,) = turn.monitors.armed
     assert (armed.id, armed.kind, armed.subject_id, armed.name) == (
@@ -428,7 +433,7 @@ def test_build_turn_input_carries_message_id(
 ) -> None:
     _ready_model(db, monkeypatch)
     message = seed_turn(db)
-    assert build_turn_input(db, message).message_id == message.id
+    assert _build(db, message).message_id == message.id
 
 
 def test_build_turn_input_passes_the_session_project(
@@ -444,7 +449,7 @@ def test_build_turn_input_passes_the_session_project(
     db.add(project)
     db.flush()
 
-    turn = build_turn_input(db, seed_turn(db, user=test_user, project=project))
+    turn = _build(db, seed_turn(db, user=test_user, project=project))
 
     assert turn.project.model_dump() == {
         "project_id": str(project.id),
@@ -463,7 +468,7 @@ def test_build_turn_input_carries_the_timeout(
 ) -> None:
     monkeypatch.setattr(settings, "agent_turn_timeout", 123)
     _ready_model(db, monkeypatch)
-    assert build_turn_input(db, seed_turn(db)).timeout == 123.0
+    assert _build(db, seed_turn(db)).timeout == 123.0
 
 
 def test_build_turn_input_carries_the_session_skills(
@@ -473,7 +478,7 @@ def test_build_turn_input_carries_the_session_skills(
     _ready_model(db, monkeypatch)
     message = seed_turn(db, skills=["study"])
 
-    assert build_turn_input(db, message).skills == ("study",)
+    assert _build(db, message).skills == ("study",)
 
 
 def test_open_spec_leaves_the_session_skills_for_the_input(
@@ -501,7 +506,7 @@ def test_open_spec_leaves_the_session_skills_for_the_input(
 
     opened = db.get(AgentMessage, message_id)
     assert opened is not None
-    assert build_turn_input(db, opened).skills == ("study",)
+    assert _build(db, opened).skills == ("study",)
 
 
 def test_build_turn_input_defaults_to_no_skills(
@@ -509,7 +514,7 @@ def test_build_turn_input_defaults_to_no_skills(
 ) -> None:
     monkeypatch.setattr(settings, "mode", "local")
     _ready_model(db, monkeypatch)
-    assert build_turn_input(db, seed_turn(db)).skills == ()
+    assert _build(db, seed_turn(db)).skills == ()
 
 
 def test_jev_timeout_leaves_headroom_inside_the_title_budget() -> None:
@@ -517,21 +522,3 @@ def test_jev_timeout_leaves_headroom_inside_the_title_budget() -> None:
     from pypsa_app.backend.agent.turn_job import TITLE_TIMEOUT
 
     assert JEV_TIMEOUT_SECONDS < TITLE_TIMEOUT / 2
-
-
-def test_the_network_scan_leaves_the_callers_open_transaction_alone(
-    db: Session,
-) -> None:
-    """A verdict written by the scan must not commit the caller's pending claim."""
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-    workdir = project_dir(project)
-    workdir.mkdir(parents=True, exist_ok=True)
-    (workdir / "notes.nc").write_bytes(b"not a network")
-    project.name = "claimed"  # pending, uncommitted, like begin_turn's claim
-
-    project_networks_payload(project)
-    db.rollback()
-
-    assert db.get(Project, project.id).name == "p"
