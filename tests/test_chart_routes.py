@@ -59,7 +59,7 @@ def _body(project, networks: list[str], **extra: object) -> dict:
     }
 
 
-def test_sources_lists_the_six_with_forms(app: FastAPI, db: Session) -> None:
+def test_sources_lists_the_seven_with_forms(app: FastAPI, db: Session) -> None:
     authenticate_as(app, add_user(db))
 
     res = TestClient(app).get("/charts/sources")
@@ -73,6 +73,7 @@ def test_sources_lists_the_six_with_forms(app: FastAPI, db: Session) -> None:
         "cost_treemap",
         "capacity_map",
         "conversion_graph",
+        "emissions",
     ]
     assert {f["name"] for f in by_name["statistics"]["forms"]} >= {"bar", "heatmap"}
     assert all(s["forms"] and s["query_schema"] for s in by_name.values())
