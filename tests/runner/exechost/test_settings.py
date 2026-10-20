@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from runner.exechost.settings import ExecHostSettings
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 
 SECRET = "s3cret-s3cret-s3cret"
@@ -68,6 +69,22 @@ def test_runner_config_carries_vm_only_under_microvm() -> None:
     settings = ExecHostSettings(
         secret=SECRET, projects_root="/work", EXEC_RUNTIME="microvm"
     )
-    vm = VmSettings(image="img", pixi_cache_dir="/pixi")
+    vm = VmSettings(image="img", pixi_dir="/pixi")
 
     assert settings.runner_config(vm).vm == vm
+
+
+def test_runner_config_derives_the_pixi_layout_under_projects_root() -> None:
+    settings = ExecHostSettings(secret=SECRET, projects_root="/work")
+
+    config = settings.runner_config(VmSettings())
+
+    assert config.pixi == PixiLayout.from_root("/work/.pixi")
+
+
+def test_runner_config_prefers_the_vm_pixi_layout() -> None:
+    settings = ExecHostSettings(secret=SECRET, projects_root="/work")
+
+    config = settings.runner_config(VmSettings(pixi_dir="/pixi"))
+
+    assert config.pixi == PixiLayout.from_root("/pixi")

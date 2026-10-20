@@ -49,7 +49,10 @@ from runner.backend import (
     build_backend,
 )
 from runner.config import RunnerConfig
+from runner.envstore import EnvStore
 from runner.models import JobCreate
+from runner.percall.executor import LocalExecutor
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 from tests.helpers.git import git
 from tests.helpers.vm_env import NO_NESTED_EGRESS
@@ -115,38 +118,46 @@ def _backend(
 
     vm_overrides.setdefault("run_cpus", 1)
     vm_overrides.setdefault("run_memory_mib", 1024)
-    # The pixi cache is an operator-warmed host mount in a real deployment (a
-    # compose bind mount), so it exists before any run; mirror that here since
-    # a microVM bind mount requires its host path to exist. The output cache
-    # (`cache_dir`) is deliberately left absent: the transport creates it.
-    pixi_cache_dir = tmp_path / "pixi-cache"
-    pixi_cache_dir.mkdir(exist_ok=True)
-    vm = VmSettings(
-        image=guest_image, pixi_cache_dir=str(pixi_cache_dir), **vm_overrides
-    )  # type: ignore[arg-type]
+    # A bind mount needs its host path to exist. `cache_dir` stays absent
+    # on purpose, the transport creates it.
+    pixi_dir = tmp_path / "pixi"
+    pixi_dir.mkdir(exist_ok=True)
+    vm = VmSettings(image=guest_image, **vm_overrides)  # type: ignore[arg-type]
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=str(pixi),
         cache_dir=str(tmp_path / "cache"),
+        pixi=PixiLayout.from_root(str(pixi_dir)),
         vm=vm,
         **({"max_vms": max_vms} if max_vms is not None else {}),
     )
-    return build_backend(config, VmCap(config.max_vms, 1.0))
+    assert config.pixi is not None
+    envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
+    return build_backend(config, VmCap(config.max_vms, 1.0), envs)
 
 
 def _shim_pixi(workdir: Path, body: str) -> Path:
     """Write a fake `pixi` at `<workdir>/pixi`: `install` and the `python`
     plugin probe exit 0, its `snakemake --unlock` branch exits 0, `body` then
     runs as the rest of the `snakemake` branch, and the script exits 0 after
-    it (any other command exits 1). `run --no-install` is treated as `run`.
+    it (any other command exits 1). `--no-install` and `--manifest-path
+    <path>` right after `run` are discarded.
     """
     script = f"""\
 #!/bin/bash
 if [ "$1" = "install" ]; then
     exit 0
 fi
-if [ "$1" = "run" ] && [ "$2" = "--no-install" ]; then
-    set -- run "${{@:3}}"
+if [ "$1" = "run" ]; then
+    shift
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --no-install) shift ;;
+            --manifest-path) shift 2 ;;
+            *) break ;;
+        esac
+    done
+    set -- run "$@"
 fi
 cmd="$2"
 if [ "$cmd" = "python" ]; then
@@ -703,8 +714,8 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
     share the same microsandbox state under `$HOME`.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
-    pixi_cache_dir = tmp_path / "pixi-cache"
-    pixi_cache_dir.mkdir(exist_ok=True)
+    pixi_dir = tmp_path / "pixi"
+    pixi_dir.mkdir(exist_ok=True)
     cache_dir = tmp_path / "cache"
 
     child = subprocess.Popen(  # noqa: ASYNC220 a real, separate OS process
@@ -716,8 +727,8 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
             str(workdir),
             "--image",
             guest_image,
-            "--pixi-cache",
-            str(pixi_cache_dir),
+            "--pixi-dir",
+            str(pixi_dir),
             "--cache",
             str(cache_dir),
             "--job-id",

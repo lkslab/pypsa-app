@@ -10,10 +10,13 @@ import httpx
 from runner import control
 from runner.backend import ShellBackend
 from runner.config import RunnerConfig
+from runner.envstore import EnvStore
 from runner.exechost.app import create_app
+from runner.percall.executor import LocalExecutor
 from runner.percall.runtime import ProcessRuntime
+from runner.pixi import PixiLayout
 from tests.helpers.exec_host_asgi import exec_host_settings
-from tests.runner.fakes import FakeTransport
+from tests.runner.fakes import FakeTransport, write_fake_pixi
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -83,3 +86,31 @@ async def client(
         ) as http,
     ):
         yield http
+
+
+def project_with_lock(root: Path, name: str = "project", lock: str = "lock-a") -> Path:
+    """A project directory under `root` holding a pixi lock and manifest."""
+    path = root / name
+    path.mkdir(exist_ok=True)
+    (path / "pixi.lock").write_text(lock)
+    (path / "pixi.toml").write_text("[project]\nname='x'\n")
+    return path
+
+
+def env_store(
+    base: Path, *, install_exit_code: int = 0, argv_log: Path | None = None
+) -> tuple[EnvStore, PixiLayout]:
+    """An `EnvStore` over the real `LocalExecutor` and a fake pixi under `base`."""
+    tools = base / "tools"
+    tools.mkdir(exist_ok=True)
+    pixi = write_fake_pixi(
+        tools, install_exit_code=install_exit_code, argv_log=argv_log
+    )
+    layout = PixiLayout.from_root(str(base / "pixi"))
+    return EnvStore(layout, LocalExecutor(), str(pixi)), layout
+
+
+def backend_with_envs(envs: EnvStore) -> ShellBackend:
+    return ShellBackend(
+        SpawningTransport(), RunnerConfig(local_runtime="unsafe-process"), envs
+    )

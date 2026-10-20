@@ -7,6 +7,7 @@ low gets 403. Runs are seeded in a terminal status so the detail route does
 not try to sync from a backend that does not exist in a test.
 """
 
+import os
 import shutil
 import threading
 import time
@@ -1517,14 +1518,24 @@ def _wait_terminal(run_id: uuid.UUID) -> Run:
 
 
 def test_registered_project_runs_its_directory_in_place(
-    app: FastAPI, db: Session, tmp_path: Path
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The flow records the user's HEAD and dirtiness, touches nothing, and
-    leaves the registration pin alone. No pixi here, so it ends FAILED after
-    preparation, which is exactly the point where in-place state is written."""
+    leaves the registration pin alone. The fake pixi installs the env but
+    fails every run, so it ends FAILED after preparation, which is exactly the
+    point where in-place state is written."""
     add_local_backend(app, db)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    shim = bindir / "pixi"
+    shim.write_text('#!/bin/bash\n[ "$1" = "install" ] && exit 0\nexit 1\n')
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
     repo = tmp_path / "study"
     project = registered_project(db, admin_user(db), repo)
+    (repo / "pixi.lock").write_text("version: 6\n")
+    git("add", "pixi.lock", cwd=repo)
+    git("commit", "-q", "-m", "lock", cwd=repo)
     head = git("rev-parse", "HEAD", cwd=repo)
     (repo / "Snakefile").write_text("rule all:\n    shell: 'echo edited'\n")
 

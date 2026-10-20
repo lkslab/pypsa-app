@@ -381,18 +381,6 @@ async def test_create_vm_threads_detached_labels_and_idle_timeout_through(
     assert call["idle_timeout"] == 120
 
 
-# --- require_pixi_cache_dir -----------------------------------------------------
-
-
-def test_require_pixi_cache_dir_returns_the_value_when_set() -> None:
-    assert vmlifecycle.require_pixi_cache_dir("/cache/pixi") == "/cache/pixi"
-
-
-def test_require_pixi_cache_dir_raises_vm_config_error_when_none() -> None:
-    with pytest.raises(vmlifecycle.VmConfigError):
-        vmlifecycle.require_pixi_cache_dir(None)
-
-
 # --- make_app_dir_shadow --------------------------------------------------------
 
 

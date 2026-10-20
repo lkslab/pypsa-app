@@ -74,6 +74,7 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     cache_dir: str | None = None,
     heartbeat_interval: int | None = None,
     setup_script: str | None = None,
+    env_manifest: str | None = None,
 ) -> str:
     """Build the run's `run.sh` wrapper script.
 
@@ -105,10 +106,18 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     the wrapper still stops the heartbeat and writes the exit-code file. It
     must never call `exit`, which would skip both. Without a `setup_script`
     a default `pixi install` (not `--locked`, so a moved lock re-syncs) runs
-    in its place. The plugin probe follows, and a failed install or probe writes
-    its reason file and exits 1.
+    in its place. `env_manifest` (a pre-installed shared env) replaces the
+    install block with `pixi run --manifest-path` and excludes `setup_script`,
+    raising `ValueError`. The plugin probe follows,
+    and a failed install or probe writes its reason file and exits 1.
     """
+    if env_manifest is not None and setup_script is not None:
+        msg = "env_manifest and setup_script are mutually exclusive"
+        raise ValueError(msg)
     pixi = shlex.quote(pixi_path)
+    pixi_run = (
+        '"${PIXI_RUN[@]}"' if env_manifest is not None else f"{pixi} run --no-install"
+    )
     ctl = shlex.quote(control_dir)
     configfile_arg = f" --configfile {shlex.quote(configfile)}" if configfile else ""
     args_part = "".join(f" {shlex.quote(arg)}" for arg in snakemake_args)
@@ -131,7 +140,12 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         )
 
     setup_exit = '"$SETUP_EXIT"'
-    if setup_script is not None:
+    if env_manifest is not None:
+        setup_block = (
+            f"PIXI_RUN=({pixi} run --manifest-path {shlex.quote(env_manifest)} "
+            "--no-install)\n"
+        )
+    elif setup_script is not None:
         setup_block = (
             "pypsa_app_setup() {\n"
             f"{textwrap.indent(setup_script.rstrip(chr(10)), '    ')}\n"
@@ -158,7 +172,7 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         else ""
     )
     probe_block = (
-        f'if ! {pixi} run --no-install python -c "import {PLUGIN_MODULE}" '
+        f'if ! {pixi_run} python -c "import {PLUGIN_MODULE}" '
         f'>> "$CTL/{CONSOLE_LOG}" 2>&1; then\n'
         f"    printf '%s\\n' {shlex.quote(REASON_LOGGER_UNAVAILABLE)} "
         f'> "$CTL/{REASON_FILE}"\n'
@@ -195,11 +209,11 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         exit_block = f'{cleanup_lines}echo "$SNAKEMAKE_EXIT" > "$CTL/{EXIT_FILE}"\n'
 
     unlock_line = (
-        f"{pixi} run --no-install snakemake --unlock{configfile_arg}"
+        f"{pixi_run} snakemake --unlock{configfile_arg}"
         f' >> "$CTL/{CONSOLE_LOG}" 2>&1 || true'
     )
     snakemake_line = (
-        f'{pixi} run --no-install snakemake "${{LOGGER_ARGS[@]}}"'
+        f'{pixi_run} snakemake "${{LOGGER_ARGS[@]}}"'
         f"{cache_flags_part}{configfile_arg} --rerun-incomplete{args_part}"
     )
     return f"""\

@@ -19,7 +19,7 @@ stores. Under `microvm`, every exec tool call and the figure-script runner bind 
 read-only (the mount table is the write policy), so they read a project's networks without
 writing to them. Under `unsafe-process` the same `MountPolicy` is enforced by path: while a run
 is live in the workdir, `run` and `stream` are refused outright and `write_text` is refused by
-path (`.pixi/**` and `.snakemake/**` stay writable, `.git/**` and `.pypsa-app/**` are always
+path (`.snakemake/**` stays writable, `.git/**` and `.pypsa-app/**` are always
 refused).
 
 ## KVM overlay
@@ -44,17 +44,28 @@ exist in the container) before dropping to it via `gosu`, so the microvm runtime
 without the container running as root or gaining capabilities. It refuses to boot if
 `KVM_GID=0` (the device owned by the host's root group) rather than put appuser in root.
 
-## Pixi cache
+## Pixi store
 
-The `microvm` runtime needs a warm pixi cache. One setting, `VM_PIXI_CACHE_DIR`
-(`runner.settings.VmSettings`, plus the optional `VM_DOWNLOAD_CACHE_DIR`), points the `exec-host`
-container, the only one that holds it, at the host-side `data-exec/runner/pixi-cache` bind mount. `data-exec/`
-(guest image and caches) sits beside `data/`, not inside it, because the api and worker mount all
-of `data/` and `scripts/check_exec_host_isolation.py` rejects any other service whose bind contains
-those paths. A cold
-cache measured 48x slower installing a workflow's conda env than a warm one. Warm it once with
-`docker compose exec exec-host pixi install --manifest-path <workdir>/pyproject.toml`, or by
-running a workflow once under `EXEC_RUNTIME=unsafe-process` first.
+The `microvm` runtime keeps one pixi directory, `VM_PIXI_DIR` (`runner.settings.VmSettings`, plus
+the optional `VM_DOWNLOAD_CACHE_DIR`), with two parts: `cache/`, the package cache, and `envs/`,
+one installed environment per lock hash. It points the `exec-host` container, the only one that
+holds it, at the host-side `data-exec/runner/pixi` bind mount. `data-exec/` (guest image and
+caches) sits beside `data/`, not inside it, because the api and worker mount all of `data/` and
+`scripts/check_exec_host_isolation.py` rejects any other service whose bind contains those paths.
+
+Only the install VM mounts the pixi directory read-write. Every other VM mounts `envs/`
+read-only and no package cache, so a run or an agent tool call cannot change a shared
+environment. The first dry run or run of a new lock installs its environment once, in the
+install VM, under a `flock` on `envs/<hash>.lock`; concurrent callers for the same lock wait
+for that install instead of repeating it. Waiters poll every 2 s and give up after
+`VM_INSTALL_TIMEOUT` plus 60 s. The kernel releases the lock when its holder crashes, so a
+crashed install never blocks the hash, and the lock file stays in place. Once the environment is
+ready the store deletes the project's own `.pixi`. A cold cache measured 48x slower installing a
+workflow's conda env than a warm one.
+
+`VM_PIXI_CACHE_DIR` is deprecated. The app still reads it for one release and logs a warning;
+the store then nests inside it at `<VM_PIXI_CACHE_DIR>/envs`, so the install VM's read-write
+bind never covers the cache dir's parent. Set `VM_PIXI_DIR` instead.
 
 microsandbox keeps no state outside the `exec-host` container (`/home/appuser/.microsandbox`), so
 restarting the `exec-host` container ends every run and call VM (an in-container process restart, the
@@ -115,10 +126,11 @@ workflow environment before snakemake starts, and a run whose environment cannot
 that reason instead of running blind. Snakemake 9 is the floor. The stream is a versioned typed
 contract that the plugin and the backend share. A header with another schema version stops
 telemetry for that run and marks it `telemetry_missing` while the run finishes on its exit code, and
-the parser logs and skips a single invalid line. The local backends run
-`pixi install` once per run before the probe (an install failure ends the run with its own install
-reason), slurm-ssh installs through its setup fragment, and every `pixi run` in the wrapper is
-`--no-install`, so nothing after the install step mutates the environment.
+the parser logs and skips a single invalid line. The local backends resolve the environment through
+the store before the probe (an install failure ends the run with its own install reason), runs and
+dry runs use the store manifest with `--no-install`, slurm-ssh installs through its setup fragment,
+and every `pixi run` in the wrapper is `--no-install`, so nothing after the install step mutates the
+environment.
 
 The logger plugin attaches failure evidence and the scheduler job id to `job_error`, and the hub
 classifies it into the cause taxonomy and stores the class on the job row. A `job_error` without

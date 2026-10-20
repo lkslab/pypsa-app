@@ -6,6 +6,7 @@ Implemented by `ShellBackend` in process and the exec-host client over HTTP.
 from typing import Protocol
 
 from runner.control import Stream
+from runner.envstore import EnvRef
 from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
 
 
@@ -32,3 +33,5 @@ class JobSurface(Protocol):
     async def delete(self, job_id: str, workdir: str) -> None: ...
 
     async def health(self) -> HealthResponse: ...
+
+    async def ensure_env(self, workdir: str) -> EnvRef | None: ...

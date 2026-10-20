@@ -40,6 +40,7 @@ from pypsa_app.backend.services.agent.turn_open import (
 from pypsa_app.backend.services.agent.turn_sink import NewPart
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from runner.envstore import EnvRef
 from runner.percall.executor import Executor, LocalExecutor
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_project, add_user
@@ -50,6 +51,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.agent.events import TurnEvent
     from pypsa_app.backend.models import User
+    from runner.envstore import EnvSurface
 
 
 def make_turn(**fields: Any) -> TurnInput:
@@ -88,12 +90,14 @@ async def collect_events(
     *,
     executor: Executor | None = None,
     registry: BackendRegistry | None = None,
+    envs: EnvSurface | None = None,
 ) -> list[TurnEvent]:
     """Every wire event and signal the turn yields, run over a local executor."""
     deps = turn_deps(
         turn,
         executor=executor or LocalExecutor(),
         registry=registry or BackendRegistry(),
+        envs=envs,
     )
     return [event async for event in turn_events(turn, deps)]
 
@@ -402,3 +406,20 @@ def study_sections(body: str) -> dict[str, str]:
         else:
             sections[current].append(line)
     return {k: "\n".join(v) for k, v in sections.items()}
+
+
+MANIFEST = "/store/envs/abc/pixi.toml"
+
+
+class FakeEnvs:
+    """An `EnvSurface` returning one fixed manifest, recording the workdirs asked."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.workdirs: list[str] = []
+
+    async def ensure_env(self, workdir: str) -> EnvRef:
+        self.workdirs.append(workdir)
+        if self.error is not None:
+            raise self.error
+        return EnvRef(hash="abc", manifest_path=MANIFEST)

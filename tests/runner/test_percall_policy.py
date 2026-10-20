@@ -60,7 +60,8 @@ def test_check_write_path_under_readonly_refuses_all_but_live_dirs() -> None:
     with pytest.raises(WriteRefusedError, match="src/x"):
         check_write_path(policy, "src/x")
     check_write_path(policy, ".snakemake/x")
-    check_write_path(policy, ".pixi/envs/y")
+    with pytest.raises(WriteRefusedError, match=r"only \.snakemake is writable"):
+        check_write_path(policy, ".pixi/x")
 
 
 def test_check_stage_refuses_paths_outside_the_app_dir() -> None:

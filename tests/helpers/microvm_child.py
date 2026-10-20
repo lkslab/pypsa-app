@@ -5,7 +5,7 @@ needs a *second* OS process holding a live `MicroVMTransport` to kill, since
 killing the test process itself would also end the test. Run as:
 
     python -m tests.helpers.microvm_child --workdir W --image I \\
-        --pixi-cache P --cache C --job-id J
+        --pixi-dir P --cache C --job-id J
 
 It builds the same kind of backend the test itself would, launches one job in
 it, prints ``READY <pid>`` once `create` returns (so the parent test knows the
@@ -23,7 +23,10 @@ import sys
 
 from runner.backend import build_backend
 from runner.config import RunnerConfig
+from runner.envstore import EnvStore
 from runner.models import JobCreate
+from runner.percall.executor import LocalExecutor
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 from runner.vmlifecycle import VmCap
 
@@ -32,7 +35,7 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workdir", required=True)
     parser.add_argument("--image", required=True)
-    parser.add_argument("--pixi-cache", required=True)
+    parser.add_argument("--pixi-dir", required=True)
     parser.add_argument("--cache", required=True)
     parser.add_argument("--job-id", required=True)
     return parser.parse_args()
@@ -44,14 +47,16 @@ async def _main() -> None:
         local_runtime="microvm",
         pixi_path=f"{args.workdir}/pixi",
         cache_dir=args.cache,
+        pixi=PixiLayout.from_root(args.pixi_dir),
         vm=VmSettings(
             image=args.image,
-            pixi_cache_dir=args.pixi_cache,
             run_cpus=1,
             run_memory_mib=1024,
         ),
     )
-    backend = build_backend(config, VmCap(config.max_vms, 0.0))
+    assert config.pixi is not None
+    envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
+    backend = build_backend(config, VmCap(config.max_vms, 0.0), envs)
     await backend.start()
     await backend.create(args.job_id, JobCreate(workdir_path=args.workdir))
 

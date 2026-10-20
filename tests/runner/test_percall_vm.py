@@ -107,7 +107,7 @@ def _cap() -> VmCap:
 def _vm(**overrides: Any) -> VmSettings:
     values: dict[str, Any] = {
         "image": "ghcr.io/example/runner:latest",
-        "pixi_cache_dir": f"{CACHE}/pixi",
+        "pixi_dir": f"{CACHE}/pixi",
         "dryrun_cpus": 1,
         "dryrun_memory_mib": 512,
     }
@@ -199,26 +199,24 @@ async def test_start_raises_when_image_missing(
         await runtime.start()
 
 
-async def test_start_raises_when_pixi_cache_dir_missing(
+async def test_start_raises_when_pixi_dir_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
-    runtime = MicroVMRuntime(_vm(pixi_cache_dir=None), _cap())
+    runtime = MicroVMRuntime(_vm(pixi_dir=None), _cap())
 
-    with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
+    with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_DIR is required"):
         await runtime.start()
 
 
-async def test_start_checks_pixi_cache_dir_ahead_of_the_image(
+async def test_start_checks_pixi_dir_ahead_of_the_image(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A missing pixi cache dir is reported even when the image is also
-    missing, so the operator sees the cache dir problem without first fixing
-    the image setting and re-running to discover the next one."""
+    """A missing VM_PIXI_DIR is reported even when the image is also missing."""
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
-    runtime = MicroVMRuntime(_vm(image=None, pixi_cache_dir=None), _cap())
+    runtime = MicroVMRuntime(_vm(image=None, pixi_dir=None), _cap())
 
-    with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
+    with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_DIR is required"):
         await runtime.start()
 
 
@@ -339,7 +337,7 @@ def test_tool_volumes_mounts_the_real_git_dir_read_only(tmp_path: Path) -> None:
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
-    volumes = vm_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
+    volumes = vm_module.tool_volumes(cwd, shadow_root, _vm(workdir_quota_mib=512))
 
     workdir = volumes[str(cwd)]
     assert workdir.bind == str(cwd)
@@ -367,7 +365,7 @@ def test_tool_volumes_shadows_a_missing_git_dir_with_an_empty_read_only_scratch(
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
-    volumes = vm_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
+    volumes = vm_module.tool_volumes(cwd, shadow_root, _vm())
 
     git = volumes[str(cwd / ".git")]
     assert git.bind == str(shadow_root / "git")
@@ -382,7 +380,7 @@ def test_tool_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
-    volumes = vm_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
+    volumes = vm_module.tool_volumes(cwd, shadow_root, _vm())
 
     assert volumes
     for mount in volumes.values():
@@ -402,12 +400,13 @@ def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
     volumes = vm_module.tool_volumes(
         cwd,
         shadow_root,
-        workdir_quota_mib=512,
+        _vm(workdir_quota_mib=512),
         policy=MountPolicy(readonly_paths=[str(record_a), str(record_b)]),
     )
 
-    # The three base entries (workdir, app dir shadow, .git) plus one per path.
-    assert len(volumes) == 5
+    # The three base entries (workdir, app dir shadow, .git), the env store
+    # and one per path.
+    assert len(volumes) == 6
     for record in (record_a, record_b):
         mount = volumes[str(record)]
         assert mount.bind == str(record)
@@ -416,7 +415,7 @@ def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
         assert mount.host_permissions == HostPermissions.MIRROR
 
 
-def test_tool_volumes_workdir_readonly_keeps_pixi_and_snakemake_writable(
+def test_tool_volumes_workdir_readonly_keeps_only_snakemake_writable(
     tmp_path: Path,
 ) -> None:
     cwd = tmp_path / "project"
@@ -427,17 +426,18 @@ def test_tool_volumes_workdir_readonly_keeps_pixi_and_snakemake_writable(
     volumes = vm_module.tool_volumes(
         cwd,
         shadow_root,
-        workdir_quota_mib=512,
+        _vm(workdir_quota_mib=512),
         policy=MountPolicy(workdir_readonly=True),
     )
 
     assert volumes[str(cwd)].readonly is True
-    for name in (".pixi", ".snakemake"):
-        sub = volumes[str(cwd / name)]
-        assert sub.bind == str(cwd / name)
-        assert sub.readonly is False
-        assert sub.quota_mib == 512
-        assert (cwd / name).is_dir()
+    sub = volumes[str(cwd / ".snakemake")]
+    assert sub.bind == str(cwd / ".snakemake")
+    assert sub.readonly is False
+    assert sub.quota_mib == 512
+    assert (cwd / ".snakemake").is_dir()
+    assert str(cwd / ".pixi") not in volumes
+    assert not (cwd / ".pixi").exists()
     assert volumes[str(cwd / ".git")].readonly is True
     assert volumes[str(cwd / APP_DIR)].readonly is False
 
@@ -456,7 +456,7 @@ def test_tool_volumes_workdir_readonly_creates_the_shadowed_mountpoints(
     volumes = vm_module.tool_volumes(
         cwd,
         shadow_root,
-        workdir_quota_mib=512,
+        _vm(workdir_quota_mib=512),
         policy=MountPolicy(workdir_readonly=True),
     )
 
@@ -472,15 +472,15 @@ def test_tool_volumes_workdir_readonly_refuses_a_symlinked_sub_dir(
     mark_checkout(cwd)
     target = tmp_path / "elsewhere"
     target.mkdir()
-    (cwd / ".pixi").symlink_to(target)
+    (cwd / ".snakemake").symlink_to(target)
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
-    with pytest.raises(ExecutorError, match=r"\.pixi.*plain directory"):
+    with pytest.raises(ExecutorError, match=r"\.snakemake.*plain directory"):
         vm_module.tool_volumes(
             cwd,
             shadow_root,
-            workdir_quota_mib=512,
+            _vm(workdir_quota_mib=512),
             policy=MountPolicy(workdir_readonly=True),
         )
 
@@ -498,7 +498,7 @@ def test_tool_volumes_workdir_readonly_refuses_a_dangling_symlink_sub_dir(
         vm_module.tool_volumes(
             cwd,
             shadow_root,
-            workdir_quota_mib=512,
+            _vm(workdir_quota_mib=512),
             policy=MountPolicy(workdir_readonly=True),
         )
 
@@ -516,7 +516,7 @@ def test_tool_volumes_workdir_readonly_refuses_a_regular_file_sub_dir(
         vm_module.tool_volumes(
             cwd,
             shadow_root,
-            workdir_quota_mib=512,
+            _vm(workdir_quota_mib=512),
             policy=MountPolicy(workdir_readonly=True),
         )
 
@@ -529,7 +529,7 @@ def test_tool_volumes_defaults_keep_the_workdir_writable_with_no_sub_binds(
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
-    volumes = vm_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
+    volumes = vm_module.tool_volumes(cwd, shadow_root, _vm())
 
     assert volumes[str(cwd)].readonly is False
     assert str(cwd / ".pixi") not in volumes
@@ -547,7 +547,7 @@ def test_tool_volumes_writable_paths_add_read_write_binds(tmp_path: Path) -> Non
     volumes = vm_module.tool_volumes(
         cwd,
         shadow_root,
-        workdir_quota_mib=512,
+        _vm(workdir_quota_mib=512),
         policy=MountPolicy(workdir_readonly=True, writable_paths=[str(scratch)]),
     )
 
@@ -563,7 +563,7 @@ def test_dryrun_volumes_carry_the_workdir_readonly_flags(tmp_path: Path) -> None
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
     scratch = tmp_path / "scratch"
-    vm = _vm(pixi_cache_dir=str(tmp_path / "pixi-cache"))
+    vm = _vm(pixi_dir=str(tmp_path / "pixi"))
 
     volumes = vm_module.dryrun_volumes(
         cwd,
@@ -574,25 +574,106 @@ def test_dryrun_volumes_carry_the_workdir_readonly_flags(tmp_path: Path) -> None
 
     assert volumes[str(cwd)].readonly is True
     assert volumes[str(cwd / ".snakemake")].readonly is False
-    assert volumes[str(cwd / ".pixi")].readonly is False
     assert str(scratch) in volumes
 
 
-def test_dryrun_volumes_adds_the_pixi_cache_bind(tmp_path: Path) -> None:
+def test_dryrun_volumes_bind_the_env_store_read_only_with_exec(
+    tmp_path: Path,
+) -> None:
     cwd = tmp_path / "project"
     cwd.mkdir()
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
-    vm = _vm(pixi_cache_dir=str(tmp_path / "pixi-cache"))
+    vm = _vm(pixi_dir=str(tmp_path / "pixi"))
 
     volumes = vm_module.dryrun_volumes(cwd, shadow_root, vm)
 
-    pixi_mount = volumes[str(tmp_path / "pixi-cache")]
-    assert pixi_mount.bind == str(tmp_path / "pixi-cache")
-    assert pixi_mount.quota_mib == vm.cache_quota_mib
-    assert pixi_mount.host_permissions == HostPermissions.MIRROR
-    # tool_volumes' own three entries plus the pixi cache.
+    envs = volumes[str(tmp_path / "pixi" / "envs")]
+    assert envs.bind == str(tmp_path / "pixi" / "envs")
+    assert envs.readonly is True
+    assert envs.noexec is not True
+    assert envs.quota_mib == vm.cache_quota_mib
+    assert str(tmp_path / "pixi" / "cache") not in volumes
+    # tool_volumes' own three entries plus the env store.
     assert len(volumes) == 4
+
+
+def test_tool_volumes_bind_the_env_store_read_only_with_exec(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    vm = _vm(pixi_dir=str(tmp_path / "pixi"))
+
+    volumes = vm_module.tool_volumes(cwd, shadow_root, vm)
+
+    envs = volumes[str(tmp_path / "pixi" / "envs")]
+    assert envs.readonly is True
+    assert envs.noexec is not True
+    assert str(tmp_path / "pixi" / "cache") not in volumes
+
+
+def test_install_volumes_are_exactly_the_pixi_root_read_write(tmp_path: Path) -> None:
+    vm = _vm(pixi_dir=str(tmp_path / "pixi"))
+
+    volumes = vm_module.install_volumes(vm)
+
+    assert list(volumes) == [str(tmp_path / "pixi")]
+    root = volumes[str(tmp_path / "pixi")]
+    assert root.bind == str(tmp_path / "pixi")
+    assert root.readonly is not True
+    assert root.quota_mib == vm.cache_quota_mib
+
+
+def test_install_volumes_for_a_legacy_cache_dir_bind_only_that_dir(
+    tmp_path: Path,
+) -> None:
+    legacy = tmp_path / "data" / "pixi-cache"
+    vm = _vm(pixi_dir=None, pixi_cache_dir=str(legacy))
+
+    volumes = vm_module.install_volumes(vm)
+
+    assert list(volumes) == [str(legacy)]
+    assert volumes[str(legacy)].readonly is not True
+
+
+def test_every_job_class_table_binds_host_path_to_itself_with_mirror(
+    tmp_path: Path,
+) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    vm = _vm(
+        pixi_dir=str(tmp_path / "pixi"),
+        download_cache_dir=str(tmp_path / "downloads"),
+        cache_dir=str(tmp_path / "cache"),
+    )
+
+    for job in ("tool", "dryrun", "install"):
+        volumes = vm_module._job_volumes(cwd, shadow_root, vm, job)
+        assert volumes
+        for guest_path, mount in volumes.items():
+            assert mount.host_permissions == HostPermissions.MIRROR
+            if guest_path.endswith(APP_DIR) or guest_path == "/home/appuser/.cache":
+                continue  # a scratch shadow and the download cache keep a guest path
+            assert mount.bind == guest_path
+
+
+def test_only_the_install_table_contains_the_package_cache(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    vm = _vm(pixi_dir=str(tmp_path / "pixi"))
+    cache = str(tmp_path / "pixi" / "cache")
+
+    for job in ("tool", "dryrun"):
+        assert cache not in vm_module._job_volumes(cwd, shadow_root, vm, job)
+    # install binds the whole pixi root, which contains the cache.
+    assert str(tmp_path / "pixi") in vm_module._job_volumes(
+        cwd, shadow_root, vm, "install"
+    )
 
 
 def test_dryrun_volumes_adds_the_download_cache_bind_when_set(tmp_path: Path) -> None:
@@ -601,7 +682,7 @@ def test_dryrun_volumes_adds_the_download_cache_bind_when_set(tmp_path: Path) ->
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
     vm = _vm(
-        pixi_cache_dir=str(tmp_path / "pixi-cache"),
+        pixi_dir=str(tmp_path / "pixi"),
         download_cache_dir=str(tmp_path / "downloads"),
     )
 
@@ -622,7 +703,7 @@ def test_dryrun_volumes_adds_the_output_cache_bind_read_only_when_set(
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
     cache_dir = tmp_path / "cache"
-    vm = _vm(pixi_cache_dir=str(tmp_path / "pixi-cache"), cache_dir=str(cache_dir))
+    vm = _vm(pixi_dir=str(tmp_path / "pixi"), cache_dir=str(cache_dir))
 
     volumes = vm_module.dryrun_volumes(cwd, shadow_root, vm)
 
@@ -635,7 +716,7 @@ def test_dryrun_volumes_adds_the_output_cache_bind_read_only_when_set(
     # The bind target is created if missing, so a project that never populated
     # the cache still starts its dry-run VM.
     assert output_cache.is_dir()
-    # tool_volumes' own three entries plus the pixi and output caches.
+    # tool_volumes' own three entries plus the env store and output cache.
     assert len(volumes) == 5
 
 
@@ -645,7 +726,7 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
     vm = _vm(
-        pixi_cache_dir=str(tmp_path / "pixi-cache"),
+        pixi_dir=str(tmp_path / "pixi"),
         download_cache_dir=str(tmp_path / "downloads"),
         cache_dir=str(tmp_path / "cache"),
     )
@@ -657,16 +738,13 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
         assert mount.host_permissions == HostPermissions.MIRROR
 
 
-def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
-    vm = _vm(pixi_cache_dir=f"{CACHE}/pixi")
-
-    env = vm_module.dryrun_env(vm)
+def test_guest_env_has_no_pixi_cache_dir() -> None:
+    env = vm_module.guest_env()
 
     assert env == {
         "HOME": "/home/appuser",
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
-        "PIXI_CACHE_DIR": f"{CACHE}/pixi",
         "PYTHONUNBUFFERED": "1",
     }
 
@@ -829,7 +907,7 @@ async def test_run_threads_readonly_paths_into_the_vm_volumes(
     assert mount.host_permissions == HostPermissions.MIRROR
 
 
-async def test_dryrun_run_boots_the_shared_image_with_public_network_and_pixi_cache(
+async def test_dryrun_run_boots_the_shared_image_with_public_network_and_env_store(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     runtime = await _started_runtime(monkeypatch)
@@ -853,13 +931,47 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_pixi_ca
     assert call["image"] == f"oci:{runtime.image.ref}"
     expected_network = fake_network.from_profiles(vm_module.NetworkProfile.PUBLIC)
     assert call["network"] == expected_network
-    assert call["env"] == vm_module.dryrun_env(runtime.vm)
-    pixi_cache_dir = runtime.vm.pixi_cache_dir
-    assert pixi_cache_dir is not None
+    assert call["env"] == vm_module.guest_env()
+    assert "PIXI_CACHE_DIR" not in call["env"]
+    layout = runtime.vm.pixi_layout
+    assert layout is not None
     volumes = call["volumes"]
-    mirror = HostPermissions.MIRROR
-    assert volumes[pixi_cache_dir].bind == pixi_cache_dir
-    assert volumes[pixi_cache_dir].host_permissions == mirror
+    assert volumes[layout.envs_dir].readonly is True
+    assert layout.cache_dir not in volumes
+
+
+async def test_install_run_boots_with_public_network_install_sizing_and_the_pixi_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _FakeExecutorVmSdk()
+    fake_network = _FakeNetwork()
+    monkeypatch.setattr(vmlifecycle, "Sandbox", exec_sdk)
+    monkeypatch.setattr(vm_module, "Network", fake_network)
+    layout = runtime.vm.pixi_layout
+    assert layout is not None
+    env_dir = Path(layout.envs_dir) / "abc"
+    env_dir.mkdir(parents=True)
+
+    result = await runtime.executor().run(
+        ["pixi", "install", "--locked"],
+        env_dir,
+        timeout=5,
+        output_cap=1024,
+        job="install",
+    )
+
+    assert result.exit_code == 0
+    [call] = exec_sdk.create_calls
+    vm = runtime.vm
+    assert call["network"] == fake_network.from_profiles(
+        vm_module.NetworkProfile.PUBLIC
+    )
+    assert call["cpus"] == vm.install_cpus
+    assert call["memory"] == vm.install_memory_mib
+    assert call["env"] == vm_module.guest_env()
+    assert list(call["volumes"]) == [layout.root]
+    assert call["volumes"][layout.root].readonly is not True
 
 
 # --- MicroVMExecutor: staged inputs and write_text (mocked SDK; the real

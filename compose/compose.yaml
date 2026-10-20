@@ -130,7 +130,7 @@ services:
       EXEC_HOST_PROJECTS_ROOT: /data/projects
       # On the bind mount so a CI cache step can persist it. The host side lives in
       # data-exec/, outside the ../data tree the api and worker mount.
-      PIXI_CACHE_DIR: /data/runner/pixi-cache
+      VM_PIXI_DIR: /data/runner/pixi
     volumes:
     - ../src:/app/src
     - ../data/projects:/data/projects

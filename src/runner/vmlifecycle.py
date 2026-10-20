@@ -195,14 +195,6 @@ async def prepare_guest(
     )
 
 
-def require_pixi_cache_dir(value: str | None) -> str:
-    """`value`, raising `VmConfigError` when unset."""
-    if value is None:
-        msg = "pixi_cache_dir is required for the microvm runtime"
-        raise VmConfigError(msg)
-    return value
-
-
 def make_app_dir_shadow(shadow_root: Path) -> Path:
     """Create and return `<shadow_root>/app_dir`, idempotently."""
     app_dir_shadow = shadow_root / "app_dir"

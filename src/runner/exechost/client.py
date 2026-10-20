@@ -13,9 +13,11 @@ import httpx
 from pydantic import ValidationError
 
 from runner.control import Stream
+from runner.envstore import EnvRef, EnvSurface
 from runner.exechost.wire import (
     STREAM_NO_RESULT,
     CallRequest,
+    EnsureEnvRequest,
     ErrorBody,
     WriteTextRequest,
     exception_for,
@@ -242,6 +244,13 @@ class ExecHostClient:
             "POST", "/calls/write-text", json=body, limits=_CALL_TIMEOUT
         )
 
+    async def ensure_env(self, workdir: str) -> EnvRef:
+        body = EnsureEnvRequest(workdir=workdir).model_dump(mode="json")
+        response = await self._request(
+            "POST", "/envs/ensure", json=body, limits=_CALL_TIMEOUT
+        )
+        return EnvRef.model_validate(response.json())
+
 
 class RemoteRuntime:
     """An `ExecRuntime` whose executor is an `ExecHostClient`."""
@@ -267,4 +276,7 @@ class RemoteRuntime:
         )
 
     def executor(self) -> ExecHostClient:
+        return self._client
+
+    def envs(self) -> EnvSurface:
         return self._client

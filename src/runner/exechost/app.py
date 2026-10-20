@@ -14,21 +14,23 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from runner.backend import build_backend
+from runner.backend import LaunchError, build_backend
 from runner.control import Stream
+from runner.envstore import EnvRef
 from runner.exechost.auth import UnauthorizedError, bearer_dependency
 from runner.exechost.settings import ExecHostSettings
 from runner.exechost.wire import (
     ERROR_STATUS,
     STREAM_NO_RESULT,
     CallRequest,
+    EnsureEnvRequest,
     ErrorBody,
     PathOutsideRootError,
     WriteTextRequest,
     error_body,
 )
 from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
-from runner.percall.executor import ExecResult
+from runner.percall.executor import ExecResult, ExecutorError
 from runner.percall.runtime import ExecRuntime, build_runtime
 from runner.protocols import JobSurface
 from runner.settings import VmSettings
@@ -39,6 +41,7 @@ logger = logging.getLogger(__name__)
 _DISCONNECT_POLL = 0.5
 _CLIENT_CLOSED = 499
 _SERVER_ERROR = 500
+_INSTALL_RESERVED = "the install job class is reserved for the exec host's env store"
 
 
 class ClientGoneError(Exception):
@@ -54,8 +57,16 @@ def build_surfaces(settings: ExecHostSettings) -> tuple[JobSurface, ExecRuntime]
         from runner.vmlifecycle import VmCap  # noqa: PLC0415
 
         cap = VmCap(settings.max_vms, settings.busy_wait)
-    shell = build_backend(settings.runner_config(vm), cap)
-    return shell, build_runtime(settings.runtime, vm, cap)
+    config = settings.runner_config(vm)
+    runtime = build_runtime(
+        settings.runtime,
+        vm,
+        cap,
+        pixi=config.pixi,
+        pixi_path=settings.pixi_path,
+        install_timeout=vm.install_timeout,
+    )
+    return build_backend(config, cap, runtime.envs()), runtime
 
 
 async def _until_disconnect[T](request: Request, awaitable: Awaitable[T]) -> T:
@@ -194,11 +205,30 @@ def _job_routes(secured: APIRouter) -> None:
         return Response(status_code=204)
 
 
+def _refuse_install(body: CallRequest) -> None:
+    if body.job == "install":
+        raise ExecutorError(_INSTALL_RESERVED)
+
+
+def _env_routes(secured: APIRouter) -> None:
+    @secured.post("/envs/ensure")
+    async def ensure_env(
+        body: EnsureEnvRequest, request: Request, backend: ShellDep, root: RootDep
+    ) -> EnvRef:
+        workdir = str(confine(body.workdir, root))
+        ref = await _until_disconnect(request, backend.ensure_env(workdir))
+        if ref is None:
+            msg = "this exec host has no environment store"
+            raise LaunchError(msg)
+        return ref
+
+
 def _call_routes(secured: APIRouter) -> None:
     @secured.post("/calls/run")
     async def call_run(
         body: CallRequest, request: Request, active: RuntimeDep, root: RootDep
     ) -> ExecResult:
+        _refuse_install(body)
         cwd = confine(body.cwd, root)
         return await _until_disconnect(
             request,
@@ -217,6 +247,7 @@ def _call_routes(secured: APIRouter) -> None:
     async def call_stream(
         body: CallRequest, request: Request, active: RuntimeDep, root: RootDep
     ) -> StreamingResponse:
+        _refuse_install(body)
         cwd = confine(body.cwd, root)
         items = active.executor().stream(
             body.argv,
@@ -289,6 +320,7 @@ def _secured_router(settings: ExecHostSettings) -> APIRouter:
     secured = APIRouter(dependencies=[Depends(bearer_dependency(settings.secret))])
     _job_routes(secured)
     _call_routes(secured)
+    _env_routes(secured)
     return secured
 
 

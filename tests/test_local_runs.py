@@ -67,6 +67,7 @@ def origin_repo(tmp_path: Path) -> Path:
     git("config", "user.email", "t@example.invalid", cwd=repo)
     git("config", "user.name", "t", cwd=repo)
     (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    (repo / "pixi.lock").write_text("version: 6\n")
     git("add", "-A", cwd=repo)
     git("commit", "-m", "init", cwd=repo)
     return repo

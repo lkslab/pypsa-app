@@ -32,6 +32,7 @@ from pypsa_app.backend.services.agent.results import (
     AgentWorkflowClonedResponse,
 )
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
+from runner.envstore import EnvInstallError
 from runner.percall.executor import (
     ExecResult,
     LocalExecutor,
@@ -40,7 +41,13 @@ from runner.percall.executor import (
 )
 from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
-from tests.helpers.agent import deps_for, run_context, tool_names
+from tests.helpers.agent import (
+    MANIFEST,
+    FakeEnvs,
+    deps_for,
+    run_context,
+    tool_names,
+)
 from tests.helpers.agent_services import Stub, stub_service
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -128,6 +135,7 @@ def deps(engine_db, exec_config: ExecConfig, project: ProjectDirInfo) -> TurnDep
         exec_config=exec_config,
         project=project,
         executor=LocalExecutor(),
+        envs=FakeEnvs(),
     )
 
 
@@ -448,6 +456,9 @@ async def test_read_file_refuses_the_app_control_dir_in_any_case(
         await tools.read_file_impl(deps, ".PYPSA-APP/project.json")
 
 
+PIXI_PREFIX = ["pixi", "run", "--manifest-path", MANIFEST, "--no-install"]
+
+
 class RecordingExecutor:
     """Records every run call and returns a canned success result."""
 
@@ -588,6 +599,19 @@ async def test_snakemake_dry_run_reports_executor_error_as_error_dict(
     assert result == {"error": "no VM slot available, try again shortly"}
 
 
+async def test_snakemake_dry_run_reports_an_env_install_failure_and_runs_nothing(
+    deps: TurnDeps,
+) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+    deps.envs = FakeEnvs(EnvInstallError("pixi install failed: no space"))
+
+    result = await tools.snakemake_impl(deps, configfile="config.yaml")
+
+    assert result == {"error": "pixi install failed: no space"}
+    assert rec.calls == []
+
+
 async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> None:
     rec = RecordingExecutor()
     deps.executor = rec
@@ -598,8 +622,7 @@ async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> Non
 
     argv = rec.calls[0]["argv"]
     assert argv == [
-        "pixi",
-        "run",
+        *PIXI_PREFIX,
         "snakemake",
         "-n",
         "--configfile",
@@ -620,8 +643,8 @@ async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
     await tools.snakemake_impl(deps, extra_args=["--forceall", "--cores", "8"])
 
     argv = rec.calls[0]["argv"]
-    assert argv[:4] == ["pixi", "run", "snakemake", "-n"]
-    assert argv == ["pixi", "run", "snakemake", "-n", "--forceall", "--cores", "8"]
+    assert argv[:7] == [*PIXI_PREFIX, "snakemake", "-n"]
+    assert argv == [*PIXI_PREFIX, "snakemake", "-n", "--forceall", "--cores", "8"]
 
 
 async def test_snakemake_dry_run_merges_repeated_sticky_flags(
@@ -644,8 +667,7 @@ async def test_snakemake_dry_run_merges_repeated_sticky_flags(
     )
 
     assert rec.calls[0]["argv"] == [
-        "pixi",
-        "run",
+        *PIXI_PREFIX,
         "snakemake",
         "-n",
         "--set-resources",

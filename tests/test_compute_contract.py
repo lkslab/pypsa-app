@@ -31,9 +31,12 @@ from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBac
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from runner.backend import ShellBackend, build_backend
 from runner.config import RunnerConfig
+from runner.envstore import EnvStore
 from runner.events import parse_events
 from runner.models import JobCreate
+from runner.percall.executor import LocalExecutor
 from runner.percall.runtime import ProcessRuntime
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 from runner.transports.process import ProcessTransport
 from tests.helpers.events import progress
@@ -119,14 +122,16 @@ def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend
         cache_dir=str(tmp_path / "cache"),
         launch_timeout=60.0,
         max_vms=2,
+        pixi=PixiLayout.from_legacy_cache(str(pixi_cache_dir)),
         vm=VmSettings(
             image=guest_image,
-            pixi_cache_dir=str(pixi_cache_dir),
             run_cpus=1,
             run_memory_mib=1024,
         ),
     )
-    return build_backend(config, VmCap(2, 0))
+    assert config.pixi is not None
+    envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
+    return build_backend(config, VmCap(2, 0), envs)
 
 
 @pytest.fixture
@@ -177,12 +182,15 @@ def make_backend(
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
+        layout = PixiLayout.from_root(str(tmp_path / "pixi_store"))
         config = RunnerConfig(
             local_runtime="unsafe-process",
             pixi_path=str(pixi),
             launch_timeout=5.0,
+            pixi=layout,
         )
-        shell = ShellBackend(ProcessTransport(), config)
+        envs = EnvStore(layout, LocalExecutor(), config.pixi_path)
+        shell = ShellBackend(ProcessTransport(), config, envs)
         if kind == "http":
             return _http_backend(shell)
         return LocalComputeBackend(shell)

@@ -64,7 +64,9 @@ async def _forward(
     run: _Run,
 ) -> None:
     """Put the run's events on the sink, under the turn timeout."""
-    deps = turn_deps(turn, executor=runtime.executor(), registry=registry)
+    deps = turn_deps(
+        turn, executor=runtime.executor(), registry=registry, envs=runtime.envs()
+    )
     try:
         async with asyncio.timeout(turn.timeout):
             async with contextlib.aclosing(turn_events(turn, deps)) as events:

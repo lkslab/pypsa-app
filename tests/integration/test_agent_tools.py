@@ -27,12 +27,19 @@ from tests.integration.conftest import (
     tool_result,
 )
 
+# The shared env store (`VM_PIXI_DIR` in compose), whose snakemake binary
+# path the dry run echoes. Every VM mounts it read-only.
+ENV_STORE_PREFIX = "/data/runner/pixi/envs/"
+
 
 def _assert_data_paths_confined(text: str, prefix: str) -> None:
-    """Every `/data/` substring in `text` must start a path under `prefix`."""
+    """Every `/data/` substring in `text` must start a path under `prefix` or
+    the shared env store."""
     for match in re.finditer(r"/data/", text):
-        tail = text[match.start() : match.start() + len(prefix)]
-        assert tail == prefix, text[match.start() : match.start() + 200]
+        rest = text[match.start() :]
+        if rest.startswith(ENV_STORE_PREFIX):
+            continue
+        assert rest[: len(prefix)] == prefix, rest[:200]
 
 
 def test_shell_tool_writes_and_reads_back_through_the_workdir(

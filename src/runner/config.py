@@ -16,6 +16,9 @@ from pydantic import BaseModel, Field, model_validator
 from runner.models import (
     Runtime,  # noqa: TC001 pydantic resolves this annotation at runtime
 )
+from runner.pixi import (
+    PixiLayout,  # noqa: TC001 pydantic resolves this annotation at runtime
+)
 from runner.settings import (
     VmSettings,  # noqa: TC001 pydantic resolves this annotation at runtime
 )
@@ -58,8 +61,15 @@ class RunnerConfig(BaseModel):
     vm: VmSettings | None = Field(
         default=None,
         description=(
-            "VM host configuration. Required, with vm.image and "
-            "vm.pixi_cache_dir set, when local_runtime is 'microvm'."
+            "VM host configuration. Required, with vm.image set, when "
+            "local_runtime is 'microvm'."
+        ),
+    )
+    pixi: PixiLayout | None = Field(
+        default=None,
+        description=(
+            "Where the pixi package cache and shared environments live. "
+            "Required when local_runtime is 'microvm'."
         ),
     )
 
@@ -93,7 +103,7 @@ class RunnerConfig(BaseModel):
         if self.vm.image is None:
             msg = "image is required when local_runtime is 'microvm'"
             raise ValueError(msg)
-        if self.vm.pixi_cache_dir is None:
-            msg = "pixi_cache_dir is required when local_runtime is 'microvm'"
+        if self.pixi is None:
+            msg = "pixi is required when local_runtime is 'microvm'"
             raise ValueError(msg)
         return self

@@ -17,6 +17,7 @@ from pypsa_app.backend.auth.authenticate import ensure_system_user
 from pypsa_app.backend.cache import CacheProbe, get_cache_service
 from pypsa_app.backend.database import DatabaseProbe, get_engine, new_session
 from pypsa_app.backend.jobs_nudge import build_job_nudge
+from pypsa_app.backend.kernel.workdir import pixi_store_dir
 from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.observability.health import (
     Check,
@@ -32,7 +33,8 @@ from pypsa_app.backend.services.runs.exec_host import (
 )
 from pypsa_app.backend.settings import JobKind, settings
 from pypsa_app.backend.tasks.tick import ReconcileProbe
-from runner.percall.runtime import DisabledRuntime, ProcessRuntime
+from runner.percall.runtime import DisabledRuntime, ExecRuntime, ProcessRuntime
+from runner.pixi import PixiLayout
 
 if TYPE_CHECKING:
     from pypsa_app.worker.loop import Worker
@@ -166,6 +168,16 @@ def _log_worker_exit(task: asyncio.Task[None]) -> None:
         logger.error("Worker loop crashed", exc_info=exc)
 
 
+def _local_runtime() -> ExecRuntime:
+    """The in-process exec runtime, with the shared pixi env store when exec is on."""
+    if not settings.exec_active:
+        return DisabledRuntime()
+    return ProcessRuntime(
+        pixi=PixiLayout.from_root(str(pixi_store_dir())),
+        pixi_path=settings.pixi_path,
+    )
+
+
 def build_worker(app: FastAPI) -> "Worker | None":
     """The in-process worker local mode runs, None on a server.
 
@@ -183,7 +195,7 @@ def build_worker(app: FastAPI) -> "Worker | None":
         reconcile=settings.runs_enabled,
         runners=agent_runners(
             log=app.state.turn_log,
-            runtime=ProcessRuntime() if settings.exec_active else DisabledRuntime(),
+            runtime=_local_runtime(),
             registry=app.state.backend_registry,
         ),
         nudge=app.state.job_nudge,
