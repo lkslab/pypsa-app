@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import TypeAdapter
 
 from pypsa_app.backend.errors import NotFoundError, UnavailableError
-from pypsa_app.backend.kernel.workdir import live_run, project_dir
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import AgentMessage, AgentSession, Project, User
 from pypsa_app.backend.schemas.agent import AgentMessageParts, MessagePart
 from pypsa_app.backend.schemas.turn import (
@@ -39,6 +39,7 @@ from pypsa_app.backend.services.networks.store import (
 )
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
+from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workflows.profile import resolve_workflow
 from runner.percall.models import ExecConfig

@@ -20,7 +20,8 @@ from alembic.script.revision import ResolutionError
 from alembic.util.exc import CommandError
 from sqlalchemy import Engine
 
-from pypsa_app.backend.database import Base, get_engine
+from pypsa_app.backend.database import get_engine
+from pypsa_app.backend.models import Base
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)

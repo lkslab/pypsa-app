@@ -5,8 +5,7 @@ from sqlalchemy import engine_from_config, pool
 from sqlalchemy.sql.elements import False_, True_
 
 from alembic import context
-from pypsa_app.backend import models  # noqa: F401  registers the tables on Base
-from pypsa_app.backend.database import Base
+from pypsa_app.backend.models import Base
 from pypsa_app.backend.settings import settings
 
 # this is the Alembic Config object, which provides

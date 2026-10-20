@@ -1,15 +1,23 @@
-"""The engine and session factory, built on first use rather than on import.
+"""The engine, sessions, and the primitives that differ by dialect.
 
-Deferred because importing a module should not open a connection pool to
-whatever `settings.database_url` happened to say at import time. A test, a CLI
-command or alembic can set the URL first and still get the real objects.
+The engine and session factory are built on first use, so the URL can be set first.
+
+Timestamps another process compares are written with ``db_now``, ``models.base.utcnow``
+is for stamps nobody compares across processes.
 """
 
 import asyncio
+import enum
+from datetime import datetime, timedelta
 from functools import lru_cache
+from typing import Any
 
-from sqlalchemy import Engine, create_engine, event, text
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy import DateTime, Engine, Select, create_engine, event, text
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.sql.expression import FunctionElement
+from sqlalchemy.sql.type_api import TypeEngine
+from sqlalchemy.sql.visitors import InternalTraversal
 
 from pypsa_app.backend import jobs_nudge
 from pypsa_app.backend.observability.health import Check, healthy, unhealthy
@@ -65,10 +73,6 @@ def new_session() -> Session:
     return _session_factory()()
 
 
-class Base(DeclarativeBase):
-    pass
-
-
 def check_database() -> Check:
     """Health verdict from a `SELECT 1` through a fresh session."""
     try:
@@ -84,3 +88,57 @@ class DatabaseProbe:
 
     async def check(self) -> Check:
         return await asyncio.to_thread(check_database)
+
+
+class db_now(FunctionElement[datetime]):  # noqa: N801 - reads as a SQL function
+    """Naive UTC from the database clock, shifted by ``offset``."""
+
+    type: TypeEngine[datetime] = DateTime()
+    inherit_cache = True
+    # Part of the cache key, or a cached statement replays the first offset.
+    _traverse_internals: list[tuple[str, InternalTraversal]] = [  # noqa: RUF012
+        ("seconds", InternalTraversal.dp_plain_obj)
+    ]
+
+    def __init__(self, offset: timedelta = timedelta(0)) -> None:
+        super().__init__()
+        self.seconds = offset.total_seconds()
+
+
+@compiles(db_now, "postgresql")
+def _db_now_postgresql(element: db_now, compiler: object, **kw: object) -> str:
+    del compiler, kw
+    return f"(timezone('UTC', now()) + interval '{element.seconds:f} seconds')"
+
+
+@compiles(db_now)
+def _db_now_default(element: db_now, compiler: object, **kw: object) -> str:
+    del compiler, kw
+    # strftime with %f keeps millisecond resolution, which datetime() drops.
+    return f"strftime('%Y-%m-%d %H:%M:%f', 'now', '{element.seconds:+f} seconds')"
+
+
+def for_update_skip_locked[S: Select[Any]](stmt: S) -> S:
+    """Lock the selected rows, skipping those another transaction holds.
+
+    SQLite compiles ``FOR UPDATE`` away, its single writer keeps the claim correct.
+    """
+    return stmt.with_for_update(skip_locked=True)
+
+
+class SweepLock(enum.IntEnum):
+    """Advisory lock keys, fixed int64s so every instance contends on the same ones."""
+
+    REAPER = 0x7079_7073_0000_0001
+    RECONCILE = 0x7079_7073_0000_0002
+
+
+def try_advisory_xact_lock(db: Session, key: SweepLock) -> bool:
+    """Take a transaction advisory lock without waiting. Always True on SQLite."""
+    if db.get_bind().dialect.name != "postgresql":
+        return True
+    return bool(
+        db.execute(
+            text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": int(key)}
+        ).scalar_one()
+    )

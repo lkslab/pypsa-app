@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from sqlalchemy import and_, false, not_, or_, select, true
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.filters.ast import (
+from pypsa_app.backend.listing.ast import (
     AndNode,
     FilterAst,
     FilterAstAdapter,

@@ -14,8 +14,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import db_now
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.errors import (
     ConflictError,
     NotFoundError,
@@ -54,9 +53,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# A running row with a heartbeat older than this lost its agent job.
-REPORT_RUN_STALE_AFTER = timedelta(seconds=30)
-# Added to `report_run_job_timeout`: past it a run times out despite its heartbeat.
+# Added to `report_run_job_timeout`: past it a run times out despite a live lease.
 REPORT_RUN_BACKSTOP_SLACK = timedelta(seconds=120)
 
 _TIMEOUT_REASON = "The run exceeded its time limit"
@@ -432,8 +429,8 @@ def clear_outputs(db: Session, report: Report) -> MessageResponse:
 def reap_stale_report_runs(db: Session) -> int:
     """Settle running rows whose job is gone and return the count, the caller commits.
 
-    Past the backstop a row is `timeout`, otherwise a job heartbeat older than
-    `REPORT_RUN_STALE_AFTER` makes it `error`. The jobs close either way.
+    Past the backstop a row is `timeout`, otherwise a lapsed job lease
+    makes it `error`. The jobs close either way.
     """
     backstop = timedelta(seconds=settings.report_run_job_timeout)
     backstop += REPORT_RUN_BACKSTOP_SLACK
@@ -447,7 +444,7 @@ def reap_stale_report_runs(db: Session) -> int:
         select(Job.ref_id).where(
             Job.kind == "cell_run",
             Job.done_at.is_(None),
-            Job.heartbeat_at < db_now(-REPORT_RUN_STALE_AFTER),
+            Job.lease_until <= db_now(),
         )
     ).all()
     reaped = 0
@@ -470,7 +467,6 @@ def reap_stale_report_runs(db: Session) -> int:
 
 __all__ = [
     "REPORT_RUN_BACKSTOP_SLACK",
-    "REPORT_RUN_STALE_AFTER",
     "BegunCellRun",
     "begin_cell_run",
     "clear_outputs",

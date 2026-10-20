@@ -22,11 +22,12 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.kernel.workdir import RunInProgressError, WorkflowNotReadyError
+from pypsa_app.backend.kernel.workdir import WorkflowNotReadyError
 from pypsa_app.backend.models import RunStatus
 from pypsa_app.backend.services.agent.errors import ReportConflictError
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from pypsa_app.backend.services.reports.report import ReportSaveConflictError
+from pypsa_app.backend.services.runs.live import RunInProgressError
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from recordstats.errors import StatisticsQueryError
 

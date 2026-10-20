@@ -11,11 +11,13 @@ from pypsa_app.backend.audit import audit_backend_event
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.auth.password import hash_password
 from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
-from pypsa_app.backend.filters import (
+from pypsa_app.backend.listing import (
     FieldMap,
     FieldSpec,
     apply_filter_to_query,
+    apply_pagination,
     enum_coercer,
+    list_meta,
 )
 from pypsa_app.backend.models import (
     ComputeBackendRow,
@@ -26,7 +28,6 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.permissions import (
     get_role_permissions,
     permission_names_for_role,

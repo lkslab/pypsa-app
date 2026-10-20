@@ -17,13 +17,13 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.errors import ConflictError, UnprocessableError
-from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.kernel.workdir import (
     delete_report_file,
     delete_report_outputs,
     read_report_file,
     write_report_file,
 )
+from pypsa_app.backend.listing import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import Project, Report, ReportCellRun, utcnow
 from pypsa_app.backend.policy import (
     effective_role,

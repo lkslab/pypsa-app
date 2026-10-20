@@ -14,9 +14,7 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.kernel.workdir import (
     SESSION_RUNS_DIR,
-    live_run,
     read_report_file,
-    run_label,
 )
 from pypsa_app.backend.models import MonitorKind, ProjectRole
 from pypsa_app.backend.policy import require
@@ -56,6 +54,7 @@ from pypsa_app.backend.services.runs.dispatch import (
     dispatch_run,
     resolve_run_target,
 )
+from pypsa_app.backend.services.runs.live import live_run, run_label
 
 if TYPE_CHECKING:
     from datetime import datetime

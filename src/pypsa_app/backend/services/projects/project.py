@@ -14,12 +14,17 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.audit import audit_event
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.kernel.workdir import (
     delete_project_dir,
     delete_report_file,
     delete_report_outputs,
     ensure_app_dir,
+)
+from pypsa_app.backend.listing import (
+    FieldMap,
+    apply_filter_to_query,
+    apply_pagination,
+    list_meta,
 )
 from pypsa_app.backend.models import (
     AgentSession,
@@ -31,7 +36,6 @@ from pypsa_app.backend.models import (
     Run,
     User,
 )
-from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.policy import (
     Access,
     effective_role,

@@ -240,6 +240,24 @@ def test_agent_messages_are_created_only_by_turn_openers() -> None:
     assert not offenders, offenders
 
 
+def test_models_is_a_leaf() -> None:
+    """The table modules import nothing from pypsa_app outside the models package."""
+    offenders = {
+        path.name: outside
+        for path in _python_files("models")
+        if (
+            outside := {
+                module
+                for module in imports_of(path)
+                if module.split(".")[0] == "pypsa_app"
+                and module != "pypsa_app.backend.models"
+                and not module.startswith("pypsa_app.backend.models.")
+            }
+        )
+    }
+    assert not offenders, offenders
+
+
 _PLUGIN_DIR = RUNNER_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app"
 
 
@@ -322,3 +340,73 @@ def test_worker_import_contracts_are_declared() -> None:
     assert below["ignore_imports"] == [
         "pypsa_app.backend.boot -> pypsa_app.worker.loop",
     ]
+
+
+def test_backend_layer_contracts_are_declared() -> None:
+    contracts = _import_contracts()
+
+    assert contracts["backend-layers"]["layers"] == [
+        "pypsa_app.backend.api : pypsa_app.backend.agent",
+        "pypsa_app.backend.services : pypsa_app.backend.tasks",
+        "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
+        "pypsa_app.backend.jobs : pypsa_app.backend.liveness",
+        "pypsa_app.backend.database | pypsa_app.backend.models",
+        (
+            "pypsa_app.backend.observability : pypsa_app.backend.process"
+            " : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge"
+        ),
+    ]
+    assert contracts["service-domains"]["layers"] == [
+        "projects | map",
+        "charts",
+        "networks | statistics",
+        "runs",
+    ]
+    assert set(contracts["schemas-are-pure"]["forbidden_modules"]) == {
+        "pypsa_app.backend.services",
+        "pypsa_app.backend.tasks",
+        "pypsa_app.backend.api",
+        "pypsa_app.backend.kernel",
+        "pypsa_app.backend.auth",
+        "pypsa_app.backend.permissions",
+        "pypsa_app.backend.policy",
+        "pypsa_app.backend.settings",
+        "pypsa_app.backend.database",
+        "pypsa_app.backend.jobs",
+        "pypsa_app.backend.liveness",
+        "fastapi",
+    }
+    fastapi_free = set(contracts["lower-layers-never-see-fastapi"]["source_modules"])
+    assert "pypsa_app.backend.listing" in fastapi_free
+
+
+def test_kernel_imports_models_only_for_typing() -> None:
+    offenders = []
+    for path in sorted((BACKEND_ROOT / "kernel").rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        typing_only = {
+            id(node)
+            for block in ast.walk(tree)
+            if isinstance(block, ast.If)
+            and (
+                (isinstance(block.test, ast.Name) and block.test.id == "TYPE_CHECKING")
+                or (
+                    isinstance(block.test, ast.Attribute)
+                    and block.test.attr == "TYPE_CHECKING"
+                )
+            )
+            for stmt in block.body
+            for node in ast.walk(stmt)
+        }
+        for node in ast.walk(tree):
+            if id(node) in typing_only:
+                continue
+            if isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            elif isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            else:
+                continue
+            if any(n.startswith("pypsa_app.backend.models") for n in names):
+                offenders.append(f"{path.relative_to(BACKEND_ROOT)}:{node.lineno}")
+    assert not offenders, offenders

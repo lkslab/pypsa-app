@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, assert_never, cast
 from sqlalchemy import select, update
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import db_now
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.kernel.workdir import read_report_outputs, write_report_outputs
 from pypsa_app.backend.models import Report, ReportCellRun, ReportRunStatus
 from runner.percall.cell_events import CellEvent, CellResult, CellRunEnd, CellStarted
@@ -127,6 +126,9 @@ class CellRunSink:
             fold_event(row, event, cells)
             if cells:
                 write_cells(db, row, cells)
+            if isinstance(event, CellRunEnd):
+                # Settled with the row, so no reader sees a done run with an open job.
+                jobs.mark_done(db, "cell_run", self._run_id)
             db.commit()
             return True
 

@@ -16,8 +16,7 @@ from datetime import timedelta
 from sqlalchemy import ColumnElement, Select, delete, exists, or_, select, update
 from sqlalchemy.orm import QueryableAttribute, Session
 
-from pypsa_app.backend.claims import db_now
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.models import Instance
 
 logger = logging.getLogger(__name__)

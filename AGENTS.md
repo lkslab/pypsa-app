@@ -85,12 +85,12 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
 ## Invariants
 
 - **Replicas.** api replicas hold no per-process state; periodic work claims rows
-  (`claims.claim`) or takes an advisory xact lock; rows owned in
+  (`database.for_update_skip_locked`) or takes an advisory xact lock; rows owned in
   flight carry an owner instance id the reaper fails on a stale heartbeat. Only `TickHealth` stays
   per-process, by design: it feeds `/health`'s `reconcile` check.
 - Every status change of an existing run row goes through `transition()` in
   `services/runs/status.py`.
-- Work is a `jobs` row claimed by `claims.claim_job`; lease and heartbeat writes belong to
+- Work is a `jobs` row claimed by `jobs.claim_job`; lease writes belong to
   `backend/jobs.py`.
 - A worker polls the jobs table every second; the enqueue nudge in `backend/jobs_nudge.py` only
   shortens the wait, the poll stays the source of truth.

@@ -14,6 +14,7 @@ from pypsa_app.backend.schemas.project import (
     WorkdirEntryResponse,
     WorkdirListingResponse,
 )
+from pypsa_app.backend.services.runs.live import require_workdir_writable
 from pypsa_app.backend.utils.uploads import max_upload_bytes
 
 if TYPE_CHECKING:
@@ -50,5 +51,6 @@ def upload_workdir_file(
     db: Session, project: Project, path: str, chunks: Iterable[bytes]
 ) -> WorkdirEntryResponse:
     """Stream `chunks` to the workdir-relative `path` under the upload size limit."""
-    entry = write_workdir_file(db, project, path, chunks, max_upload_bytes())
+    require_workdir_writable(db, project)
+    entry = write_workdir_file(project, path, chunks, max_upload_bytes())
     return _entry_response(entry)

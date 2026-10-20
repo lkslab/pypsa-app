@@ -100,7 +100,7 @@ through `TurnSink`. Events land in the turn log (Redis Streams, or memory in loc
 replica serves the SSE from it, resuming on `Last-Event-ID`. One open (queued or streaming) turn per
 session, enforced by a partial unique index. Cancel is a flag on the turn's job: the api settles an
 unclaimed job `cancelled` at once and leaves a held one to its worker, which sees the flag within
-seconds. The reaper interrupts a turn whose job heartbeat is older than 30 s.
+seconds. The reaper interrupts a turn whose 30 s job lease lapsed.
 
 The turn stream is typed. `schemas/turn_events.py` defines the eight wire events (`snapshot`,
 `text-delta`, `part`, `tool-result`, `usage`, `title`, `failure`, `done`) and `WireEvent`, their
@@ -112,4 +112,4 @@ so the frontend shows it as sent.
 
 Report cell runs take the same shape: the api inserts a `report_runs` row (one running per
 report, partial unique index) and a `cell_run` job, the worker runs the cells and lands each event
-on the row and the outputs sidecar, and the reaper errors a stale job heartbeat.
+on the row and the outputs sidecar, and the reaper errors a cell run the same way.

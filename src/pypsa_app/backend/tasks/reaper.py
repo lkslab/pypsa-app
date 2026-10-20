@@ -1,4 +1,4 @@
-"""The reaper: settle rows whose owner stopped heartbeating, prune finished jobs."""
+"""The reaper: settle rows whose owner stopped renewing, prune finished jobs."""
 
 from __future__ import annotations
 
@@ -8,8 +8,12 @@ from dataclasses import dataclass
 from sqlalchemy import delete
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import (
+    SweepLock,
+    db_now,
+    new_session,
+    try_advisory_xact_lock,
+)
 from pypsa_app.backend.liveness import STALE_AFTER, current_instance_id
 from pypsa_app.backend.models import Instance
 from pypsa_app.backend.services.agent.monitors import reap_stale_claims
@@ -57,7 +61,8 @@ def reap() -> ReapResult:
     if result.total:
         logger.info(
             "Reaped %d turn(s) and %d claim(s) of stopped instances, "
-            "%d report run(s) by heartbeat, %d instance row(s), %d old job/task row(s)",
+            "%d report run(s) whose lease lapsed, %d instance row(s), "
+            "%d old job/task row(s)",
             turns,
             claims,
             report_runs,

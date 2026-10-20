@@ -3197,7 +3197,7 @@ export interface components {
         };
         /**
          * MessageStatus
-         * @description An ``AgentMessage``'s status, stored as a plain string.
+         * @description An ``AgentMessage``'s status, stored as a string.
          *
          *     QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every
          *     move off an open status goes through ``services/agent/status.py``.
@@ -5022,7 +5022,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
-                /** @description JSON-encoded FilterAst (see backend.filters). */
+                /** @description JSON-encoded FilterAst (see backend.listing). */
                 filter_q?: string | null;
                 after?: string | null;
             };
@@ -5079,7 +5079,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
-                /** @description JSON-encoded FilterAst (see backend.filters). */
+                /** @description JSON-encoded FilterAst (see backend.listing). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -5115,7 +5115,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
-                /** @description JSON-encoded FilterAst (see backend.filters). */
+                /** @description JSON-encoded FilterAst (see backend.listing). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -5182,7 +5182,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
-                /** @description JSON-encoded FilterAst (see backend.filters). */
+                /** @description JSON-encoded FilterAst (see backend.listing). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -5247,7 +5247,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
-                /** @description JSON-encoded FilterAst (see backend.filters). */
+                /** @description JSON-encoded FilterAst (see backend.listing). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -6351,7 +6351,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
-                /** @description JSON-encoded FilterAst (see backend.filters). */
+                /** @description JSON-encoded FilterAst (see backend.listing). */
                 filter_q?: string | null;
             };
             header?: never;
@@ -7799,7 +7799,7 @@ export interface operations {
                 limit?: number;
                 sort_by?: string | null;
                 sort_dir?: ("asc" | "desc") | null;
-                /** @description JSON-encoded FilterAst (see backend.filters). */
+                /** @description JSON-encoded FilterAst (see backend.listing). */
                 filter_q?: string | null;
             };
             header?: never;

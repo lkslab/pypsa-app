@@ -5,8 +5,8 @@
 insert in ``turn_open.open_spec`` and ``turn_begin``'s queued-to-streaming move
 are the only other status writes.
 
-``reap_stale_turns`` is the reaper's bulk form for turns whose worker stopped
-heartbeating.
+``reap_stale_turns`` is the reaper's bulk form for turns whose job lease
+lapsed.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import select, update
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import db_now
+from pypsa_app.backend.database import db_now
 from pypsa_app.backend.models import AgentMessage, Job, MessageStatus, utcnow
 from pypsa_app.backend.settings import settings
 
@@ -29,10 +29,8 @@ if TYPE_CHECKING:
 
 OPEN_STATUSES = frozenset({MessageStatus.QUEUED, MessageStatus.STREAMING})
 """A row in one of these is not settled: queued waits for the worker, streaming runs."""
-TURN_STALE_AFTER = timedelta(seconds=30)
-"""A turn whose job heartbeat is older than this is interrupted."""
 TURN_BACKSTOP_SLACK = timedelta(seconds=120)
-"""Past the turn timeout by this much, a turn is interrupted whatever its heartbeat."""
+"""Past the turn timeout by this much, a turn is interrupted whatever its lease."""
 
 
 def settle_message(
@@ -62,11 +60,11 @@ def settle_message(
 
 
 def reap_stale_turns(db: Session) -> int:
-    """Settle open turns whose worker stopped heartbeating to interrupted.
+    """Settle open turns whose job lease lapsed to interrupted.
 
-    A turn is stale once its job's heartbeat is older than ``TURN_STALE_AFTER``,
-    or once its row outlives ``agent_turn_timeout`` plus ``TURN_BACKSTOP_SLACK``,
-    which also covers a row no worker claimed. Caller commits. Returns the count reaped.
+    Stale means a lapsed lease, or a row older than ``agent_turn_timeout`` plus
+    ``TURN_BACKSTOP_SLACK``. The backstop alone covers a row no worker claimed
+    (``lease_until`` NULL never matches). Caller commits. Returns the count reaped.
     """
     backstop = db_now(
         -(timedelta(seconds=settings.agent_turn_timeout) + TURN_BACKSTOP_SLACK)
@@ -76,7 +74,7 @@ def reap_stale_turns(db: Session) -> int:
             select(Job.ref_id).where(
                 Job.kind == "turn",
                 Job.done_at.is_(None),
-                Job.heartbeat_at < db_now(-TURN_STALE_AFTER),
+                Job.lease_until <= db_now(),
             )
         )
     )

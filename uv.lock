@@ -2851,7 +2851,6 @@ microvm = [
 server = [
     { name = "authlib" },
     { name = "psycopg2-binary" },
-    { name = "redis" },
     { name = "sentry-sdk", extra = ["fastapi"] },
 ]
 
@@ -2894,7 +2893,6 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.32,<0.1" },
     { name = "pyyaml", specifier = ">=6,<7" },
     { name = "redis", specifier = ">=6.4,<9" },
-    { name = "redis", marker = "extra == 'server'", specifier = ">=6.4,<9" },
     { name = "respx", marker = "extra == 'dev'", specifier = ">=0.22,<0.24" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.16.7" },
     { name = "sentry-sdk", extras = ["fastapi"], marker = "extra == 'server'", specifier = ">=2.30,<3" },

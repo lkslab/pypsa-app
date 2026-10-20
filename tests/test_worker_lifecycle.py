@@ -19,7 +19,7 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.liveness import as_instance
 from pypsa_app.backend.models import AgentMessage, Job, MessageStatus
-from pypsa_app.backend.services.agent import llm, status
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, reap_stale_turns
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_sink import TurnSink
@@ -162,7 +162,7 @@ async def test_a_drain_interrupts_a_long_turn_after_the_grace_keeping_its_parts(
 async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_kept(
     replicas: tuple[FastAPI, FastAPI], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(status, "TURN_STALE_AFTER", timedelta(seconds=1))
+    monkeypatch.setitem(jobs.LEASE, "turn", timedelta(seconds=1))
     monkeypatch.setattr(loop, "INLOOP_HEARTBEAT_INTERVAL", INLOOP_HEARTBEAT)
     a, _ = replicas
     session_id = new_chat_session()

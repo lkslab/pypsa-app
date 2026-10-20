@@ -18,6 +18,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
+from tests.helpers.settings import settings_override
 
 
 class FakeRequest:
@@ -277,3 +278,10 @@ def test_second_resolve_uses_the_callers_session_not_a_cached_row(
         assert second is not None
         assert second in route_db
         assert second.username == "carol"
+
+
+def test_session_store_needs_redis() -> None:
+    settings_override(mode="local")
+
+    with pytest.raises(RuntimeError, match="needs Redis"):
+        SessionStore()

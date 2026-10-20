@@ -11,12 +11,14 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   1. `pypsa_app.backend.api : pypsa_app.backend.agent`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
   3. `pypsa_app.backend.kernel : pypsa_app.backend.schemas`
-  4. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils`
+  4. `pypsa_app.backend.jobs : pypsa_app.backend.liveness`
+  5. `pypsa_app.backend.database | pypsa_app.backend.models`
+  6. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge`
 
 ### lower-layers-never-see-fastapi
 
 - Type: `forbidden`
-- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.listing`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`
 - Forbidden: `fastapi`, `pypsa_app.backend.api`
 
 ### settings-is-a-leaf
@@ -24,7 +26,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
 - Forbidden: `pypsa_app.backend.*`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.kernel`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.kernel`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 - Ignored imports:
   - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
@@ -32,7 +34,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.schemas`
-- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.kernel`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `fastapi`
+- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.kernel`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `pypsa_app.backend.database`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `fastapi`
 
 ### routes-stay-thin
 
@@ -84,7 +86,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.agent`
 - Forbidden: `pypsa_app.backend.database`, `pypsa_app.backend.models`, `pypsa_app.backend.auth`, `pypsa_app.backend.kernel`, `pypsa_app.backend.process`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 
 ### worker-above-backend
 
@@ -108,7 +110,8 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `projects | map`
   2. `charts`
-  3. `runs | networks | statistics`
+  3. `networks | statistics`
+  4. `runs`
 - Ignored imports:
   - `pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store`
 
@@ -126,16 +129,13 @@ PyPSA App
 - `audit.py`: The one logger every client-relevant security event goes through.
 - `boot.py`: The lifespan, what the process does between starting and stopping.
 - `cache.py`: Redis cache infrastructure
-- `claims.py`: Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
-- `database.py`: The engine and session factory, built on first use rather than on import.
+- `database.py`: The engine, sessions, and the primitives that differ by dialect.
 - `errors.py`: The nine error kinds every client-facing refusal is expressed through.
 - `jobs.py`: Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
 - `jobs_nudge.py`: Wakeup hints for the worker loop, sent when a commit enqueues a job.
 - `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.
 - `main.py`: The ASGI application factory.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
-- `models.py`: SQLAlchemy database models
-- `pagination.py`: Pagination and sorting utilities for list endpoints, free of FastAPI imports.
 - `permissions.py`: The instance-admin capability table.
 - `policy.py`: Project-membership policy, who can do what on a project and why.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
@@ -232,13 +232,6 @@ Authentication module
 - `password_login.py`: Whether password login is offered, an auth decision over the runtime store.
 - `session.py`: Redis-based session management
 
-### src/pypsa_app/backend/filters
-
-Filter AST + SQLAlchemy evaluator for list endpoints.
-
-- `ast.py`: Filter Abstract Syntax Tree (AST) schema.
-- `sqla.py`: Translate a FilterAst into a SQLAlchemy boolean expression.
-
 ### src/pypsa_app/backend/kernel
 
 The kernel layer below the service domains: workdir paths, layout, record.
@@ -247,6 +240,26 @@ The kernel layer below the service domains: workdir paths, layout, record.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 - `record.py`: The app's write-side door to `datarecord`.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
+
+### src/pypsa_app/backend/listing
+
+Filtering, sorting and pagination for list endpoints, free of FastAPI imports.
+
+- `ast.py`: Filter Abstract Syntax Tree (AST) schema.
+- `pagination.py`: Pagination and sorting utilities for list endpoints, free of FastAPI imports.
+- `sqla.py`: Translate a FilterAst into a SQLAlchemy boolean expression.
+
+### src/pypsa_app/backend/models
+
+SQLAlchemy tables, their enums and the declarative base, one module per domain.
+
+- `accounts.py`: Users, roles, permissions and federated identities.
+- `agent.py`: Agent sessions, messages, runs, monitors, feedback and the model catalogue.
+- `base.py`: The declarative base and the column helpers every table module shares.
+- `infra.py`: The job queue, upload tasks, worker instances and runtime settings.
+- `projects.py`: Projects and their members.
+- `reports.py`: Reports and their cell runs.
+- `runs.py`: Runs, their snakemake jobs and the compute backends they target.
 
 ### src/pypsa_app/backend/observability
 
@@ -443,6 +456,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `exec_host.py`: Probe and boot-time verification of the exec host.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
 - `job_logs.py`: Enrich failed job rows with the tail of the logs their rule wrote.
+- `live.py`: The run guard: a project's live run and the workdir-write refusal.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: The stuck-run sweep, the net for runs no worker will settle.
@@ -479,7 +493,7 @@ Short background tasks (clone, upload, convert) as `tasks` rows.
 Background work: the short task bodies and the job bodies of tasks and runs.
 
 - `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
-- `reaper.py`: The reaper: settle rows whose owner stopped heartbeating, prune finished jobs.
+- `reaper.py`: The reaper: settle rows whose owner stopped renewing, prune finished jobs.
 - `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
 - `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.

@@ -16,11 +16,13 @@ if TYPE_CHECKING:
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
-from pypsa_app.backend.filters import (
+from pypsa_app.backend.listing import (
     FieldMap,
     FieldSpec,
     apply_filter_to_query,
+    apply_pagination,
     enum_coercer,
+    list_meta,
     name_to_id,
     project_coercer,
 )
@@ -32,7 +34,6 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
-from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.policy import (
     Access,
     effective_role,

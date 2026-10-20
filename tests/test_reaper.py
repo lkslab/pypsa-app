@@ -13,8 +13,12 @@ from sqlalchemy import select, update
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import jobs, liveness
-from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import (
+    SweepLock,
+    db_now,
+    new_session,
+    try_advisory_xact_lock,
+)
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -29,14 +33,8 @@ from pypsa_app.backend.models import (
     ReportCellRun,
     ReportRunStatus,
 )
-from pypsa_app.backend.services.agent.status import (
-    TURN_BACKSTOP_SLACK,
-    TURN_STALE_AFTER,
-)
-from pypsa_app.backend.services.reports.cell_runs import (
-    REPORT_RUN_BACKSTOP_SLACK,
-    REPORT_RUN_STALE_AFTER,
-)
+from pypsa_app.backend.services.agent.status import TURN_BACKSTOP_SLACK
+from pypsa_app.backend.services.reports.cell_runs import REPORT_RUN_BACKSTOP_SLACK
 from pypsa_app.backend.tasks import reaper
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.users import add_project, add_user
@@ -46,9 +44,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-_STALE_TURN = TURN_STALE_AFTER + timedelta(seconds=30)
-
-_STALE_RUN = REPORT_RUN_STALE_AFTER + timedelta(seconds=30)
+# Lease time left on an open job: negative means it lapsed that long ago.
+_LAPSED = timedelta(seconds=-30)
+_LIVE_LEASE = timedelta(seconds=25)
 
 
 def _instance(heartbeat_age: timedelta, instance_id: uuid.UUID | None = None):
@@ -77,11 +75,11 @@ def _live() -> uuid.UUID:
 
 
 def _open_job(
-    db: Session, kind: str, ref_id: uuid.UUID, group_key: str, heartbeat_age: timedelta
+    db: Session, kind: str, ref_id: uuid.UUID, group_key: str, lease_left: timedelta
 ) -> None:
-    """An open job whose last heartbeat is ``heartbeat_age`` old."""
+    """An open job whose lease has ``lease_left`` to run."""
     job = jobs.enqueue(db, kind, ref_id, group_key=group_key)  # type: ignore[arg-type]
-    job.heartbeat_at = db_now(-heartbeat_age)
+    job.lease_until = db_now(lease_left)
 
 
 def _job_done(db: Session, kind: str, ref_id: uuid.UUID) -> bool:
@@ -102,8 +100,8 @@ class _Rows:
         db: Session,
         tmp_path: Path,
         owner: uuid.UUID | None,
-        turn_age: timedelta = timedelta(seconds=1),
-        run_age: timedelta = timedelta(seconds=1),
+        turn_lease: timedelta = _LIVE_LEASE,
+        run_lease: timedelta = _LIVE_LEASE,
     ) -> None:
         user = add_user(db)
         project = add_project(db, user)
@@ -119,7 +117,7 @@ class _Rows:
         )
         db.add(self.message)
         db.flush()
-        _open_job(db, "turn", self.message.id, f"session:{session.id}", turn_age)
+        _open_job(db, "turn", self.message.id, f"session:{session.id}", turn_lease)
         run = add_run(db, project=project)
         self.monitor = AgentMonitor(
             session_id=session.id,
@@ -141,7 +139,7 @@ class _Rows:
         )
         db.add(self.run)
         db.flush()
-        _open_job(db, "cell_run", self.run.id, f"report:{self.report.id}", run_age)
+        _open_job(db, "cell_run", self.run.id, f"report:{self.report.id}", run_lease)
         db.commit()
         self.run_id = self.run.id
         self.message_id = self.message.id
@@ -160,9 +158,7 @@ class _Rows:
 
 
 def test_reaps_a_stale_instances_rows(engine_db: Session, tmp_path: Path) -> None:
-    rows = _Rows(
-        engine_db, tmp_path, _stale(), turn_age=_STALE_TURN, run_age=_STALE_RUN
-    )
+    rows = _Rows(engine_db, tmp_path, _stale(), turn_lease=_LAPSED, run_lease=_LAPSED)
 
     result = reaper.reap()
 
@@ -191,7 +187,7 @@ def test_reaps_rows_whose_owner_has_no_instance_row(
     engine_db: Session, tmp_path: Path
 ) -> None:
     rows = _Rows(
-        engine_db, tmp_path, uuid.uuid4(), turn_age=_STALE_TURN, run_age=_STALE_RUN
+        engine_db, tmp_path, uuid.uuid4(), turn_lease=_LAPSED, run_lease=_LAPSED
     )
 
     result = reaper.reap()
@@ -200,7 +196,7 @@ def test_reaps_rows_whose_owner_has_no_instance_row(
     assert rows.state(engine_db) == ("interrupted", False, "error")
 
 
-def _turn(db: Session, tmp_path: Path, *, heartbeat_age: timedelta) -> uuid.UUID:
+def _turn(db: Session, tmp_path: Path, *, lease_left: timedelta) -> uuid.UUID:
     user = add_user(db)
     project = add_project(db, user)
     project.path = str(tmp_path / uuid.uuid4().hex)
@@ -213,16 +209,16 @@ def _turn(db: Session, tmp_path: Path, *, heartbeat_age: timedelta) -> uuid.UUID
     )
     db.add(message)
     db.flush()
-    _open_job(db, "turn", message.id, f"session:{session.id}", heartbeat_age)
+    _open_job(db, "turn", message.id, f"session:{session.id}", lease_left)
     db.commit()
     return message.id
 
 
-def test_a_stale_turn_heartbeat_is_interrupted_with_its_parts_kept(
+def test_a_turn_whose_lease_lapsed_is_interrupted_with_its_parts_kept(
     engine_db: Session, tmp_path: Path
 ) -> None:
-    stale = _turn(engine_db, tmp_path, heartbeat_age=_STALE_TURN)
-    fresh = _turn(engine_db, tmp_path, heartbeat_age=timedelta(seconds=5))
+    stale = _turn(engine_db, tmp_path, lease_left=_LAPSED)
+    fresh = _turn(engine_db, tmp_path, lease_left=_LIVE_LEASE)
 
     assert reaper.reap().turns == 1
 
@@ -236,10 +232,10 @@ def test_a_stale_turn_heartbeat_is_interrupted_with_its_parts_kept(
     assert not _job_done(engine_db, "turn", fresh)
 
 
-def test_a_turn_past_the_backstop_is_interrupted_despite_a_fresh_heartbeat(
+def test_a_turn_past_the_backstop_is_interrupted_despite_a_live_lease(
     engine_db: Session, tmp_path: Path
 ) -> None:
-    turn = _turn(engine_db, tmp_path, heartbeat_age=timedelta(seconds=1))
+    turn = _turn(engine_db, tmp_path, lease_left=_LIVE_LEASE)
     old = db_now(
         -(
             timedelta(seconds=settings_module.settings.agent_turn_timeout)
@@ -343,7 +339,7 @@ def test_stale_self_row_is_kept(engine_db: Session) -> None:
     assert engine_db.get(Instance, me) is not None
 
 
-def test_a_run_past_the_backstop_times_out_despite_a_fresh_heartbeat(
+def test_a_run_past_the_backstop_times_out_despite_a_live_lease(
     engine_db: Session, tmp_path: Path
 ) -> None:
     rows = _Rows(engine_db, tmp_path, _live())
@@ -375,7 +371,7 @@ def test_a_settled_run_is_left_alone_and_reaping_touches_no_file(
 ) -> None:
     from pypsa_app.backend.services.reports import cell_runs
 
-    rows = _Rows(engine_db, tmp_path, _live(), run_age=_STALE_RUN)
+    rows = _Rows(engine_db, tmp_path, _live(), run_lease=_LAPSED)
     with new_session() as s:
         s.execute(
             update(ReportCellRun)
@@ -418,7 +414,7 @@ def test_concurrent_reap_returns_zeros_while_the_lock_is_held(
 ) -> None:
     if engine_db.get_bind().dialect.name != "postgresql":
         pytest.skip("advisory locks need postgres")
-    _Rows(engine_db, tmp_path, _stale(), turn_age=_STALE_TURN, run_age=_STALE_RUN)
+    _Rows(engine_db, tmp_path, _stale(), turn_lease=_LAPSED, run_lease=_LAPSED)
     holding = threading.Event()
     release = threading.Event()
 
@@ -445,7 +441,7 @@ def test_boot_leaves_stale_rows_for_the_reaper(app_factory, tmp_path: Path) -> N
     app_factory()
     owner = uuid.uuid4()
     with new_session() as db:
-        rows = _Rows(db, tmp_path, owner, turn_age=_STALE_TURN, run_age=_STALE_RUN)
+        rows = _Rows(db, tmp_path, owner, turn_lease=_LAPSED, run_lease=_LAPSED)
 
     with TestClient(create_app()):
         pass

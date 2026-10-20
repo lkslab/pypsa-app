@@ -22,8 +22,8 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.api.routes.runs import router as runs_router
-from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.jobs import claim_job
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     AgentSession,

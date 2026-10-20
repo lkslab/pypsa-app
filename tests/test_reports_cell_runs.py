@@ -11,6 +11,7 @@ import sys
 import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -22,8 +23,7 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.reports import router as reports_router
-from pypsa_app.backend.claims import db_now
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.kernel.workdir import (
     project_dir,
     read_report_outputs,
@@ -516,15 +516,25 @@ async def test_a_second_start_supersedes_the_first_and_an_unclaimed_job_closes(
 
 @pytest.mark.usefixtures("worker")
 async def test_started_events_record_the_running_cell(
-    api: httpx.AsyncClient, db: Session, project: Project
+    api: httpx.AsyncClient, db: Session, project: Project, tmp_path: Path
 ) -> None:
-    report_id = _new_report(db, project, _doc(SLOW_CELL, EXPR_CELL))
+    # The first cell holds until the test opens the gate, so the read below
+    # cannot race the cell finishing.
+    gate = tmp_path / "gate"
+    held_cell = (
+        "import pathlib, time\n"
+        f"while not pathlib.Path({str(gate)!r}).exists():\n"
+        "    time.sleep(0.02)\n"
+        "print('slow')"
+    )
+    report_id = _new_report(db, project, _doc(held_cell, EXPR_CELL))
 
     await _start(api, report_id)
     await _running_cell(report_id)
     outputs = await _outputs(api, report_id)
     assert outputs["run"]["current"] == 0
     assert outputs["run"]["index"] == 0
+    gate.touch()
 
     final = await _wait_terminal(api, report_id)
     assert final["run"]["state"] == "done"
@@ -654,15 +664,15 @@ async def test_deleting_the_project_mid_run_ends_the_job_and_recreates_no_workdi
 
 
 def _age(
-    report_id: uuid.UUID, *, heartbeat: int | None = None, created: int | None = None
+    report_id: uuid.UUID, *, lease_left: int | None = None, created: int | None = None
 ) -> None:
     with new_session() as s:
-        if heartbeat is not None:
+        if lease_left is not None:
             for run in _rows(report_id):
                 s.execute(
                     update(Job)
                     .where(Job.kind == "cell_run", Job.ref_id == run.id)
-                    .values(heartbeat_at=db_now(-timedelta(seconds=heartbeat)))
+                    .values(lease_until=db_now(timedelta(seconds=lease_left)))
                 )
         if created is not None:
             s.execute(
@@ -673,19 +683,19 @@ def _age(
         s.commit()
 
 
-async def test_a_silent_worker_is_reaped_to_error_once_its_job_heartbeat_is_stale(
+async def test_a_silent_worker_is_reaped_to_error_once_its_job_lease_has_lapsed(
     api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
     report_id = _new_report(db, project, _doc(PRINT_CELL))
     await _start(api, report_id)
 
-    # No heartbeat yet, or a fresh one: left alone.
+    # Unclaimed, or a live lease: left alone.
     assert reaper.reap().report_runs == 0
-    _age(report_id, heartbeat=1)
+    _age(report_id, lease_left=25)
     assert reaper.reap().report_runs == 0
     assert _statuses(report_id) == [ReportRunStatus.RUNNING]
 
-    _age(report_id, heartbeat=40)
+    _age(report_id, lease_left=-10)
     assert reaper.reap().report_runs == 1
 
     outputs = await _outputs(api, report_id)
@@ -694,12 +704,12 @@ async def test_a_silent_worker_is_reaped_to_error_once_its_job_heartbeat_is_stal
     assert _jobs_done(report_id) == [True]
 
 
-async def test_a_run_past_the_backstop_times_out_despite_a_fresh_heartbeat(
+async def test_a_run_past_the_backstop_times_out_despite_a_live_lease(
     api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
     report_id = _new_report(db, project, _doc(PRINT_CELL))
     await _start(api, report_id)
-    _age(report_id, heartbeat=1)
+    _age(report_id, lease_left=25)
     backstop = (
         settings_module.settings.report_run_job_timeout
         + int(report_runs.REPORT_RUN_BACKSTOP_SLACK.total_seconds())

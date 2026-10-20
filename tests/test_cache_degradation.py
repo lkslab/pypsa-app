@@ -1,8 +1,7 @@
 """A Redis outage degrades the cache instead of failing the request.
 
-The DummyCacheService fallback only covers a Redis that was already gone at
-construction. redis.from_url just builds a lazy pool, so a server that dies
-later leaves a live CacheService whose calls raise. Coverage here is
+redis.from_url just builds a lazy pool, so a server that dies after
+construction leaves a live CacheService whose calls raise. Coverage here is
 CacheService's get/set/ping degrading to a miss/failure/False instead of
 raising, so a caller like the plot render cache stays uncached rather than
 500ing.
@@ -76,3 +75,30 @@ async def test_cache_probe_reports_redis_ping(
     )
 
     assert await CacheProbe().check() == {"status": expected, "detail": "redis"}
+
+
+@pytest.fixture
+def fresh_cache_service():
+    cache_module.get_cache_service.cache_clear()
+    yield cache_module.get_cache_service
+    cache_module.get_cache_service.cache_clear()
+
+
+def test_get_cache_service_is_a_no_op_when_redis_is_disabled(
+    fresh_cache_service,
+) -> None:
+    settings_override(mode="local")
+
+    assert isinstance(fresh_cache_service(), DummyCacheService)
+
+
+def test_get_cache_service_is_redis_backed_when_redis_is_enabled(
+    fresh_cache_service,
+) -> None:
+    settings_override(
+        mode="server",
+        database_url="postgresql://x/y",
+        redis_url="redis://localhost:6379/0",
+    )
+
+    assert isinstance(fresh_cache_service(), CacheService)
