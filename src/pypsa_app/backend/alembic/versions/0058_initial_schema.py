@@ -2,7 +2,7 @@
 
 Revision ID: 0058
 Revises:
-Create Date: 2026-10-20 09:36:51.164170
+Create Date: 2026-10-20 09:43:35.791802
 
 """
 
@@ -508,7 +508,11 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("session_id", sa.Uuid(), nullable=False),
         sa.Column("subject_id", sa.Uuid(), nullable=False),
-        sa.Column("kind", sa.String(length=8), nullable=False),
+        sa.Column(
+            "kind",
+            sa.Enum("run", "task", name="monitorkind", native_enum=False, length=32),
+            nullable=False,
+        ),
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("message", sa.Text(), nullable=False),
         sa.Column("deadline", sa.TIMESTAMP(), nullable=True),

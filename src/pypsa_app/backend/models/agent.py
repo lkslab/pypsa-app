@@ -245,7 +245,7 @@ class AgentRun(Base):
     call_id: Mapped[str | None] = mapped_column(String(255))
     input: Mapped[Any] = mapped_column(JSON)
     output: Mapped[Any | None] = mapped_column(JSON, default=None)
-    # "succeeded" or "failed"; plain string like the other agent statuses.
+    # "succeeded" or "failed".
     status: Mapped[str] = mapped_column(String(9))
     error: Mapped[str | None] = mapped_column(Text)
     requests: Mapped[int] = mapped_column(Integer, default=0)
@@ -298,7 +298,7 @@ class AgentMonitor(Base):
 
     # The flow-run id being watched.
     subject_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    kind: Mapped[MonitorKind] = mapped_column(String(8))
+    kind: Mapped[MonitorKind] = mapped_column(str_enum(MonitorKind))
     # Display name, e.g. a run's configfile or `workflow clone`.
     name: Mapped[str] = mapped_column(String(255))
     # What armed it, model-facing.
