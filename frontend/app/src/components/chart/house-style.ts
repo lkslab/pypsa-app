@@ -27,6 +27,9 @@ export const MARK = 1.15
 export const SEAM = 0.86
 const TICK_LENGTH = 3.6
 const SWATCH = 10
+/** The ground strip under a bar chart's baseline: an ink band with a steel core on top. */
+export const GROUND_INK = 6
+export const GROUND_STEEL = 3.4
 
 const SANKEY_NODE_WIDTH = 12
 const SANKEY_NODE_GAP = 12
@@ -35,7 +38,7 @@ const SANKEY_LINK_OPACITY = 0.55
 const SANKEY_NODE_RADIUS = 2
 /** The page-ground halo behind a label that sits on links, in px of stroke. */
 export const HALO = 2.5
-/** The amount under a sankey node's name, a step smaller than the name. */
+/** The amount under a sankey node's name, or on a bar, a step smaller than the name. */
 export const AMOUNT_SIZE = 9.5
 
 /** What every chart gets before its own option; the option's own keys win. */
@@ -107,10 +110,52 @@ function styleTooltip(tooltip: Obj, theme: ChartTheme): void {
   set(tooltip, "textStyle", text(theme))
 }
 
-/** Square bars with an ink outline; segments of a stack take the thinner seam. */
-function styleBar(series: Obj, theme: ChartTheme): void {
+/** How a bar series sits in its chart: which way it grows and what it shares its grid with. */
+interface BarPlace {
+  /** Bars grow along x (the category axis is y). */
+  horizontal: boolean
+  /** The one unstacked bar series on its grid: its bars carry their value. */
+  labelled: boolean
+  /** The first bar series on its grid: it draws the ground strip at zero. */
+  grounded: boolean
+}
+
+const index = (value: unknown): number => (typeof value === "number" ? value : 0)
+
+/**
+ * Square bars with an ink outline; segments of a stack take the thinner seam.
+ * The grounded series draws the ground strip along the baseline, over the
+ * bars' feet; a labelled series prints its value past each bar's end (the
+ * binding sets the formatter), a negative bar's past its lower end.
+ */
+function styleBar(series: Obj, theme: ChartTheme, place: BarPlace): void {
   const stacked = series.stack !== undefined && series.stack !== null
   set(series, "itemStyle", { borderColor: theme.ink, borderWidth: stacked ? SEAM : MARK, borderRadius: 0 })
+  if (place.grounded) {
+    const at = place.horizontal ? "xAxis" : "yAxis"
+    series.markLine = {
+      silent: true,
+      symbol: "none",
+      animation: false,
+      label: { show: false },
+      lineStyle: { type: "solid" },
+      data: [
+        { [at]: 0, lineStyle: { color: theme.ink, width: GROUND_INK } },
+        { [at]: 0, lineStyle: { color: theme.steelLight, width: GROUND_STEEL } },
+      ],
+    }
+  }
+  if (!place.labelled) return
+  const outward = place.horizontal ? "right" : "top"
+  const inward = place.horizontal ? "left" : "bottom"
+  set(series, "label", { show: true, position: outward, fontFamily: CHART_FONT, fontSize: AMOUNT_SIZE, color: theme.muted })
+  set(series, "labelLayout", { hideOverlap: true })
+  series.data = asList<unknown>(series.data).map((item) => {
+    const value = item && typeof item === "object" ? (item as Obj).value : item
+    if (typeof value !== "number" || value >= 0) return item
+    const box = item && typeof item === "object" ? (item as Obj) : { value }
+    return { ...box, label: { ...((box.label as Obj | undefined) ?? {}), position: inward } }
+  })
 }
 
 /**
@@ -136,6 +181,28 @@ function styleSankey(series: Obj, theme: ChartTheme): void {
   series.returnStyle = { ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE }
 }
 
+/** Where each bar series sits, read off the axes it is bound to. */
+function placeBars(option: Obj): Map<Obj, BarPlace> {
+  const xAxes = asList<Obj>(option.xAxis)
+  const yAxes = asList<Obj>(option.yAxis)
+  const bars = asList<Obj>(option.series).filter((s) => s.type === "bar")
+  const gridOf = (s: Obj) => `${index(s.xAxisIndex)}:${index(s.yAxisIndex)}`
+  const count = new Map<string, number>()
+  for (const s of bars) count.set(gridOf(s), (count.get(gridOf(s)) ?? 0) + 1)
+  const seen = new Set<string>()
+  const places = new Map<Obj, BarPlace>()
+  for (const s of bars) {
+    const grid = gridOf(s)
+    const x = xAxes[index(s.xAxisIndex)]
+    const y = yAxes[index(s.yAxisIndex)]
+    const horizontal = x?.type === "value" && y?.type === "category"
+    const stacked = s.stack !== undefined && s.stack !== null
+    places.set(s, { horizontal, labelled: count.get(grid) === 1 && !stacked, grounded: !seen.has(grid) })
+    seen.add(grid)
+  }
+  return places
+}
+
 /** Sets the house chrome on `option` for `theme`, in place. */
 export function applyHouseStyle(option: Obj, theme: ChartTheme): void {
   set(option, "textStyle", text(theme))
@@ -143,8 +210,16 @@ export function applyHouseStyle(option: Obj, theme: ChartTheme): void {
   for (const legend of asList<Obj>(option.legend)) styleLegend(legend, theme)
   for (const title of asList<Obj>(option.title)) styleTitle(title, theme)
   if (option.tooltip && typeof option.tooltip === "object") styleTooltip(option.tooltip as Obj, theme)
+  const places = placeBars(option)
   for (const series of asList<Obj>(option.series)) {
-    if (series.type === "bar") styleBar(series, theme)
+    if (series.type === "bar") styleBar(series, theme, places.get(series) ?? { horizontal: false, labelled: false, grounded: false })
     else if (series.type === "sankey") styleSankey(series, theme)
+  }
+  // the ground strip stands in for the category axis' spine
+  for (const [series, place] of places) {
+    if (!place.grounded) continue
+    const axes = place.horizontal ? asList<Obj>(option.yAxis) : asList<Obj>(option.xAxis)
+    const axis = axes[index(place.horizontal ? series.yAxisIndex : series.xAxisIndex)]
+    if (axis?.type === "category") axis.axisLine = { show: false }
   }
 }

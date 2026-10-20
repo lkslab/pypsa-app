@@ -18,6 +18,37 @@ export function formatCompact(value: number): string {
   return value.toLocaleString("en-US", { maximumSignificantDigits: 3 })
 }
 
+/** Whether the SI prefix of `unit` can move with a value's magnitude. */
+export function isScalable(unit: string): boolean {
+  return SCALABLE.test(unit.trim())
+}
+
+/** A unit as it is lettered: the record's `t_co2` reads "t CO₂". */
+export function displayUnit(unit: string): string {
+  return unit.replace(/_co2$/i, " CO₂")
+}
+
+/** The SI prefix step (0 for none, 1 for k, …) that puts `magnitude` between 1 and 1000 in `prefix` units. */
+function prefixStep(magnitude: number, prefix: string): number {
+  const exponent = EXPONENT[prefix] + Math.floor(Math.log10(magnitude))
+  return Math.min(Math.max(Math.floor(exponent / 3), 0), PREFIXES.length - 1)
+}
+
+/**
+ * One scale for a whole axis: the prefix that fits its largest magnitude, so
+ * ticks read 20, 40, 60 under "Mt CO₂" rather than 2e7, 4e7, 6e7 under
+ * "t_co2". `divisor` is what a value in the axis' own unit is divided by to
+ * read in `unit`; both are the identity for a unit the prefix cannot move.
+ */
+export function axisScale(magnitude: number, unit: string | null | undefined): { divisor: number; unit: string } {
+  const shown = unit ? displayUnit(unit) : ""
+  const match = unit ? SCALABLE.exec(unit.trim()) : null
+  if (!match || !Number.isFinite(magnitude) || magnitude <= 0) return { divisor: 1, unit: shown }
+  const [, prefix, base, rest = ""] = match
+  const step = prefixStep(magnitude, prefix)
+  return { divisor: 10 ** (step * 3 - EXPONENT[prefix]), unit: displayUnit(`${PREFIXES[step]}${base}${rest}`) }
+}
+
 /**
  * `value unit`, the unit's SI prefix moved so the number reads between 1 and
  * 1000 where the unit allows it (`1234 MWh` -> `1.23 GWh`); other units keep
@@ -26,10 +57,9 @@ export function formatCompact(value: number): string {
 export function formatQuantity(value: number, unit: string | null | undefined): string {
   if (!Number.isFinite(value)) return ""
   const match = unit ? SCALABLE.exec(unit.trim()) : null
-  if (!match || value === 0) return unit ? `${formatCompact(value)} ${unit}` : formatCompact(value)
+  if (!match || value === 0) return unit ? `${formatCompact(value)} ${displayUnit(unit)}` : formatCompact(value)
   const [, prefix, base, rest = ""] = match
-  const exponent = EXPONENT[prefix] + Math.floor(Math.log10(Math.abs(value)))
-  const step = Math.min(Math.max(Math.floor(exponent / 3), 0), PREFIXES.length - 1)
+  const step = prefixStep(Math.abs(value), prefix)
   const scaled = value / 10 ** (step * 3 - EXPONENT[prefix])
-  return `${formatCompact(scaled)} ${PREFIXES[step]}${base}${rest}`
+  return `${formatCompact(scaled)} ${displayUnit(`${PREFIXES[step]}${base}${rest}`)}`
 }

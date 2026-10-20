@@ -5,7 +5,7 @@
  */
 import type { ECharts, EChartsOption } from "echarts"
 import { inkOn } from "@/lib/registry/colour"
-import { formatQuantity } from "./format"
+import { axisScale, displayUnit, formatCompact, formatQuantity, isScalable } from "./format"
 import { applyHouseStyle } from "./house-style"
 import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout"
 
@@ -107,9 +107,10 @@ interface SeriesEntry extends StyledItem {
   colorBy?: string
   lineStyle?: { color?: unknown; [key: string]: unknown }
   areaStyle?: { color?: unknown; [key: string]: unknown }
-  label?: { formatter?: unknown; [key: string]: unknown }
+  label?: { formatter?: unknown; show?: unknown; [key: string]: unknown }
   upperLabel?: { formatter?: unknown; [key: string]: unknown }
   data?: unknown
+  stack?: unknown
   links?: unknown
   /** A sankey's cut loop edges, drawn as return arcs by the client (`sankey-returns.ts`). */
   returns?: unknown
@@ -132,6 +133,8 @@ interface GraphLink {
 interface AxisEntry {
   type?: string
   name?: string
+  min?: unknown
+  max?: unknown
   axisLabel?: { formatter?: unknown; [key: string]: unknown }
   [key: string]: unknown
 }
@@ -200,6 +203,53 @@ export function formatTick(value: number): string {
   const abs = Math.abs(value)
   if (abs < 1e-4 || abs >= 1e6) return value.toExponential(1).replace(/\.0e/, "e").replace("e+", "e")
   return value.toLocaleString("en-US", { maximumFractionDigits: 4 })
+}
+
+const axisIndex = (v: unknown) => (typeof v === "number" ? v : 0)
+const isValueAxis = (a: AxisEntry | undefined) => a !== undefined && (a.type === "value" || a.type === "log")
+
+/** The number a cartesian data item carries: the item, its `value`, or the last entry of a pair. */
+function itemNumber(item: unknown): number | undefined {
+  const raw = item && typeof item === "object" && !Array.isArray(item) ? (item as { value?: unknown }).value : item
+  const v = Array.isArray(raw) ? raw[raw.length - 1] : raw
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined
+}
+
+/**
+ * The largest magnitude each value axis has to show: the series bound to it
+ * (stacks summed per sign and slot) and an extent the compiler fixed on it.
+ */
+function axisMagnitudes(option: Record<string, unknown>, xAxes: AxisEntry[], yAxes: AxisEntry[]): Map<AxisEntry, number> {
+  const out = new Map<AxisEntry, number>()
+  const bump = (axis: AxisEntry, v: number) => out.set(axis, Math.max(out.get(axis) ?? 0, Math.abs(v)))
+  const stacks = new Map<string, { axis: AxisEntry; up: number[]; down: number[] }>()
+  for (const entry of asList<SeriesEntry>(option.series)) {
+    if (entry.type !== "bar" && entry.type !== "line" && entry.type !== "scatter") continue
+    const y = yAxes[axisIndex(entry.yAxisIndex)]
+    const x = xAxes[axisIndex(entry.xAxisIndex)]
+    const axis = isValueAxis(y) ? y : isValueAxis(x) ? x : undefined
+    if (!axis) continue
+    const stack = typeof entry.stack === "string" ? entry.stack : undefined
+    const slot = stack ? stacks.get(`${stack}:${yAxes.indexOf(y)}:${xAxes.indexOf(x)}`) : undefined
+    const sums = stack && !slot ? { axis, up: [], down: [] } : slot
+    if (stack && sums && !slot) stacks.set(`${stack}:${yAxes.indexOf(y)}:${xAxes.indexOf(x)}`, sums)
+    asList<unknown>(entry.data).forEach((item, i) => {
+      const v = itemNumber(item)
+      if (v === undefined) return
+      if (!sums) {
+        bump(axis, v)
+        return
+      }
+      const side = v < 0 ? sums.down : sums.up
+      side[i] = (side[i] ?? 0) + v
+    })
+  }
+  for (const { axis, up, down } of stacks.values()) for (const v of [...up, ...down]) if (v !== undefined) bump(axis, v)
+  for (const axis of [...xAxes, ...yAxes]) {
+    if (!isValueAxis(axis)) continue
+    for (const edge of [axis.min, axis.max]) if (typeof edge === "number") bump(axis, edge)
+  }
+  return out
 }
 
 /** Whether any data item (or a treemap child of one) names its own colorKey. */
@@ -404,6 +454,16 @@ function tooltipFormatter(
   const fill = (p: TooltipParams, axisTriggered = false) => {
     const values = pointValues(p, axisTriggered)
     const number = values.map(formatNumber).join(" / ")
+    // 1,060,000,000 t_co2 reads 1,060 Mt CO₂ at the tooltip's own precision; a
+    // unit the prefix cannot move keeps its plain number
+    const amountOf = (unit: string) => {
+      if (unit && isScalable(unit) && values.every((v) => typeof v === "number")) {
+        const scale = axisScale(Math.max(...values.map((v) => Math.abs(v as number))), unit)
+        const scaled = values.map((v) => formatNumber((v as number) / scale.divisor)).join(" / ")
+        return `<b>${scaled}</b> ${escapeHtml(scale.unit)}`
+      }
+      return `<b>${number}</b>${unit ? ` ${escapeHtml(displayUnit(unit))}` : ""}`
+    }
     const series = shown(p.seriesName ?? "")
     const name = shown(itemName(p))
     if (template) {
@@ -414,8 +474,7 @@ function tooltipFormatter(
         .replace(/\{d\}/g, p.percent == null ? "" : formatNumber(p.percent))
         .replace(/\n/g, "<br/>")
     }
-    const unit = unitFor(p)
-    const amount = `<b>${number}</b>${unit ? ` ${escapeHtml(unit)}` : ""}`
+    const amount = amountOf(unitFor(p))
     const detail = itemDetail(p)
     const tail = detail ? `<br/>${muted(detail)}` : ""
     if (p.percent != null) return `${p.marker ?? ""}${name} ${amount} (${formatNumber(p.percent)}%)${tail}`
@@ -638,9 +697,21 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     const ids = notes.get(value)
     return ids?.length ? ids.map(nameFor).join(", ") : ""
   }
+  // One tick scale per value axis: the prefix its largest magnitude calls for
+  // moves into the axis name (2e7 under "t_co2" reads 20 under "Mt CO₂"); the
+  // tooltip keeps the raw unit and scales each amount on its own.
+  const magnitudes = axisMagnitudes(option, asList<AxisEntry>(option.xAxis), asList<AxisEntry>(option.yAxis))
+  const rawUnits = new Map<AxisEntry, string>()
+  const scales = new Map<AxisEntry, { divisor: number; unit: string }>()
   for (const axis of axes) {
-    if ((axis.type === "value" || axis.type === "log") && axis.axisLabel?.formatter === undefined) {
-      axis.axisLabel = { ...axis.axisLabel, formatter: (value: number) => formatTick(value) }
+    if (axis.type === "value" || axis.type === "log") {
+      const scale = axisScale(magnitudes.get(axis) ?? 0, axis.name)
+      rawUnits.set(axis, axis.name ?? "")
+      scales.set(axis, scale)
+      if (axis.name !== undefined) axis.name = scale.unit
+      if (axis.axisLabel?.formatter === undefined) {
+        axis.axisLabel = { ...axis.axisLabel, formatter: (value: number) => formatTick(value / scale.divisor) }
+      }
     }
     if (axis.type === "category" && axis.axisLabel?.formatter === undefined) {
       const label = axis.axisLabel as { width?: unknown; fontSize?: unknown } | undefined
@@ -664,9 +735,8 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   // Unit is the name of the value axis the series reads, y axes first so a named numeric x axis never wins.
   const xAxes = asList<AxisEntry>(option.xAxis)
   const yAxes = asList<AxisEntry>(option.yAxis)
-  const isValue = (a: AxisEntry | undefined) => a !== undefined && (a.type === "value" || a.type === "log")
-  const valueAxisNames = [...yAxes, ...xAxes].filter(isValue).map((a) => a.name ?? "")
-  const axisIndex = (v: unknown) => (typeof v === "number" ? v : 0)
+  const isValue = isValueAxis
+  const valueAxisNames = [...yAxes, ...xAxes].filter(isValue).map((a) => rawUnits.get(a) ?? a.name ?? "")
   // A tick's own unit wins over its value axis name: the category is the
   // axis-triggered header, or the point's own category value.
   const tickUnit = (p: TooltipParams, category: AxisEntry | undefined) => {
@@ -684,7 +754,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       const own = isValue(y) ? y : isValue(x) ? x : undefined
       const tick = tickUnit(p, own === y ? x : y)
       if (tick) return tick
-      if (own) return own.name ?? ""
+      if (own) return rawUnits.get(own) ?? own.name ?? ""
     }
     return valueAxisNames.find(Boolean) ?? ""
   }
@@ -698,6 +768,21 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   if (style.theme) {
     applyTheme(option, style.theme)
     applyHouseStyle(option, style.theme)
+  }
+  // The value a labelled bar prints (the house style switched the label on), in its axis' tick scale.
+  for (const entry of series) {
+    if (entry.type !== "bar" || entry.label?.show !== true || entry.label.formatter !== undefined) continue
+    const y = yAxes[axisIndex(entry.yAxisIndex)]
+    const x = xAxes[axisIndex(entry.xAxisIndex)]
+    const own = isValue(y) ? y : isValue(x) ? x : undefined
+    const divisor = (own && scales.get(own)?.divisor) || 1
+    entry.label = {
+      ...entry.label,
+      formatter: (p: { value?: unknown }) => {
+        const v = itemNumber(p.value)
+        return v === undefined ? "" : formatCompact(v / divisor)
+      },
+    }
   }
 
   // Light house defaults for a model-authored option that set none.

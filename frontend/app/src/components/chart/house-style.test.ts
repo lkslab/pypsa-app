@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest"
 import type { ChartTheme } from "./figure-spec"
-import { AMOUNT_SIZE, applyHouseStyle, CHART_FONT, EMPHASIS, FONT_SIZE, HALO, HOUSE_DEFAULTS, MARK, OUTLINE, SEAM } from "./house-style"
+import {
+  AMOUNT_SIZE,
+  applyHouseStyle,
+  CHART_FONT,
+  EMPHASIS,
+  FONT_SIZE,
+  GROUND_INK,
+  GROUND_STEEL,
+  HALO,
+  HOUSE_DEFAULTS,
+  MARK,
+  OUTLINE,
+  SEAM,
+} from "./house-style"
 
 const theme: ChartTheme = {
   categorical: ["#111111"],
@@ -98,5 +111,65 @@ describe("applyHouseStyle", () => {
     })
     expect((sankey.data as Obj[])[0].itemStyle).toEqual({ color: "#abcdef" })
     expect(option.tooltip).toMatchObject({ trigger: "item", formatter: "{b}", backgroundColor: theme.surface, borderColor: theme.steelLight })
+  })
+
+  it("grounds a lone bar series on a strip at zero, labels its bars and drops the category spine", () => {
+    const option: Obj = {
+      xAxis: { type: "category", data: ["a", "b", "c"] },
+      yAxis: { type: "value", name: "t_co2" },
+      series: [{ type: "bar", name: "total", data: [{ name: "a", value: 5 }, { name: "b", value: -2 }, 3] }],
+    }
+    applyHouseStyle(option, theme)
+    const [bars] = option.series as Obj[]
+    expect(bars.markLine).toEqual({
+      silent: true,
+      symbol: "none",
+      animation: false,
+      label: { show: false },
+      lineStyle: { type: "solid" },
+      data: [
+        { yAxis: 0, lineStyle: { color: theme.ink, width: GROUND_INK } },
+        { yAxis: 0, lineStyle: { color: theme.steelLight, width: GROUND_STEEL } },
+      ],
+    })
+    expect(bars.label).toEqual({ show: true, position: "top", fontFamily: CHART_FONT, fontSize: AMOUNT_SIZE, color: theme.muted })
+    expect(bars.labelLayout).toEqual({ hideOverlap: true })
+    // a negative bar prints its value past its lower end; the others keep their items as they were
+    expect(bars.data).toEqual([{ name: "a", value: 5 }, { name: "b", value: -2, label: { position: "bottom" } }, 3])
+    expect((option.xAxis as Obj).axisLine).toEqual({ show: false })
+    expect((option.yAxis as Obj).axisLine).toEqual({ show: false })
+  })
+
+  it("lays the strip and labels along x on horizontal bars", () => {
+    const option: Obj = {
+      xAxis: { type: "value", name: "MWh" },
+      yAxis: { type: "category", data: ["a"], inverse: true },
+      series: [{ type: "bar", name: "total", data: [-4] }],
+    }
+    applyHouseStyle(option, theme)
+    const [bars] = option.series as Obj[]
+    expect((bars.markLine as { data: Obj[] }).data.map((d) => d.xAxis)).toEqual([0, 0])
+    expect(bars.label).toMatchObject({ show: true, position: "right" })
+    expect(bars.data).toEqual([{ value: -4, label: { position: "left" } }])
+    expect((option.yAxis as Obj).axisLine).toEqual({ show: false })
+    expect((option.xAxis as Obj).axisLine).toEqual({ show: false })
+  })
+
+  it("labels no bar of a stack or of several series on one grid, and grounds each grid once", () => {
+    const option: Obj = {
+      xAxis: [{ type: "category", data: ["a"] }, { type: "category", data: ["a"], gridIndex: 1 }],
+      yAxis: [{ type: "value" }, { type: "value", gridIndex: 1 }],
+      series: [
+        { type: "bar", name: "x", stack: "total-0", data: [1] },
+        { type: "bar", name: "y", stack: "total-0", data: [2] },
+        { type: "bar", name: "x", data: [1], xAxisIndex: 1, yAxisIndex: 1 },
+        { type: "bar", name: "y", data: [2], xAxisIndex: 1, yAxisIndex: 1 },
+      ],
+    }
+    applyHouseStyle(option, theme)
+    const series = option.series as Obj[]
+    expect(series.map((s) => s.markLine !== undefined)).toEqual([true, false, true, false])
+    expect(series.map((s) => s.label)).toEqual([undefined, undefined, undefined, undefined])
+    expect((option.xAxis as Obj[]).map((a) => a.axisLine)).toEqual([{ show: false }, { show: false }])
   })
 })

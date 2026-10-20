@@ -708,4 +708,82 @@ describe("bindFigure colorKey and layout", () => {
     expect(hashed).toMatch(/^map-/)
     expect((out.option.geo as { map: string }).map).toBe(hashed)
   })
+
+  it("scales a value axis once to the prefix its largest bar needs, and the bar labels with it", () => {
+    const theme = {
+      categorical: ["#111111"],
+      sequential: ["#000000", "#ffffff"],
+      diverging: ["#000000", "#ffffff"],
+      ink: "#123456",
+      muted: "#888888",
+      grid: "#dddddd",
+      axis: "#cccccc",
+      land: "#eeeeee",
+      landBorder: "#bbbbbb",
+      surface: "#fafafa",
+      steel: "#9a9a9a",
+      steelLight: "#c9c9c9",
+      pale: "#e8e8e8",
+      accents: ["#111111"],
+    }
+    const input: FigureSpec = {
+      version: 1,
+      option: {
+        xAxis: { type: "category", data: ["oil", "dac"] },
+        yAxis: { type: "value", name: "t_co2" },
+        tooltip: { trigger: "axis" },
+        series: [{ type: "bar", name: "total", data: [{ name: "oil", value: 1.06e8 }, { name: "dac", value: -1.25e7 }] }],
+      },
+      datasets: {},
+    }
+    const out = bindFigure(input, { ...plain, theme }).option as {
+      yAxis: { name: string; axisLabel: { formatter: (v: number) => string } }
+      tooltip: { formatter: (p: unknown) => string }
+      series: Array<{ label: { show: boolean; formatter: (p: { value: unknown }) => string } }>
+    }
+    expect(out.yAxis.name).toBe("Mt CO₂")
+    expect(out.yAxis.axisLabel.formatter(2e7)).toBe("20")
+    expect(out.yAxis.axisLabel.formatter(-1.25e7)).toBe("-12.5")
+    expect(out.series[0].label.show).toBe(true)
+    expect(out.series[0].label.formatter({ value: 1.06e8 })).toBe("106")
+    expect(out.series[0].label.formatter({ value: -1.25e7 })).toBe("-12.5")
+    // the tooltip keeps the raw unit and its own precision, scaled on its own
+    const html = out.tooltip.formatter([
+      { seriesName: "total", name: "oil", value: 1.0612e8, marker: "", axisValueLabel: "oil", axisType: "xAxis.category", seriesType: "bar" },
+    ])
+    expect(html).toContain("<b>106.12</b> Mt CO₂")
+  })
+
+  it("leaves a value axis in a unit the prefix cannot move as it is", () => {
+    const input: FigureSpec = {
+      version: 1,
+      option: {
+        xAxis: { type: "category", data: ["a"] },
+        yAxis: { type: "value", name: "EUR/MWh" },
+        series: [{ type: "bar", name: "total", data: [2.5e6] }],
+      },
+      datasets: {},
+    }
+    const out = bindFigure(input, plain).option as { yAxis: { name: string; axisLabel: { formatter: (v: number) => string } } }
+    expect(out.yAxis.name).toBe("EUR/MWh")
+    expect(out.yAxis.axisLabel.formatter(2.5e6)).toBe("2.5e6")
+  })
+
+  it("scales a stacked axis by the stack's height, not its tallest segment", () => {
+    const input: FigureSpec = {
+      version: 1,
+      option: {
+        xAxis: { type: "category", data: ["a"] },
+        yAxis: { type: "value", name: "MWh" },
+        series: [
+          { type: "bar", name: "x", stack: "total", data: [600] },
+          { type: "bar", name: "y", stack: "total", data: [600] },
+        ],
+      },
+      datasets: {},
+    }
+    const out = bindFigure(input, plain).option as { yAxis: { name: string; axisLabel: { formatter: (v: number) => string } } }
+    expect(out.yAxis.name).toBe("GWh")
+    expect(out.yAxis.axisLabel.formatter(1000)).toBe("1")
+  })
 })

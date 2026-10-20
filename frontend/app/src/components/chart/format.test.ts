@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatCompact, formatQuantity } from "./format"
+import { axisScale, displayUnit, formatCompact, formatQuantity, isScalable } from "./format"
 
 describe("formatCompact", () => {
   it("prints three significant digits with separators", () => {
@@ -21,7 +21,7 @@ describe("formatQuantity", () => {
     expect(formatQuantity(2156758815, "MWh")).toBe("2.16 PWh")
     expect(formatQuantity(620, "GWh")).toBe("620 GWh")
     expect(formatQuantity(0.5, "GW")).toBe("500 MW")
-    expect(formatQuantity(3.2e6, "t_co2")).toBe("3.2 Mt_co2")
+    expect(formatQuantity(3.2e6, "t_co2")).toBe("3.2 Mt CO₂")
     expect(formatQuantity(5e6, "kW")).toBe("5 GW")
   })
 
@@ -29,5 +29,38 @@ describe("formatQuantity", () => {
     expect(formatQuantity(1234567, "EUR")).toBe("1,230,000 EUR")
     expect(formatQuantity(42, null)).toBe("42")
     expect(formatQuantity(0, "MWh")).toBe("0 MWh")
+  })
+})
+
+describe("displayUnit and isScalable", () => {
+  it("letters the record's co2 suffix and leaves other units alone", () => {
+    expect(displayUnit("t_co2")).toBe("t CO₂")
+    expect(displayUnit("Mt_CO2")).toBe("Mt CO₂")
+    expect(displayUnit("MWh_el")).toBe("MWh_el")
+    expect(displayUnit("EUR/MWh")).toBe("EUR/MWh")
+  })
+
+  it("knows which units a prefix can move", () => {
+    expect(isScalable("MWh")).toBe(true)
+    expect(isScalable("t_co2")).toBe(true)
+    expect(isScalable(" GW ")).toBe(true)
+    expect(isScalable("EUR")).toBe(false)
+    expect(isScalable("EUR/MWh")).toBe(false)
+  })
+})
+
+describe("axisScale", () => {
+  it("picks one prefix for the axis from its largest magnitude", () => {
+    expect(axisScale(1.06e8, "t_co2")).toEqual({ divisor: 1e6, unit: "Mt CO₂" })
+    expect(axisScale(2156758815, "MWh")).toEqual({ divisor: 1e9, unit: "PWh" })
+    expect(axisScale(0.5, "GW")).toEqual({ divisor: 1e-3, unit: "MW" })
+    expect(axisScale(620, "GWh")).toEqual({ divisor: 1, unit: "GWh" })
+  })
+
+  it("is the identity for a unit the prefix cannot move, or nothing to show", () => {
+    expect(axisScale(1234567, "EUR")).toEqual({ divisor: 1, unit: "EUR" })
+    expect(axisScale(0, "MWh")).toEqual({ divisor: 1, unit: "MWh" })
+    expect(axisScale(5, "")).toEqual({ divisor: 1, unit: "" })
+    expect(axisScale(5, null)).toEqual({ divisor: 1, unit: "" })
   })
 })

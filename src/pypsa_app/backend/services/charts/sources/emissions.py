@@ -241,7 +241,10 @@ def _from_factors(
         raise StatisticsResultTooLargeError(len(frame), MAX_ROWS)
     if frame.empty:
         listed = ", ".join(sorted(factors))
-        msg = f"no generator of {listed} dispatched in the window; nothing emitted"
+        msg = (
+            f"nothing emitted: no generator of {listed} (the carriers with an "
+            "emission factor) dispatched in the window"
+        )
         raise ChartRenderError(msg)
     if "scenario" in frame and (frame["scenario"] != frame["scenario"].iloc[0]).any():
         msg = (
