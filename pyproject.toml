@@ -77,10 +77,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Server mode backend: PostgreSQL and Redis (sessions + cache).
+# Server mode backend: PostgreSQL, OIDC SSO and Sentry.
 server = [
     "psycopg2-binary>=2.9,<3",
-    "redis>=6.4,<9",
     # OIDC SSO needs discovery, PKCE code flow and ID-token validation.
     # Capped below 1.8 since that release makes authlib.integrations.httpx_client
     # prefer the separate httpx2 package (pulled in transitively by the agent

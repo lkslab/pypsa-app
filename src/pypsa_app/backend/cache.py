@@ -8,15 +8,10 @@ import logging
 from functools import lru_cache
 from typing import Any, TypedDict, cast
 
+import redis
+
 from pypsa_app.backend.observability.health import Check, healthy, unhealthy
 from pypsa_app.backend.settings import settings
-
-try:
-    import redis
-
-    REDIS_AVAILABLE = True
-except ImportError:
-    REDIS_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
 
@@ -45,9 +40,8 @@ class CacheService:
         """The cached JSON for a key, or None when there is nothing stored.
 
         A Redis outage reads as a miss. redis.from_url only builds a lazy pool,
-        so the constructor cannot tell whether the server is reachable and the
-        fallback to DummyCacheService never fires for a server that went away
-        later. Without this, a blip would 500 every cached endpoint.
+        so the constructor cannot tell whether the server is reachable. Without
+        this, a blip would 500 every cached endpoint.
         """
         try:
             cached_data = self.redis_client.get(key)
@@ -125,7 +119,7 @@ class CacheService:
 
 
 class DummyCacheService:
-    """No-op cache used in local mode and when Redis is unavailable."""
+    """No-op cache for local mode."""
 
     def get(self, key: str) -> Any:  # noqa: ARG002 matches CacheService interface
         return None
@@ -147,23 +141,12 @@ class DummyCacheService:
 def get_cache_service() -> CacheService | DummyCacheService:
     """The process's cache, connected on first use.
 
-    Local mode never caches. Server mode uses Redis and degrades to a no-op
-    cache when Redis is missing or unreachable. Deferred rather than built at
-    import, so a caller can settle the configuration first.
+    Local mode never caches; server mode uses Redis. Deferred rather than built
+    at import, so a caller can settle the configuration first.
     """
     if not settings.redis_enabled:
         return DummyCacheService()
-    if not REDIS_AVAILABLE:
-        logger.warning("Redis not available - using dummy cache")
-        return DummyCacheService()
-    try:
-        return CacheService()
-    except Exception:
-        logger.exception(
-            "Failed to initialize Redis cache at %s, falling back to no cache",
-            settings.redis_url,
-        )
-        return DummyCacheService()
+    return CacheService()
 
 
 class CacheProbe:

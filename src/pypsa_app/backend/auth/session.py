@@ -7,27 +7,13 @@ from typing import Any, cast
 from urllib.parse import urlparse
 from uuid import UUID
 
+import redis
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from starlette.requests import Request
 from starlette.responses import Response
 
-from pypsa_app.backend.cache import REDIS_AVAILABLE
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
-
-if REDIS_AVAILABLE:
-    import redis
-
-try:
-    from redis.exceptions import ConnectionError as RedisConnectionError
-    from redis.exceptions import TimeoutError as RedisTimeoutError
-except ImportError:
-    # redis ships in the `full` extra. Without it there is no session store to
-    # go down, so these only need to be types an except clause can name.
-    class RedisConnectionError(Exception):  # type: ignore[no-redef]
-        """Placeholder for redis.exceptions.ConnectionError."""
-
-    class RedisTimeoutError(Exception):  # type: ignore[no-redef]
-        """Placeholder for redis.exceptions.TimeoutError."""
-
 
 # A store outage that a caller may choose to tolerate. redis-py's ConnectionError
 # descends from RedisError, not the builtin, so the builtin would catch nothing.
@@ -41,8 +27,8 @@ class SessionStore:
 
     def __init__(self) -> None:
         """Initialize Redis connection for sessions"""
-        if not REDIS_AVAILABLE:
-            msg = "Redis is required for authentication but is not installed"
+        if not settings.redis_enabled:
+            msg = "the session store needs Redis, which this mode does not run"
             raise RuntimeError(msg)
 
         # redis-py types sync client methods as Awaitable | Any. Annotate as Any
