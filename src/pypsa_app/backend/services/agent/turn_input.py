@@ -176,8 +176,7 @@ def build_turn_input(
     db: Session, message: AgentMessage, networks: list[dict[str, str]]
 ) -> TurnInput:
     """Assemble the input of the turn ``message`` opens, claiming any settled monitor,
-    so
-    the caller commits."""
+    so the caller commits."""
     session = db.get(AgentSession, message.session_id)
     if session is None:
         msg = "Session not found"

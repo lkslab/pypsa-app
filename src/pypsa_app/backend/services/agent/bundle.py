@@ -381,9 +381,10 @@ def _verify_file(project: Project, relpath: str) -> Path | None:
     """The verify path resolved inside the project workdir, `None` when missing or
     refused."""
     try:
-        return resolve_workdir_file(project, relpath)
+        resolved = resolve_workdir_file(project, relpath)
     except (NotFoundError, ForbiddenError):
         return None
+    return resolved if resolved.is_file() else None
 
 
 def _pick_network(
@@ -429,12 +430,9 @@ def _pick_network(
     return checks, None
 
 
-def _current_record(project: Project, relpath: str) -> Path | None:
-    """The record converted from the source at `relpath`, only when it was
-    converted from the source's current stat."""
-    source_path = _verify_file(project, relpath)
-    if source_path is None:
-        return None
+def _current_record(project: Project, source_path: Path, relpath: str) -> Path | None:
+    """The record converted from the source at `source_path`, only when it was
+    converted from the source's current stat. `relpath` keys the stamp."""
     try:
         stat = source_path.stat()
     except FileNotFoundError:
@@ -464,7 +462,7 @@ def _settle_completed(
     checks, picked = _pick_network(project, manifest.get("verify") or [])
     if picked is not None:
         stage, network_path, relpath = picked
-        record = _current_record(project, relpath)
+        record = _current_record(project, network_path, relpath)
         profile = profile_for_url(project.workflow_url)
         checks.merge(
             check_network_asserts(

@@ -76,6 +76,7 @@ def set_verdict(
     try:
         db.commit()
     except IntegrityError:
+        # Losing the concurrent-insert race is the refused compare-and-set.
         db.rollback()
 
 

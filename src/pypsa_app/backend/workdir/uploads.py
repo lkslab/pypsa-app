@@ -167,7 +167,7 @@ def _staged_file(directory: Path) -> Path | None:
     """The one regular file of a staging dir, None when it holds none."""
     try:
         return next((child for child in directory.iterdir() if child.is_file()), None)
-    except OSError:
+    except FileNotFoundError:
         return None
 
 
@@ -192,7 +192,7 @@ def list_staged_uploads(project: Project) -> list[StagedUpload]:
             continue
         try:
             staged_at = path.stat().st_mtime
-        except OSError:
+        except FileNotFoundError:
             continue
         found.append(StagedUpload(directory.name, path.name, staged_at))
     return found

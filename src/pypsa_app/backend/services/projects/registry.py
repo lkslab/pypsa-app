@@ -1,7 +1,7 @@
 """Adopting a directory on this machine as a project.
 
-The checkout is never copied, cloned or have its git state moved, and a moved one
-reattaches by its identity file.
+The checkout is never copied or cloned and its git state is never moved, and a moved
+one reattaches by its identity file.
 """
 
 from __future__ import annotations

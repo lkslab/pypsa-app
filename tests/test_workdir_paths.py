@@ -337,9 +337,12 @@ def test_read_project_identity_round_trips_write_project_identity(store_env) -> 
 def test_write_project_identity_overwrites_a_stale_id(store_env) -> None:
     _db, _user, project = store_env
     ensure_app_dir(project)
-    stale = _detached(path=project.path)
+    stale_id = uuid.uuid4()
+    (app_dir(project) / "project.json").write_text(
+        json.dumps({"project_id": str(stale_id)})
+    )
+    assert read_project_identity(project_dir(project)) == stale_id
 
-    write_project_identity(stale)
     write_project_identity(project)
 
     assert read_project_identity(project_dir(project)) == project.id
@@ -362,6 +365,22 @@ def test_session_file_path_refuses_a_name_that_could_leave_the_session(
 
     with pytest.raises(UnprocessableError):
         session_file_path(project, uuid.UUID(_SESSION_ID), name)
+
+
+def test_session_file_path_refuses_an_empty_name(store_env) -> None:
+    _db, _user, project = store_env
+
+    with pytest.raises(UnprocessableError):
+        session_file_path(project, uuid.UUID(_SESSION_ID), "")
+
+
+def test_session_file_path_accepts_a_name_with_inner_dots(store_env) -> None:
+    _db, _user, project = store_env
+    sid = uuid.UUID(_SESSION_ID)
+
+    assert session_file_path(project, sid, "a..b.md") == (
+        session_dir(project, sid) / "a..b.md"
+    )
 
 
 def test_session_file_path_is_directly_under_the_session_dir(store_env) -> None:

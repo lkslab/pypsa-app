@@ -1055,6 +1055,33 @@ def test_settle_bundle_run_missing_solved_falls_back_to_prepared(
     assert manifest["verdict"] == "pass"
 
 
+def test_settle_bundle_run_directory_verify_path_is_artifact_missing(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = create_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    (project_dir(project) / "results" / "networks" / "solved.nc").mkdir(parents=True)
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(
+        project,
+        session.id,
+        1,
+        run,
+        verify=[{"stage": "solved", "path": "results/networks/solved.nc"}],
+    )
+
+    settle_bundle_run(db, run)
+
+    findings = read_manifest(project, session.id, 1)["findings"]
+    assert any(f["code"] == "artifact-missing" for f in findings)
+
+
 def test_settle_bundle_run_unconverted_network_fails_network_missing(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:

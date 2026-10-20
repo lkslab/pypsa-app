@@ -112,9 +112,9 @@ def resolve_visible(project: Project, rel_path: str, *, must_exist: bool) -> Pat
     """Resolve a key inside root, refusing escapes and dot-prefixed segments.
 
     The one sanctioned symlink, a leaf into `snakemake_cache_dir()`, returns its
-    resolved target so
-    a later symlink flip cannot retarget an open. Every other symlink is re-checked for
-    dot segments.
+    resolved target
+    so a later symlink flip cannot retarget an open. Every other symlink is re-checked
+    for dot segments.
     """
     root = project_dir(project)
     candidate = root / rel_path
@@ -222,9 +222,8 @@ def write_workdir_file(
     """Stream chunks to a key inside the workdir, creating parent dirs.
 
     Needs the checkout, since a write into an empty dir would block the clone. An
-    existing
-    symlink key is unlinked first, so the write never goes through it into the shared
-    cache.
+    existing symlink key is unlinked first, so the write never goes through it into
+    the shared cache.
     """
     root = project_dir(project)
     # Key first, so an escape is refused as one whether or not a clone exists.

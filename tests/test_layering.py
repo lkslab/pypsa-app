@@ -158,15 +158,12 @@ def _layout_literals(path: Path) -> set[str]:
 
 
 def _imports_app_dir(path: Path) -> bool:
-    """Whether `path` imports `APP_DIR` or reads `control.APP_DIR`."""
+    """Whether `path` imports `APP_DIR` or reads it as any module's attribute."""
     if _APP_DIR_IMPORT in imports_of(path):
         return True
     tree = ast.parse(path.read_text(), filename=str(path))
     return any(
-        isinstance(node, ast.Attribute)
-        and node.attr == "APP_DIR"
-        and isinstance(node.value, ast.Name)
-        and node.value.id == "control"
+        isinstance(node, ast.Attribute) and node.attr == "APP_DIR"
         for node in ast.walk(tree)
     )
 
@@ -208,6 +205,9 @@ def test_app_layout_scanner_reports_planted_violations(tmp_path: Path) -> None:
     (root / "backend" / "services" / "d.py").write_text(
         "from runner import control\nX = control.APP_DIR\n"
     )
+    (root / "backend" / "services" / "g.py").write_text(
+        "import runner.control as rc\nX = rc.APP_DIR\n"
+    )
     (root / "backend" / "workdir").mkdir()
     (root / "backend" / "workdir" / "e.py").write_text('X = ".record"\n')
     compute = root / "backend" / "services" / "runs" / "compute"
@@ -217,6 +217,7 @@ def test_app_layout_scanner_reports_planted_violations(tmp_path: Path) -> None:
         "pypsa_app/backend/services/a.py": {"APP_DIR"},
         "pypsa_app/backend/services/b.py": {"x/.pypsa-app/y"},
         "pypsa_app/backend/services/d.py": {"APP_DIR"},
+        "pypsa_app/backend/services/g.py": {"APP_DIR"},
     }
 
 

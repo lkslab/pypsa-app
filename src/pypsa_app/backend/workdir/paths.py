@@ -96,8 +96,7 @@ UPLOADS_DIR = "networks"
 
 def dir_holds_only_app_dir(path: Path) -> bool:
     """True when `path` is absent or holds nothing but the app-owned dir, an empty
-    `.git`
-    or an upload folder."""
+    `.git` or an upload folder."""
     if not path.is_dir():
         return True
     return all(
@@ -186,10 +185,9 @@ def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
 
 
 def session_file_path(project: Project, session_id: uuid.UUID, name: str) -> Path:
-    """A file directly under an agent session's dir, refusing a `name` with a slash,
-    `..`
-    or dot prefix."""
-    if "/" in name or ".." in name or name.startswith("."):
+    """A file directly under an agent session's dir, refusing an empty `name`, one
+    with a slash, or one with a dot prefix (which covers `..`)."""
+    if not name or "/" in name or name.startswith("."):
         msg = f"Invalid session file name: {name}"
         raise UnprocessableError(msg)
     return session_dir(project, session_id) / name
@@ -274,7 +272,7 @@ def _write_atomic(path: Path, text: str) -> None:
 
 
 def write_report_file(project: Project, report_id: uuid.UUID, text: str) -> None:
-    """Write a report's markdown body atomically, creating the reports dir if needed."""
+    """Write a report's markdown body, creating the app dir if needed."""
     ensure_app_dir(project)
     _write_atomic(report_file_path(project, report_id), text)
 

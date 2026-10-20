@@ -285,16 +285,12 @@ def upload_tasks(db: Session, project_id: uuid.UUID) -> dict[str, TaskStatus]:
     A staged upload converts under an `upload` or `upload_url` task whose payload
     names it; the newest task of an id wins.
     """
-    rows = db.scalars(
-        select(Task)
+    rows = db.execute(
+        select(Task.payload, Task.status)
         .where(
             Task.project_id == project_id,
             Task.kind.in_(["upload", "upload_url"]),
         )
         .order_by(Task.created_at)
     ).all()
-    return {
-        str(task.payload["upload_id"]): task.status
-        for task in rows
-        if isinstance(task.payload, dict) and "upload_id" in task.payload
-    }
+    return {str(payload["upload_id"]): status for payload, status in rows}
