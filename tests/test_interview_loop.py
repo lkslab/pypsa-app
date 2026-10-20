@@ -176,6 +176,7 @@ def _local_git_repo(tmp_path: Path) -> Path:
     (repo / "scripts" / "build_renewable_profiles.py").write_text(
         "cap = cfg['renewable']['onwind']['capacity_per_sqkm']\n"
     )
+    (repo / "pixi.lock").write_text("version: 6\n")
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
     subprocess.run(
         ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
@@ -184,9 +185,12 @@ def _local_git_repo(tmp_path: Path) -> Path:
 
 
 _PIXI_SHIM = f"""#!/bin/bash
-if [ "$2" = "python" ]; then
+if [ "$1" = "install" ]; then
   exit 0
 fi
+case " $* " in
+  *" python -c "*) exit 0 ;;
+esac
 mkdir -p "$(dirname "{PREPARED_PATH}")"
 cp "{FIXTURE_NETWORK}" "{PREPARED_PATH}"
 echo "snakemake starting"

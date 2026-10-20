@@ -330,6 +330,15 @@ def test_tilde_pixi_cache_dir_resolves_the_same_way(
     assert backend.pixi_cache_dir == f"{tmp_path}/.cache/pixi"
 
 
+def test_unset_pixi_cache_dir_defaults_under_remote_root(
+    shim_dir: Path, tmp_path: Path
+) -> None:
+    spec = _make_spec(tmp_path)
+    backend = SlurmSshComputeBackend(spec, SshSession(spec, tmp_path / "ssh"))
+
+    assert backend.pixi_cache_dir == f"{backend.remote_root}/.cache/pixi"
+
+
 def test_home_resolution_failure_is_a_500_naming_the_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

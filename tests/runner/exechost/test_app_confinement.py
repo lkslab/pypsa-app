@@ -6,7 +6,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.runner.exechost.helpers import SpawningTransport, backend, client, workdir
+from tests.runner.exechost.helpers import (
+    SpawningTransport,
+    backend,
+    backend_with_envs,
+    client,
+    env_store,
+    project_with_lock,
+    workdir,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -123,3 +131,16 @@ async def test_nul_byte_path_is_403(tmp_path: Path) -> None:
 
     assert run.status_code == 403
     assert job.status_code == 403
+
+
+async def test_ensure_env_workdir_outside_root_is_403(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    store, _ = env_store(tmp_path)
+    outside = project_with_lock(tmp_path, "outside")
+    async with client(backend_with_envs(store), projects_root=root) as http:
+        response = await http.post("/envs/ensure", json={"workdir": str(outside)})
+
+    assert response.status_code == 403
+    assert response.json()["error"] == "PathOutsideRootError"
+    assert not (tmp_path / "pixi" / "envs").exists()

@@ -121,8 +121,13 @@ async def snakemake_impl(
         # -n is prepended so a dry-run call can never become a real run. Targets
         # join the positionals in one "--" group, clear of any preceding nargs flag.
         parsed = replace(parsed, positionals=(*parsed.positionals, *(targets or ())))
+        try:
+            ref = await deps.envs.ensure_env(str(root))
+        except ExecutorError as e:
+            return {"error": e.detail}
         argv = (
-            ["pixi", "run", "snakemake", "-n"]
+            ["pixi", "run", "--manifest-path", ref.manifest_path, "--no-install"]
+            + ["snakemake", "-n"]
             + (["--configfile", configfile] if configfile else [])
             + render(parsed)
         )

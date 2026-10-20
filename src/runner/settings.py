@@ -8,16 +8,20 @@ the resolved value every caller uses.
 
 from __future__ import annotations
 
+import logging
 from pathlib import PurePosixPath
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from runner.models import vm_headroom_mib
+from runner.pixi import PixiLayout
 from runner.vmhost import host_cpu_count, host_memory_mib
 
 # Cache-dir-shaped fields: each must be an absolute path when set.
-_CACHE_DIR_FIELDS = ("cache_dir", "pixi_cache_dir", "download_cache_dir")
+_CACHE_DIR_FIELDS = ("cache_dir", "pixi_dir", "pixi_cache_dir", "download_cache_dir")
+
+logger = logging.getLogger(__name__)
 
 
 class VmSettings(BaseSettings):
@@ -42,11 +46,40 @@ class VmSettings(BaseSettings):
             "microvm runtime boots any of them."
         ),
     )
-    pixi_cache_dir: str | None = Field(
+    pixi_dir: str | None = Field(
         default=None,
         description=(
-            "Absolute path to the pixi package cache shared across every "
-            "VM. Required wherever a microvm runtime is configured."
+            "Absolute path to the pixi directory: `cache` holds the package "
+            "cache shared across every VM, `envs` the one installed "
+            "environment per lock hash. Required wherever a microvm runtime "
+            "is configured."
+        ),
+    )
+    pixi_cache_dir: str | None = Field(
+        default=None,
+        description="Deprecated, use VM_PIXI_DIR.",
+    )
+    install_cpus: int = Field(
+        default=2,
+        ge=1,
+        description="vCPUs allotted to each environment install VM.",
+    )
+    install_memory_mib: int = Field(
+        default=4096,
+        ge=1,
+        description="Memory in MiB allotted to each environment install VM.",
+    )
+    install_rootfs_mib: int = Field(
+        default=2048,
+        ge=1,
+        description="Root filesystem size in MiB for each environment install VM.",
+    )
+    install_timeout: int = Field(
+        default=1800,
+        ge=60,
+        description=(
+            "Seconds an environment install may take. Callers waiting on "
+            "another install give up 60 seconds after this."
         ),
     )
     download_cache_dir: str | None = Field(
@@ -140,6 +173,24 @@ class VmSettings(BaseSettings):
                 msg = f"VM_{name.upper()} must be an absolute path"
                 raise ValueError(msg)
         return self
+
+    @model_validator(mode="after")
+    def _warn_on_deprecated_pixi_cache_dir(self) -> VmSettings:
+        if self.pixi_cache_dir is not None and self.pixi_dir is None:
+            logger.warning(
+                "VM_PIXI_CACHE_DIR is deprecated, set VM_PIXI_DIR instead "
+                "(the pixi package cache then lives in VM_PIXI_DIR/cache)"
+            )
+        return self
+
+    @property
+    def pixi_layout(self) -> PixiLayout | None:
+        """The pixi layout, `None` when neither directory is set."""
+        if self.pixi_dir is not None:
+            return PixiLayout.from_root(self.pixi_dir)
+        if self.pixi_cache_dir is not None:
+            return PixiLayout.from_legacy_cache(self.pixi_cache_dir)
+        return None
 
     @property
     def resolved_run_cpus(self) -> int:

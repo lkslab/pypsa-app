@@ -16,8 +16,11 @@ from typing import TYPE_CHECKING
 
 from runner import control
 from runner.caching import storage_prefix_path
+from runner.envstore import EnvStore
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
+from runner.percall.executor import LocalExecutor
 from runner.plugin import plugin_files
+from runner.settings import VmSettings
 from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.transports.process import ProcessTransport
 from runner.vmhost import host_memory_mib
@@ -26,8 +29,8 @@ from runner.wrapper import build_wrapper_script
 if TYPE_CHECKING:
     from runner.config import RunnerConfig
     from runner.control import Stream
+    from runner.envstore import EnvRef, EnvSurface
     from runner.models import JobCreate, JobState
-    from runner.settings import VmSettings
     from runner.transport import Transport
     from runner.vmlifecycle import VmCap
 
@@ -107,9 +110,21 @@ class ShellBackend:
     place that association lives.
     """
 
-    def __init__(self, transport: Transport, config: RunnerConfig) -> None:
+    def __init__(
+        self,
+        transport: Transport,
+        config: RunnerConfig,
+        envs: EnvSurface | None = None,
+    ) -> None:
         self._transport = transport
         self._config = config
+        self._envs = envs
+
+    async def ensure_env(self, workdir: str) -> EnvRef | None:
+        """The shared env for `workdir`'s lock, `None` without a store."""
+        if self._envs is None:
+            return None
+        return await self._envs.ensure_env(workdir)
 
     async def _read_text(self, path: str) -> str | None:
         """Read the whole of a small control file, or `None` if it is missing."""
@@ -143,6 +158,8 @@ class ShellBackend:
             return await self.status(job_id, workdir), False
 
         await self._check_no_live_siblings(job_id, workdir)
+
+        env = await self.ensure_env(workdir)
 
         probe = await self._transport.run(
             f"{_GIT_ENV} git rev-parse --is-inside-work-tree", cwd=workdir
@@ -194,6 +211,7 @@ class ShellBackend:
             snakemake_args=snakemake_args,
             job_id=job_id,
             cache_dir=self._config.cache_dir,
+            env_manifest=env.manifest_path if env is not None else None,
         )
         await self._transport.write_file(marker, script, executable=True)
 
@@ -458,8 +476,16 @@ class ShellBackend:
         )
 
 
-def build_backend(config: RunnerConfig, cap: VmCap | None = None) -> ShellBackend:
-    """Build the `ShellBackend` for `config.local_runtime`, `microvm` needing `cap`."""
+def build_backend(
+    config: RunnerConfig,
+    cap: VmCap | None = None,
+    envs: EnvSurface | None = None,
+) -> ShellBackend:
+    """Build the `ShellBackend` for `config.local_runtime`.
+
+    `microvm` needs `cap` and `envs`. Under `unsafe-process` a missing `envs`
+    becomes an `EnvStore` over `config.pixi` when that is set.
+    """
     transport: Transport
     if config.local_runtime == "microvm":
         try:
@@ -472,7 +498,23 @@ def build_backend(config: RunnerConfig, cap: VmCap | None = None) -> ShellBacken
         if cap is None:
             msg = "a VmCap is required for the microvm runtime"
             raise LaunchError(msg)
+        if envs is None:
+            msg = "an env store is required for the microvm runtime"
+            raise LaunchError(msg)
         transport = MicroVMTransport(config, cap)
     else:
         transport = ProcessTransport()
-    return ShellBackend(transport, config)
+        if envs is None and config.local_runtime == "unsafe-process":
+            envs = _process_envs(config)
+    return ShellBackend(transport, config, envs)
+
+
+def _process_envs(config: RunnerConfig) -> EnvSurface | None:
+    if config.pixi is None:
+        return None
+    return EnvStore(
+        config.pixi,
+        LocalExecutor(),
+        config.pixi_path,
+        VmSettings().install_timeout,
+    )

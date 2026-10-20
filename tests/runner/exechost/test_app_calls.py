@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -12,12 +13,20 @@ import pytest
 from runner.exechost.app import ClientGoneError, _until_disconnect, create_app
 from runner.exechost.wire import STREAM_NO_RESULT
 from runner.percall.executor import ExecResult, VmBusyError
+from runner.pixi import ENV_READY_FILE
 from tests.helpers.exec_host_asgi import ExecutorRuntime
-from tests.runner.exechost.helpers import AUTH, backend, client, settings
+from tests.runner.exechost.helpers import (
+    AUTH,
+    backend,
+    backend_with_envs,
+    client,
+    env_store,
+    project_with_lock,
+    settings,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -262,3 +271,61 @@ async def test_teardown_failure_after_disconnect_is_logged(
         await _until_disconnect(_Gone(), fails_on_cancel())  # type: ignore[arg-type]
 
     assert any("teardown" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("route", ["/calls/run", "/calls/stream"])
+async def test_install_job_class_is_reserved_for_the_env_store(
+    route: str, tmp_path: Path, project: Path
+) -> None:
+    async with client(projects_root=tmp_path) as http:
+        response = await http.post(
+            route, json={**_body(project, ["echo", "hi"]), "job": "install"}
+        )
+
+    assert response.status_code == 400
+    assert "reserved" in response.json()["detail"]
+
+
+async def test_ensure_env_installs_into_the_store(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    store, layout = env_store(tmp_path)
+    proj = project_with_lock(root)
+    async with client(backend_with_envs(store), projects_root=root) as http:
+        response = await http.post("/envs/ensure", json={"workdir": str(proj)})
+
+    ref = response.json()
+    assert response.status_code == 200
+    assert ref["manifest_path"] == f"{layout.envs_dir}/{ref['hash']}/pixi.toml"
+    assert (Path(layout.envs_dir) / ref["hash"] / ENV_READY_FILE).is_file()
+
+
+async def test_ensure_env_without_a_store_is_500(tmp_path: Path) -> None:
+    proj = project_with_lock(tmp_path)
+    async with client(projects_root=tmp_path) as http:
+        response = await http.post("/envs/ensure", json={"workdir": str(proj)})
+
+    assert response.status_code == 500
+    assert response.json()["error"] == "LaunchError"
+
+
+async def test_failed_install_is_400_with_its_detail(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    store, _ = env_store(tmp_path, install_exit_code=3)
+    proj = project_with_lock(root)
+    async with client(backend_with_envs(store), projects_root=root) as http:
+        response = await http.post("/envs/ensure", json={"workdir": str(proj)})
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "EnvInstallError"
+    assert "exit 3" in response.json()["detail"]
+
+
+async def test_project_without_lock_is_400(tmp_path: Path, project: Path) -> None:
+    store, _ = env_store(tmp_path)
+    async with client(backend_with_envs(store), projects_root=tmp_path) as http:
+        response = await http.post("/envs/ensure", json={"workdir": str(project)})
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "NoLockfileError"

@@ -44,6 +44,7 @@ from runner.percall.executor import ExecResult
 from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
 from tests.helpers.agent import (
+    FakeEnvs,
     bare_deps,
     make_turn,
     of,
@@ -294,7 +295,9 @@ def _serve_run(
 
 
 async def _events(turn: TurnInput, executor: RecordingExecutor) -> list[TurnEvent]:
-    deps = turn_deps(turn, executor=executor, registry=BackendRegistry())
+    deps = turn_deps(
+        turn, executor=executor, registry=BackendRegistry(), envs=FakeEnvs()
+    )
     return [e async for e in turn_events(turn, deps)]
 
 
@@ -365,8 +368,15 @@ async def test_dry_run_is_a_dryrun_job_of_snakemake_n(
     await _run(workdir, executor, monkeypatch)
 
     ((argv, job),) = executor.runs
-    assert argv[:4] == ["pixi", "run", "snakemake", "-n"]
-    assert argv[4:] == ["--configfile", "config/run.yaml"]
+    assert argv[:5] == [
+        "pixi",
+        "run",
+        "--manifest-path",
+        "/store/envs/abc/pixi.toml",
+        "--no-install",
+    ]
+    assert argv[5:8] == ["snakemake", "-n", "--configfile"]
+    assert argv[8:] == ["config/run.yaml"]
     assert job == "dryrun"
 
 

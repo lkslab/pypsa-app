@@ -73,7 +73,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent_contract`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vmlifecycle`, `runner.vmguest`, `runner.vmimage`, `runner.percall.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
-- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.exechost`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.settings`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.events`, `runner.exechost`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.settings`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
   - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
@@ -526,9 +526,10 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `caching.py`: Snakemake's between-workflow cache layout, shared with the app's local flow.
 - `config.py`: runner's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
+- `envstore.py`: One shared pixi environment per lock hash, installed once under an `flock`.
 - `events.py`: Parse the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
-- `pixi.py`: The pixi version the app pins, and where its release assets are downloaded from.
+- `pixi.py`: The pixi version the app pins, where its release assets are downloaded from, and the lock hash that identifies an installed environment.
 - `protocols.py`: The job surface a compute backend drives, SDK-free.
 - `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
 - `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, refuse the denied flags everywhere and the app-owned reserved flags at the client boundary.

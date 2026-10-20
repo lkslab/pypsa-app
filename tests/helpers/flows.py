@@ -21,6 +21,7 @@ def local_git_origin() -> str:
     ):
         subprocess.run(args, cwd=repo, check=True, capture_output=True)
     (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
+    (repo / "pixi.lock").write_text("version: 6\n")
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
     subprocess.run(
         ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True

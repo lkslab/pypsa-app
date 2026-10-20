@@ -251,10 +251,13 @@ class SlurmSshComputeBackend:
         return self._resolve_remote(self._spec.remote_root)
 
     @property
-    def pixi_cache_dir(self) -> str | None:
-        """The spec's `pixi_cache_dir` resolved the same way, `None` when unset."""
+    def pixi_cache_dir(self) -> str:
+        """The spec's `pixi_cache_dir` resolved the same way.
+
+        Unset, it is `<remote_root>/.cache/pixi`, on the mirrors' filesystem.
+        """
         if self._spec.pixi_cache_dir is None:
-            return None
+            return f"{self.remote_root}/.cache/pixi"
         return self._resolve_remote(self._spec.pixi_cache_dir)
 
     def mirror(self, workdir: str) -> str:

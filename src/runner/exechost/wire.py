@@ -9,6 +9,7 @@ from runner.backend import (
     RunnerBusyError,
     WorkdirBusyError,
 )
+from runner.envstore import EnvInstallError, NoLockfileError
 from runner.percall.executor import (
     ExecutorError,
     JobClass,
@@ -45,6 +46,10 @@ class WriteTextRequest(BaseModel):
     policy: MountPolicy = MountPolicy()
 
 
+class EnsureEnvRequest(BaseModel):
+    workdir: str
+
+
 class ErrorBody(BaseModel):
     error: str
     detail: str
@@ -65,6 +70,8 @@ ERROR_STATUS: dict[type[Exception], int] = {
     WriteRefusedError: 403,
     PathOutsideRootError: 403,
     WorkdirReadonlyError: 403,
+    NoLockfileError: 400,
+    EnvInstallError: 400,
     ExecutorError: 400,
 }
 

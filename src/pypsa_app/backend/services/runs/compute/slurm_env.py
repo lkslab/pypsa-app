@@ -18,12 +18,14 @@ from pathlib import PurePosixPath
 import yaml
 
 from runner.control import APP_DIR, REASON_FILE
+from runner.pixi import (
+    ENV_MARKER_FILE,
+    LOCK_FILES,
+    REASON_NO_LOCKFILE,
+)
 
-ENV_MARKER_FILE = "env-lock.sha256"
 ENV_READY_TIMEOUT_SECONDS = 90
 ENV_READY_INTERVAL_SECONDS = 5
-# Left unquoted in the script so `$USER` expands on the compute node.
-DEFAULT_PIXI_CACHE_DIR = "/tmp/pypsa-app-pixi-cache-$USER"  # noqa: S108
 
 MSG_PIXI_READY = "[pypsa-app] pixi {version} ready at {path}"
 MSG_PIXI_INSTALL = "[pypsa-app] installing pixi {version} to {path}"
@@ -37,10 +39,6 @@ MSG_ENV_READY_CHECK = (
 
 REASON_PIXI_BOOTSTRAP_FAILED = (
     "pixi {version} could not be installed under the cluster account (see the run log)"
-)
-REASON_NO_LOCKFILE = (
-    "the workflow has no pixi.lock; the slurm-ssh backend installs environments"
-    " from the lockfile only"
 )
 REASON_ENV_INSTALL_FAILED = (
     "pixi install --locked exited with code {code} in the environment install job"
@@ -142,15 +140,15 @@ def build_env_setup(  # noqa: PLR0913
     release_base: str,
     marker_path: str,
     srun_args: list[str],
-    pixi_cache_dir: str | None = None,
+    pixi_cache_dir: str,
     ready_timeout: int = ENV_READY_TIMEOUT_SECONDS,
     ready_interval: int = ENV_READY_INTERVAL_SECONDS,
 ) -> str:
     """Return the bash setup fragment for `build_wrapper_script(setup_script=...)`.
 
     Each failure writes its reason to `$CTL/reason` and `return`s non-zero,
-    never `exit`. `pixi_cache_dir` moves the install job's package cache off
-    node-local `/tmp` onto a shared path the cluster's filesystem can lock.
+    never `exit`. `pixi_cache_dir` is the install job's package cache, on the
+    filesystem the mirrors live on so pixi can hardlink from it.
     After a fresh install it retries `pixi run python -c pass` on the login node
     every `ready_interval` seconds for up to `ready_timeout` before writing the marker.
     """
@@ -173,12 +171,8 @@ def build_env_setup(  # noqa: PLR0913
     attempts = math.ceil(ready_timeout / ready_interval)
     not_ready = _fail(REASON_ENV_NOT_READY.format(seconds=ready_timeout))
     srun = " ".join(shlex.quote(a) for a in srun_args)
-    if pixi_cache_dir is None:
-        cache = f'"{DEFAULT_PIXI_CACHE_DIR}"'
-        make_cache = ""
-    else:
-        cache = shlex.quote(pixi_cache_dir)
-        make_cache = f"mkdir -p {cache}\n"
+    cache = shlex.quote(pixi_cache_dir)
+    lock_files = " ".join(LOCK_FILES)
     return f"""\
 PIXI={pixi}
 WANT_VERSION={version}
@@ -218,15 +212,17 @@ fi
 
 SHA256=sha256sum
 command -v sha256sum >/dev/null 2>&1 || SHA256="shasum -a 256"
-WANT=$($SHA256 pixi.lock pixi.toml pyproject.toml 2>/dev/null | $SHA256 | cut -d' ' -f1)
+WANT=$($SHA256 {lock_files} 2>/dev/null | $SHA256 | cut -d' ' -f1)
 if [ -d .pixi/envs ] && [ "$(cat {marker} 2>/dev/null)" = "$WANT" ]; then
     echo {shlex.quote(MSG_ENV_READY)}
     return 0
 fi
 
 echo {shlex.quote(MSG_ENV_INSTALL)}
-# Package cache defaults to node-local /tmp, rattler's file locks hang on BeeGFS.
-{make_cache}srun {srun} env PIXI_CACHE_DIR={cache} \\
+# The cache must share a filesystem with the mirrors for pixi to hardlink.
+mkdir -p {cache}
+rm -rf .pixi/envs
+srun {srun} env PIXI_CACHE_DIR={cache} \\
     "$PIXI" install --locked
 INSTALL_EXIT=$?
 if [ "$INSTALL_EXIT" -ne 0 ]; then

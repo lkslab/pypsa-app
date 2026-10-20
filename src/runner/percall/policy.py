@@ -10,8 +10,8 @@ from runner.percall.errors import ExecutorError
 
 GIT_DIR = ".git"
 
-# Pixi's env and Snakemake's lock/metadata.
-LIVE_WRITABLE_DIRS: tuple[str, ...] = (".pixi", ".snakemake")
+# Snakemake's lock/metadata.
+LIVE_WRITABLE_DIRS: tuple[str, ...] = (".snakemake",)
 
 
 def _check_absolute(paths: tuple[str, ...]) -> tuple[str, ...]:
@@ -67,7 +67,7 @@ def check_write_path(policy: MountPolicy, rel: str) -> None:
     if policy.workdir_readonly and first not in LIVE_WRITABLE_DIRS:
         _refuse(
             f"The write to {rel!r} was refused: a run is live on this project, "
-            "so only .pixi and .snakemake are writable until it finishes."
+            "so only .snakemake is writable until it finishes."
         )
 
 

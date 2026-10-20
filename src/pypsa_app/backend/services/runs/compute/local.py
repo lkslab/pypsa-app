@@ -19,7 +19,7 @@ from pypsa_app.backend.errors import (
     NotFoundError,
     UnavailableError,
 )
-from pypsa_app.backend.kernel.workdir import snakemake_cache_dir
+from pypsa_app.backend.kernel.workdir import pixi_store_dir, snakemake_cache_dir
 from pypsa_app.backend.services.runs.compute import (
     BackendBusyError,
     CollectResult,
@@ -39,6 +39,7 @@ from runner.backend import (
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.exechost.client import ExecHostClient
 from runner.percall.executor import ExecutorError, VmBusyError
+from runner.pixi import PixiLayout
 from runner.transport import TransportError
 from runner.vmhost import VmHostError, VmImageError
 
@@ -68,6 +69,7 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
         # Client args come after these, so an explicit --cores wins.
         default_snakemake_args=DEFAULT_SNAKEMAKE_ARGS,
         cache_dir=str(snakemake_cache_dir()),
+        pixi=PixiLayout.from_root(str(pixi_store_dir())),
     )
 
 
@@ -141,6 +143,8 @@ class LocalComputeBackend:
             if not self._started:
                 self._loop.run_until_complete(self._shell.start())
                 self._started = True
+            # The client's job calls answer within 30 s, an install can take minutes.
+            self._loop.run_until_complete(self._shell.ensure_env(spec.workdir_path))
             status, _created = self._loop.run_until_complete(
                 self._shell.create(job_id, spec)
             )

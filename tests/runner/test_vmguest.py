@@ -21,16 +21,32 @@ pytest.importorskip("microsandbox")
 from runner import vmguest
 
 
-def test_guest_env_has_exactly_five_keys_with_home_the_guest_home() -> None:
-    env = vmguest.guest_env("/cache/pixi")
+def test_guest_env_has_exactly_four_keys_with_home_the_guest_home() -> None:
+    env = vmguest.guest_env()
 
     assert env == {
         "HOME": vmguest.GUEST_HOME,
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
-        "PIXI_CACHE_DIR": "/cache/pixi",
         "PYTHONUNBUFFERED": "1",
     }
+
+
+def test_env_store_mounts_bind_the_envs_dir_read_only_with_exec(
+    tmp_path: Path,
+) -> None:
+    envs = str(tmp_path / "pixi" / "envs")
+
+    mounts = vmguest.env_store_mounts(envs, 256)
+
+    assert list(mounts) == [envs]
+    mount = mounts[envs]
+    assert mount.bind == envs
+    assert mount.readonly is True
+    assert mount.noexec is not True
+    assert mount.quota_mib == 256
+    assert mount.host_permissions == vmguest.HostPermissions.MIRROR
+    assert (tmp_path / "pixi" / "envs").is_dir()
 
 
 def test_app_dir_shadow_mount_carries_its_quota_and_the_three_no_flags(
