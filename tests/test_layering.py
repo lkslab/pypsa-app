@@ -120,7 +120,7 @@ _APP_DIR_IMPORT = "runner.control.APP_DIR"
 _APP_DIR_IMPORT_ALLOWED = "pypsa_app/backend/services/runs/compute/"
 _LAYOUT_LITERAL_ALLOWED_FILES = frozenset(
     {
-        # #297's conformance item: the agent layer may not import workdir yet.
+        # #297's conformance item, the agent layer may not import workdir yet.
         "pypsa_app/backend/agent/project_dir.py",
     }
 )
@@ -172,12 +172,7 @@ def _imports_app_dir(path: Path) -> bool:
 
 
 def app_layout_offenders(root: Path) -> dict[str, set[str]]:
-    """Every module under `root` outside `backend/workdir/` that names the layout.
-
-    `root` is the `pypsa_app` package dir. A module is reported for importing
-    `APP_DIR` (outside `backend/services/runs/compute/`) or for a non-docstring
-    string constant holding a layout name (outside the allowlist).
-    """
+    """Every module under `root` outside `backend/workdir/` that names the layout."""
     found: dict[str, set[str]] = {}
     for path in sorted(root.rglob("*.py")):
         rel = f"{root.name}/{path.relative_to(root).as_posix()}"
@@ -194,10 +189,8 @@ def app_layout_offenders(root: Path) -> dict[str, set[str]]:
 
 
 def test_app_layout_is_named_only_by_workdir() -> None:
-    """Outside `backend/workdir/`, nothing imports `APP_DIR` (bar the compute
-    backends, which build control dirs under the runner's own contract) or
-    spells a layout name in a string constant (bar #297's allowlisted file).
-    Docstrings may describe the layout."""
+    """Outside `backend/workdir/`, nothing imports `APP_DIR` (bar compute backends) or
+    spells a layout name in a string."""
     assert not app_layout_offenders(PYPSA_APP_ROOT)
 
 

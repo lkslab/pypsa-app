@@ -38,11 +38,8 @@ _MAX_INGEST_NAME_BYTES = 200
 
 
 def check_ingest_name(filename: str) -> str:
-    """The base name of `filename`, or `UnprocessableError` when it cannot be ingested.
-
-    Refused: a NUL, a dot-prefixed name (its record would be hidden from every
-    listing), and one too long in bytes to leave room for `-N.record`.
-    """
+    """The base name of `filename`, or `UnprocessableError` for a NUL, a dot prefix or
+    one too long for `-N.record`."""
     name = PurePosixPath(filename).name
     if "\x00" in name:
         msg = "File name must not contain a NUL character"
@@ -57,11 +54,8 @@ def check_ingest_name(filename: str) -> str:
 
 
 def _source_stems(directory: Path) -> set[str]:
-    """Case-folded stems of the source files in `directory`.
-
-    Their records would share a path. Folded so a case-insensitive filesystem
-    cannot keep picking a taken name.
-    """
+    """Case-folded stems of the source files in `directory`, so a case-insensitive
+    filesystem cannot reuse a name."""
     try:
         names = os.listdir(directory)  # noqa: PTH208 - names only
     except OSError:
@@ -105,12 +99,8 @@ def upload_source_rel(record_rel: str, filename: str) -> str:
 def place_upload_source(
     project: Project, source: Path, source_rel: str, *, link: bool
 ) -> Path:
-    """Put `source` beside its record under a hidden name, for `publish_upload_source`.
-
-    The dot-prefixed name keeps scans from queueing a conversion before the
-    record is published. `link` hardlinks, only safe for app-owned staging, else
-    the file is copied. Nothing is left behind on failure.
-    """
+    """Put `source` beside its record under a hidden name, hardlinking only when `link`,
+    else copying."""
     final = resolve_visible(project, source_rel, must_exist=False)
     final.parent.mkdir(parents=True, exist_ok=True)
     dest = final.with_name(f".{uuid.uuid4().hex[:12]}-{final.name}")
@@ -132,13 +122,11 @@ def place_upload_source(
 def publish_upload_source(
     project: Project, placed: Path, source_rel: str, record_rel: str
 ) -> None:
-    """Move the file `place_upload_source` returned to its final name `source_rel`.
+    """Move the file `place_upload_source` returned to `source_rel`, never overwriting
+    one that appeared meanwhile.
 
-    A hardlink then unlink, so the inode and stat the record's stamp holds
-    survive and a file that appeared at `source_rel` meanwhile is never
-    overwritten. On any failure `placed` is removed and the record just
-    published at `record_rel` is discarded, since a record without its source
-    would be swept as an orphan; a name taken meanwhile is a `FileExistsError`.
+    On failure `placed` and the record at `record_rel` are discarded, since a record
+    without its source is an orphan.
     """
     final = resolve_visible(project, source_rel, must_exist=False)
     try:
@@ -152,10 +140,7 @@ def publish_upload_source(
 
 
 def remove_source(project: Project, source_rel: str) -> None:
-    """Delete the source file at `source_rel`, tolerating one already gone.
-
-    A failed unlink raises: the caller must not report the source deleted.
-    """
+    """Delete the source file at `source_rel`, tolerating one already gone."""
     resolve_visible(project, source_rel, must_exist=False).unlink(missing_ok=True)
 
 
@@ -167,12 +152,8 @@ def _staged_dir(project: Project, upload_id: str) -> Path:
 
 
 def stage_upload(project: Project, filename: str) -> tuple[str, Path]:
-    """Make a staging dir for an incoming file and return its id and file path.
-
-    The file keeps its own name, since pypsa reads by suffix, and is touched
-    empty so the dir always holds exactly one entry. The dir sits under
-    `.pypsa-app/`, which a scan never lists.
-    """
+    """Make a staging dir for an incoming file and return its id and file path, which
+    keeps its own name."""
     name = PurePosixPath(filename).name
     upload_id = uuid.uuid4().hex
     directory = _staged_dir(project, upload_id)

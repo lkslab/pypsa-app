@@ -1,10 +1,5 @@
-"""Decode guest-written pseudo-symlinks left behind by a run microVM.
-
-The microVM file layer records a guest-created symlink as a regular file
-carrying an xattr (`user.msb.override_stat`) instead of a real symlink, with
-the link target as the file's text. `workdir.tree` follows these the same
-way it follows a real symlink. This module owns only the decoding.
-"""
+"""Decode guest-written pseudo-symlinks, regular files carrying the
+`user.msb.override_stat` xattr."""
 
 from __future__ import annotations
 
@@ -35,12 +30,7 @@ class GuestStat:
 
 
 def _decode_guest_stat(raw: bytes) -> GuestStat | None:
-    """Decode a raw xattr payload. `None` for any shape this version doesn't know.
-
-    Factored out of `read_guest_stat` as its own seam, pure bytes-in,
-    dataclass-out, so it can be tested without a real xattr (and so on Darwin,
-    which has no `os.getxattr` at all).
-    """
+    """Decode a raw xattr payload, `None` for any shape this version doesn't know."""
     if len(raw) != _STRUCT.size:
         return None
     version, uid, gid, mode, _reserved = _STRUCT.unpack(raw)
@@ -50,14 +40,8 @@ def _decode_guest_stat(raw: bytes) -> GuestStat | None:
 
 
 def read_guest_stat(path: Path) -> GuestStat | None:
-    """The guest-reported stat recorded on `path`, or `None` when it carries none.
-
-    `os.getxattr` exists only on Linux (production, the microVM host). The
-    Darwin dev host has no such attribute on `os` at all, so this returns
-    `None` unconditionally off Linux rather than raising `AttributeError`.
-    Any other failure to read it (no such xattr, unsupported filesystem) also
-    returns `None` rather than raising.
-    """
+    """The guest-reported stat recorded on `path`, `None` when it carries none or off
+    Linux."""
     if sys.platform != "linux":
         return None
     try:
@@ -68,23 +52,15 @@ def read_guest_stat(path: Path) -> GuestStat | None:
 
 
 def _decode_symlink_target(raw: bytes) -> str | None:
-    """Decode a pseudo-symlink's raw file content to its target string.
-
-    `None` for text with an embedded NUL, since `Path.resolve()` raises
-    `ValueError` on that rather than the `OSError` callers already guard
-    against. Factored out of `guest_symlink_target` for testability without
-    a real xattr (Darwin has none).
-    """
+    """Decode a pseudo-symlink's file content to its target, `None` for text with a
+    NUL."""
     text = raw[:_MAX_TARGET_BYTES].decode("utf-8", errors="replace").strip()
     return None if "\x00" in text else text
 
 
 def guest_symlink_target(path: Path) -> str | None:
-    """The pseudo-symlink target text recorded at `path`, or `None` when it
-    isn't one. Not a regular file (a real symlink is a real symlink, and a
-    missing path has no guest stat), a guest stat whose mode isn't a link, or
-    text that couldn't safely decode to a target string.
-    """
+    """The pseudo-symlink target recorded at `path`, `None` when it is not one or cannot
+    decode."""
     try:
         leaf_stat = path.lstat()
     except OSError:

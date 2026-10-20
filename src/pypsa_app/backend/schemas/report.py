@@ -1,12 +1,6 @@
 """Report schemas: metadata in the row, the markdown body in a workdir file.
 
-The row (id, name, project_id, timestamps) is the concurrency-tracked handle.
-The body lives at ``workdir.paths.report_file_path`` and is read into
-``markdown`` only where a caller actually needs the text, never on a list.
-
-``ReportRun``/``ReportCellEntry``/``ReportOutputs`` are the run sidecar's own
-shape (``workdir.paths.report_outputs_path``), owned by
-``services.reports.cell_runs``.
+``ReportRun``/``ReportCellEntry``/``ReportOutputs`` are the run sidecar's shape.
 """
 
 from datetime import datetime

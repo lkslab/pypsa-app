@@ -149,8 +149,8 @@ def _load_network(record_path: Path | None, verdict: Verdict) -> object | None:
     if record_path is None or not record_path.is_dir():
         verdict.fail("network-missing", "the network has no current record")
         return None
-    # Lazy: recordstats pulls in the whole record stack, and the referee
-    # otherwise stays import-light.
+    # Lazy: recordstats pulls in the whole record stack, which the referee otherwise
+    # avoids.
     from recordstats.errors import RecordReadError  # noqa: PLC0415
     from recordstats.record import load_network  # noqa: PLC0415
 

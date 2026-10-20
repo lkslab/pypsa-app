@@ -49,13 +49,8 @@ def set_verdict(
     *,
     only_if: Callable[[NetworkSourceVerdict | None], bool] | None = None,
 ) -> None:
-    """Record, or with `None` clear, the verdict on source `path`.
-
-    `verdict` is a transient row without `project_id` and `path`. With `only_if`,
-    the write is skipped unless it holds for the row stored under the lock; a
-    concurrent inserter that wins the commit leaves its row, which is the same
-    compare-and-set.
-    """
+    """Record, or with `None` clear, the verdict on source `path`, skipped unless
+    `only_if` holds under the lock."""
     stored = db.scalars(
         select(NetworkSourceVerdict)
         .where(

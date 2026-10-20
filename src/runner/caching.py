@@ -1,15 +1,9 @@
 """Snakemake's between-workflow cache layout, shared with the app's local flow.
 
-`--cache` takes `nargs="*"`, so `cache_args` always pairs it with
-`--local-storage-prefix <dir>` right after and callers insert the pair as a
-unit, before `--configfile`. The subdirs named here (`output-cache`, `storage`)
-under one `cache_dir` are the layout the runner's backend, wrapper, per-call
-VM runtime and exec-host settings share, as does the app's `workdir/workdir.py`,
-which imports `SNAKEMAKE_CACHE_DIRNAME`. `output-cache` is shared across every
-run. `storage` is scoped one level deeper, per `job_id`, so a cancelled run's
-leftovers (and its `.snakemake/incomplete` markers under the old shared prefix)
-can never leak into the next one. The wrapper owns removing its own
-subdirectory once the run exits.
+`cache_args` pairs `--cache` with `--local-storage-prefix <dir>`, which callers insert
+as a unit.
+`output-cache` is shared across runs and `storage` is scoped per `job_id`, so a
+cancelled run cannot leak.
 """
 
 from __future__ import annotations

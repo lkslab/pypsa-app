@@ -76,8 +76,8 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
         except DomainError as e:
             return _refuse(db, message_id, e.detail)
 
-        # Before the claim: the scan commits verdicts on its own connection, which
-        # on SQLite would wait on the write lock the claim takes.
+        # The scan commits on its own connection, which would wait on the claim's SQLite
+        # write lock.
         networks = project_networks_payload(session.project)
         moved = cast(
             "CursorResult[Any]",

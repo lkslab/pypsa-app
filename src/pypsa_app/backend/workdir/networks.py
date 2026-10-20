@@ -57,8 +57,7 @@ class ScannedSource:
 class NetworkScan:
     """Every record in one workdir by path, and every candidate source by rank.
 
-    Sources are in `SUPPORTED_SOURCE_SUFFIXES` order, then path: of several that map
-    to one record path the first that is a network gets it.
+    Sources are in `SUPPORTED_SOURCE_SUFFIXES` order, then path.
     """
 
     records: list[ScannedRecord]
@@ -108,11 +107,7 @@ def _scan_dir(
 def scan_networks(project: Project) -> NetworkScan:
     """Walk the workdir for records and for files that could convert into one.
 
-    Dot-prefixed names are skipped, a record directory is never entered, and a
-    directory symlink is never followed. A file symlink counts only when
-    `resolve_visible` lets it through, so the scan sees nothing a listing would
-    not. Sources are ranked by suffix (`.nc`, `.h5`, `.xlsx`, then path), so the
-    caller can give a shared record path to the first one that is a network.
+    A file symlink counts only when `resolve_visible` lets it through.
     """
     root = project_dir(project)
     records: list[ScannedRecord] = []
@@ -158,8 +153,8 @@ def network_record_dir(project: Project, rel: str) -> Path:
 def delete_network_record(project: Project, rel: str) -> None:
     """Remove the record directory at project path `rel`, or `NotFoundError`.
 
-    The directory is renamed aside first, so of two concurrent deletes exactly
-    one wins the rename and the other reads 404 instead of failing mid-rmtree.
+    Renamed aside first, so of two concurrent deletes one reads 404 instead of failing
+    mid-rmtree.
     """
     record = network_record_dir(project, rel)
     aside = record.with_name(f".{record.name}.deleting-{uuid.uuid4().hex}")
@@ -197,12 +192,8 @@ def discard_record(project: Project, source_rel: str) -> None:
 
 
 def discard_orphan_record(project: Project, record_rel: str) -> None:
-    """Remove the record at `record_rel` as a delete does; one already gone is fine.
-
-    The source is looked at again first: one that has reappeared since the scan
-    (an upload renamed into place after its record) keeps its record. A removal
-    that fails is logged and skipped, so a listing never fails on a sweep.
-    """
+    """Remove the record at `record_rel` as a delete does, unless its source has
+    reappeared."""
     try:
         stamp = read_stamp(network_record_dir(project, record_rel))
         if (
@@ -225,10 +216,8 @@ def discard_orphan_record(project: Project, record_rel: str) -> None:
 def exclude_records(project: Project) -> None:
     """Keep converted records out of the checkout's git status, once it is one.
 
-    Keyed on `is_checkout`, not on a `.git` dir: writing `info/exclude` into the
-    empty `.git` a VM mountpoint leaves would make the pre-clone workdir look
-    non-empty to `dir_holds_only_app_dir` and wedge the clone. The clone writes
-    the exclude itself.
+    Keyed on `is_checkout`, since an exclude written into a VM's empty `.git` would
+    wedge the clone.
     """
     root = project_dir(project)
     if is_checkout(root):

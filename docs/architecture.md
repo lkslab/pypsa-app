@@ -505,7 +505,7 @@ Background work: the short task bodies and the job bodies of tasks and runs.
 
 The one package that names the project root, the containment guard and the layout.
 
-- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
+- `guest_stat.py`: Decode guest-written pseudo-symlinks, regular files carrying the `user.msb.override_stat` xattr.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 - `networks.py`: Records and the sources they convert from, as the workdir holds them.
 - `paths.py`: The project root, the app-owned dir and the files the app keeps under it.

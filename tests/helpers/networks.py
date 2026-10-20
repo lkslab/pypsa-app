@@ -360,11 +360,8 @@ def add_network(
 def stamp_record(
     project: Project, rel: str, *, name: str, run_id: uuid.UUID | None = None
 ) -> None:
-    """Convert a one-bus network named ``name`` into a stamped record at ``rel``.
-
-    It goes through `convert_to_record` on a `.nc` written for the purpose, so
-    the stamp is the one a conversion writes.
-    """
+    """Convert a one-bus network named ``name`` into a stamped record at ``rel`` through
+    `convert_to_record`."""
     n = pypsa.Network(name=name)
     n.add("Bus", "b")
     with tempfile.TemporaryDirectory() as tmp:
@@ -383,12 +380,8 @@ def stamp_record(
 
 
 def corrupt_stamp(record_dir: Path, value: object) -> None:
-    """Replace the record's stored stamp with ``value``, a malformed one.
-
-    The one place a test pins the on-disk key. It asserts the rewrite changed
-    what `read_stamp` returns, so a renamed key cannot turn a corruption test
-    into a no-op.
-    """
+    """Replace the record's stored stamp with the malformed ``value``, asserting
+    `read_stamp` saw the change."""
     before = read_stamp(record_dir)
     manifest = record_dir / "manifest.json"
     data = json.loads(manifest.read_text())

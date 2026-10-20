@@ -86,9 +86,8 @@ def safe_path(root: Path, user_path: str) -> Path:
     return resolved
 
 
-# The `.pypsa-app` literal below is #297's conformance item: the agent layer may
-# not import `workdir`, so the control dir's name stays restated here until that
-# issue gives it a seam. `test_app_layout_is_named_only_by_workdir` allowlists it.
+# The agent layer may not import `workdir`, so the `.pypsa-app` name is restated here
+# (#297).
 def safe_read_path(root: Path, user_path: str) -> Path:
     """Resolve a read target, refusing the app's `.pypsa-app` control dir.
 
@@ -104,12 +103,8 @@ def safe_read_path(root: Path, user_path: str) -> Path:
 
 
 def safe_write_path(root: Path, user_path: str) -> Path:
-    """Resolve a model-supplied write target, refusing dot-prefixed segments.
-
-    Follows the dot-segment rule of the app's `resolve_visible`, which the
-    agent cannot import, but allows a `..` that stays inside the root. The
-    fully resolved path is returned, so a write never goes through a link.
-    """
+    """Resolve a model write target, refusing dot-prefixed segments but allowing a `..`
+    that stays in root."""
     resolved = safe_path(root, user_path)
     lexical = [part for part in Path(user_path).parts if part != ".."]
     rel = resolved.relative_to(root.resolve()).parts

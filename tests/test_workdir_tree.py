@@ -43,13 +43,8 @@ def put_cache_file(rel_path: str, data: bytes = b"cached bytes") -> Path:
 
 
 def pseudo_link_with_nul_target(project: Project, rel_path: str) -> Path:
-    """A pseudo-symlink whose raw target text carries an embedded NUL byte.
-
-    `guest_symlink_target` decodes this to `None` (the symlink-target decoder
-    refuses to hand back an undecodable target), even though the xattr's mode
-    still says `S_ISLNK` — the gap `write_workdir_file`'s pre-write unlink
-    check must not miss.
-    """
+    """A pseudo-symlink whose target text has an embedded NUL, which decodes to `None`
+    though its mode is `S_ISLNK`."""
     path = project_dir(project) / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"results/\x00nope.txt")
@@ -138,9 +133,8 @@ def test_resolve_rejects_dot_prefixed_segments(store_env) -> None:
 
 
 def test_resolve_follows_a_cached_output_symlink(store_env) -> None:
-    """A cache hit resolves and reads the cached bytes, and lists as a file
-    with the cached size.
-    """
+    """A cache hit resolves and reads the cached bytes, and lists as a file with the
+    cached size."""
     _db, _user, project = store_env
     cache_file = put_cache_file("output-cache/abc123")
     link_cached_output(project, "results/shared.txt", cache_file)
@@ -175,10 +169,8 @@ def test_resolve_rejects_a_dot_prefixed_key_even_into_the_cache(store_env) -> No
 
 
 def test_list_of_a_cache_directory_symlink_lists_its_children(store_env) -> None:
-    """A `directory()` cache hit restores as a symlink whose resolved target
-    is a directory. Listing it must key children on the request path, not
-    the resolved (out-of-root) target, and never raise a bare ValueError.
-    """
+    """A `directory()` cache hit lists its children keyed on the request path and never
+    raises ValueError."""
     _db, _user, project = store_env
     cache_dir = snakemake_cache_dir() / "output-cache" / "bundle-hash"
     cache_dir.mkdir(parents=True)
@@ -191,10 +183,8 @@ def test_list_of_a_cache_directory_symlink_lists_its_children(store_env) -> None
 
 
 def test_resolve_returns_the_resolved_cache_target_not_the_link(store_env) -> None:
-    """TOCTOU guard. The returned path is the cache target itself, not the
-    still-live symlink, so a later open cannot be retargeted by flipping the
-    link after this check has already run.
-    """
+    """TOCTOU guard: the returned path is the cache target, not the live symlink, so a
+    flip cannot retarget it."""
     _db, _user, project = store_env
     cache_file = put_cache_file("output-cache/abc123")
     link = link_cached_output(project, "results/shared.txt", cache_file)
@@ -207,10 +197,8 @@ def test_resolve_returns_the_resolved_cache_target_not_the_link(store_env) -> No
 
 
 def test_resolve_rejects_a_symlink_aliasing_the_hidden_tree(store_env) -> None:
-    """A symlink whose own key carries no dot segment but whose target does
-    (an alias committed inside a cloned workflow repo) must not expose the
-    dot-hidden app tree.
-    """
+    """A symlink whose target, not its key, has a dot segment must not expose the dot-
+    hidden app tree."""
     _db, _user, project = store_env
     ensure_app_dir(project)
 
@@ -231,9 +219,8 @@ def test_list_rejects_a_symlink_aliasing_the_hidden_tree(store_env) -> None:
 
 
 def test_resolve_rejects_a_symlink_reading_the_workdirs_git_config(store_env) -> None:
-    """A symlink can alias `.git/config` directly, which can carry a
-    credentialed clone URL, without any dot segment in its own key.
-    """
+    """A symlink aliasing `.git/config`, which can hold a credentialed clone URL, is
+    refused."""
     _db, _user, project = store_env
     put_file(project, ".git/config", b"[remote]\nurl = https://user:pw@host/repo\n")
     (project_dir(project) / "leaf.json").symlink_to(
@@ -255,10 +242,8 @@ def test_resolve_missing_file_raises(store_env) -> None:
 
 
 def test_resolve_follows_a_pseudo_symlink_into_the_cache(store_env) -> None:
-    """A run microVM records a guest symlink as a regular file carrying an
-    xattr rather than a real symlink. It must resolve exactly like the real
-    cache-hit symlink case.
-    """
+    """A guest-recorded pseudo-symlink resolves exactly like the real cache-hit
+    symlink."""
     _db, _user, project = store_env
     cache_file = put_cache_file("output-cache/abc123")
     pseudo_link(project, "results/shared.txt", str(cache_file))
@@ -337,11 +322,8 @@ def test_list_shows_zero_size_for_a_pseudo_symlink_with_a_missing_target(
 def test_list_shows_zero_size_for_a_pseudo_symlink_outside_containment(
     store_env,
 ) -> None:
-    """A listing must never become a metadata oracle. A guest-controlled
-    target string pointing at a host path outside both the project root and
-    the shared cache (here `/etc/passwd`) reports as size 0, not the real
-    file's size or existence, the same as a missing target.
-    """
+    """A target outside the root and cache (here `/etc/passwd`) reports size 0, so a
+    listing is no metadata oracle."""
     _db, _user, project = store_env
     pseudo_link(project, "results/escape.txt", "/etc/passwd")
 
@@ -351,10 +333,8 @@ def test_list_shows_zero_size_for_a_pseudo_symlink_outside_containment(
 
 
 def test_resolve_rejects_a_pseudo_symlink_chain(store_env) -> None:
-    """`_resolve_pseudo_symlink` follows exactly one hop: a pseudo-symlink
-    whose target is itself another pseudo-symlink refuses like a dangling
-    link, rather than serving the intermediate link's raw target text.
-    """
+    """A pseudo-symlink pointing at another pseudo-symlink refuses like a dangling
+    link."""
     _db, _user, project = store_env
     put_file(project, "results/real.txt", b"real bytes")
     pseudo_link(project, "results/inner.txt", "real.txt")
@@ -365,9 +345,7 @@ def test_resolve_rejects_a_pseudo_symlink_chain(store_env) -> None:
 
 
 def test_resolve_rejects_a_pseudo_symlink_pointing_at_a_directory(store_env) -> None:
-    """A directory target 404s the same way a dangling link does, rather
-    than serving the directory's own inode metadata as a file.
-    """
+    """A directory target 404s like a dangling link."""
     _db, _user, project = store_env
     (project_dir(project) / "results" / "adir").mkdir(parents=True)
     pseudo_link(project, "results/to_dir.txt", "adir")
@@ -404,12 +382,9 @@ def test_list_shows_zero_size_for_a_pseudo_symlink_pointing_at_a_directory(
 
 
 def test_write_over_a_nul_target_pseudo_symlink_unlinks_it_first(store_env) -> None:
-    """A pseudo-symlink whose target text embeds a NUL byte fails to decode
-    (`guest_symlink_target` returns `None`), but its xattr mode still says
-    `S_ISLNK`. The pre-write unlink must key off that mode, or the upload
-    writes through into a file still carrying the link xattr instead of
-    replacing it.
-    """
+    """A pseudo-symlink with a NUL in its target must still be unlinked before an
+    upload,
+    keyed off its xattr mode."""
     _db, _user, project = store_env
     pseudo_link_with_nul_target(project, "results/nul.txt")
 

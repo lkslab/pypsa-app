@@ -128,12 +128,8 @@ def exec_payload() -> dict[str, Any] | None:
 def project_networks_payload(project: Project) -> list[dict[str, str]]:
     """A project's ready networks keyed by record path, as the agent-facing list.
 
-    Shared with the report cell runs, which need the same list for a script's
-    read-only record mounts. A converting or failed source has no record yet
-    and is left out.
-
-    The scan records verdicts and commits them, so it runs on its own short
-    session. A caller holding a write lock (a turn claim) must call it first.
+    The scan commits verdicts on its own session, so a caller holding a write lock must
+    call it first.
     """
     payload: list[dict[str, str]] = []
     with new_session() as scan_db:
@@ -179,12 +175,9 @@ _HISTORY = TypeAdapter(list[HistoryEntry])
 def build_turn_input(
     db: Session, message: AgentMessage, networks: list[dict[str, str]]
 ) -> TurnInput:
-    """Assemble the input of the turn ``message`` (its assistant row) opens.
-
-    ``networks`` is the project's ``project_networks_payload``, scanned by the
-    caller before it takes any write lock. Claims any settled monitor the prompt
-    does not carry yet, so the caller commits.
-    """
+    """Assemble the input of the turn ``message`` opens, claiming any settled monitor,
+    so
+    the caller commits."""
     session = db.get(AgentSession, message.session_id)
     if session is None:
         msg = "Session not found"

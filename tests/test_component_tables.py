@@ -203,13 +203,11 @@ def test_name_eq_on_a_name_no_component_has_is_an_empty_page(tables: Tables) -> 
 def test_reading_a_page_never_builds_the_network(
     tables: Tables, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The table route reads the record through the SQL door, never through a
-    full `pypsa.Network` build.
+    """The table route reads the record through the SQL door, never a full
+    `pypsa.Network` build.
 
-    Patches the deepest build seam, `pypsa.Network.from_datarecord` itself,
-    rather than `load_network`: callers import `load_network` by name, so a
-    patch on the module attribute never reaches that already-bound reference.
-    Every path that builds a network ends up calling the classmethod.
+    Patches `pypsa.Network.from_datarecord`, since `load_network` is imported by name
+    and a module patch misses it.
     """
 
     def _boom(record: object) -> pypsa.Network:

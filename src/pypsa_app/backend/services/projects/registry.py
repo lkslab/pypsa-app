@@ -1,11 +1,7 @@
 """Adopting a directory on this machine as a project.
 
-The checkout is taken as-is, never copied or cloned, and no git state is ever
-moved. The app writes only its own dir inside it, plus one line in the
-checkout's exclude list.
-
-Identity lives in the identity file of that dir, so a moved checkout reattaches
-to its existing project instead of forking a second one.
+The checkout is never copied, cloned or have its git state moved, and a moved one
+reattaches by its identity file.
 """
 
 from __future__ import annotations

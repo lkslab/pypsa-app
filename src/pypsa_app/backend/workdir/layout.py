@@ -1,8 +1,6 @@
 """The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 
-``pull`` lists the rsync patterns a remote run brings back to the hub, ``keep``
-the ones its push never deletes from the cluster mirror. Every failure is a 422
-naming the file and the key, never a filesystem path.
+Every failure is a 422 naming the file and the key, never a filesystem path.
 """
 
 from __future__ import annotations
@@ -28,10 +26,7 @@ class WorkflowLayout(BaseModel):
 
 
 def escape_pattern(path: str) -> str:
-    """`path` as an rsync pattern matching only itself.
-
-    rsync reads a backslash as an escape only in a pattern holding a wildcard.
-    """
+    """`path` as an rsync pattern matching only itself."""
     if not any(char in path for char in "*?["):
         return path
     return re.sub(r"([\\*?\[])", r"\\\1", path)

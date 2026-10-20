@@ -1,23 +1,8 @@
 """The app's write-side door to `datarecord`.
 
-Networks are stored as datarecord parquet directories in the format PyPSA
-itself owns (`Network.to_datarecord` / `Network.from_datarecord`). Converting an
-uploaded source file into a record goes through here. The record-doors
-import-linter contract keeps every other app module off `datarecord`.
-
-A record the app converted carries a `ConversionStamp` under the manifest's
-`meta.pypsa_app` key, which is how a source file's record is told to be current
-and where its provenance lives. `convert_to_record` writes one atomically, into
-staging first and published by rename, so a scan never finds a half-written
-record.
-
-Write-side failures cross the door as `UnprocessableError` (`UnavailableError`
-when a retry may succeed), never as whatever pypsa, duckdb or narwhals happened
-to raise underneath. Callers refuse a bad file on these two instead of guessing
-at a library's exception tree. Their messages are written for the user and name
-no path the app chose, since a refusal's detail reaches the client verbatim
-(`utils.errors.sanitize_task_error`).
-The underlying error stays chained, for the logs.
+Write-side failures cross the door as `UnprocessableError` (`UnavailableError` when a
+retry may
+succeed), with user-facing messages that name no app-chosen path.
 """
 
 from __future__ import annotations
@@ -52,23 +37,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# Ingest formats accepted anywhere in the app. Compared against a lowercased
-# suffix, so matching stays case-insensitive. The order ranks sources that
-# share a record path.
+# Ingest formats accepted anywhere in the app, in the rank order of sources sharing a
+# record path.
 SUPPORTED_SOURCE_SUFFIXES: tuple[str, ...] = (".nc", ".h5", ".xlsx")
 
 # Listed in error messages, so the user is told what the app does accept.
 ACCEPTED_SOURCE_SUFFIXES = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
 
-# `.nc` and `.h5` sources are HDF5-backed and the local-mode task queue runs
-# imports on a thread pool, and HDF5 is not thread-safe. Held only around the
-# `pypsa.Network(source)` call below, reads of an already-written record are
-# pure parquet and take no lock.
+# HDF5 is not thread-safe and local-mode imports run on a thread pool, so held around
+# `pypsa.Network(source)`.
 _source_load_lock = threading.Lock()
 
 
-# A network's record sits next to its source with the source's suffix swapped
-# for this one.
+# A record sits next to its source with the source's suffix swapped for this one.
 RECORD_SUFFIX = ".record"
 
 _MANIFEST = "manifest.json"
@@ -85,14 +66,8 @@ _TRANSIENT_DETAIL = "the record could not be written"
 def load_source_network(
     path: Path, *, display_name: str | None = None
 ) -> tuple[pypsa.Network, dict[str, dict[str, str]]]:
-    """Read an uploaded source file (`SUPPORTED_SOURCE_SUFFIXES`) as a network.
-
-    Returns the network and the names pypsa rewrote on load to break a clash
-    across component types, `{type: {old: new}}`, empty when nothing clashed.
-
-    `display_name` is the name the user knows the file by, for the failure
-    message when `path` is an internal temp name.
-    """
+    """Read an uploaded source file as a network and the names pypsa rewrote on load,
+    `{type: {old: new}}`."""
     try:
         with _source_load_lock, _dispatchable(path) as source:
             n = pypsa.Network(str(source))
@@ -104,13 +79,8 @@ def load_source_network(
 
 @contextmanager
 def _dispatchable(path: Path) -> Iterator[Path]:
-    """`path`, behind a lowercased suffix when its real one is uppercased.
-
-    pypsa picks its reader by literal suffix, so `STUDY.NC` dispatches to
-    nothing. Registered files are read in place and must not be renamed, so a
-    symlink in a scratch directory lowers the suffix without touching the
-    user's file.
-    """
+    """`path`, behind a lowercased-suffix symlink when its real one is uppercased, since
+    pypsa reads by suffix."""
     suffix = path.suffix.lower()
     if path.suffix == suffix:
         yield path
@@ -133,13 +103,8 @@ def _quiet_experimental() -> None:
 def write_network_record(n: pypsa.Network, dest: Path) -> None:
     """Persist `n` as a standalone record directory at `dest`.
 
-    Atomicity is datarecord's own. It writes to a sibling `.staging/` directory
-    and renames, so a failed write leaves no `dest`. An existing `dest` is a
-    `FileExistsError` rather than an overwrite, which fresh UUID paths never hit.
-
-    Networks PyPSA's exporter refuses (a dtype one attribute holds differently
-    across types, a dangling carrier, a free-standing shape) fail here as a
-    `UnprocessableError` carrying the exporter's own message.
+    An existing `dest` is a `FileExistsError`, and a network PyPSA's exporter refuses is
+    an `UnprocessableError`.
     """
     try:
         with warnings.catch_warnings():
@@ -154,17 +119,13 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
         raise UnprocessableError(msg) from exc
 
 
-# Bumped whenever the record a conversion writes changes shape, so every
-# record stamped with an older number is converted again from its source.
+# Bumped when the record a conversion writes changes shape, so older records convert
+# again.
 RECORD_FORMAT: int = 1
 
 
 class ConversionStamp(BaseModel):
-    """What a conversion knows about its record, kept in the record's manifest.
-
-    `source_size` and `source_mtime_ns` are the source file's stat when it was
-    read, so a record is current exactly while they still match the file.
-    """
+    """What a conversion knows about its record, kept in the record's manifest."""
 
     format: int
     name: str
@@ -177,11 +138,7 @@ class ConversionStamp(BaseModel):
 
 
 def _read_manifest(record_dir: Path) -> dict[str, Any] | None:
-    """The raw manifest JSON, `None` when absent or unreadable.
-
-    Raw rather than through datarecord: a scan reads every directory's
-    manifest and must neither open a record nor fail on a malformed one.
-    """
+    """The raw manifest JSON, `None` when absent or unreadable."""
     try:
         data = json.loads((record_dir / _MANIFEST).read_text())
     except (OSError, ValueError):
@@ -197,12 +154,7 @@ def is_record_dir(path: Path) -> bool:
 
 
 def read_stamp(record_dir: Path) -> ConversionStamp | None:
-    """The record's `ConversionStamp`, `None` for a record the app did not convert.
-
-    A stamp that no longer validates is an app conversion by an older format:
-    it keeps the origin and name that still parse and has no source stat, so
-    any source for it is due again.
-    """
+    """The record's `ConversionStamp`, `None` for a record the app did not convert."""
     manifest = _read_manifest(record_dir)
     meta = manifest.get("meta") if manifest else None
     raw = meta.get(_STAMP_KEY) if isinstance(meta, dict) else None
@@ -230,10 +182,7 @@ def record_version(record_dir: Path) -> str:
 
 
 def rename_note(renames: Mapping[str, Mapping[str, str]]) -> str | None:
-    """The client-facing note on names pypsa suffixed on load, `None` when clean.
-
-    Counts per component type, in the order the loader reported them.
-    """
+    """The client-facing note on names pypsa suffixed on load, `None` when clean."""
     counts = [(component, len(names)) for component, names in renames.items() if names]
     total = sum(count for _, count in counts)
     if not total:
@@ -263,19 +212,13 @@ def convert_to_record(  # noqa: PLR0913
     display_name: str,
     replace: bool,
 ) -> ConversionStamp:
-    """Convert the network file `source` into a stamped record at `dest`.
+    """Convert the network file `source` into a stamped record at `dest`, published by
+    rename.
 
-    The record is written and stamped under `staging_root`, then published by
-    rename, so `dest` is either absent, the old record, or the whole new one.
-    `staging_root` must share a filesystem with `dest`. With `replace` an
-    existing `dest` is swapped out; without it, it is a `FileExistsError`. A
-    conversion that loses a publish race to another process leaves the winner's
-    record in place and returns normally with `replace`, and is a
-    `FileExistsError` without it.
-    An `OSError` from staging, writing or publishing is an `UnavailableError`;
-    a source that cannot be loaded stays a permanent `UnprocessableError`.
-    `source` is only read. Its stat is taken before the read, so a file that
-    changes mid-conversion leaves a record that reads as stale.
+    `staging_root` must share a filesystem with `dest`. An existing `dest` is a
+    `FileExistsError`
+    unless `replace`. An `OSError` is an `UnavailableError`, an unloadable source an
+    `UnprocessableError`.
     """
     stat = source.stat()
     n, renames = load_source_network(source, display_name=display_name)
@@ -354,13 +297,8 @@ _SNIFFERS = {
 
 
 def is_network_source(path: Path) -> bool:
-    """Whether `path` looks like a PyPSA network, from its header alone.
-
-    Never raises: a file whose header cannot be read is not a network. The
-    suffix picks the check (netCDF `network_*` global attribute, HDF5 root
-    `network` node, `network` sheet), so a weather cutout is refused before
-    anything loads it.
-    """
+    """Whether `path` looks like a PyPSA network, from its header alone. Never
+    raises."""
     sniff = _SNIFFERS.get(path.suffix.lower())
     if sniff is None:
         return False

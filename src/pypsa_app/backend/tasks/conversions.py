@@ -124,8 +124,8 @@ async def list_networks(db: Session, project: Project) -> ProjectNetworkListResp
 
 
 def _upload_task_statuses(project_id: UUID) -> dict[str, TaskStatus]:
-    # Its own session: the caller's may hold an uncommitted write, and a second
-    # connection that reads is fine where one that writes would block.
+    # Its own session, since the caller's may hold an uncommitted write that a second
+    # writer would block on.
     with new_session() as db:
         return upload_tasks(db, project_id)
 

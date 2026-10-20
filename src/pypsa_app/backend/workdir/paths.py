@@ -53,36 +53,26 @@ def project_dir(project: Project) -> Path:
 
 
 def pixi_store_dir() -> Path:
-    """The local-mode pixi directory (not created here): package cache and
-    shared environments, dot-prefixed like `snakemake_cache_dir`."""
+    """The local-mode pixi directory (not created here), dot-prefixed like
+    `snakemake_cache_dir`."""
     return settings.projects_path / ".pixi"
 
 
 def snakemake_cache_dir() -> Path:
-    """The app-wide snakemake cache root (not created here).
-
-    Dot-prefixed, so it can't collide with a UUID-named project dir and never
-    shows up in a listing.
-    """
+    """The app-wide snakemake cache root (not created here), dot-prefixed so it never
+    collides with a project dir."""
     return settings.projects_path / SNAKEMAKE_CACHE_DIRNAME
 
 
 def is_checkout(path: Path) -> bool:
-    """True when `path` holds a git checkout.
-
-    Keyed on `.git/HEAD`, not `.git`, since a microVM tool call before the
-    first clone leaves an empty `.git` behind as its read-only mountpoint
-    (`runner.percall.vm.tool_volumes`).
-    """
+    """True when `path` holds a git checkout, keyed on `.git/HEAD` since a VM leaves an
+    empty `.git`."""
     return (path / ".git" / "HEAD").is_file()
 
 
 def has_workflow(project: Project) -> bool:
-    """True when the workflow checkout is ready to run from.
-
-    A provisioned project also needs its sha, which a clone records last. A
-    registered project never clones, so its checkout alone decides.
-    """
+    """True when the workflow checkout is ready to run from, a provisioned one also
+    needing its sha."""
     return is_checkout(project_dir(project)) and (
         project.path is not None or project.workflow_sha is not None
     )
@@ -105,14 +95,9 @@ UPLOADS_DIR = "networks"
 
 
 def dir_holds_only_app_dir(path: Path) -> bool:
-    """True when `path` is absent or holds nothing but the app-owned dir.
-
-    A provisioned project's `.pypsa-app/` container exists before its first
-    clone, and an empty `.git` is a VM mountpoint (`is_checkout`) that `git
-    init` fills in place, so both count as empty for cloning purposes. So does
-    an upload folder holding only records and the network files they came from,
-    which a clone lands beside.
-    """
+    """True when `path` is absent or holds nothing but the app-owned dir, an empty
+    `.git`
+    or an upload folder."""
     if not path.is_dir():
         return True
     return all(
@@ -123,22 +108,17 @@ def dir_holds_only_app_dir(path: Path) -> bool:
     )
 
 
-# The exclude lines. `.pypsa-app/` and `*.record/` are directory-anchored so they
-# never match a file; the latter keeps converted networks out of a registered
-# repo's status. `.script-*` hides the script runner's temp script/input/output files
-# (`runner.percall.script_run.stream_script`), which live directly
-# in the workdir rather than under `.pypsa-app/` since the VM mounts them by
-# real path.
+# `.pypsa-app/` and `*.record/` are directory-anchored, and `.script-*` hides the script
+# runner's temp files.
 _EXCLUDE_LINES = (f"{APP_DIR}/", f"*{RECORD_SUFFIX}/", ".script-*")
 
 
 def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
     """Keep `.pypsa-app/` and the script runner's temp files out of the checkout's git
-    status at `path`. Idempotent.
+    status. Idempotent.
 
-    Uses `.git/info/exclude` because `.gitignore` is the checkout's own tracked content.
-    best_effort logs a write failure instead of raising, so a read-only `.git` costs a
-    registered directory a dirty status line, not its registration.
+    Uses `.git/info/exclude` since `.gitignore` is the checkout's own, and a write
+    failure is logged.
     """
     info = path / ".git" / "info"
     exclude = info / "exclude"
@@ -184,12 +164,7 @@ def write_project_identity(project: Project) -> None:
 
 
 def ensure_app_dir(project: Project) -> Path:
-    """Create the app-owned dir with its identity file and return it.
-
-    Called eagerly by `services.projects.project.create_project` for a provisioned
-    project, so the container exists the moment the row does, with no
-    workflow checkout required.
-    """
+    """Create the app-owned dir with its identity file and return it."""
     path = app_dir(project)
     path.mkdir(parents=True, exist_ok=True)
     if not (path / _IDENTITY_NAME).exists():
@@ -203,13 +178,7 @@ def session_dir(project: Project, session_id: uuid.UUID) -> Path:
 
 
 def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
-    """Create a session's dir and return it. No clone gate.
-
-    The app-owned container (`ensure_app_dir`) exists from project creation,
-    and a session works against it directly. Unlike a bundle run, a plain
-    session never folds config into the workflow checkout, so it needs no
-    clone first.
-    """
+    """Create a session's dir and return it, with no clone gate."""
     ensure_app_dir(project)
     path = session_dir(project, session_id)
     path.mkdir(parents=True, exist_ok=True)
@@ -217,11 +186,9 @@ def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
 
 
 def session_file_path(project: Project, session_id: uuid.UUID, name: str) -> Path:
-    """A file directly under an agent session's dir. Pure path math, no I/O.
-
-    A `name` with a slash, `..` or a dot prefix is refused, so the result never
-    leaves the session dir.
-    """
+    """A file directly under an agent session's dir, refusing a `name` with a slash,
+    `..`
+    or dot prefix."""
     if "/" in name or ".." in name or name.startswith("."):
         msg = f"Invalid session file name: {name}"
         raise UnprocessableError(msg)
@@ -237,11 +204,8 @@ def bundle_run_reldir(session_id: uuid.UUID, index: int) -> str:
 
 
 def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
-    """Create and return one bundle run's dir under its session.
-
-    Gated on the checkout, unlike `create_session_dir`, since a bundle run
-    folds config into the workflow and genuinely needs it.
-    """
+    """Create and return one bundle run's dir under its session, gated on the
+    checkout."""
     if not has_workflow(project):
         raise WorkflowNotReadyError
     sdir = create_session_dir(project, session_id)
@@ -251,9 +215,7 @@ def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
 
 
 def next_bundle_run_index(project: Project, session_id: uuid.UUID) -> int:
-    """The next free bundle run index for a session, 1 when none exist yet,
-    else the highest existing numeric dir name plus 1.
-    """
+    """The next free bundle run index for a session, 1 when none exist."""
     runs_dir = session_dir(project, session_id) / SESSION_RUNS_DIR
     if not runs_dir.is_dir():
         return 1
@@ -298,12 +260,7 @@ def report_file_path(project: Project, report_id: uuid.UUID) -> Path:
 
 
 def _write_atomic(path: Path, text: str) -> None:
-    """Write `text` to `path`, creating its parent dir.
-
-    Written to a temp file in the same directory, then renamed over the target,
-    so a reader never observes a partially written file and a crash mid-write
-    leaves the previous content intact.
-    """
+    """Write `text` to `path` atomically, creating its parent dir."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     tmp_path = Path(tmp_name)
@@ -317,25 +274,13 @@ def _write_atomic(path: Path, text: str) -> None:
 
 
 def write_report_file(project: Project, report_id: uuid.UUID, text: str) -> None:
-    """Write a report's markdown body, creating the reports dir if needed.
-
-    Atomic: written to a temp file in the same directory, then renamed over
-    the target, so a reader never observes a partially written file and a
-    crash mid-write leaves the previous body intact.
-    """
+    """Write a report's markdown body atomically, creating the reports dir if needed."""
     ensure_app_dir(project)
     _write_atomic(report_file_path(project, report_id), text)
 
 
 def read_report_file(project: Project, report_id: uuid.UUID) -> str:
-    """Read a report's markdown body back. A missing file self-heals to "".
-
-    Greenfield: a row whose file went missing (a manual deletion, a restored
-    database without its workdir) reads as an empty document rather than
-    500ing the caller. Any other read failure (permissions, a directory where
-    the file should be) is a real problem and surfaces instead of being
-    swallowed into an empty read.
-    """
+    """Read a report's markdown body back, a missing file reading as ""."""
     path = report_file_path(project, report_id)
     try:
         return path.read_text()
@@ -359,16 +304,8 @@ def report_outputs_path(project: Project, report_id: uuid.UUID) -> Path:
 def read_report_outputs(
     project: Project, report_id: uuid.UUID
 ) -> dict[str, Any] | None:
-    """The sidecar's parsed JSON, or ``None`` when no run has ever started.
-
-    A sidecar that exists but fails to parse or decode (hand-edited, truncated
-    by a crash mid-write outside the usual mkstemp-then-replace path) heals to
-    ``None`` too, logged, rather than 500ing every route that reads it
-    (`GET /outputs`, `start_run`'s carry-over) or blocking the reaper. Same
-    for one that parses to something other than a JSON object -- a bare list
-    or scalar is not a shape any writer here ever produces, so it heals the
-    same way rather than blowing up on ``data["run"]`` downstream.
-    """
+    """The sidecar's parsed JSON, or ``None`` when absent, unparsable or not a JSON
+    object."""
     try:
         data = json.loads(report_outputs_path(project, report_id).read_text())
     except FileNotFoundError:
@@ -391,8 +328,7 @@ def read_report_outputs(
 def write_report_outputs(
     project: Project, report_id: uuid.UUID, data: Mapping[str, Any]
 ) -> None:
-    """Write a report's run sidecar. Same mkstemp-then-replace atomicity as
-    `write_report_file`, so a reader never observes a half-written run."""
+    """Write a report's run sidecar atomically, as `write_report_file` does."""
     ensure_app_dir(project)
     _write_atomic(report_outputs_path(project, report_id), json.dumps(data))
 
@@ -405,8 +341,7 @@ def delete_report_outputs(project: Project, report_id: uuid.UUID) -> None:
 def delete_project_dir(project: Project) -> None:
     """Remove the workdir tree, tolerating one that never existed.
 
-    A registered directory belongs to the user, so deleting the project forgets
-    it rather than touching anything inside it.
+    A registered directory is the user's own, so deleting the project only forgets it.
     """
     if project.path is not None:
         return

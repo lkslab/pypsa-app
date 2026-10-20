@@ -22,12 +22,7 @@ class SourceOrigin(enum.StrEnum):
 
 
 class NetworkSourceVerdict(Base):
-    """Why a source file is not listed as converting, valid for one stat of it.
-
-    `not_network` is a header check that refused the file; `failed` is a
-    conversion that raised, with the client-facing `detail`, `transient` when
-    it may pass on a retry. Composite PK on `(project_id, path)`, no surrogate id.
-    """
+    """Why a source file is not listed as converting, valid for one stat of it."""
 
     __tablename__ = "network_source_verdicts"
 
@@ -38,14 +33,14 @@ class NetworkSourceVerdict(Base):
     size: Mapped[int] = mapped_column(BigInteger)
     mtime_ns: Mapped[int] = mapped_column(BigInteger)
     kind: Mapped[VerdictKind] = mapped_column(str_enum(VerdictKind))
-    # The origin a retry restores, since a failed conversion discards the
-    # stamped record that carried it.
+    # The origin a retry restores, since a failed conversion discards the stamped
+    # record.
     origin: Mapped[SourceOrigin] = mapped_column(
         str_enum(SourceOrigin), default=SourceOrigin.CONVERTED
     )
     detail: Mapped[str | None] = mapped_column(Text, default=None)
-    # A transient failure lists as converting and is queued again from
-    # `retry_at` (database clock), `attempts` conversions in.
+    # A transient failure lists as converting and is queued again from `retry_at`
+    # (database clock).
     transient: Mapped[bool] = mapped_column(default=False, server_default=false())
     attempts: Mapped[int] = mapped_column(default=1, server_default="1")
     retry_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)

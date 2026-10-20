@@ -1,11 +1,4 @@
-"""Reports: owns the row+file invariant, plus response assembly.
-
-The row carries metadata and the concurrency token. The markdown body lives in
-a workdir file (`workdir.paths.report_file_path`), read only where a caller
-actually needs the text. Create, save and delete all touch both the row and
-the file, so they live here rather than in the routes, which stay thin
-dependency/response wiring.
-"""
+"""Reports: owns the row+file invariant, plus response assembly."""
 
 from __future__ import annotations
 

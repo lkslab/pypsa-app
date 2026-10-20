@@ -1,9 +1,5 @@
-"""Decoding of guest-written pseudo-symlinks (`user.msb.override_stat`).
-
-Every test plants a real xattr, which Darwin (the dev host) has no
-`os.setxattr` for at all. They skip cleanly there and on any Linux filesystem
-that rejects the xattr (`OSError(ENOTSUP)`), and only really run in CI.
-"""
+"""Decoding of guest-written pseudo-symlinks, skipped where the xattr cannot be
+planted."""
 
 from __future__ import annotations
 

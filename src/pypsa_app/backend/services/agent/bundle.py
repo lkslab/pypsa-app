@@ -378,8 +378,8 @@ _NETWORK_STAGES: tuple[NetworkStage, ...] = ("solved", "prepared")
 
 
 def _verify_file(project: Project, relpath: str) -> Path | None:
-    """The verify path resolved inside the project's workdir, `None` when it is
-    missing or refused."""
+    """The verify path resolved inside the project workdir, `None` when missing or
+    refused."""
     try:
         return resolve_workdir_file(project, relpath)
     except (NotFoundError, ForbiddenError):
