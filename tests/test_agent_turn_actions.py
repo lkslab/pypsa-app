@@ -193,7 +193,7 @@ def test_cancel_only_flags_a_run_a_worker_holds(
     job = jobs.enqueue(engine_db, "run", run.id, group_key=f"project:{turn.project.id}")
     engine_db.commit()
     engine_db.query(Job).filter_by(id=job.id).update(
-        {"claimed_by": uuid.uuid4(), "lease_until": db_now(jobs.JOB_LEASE)}
+        {"claimed_by": uuid.uuid4(), "lease_until": db_now(jobs.LEASE["run"])}
     )
     engine_db.commit()
 

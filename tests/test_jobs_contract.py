@@ -24,15 +24,15 @@ from pypsa_app.backend.models import (
     Task,
     TaskStatus,
 )
-from pypsa_app.backend.services.agent.status import TURN_STALE_AFTER
 from pypsa_app.backend.services.agent.turn_begin import begin_turn
-from pypsa_app.backend.settings import JobKind
+from pypsa_app.backend.settings import JOB_KINDS, JobKind
 from pypsa_app.backend.tasks import reaper
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_project, add_user
 
 WORKER = uuid.uuid4()
 OTHER = uuid.uuid4()
+LEASE = jobs.LEASE["run"]
 
 
 def _enqueue(
@@ -72,12 +72,25 @@ def test_claim_takes_oldest_due_row_of_listed_kind(engine_db) -> None:
     assert first.claimed_by == WORKER
     assert first.attempts == 1
     assert first.lease_until is not None
-    assert first.heartbeat_at is not None
     second = _claim(engine_db)
     assert second is not None
     assert second.id == newer.id
     assert _claim(engine_db) is None
     assert _claim(engine_db, kinds=("task",)) is not None
+
+
+def test_the_lease_table_covers_every_job_kind() -> None:
+    assert set(jobs.LEASE) == set(JOB_KINDS)
+
+
+@pytest.mark.parametrize(("kind", "low", "high"), [("turn", 25, 35), ("run", 55, 65)])
+def test_a_claim_leases_for_its_kinds_duration(engine_db, kind, low, high) -> None:
+    _enqueue(engine_db, kind)
+    claimed = _claim(engine_db, kinds=(kind,))
+    assert claimed is not None
+    assert claimed.lease_until is not None
+    remaining = claimed.lease_until - engine_db.scalar(select(db_now()))
+    assert low <= remaining.total_seconds() <= high
 
 
 def test_claim_leaves_excluded_ids_out_of_the_candidates(engine_db) -> None:
@@ -176,35 +189,35 @@ def test_the_claimed_row_reads_without_beginning_a_transaction(engine_db) -> Non
 def test_renew_returns_cancel_flag_and_none_when_lost(engine_db) -> None:
     job = _enqueue(engine_db)
     _claim(engine_db)
-    assert jobs.renew(engine_db, job.id, WORKER) is False
+    assert jobs.renew(engine_db, job.id, WORKER, LEASE) is False
     jobs.request_cancel(engine_db, "run", job.ref_id)
     engine_db.commit()
-    assert jobs.renew(engine_db, job.id, WORKER) is True
-    assert jobs.renew(engine_db, job.id, OTHER) is None
+    assert jobs.renew(engine_db, job.id, WORKER, LEASE) is True
+    assert jobs.renew(engine_db, job.id, OTHER, LEASE) is None
     _expire(engine_db, job.id)
-    assert jobs.renew(engine_db, job.id, WORKER) is None
+    assert jobs.renew(engine_db, job.id, WORKER, LEASE) is None
     assert _claim(engine_db, OTHER).id == job.id
-    assert jobs.renew(engine_db, job.id, WORKER) is None
+    assert jobs.renew(engine_db, job.id, WORKER, LEASE) is None
     jobs.mark_done(engine_db, "run", job.ref_id)
     engine_db.commit()
-    assert jobs.renew(engine_db, job.id, OTHER) is None
+    assert jobs.renew(engine_db, job.id, OTHER, LEASE) is None
 
 
 def test_reclaim_reacquires_a_lapsed_lease_only_for_its_holder(engine_db) -> None:
     job = _enqueue(engine_db)
     _claim(engine_db)
     _expire(engine_db, job.id)
-    assert jobs.renew(engine_db, job.id, WORKER) is None
-    assert jobs.reclaim(engine_db, job.id, OTHER) is False
-    assert jobs.reclaim(engine_db, job.id, WORKER) is True
-    assert jobs.renew(engine_db, job.id, WORKER) is False
+    assert jobs.renew(engine_db, job.id, WORKER, LEASE) is None
+    assert jobs.reclaim(engine_db, job.id, OTHER, LEASE) is False
+    assert jobs.reclaim(engine_db, job.id, WORKER, LEASE) is True
+    assert jobs.renew(engine_db, job.id, WORKER, LEASE) is False
     assert _claim(engine_db, OTHER) is None
     _expire(engine_db, job.id)
     assert _claim(engine_db, OTHER).id == job.id
-    assert jobs.reclaim(engine_db, job.id, WORKER) is False
+    assert jobs.reclaim(engine_db, job.id, WORKER, LEASE) is False
     jobs.mark_done(engine_db, "run", job.ref_id)
     engine_db.commit()
-    assert jobs.reclaim(engine_db, job.id, OTHER) is False
+    assert jobs.reclaim(engine_db, job.id, OTHER, LEASE) is False
 
 
 def test_request_cancel_reports_held_only_for_live_lease(engine_db) -> None:
@@ -332,11 +345,11 @@ def _turn_row(db: Session, status: MessageStatus, *, session=None) -> AgentMessa
     return row
 
 
-def _stale_heartbeat(db: Session, kind: JobKind, ref_id: uuid.UUID) -> None:
+def _lapse_lease(db: Session, kind: JobKind, ref_id: uuid.UUID) -> None:
     db.execute(
         update(Job)
         .where(Job.kind == kind, Job.ref_id == ref_id)
-        .values(heartbeat_at=db_now(-TURN_STALE_AFTER - timedelta(seconds=30)))
+        .values(lease_until=db_now(-timedelta(seconds=1)))
     )
     db.commit()
 
@@ -351,7 +364,7 @@ def test_the_reaper_interrupts_a_stale_turn_job_with_parts_kept_and_closes_it(
     engine_db,
 ) -> None:
     row = _turn_row(engine_db, MessageStatus.STREAMING)
-    _stale_heartbeat(engine_db, "turn", row.id)
+    _lapse_lease(engine_db, "turn", row.id)
 
     assert reaper.reap().turns == 1
 
@@ -376,7 +389,7 @@ def test_the_reaper_errors_a_stale_cell_run_job_and_closes_it(engine_db) -> None
     engine_db.flush()
     jobs.enqueue(engine_db, "cell_run", run.id, group_key=f"report:{report.id}")
     engine_db.commit()
-    _stale_heartbeat(engine_db, "cell_run", run.id)
+    _lapse_lease(engine_db, "cell_run", run.id)
 
     assert reaper.reap().report_runs == 1
 

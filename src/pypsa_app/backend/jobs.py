@@ -1,6 +1,6 @@
 """Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
 
-Lease, heartbeat, cancel flag, attempts and done_at are written only here, the
+Lease, cancel flag, attempts and done_at are written only here, the
 business row keeps the domain status.
 """
 
@@ -18,7 +18,13 @@ from pypsa_app.backend.jobs_nudge import PENDING_KEY
 from pypsa_app.backend.models import Job, Task
 from pypsa_app.backend.settings import JobKind
 
-JOB_LEASE = timedelta(seconds=60)
+LEASE: dict[JobKind, timedelta] = {
+    "turn": timedelta(seconds=30),
+    "cell_run": timedelta(seconds=30),
+    "run": timedelta(seconds=60),
+    "task": timedelta(seconds=60),
+}
+"""How long a claim or renewal holds a job; a lapsed lease is what marks it stale."""
 JOB_RETENTION = timedelta(days=1)
 RUN_ATTEMPTS_CAP = 5
 TASK_ATTEMPTS_CAP = 3
@@ -43,7 +49,7 @@ def enqueue(
 
 
 def renew(
-    db: Session, job_id: uuid.UUID, claimed_by: uuid.UUID, lease: timedelta = JOB_LEASE
+    db: Session, job_id: uuid.UUID, claimed_by: uuid.UUID, lease: timedelta
 ) -> bool | None:
     """Extend a held lease, committed, returning the cancel flag.
 
@@ -57,7 +63,7 @@ def renew(
             Job.done_at.is_(None),
             Job.lease_until > db_now(),
         )
-        .values(lease_until=db_now(lease), heartbeat_at=db_now())
+        .values(lease_until=db_now(lease))
         .returning(Job.cancel_requested)
         .execution_options(synchronize_session=False)
     )
@@ -67,7 +73,7 @@ def renew(
 
 
 def reclaim(
-    db: Session, job_id: uuid.UUID, claimed_by: uuid.UUID, lease: timedelta = JOB_LEASE
+    db: Session, job_id: uuid.UUID, claimed_by: uuid.UUID, lease: timedelta
 ) -> bool:
     """Re-acquire a lapsed lease ``claimed_by`` still holds, committed, failing once
     another instance claimed the row.
@@ -75,7 +81,7 @@ def reclaim(
     result = db.execute(
         update(Job)
         .where(Job.id == job_id, Job.claimed_by == claimed_by, Job.done_at.is_(None))
-        .values(lease_until=db_now(lease), heartbeat_at=db_now())
+        .values(lease_until=db_now(lease))
         .execution_options(synchronize_session=False)
     )
     db.commit()
@@ -188,10 +194,10 @@ def claim_job(
     *,
     kinds: Collection[JobKind],
     claimed_by: uuid.UUID,
-    lease: timedelta = JOB_LEASE,
     exclude: Collection[uuid.UUID] = (),
 ) -> Job | None:
-    """Lease the oldest due job of ``kinds`` to ``claimed_by``, committed.
+    """Lease the oldest due job of ``kinds`` to ``claimed_by`` for its kind's ``LEASE``,
+    committed.
 
     ``exclude`` ids are never candidates, and a group_key admits one held row at a time
     (``uq_jobs_group_held``). ``db`` must have no transaction begun, a SQLite claim
@@ -214,8 +220,9 @@ def claim_job(
         )
         .values(
             claimed_by=claimed_by,
-            lease_until=db_now(lease),
-            heartbeat_at=db_now(),
+            lease_until=case(
+                *[(Job.kind == kind, db_now(lease)) for kind, lease in LEASE.items()]
+            ),
             attempts=Job.attempts + 1,
         )
         .returning(Job)

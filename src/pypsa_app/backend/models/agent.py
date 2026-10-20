@@ -35,7 +35,7 @@ DEFAULT_SESSION_NAME = "New session"
 
 
 class TitleSource(enum.StrEnum):
-    """Who last set an ``AgentSession``'s name, stored as a native enum.
+    """Who last set an ``AgentSession``'s name, stored as a string.
 
     DERIVED is the app's own naming (the default or the first message,
     truncated), GENERATED a model-written title, USER an explicit name that
@@ -70,7 +70,7 @@ class AgentSession(Base):
 
     name: Mapped[str] = mapped_column(String(255), default=DEFAULT_SESSION_NAME)
     title_source: Mapped[TitleSource] = mapped_column(
-        str_enum(TitleSource, "title_source"),
+        str_enum(TitleSource),
         default=TitleSource.DERIVED,
         server_default=TitleSource.DERIVED.value,
         nullable=False,
@@ -130,7 +130,7 @@ class AgentSession(Base):
 
 
 class MessageStatus(enum.StrEnum):
-    """An ``AgentMessage``'s status, stored as a plain string.
+    """An ``AgentMessage``'s status, stored as a string.
 
     QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every
     move off an open status goes through ``services/agent/status.py``.
@@ -148,8 +148,7 @@ class AgentMessage(Base):
     """One chat message. A plain string for role, ``MessageStatus`` for status.
 
     Role is user, assistant, or event (a system-injected turn like a run resume).
-    The schemas layer validates the role, which keeps the migration free of
-    native enum types.
+    The schemas layer validates the role.
     """
 
     __tablename__ = "agent_messages"
@@ -196,7 +195,7 @@ class AgentMessage(Base):
     # Validated as AgentMessageParts at the API boundary, stored opaque.
     parts: Mapped[Any] = mapped_column(JSON, default=dict)
     status: Mapped[MessageStatus] = mapped_column(
-        String(16), default=MessageStatus.COMPLETE
+        str_enum(MessageStatus), default=MessageStatus.COMPLETE
     )
     # Tree SHA snapshotting the workflow clone at the end of this turn.
     tree_sha: Mapped[str | None] = mapped_column(String(40))

@@ -653,15 +653,15 @@ async def test_deleting_the_project_mid_run_ends_the_job_and_recreates_no_workdi
 
 
 def _age(
-    report_id: uuid.UUID, *, heartbeat: int | None = None, created: int | None = None
+    report_id: uuid.UUID, *, lease_left: int | None = None, created: int | None = None
 ) -> None:
     with new_session() as s:
-        if heartbeat is not None:
+        if lease_left is not None:
             for run in _rows(report_id):
                 s.execute(
                     update(Job)
                     .where(Job.kind == "cell_run", Job.ref_id == run.id)
-                    .values(heartbeat_at=db_now(-timedelta(seconds=heartbeat)))
+                    .values(lease_until=db_now(timedelta(seconds=lease_left)))
                 )
         if created is not None:
             s.execute(
@@ -672,19 +672,19 @@ def _age(
         s.commit()
 
 
-async def test_a_silent_worker_is_reaped_to_error_once_its_job_heartbeat_is_stale(
+async def test_a_silent_worker_is_reaped_to_error_once_its_job_lease_has_lapsed(
     api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
     report_id = _new_report(db, project, _doc(PRINT_CELL))
     await _start(api, report_id)
 
-    # No heartbeat yet, or a fresh one: left alone.
+    # Unclaimed, or a live lease: left alone.
     assert reaper.reap().report_runs == 0
-    _age(report_id, heartbeat=1)
+    _age(report_id, lease_left=25)
     assert reaper.reap().report_runs == 0
     assert _statuses(report_id) == [ReportRunStatus.RUNNING]
 
-    _age(report_id, heartbeat=40)
+    _age(report_id, lease_left=-10)
     assert reaper.reap().report_runs == 1
 
     outputs = await _outputs(api, report_id)
@@ -693,12 +693,12 @@ async def test_a_silent_worker_is_reaped_to_error_once_its_job_heartbeat_is_stal
     assert _jobs_done(report_id) == [True]
 
 
-async def test_a_run_past_the_backstop_times_out_despite_a_fresh_heartbeat(
+async def test_a_run_past_the_backstop_times_out_despite_a_live_lease(
     api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
     report_id = _new_report(db, project, _doc(PRINT_CELL))
     await _start(api, report_id)
-    _age(report_id, heartbeat=1)
+    _age(report_id, lease_left=25)
     backstop = (
         settings_module.settings.report_run_job_timeout
         + int(report_runs.REPORT_RUN_BACKSTOP_SLACK.total_seconds())

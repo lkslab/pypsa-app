@@ -3515,7 +3515,7 @@
     "type": "object"
    },
    "MessageStatus": {
-    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nQUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every\nmove off an open status goes through ``services/agent/status.py``.",
+    "description": "An ``AgentMessage``'s status, stored as a string.\n\nQUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every\nmove off an open status goes through ``services/agent/status.py``.",
     "enum": [
      "complete",
      "queued",

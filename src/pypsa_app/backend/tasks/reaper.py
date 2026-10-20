@@ -1,4 +1,4 @@
-"""The reaper: settle rows whose owner stopped heartbeating, prune finished jobs."""
+"""The reaper: settle rows whose owner stopped renewing, prune finished jobs."""
 
 from __future__ import annotations
 
@@ -61,7 +61,8 @@ def reap() -> ReapResult:
     if result.total:
         logger.info(
             "Reaped %d turn(s) and %d claim(s) of stopped instances, "
-            "%d report run(s) by heartbeat, %d instance row(s), %d old job/task row(s)",
+            "%d report run(s) whose lease lapsed, %d instance row(s), "
+            "%d old job/task row(s)",
             turns,
             claims,
             report_runs,

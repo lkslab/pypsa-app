@@ -60,7 +60,7 @@ class Report(Base):
 
 
 class ReportRunStatus(enum.StrEnum):
-    """A report cell run's lifecycle, stored as a native enum."""
+    """A report cell run's lifecycle, stored as a string."""
 
     RUNNING = "running"
     DONE = "done"
@@ -90,7 +90,7 @@ class ReportCellRun(Base):
         ForeignKey("reports.id", ondelete="CASCADE"), index=True, nullable=False
     )
     status: Mapped[ReportRunStatus] = mapped_column(
-        str_enum(ReportRunStatus, "report_run_status"), nullable=False
+        str_enum(ReportRunStatus), nullable=False
     )
     reason: Mapped[str | None] = mapped_column(String(500))
     total: Mapped[int] = mapped_column(nullable=False)

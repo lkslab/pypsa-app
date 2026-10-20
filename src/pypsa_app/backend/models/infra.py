@@ -61,7 +61,6 @@ class Job(Base):
     # No foreign key: the reaper deletes instances and their jobs in either order.
     claimed_by: Mapped[uuid.UUID | None] = mapped_column()
     lease_until: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     cancel_requested: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
@@ -75,7 +74,7 @@ TaskKind = Literal["clone", "upload", "upload_url", "convert"]
 
 
 class TaskStatus(enum.StrEnum):
-    """A short task's lifecycle, stored as a native enum."""
+    """A short task's lifecycle, stored as a string."""
 
     QUEUED = "queued"
     RUNNING = "running"
@@ -92,7 +91,7 @@ class Task(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     status: Mapped[TaskStatus] = mapped_column(
-        str_enum(TaskStatus, "task_status"),
+        str_enum(TaskStatus),
         default=TaskStatus.QUEUED,
         nullable=False,
     )

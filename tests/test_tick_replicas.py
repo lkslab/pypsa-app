@@ -39,7 +39,6 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
 )
-from pypsa_app.backend.services.agent.status import TURN_STALE_AFTER
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.status import REASON_TIMED_OUT
 from pypsa_app.backend.tasks import tick
@@ -250,7 +249,8 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
         job = jobs.enqueue(
             engine_db, "turn", message.id, group_key=f"session:{session.id}"
         )
-        job.heartbeat_at = db_now()
+        job.claimed_by = owner
+        job.lease_until = db_now(jobs.LEASE["turn"])
         engine_db.commit()
         return message.id, monitor.id
 
@@ -263,14 +263,14 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
     assert engine_db.get(AgentMessage, a_message).status == MessageStatus.STREAMING
     assert engine_db.get(AgentMonitor, a_monitor).delivered_at is not None
 
-    # A stops heartbeating; B's next tick reaps A's rows only.
+    # A stops heartbeating and its lease lapses; B's next tick reaps A's rows only.
     with new_session() as db:
         row = db.get(Instance, instance_a)
         row.heartbeat_at = db_now(-STALE_AFTER - timedelta(seconds=30))
-        # The turn's own heartbeat is what the reaper reads for it.
+        # The turn's own lease is what the reaper reads for it.
         db.scalars(
             select(Job).where(Job.ref_id == a_message)
-        ).one().heartbeat_at = db_now(-TURN_STALE_AFTER - timedelta(seconds=30))
+        ).one().lease_until = db_now(-timedelta(seconds=30))
         db.commit()
     asyncio.run(rec.tick((instance_b,)))
 

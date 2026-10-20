@@ -72,7 +72,7 @@ class User(Base):
 
     # Role is used for permissions
     role: Mapped[UserRole] = mapped_column(
-        str_enum(UserRole, "user_role"),
+        str_enum(UserRole),
         default=UserRole.MEMBER,
         nullable=False,
         index=True,
@@ -80,7 +80,7 @@ class User(Base):
     # Account lifecycle, independent of role. Gates sign-in, not what an
     # active user is allowed to do.
     status: Mapped[UserStatus] = mapped_column(
-        str_enum(UserStatus, "user_status"),
+        str_enum(UserStatus),
         default=UserStatus.PENDING,
         nullable=False,
         index=True,

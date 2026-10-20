@@ -78,10 +78,8 @@ class ComputeBackendRow(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), unique=True)
-    # Dispatch kind. Plain varchar rather than a native DB enum so adding a
-    # BackendType member needs no type migration. The vocabulary itself is
-    # BackendType, which sync_backends coerces every spec through.
-    type: Mapped[BackendType] = mapped_column(String(32))
+    # Dispatch kind. sync_backends coerces every spec through BackendType.
+    type: Mapped[BackendType] = mapped_column(str_enum(BackendType))
     is_active: Mapped[bool] = mapped_column(default=True)
     # The backends file's `default: true`, the one a nameless run lands on.
     is_default: Mapped[bool] = mapped_column(default=False)
@@ -168,7 +166,7 @@ class RunJob(Base):
     resources: Mapped[Any | None] = mapped_column(JSON)
     threads: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[RunJobStatus] = mapped_column(
-        str_enum(RunJobStatus, "run_job_status"),
+        str_enum(RunJobStatus),
         default=RunJobStatus.QUEUED,
         nullable=False,
     )
@@ -185,12 +183,12 @@ class RunJob(Base):
     io_in_mb: Mapped[float | None] = mapped_column(Float)
     io_out_mb: Mapped[float | None] = mapped_column(Float)
     cache: Mapped[RunJobCache | None] = mapped_column(
-        str_enum(RunJobCache, "run_job_cache"), nullable=True
+        str_enum(RunJobCache), nullable=True
     )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     scheduler_job_id: Mapped[str | None] = mapped_column(String(64))
     cause_class: Mapped[RunJobCauseClass | None] = mapped_column(
-        str_enum(RunJobCauseClass, "run_job_cause_class"), nullable=True
+        str_enum(RunJobCauseClass), nullable=True
     )
     cause: Mapped[str | None] = mapped_column(Text)
 
@@ -269,7 +267,7 @@ class Run(Base):
     # Whether the checked-out workflow tree had uncommitted changes at run time.
     git_dirty: Mapped[bool | None] = mapped_column(Boolean)
     status: Mapped[RunStatus] = mapped_column(
-        str_enum(RunStatus, "run_status"),
+        str_enum(RunStatus),
         default=RunStatus.QUEUED,
         nullable=False,
     )

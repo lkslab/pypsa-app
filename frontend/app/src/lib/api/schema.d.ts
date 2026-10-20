@@ -3197,7 +3197,7 @@ export interface components {
         };
         /**
          * MessageStatus
-         * @description An ``AgentMessage``'s status, stored as a plain string.
+         * @description An ``AgentMessage``'s status, stored as a string.
          *
          *     QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every
          *     move off an open status goes through ``services/agent/status.py``.

@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0057
+Revision ID: 0058
 Revises:
-Create Date: 2026-10-18 08:38:07.462088
+Create Date: 2026-10-20 09:36:51.164170
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0057"
+revision: str = "0058"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -44,7 +44,13 @@ def upgrade() -> None:
         "compute_backends",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
-        sa.Column("type", sa.String(length=32), nullable=False),
+        sa.Column(
+            "type",
+            sa.Enum(
+                "local", "slurm-ssh", name="backendtype", native_enum=False, length=32
+            ),
+            nullable=False,
+        ),
         sa.Column("is_active", sa.Boolean(), nullable=False),
         sa.Column("is_default", sa.Boolean(), nullable=False),
         sa.Column(
@@ -86,7 +92,6 @@ def upgrade() -> None:
         ),
         sa.Column("claimed_by", sa.Uuid(), nullable=True),
         sa.Column("lease_until", sa.TIMESTAMP(), nullable=True),
-        sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=True),
         sa.Column(
             "cancel_requested", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
@@ -174,10 +179,21 @@ def upgrade() -> None:
             nullable=True,
         ),
         sa.Column("last_login", sa.TIMESTAMP(), nullable=True),
-        sa.Column("role", sa.Enum("admin", "member", name="user_role"), nullable=False),
+        sa.Column(
+            "role",
+            sa.Enum("admin", "member", name="userrole", native_enum=False, length=32),
+            nullable=False,
+        ),
         sa.Column(
             "status",
-            sa.Enum("pending", "active", "disabled", name="user_status"),
+            sa.Enum(
+                "pending",
+                "active",
+                "disabled",
+                name="userstatus",
+                native_enum=False,
+                length=32,
+            ),
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("id"),
@@ -227,7 +243,14 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column(
             "role",
-            sa.Enum("owner", "editor", "viewer", name="project_role"),
+            sa.Enum(
+                "owner",
+                "editor",
+                "viewer",
+                name="projectrole",
+                native_enum=False,
+                length=32,
+            ),
             nullable=False,
         ),
         sa.Column(
@@ -275,7 +298,9 @@ def upgrade() -> None:
                 "succeeded",
                 "failed",
                 "cancelled",
-                name="task_status",
+                name="taskstatus",
+                native_enum=False,
+                length=32,
             ),
             nullable=False,
         ),
@@ -309,7 +334,14 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column(
             "title_source",
-            sa.Enum("derived", "generated", "user", name="title_source"),
+            sa.Enum(
+                "derived",
+                "generated",
+                "user",
+                name="titlesource",
+                native_enum=False,
+                length=32,
+            ),
             server_default="derived",
             nullable=False,
         ),
@@ -365,7 +397,9 @@ def upgrade() -> None:
                 "timeout",
                 "stopped",
                 "superseded",
-                name="report_run_status",
+                name="reportrunstatus",
+                native_enum=False,
+                length=32,
             ),
             nullable=False,
         ),
@@ -403,7 +437,21 @@ def upgrade() -> None:
         sa.Column("prompt_id", sa.Uuid(), nullable=True),
         sa.Column("active", sa.Boolean(), server_default=sa.true(), nullable=False),
         sa.Column("parts", sa.JSON(), nullable=False),
-        sa.Column("status", sa.String(length=16), nullable=False),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "complete",
+                "queued",
+                "streaming",
+                "error",
+                "cancelled",
+                "interrupted",
+                name="messagestatus",
+                native_enum=False,
+                length=32,
+            ),
+            nullable=False,
+        ),
         sa.Column("tree_sha", sa.String(length=40), nullable=True),
         sa.Column("input_tokens", sa.Integer(), nullable=True),
         sa.Column("output_tokens", sa.Integer(), nullable=True),
@@ -534,7 +582,9 @@ def upgrade() -> None:
                 "FAILED",
                 "CANCELLED",
                 "CRASHED",
-                name="run_status",
+                name="runstatus",
+                native_enum=False,
+                length=32,
             ),
             nullable=False,
         ),
@@ -638,7 +688,15 @@ def upgrade() -> None:
         sa.Column("threads", sa.Integer(), nullable=True),
         sa.Column(
             "status",
-            sa.Enum("QUEUED", "RUNNING", "COMPLETED", "FAILED", name="run_job_status"),
+            sa.Enum(
+                "QUEUED",
+                "RUNNING",
+                "COMPLETED",
+                "FAILED",
+                name="runjobstatus",
+                native_enum=False,
+                length=32,
+            ),
             nullable=False,
         ),
         sa.Column("started_at", sa.TIMESTAMP(), nullable=True),
@@ -654,7 +712,9 @@ def upgrade() -> None:
         sa.Column("io_in_mb", sa.Float(), nullable=True),
         sa.Column("io_out_mb", sa.Float(), nullable=True),
         sa.Column(
-            "cache", sa.Enum("HIT", "STORED", name="run_job_cache"), nullable=True
+            "cache",
+            sa.Enum("HIT", "STORED", name="runjobcache", native_enum=False, length=32),
+            nullable=True,
         ),
         sa.Column("reason", sa.Text(), nullable=True),
         sa.Column("scheduler_job_id", sa.String(length=64), nullable=True),
@@ -668,7 +728,9 @@ def upgrade() -> None:
                 "external-transient",
                 "scheduler-infra",
                 "unknown",
-                name="run_job_cause_class",
+                name="runjobcauseclass",
+                native_enum=False,
+                length=32,
             ),
             nullable=True,
         ),

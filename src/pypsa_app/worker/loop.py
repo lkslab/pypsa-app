@@ -54,6 +54,7 @@ from pypsa_app.backend.tasks.tick import TickHealth, tick_once
 
 if TYPE_CHECKING:
     import uuid
+    from datetime import timedelta
 
     from pypsa_app.backend.jobs_nudge import JobNudge
     from pypsa_app.backend.settings import JobKind
@@ -299,14 +300,14 @@ class Worker:
             return jobs.release(db, job_ids, current_instance_id(), handover=handover)
 
     @staticmethod
-    def _renew(job_id: uuid.UUID) -> bool | None:
+    def _renew(job_id: uuid.UUID, lease: timedelta) -> bool | None:
         with new_session() as db:
-            return jobs.renew(db, job_id, current_instance_id())
+            return jobs.renew(db, job_id, current_instance_id(), lease)
 
     @staticmethod
-    def _reclaim(job_id: uuid.UUID) -> bool:
+    def _reclaim(job_id: uuid.UUID, lease: timedelta) -> bool:
         with new_session() as db:
-            return jobs.reclaim(db, job_id, current_instance_id())
+            return jobs.reclaim(db, job_id, current_instance_id(), lease)
 
     @staticmethod
     def _holds_open(held: _Held | _TaskHeld) -> bool:
@@ -345,12 +346,13 @@ class Worker:
 
     async def _renew_state(self, held: _Held | _TaskHeld) -> LeaseState:
         """Renew the lease; a lapsed own lease is re-acquired."""
-        cancel = await asyncio.to_thread(self._renew, held.job_id)
+        lease = jobs.LEASE[held.kind]
+        cancel = await asyncio.to_thread(self._renew, held.job_id, lease)
         if cancel is not None:
             return "cancel" if cancel else "ok"
         job = await asyncio.to_thread(self._open_job, held)
         if job is not None and job.claimed_by == current_instance_id():
-            if await asyncio.to_thread(self._reclaim, held.job_id):
+            if await asyncio.to_thread(self._reclaim, held.job_id, lease):
                 logger.warning(
                     "Lease had lapsed, re-acquired it",
                     extra={"job_id": str(held.job_id), "kind": held.kind},

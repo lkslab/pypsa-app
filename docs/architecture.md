@@ -491,7 +491,7 @@ Short background tasks (clone, upload, convert) as `tasks` rows.
 Background work: the short task bodies and the job bodies of tasks and runs.
 
 - `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
-- `reaper.py`: The reaper: settle rows whose owner stopped heartbeating, prune finished jobs.
+- `reaper.py`: The reaper: settle rows whose owner stopped renewing, prune finished jobs.
 - `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
 - `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.

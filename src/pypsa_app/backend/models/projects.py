@@ -99,9 +99,7 @@ class ProjectMember(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
-    role: Mapped[ProjectRole] = mapped_column(
-        str_enum(ProjectRole, "project_role"), nullable=False
-    )
+    role: Mapped[ProjectRole] = mapped_column(str_enum(ProjectRole), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
