@@ -12,7 +12,6 @@ import logging
 import time
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
-from uuid import UUID
 
 from starlette.concurrency import run_in_threadpool
 
@@ -32,10 +31,12 @@ from pypsa_app.backend.services.tasks.queue import (
     TERMINAL,
     enqueue_task,
     queue_task,
-    tasks_by_ids,
+    upload_tasks,
 )
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.kernel.workdir import ScannedSource
@@ -121,9 +122,11 @@ async def list_networks(db: Session, project: Project) -> ProjectNetworkListResp
     )
 
 
-def _read_tasks(task_ids: list[UUID]) -> dict[UUID, TaskStatus]:
+def _upload_task_statuses(project_id: UUID) -> dict[str, TaskStatus]:
+    # Its own session: the caller's may hold an uncommitted write, and a second
+    # connection that reads is fine where one that writes would block.
     with new_session() as db:
-        return {t.id: t.status for t in tasks_by_ids(db, task_ids).values()}
+        return upload_tasks(db, project_id)
 
 
 async def _uploading(project: Project) -> list[NetworkEntry]:
@@ -131,17 +134,18 @@ async def _uploading(project: Project) -> list[NetworkEntry]:
     task ended without cleaning up.
     """
     staged = await run_in_threadpool(workdir.list_staged_uploads, project)
-    task_ids = [UUID(upload.task_id) for upload in staged if upload.task_id]
-    statuses = await run_in_threadpool(_read_tasks, task_ids) if task_ids else {}
+    if not staged:
+        return []
+    statuses = await run_in_threadpool(_upload_task_statuses, project.id)
     now = time.time()
     entries: list[NetworkEntry] = []
     for upload in staged:
-        status = statuses.get(UUID(upload.task_id)) if upload.task_id else None
-        # No task was queued within the grace period, or its row is gone.
-        orphaned = (
-            upload.task_id is None and now - upload.staged_at > STAGED_GRACE
-        ) or (upload.task_id is not None and status is None)
-        if orphaned or (status is not None and status in TERMINAL):
+        status = statuses.get(upload.upload_id)
+        # Terminal, or no task row within the grace period (never queued, or gone).
+        orphaned = (status is None and now - upload.staged_at > STAGED_GRACE) or (
+            status is not None and status in TERMINAL
+        )
+        if orphaned:
             await run_in_threadpool(
                 workdir.drop_staged_upload, project, upload.upload_id
             )
@@ -191,9 +195,6 @@ async def queue_upload(
     except Exception:
         await run_in_threadpool(workdir.drop_staged_upload, project, upload_id)
         raise
-    await run_in_threadpool(
-        workdir.set_staged_upload_task, project, upload_id, queued.task_id
-    )
     return queued
 
 

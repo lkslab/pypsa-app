@@ -9,7 +9,6 @@ project HTTP API and read back from the listing and the disk.
 from __future__ import annotations
 
 import os
-import shutil
 import time
 import uuid
 from contextlib import contextmanager
@@ -37,10 +36,15 @@ from pypsa_app.backend.kernel.workdir import (
     dir_holds_only_app_dir,
     list_staged_uploads,
     project_dir,
-    set_staged_upload_task,
     stage_upload,
 )
-from pypsa_app.backend.models import Project, ProjectRole, RunStatus
+from pypsa_app.backend.models import (
+    Project,
+    ProjectRole,
+    RunStatus,
+    Task,
+    TaskStatus,
+)
 from pypsa_app.backend.services.networks import store
 from pypsa_app.backend.services.networks.tables import component_page
 from pypsa_app.backend.services.projects.workflow import clone_workflow
@@ -109,6 +113,28 @@ def listing(client: TestClient, project_id: str | uuid.UUID) -> dict[str, dict]:
     return {entry["path"]: entry for entry in res.json()["data"]}
 
 
+def staged_upload(project: Project, filename: str) -> tuple[str, Path]:
+    """Stage `filename` through `stage_upload` and give it some bytes."""
+    upload_id, staged = stage_upload(project, filename)
+    staged.write_bytes(b"x")
+    return upload_id, staged
+
+
+def add_upload_task(
+    db: Session, project: Project, upload_id: str, status: TaskStatus
+) -> None:
+    db.add(
+        Task(
+            kind="upload",
+            project_id=project.id,
+            label="Upload network",
+            status=status,
+            payload={"project_id": str(project.id), "upload_id": upload_id},
+        )
+    )
+    db.commit()
+
+
 def upload_url(client: TestClient, project_id: str, url: str) -> httpx.Response:
     return client.post(f"/projects/{project_id}/networks/upload-url", json={"url": url})
 
@@ -174,19 +200,28 @@ def test_a_second_upload_of_the_same_name_lands_beside_the_first(
     )
 
 
-def test_a_staged_upload_lists_as_converting_until_its_task_ends(
-    app: FastAPI, sources: dict[str, Path], db: Session
+def test_a_staged_upload_with_an_open_task_lists_as_converting(
+    app: FastAPI, db: Session
 ) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
-    finished = upload(client, sources[".nc"], str(project.id))
-    await_task(client, finished)
-    upload_id, staged = stage_upload(project, "pending.nc")
-    staged.write_bytes(b"x")
+    upload_id, _staged = staged_upload(project, "pending.nc")
+    add_upload_task(db, project, upload_id, TaskStatus.RUNNING)
+    old = time.time() - conversions.STAGED_GRACE - 60
+    os.utime(_staged, (old, old))
 
     assert listing(client, project.id)["networks/pending.nc"]["state"] == "converting"
+    assert list_staged_uploads(project)
 
-    set_staged_upload_task(project, upload_id, finished)
+
+def test_a_staged_upload_with_a_terminal_task_is_dropped(
+    app: FastAPI, db: Session
+) -> None:
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+    upload_id, _staged = staged_upload(project, "pending.nc")
+    add_upload_task(db, project, upload_id, TaskStatus.SUCCEEDED)
+
     assert "networks/pending.nc" not in listing(client, project.id)
     assert not list_staged_uploads(project)
 
@@ -651,49 +686,43 @@ def test_a_run_that_went_live_after_staging_fails_the_conversion(
     assert not list_staged_uploads(project)
 
 
-def test_a_task_row_that_is_gone_is_collected(app: FastAPI, db: Session) -> None:
+def test_a_task_row_that_is_gone_counts_as_no_task(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
-    upload_id, staged = stage_upload(project, "pending.nc")
-    staged.write_bytes(b"x")
-    set_staged_upload_task(project, upload_id, str(uuid.uuid4()))
+    upload_id, staged = staged_upload(project, "pending.nc")
+    add_upload_task(db, project, upload_id, TaskStatus.RUNNING)
+    db.query(Task).delete()
+    db.commit()
+    old = time.time() - conversions.STAGED_GRACE - 60
+    os.utime(staged, (old, old))
 
     assert "networks/pending.nc" not in listing(client, project.id)
     assert not list_staged_uploads(project)
 
 
-def test_an_upload_never_queued_is_collected_after_the_grace_period(
+def test_a_staging_dir_with_no_task_is_dropped_after_the_grace_period(
     app: FastAPI, db: Session
 ) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
-    _upload_id, staged = stage_upload(project, "pending.nc")
-    staged.write_bytes(b"x")
-    meta = staged.parent / "upload.json"
+    _upload_id, staged = staged_upload(project, "pending.nc")
 
     assert "networks/pending.nc" in listing(client, project.id)
     old = time.time() - conversions.STAGED_GRACE - 60
-    os.utime(meta, (old, old))
+    os.utime(staged, (old, old))
 
     assert "networks/pending.nc" not in listing(client, project.id)
     assert not list_staged_uploads(project)
 
 
-def test_flagging_an_upload_whose_staging_is_gone_is_not_an_error(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_staging_dir_without_a_file_is_not_listed(db: Session) -> None:
     project = add_project(db, admin_user(db))
-    upload_id, _staged = stage_upload(project, "pending.nc")
-    real = workdir_mod._read_staged
+    upload_id, staged = stage_upload(project, "pending.nc")
+    staged.unlink()
 
-    def read_then_vanish(directory: Path):
-        found = real(directory)
-        shutil.rmtree(directory)
-        return found
-
-    monkeypatch.setattr(workdir_mod, "_read_staged", read_then_vanish)
-
-    set_staged_upload_task(project, upload_id, str(uuid.uuid4()))
+    assert not list_staged_uploads(project)
+    with pytest.raises(DomainError):
+        workdir_mod.staged_upload_path(project, upload_id)
 
 
 # --- workflow clone -------------------------------------------------------

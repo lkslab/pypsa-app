@@ -277,3 +277,24 @@ def latest_task(db: Session, *, kind: TaskKind, project_id: uuid.UUID) -> Task |
         .order_by(Task.created_at.desc())
         .limit(1)
     )
+
+
+def upload_tasks(db: Session, project_id: uuid.UUID) -> dict[str, TaskStatus]:
+    """The status of each upload task of the project, keyed by its upload id.
+
+    A staged upload converts under an `upload` or `upload_url` task whose payload
+    names it; the newest task of an id wins.
+    """
+    rows = db.scalars(
+        select(Task)
+        .where(
+            Task.project_id == project_id,
+            Task.kind.in_(["upload", "upload_url"]),
+        )
+        .order_by(Task.created_at)
+    ).all()
+    return {
+        str(task.payload["upload_id"]): task.status
+        for task in rows
+        if isinstance(task.payload, dict) and "upload_id" in task.payload
+    }

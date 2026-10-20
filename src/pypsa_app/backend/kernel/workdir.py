@@ -773,7 +773,6 @@ def delete_network_record(project: Project, rel: str) -> None:
 
 UPLOADS_DIR = "networks"
 _STAGED_UPLOADS_DIR = "uploads"
-_STAGED_UPLOAD_META = "upload.json"
 
 
 @dataclass(frozen=True)
@@ -782,8 +781,7 @@ class StagedUpload:
 
     upload_id: str
     filename: str
-    task_id: str | None
-    staged_at: float = 0.0
+    staged_at: float
 
 
 # Room kept under the 255-byte name limit for `-N.record`.
@@ -924,39 +922,34 @@ def _staged_dir(project: Project, upload_id: str) -> Path:
 def stage_upload(project: Project, filename: str) -> tuple[str, Path]:
     """Make a staging dir for an incoming file and return its id and file path.
 
-    The file keeps its own name, since pypsa reads by suffix. The dir sits under
+    The file keeps its own name, since pypsa reads by suffix, and is touched
+    empty so the dir always holds exactly one entry. The dir sits under
     `.pypsa-app/`, which a scan never lists.
     """
     name = PurePosixPath(filename).name
     upload_id = uuid.uuid4().hex
     directory = _staged_dir(project, upload_id)
     directory.mkdir(parents=True)
-    (directory / _STAGED_UPLOAD_META).write_text(
-        json.dumps({"filename": name, "task_id": None})
-    )
-    return upload_id, directory / name
+    path = directory / name
+    path.touch()
+    return upload_id, path
+
+
+def _staged_file(directory: Path) -> Path | None:
+    """The one regular file of a staging dir, None when it holds none."""
+    try:
+        return next((child for child in directory.iterdir() if child.is_file()), None)
+    except OSError:
+        return None
 
 
 def staged_upload_path(project: Project, upload_id: str) -> Path:
     """The staged file of upload `upload_id`, or `NotFoundError`."""
-    directory = _staged_dir(project, upload_id)
-    try:
-        meta = json.loads((directory / _STAGED_UPLOAD_META).read_text())
-    except (OSError, ValueError) as exc:
+    path = _staged_file(_staged_dir(project, upload_id))
+    if path is None:
         msg = "Network not found"
-        raise NotFoundError(msg) from exc
-    return directory / PurePosixPath(meta["filename"]).name
-
-
-def _read_staged(directory: Path) -> StagedUpload | None:
-    try:
-        meta = json.loads((directory / _STAGED_UPLOAD_META).read_text())
-        staged_at = (directory / _STAGED_UPLOAD_META).stat().st_mtime
-        return StagedUpload(
-            directory.name, str(meta["filename"]), meta["task_id"], staged_at
-        )
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+        raise NotFoundError(msg)
+    return path
 
 
 def list_staged_uploads(project: Project) -> list[StagedUpload]:
@@ -964,23 +957,17 @@ def list_staged_uploads(project: Project) -> list[StagedUpload]:
     root = app_dir(project) / _STAGED_UPLOADS_DIR
     if not root.is_dir():
         return []
-    found = (_read_staged(child) for child in sorted(root.iterdir()))
-    return [upload for upload in found if upload is not None]
-
-
-def set_staged_upload_task(project: Project, upload_id: str, task_id: str) -> None:
-    """Record the task converting a staged upload, for the listing to watch."""
-    directory = _staged_dir(project, upload_id)
-    staged = _read_staged(directory)
-    if staged is None:
-        return
-    try:
-        (directory / _STAGED_UPLOAD_META).write_text(
-            json.dumps({"filename": staged.filename, "task_id": task_id})
-        )
-    except FileNotFoundError:
-        # A fast task already converted the upload and took its staging down.
-        logger.debug("Staged upload %s is already gone", upload_id)
+    found: list[StagedUpload] = []
+    for directory in sorted(root.iterdir()):
+        path = _staged_file(directory)
+        if path is None:
+            continue
+        try:
+            staged_at = path.stat().st_mtime
+        except OSError:
+            continue
+        found.append(StagedUpload(directory.name, path.name, staged_at))
+    return found
 
 
 def drop_staged_upload(project: Project, upload_id: str) -> None:
