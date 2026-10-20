@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import select, update
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import db_now
+from pypsa_app.backend.database import db_now
 from pypsa_app.backend.models import AgentMessage, Job, MessageStatus, utcnow
 from pypsa_app.backend.settings import settings
 

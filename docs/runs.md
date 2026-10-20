@@ -87,7 +87,7 @@ Every run and every workflow clone is a row in the `jobs` table (`kind` `run` or
 in the same transaction as the business row. Its `group_key` is `project:<id>`, so one project
 has at most one live job: a second run, or a clone, on the same project waits QUEUED instead of
 hitting a workdir-busy refusal. A partial unique index on held `group_key`s backs that. A worker
-takes a job with `claims.claim_job`, one query on both databases (`FOR UPDATE SKIP LOCKED` on
+takes a job with `jobs.claim_job`, one query on both databases (`FOR UPDATE SKIP LOCKED` on
 Postgres, `BEGIN IMMEDIATE` on SQLite) that skips groups already held. The claim sets a 60 s
 lease, and the worker renews every held lease every 10 s; a worker that stops renewing loses its
 jobs to the next claim. Lease and heartbeat writes belong to `backend/jobs.py`. A worker polls for

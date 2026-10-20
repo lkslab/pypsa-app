@@ -22,8 +22,7 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.reports import router as reports_router
-from pypsa_app.backend.claims import db_now
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.kernel.workdir import (
     project_dir,
     read_report_outputs,

@@ -24,8 +24,7 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
-from pypsa_app.backend.claims import claim
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import for_update_skip_locked, new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.kernel.workdir import run_label
 from pypsa_app.backend.liveness import current_instance_id, owner_gone
@@ -391,7 +390,9 @@ def _evaluate_armed() -> None:
     now = utcnow()
     with new_session() as db:
         monitors = db.scalars(
-            claim(select(AgentMonitor).where(AgentMonitor.state == MonitorState.ARMED))
+            for_update_skip_locked(
+                select(AgentMonitor).where(AgentMonitor.state == MonitorState.ARMED)
+            )
         ).all()
         tasks = tasks_by_ids(
             db, [m.subject_id for m in monitors if m.kind == MonitorKind.TASK]

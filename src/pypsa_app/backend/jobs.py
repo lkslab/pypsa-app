@@ -1,22 +1,24 @@
 """Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
 
-Lease, heartbeat, cancel flag, attempts and done_at are written only here and in
-``claims.claim_job``, the business row keeps the domain status.
+Lease, heartbeat, cancel flag, attempts and done_at are written only here, the
+business row keeps the domain status.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import timedelta
 from typing import NamedTuple
 
-from sqlalchemy import and_, case, delete, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, and_, case, delete, exists, or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, aliased
 
-from pypsa_app.backend.claims import JOB_LEASE, db_now
+from pypsa_app.backend.database import db_now, for_update_skip_locked
 from pypsa_app.backend.jobs_nudge import PENDING_KEY
 from pypsa_app.backend.models import Job, Task
 from pypsa_app.backend.settings import JobKind
 
+JOB_LEASE = timedelta(seconds=60)
 JOB_RETENTION = timedelta(days=1)
 RUN_ATTEMPTS_CAP = 5
 TASK_ATTEMPTS_CAP = 3
@@ -154,3 +156,77 @@ def prune(db: Session, older_than: timedelta = JOB_RETENTION) -> int:
         .execution_options(synchronize_session=False)
     )
     return int(jobs.rowcount) + int(tasks.rowcount)  # type: ignore[attr-defined]
+
+
+def _next_job(
+    kinds: Collection[JobKind], exclude: Collection[uuid.UUID] = ()
+) -> Select[tuple[uuid.UUID]]:
+    """Oldest due open job of ``kinds``, not in ``exclude``, with a free group."""
+    held = aliased(Job)
+    group_busy = exists().where(
+        held.group_key == Job.group_key,
+        held.claimed_by.is_not(None),
+        held.done_at.is_(None),
+        held.id != Job.id,
+    )
+    return (
+        select(Job.id)
+        .where(
+            Job.done_at.is_(None),
+            Job.kind.in_(kinds),
+            or_(Job.lease_until.is_(None), Job.lease_until <= db_now()),
+            ~group_busy,
+            *([Job.id.not_in(exclude)] if exclude else []),
+        )
+        .order_by(Job.created_at, Job.id)
+        .limit(1)
+    )
+
+
+def claim_job(
+    db: Session,
+    *,
+    kinds: Collection[JobKind],
+    claimed_by: uuid.UUID,
+    lease: timedelta = JOB_LEASE,
+    exclude: Collection[uuid.UUID] = (),
+) -> Job | None:
+    """Lease the oldest due job of ``kinds`` to ``claimed_by``, committed.
+
+    ``exclude`` ids are never candidates, and a group_key admits one held row at a time
+    (``uq_jobs_group_held``). ``db`` must have no transaction begun, a SQLite claim
+    taking the write lock up front. The returned row is detached with its values
+    loaded, so reading it never begins a transaction.
+    """
+    sqlite = db.get_bind().dialect.name == "sqlite"
+    if sqlite:
+        if db.in_transaction():
+            msg = "claim_job needs a session with no transaction begun"
+            raise RuntimeError(msg)
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    candidate = _next_job(kinds, exclude)
+    if not sqlite:
+        candidate = for_update_skip_locked(candidate)
+    stmt = (
+        update(Job)
+        .where(
+            Job.id == candidate.scalar_subquery() if sqlite else Job.id.in_(candidate)
+        )
+        .values(
+            claimed_by=claimed_by,
+            lease_until=db_now(lease),
+            heartbeat_at=db_now(),
+            attempts=Job.attempts + 1,
+        )
+        .returning(Job)
+        .execution_options(synchronize_session=False, populate_existing=True)
+    )
+    try:
+        job = db.execute(stmt).scalars().one_or_none()
+        if job is not None:
+            db.expunge(job)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return None
+    return job

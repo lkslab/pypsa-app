@@ -8,8 +8,12 @@ from dataclasses import dataclass
 from sqlalchemy import delete
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import (
+    SweepLock,
+    db_now,
+    new_session,
+    try_advisory_xact_lock,
+)
 from pypsa_app.backend.liveness import STALE_AFTER, current_instance_id
 from pypsa_app.backend.models import Instance
 from pypsa_app.backend.services.agent.monitors import reap_stale_claims

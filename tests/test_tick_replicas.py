@@ -19,8 +19,12 @@ from sqlalchemy import select
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import (
+    SweepLock,
+    db_now,
+    new_session,
+    try_advisory_xact_lock,
+)
 from pypsa_app.backend.liveness import STALE_AFTER, as_instance
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -303,7 +307,7 @@ def test_a_held_run_limits_lock_makes_the_sweep_a_no_op(
 
     async def _sweeps() -> tuple[list[PendingCallback], list[PendingCallback]]:
         with new_session() as holder:
-            assert try_advisory_xact_lock(holder, SweepLock.RUN_LIMITS)
+            assert try_advisory_xact_lock(holder, SweepLock.RECONCILE)
             blocked = await reconcile.sweep_stuck_runs()
         return blocked, await reconcile.sweep_stuck_runs()
 

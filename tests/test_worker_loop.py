@@ -13,15 +13,14 @@ import itertools
 import sys
 import time
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import select, update
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import db_now
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.liveness import as_instance
 from pypsa_app.backend.models import (
     BackendType,
@@ -133,10 +132,18 @@ def _fast_heartbeat(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(loop, "INLOOP_HEARTBEAT_INTERVAL", INTERVAL)
 
 
+_ORDER = itertools.count()
+
+
 def _enqueue(kind: JobKind = "run", *, ref_id: uuid.UUID | None = None) -> uuid.UUID:
     ref = ref_id or uuid.uuid4()
     with new_session() as db:
-        jobs.enqueue(db, kind, ref, group_key=None)
+        job = jobs.enqueue(db, kind, ref, group_key=None)
+        db.flush()
+        # The server clock ties within a second on SQLite, so pin the claim order.
+        job.created_at = datetime(2030, 1, 1, tzinfo=UTC).replace(
+            tzinfo=None
+        ) + timedelta(milliseconds=next(_ORDER))
         db.commit()
     return ref
 

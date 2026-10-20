@@ -11,7 +11,9 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   1. `pypsa_app.backend.api : pypsa_app.backend.agent`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
   3. `pypsa_app.backend.kernel : pypsa_app.backend.schemas`
-  4. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils`
+  4. `pypsa_app.backend.jobs : pypsa_app.backend.liveness`
+  5. `pypsa_app.backend.database | pypsa_app.backend.models`
+  6. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge`
 
 ### lower-layers-never-see-fastapi
 
@@ -24,7 +26,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
 - Forbidden: `pypsa_app.backend.*`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.kernel`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.kernel`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 - Ignored imports:
   - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
@@ -32,7 +34,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.schemas`
-- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.kernel`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `fastapi`
+- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.kernel`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `pypsa_app.backend.database`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `fastapi`
 
 ### routes-stay-thin
 
@@ -84,7 +86,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.agent`
 - Forbidden: `pypsa_app.backend.database`, `pypsa_app.backend.models`, `pypsa_app.backend.auth`, `pypsa_app.backend.kernel`, `pypsa_app.backend.process`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 
 ### worker-above-backend
 
@@ -126,8 +128,7 @@ PyPSA App
 - `audit.py`: The one logger every client-relevant security event goes through.
 - `boot.py`: The lifespan, what the process does between starting and stopping.
 - `cache.py`: Redis cache infrastructure
-- `claims.py`: Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
-- `database.py`: The engine and session factory, built on first use rather than on import.
+- `database.py`: The engine, sessions, and the primitives that differ by dialect.
 - `errors.py`: The nine error kinds every client-facing refusal is expressed through.
 - `jobs.py`: Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
 - `jobs_nudge.py`: Wakeup hints for the worker loop, sent when a commit enqueues a job.

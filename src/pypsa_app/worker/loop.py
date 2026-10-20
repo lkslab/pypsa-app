@@ -44,8 +44,8 @@ from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from pypsa_app.backend import jobs, jobs_nudge
 from pypsa_app.backend.agent.deps import InLoopRunner, JobSignals
-from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.jobs import claim_job
 from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import Job
 from pypsa_app.backend.process.command import spawn_service

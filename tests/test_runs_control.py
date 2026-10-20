@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
+from pypsa_app.backend.jobs import claim_job
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,

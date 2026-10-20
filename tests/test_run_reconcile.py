@@ -19,8 +19,7 @@ from sqlalchemy import select
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import boot, jobs
-from pypsa_app.backend.claims import db_now
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (

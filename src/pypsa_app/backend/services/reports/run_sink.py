@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, assert_never, cast
 from sqlalchemy import select, update
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import db_now
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.kernel.workdir import read_report_outputs, write_report_outputs
 from pypsa_app.backend.models import Report, ReportCellRun, ReportRunStatus
 from runner.percall.cell_events import CellEvent, CellResult, CellRunEnd, CellStarted

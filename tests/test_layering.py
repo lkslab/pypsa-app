@@ -340,3 +340,33 @@ def test_worker_import_contracts_are_declared() -> None:
     assert below["ignore_imports"] == [
         "pypsa_app.backend.boot -> pypsa_app.worker.loop",
     ]
+
+
+def test_backend_layer_contracts_are_declared() -> None:
+    contracts = _import_contracts()
+
+    assert contracts["backend-layers"]["layers"] == [
+        "pypsa_app.backend.api : pypsa_app.backend.agent",
+        "pypsa_app.backend.services : pypsa_app.backend.tasks",
+        "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
+        "pypsa_app.backend.jobs : pypsa_app.backend.liveness",
+        "pypsa_app.backend.database | pypsa_app.backend.models",
+        (
+            "pypsa_app.backend.observability : pypsa_app.backend.process"
+            " : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge"
+        ),
+    ]
+    assert set(contracts["schemas-are-pure"]["forbidden_modules"]) == {
+        "pypsa_app.backend.services",
+        "pypsa_app.backend.tasks",
+        "pypsa_app.backend.api",
+        "pypsa_app.backend.kernel",
+        "pypsa_app.backend.auth",
+        "pypsa_app.backend.permissions",
+        "pypsa_app.backend.policy",
+        "pypsa_app.backend.settings",
+        "pypsa_app.backend.database",
+        "pypsa_app.backend.jobs",
+        "pypsa_app.backend.liveness",
+        "fastapi",
+    }

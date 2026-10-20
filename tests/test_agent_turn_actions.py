@@ -12,6 +12,7 @@ import pytest
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend import settings as settings_module
+from pypsa_app.backend.database import db_now
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import (
     AgentMonitor,
@@ -192,7 +193,7 @@ def test_cancel_only_flags_a_run_a_worker_holds(
     job = jobs.enqueue(engine_db, "run", run.id, group_key=f"project:{turn.project.id}")
     engine_db.commit()
     engine_db.query(Job).filter_by(id=job.id).update(
-        {"claimed_by": uuid.uuid4(), "lease_until": jobs.db_now(jobs.JOB_LEASE)}
+        {"claimed_by": uuid.uuid4(), "lease_until": db_now(jobs.JOB_LEASE)}
     )
     engine_db.commit()
 

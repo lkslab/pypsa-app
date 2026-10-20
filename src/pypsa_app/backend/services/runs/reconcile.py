@@ -3,7 +3,7 @@
 ``sweep_stuck_runs`` fails a run left QUEUED with an unclaimed or lapsed ``jobs`` row
 while no worker serves runs, and a RUNNING run past ``run_max_duration``, through
 ``transition`` so the first writer wins. One replica at a time runs it under
-``SweepLock.RUN_LIMITS``, from the tick (``tasks/tick.py``).
+``SweepLock.RECONCILE``, from the tick (``tasks/tick.py``).
 """
 
 from __future__ import annotations
@@ -22,8 +22,12 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.runs.callback import PendingCallback
 
-from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import (
+    SweepLock,
+    db_now,
+    new_session,
+    try_advisory_xact_lock,
+)
 from pypsa_app.backend.liveness import live_worker_exists
 from pypsa_app.backend.models import Job, Run, RunStatus
 from pypsa_app.backend.services.runs.control import stop_job
@@ -94,7 +98,7 @@ def _sweep_stuck(db: Session) -> _Swept:
 def _sweep_locked() -> _Swept | None:
     """Run the sweep while holding the advisory lock, None when another holds it."""
     with new_session() as db:
-        if not try_advisory_xact_lock(db, SweepLock.RUN_LIMITS):
+        if not try_advisory_xact_lock(db, SweepLock.RECONCILE):
             return None
         result = _sweep_stuck(db)
         db.commit()
