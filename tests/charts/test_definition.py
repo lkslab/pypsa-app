@@ -213,7 +213,12 @@ _DATA_COLUMNS = {
     ("sankey", "sankey"): ["source", "target", "value"],
     ("cost_treemap", "cost_treemap"): ["bus_carrier", "carrier", "value"],
     ("capacity_map", "capacity_map"): ["bus", "carrier", "value"],
-    ("conversion_graph", "conversion_graph"): ["source", "target", "bus_carrier"],
+    ("conversion_graph", "conversion_graph"): [
+        "source",
+        "target",
+        "bus_carrier",
+        "sector",
+    ],
     ("emissions", "emissions"): ["carrier", "value"],
 }
 

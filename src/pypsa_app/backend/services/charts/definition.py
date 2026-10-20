@@ -111,7 +111,8 @@ FORMS: dict[Source, dict[str, FormRule]] = {
     "conversion_graph": {
         "conversion_graph": FormRule(
             "What converts into what in one network: bus carriers as hubs, with "
-            "the generator, storage and link carriers between them.",
+            "the generator, storage and link carriers between them, each sector "
+            "in its own region.",
             1,
         )
     },

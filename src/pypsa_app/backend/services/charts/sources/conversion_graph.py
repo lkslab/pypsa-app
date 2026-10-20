@@ -1,7 +1,10 @@
 """The `conversion_graph` source: what converts into what, by carrier.
 
 Pure topology from the record's connection views, no engine call. A link carrier
-touching a single bus carrier is transmission and left out (noted).
+touching a single bus carrier is transmission and left out (noted). Every node
+gets a sector: the record's classification (the profile's `carrier_sectors`,
+written by the decision model) where there is one, else the name rules, else
+the sector of the bus it sits on; the compiler encircles each sector.
 """
 
 from __future__ import annotations
@@ -13,10 +16,13 @@ import pandas as pd
 from pypsa_app.backend.schemas.charts import ChartData, ChartSpec, ConversionGraphQuery
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.graph import (
+    Key,
     Link,
     Topology,
     conversion_graph,
 )
+from pypsa_app.backend.services.charts.profile import RecordProfile, record_profile
+from pypsa_app.backend.services.charts.sectors import OTHER, sector_of
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.views import record_sql
 
@@ -29,6 +35,8 @@ if TYPE_CHECKING:
 _EFFICIENCIES = ("efficiency", "efficiency2", "efficiency3", "efficiency4")
 _MIN_BUS_CARRIERS = 2
 _ATTACHED = ("Generator", "Store", "StorageUnit")
+# Low-confidence classifications named in the note before "and n more".
+_UNSURE_SHOWN = 8
 
 
 def _is_name(value: object) -> bool:
@@ -176,17 +184,76 @@ def topology(record: Path) -> tuple[Topology, list[str]]:
     )
 
 
-def _edges(found: Topology) -> list[list[str | float | None]]:
-    """Each edge the graph draws, as `(source, target, bus carrier)` carriers."""
+def node_sectors(found: Topology, profile: RecordProfile) -> dict[Key, str]:
+    """Every node's sector.
+
+    A hub takes its bus carrier's sector from the profile (classified or by
+    name). Another node takes its classified sector, else the name rules on
+    its carrier, else the sector of the bus it sits on (a link: its first
+    output bus), else `Other`.
+    """
+    of_bus = {b.name: b.sector or OTHER for b in profile.bus_carriers}
+    sectors: dict[Key, str] = {}
+    hubs = {
+        *found.buses,
+        *(b for _, b in found.generators),
+        *(b for _, b in found.storage),
+        *(b for link in found.links for b in (*link.inputs, *link.outputs)),
+    }
+    for bus in hubs:
+        sectors[("bus", bus)] = of_bus.get(bus) or sector_of(bus) or OTHER
+
+    def pick(carrier: str, bus: str | None) -> str:
+        classified = profile.carrier_sectors.get(carrier)
+        if classified is not None:
+            return classified
+        by_name = sector_of(carrier)
+        if by_name is not None:
+            return by_name
+        return sectors[("bus", bus)] if bus is not None else OTHER
+
+    for carrier, bus in found.generators:
+        sectors[("generator", carrier)] = pick(carrier, bus)
+    for carrier, bus in found.storage:
+        sectors[("storage", carrier)] = pick(carrier, bus)
+    for link in found.links:
+        first = link.outputs[0] if link.outputs else None
+        sectors[("link", link.carrier)] = pick(link.carrier, first)
+    return sectors
+
+
+def _edges(found: Topology, sectors: dict[Key, str]) -> list[list[str | float | None]]:
+    """Each edge the graph draws, as `(source, target, bus carrier, sector)`
+    carriers, the sector the source node's."""
     rows: list[list[str | float | None]] = [
-        [carrier, bus, bus] for carrier, bus in found.generators
+        [carrier, bus, bus, sectors[("generator", carrier)]]
+        for carrier, bus in found.generators
     ]
     for carrier, bus in found.storage:
-        rows += [[bus, carrier, bus], [carrier, bus, bus]]
+        rows.append([bus, carrier, bus, sectors[("bus", bus)]])
+        rows.append([carrier, bus, bus, sectors[("storage", carrier)]])
     for link in found.links:
-        rows += [[bus, link.carrier, bus] for bus in dict.fromkeys(link.inputs)]
-        rows += [[link.carrier, bus, bus] for bus in dict.fromkeys(link.outputs)]
+        rows += [
+            [bus, link.carrier, bus, sectors[("bus", bus)]]
+            for bus in dict.fromkeys(link.inputs)
+        ]
+        rows += [
+            [link.carrier, bus, bus, sectors[("link", link.carrier)]]
+            for bus in dict.fromkeys(link.outputs)
+        ]
     return rows
+
+
+def _sector_notes(profile: RecordProfile) -> list[str]:
+    notes: list[str] = []
+    if not profile.classified:
+        notes.append("sectors from name rules; no classification for this record yet")
+    if profile.unsure:
+        shown = ", ".join(profile.unsure[:_UNSURE_SHOWN])
+        more = len(profile.unsure) - _UNSURE_SHOWN
+        tail = f" and {more} more" if more > 0 else ""
+        notes.append(f"classified with low confidence: {shown}{tail}")
+    return notes
 
 
 class ConversionGraphSource:
@@ -195,8 +262,8 @@ class ConversionGraphSource:
     name: Final = "conversion_graph"
     description = (
         "What converts into what in one network: bus carriers as hubs, with "
-        "the generator, storage and conversion-link carriers between them. "
-        "Structure only, no numbers."
+        "the generator, storage and conversion-link carriers between them, "
+        "each sector in its own region. Structure only, no numbers."
     )
     query_model = ConversionGraphQuery
 
@@ -209,9 +276,11 @@ class ConversionGraphSource:
         *,
         facet: str | None = None,  # noqa: ARG002
     ) -> ChartSpec:
-        """Read the topology and compile the graph."""
+        """Read the topology, place every node in its sector and compile the graph."""
+        profile = record_profile(records[0])
         found, notes = topology(records[0])
-        drawn, cap_notes = conversion_graph(found)
+        sectors = node_sectors(found, profile)
+        drawn, cap_notes = conversion_graph(found, sectors)
         names = {
             *found.buses,
             *(c for c, _ in found.generators),
@@ -223,10 +292,11 @@ class ConversionGraphSource:
             form=form,
             option=drawn.option,
             height=drawn.height,
-            notes=[*notes, *cap_notes],
+            notes=[*notes, *cap_notes, *_sector_notes(profile)],
             carriers=carrier_styles(records, names),
             data=ChartData(
-                columns=["source", "target", "bus_carrier"], rows=_edges(found)
+                columns=["source", "target", "bus_carrier", "sector"],
+                rows=_edges(found, sectors),
             ),
         )
 

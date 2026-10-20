@@ -417,7 +417,7 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 - `facets.py`: Facets: one frame fanned out into panels on ECharts grids with shared axes.
 - `frames.py`: Frame to series plumbing shared by the compilers.
 - `geo.py`: Pies on a map: one pie of capacity by carrier at every located bus.
-- `graph.py`: The conversion graph: bus carriers as hubs, components drawn between them.
+- `graph.py`: The conversion graph: bus carriers as hubs, components drawn between them, each sector laid out on its own and encircled by an ellipse.
 - `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
 - `lines.py`: Line and area charts over a time or category x.
 - `sankey.py`: Sankeys: weighted edges between named nodes, loops drawn as return arcs.

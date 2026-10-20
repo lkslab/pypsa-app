@@ -1,15 +1,29 @@
-"""The conversion graph: bus carriers as hubs, components drawn between them."""
+"""The conversion graph: bus carriers as hubs, components drawn between them,
+each sector laid out on its own and encircled by an ellipse.
+
+The layout is two Kamada-Kawai passes: one inside each sector, over the
+sector's own nodes and the edges among them, and one over the sectors, which
+sit closer the more edges run between them, spread until no two ellipses
+touch. The ellipses are emitted in the series' own coordinates (`sectors` on
+the series) and drawn by the client, which keeps them under the nodes through
+zoom and pan.
+"""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import networkx as nx
 
 from pypsa_app.backend.services.charts.compilers.axes import Drawn, clamp_height
 from pypsa_app.backend.services.charts.compilers.frames import color_key
+from pypsa_app.backend.services.charts.sectors import OTHER, SECTORS
 from pypsa_app.backend.services.charts.spec import ChartRenderError
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 MAX_NODES = 400
 _SYMBOL: dict[str, tuple[str, int]] = {
@@ -19,16 +33,34 @@ _SYMBOL: dict[str, tuple[str, int]] = {
     "storage": ("roundRect", 12),
 }
 _SIDE_PORT_LENGTH = 2.0
-_COMPONENT_GAP = 0.35
 _WIDTH = 690
 _TOP = 8
 _BOTTOM = 8
 _LABEL_FLIP = 0.8
 _BASE_HEIGHT = 400
 _PER_NODE = 3.2
+_PER_SECTOR = 24
+# The sector layout, in nominal pixels before the fit to the card: the
+# distance nearest neighbours inside a sector sit apart, the room an ellipse
+# leaves around its nodes for their labels, the smallest ellipse, and the gap
+# between two ellipses.
+_PITCH = 46.0
+_PAD = 30.0
+_MIN_RX = 48.0
+_MIN_RY = 34.0
+_GAP = 24.0
+# How much nearer two sectors sit for the edges between them (none: 1.6 times
+# the sum of their radii apart; many: just over 1).
+_PULL = 0.6
+# Two invisible nodes at the ellipses' extent, so the card fits the ellipses
+# and not only the nodes.
+FRAME_KIND = "frame"
+# Below this distance two sector centres count as one point.
+_COINCIDENT = 1e-9
 
 Key = tuple[str, str]
 Edge = tuple[Key, Key, str, float]
+Point = tuple[float, float]
 
 
 @dataclass(frozen=True)
@@ -52,6 +84,17 @@ class Topology:
     generators: list[tuple[str, str]] = field(default_factory=list)
     storage: list[tuple[str, str]] = field(default_factory=list)
     links: list[Link] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Ellipse:
+    """A sector's region, axis-aligned, in the series' coordinates."""
+
+    sector: str
+    cx: float
+    cy: float
+    rx: float
+    ry: float
 
 
 def _nodes(topology: Topology) -> list[Key]:
@@ -108,45 +151,170 @@ def _names(keys: list[Key]) -> dict[Key, str]:
     }
 
 
-def _positions(
-    keys: list[Key], edges: list[Edge], *, aspect: float
-) -> dict[Key, tuple[float, float]]:
-    """Kamada-Kawai per connected component, components side by side.
+def sector_order(sectors: Iterable[str]) -> list[str]:
+    """`SECTORS` order, then any other name sorted, `Other` last."""
+    present = set(sectors)
+    known = [s for s in SECTORS if s in present]
+    rest = sorted(s for s in present if s not in SECTORS and s != OTHER)
+    return [*known, *rest, *([OTHER] if OTHER in present else [])]
 
-    Scaled to `_WIDTH` across and stretched to the card's aspect, so the view
-    fills the card instead of a square in its middle.
-    """
+
+def _pitched(positions: dict[Key, Point]) -> dict[Key, Point]:
+    """`positions` scaled so the median nearest-neighbour distance is `_PITCH`."""
+    points = list(positions.values())
+    nearest: list[float] = []
+    for i, (x, y) in enumerate(points):
+        others = [math.hypot(x - u, y - v) for j, (u, v) in enumerate(points) if j != i]
+        if others:
+            nearest.append(min(others))
+    if not nearest:
+        return positions
+    nearest.sort()
+    median = nearest[len(nearest) // 2]
+    if median <= 0:
+        return positions
+    factor = _PITCH / median
+    return {k: (x * factor, y * factor) for k, (x, y) in positions.items()}
+
+
+def _at_origin(positions: dict[Key, Point]) -> tuple[dict[Key, Point], float, float]:
+    """`positions` shifted to start at (0, 0), and their width and height."""
+    xs = [p[0] for p in positions.values()]
+    ys = [p[1] for p in positions.values()]
+    left, top = min(xs), min(ys)
+    return (
+        {k: (x - left, y - top) for k, (x, y) in positions.items()},
+        max(xs) - left,
+        max(ys) - top,
+    )
+
+
+def _local_layout(graph: Any, members: list[Key]) -> dict[Key, Point]:
+    """One sector's nodes: Kamada-Kawai per connected part, the parts packed
+    on shelves, nearest neighbours `_PITCH` apart."""
+    sub = graph.subgraph(members)
+    parts = sorted(nx.connected_components(sub), key=lambda c: (-len(c), sorted(c)))
+    placed: list[tuple[dict[Key, Point], float, float]] = []
+    for part in parts:
+        if len(part) == 1:
+            placed.append(({next(iter(part)): (0.0, 0.0)}, 0.0, 0.0))
+            continue
+        raw = nx.kamada_kawai_layout(sub.subgraph(part), weight="length")
+        pitched = _pitched({k: (float(p[0]), float(p[1])) for k, p in raw.items()})
+        placed.append(_at_origin(pitched))
+    if len(placed) == 1:
+        return placed[0][0]
+    area = sum((w + _PITCH) * (h + _PITCH) for _, w, h in placed)
+    shelf = max(math.sqrt(area) * 1.4, *(w for _, w, _ in placed))
+    positions: dict[Key, Point] = {}
+    x = y = row_height = 0.0
+    for part_positions, w, h in placed:
+        if x > 0 and x + w > shelf:
+            x, y, row_height = 0.0, y + row_height + _PITCH, 0.0
+        for k, (px, py) in part_positions.items():
+            positions[k] = (x + px, y + py)
+        x += w + _PITCH
+        row_height = max(row_height, h)
+    return positions
+
+
+def _radius_along(rx: float, ry: float, dx: float, dy: float) -> float:
+    """How far an axis-aligned ellipse reaches along the direction `(dx, dy)`."""
+    d = math.hypot(dx, dy)
+    cos, sin = dx / d, dy / d
+    return rx * ry / math.hypot(ry * cos, rx * sin)
+
+
+def _centres(
+    order: list[str],
+    radii: dict[str, tuple[float, float]],
+    between: dict[frozenset[str], int],
+) -> dict[str, Point]:
+    """Where each sector's ellipse sits: Kamada-Kawai over the sectors with
+    connected ones nearer, then spread until no two ellipses touch."""
+    if len(order) == 1:
+        return {order[0]: (0.0, 0.0)}
+    graph: Any = nx.Graph()
+    graph.add_nodes_from(order)
+    dist: dict[str, dict[str, float]] = {s: {} for s in order}
+    for i, a in enumerate(order):
+        for b in order[i + 1 :]:
+            reach = max(radii[a]) + max(radii[b])
+            edges = between.get(frozenset((a, b)), 0)
+            dist[a][b] = dist[b][a] = reach * (1 + _PULL / (1 + edges))
+            graph.add_edge(a, b)
+    raw = nx.kamada_kawai_layout(graph, dist=dist)
+    centres = {s: (float(p[0]), float(p[1])) for s, p in raw.items()}
+    # Kamada-Kawai rescales to the unit box: find the one factor that keeps
+    # every pair of ellipses `_GAP` apart along the line between them.
+    factor = 1.0
+    for i, a in enumerate(order):
+        for b in order[i + 1 :]:
+            dx = centres[b][0] - centres[a][0]
+            dy = centres[b][1] - centres[a][1]
+            d = math.hypot(dx, dy)
+            if d < _COINCIDENT:
+                dx, d = 1.0, 1.0
+                centres[b] = (centres[a][0] + 1.0, centres[a][1])
+            need = _radius_along(*radii[a], dx, dy) + _radius_along(*radii[b], dx, dy)
+            factor = max(factor, (need + _GAP) / d)
+    return {s: (x * factor, y * factor) for s, (x, y) in centres.items()}
+
+
+def _layout(
+    keys: list[Key], edges: list[Edge], sectors: Mapping[Key, str], *, aspect: float
+) -> tuple[dict[Key, Point], list[Ellipse]]:
+    """Every node's position and every sector's ellipse, fitted to `_WIDTH`
+    across and the card's aspect."""
     graph: Any = nx.Graph()
     graph.add_nodes_from(keys)
+    between: dict[frozenset[str], int] = {}
     for source, target, _, length in edges:
         previous = graph.get_edge_data(source, target, {}).get("length")
         graph.add_edge(source, target, length=min(length, previous or length))
-    positions: dict[Key, tuple[float, float]] = {}
-    offset = 0.0
-    components = sorted(
-        nx.connected_components(graph), key=lambda c: (-len(c), sorted(c))
-    )
-    for component in components:
-        if len(component) == 1:
-            positions[next(iter(component))] = (offset, 0.0)
-            offset += _COMPONENT_GAP
-            continue
-        placed = nx.kamada_kawai_layout(graph.subgraph(component), weight="length")
-        xs = [float(p[0]) for p in placed.values()]
-        left = min(xs)
-        for key, point in placed.items():
-            positions[key] = (float(point[0]) - left + offset, float(point[1]))
-        offset += (max(xs) - left) + _COMPONENT_GAP
-    xs = [p[0] for p in positions.values()]
-    ys = [p[1] for p in positions.values()]
-    width = (max(xs) - min(xs)) or 1.0
-    height = (max(ys) - min(ys)) or 1.0
-    scale_x = _WIDTH / width
-    scale_y = (_WIDTH / aspect) / height
-    return {
-        key: (round((x - min(xs)) * scale_x, 1), round((y - min(ys)) * scale_y, 1))
-        for key, (x, y) in positions.items()
+        pair = frozenset((sectors[source], sectors[target]))
+        if len(pair) > 1:
+            between[pair] = between.get(pair, 0) + 1
+    groups: dict[str, list[Key]] = {}
+    for key in keys:
+        groups.setdefault(sectors[key], []).append(key)
+    order = sector_order(groups)
+    local: dict[str, dict[Key, Point]] = {}
+    radii: dict[str, tuple[float, float]] = {}
+    for sector in order:
+        positions, w, h = _at_origin(_local_layout(graph, groups[sector]))
+        local[sector] = {k: (x - w / 2, y - h / 2) for k, (x, y) in positions.items()}
+        radii[sector] = (
+            max(_MIN_RX, w / math.sqrt(2) + _PAD),
+            max(_MIN_RY, h / math.sqrt(2) + _PAD),
+        )
+    centres = _centres(order, radii, between)
+    placed: dict[Key, Point] = {}
+    for sector in order:
+        cx, cy = centres[sector]
+        for k, (x, y) in local[sector].items():
+            placed[k] = (cx + x, cy + y)
+    left = min(centres[s][0] - radii[s][0] for s in order)
+    right = max(centres[s][0] + radii[s][0] for s in order)
+    top = min(centres[s][1] - radii[s][1] for s in order)
+    bottom = max(centres[s][1] + radii[s][1] for s in order)
+    scale_x = _WIDTH / ((right - left) or 1.0)
+    scale_y = (_WIDTH / aspect) / ((bottom - top) or 1.0)
+    positions = {
+        k: (round((x - left) * scale_x, 1), round((y - top) * scale_y, 1))
+        for k, (x, y) in placed.items()
     }
+    ellipses = [
+        Ellipse(
+            sector,
+            round((centres[sector][0] - left) * scale_x, 1),
+            round((centres[sector][1] - top) * scale_y, 1),
+            round(radii[sector][0] * scale_x, 1),
+            round(radii[sector][1] * scale_y, 1),
+        )
+        for sector in order
+    ]
+    return positions, ellipses
 
 
 def _capped(keys: list[Key], edges: list[Edge]) -> tuple[list[Key], list[Edge]]:
@@ -158,14 +326,41 @@ def _capped(keys: list[Key], edges: list[Edge]) -> tuple[list[Key], list[Edge]]:
     return kept, [e for e in edges if e[0] in present and e[1] in present]
 
 
-def conversion_graph(topology: Topology) -> tuple[Drawn, list[str]]:
+def _frame(ellipses: list[Ellipse]) -> list[dict[str, Any]]:
+    """Two invisible nodes at the ellipses' extent, so the view fits them."""
+    left = min(e.cx - e.rx for e in ellipses)
+    right = max(e.cx + e.rx for e in ellipses)
+    top = min(e.cy - e.ry for e in ellipses)
+    bottom = max(e.cy + e.ry for e in ellipses)
+    return [
+        {
+            "name": f"\u200b{i}",
+            "kind": FRAME_KIND,
+            "sector": OTHER,
+            "colorKey": color_key("sector", OTHER),
+            "x": round(x, 1),
+            "y": round(y, 1),
+            "symbolSize": 0,
+            "silent": True,
+            "label": {"show": False},
+            "tooltip": {"show": False},
+        }
+        for i, (x, y) in enumerate(((left, top), (right, bottom)))
+    ]
+
+
+def conversion_graph(
+    topology: Topology, sectors: Mapping[Key, str] | None = None
+) -> tuple[Drawn, list[str]]:
     """The graph of `topology`, and the notes for what it left out.
 
     Bus carriers are the hubs; a link, generator or storage carrier sits
-    between them. A graph past `MAX_NODES` keeps every hub it can, then links,
-    generators and storage in that order, and says how many nodes it dropped.
-    Hubs carry `colorKey` on the bus-carrier dimension, every other node on the
-    carrier dimension, and every edge the bus carrier it touches.
+    between them. `sectors` names every node's sector (`(kind, carrier)` →
+    sector); a node it does not name, and every node without it, is `Other`.
+    A graph past `MAX_NODES` keeps every hub it can, then links, generators and
+    storage in that order, and says how many nodes it dropped. Every node and
+    edge carries `colorKey` on the sector dimension, an edge the sector of the
+    bus it touches; the series carries the sectors' ellipses.
     """
     keys = _nodes(topology)
     edges = _edges(topology)
@@ -184,20 +379,25 @@ def conversion_graph(topology: Topology) -> tuple[Drawn, list[str]]:
         if total > len(keys)
         else []
     )
-    height = clamp_height(_BASE_HEIGHT + _PER_NODE * len(keys))
-    positions = _positions(keys, edges, aspect=_WIDTH / (height - _TOP - _BOTTOM))
+    sector_of_key = {key: (sectors or {}).get(key) or OTHER for key in keys}
+    sector_count = len(set(sector_of_key.values()))
+    height = clamp_height(
+        _BASE_HEIGHT + _PER_NODE * len(keys) + _PER_SECTOR * sector_count
+    )
+    positions, ellipses = _layout(
+        keys, edges, sector_of_key, aspect=_WIDTH / (height - _TOP - _BOTTOM)
+    )
     names = _names(keys)
     items: list[dict[str, Any]] = []
     for key in keys:
-        kind, carrier = key
+        kind, _carrier = key
         symbol, size = _SYMBOL[kind]
         x, y = positions[key]
         item: dict[str, Any] = {
             "name": names[key],
             "kind": kind,
-            "colorKey": color_key(
-                "bus_carrier" if kind == "bus" else "carrier", carrier
-            ),
+            "sector": sector_of_key[key],
+            "colorKey": color_key("sector", sector_of_key[key]),
             "x": x,
             "y": y,
             "symbol": symbol,
@@ -211,6 +411,7 @@ def conversion_graph(topology: Topology) -> tuple[Drawn, list[str]]:
         if label:
             item["label"] = label
         items.append(item)
+    items += _frame(ellipses)
     option: dict[str, Any] = {
         "tooltip": {"trigger": "item", "formatter": "{b}"},
         "series": [
@@ -229,9 +430,20 @@ def conversion_graph(topology: Topology) -> tuple[Drawn, list[str]]:
                     {
                         "source": names[source],
                         "target": names[target],
-                        "colorKey": color_key("bus_carrier", bus),
+                        "colorKey": color_key("sector", sector_of_key[("bus", bus)]),
                     }
                     for source, target, bus, _ in edges
+                ],
+                "sectors": [
+                    {
+                        "name": e.sector,
+                        "cx": e.cx,
+                        "cy": e.cy,
+                        "rx": e.rx,
+                        "ry": e.ry,
+                        "colorKey": color_key("sector", e.sector),
+                    }
+                    for e in ellipses
                 ],
                 "label": {"show": True, "position": "right", "fontSize": 10},
                 "labelLayout": {"hideOverlap": True},
