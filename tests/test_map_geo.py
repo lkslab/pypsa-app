@@ -191,7 +191,7 @@ def test_reading_the_map_never_builds_the_network(
     full `pypsa.Network` build.
 
     Patches the deepest build seam, `pypsa.Network.from_datarecord` itself,
-    rather than `build_network`: callers import `build_network` by name, so a
+    rather than `load_network`: callers import `load_network` by name, so a
     patch on the module attribute never reaches that already-bound reference.
     Every path that builds a network ends up calling the classmethod.
     """

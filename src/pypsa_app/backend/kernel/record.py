@@ -2,10 +2,8 @@
 
 Networks are stored as datarecord parquet directories in the format PyPSA
 itself owns (`Network.to_datarecord` / `Network.from_datarecord`). Converting an
-uploaded source file into a record, materialising a `pypsa.Network` back out of
-it and sizing it on disk go through here. Opening a record for reads lives in
-`recordstats.record`, and the record-doors import-linter contract keeps every
-other app module off `datarecord`.
+uploaded source file into a record goes through here. The record-doors
+import-linter contract keeps every other app module off `datarecord`.
 
 A record the app converted carries a `ConversionStamp` under the manifest's
 `meta.pypsa_app` key, which is how a source file's record is told to be current
@@ -47,7 +45,6 @@ from pypsa.network.io.datarecord import (
 )
 
 from pypsa_app.backend.errors import UnavailableError, UnprocessableError
-from recordstats.record import open_record
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -56,8 +53,9 @@ logger = logging.getLogger(__name__)
 
 
 # Ingest formats accepted anywhere in the app. Compared against a lowercased
-# suffix, so matching stays case-insensitive.
-SUPPORTED_SOURCE_SUFFIXES: frozenset[str] = frozenset({".nc", ".h5", ".xlsx"})
+# suffix, so matching stays case-insensitive. The order ranks sources that
+# share a record path.
+SUPPORTED_SOURCE_SUFFIXES: tuple[str, ...] = (".nc", ".h5", ".xlsx")
 
 # Listed in error messages, so the user is told what the app does accept.
 ACCEPTED_SOURCE_SUFFIXES = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
@@ -371,20 +369,3 @@ def is_network_source(path: Path) -> bool:
     except Exception:
         logger.debug("header of %s is not readable", path.name, exc_info=True)
         return False
-
-
-def build_network(path: Path) -> pypsa.Network:
-    """Materialise the whole record at `path` as a `pypsa.Network`."""
-    record = open_record(path)
-    try:
-        with warnings.catch_warnings():
-            _quiet_experimental()
-            return pypsa.Network.from_datarecord(record)
-    except Exception as exc:
-        msg = "the stored network could not be read"
-        raise UnprocessableError(msg) from exc
-
-
-def record_size(path: Path) -> int:
-    """Bytes on disk of the record directory at `path`."""
-    return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
