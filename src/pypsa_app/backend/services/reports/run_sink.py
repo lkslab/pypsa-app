@@ -126,6 +126,9 @@ class CellRunSink:
             fold_event(row, event, cells)
             if cells:
                 write_cells(db, row, cells)
+            if isinstance(event, CellRunEnd):
+                # Settled with the row, so no reader sees a done run with an open job.
+                jobs.mark_done(db, "cell_run", self._run_id)
             db.commit()
             return True
 

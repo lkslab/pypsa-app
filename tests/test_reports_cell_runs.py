@@ -11,6 +11,7 @@ import sys
 import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -515,15 +516,25 @@ async def test_a_second_start_supersedes_the_first_and_an_unclaimed_job_closes(
 
 @pytest.mark.usefixtures("worker")
 async def test_started_events_record_the_running_cell(
-    api: httpx.AsyncClient, db: Session, project: Project
+    api: httpx.AsyncClient, db: Session, project: Project, tmp_path: Path
 ) -> None:
-    report_id = _new_report(db, project, _doc(SLOW_CELL, EXPR_CELL))
+    # The first cell holds until the test opens the gate, so the read below
+    # cannot race the cell finishing.
+    gate = tmp_path / "gate"
+    held_cell = (
+        "import pathlib, time\n"
+        f"while not pathlib.Path({str(gate)!r}).exists():\n"
+        "    time.sleep(0.02)\n"
+        "print('slow')"
+    )
+    report_id = _new_report(db, project, _doc(held_cell, EXPR_CELL))
 
     await _start(api, report_id)
     await _running_cell(report_id)
     outputs = await _outputs(api, report_id)
     assert outputs["run"]["current"] == 0
     assert outputs["run"]["index"] == 0
+    gate.touch()
 
     final = await _wait_terminal(api, report_id)
     assert final["run"]["state"] == "done"
