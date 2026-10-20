@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 import pandas as pd
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import ChartData, ChartSpec, ConversionGraphQuery
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.graph import (
@@ -17,7 +18,6 @@ from pypsa_app.backend.services.charts.compilers.graph import (
     Topology,
     conversion_graph,
 )
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.views import record_sql
 
 if TYPE_CHECKING:
@@ -145,7 +145,7 @@ def topology(record: Path) -> tuple[Topology, list[str]]:
     buses = rec.buses
     if buses is None or buses.empty or "carrier" not in buses.columns:
         msg = "the network has no buses to chart"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     pairs = [
         (str(name), str(carrier))
         for name, carrier in zip(buses["name"], buses["carrier"], strict=True)
@@ -155,7 +155,7 @@ def topology(record: Path) -> tuple[Topology, list[str]]:
     hubs = sorted(set(carrier_of_bus.values()))
     if not hubs:
         msg = "the network's buses carry no carrier"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     generators = _attached(rec, "Generator", carrier_of_bus)
     storage = _attached(rec, "Store", carrier_of_bus)
     notes: list[str] = []

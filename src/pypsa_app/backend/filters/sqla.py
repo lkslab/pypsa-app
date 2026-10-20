@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from pydantic import ValidationError
 from sqlalchemy import and_, false, not_, or_, select, true
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.filters.ast import (
     AndNode,
     FilterAst,
@@ -26,12 +26,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy import ColumnElement, Select
     from sqlalchemy.orm import InstrumentedAttribute, Session
-
-
-class FilterError(DomainError):
-    """Raised for unknown fields, bad values, or malformed AST nodes."""
-
-    status_code = 422
 
 
 @dataclass(frozen=True)
@@ -98,12 +92,12 @@ def _in_to_sqla(ast: InNode, field_map: FieldMap) -> ColumnElement[bool]:
     spec = field_map.get(ast.field)
     if spec is None:
         msg = f"Unknown filter field: {ast.field!r}"
-        raise FilterError(msg)
+        raise UnprocessableError(msg)
     try:
         coerced = [spec.coerce(v) for v in ast.values]
     except ValueError as e:
         msg = f"Invalid value for filter {ast.field!r}: {e}"
-        raise FilterError(msg) from None
+        raise UnprocessableError(msg) from None
     if not coerced:
         return false()
     # A None coerces to "unassigned", and IN (NULL) never matches, so it has to
@@ -128,7 +122,7 @@ def _text_to_sqla(
     """Translate a TextNode to ILIKE across all text_fields, OR-joined."""
     if not text_fields:
         msg = "text search not supported here"
-        raise FilterError(msg)
+        raise UnprocessableError(msg)
     pattern = f"%{_escape_like(ast.value)}%"
     return or_(*(f.ilike(pattern, escape="\\") for f in text_fields))
 
@@ -162,7 +156,7 @@ def to_sqla(
     if isinstance(ast, NotNode):
         return not_(to_sqla(ast.child, field_map, text_fields))
     msg = f"Unknown AST node type: {type(ast).__name__}"
-    raise FilterError(msg)
+    raise UnprocessableError(msg)
 
 
 def resolve_filter_ast(filter_q: str | None) -> FilterAst:
@@ -173,7 +167,7 @@ def resolve_filter_ast(filter_q: str | None) -> FilterAst:
         return FilterAstAdapter.validate_json(filter_q)
     except ValidationError as e:
         msg = f"Invalid filter_q: {e}"
-        raise FilterError(msg) from None
+        raise UnprocessableError(msg) from None
 
 
 def apply_filter_to_query(
@@ -182,6 +176,6 @@ def apply_filter_to_query(
     field_map: FieldMap,
     text_fields: tuple[InstrumentedAttribute[Any], ...] = (),
 ) -> Select[Any]:
-    """Parse and apply a JSON filter to a query. Raises `FilterError` on bad input."""
+    """Parse and apply a JSON filter to a query. Raises a 422 on bad input."""
     ast = resolve_filter_ast(filter_q)
     return query.filter(to_sqla(ast, field_map, text_fields))

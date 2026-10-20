@@ -15,7 +15,12 @@ import yaml
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import (
+    ConflictError,
+    ForbiddenError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.policy import Access, require
 from pypsa_app.backend.services.runs.backend_registry import (
@@ -25,24 +30,17 @@ from pypsa_app.backend.services.runs.backend_registry import (
 from pypsa_app.backend.services.runs.backends_file import (
     DEFAULT_REMOTE_ROOT,
     RESERVED_LOCAL_NAME,
-    BackendsFileError,
     SlurmSshBackendSpec,
     load_backends_file,
 )
-from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.settings import settings
 
-__all__ = ["AddBackendResult", "BackendRegistrationError", "add_backend"]
+__all__ = ["AddBackendResult", "add_backend"]
 
 logger = logging.getLogger(__name__)
 
-_PROFILE_PROBLEM = 422
 _ITEM_RE = re.compile(r"^(?P<indent>[ \t]*)- ", re.MULTILINE)
-
-
-class BackendRegistrationError(DomainError):
-    """A refusal to register a backend from chat. `status_code` set per instance."""
 
 
 @dataclass(frozen=True)
@@ -64,9 +62,9 @@ def add_backend(
 ) -> AddBackendResult:
     """Probe `alias` and, when ssh and Slurm answer, append it to the backends file.
 
-    Every refusal writes nothing. 403 server mode, 422 bad arguments, 409 a
-    taken name, a malformed file or a file the entry cannot be appended to,
-    400 a failed probe.
+    Every refusal writes nothing. 403 server mode, 422 bad arguments or a
+    failed probe, 409 a taken name, a malformed file or a file the entry
+    cannot be appended to.
     """
     require(access, ProjectRole.EDITOR)
     if not settings.backends_editable:
@@ -74,7 +72,7 @@ def add_backend(
             "Backends are operator-owned in server mode; "
             "edit the mounted backends file instead."
         )
-        raise BackendRegistrationError(msg, status_code=403)
+        raise ForbiddenError(msg)
 
     name = name or alias
     remote_root = remote_root or None
@@ -86,34 +84,32 @@ def add_backend(
             remote_root=remote_root or DEFAULT_REMOTE_ROOT,
         )
     except ValidationError as exc:
-        raise BackendRegistrationError(str(exc), status_code=422) from exc
+        raise UnprocessableError(str(exc)) from exc
 
     path = settings.backends_file_path
     try:
         existing = {s.name for s in load_backends_file(path)} | {RESERVED_LOCAL_NAME}
-    except BackendsFileError as exc:
+    except UnavailableError as exc:
         detail = exc.detail.replace(str(path), "backends.yaml")
-        raise BackendRegistrationError(detail, status_code=409) from exc
+        raise ConflictError(detail) from exc
     if name in existing:
         msg = (
             f"A backend named {name!r} already exists in backends.yaml; "
             "pass another name."
         )
-        raise BackendRegistrationError(msg, status_code=409)
+        raise ConflictError(msg)
 
     backend = SlurmSshComputeBackend.from_spec(spec)
     health = backend.health()
     if health.status != "ok":
         step = f"ssh {alias}" if not health.transport else f"sinfo on {alias}"
         msg = f"{step} failed: {health.detail}"
-        raise BackendRegistrationError(msg, status_code=400)
+        raise UnprocessableError(msg)
 
     profile_hint: str | None = None
     try:
         backend.resolve_profile()
-    except ComputeError as exc:
-        if exc.status_code != _PROFILE_PROBLEM:
-            raise
+    except UnprocessableError as exc:
         profile_hint = exc.detail
 
     entry: dict[str, str] = {"name": name, "type": "slurm-ssh", "host": alias}
@@ -164,10 +160,10 @@ def _append_entry(path: Path, line: str) -> None:
             handle.write(candidate)
         try:
             load_backends_file(tmp)
-        except BackendsFileError as exc:
+        except UnavailableError as exc:
             detail = exc.detail.replace(str(tmp), "backends.yaml")
             msg = f"backends.yaml could not take the new entry: {detail}"
-            raise BackendRegistrationError(msg, status_code=409) from exc
+            raise ConflictError(msg) from exc
         tmp.replace(path)
     except BaseException:
         tmp.unlink(missing_ok=True)

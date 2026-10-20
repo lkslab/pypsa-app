@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import ColumnElement, or_
 
-from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, UserStatus
+from pypsa_app.backend.errors import ForbiddenError
+from pypsa_app.backend.models import Project, ProjectMember, ProjectRole
 from pypsa_app.backend.permissions import is_admin
 
 if TYPE_CHECKING:
@@ -63,15 +63,12 @@ def effective_role(
 ) -> Access:
     """The role that actually governs ``user`` on ``project``.
 
-    Precedence, a non-active account has no role regardless of membership or
-    admin status, an explicit membership row wins over the admin bypass, and
-    absent both, ``instance_visible`` grants everyone a viewer role, but only
-    while ``instance_visible_enabled`` (the caller's
+    Callers hand it an active user (see ``require_active``). Precedence, an
+    explicit membership row wins over the admin bypass, and absent both,
+    ``instance_visible`` grants everyone a viewer role, but only while
+    ``instance_visible_enabled`` (the caller's
     ``settings.sharing_instance_visible_enabled`` read) is true.
     """
-    if user.status != UserStatus.ACTIVE:
-        return Access(user, project, role=None)
-
     role = membership_role(user, project)
     if role is not None:
         return Access(user, project, role=role)
@@ -102,19 +99,11 @@ def satisfies(access: Access, minimum: ProjectRole) -> bool:
     return ROLE_RANK[access.role] >= ROLE_RANK[minimum]
 
 
-class RoleRequiredError(DomainError):
-    """The caller's role on the project ranks below what the action needs."""
-
-    status_code = 403
-
-    def __init__(self, minimum: ProjectRole) -> None:
-        super().__init__(f"You need the {minimum.value} role on this project.")
-
-
 def require(access: Access, minimum: ProjectRole) -> None:
-    """Raise ``RoleRequiredError`` unless ``access`` ranks at or above ``minimum``."""
+    """Raise ``ForbiddenError`` unless ``access`` ranks at or above ``minimum``."""
     if not satisfies(access, minimum):
-        raise RoleRequiredError(minimum)
+        msg = f"You need the {minimum.value} role on this project."
+        raise ForbiddenError(msg)
 
 
 def visible_projects_clause(
@@ -124,8 +113,7 @@ def visible_projects_clause(
 
     Deliberately not the SQL twin of ``effective_role``, admin access stays
     scoped per project through ``require_project`` instead of widening every
-    listing. Assumes the caller is already active, so it skips the status
-    check ``effective_role`` opens with. The ``instance_visible`` disjunct is
+    listing. Assumes the caller is already active. The ``instance_visible`` disjunct is
     dropped entirely when ``instance_visible_enabled`` is false.
     """
     membership = Project.members.any(ProjectMember.user_id == user.id)
@@ -137,7 +125,6 @@ def visible_projects_clause(
 __all__ = [
     "ROLE_RANK",
     "Access",
-    "RoleRequiredError",
     "effective_role",
     "membership_role",
     "require",

@@ -389,7 +389,7 @@ def network_source_values(
     `component` must be in `MAP_COMPONENTS` and held by the record
     (`ComponentNotFoundError` otherwise, checked before `source` ever reaches
     `resolve_source`), and `source` resolves through `resolve_source`
-    (`UnknownSourceError` otherwise). The member set is every member of the
+    (`NotFoundError` otherwise). The member set is every member of the
     static frame, sorted by name, with no active filter.
 
     Window and step behave exactly like `network_map_frames`: `step` defaults

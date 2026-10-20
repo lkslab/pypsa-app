@@ -15,9 +15,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from tests.helpers.users import add_user
 
@@ -208,10 +208,8 @@ def test_registry_get_backend_is_none_for_unknown_or_none_id() -> None:
     assert registry.get_backend(uuid.uuid4()) is None
 
 
-def test_registry_require_backend_raises_503_when_missing() -> None:
+def test_registry_require_backend_raises_unavailable_when_missing() -> None:
     registry = BackendRegistry()
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnavailableError):
         registry.require_backend(uuid.uuid4())
-
-    assert exc.value.status_code == 503

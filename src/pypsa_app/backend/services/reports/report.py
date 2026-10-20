@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import delete, select
 from sqlalchemy.orm import joinedload
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import ConflictError, UnprocessableError
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.kernel.workdir import (
     delete_report_file,
@@ -53,43 +53,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class ReportSnippetNotFoundError(DomainError):
-    """Refused: an edit's ``old_string`` matches nothing in the report."""
-
-    status_code = 422
-
-    def __init__(self) -> None:
-        super().__init__("old_string not found in the report")
-
-
-class ReportSnippetNotUniqueError(DomainError):
-    """Refused: an edit's ``old_string`` matches more than once."""
-
-    status_code = 422
-
-    def __init__(self, count: int) -> None:
-        super().__init__(
-            f"old_string is not unique in the report ({count} matches), "
-            "add more context"
-        )
-
-
-class ReportSaveConflictError(DomainError):
+class ReportSaveConflictError(ConflictError):
     """The report changed since the caller opened it."""
-
-    status_code = 409
 
     def __init__(self, current: ReportResponse) -> None:
         super().__init__("This report changed since you opened it.")
         self.current = current
 
-    def body(self) -> dict[str, Any]:
-        return {
-            "detail": {
-                "message": self.detail,
-                "report": self.current.model_dump(mode="json"),
-            }
-        }
+    def extras(self) -> dict[str, Any]:
+        return {"report": self.current.model_dump(mode="json")}
 
 
 def list_visible_reports(
@@ -288,10 +260,15 @@ def edit_report(db: Session, report: Report, old: str, new: str) -> Report:
     count = int(text == "") if old == "" else text.count(old)
     if count == 0:
         db.rollback()
-        raise ReportSnippetNotFoundError
+        msg = "old_string not found in the report"
+        raise UnprocessableError(msg)
     if count > 1:
         db.rollback()
-        raise ReportSnippetNotUniqueError(count)
+        msg = (
+            f"old_string is not unique in the report ({count} matches), "
+            "add more context"
+        )
+        raise UnprocessableError(msg)
     return _write_locked(db, locked, name=None, markdown=text.replace(old, new, 1))
 
 

@@ -110,7 +110,7 @@ def test_admin_promotes_a_user(app: FastAPI, db: Session) -> None:
 
 
 def test_admin_cannot_demote_themselves(app: FastAPI, db: Session) -> None:
-    # A second admin exists, so demoting yourself is a self-demotion (400),
+    # A second admin exists, so demoting yourself is a self-demotion (422),
     # not the last-admin case (409).
     add_user(db, role=UserRole.ADMIN)
     with new_session() as session:
@@ -119,7 +119,7 @@ def test_admin_cannot_demote_themselves(app: FastAPI, db: Session) -> None:
 
     res = TestClient(app).patch(f"/admin/users/{my_id}/role", json={"role": "member"})
 
-    assert res.status_code == 400
+    assert res.status_code == 422
     with new_session() as session:
         assert session.get(User, my_id).role == UserRole.ADMIN
 
@@ -135,12 +135,12 @@ def test_admin_approves_a_pending_user(app: FastAPI, db: Session) -> None:
     assert body["role"] == "member"
 
 
-def test_approving_a_non_pending_user_is_400(app: FastAPI, db: Session) -> None:
+def test_approving_a_non_pending_user_is_422(app: FastAPI, db: Session) -> None:
     target = add_user(db)
 
     res = TestClient(app).post(f"/admin/users/{target.id}/approve")
 
-    assert res.status_code == 400
+    assert res.status_code == 422
 
 
 def test_admin_deletes_a_user(app: FastAPI, db: Session) -> None:
@@ -163,7 +163,7 @@ def test_admin_cannot_delete_themselves(app: FastAPI, db: Session) -> None:
 
     res = TestClient(app).delete(f"/admin/users/{my_id}")
 
-    assert res.status_code == 400
+    assert res.status_code == 422
 
 
 def test_creating_a_bot_user_is_422(app: FastAPI) -> None:
@@ -369,7 +369,7 @@ def test_disable_blocks_login_and_sets_disabled(auth_app: FastAPI) -> None:
         "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
     )
     assert login.status_code == 403
-    assert login.json()["detail"] == "disabled"
+    assert login.json()["code"] == "account_disabled"
 
     assert client.get(f"/admin/users/{user_id}").json()["status"] == "disabled"
 
@@ -394,13 +394,13 @@ def test_enable_flips_a_disabled_user_back_to_active(auth_app: FastAPI) -> None:
     assert allowed.status_code == 200
 
 
-def test_enabling_an_already_active_user_is_400(auth_app: FastAPI) -> None:
+def test_enabling_an_already_active_user_is_422(auth_app: FastAPI) -> None:
     client = TestClient(auth_app)
     user_id = _create(client, "alice")
 
     res = client.post(f"/admin/users/{user_id}/enable")
 
-    assert res.status_code == 400
+    assert res.status_code == 422
 
 
 def test_disable_refuses_to_disable_self(app: FastAPI, db: Session) -> None:
@@ -412,7 +412,7 @@ def test_disable_refuses_to_disable_self(app: FastAPI, db: Session) -> None:
 
     res = TestClient(app).post(f"/admin/users/{my_id}/disable")
 
-    assert res.status_code == 400
+    assert res.status_code == 422
 
 
 # --- last-admin protection --------------------------------------------------

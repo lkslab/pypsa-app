@@ -24,8 +24,9 @@ from pypsa_app.backend.api.routes.project_networks import (
 )
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
+from pypsa_app.backend.api.utils.streaming import file_download_response
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import ErrorCode
+from pypsa_app.backend.errors import ErrorCode, NotFoundError, UnprocessableError
 from pypsa_app.backend.kernel.workdir import (
     project_dir,
     report_file_path,
@@ -41,7 +42,6 @@ from pypsa_app.backend.models import (
     UserStatus,
     utcnow,
 )
-from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.charts.directive import chart_directive
@@ -531,7 +531,10 @@ def test_anonymous_gets_401(app: FastAPI, db: Session) -> None:
     anonymous(app)
     client = TestClient(app)
 
-    assert client.get("/projects/").status_code == 401
+    res = client.get("/projects/")
+
+    assert res.status_code == 401
+    assert res.json() == {"detail": "Authentication required"}
     assert client.get(f"/projects/{project.id}").status_code == 401
 
 
@@ -851,12 +854,22 @@ def test_contents_of_a_strangers_private_project_is_404(
     assert res.status_code == 404
 
 
-def test_pending_user_gets_403(app: FastAPI, db: Session) -> None:
-    authenticate_as(app, add_user(db, status=UserStatus.PENDING))
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (UserStatus.PENDING, ErrorCode.ACCOUNT_PENDING),
+        (UserStatus.DISABLED, ErrorCode.ACCOUNT_DISABLED),
+    ],
+)
+def test_a_non_active_user_gets_403_with_the_account_code(
+    app: FastAPI, db: Session, status: UserStatus, code: ErrorCode
+) -> None:
+    authenticate_as(app, add_user(db, status=status))
 
     res = TestClient(app).get("/projects/")
 
     assert res.status_code == 403
+    assert res.json()["code"] == code
 
 
 def test_read_only_user_can_browse_public_project_workdir(
@@ -1076,7 +1089,7 @@ def test_clone_workflow_failure_reports_failed_with_nothing_persisted(
 
     def boom(_url: str, _dest: Path, _ref: str | None = None) -> None:
         msg = "repository not found"
-        raise GitError(msg)
+        raise UnprocessableError(msg)
 
     monkeypatch.setattr(workdir_git, "clone_repo", boom)
     client = TestClient(app)
@@ -1113,7 +1126,7 @@ def test_clone_workflow_retry_after_a_failure_lands_ready(
         calls["n"] += 1
         if calls["n"] == 1:
             msg = "repository not found"
-            raise GitError(msg)
+            raise UnprocessableError(msg)
         _init_git_repo(dest)
 
     monkeypatch.setattr(workdir_git, "clone_repo", flaky_clone)
@@ -1250,3 +1263,10 @@ def test_response_reports_instance_visible_false_when_disabled_even_if_the_row_i
     assert res.json()["instance_visible"] is False
     db.refresh(project)
     assert project.instance_visible is True
+
+
+def test_a_missing_download_file_is_a_not_found_error(tmp_path: Path) -> None:
+    with pytest.raises(NotFoundError) as exc:
+        file_download_response(tmp_path / "gone.txt", "gone.txt", None)
+
+    assert exc.value.detail == "File not found"

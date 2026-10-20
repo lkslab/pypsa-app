@@ -10,7 +10,7 @@ from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.audit import audit_admin_delete
-from pypsa_app.backend.errors import DomainError, NotFoundError
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.filters import (
     FieldMap,
     FieldSpec,
@@ -262,7 +262,7 @@ def validated_model(db: Session, model: str | None) -> str | None:
     """``model`` unchanged when it is unset or on the allowed list, else 422."""
     if model is not None and model not in agent_capability(db).models:
         msg = "Model is not in the allowed list"
-        raise DomainError(msg, status_code=422)
+        raise UnprocessableError(msg)
     return model
 
 

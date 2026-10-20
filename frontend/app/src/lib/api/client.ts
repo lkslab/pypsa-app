@@ -107,13 +107,17 @@ export type ChartPart = Extract<MessagePart, { type: "chart" }>
 
 export class ApiError extends Error {
   status: number
-  detail: unknown
+  detail: string
+  code: string | undefined
+  body: Record<string, unknown>
 
-  constructor(status: number, detail: unknown) {
-    super(typeof detail === "string" ? detail : `Request failed (${status})`)
+  constructor(status: number, detail: string, body: Record<string, unknown> = {}) {
+    super(detail || `Request failed (${status})`)
     this.name = "ApiError"
     this.status = status
     this.detail = detail
+    this.body = body
+    this.code = typeof body.code === "string" ? body.code : undefined
   }
 }
 
@@ -128,16 +132,13 @@ const STATUS_MESSAGE: Record<number, string> = {
 }
 
 /**
- * A failure as a sentence. Server detail strings are usually the most specific
- * thing available and are kept, but a FastAPI 422 body is a JSON array of
- * {loc, msg, type} — readable to nobody — so those fall back to the status.
+ * A failure as a sentence. The server's detail string is the most specific
+ * thing available and is kept; without one (a FastAPI 422 body is a list of
+ * {loc, msg, type}, readable to nobody) it falls back to the status.
  */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    const detail = typeof error.detail === "string" ? error.detail : ""
-    if (detail && !detail.trimStart().startsWith("[") && !detail.trimStart().startsWith("{")) {
-      return detail
-    }
+    if (error.detail) return error.detail
     return STATUS_MESSAGE[error.status] ?? (error.status >= 500
       ? "The server had a problem. Try again in a moment."
       : "That request was not accepted.")
@@ -169,6 +170,16 @@ export const api = createClient<paths>({
 })
 api.use(authRedirect)
 
+/** An ApiError from a failed result: an object body is kept whole, its string `detail` becomes the message. */
+function toApiError(result: { error?: unknown; response: Response }): ApiError {
+  const { error, response } = result
+  if (typeof error === "object" && error !== null) {
+    const body = error as Record<string, unknown>
+    return new ApiError(response.status, typeof body.detail === "string" ? body.detail : "", body)
+  }
+  return new ApiError(response.status, typeof error === "string" && error ? error : response.statusText)
+}
+
 /**
  * Unwrap an openapi-fetch result, throwing a normalized ApiError on failure.
  * Every endpoint in the schema answers 2xx with a JSON body, so a missing body
@@ -176,11 +187,7 @@ api.use(authRedirect)
  * `undefined` wearing `T`'s type.
  */
 export function unwrap<T>(result: { data?: T; error?: unknown; response: Response }): T {
-  if (result.error !== undefined || !result.response.ok) {
-    const err = result.error as { detail?: unknown } | undefined
-    const detail = err?.detail ?? err ?? result.response.statusText
-    throw new ApiError(result.response.status, typeof detail === "string" ? detail : JSON.stringify(detail))
-  }
+  if (result.error !== undefined || !result.response.ok) throw toApiError(result)
   if (result.data === undefined) {
     throw new ApiError(result.response.status, "Empty response body")
   }
@@ -193,9 +200,5 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
  * wrong here, so these calls check the status and return nothing.
  */
 export function unwrapVoid(result: { error?: unknown; response: Response }): void {
-  if (result.error !== undefined || !result.response.ok) {
-    const err = result.error as { detail?: unknown } | undefined
-    const detail = err?.detail ?? err ?? result.response.statusText
-    throw new ApiError(result.response.status, typeof detail === "string" ? detail : JSON.stringify(detail))
-  }
+  if (result.error !== undefined || !result.response.ok) throw toApiError(result)
 }

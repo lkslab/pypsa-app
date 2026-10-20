@@ -9,11 +9,11 @@ import pandas as pd
 import pypsa
 import pytest
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, basemap
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.sources.capacity_map import _coordinates
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 from recordstats.views import record_sql
@@ -146,12 +146,12 @@ def test_buses_without_coordinates_are_noted(tmp_path: Path) -> None:
 
 def test_no_coordinates_at_all_is_refused(tmp_path: Path) -> None:
     record = sited_record(tmp_path, {})
-    with pytest.raises(ChartRenderError, match="coordinates"):
+    with pytest.raises(UnprocessableError, match="coordinates"):
         render_spec("capacity_map", {"metric": "installed_capacity"}, [record], ["n"])
 
 
 def test_unknown_param_is_refused(stats_fixtures: FixtureStore) -> None:
-    with pytest.raises(ChartRenderError, match="metric"):
+    with pytest.raises(UnprocessableError, match="metric"):
         render(stats_fixtures, "ac_dc_meshed", metric="nope")
 
 
@@ -159,7 +159,7 @@ def test_unplaced_buses_at_the_origin_are_not_drawn(
     stats_fixtures: FixtureStore,
 ) -> None:
     # storage_hvdc leaves every bus at pypsa's default 0, 0
-    with pytest.raises(ChartRenderError, match="coordinates"):
+    with pytest.raises(UnprocessableError, match="coordinates"):
         render(stats_fixtures, "storage_hvdc")
 
 
@@ -185,7 +185,7 @@ def test_link_only_network_gets_the_link_refusal(tmp_path: Path) -> None:
     record = tmp_path / "links"
     write_network_record(n, record)
     with pytest.raises(
-        ChartRenderError, match="only generators and storage units"
+        UnprocessableError, match="only generators and storage units"
     ) as e:
         render_spec("capacity_map", {}, [record], ["n"])
     assert "unsolved" not in str(e.value)
@@ -219,6 +219,6 @@ def test_stores_are_counted_by_store_not_by_bus_carrier_group(
 def test_store_only_network_refusal_names_the_stores(tmp_path: Path) -> None:
     record = tmp_path / "store-only"
     write_network_record(_store_network(stores=2, generator=False), record)
-    with pytest.raises(ChartRenderError, match=r"2 store\(s\).*MWh") as e:
+    with pytest.raises(UnprocessableError, match=r"2 store\(s\).*MWh") as e:
         render_spec("capacity_map", {"metric": "installed_capacity"}, [record], ["n"])
     assert "only generators and storage units" in str(e.value)

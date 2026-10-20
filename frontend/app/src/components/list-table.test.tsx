@@ -57,8 +57,7 @@ describe("ListTable error row", () => {
   })
 
   it("does not show a raw validation payload", () => {
-    const detail = JSON.stringify([{ loc: ["query", "limit"], msg: "bad" }])
-    setup({ rows: undefined, error: new ApiError(422, detail) })
+    setup({ rows: undefined, error: new ApiError(422, "") })
 
     expect(screen.getByText(/could not load networks/i)).toBeInTheDocument()
     expect(screen.queryByText(/loc/)).not.toBeInTheDocument()

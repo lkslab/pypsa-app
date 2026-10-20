@@ -18,7 +18,7 @@ from click.testing import CliRunner
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import RegistrationError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.projects.open_file import (
     open_network_file as real_open_network_file,
@@ -269,7 +269,7 @@ def test_project_registration_error_reports_and_does_not_serve(cli, tmp_path: Pa
     workdir.mkdir()
 
     def boom(*_args, **_kwargs):
-        raise RegistrationError(422, f"not a git repository: {workdir}")
+        raise UnprocessableError(f"not a git repository: {workdir}")
 
     with patch(
         "pypsa_app.backend.services.projects.registry.register_project_dir", boom

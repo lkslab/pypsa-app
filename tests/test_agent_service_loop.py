@@ -17,7 +17,11 @@ from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.effects import touched
 from pypsa_app.backend.agent.loop import GENERIC_FAILURE, RATE_LIMITED, turn_deps
 from pypsa_app.backend.agent.tools import agent
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import (
+    ForbiddenError,
+    NotFoundError,
+    UnprocessableError,
+)
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -62,7 +66,6 @@ from pypsa_app.backend.services.agent.results import (
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import History, NewPart
-from pypsa_app.backend.services.runs.access import RunRequestError
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import ExecResult, LocalExecutor
 from runner.percall.models import ExecConfig
@@ -786,7 +789,7 @@ async def test_edit_report_422_emits_no_report_ref(
         monkeypatch,
         turn_actions,
         "edit_report_action",
-        raises=DomainError("Snippet not found.", status_code=422),
+        raises=UnprocessableError("Snippet not found."),
     )
     events = await _report_turn(
         [("edit_report", {"old_string": "q", "new_string": "y"})]
@@ -925,7 +928,7 @@ async def test_run_config_backend_refusal_is_an_error_result_without_a_halt(
         monkeypatch,
         turn_actions,
         "start_session_run",
-        raises=RunRequestError(403, detail),
+        raises=ForbiddenError(detail),
     )
     tools_on_retry: list[list[str]] = []
 
@@ -987,9 +990,7 @@ async def test_run_config_unknown_configfile_surfaces_error(
         monkeypatch,
         turn_actions,
         "start_session_run",
-        raises=DomainError(
-            "workflow has no config/does-not-exist.yaml", status_code=404
-        ),
+        raises=NotFoundError("workflow has no config/does-not-exist.yaml"),
     )
 
     async def stream_model(messages, info: AgentInfo):

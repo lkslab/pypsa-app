@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import Encoding
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
     from recordstats.query import StatisticsFrame, StatisticsQuery
@@ -39,7 +39,7 @@ def assign_encoding(
             "the statistic is empty for this query; "
             "widen filters or set drop_zero=false"
         )
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     data = _collapse_component(data, query)
 
     columns = [c for c in data.columns if c != VALUE]
@@ -53,7 +53,7 @@ def assign_encoding(
             f"facet {facet!r} is not a dimension of this statistic, its "
             f"dimensions: {', '.join(columns)}; {hint}"
         )
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     columns = [c for c in columns if c != facet]
     time = [c for c in columns if c in TIME_COLUMNS]
     structural = [c for c in columns if c in _STRUCTURAL]
@@ -79,7 +79,7 @@ def assign_encoding(
             "(a dimension left with one value no longer counts)"
             + ("" if facet else "; or facet by one of them")
         )
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     if series is not None:
         count = len(data[series].unique())
         if count > MAX_SERIES:
@@ -87,7 +87,7 @@ def assign_encoding(
                 f"{count} series on {series!r} exceed the {MAX_SERIES} a chart "
                 f"draws; filter {series} to fewer values"
             )
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
     enc = Encoding(x=x, series=series, time=x in TIME_COLUMNS, facet=facet)
     return data, enc, notes
 
@@ -113,7 +113,7 @@ def _collapse_component(data: pd.DataFrame, query: StatisticsQuery) -> pd.DataFr
                 f"{query.metric} cannot be summed across components; "
                 "filter components down to one, or set groupby=false"
             )
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
     if not keys:
         return pd.DataFrame({VALUE: [data[VALUE].sum(min_count=1)]})
     return data.groupby(keys, sort=False, as_index=False, observed=True)[VALUE].sum(

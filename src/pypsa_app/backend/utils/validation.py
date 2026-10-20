@@ -6,29 +6,17 @@ import socket
 import urllib.parse
 from pathlib import Path
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import ForbiddenError, NotFoundError
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
 
 
-class InvalidPathError(DomainError):
-    """A path was refused. Carries the status the API layer should answer with.
-
-    Not an HTTPException: a background flow loads networks through the same
-    validation, and an HTTPException escaping there degrades to a generic
-    "unexpected error" instead of saying what was wrong. The DomainError
-    handler translates this one, the same way it translates ComputeError.
-    """
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
-
-
 def _check_exists(path: Path) -> None:
     """Raise if path does not exist."""
     if not path.exists():
-        raise InvalidPathError(404, f"File not found: {path.name}")
+        msg = f"File not found: {path.name}"
+        raise NotFoundError(msg)
 
 
 def validate_path(
@@ -62,10 +50,8 @@ def validate_path(
                 "resolved_path": str(path),
             },
         )
-        raise InvalidPathError(
-            403,
-            "Access denied: Path outside allowed directory",
-        ) from None
+        msg = "Access denied: Path outside allowed directory"
+        raise ForbiddenError(msg) from None
 
     if must_exist:
         _check_exists(path)

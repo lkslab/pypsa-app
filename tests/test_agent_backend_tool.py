@@ -6,7 +6,7 @@ from pypsa_app.backend.agent import runs_tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.loop import turn_deps
 from pypsa_app.backend.agent.runs_tools import add_backend_impl
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.agent.backends import AddBackendResult
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import LocalExecutor
@@ -78,7 +78,7 @@ async def test_add_backend_impl_returns_a_refusal_as_an_error(
         monkeypatch,
         runs_tools,
         "register_backend",
-        raises=DomainError("ssh z3 failed: Host key verification failed."),
+        raises=UnprocessableError("ssh z3 failed: Host key verification failed."),
     )
 
     result = await add_backend_impl(_deps(engine_db), "z3")

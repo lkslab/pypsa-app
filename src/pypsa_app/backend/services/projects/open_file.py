@@ -12,12 +12,16 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import DomainError, RegistrationError
+from pypsa_app.backend.errors import (
+    DomainError,
+    NotFoundError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
-    RecordError,
     convert_to_record,
 )
 from pypsa_app.backend.services.projects.project import create_project
@@ -57,9 +61,9 @@ def open_network_file(db: Session, path: str | Path, user: User) -> Project:
             )
         if isinstance(exc, DomainError | OSError):
             msg = f"{path.name} is not a readable network file"
-            if isinstance(exc, RecordError):
+            if isinstance(exc, UnprocessableError | UnavailableError):
                 msg = f"{msg}: {exc.detail}"
-            raise RegistrationError(422, msg) from exc
+            raise UnprocessableError(msg) from exc
         raise
     return project
 
@@ -98,13 +102,15 @@ def _convert_into(project: Project, path: Path) -> None:
 def _validate_path(path: Path) -> None:
     """Refuse anything but an existing network file at an absolute path."""
     if not path.is_absolute():
-        raise RegistrationError(422, "path must be absolute")
+        msg = "path must be absolute"
+        raise UnprocessableError(msg)
     try:
         workdir.check_ingest_name(path.name)
     except DomainError as exc:
-        raise RegistrationError(422, exc.detail) from exc
+        raise UnprocessableError(exc.detail) from exc
     if path.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
         msg = f"only {ACCEPTED_SOURCE_SUFFIXES} files can be opened"
-        raise RegistrationError(422, msg)
+        raise UnprocessableError(msg)
     if not path.is_file():
-        raise RegistrationError(404, f"File not found: {path}")
+        msg = f"File not found: {path}"
+        raise NotFoundError(msg)

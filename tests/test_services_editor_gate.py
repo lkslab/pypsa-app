@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
+from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import (
     AgentMonitor,
     BackendType,
@@ -27,32 +28,20 @@ from pypsa_app.backend.models import (
     Task,
     User,
 )
-from pypsa_app.backend.policy import Access, RoleRequiredError, effective_role
+from pypsa_app.backend.policy import Access, effective_role
 from pypsa_app.backend.services.agent import monitors
-from pypsa_app.backend.services.agent.artifacts import (
-    ArtifactError,
-    edit_artifact,
-    write_artifact,
-)
+from pypsa_app.backend.services.agent.artifacts import edit_artifact, write_artifact
 from pypsa_app.backend.services.agent.backends import (
-    BackendRegistrationError,
     add_backend,
 )
-from pypsa_app.backend.services.agent.bundle import BundleError, submit_bundle
+from pypsa_app.backend.services.agent.bundle import submit_bundle
 from pypsa_app.backend.services.agent.session_report import (
     edit_session_report,
     save_session_report,
 )
-from pypsa_app.backend.services.agent.skills import (
-    RunNotInProjectError,
-    close_study_for_run,
-)
-from pypsa_app.backend.services.projects.workflow import (
-    WorkflowRequestError,
-    clone_project_workflow,
-)
+from pypsa_app.backend.services.agent.skills import close_study_for_run
+from pypsa_app.backend.services.projects.workflow import clone_project_workflow
 from pypsa_app.backend.services.runs import control
-from pypsa_app.backend.services.runs.access import RunRequestError
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from tests.helpers.agent import mint_turn
@@ -183,17 +172,17 @@ SYNC_CASES = {
 # The refusal an editor meets once past the gate. The services missing here
 # succeed for an editor, which their own suites cover.
 SYNC_EDITOR_REFUSALS: dict[str, type[Exception]] = {
-    "cancel_session_run": control.RunNotCancellableError,
-    "close_study_for_run": RunNotInProjectError,
-    "write_artifact": ArtifactError,
-    "edit_artifact": ArtifactError,
-    "arm_by_subject": monitors.MonitorSubjectNotFoundError,
-    "add_backend": BackendRegistrationError,
+    "cancel_session_run": ForbiddenError,
+    "close_study_for_run": UnprocessableError,
+    "write_artifact": UnprocessableError,
+    "edit_artifact": UnprocessableError,
+    "arm_by_subject": NotFoundError,
+    "add_backend": UnprocessableError,
 }
 ASYNC_CASES = {
-    "dispatch_run": (_dispatch, RunRequestError),
-    "submit_bundle": (_bundle, BundleError),
-    "clone_project_workflow": (_clone, WorkflowRequestError),
+    "dispatch_run": (_dispatch, UnprocessableError),
+    "submit_bundle": (_bundle, UnprocessableError),
+    "clone_project_workflow": (_clone, UnprocessableError),
 }
 
 
@@ -202,7 +191,7 @@ def test_a_viewer_is_refused_before_any_write(name: str, setup: Setup) -> None:
     (call,) = SYNC_CASES[name]
     before = setup.count()
 
-    with pytest.raises(RoleRequiredError) as exc:
+    with pytest.raises(ForbiddenError) as exc:
         call(setup, setup.viewer)
 
     assert exc.value.status_code == 403
@@ -217,7 +206,7 @@ async def test_a_viewer_is_refused_before_any_async_write(
     call, _ = ASYNC_CASES[name]
     before = setup.count()
 
-    with pytest.raises(RoleRequiredError):
+    with pytest.raises(ForbiddenError):
         await call(setup, setup.viewer)
 
     assert setup.count() == before

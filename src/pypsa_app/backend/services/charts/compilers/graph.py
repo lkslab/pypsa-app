@@ -7,9 +7,9 @@ from typing import Any
 
 import networkx as nx
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.compilers.axes import Drawn, clamp_height
 from pypsa_app.backend.services.charts.compilers.frames import color_key
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 MAX_NODES = 400
 _SYMBOL: dict[str, tuple[str, int]] = {
@@ -171,7 +171,7 @@ def conversion_graph(topology: Topology) -> tuple[Drawn, list[str]]:
     edges = _edges(topology)
     if not edges:
         msg = "nothing to draw: no generator, storage or link names a bus carrier"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     total = len(keys)
     keys, edges = _capped(keys, edges)
     notes = (

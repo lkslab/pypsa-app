@@ -10,9 +10,10 @@ from sqlalchemy.orm import selectinload
 
 from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError, NotFoundError
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import AgentSession, Project, User
 from pypsa_app.backend.policy import Access, effective_role
+from pypsa_app.backend.services.accounts.auth import require_active
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -26,23 +27,15 @@ type TurnSession = AgentSession
 """The session row a turn's tools act on, named for the agent layer's annotations."""
 
 
-class ProjectAccessError(DomainError):
-    """The user holds no role on the project, which looks like a missing one."""
-
-    status_code = 404
-
-    def __init__(self) -> None:
-        super().__init__("Project not found")
-
-
 def resolve_turn_access(
     db: Session, user_id: UUID, project_id: UUID, *, action: str, write: bool = True
 ) -> Access:
     """The ``Access`` ``user_id`` holds on ``project_id`` right now.
 
-    Raises ``ProjectAccessError`` when there is no role at all: a disabled user,
-    a removed member or a missing row. An admin acting purely through the admin
-    capability is audited as ``action`` when ``write`` is set.
+    Raises ``NotFoundError`` when there is no role at all: a removed member or a
+    missing row, and ``AccountDisabledError`` for a user disabled since. An admin
+    acting purely through the admin capability is audited as ``action`` when
+    ``write`` is set.
     """
     user = db.get(User, user_id)
     project = db.scalars(
@@ -51,14 +44,17 @@ def resolve_turn_access(
         .where(Project.id == project_id)
     ).first()
     if user is None or project is None:
-        raise ProjectAccessError
+        msg = "Project not found"
+        raise NotFoundError(msg)
+    require_active(user)
     access = effective_role(
         user,
         project,
         instance_visible_enabled=settings.sharing_instance_visible_enabled,
     )
     if access.role is None:
-        raise ProjectAccessError
+        msg = "Project not found"
+        raise NotFoundError(msg)
     if access.via_admin and write:
         admin_override(user, project, action)
     return access

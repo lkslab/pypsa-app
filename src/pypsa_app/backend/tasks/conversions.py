@@ -17,7 +17,7 @@ from uuid import UUID
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.models import Project, TaskStatus
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
@@ -202,7 +202,7 @@ async def queue_due_conversions(project_id: UUID) -> None:
             project = db.get(Project, project_id)
             if project is None:
                 msg = "Project not found"
-                raise DomainError(msg, status_code=404)
+                raise NotFoundError(msg)
             live = workdir.live_run(db, project) is not None
             listing = scan_project_networks(project, live=live)
             if not live:

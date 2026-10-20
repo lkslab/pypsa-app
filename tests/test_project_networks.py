@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
 from pypsa_app.backend.api.routes.project_networks import router
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.kernel.record import (
     _STAMP_KEY,
     RECORD_FORMAT,
@@ -1045,7 +1046,7 @@ def test_the_kernel_classifies_a_full_disk_as_transient(
 
     monkeypatch.setattr(kernel_record, "write_network_record", full)
 
-    with pytest.raises(kernel_record.TransientRecordError):
+    with pytest.raises(UnavailableError):
         convert_to_record(
             source,
             root / "study.record",

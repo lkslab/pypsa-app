@@ -29,7 +29,7 @@ from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.errors import (
     DomainError,
     PayloadTooLargeError,
-    UnsupportedSourceError,
+    UnprocessableError,
 )
 from pypsa_app.backend.kernel import workdir as workdir_mod
 from pypsa_app.backend.kernel.record import read_stamp
@@ -379,6 +379,22 @@ def test_a_redirecting_url_fails_the_task(app: FastAPI, db: Session) -> None:
     assert not list_staged_uploads(project)
 
 
+@pytest.mark.usefixtures("public_urls")
+def test_a_failing_remote_server_names_its_status(app: FastAPI, db: Session) -> None:
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+    url = "https://example.com/grid.nc"
+
+    with mocked_http() as mock:
+        mock.get(url).mock(return_value=httpx.Response(404))
+        res = upload_url(client, str(project.id), url)
+        result = await_task(client, res.json()["task_id"])
+
+    assert result["status"] == "error"
+    assert result["error"] == "The remote server answered 404"
+    assert not list_staged_uploads(project)
+
+
 def test_a_url_to_a_private_address_is_refused(app: FastAPI, db: Session) -> None:
     project = add_project(db, admin_user(db))
 
@@ -401,7 +417,7 @@ def test_accepted_extensions_are_normalized(filename: str, expected: str) -> Non
 
 @pytest.mark.parametrize("filename", ["net.zip", "net", "net.csv"])
 def test_other_extensions_are_refused_naming_the_accepted_ones(filename: str) -> None:
-    with pytest.raises(UnsupportedSourceError, match=r"\.h5, \.nc, \.xlsx"):
+    with pytest.raises(UnprocessableError, match=r"\.h5, \.nc, \.xlsx"):
         store.check_source_suffix(filename)
 
 

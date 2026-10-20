@@ -452,7 +452,10 @@ def test_pending_user_with_correct_creds_is_403_pending(
     )
 
     assert res.status_code == 403
-    assert res.json()["detail"] == "pending"
+    assert res.json() == {
+        "detail": "Your account is pending approval",
+        "code": "account_pending",
+    }
 
 
 def test_pending_user_with_wrong_creds_is_401(
@@ -480,7 +483,10 @@ def test_disabled_user_with_correct_creds_is_403_disabled(
     )
 
     assert res.status_code == 403
-    assert res.json()["detail"] == "disabled"
+    assert res.json() == {
+        "detail": "Your account is disabled",
+        "code": "account_disabled",
+    }
 
 
 def test_disabled_user_with_wrong_creds_is_401(
@@ -533,6 +539,34 @@ def test_me_without_a_session_is_401(build_app: Callable[..., FastAPI]) -> None:
     res = TestClient(app).get("/auth/me")
 
     assert res.status_code == 401
+
+
+def test_me_without_a_session_says_authentication_required(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    res = TestClient(build_app()).get("/auth/me")
+
+    assert res.json() == {"detail": "Authentication required"}
+
+
+def test_me_for_a_session_whose_user_was_disabled_since_is_403(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app()
+    user_id = _seed_user("alice", email="alice@example.com")
+
+    with TestClient(app) as client:
+        client.post(
+            "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+        )
+        with new_session() as s:
+            s.get(User, user_id).status = UserStatus.DISABLED
+            s.commit()
+
+        res = client.get("/auth/me")
+
+    assert res.status_code == 403
+    assert res.json()["code"] == "account_disabled"
 
 
 def test_me_with_only_a_bearer_header_is_401(

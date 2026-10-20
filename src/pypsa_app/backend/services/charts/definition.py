@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     AttributeQuery,
     CapacityMapQuery,
@@ -22,7 +23,6 @@ from pypsa_app.backend.schemas.charts import (
     Source,
 )
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, VALUE
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
 
 __all__ = [
@@ -138,7 +138,7 @@ def parse_definition(
     networks: list[str],
     facet: str | None = None,
 ) -> ChartDefinition:
-    """Validate a chart request into a `ChartDefinition`, else a `ChartRenderError`.
+    """Validate a chart request into a `ChartDefinition`, else a `UnprocessableError`.
 
     A missing `form` defaults to the source's own form for the specials and to
     `bar` for statistics and attribute. The returned `query` keeps only the
@@ -146,7 +146,7 @@ def parse_definition(
     """
     if source not in FORMS:
         msg = f"unknown source {source!r}, known sources: {', '.join(FORMS)}"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     known = source
     forms = FORMS[known]
     chosen = form if form is not None else _default_form(known)
@@ -155,21 +155,21 @@ def parse_definition(
             f"unknown form {chosen!r} for source {source!r}, "
             f"its forms: {', '.join(forms)}"
         )
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     try:
         validated = _QUERY_MODELS[known].model_validate(query)
     except ValidationError as err:
-        raise ChartRenderError(_describe(source, err)) from err
+        raise UnprocessableError(_describe(source, err)) from err
     limit = forms[chosen].max_networks
     if not networks:
         msg = f"source {source!r} needs at least one network"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     if len(networks) > limit:
         msg = (
             f"source {source!r} form {chosen!r} draws at most {limit} "
             f"network(s), got {len(networks)}"
         )
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     if facet is not None:
         _check_facet(known, chosen, facet)
     return ChartDefinition(
@@ -185,19 +185,19 @@ def _check_facet(source: Source, form: str, facet: str) -> None:
     faceting = [name for name, rule in FORMS[source].items() if rule.facets]
     if not faceting:
         msg = f"source {source!r} draws no facets"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     if form not in faceting:
         msg = (
             f"source {source!r} form {form!r} draws no facets; "
             f"facets work on {source}'s forms {faceting}"
         )
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     if facet == VALUE:
         msg = f"facet {facet!r} is the measured number, not a dimension to split by"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     if facet in TIME_COLUMNS:
         msg = f"facet {facet!r} is a time column; chart time on x instead"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
 
 
 def _default_form(source: Source) -> str:

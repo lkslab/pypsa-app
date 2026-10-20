@@ -16,6 +16,7 @@ from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
@@ -45,11 +46,7 @@ from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorRespons
 from pypsa_app.backend.schemas.turn_events import DoneEvent, TextDeltaEvent
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.agent.artifacts import (
-    ArtifactNotFoundError,
-    peek_artifact,
-    write_artifact,
-)
+from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
 from pypsa_app.backend.services.agent.session_report import save_session_report
 from pypsa_app.backend.services.agent.session_view import session_responses
 from pypsa_app.backend.services.agent.turn_log import LogEntry
@@ -1762,7 +1759,7 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_specs(
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
 
-    with pytest.raises(ArtifactNotFoundError):
+    with pytest.raises(NotFoundError):
         peek_artifact(session, "specs.yaml")
 
     assert not (session_dir(project, uuid.UUID(session_id)) / "specs.yaml").is_file()

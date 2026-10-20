@@ -306,7 +306,7 @@ async def test_a_disabled_user_is_refused_at_claim(
     assert json.loads(entries[0].data) == {
         "event": "failure",
         "kind": "refused",
-        "message": "Project not found",
+        "message": "Your account is disabled",
         "status": None,
     }
     assert json.loads(entries[1].data) == {"event": "done", "outcome": "error"}

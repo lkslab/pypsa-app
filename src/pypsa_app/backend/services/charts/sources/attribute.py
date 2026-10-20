@@ -10,11 +10,12 @@ from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 import pandas as pd
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import AttributeQuery, ChartSpec, Encoding
 from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
-from pypsa_app.backend.services.charts.spec import ChartRenderError, chart_data
+from pypsa_app.backend.services.charts.spec import chart_data
 from pypsa_app.backend.services.statistics.sources import (
     ResolvedSource,
     broadcast_values,
@@ -331,13 +332,13 @@ def _attribute_frame(
     resolved = resolve_source(sql, params.component, params.attribute)
     if resolved.dtype == "categorical":
         msg = f"categorical attribute '{params.attribute}' cannot be charted"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     if resolved.location == "output" and not (sql.outputs & RESULT_OUTPUTS):
         msg = (
             f"attribute '{params.attribute}' is an optimization result "
             "but the network has none"
         )
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
 
     member_names = members(sql, params.component)
     rows = member_rows(sql, params.component, resolved, member_names)

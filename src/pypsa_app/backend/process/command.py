@@ -19,7 +19,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnavailableError, UnprocessableError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -40,20 +40,6 @@ _GIT_HARDENING = (
     ("core.hooksPath", "/dev/null"),
     ("credential.helper", ""),
 )
-
-
-class CommandError(DomainError):
-    """A subprocess failed. The message carries its stderr."""
-
-    status_code = 422
-
-
-class CommandTimeoutError(CommandError):
-    """A subprocess exceeded its timeout and was killed."""
-
-
-class GitError(CommandError):
-    """A git invocation failed. The message carries git's stderr."""
 
 
 @dataclass(frozen=True)
@@ -77,16 +63,15 @@ def run_command(
     timeout: float,
     env: Mapping[str, str] | None = None,
     check: bool = True,
-    error: type[CommandError] = CommandError,
 ) -> CommandResult:
     """Run `argv` in `cwd`, capturing its output.
 
     `env` overrides are layered over the inherited environment; callers pass
     overrides, never a full environment. Non-zero exit with `check=True`
-    raises `error`, its message the stripped stderr (or a generic one when
-    stderr is empty). A missing binary or unreadable `cwd` raises `error` too
+    raises `UnprocessableError`, its message the stripped stderr (or a generic
+    one when stderr is empty). A missing binary or unreadable `cwd` raises it too
     when `check`, else comes back as a `returncode=127` result. A timeout
-    always raises `CommandTimeoutError`, `check` or not.
+    always raises `UnavailableError`, `check` or not.
     """
     full_env = {**os.environ, **env} if env else None
     try:
@@ -102,10 +87,10 @@ def run_command(
         )
     except subprocess.TimeoutExpired as exc:
         msg = f"{argv[0]} timed out after {timeout:g}s"
-        raise CommandTimeoutError(msg) from exc
+        raise UnavailableError(msg) from exc
     except OSError as exc:
         if check:
-            raise error(str(exc)) from exc
+            raise UnprocessableError(str(exc)) from exc
         return CommandResult(
             argv=tuple(argv), returncode=127, stdout="", stderr=str(exc)
         )
@@ -113,7 +98,7 @@ def run_command(
         message = (
             result.stderr.strip() or f"{argv[0]} failed (exit {result.returncode})"
         )
-        raise error(message)
+        raise UnprocessableError(message)
     return CommandResult(
         argv=tuple(argv),
         returncode=result.returncode,
@@ -135,7 +120,7 @@ def run_git(
     Terminal prompts and credential helpers are always disabled, so a private
     url fails instead of hanging a background flow on a prompt or a helper,
     and fsmonitor and hooks are always off, whatever `env` says. Raises
-    `GitError`.
+    `UnprocessableError` or `UnavailableError`, as `run_command` does.
     """
     full_env = {"GIT_TERMINAL_PROMPT": "0", **(env or {})}
     # Appended after the caller's own GIT_CONFIG_* entries, so those survive
@@ -151,7 +136,6 @@ def run_git(
         timeout=timeout,
         env=full_env,
         check=check,
-        error=GitError,
     )
 
 
@@ -168,10 +152,7 @@ async def spawn_service(
 __all__ = [
     "CLONE_TIMEOUT",
     "GIT_TIMEOUT",
-    "CommandError",
     "CommandResult",
-    "CommandTimeoutError",
-    "GitError",
     "run_command",
     "run_git",
     "spawn_service",

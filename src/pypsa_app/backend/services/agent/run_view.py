@@ -7,7 +7,7 @@ import uuid
 
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import Project, Run, RunJobStatus
 from pypsa_app.backend.services.agent.results import AgentRunJob, AgentRunStatusResponse
 from pypsa_app.backend.services.runs import storage
@@ -17,20 +17,12 @@ RECENT_JOBS = 10
 LOG_TAIL_WINDOW_BYTES = 64 * 1024
 
 
-class RunNotFoundError(DomainError):
-    """The run is missing or belongs to another project, indistinguishably."""
-
-    status_code = 404
-
-    def __init__(self) -> None:
-        super().__init__("Run not found")
-
-
 def get_project_run(db: Session, project: Project, run_id: uuid.UUID) -> Run:
     """The run, or a 404 when it is missing or on another project."""
     run = db.get(Run, run_id)
     if run is None or run.project_id != project.id:
-        raise RunNotFoundError
+        msg = "Run not found"
+        raise NotFoundError(msg)
     return run
 
 

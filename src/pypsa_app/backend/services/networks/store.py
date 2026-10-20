@@ -22,22 +22,25 @@ from uuid import UUID
 import httpx
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError, NotFoundError, UnsupportedSourceError
+from pypsa_app.backend.errors import (
+    ConflictError,
+    DomainError,
+    NotFoundError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     RECORD_FORMAT,
     SUPPORTED_SOURCE_SUFFIXES,
     ConversionStamp,
-    RecordError,
-    TransientRecordError,
     convert_to_record,
     is_network_source,
     read_stamp,
     record_version,
 )
 from pypsa_app.backend.kernel.workdir import (
-    NetworkNotFoundError,
     ScannedRecord,
     ScannedSource,
     SourceVerdict,
@@ -74,18 +77,6 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 # A record younger than this is never swept as an orphan: an upload publishes its
 # record a moment before its source is renamed into place.
 ORPHAN_GRACE_SECONDS = 60.0
-
-
-class NetworkNotDeletableError(DomainError):
-    """The network is a workflow's or a conversion's output, not an upload."""
-
-    status_code = 409
-
-    def __init__(self) -> None:
-        super().__init__(
-            "Only an uploaded network can be deleted; this one is regenerated "
-            "from its source file or by a workflow"
-        )
 
 
 @dataclass
@@ -348,7 +339,7 @@ def convert_project_source(
             display_name=PurePosixPath(source_rel).name,
             replace=True,
         )
-    except (RecordError, OSError) as exc:
+    except (UnprocessableError, UnavailableError, OSError) as exc:
         logger.warning(
             "Network conversion failed",
             extra={"project_id": str(project.id), "source_path": source_rel},
@@ -356,7 +347,7 @@ def convert_project_source(
         )
         detail = exc.detail if isinstance(exc, DomainError) else _UNREADABLE_DETAIL
         workdir.discard_record(project, source_rel)
-        transient = isinstance(exc, TransientRecordError | OSError)
+        transient = isinstance(exc, UnavailableError | OSError)
         _record_failure(
             project,
             source_rel,
@@ -396,7 +387,7 @@ def mark_interrupted(project: Project, source: ScannedSource) -> None:
 
 
 def require_network(project: Project, path: str) -> Path:
-    """The record directory at `path`, or `NetworkNotFoundError`."""
+    """The record directory at `path`, or `NotFoundError`."""
     return workdir.network_record_dir(project, path)
 
 
@@ -463,20 +454,24 @@ def delete_network(project: Project, path: str) -> MessageResponse:
     record_dir = require_network(project, path)
     stamp = read_stamp(record_dir)
     if stamp is None or stamp.origin != "upload":
-        raise NetworkNotDeletableError
+        msg = (
+            "Only an uploaded network can be deleted; this one is regenerated "
+            "from its source file or by a workflow"
+        )
+        raise ConflictError(msg)
     # Source first: a failed unlink leaves a record-less source the sweep never
     # sees, but a record deleted ahead of it would resurrect as a converted one.
     if stamp.source_path and workdir.record_rel_for(stamp.source_path) == path:
         workdir.remove_source(project, stamp.source_path)
     # A sweep that got there first leaves the delete done all the same.
-    with contextlib.suppress(NetworkNotFoundError):
+    with contextlib.suppress(NotFoundError):
         workdir.delete_network_record(project, path)
     name = PurePosixPath(path).stem
     return MessageResponse(message=f"Network {name} deleted successfully")
 
 
 def check_source_suffix(filename: str) -> str:
-    """The ingest suffix of `filename`, lowercased, or an `UnsupportedSourceError`.
+    """The ingest suffix of `filename`, lowercased, or an `UnprocessableError`.
 
     pypsa picks its reader off the file name, so the suffix has to survive the
     trip through a staged path, and it matches it case-sensitively, hence the
@@ -485,7 +480,7 @@ def check_source_suffix(filename: str) -> str:
     suffix = PurePosixPath(filename).suffix.lower()
     if suffix not in SUPPORTED_SOURCE_SUFFIXES:
         msg = f"Only {ACCEPTED_SOURCE_SUFFIXES} files are accepted"
-        raise UnsupportedSourceError(msg)
+        raise UnprocessableError(msg)
     return suffix
 
 
@@ -496,7 +491,7 @@ def check_source_url(scheme: str, path: str | None) -> str:
     """
     if scheme not in {"http", "https"}:
         msg = "URL must use http or https"
-        raise DomainError(msg)
+        raise UnprocessableError(msg)
     name = PurePosixPath(path or "").name
     check_source_suffix(name)
     return workdir.check_ingest_name(name)
@@ -531,7 +526,7 @@ def stage_upload_url(db: Session, project: Project, url: str) -> str:
     try:
         validate_external_url(url)
     except ValueError as exc:
-        raise DomainError(str(exc), status_code=422) from exc
+        raise UnprocessableError(str(exc)) from exc
     parsed = httpx.URL(url)
     name = check_source_url(parsed.scheme, parsed.path)
     workdir.require_workdir_writable(db, project)
@@ -548,12 +543,14 @@ def download_upload(project: Project, upload_id: str, url: str) -> None:
     with httpx.stream("GET", url, follow_redirects=False, timeout=timeout) as resp:
         if resp.is_redirect:
             msg = "URL returned a redirect. Provide a direct download link."
-            raise DomainError(msg)
-        resp.raise_for_status()
+            raise UnprocessableError(msg)
+        if resp.is_error:
+            msg = f"The remote server answered {resp.status_code}"
+            raise UnprocessableError(msg)
         content_length = resp.headers.get("content-length")
         if content_length and int(content_length) > max_bytes:
             msg = f"Remote file too large. Maximum: {settings.max_upload_size_mb} MB"
-            raise DomainError(msg)
+            raise UnprocessableError(msg)
         stream_to_file_with_limit(resp.iter_bytes(), path, max_bytes)
 
 

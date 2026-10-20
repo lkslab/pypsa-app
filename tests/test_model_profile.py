@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.referee.bundle import Invocation, VerifyNetwork
 from pypsa_app.backend.services.agent.model_profile import (
-    ProfileError,
     deep_merge,
     deep_set,
     effective_config,
@@ -97,7 +97,7 @@ def test_render_templates_fans_out_multi_element_list() -> None:
 
 
 def test_render_templates_missing_key_raises() -> None:
-    with pytest.raises(ProfileError, match=r"scenario\.missing"):
+    with pytest.raises(UnprocessableError, match=r"scenario\.missing"):
         render_templates(["base_{scenario.missing}.nc"], {"scenario": {}})
 
 
@@ -236,7 +236,7 @@ def test_pypsa_eur_profile_derives_composed_and_solved_targets() -> None:
 
 
 def test_run_dir_is_not_derived_without_run_dir_keys() -> None:
-    with pytest.raises(ProfileError, match="run_dir"):
+    with pytest.raises(UnprocessableError, match="run_dir"):
         render_templates(["x/{run_dir}y"], {"run": {"name": "r"}})
 
 

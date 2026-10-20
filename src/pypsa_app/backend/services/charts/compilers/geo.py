@@ -9,13 +9,13 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import Any, cast
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.compilers.axes import (
     LEGEND,
     Drawn,
     clamp_height,
 )
 from pypsa_app.backend.services.charts.compilers.frames import color_key, number
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 BASEMAP = "europe_countries"
 """The key the outline travels under in `ChartSpec.maps`, and `geo.map` names."""
@@ -78,7 +78,7 @@ def geo_pies(buses: list[BusPie], unit: str | None) -> tuple[Drawn, dict[str, An
     largest = max(totals.values(), default=0.0)
     if largest <= 0:
         msg = "every bus has zero capacity; nothing to draw"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     for bus in buses:
         slices = [
             (carrier, v)

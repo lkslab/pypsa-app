@@ -11,13 +11,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.process.command import (
-    CommandError,
-    CommandTimeoutError,
-    GitError,
-    run_command,
-    run_git,
-)
+from pypsa_app.backend.errors import UnavailableError, UnprocessableError
+from pypsa_app.backend.process.command import run_command, run_git
 from tests.helpers.git import git
 
 if TYPE_CHECKING:
@@ -61,17 +56,17 @@ def test_run_command_returns_output_for_a_failing_command_with_check_false(
     assert result.ok is False
 
 
-def test_check_true_on_nonzero_raises_command_error_with_stripped_stderr(
+def test_check_true_on_nonzero_raises_unprocessable_with_stripped_stderr(
     tmp_path: Path,
 ) -> None:
-    with pytest.raises(CommandError) as excinfo:
+    with pytest.raises(UnprocessableError) as excinfo:
         run_command(["sh", "-c", "echo boom >&2; exit 1"], cwd=tmp_path, timeout=5)
 
     assert excinfo.value.detail == "boom"
 
 
-def test_missing_binary_raises_command_error_with_check_true(tmp_path: Path) -> None:
-    with pytest.raises(CommandError):
+def test_missing_binary_raises_unprocessable_with_check_true(tmp_path: Path) -> None:
+    with pytest.raises(UnprocessableError):
         run_command(["no-such-binary-xyz"], cwd=tmp_path, timeout=5)
 
 
@@ -83,13 +78,13 @@ def test_missing_binary_returns_127_with_check_false(tmp_path: Path) -> None:
     assert result.stderr != ""
 
 
-def test_timeout_raises_command_timeout_error_and_kills_the_child(
+def test_timeout_raises_unavailable_and_kills_the_child(
     tmp_path: Path,
 ) -> None:
     pidfile = tmp_path / "pid"
     argv = ["sh", "-c", f"echo $$ > {pidfile}; sleep 5"]
 
-    with pytest.raises(CommandTimeoutError):
+    with pytest.raises(UnavailableError):
         run_command(argv, cwd=tmp_path, timeout=0.3)
 
     pid = int(pidfile.read_text().strip())
@@ -154,5 +149,5 @@ def test_run_git_disables_credential_helpers(tmp_path: Path) -> None:
 def test_run_git_raises_git_error_on_a_bad_revision(tmp_path: Path) -> None:
     git("init", "-b", "main", cwd=tmp_path)
 
-    with pytest.raises(GitError):
+    with pytest.raises(UnprocessableError):
         run_git(["rev-parse", "no-such-committish"], cwd=tmp_path)

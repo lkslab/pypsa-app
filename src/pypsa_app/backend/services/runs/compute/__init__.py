@@ -19,7 +19,10 @@ from typing import TYPE_CHECKING, Protocol
 
 from pydantic import BaseModel
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import (
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.settings import settings
 from runner.control import validate_job_id as _validate_job_id_format
@@ -34,11 +37,9 @@ if TYPE_CHECKING:
     )
 
 __all__ = [
-    "TRANSIENT_STATUSES",
+    "BackendBusyError",
     "CollectResult",
     "ComputeBackend",
-    "ComputeError",
-    "JobNotFoundError",
     "compute_backend_for",
     "contained_path",
     "require_valid_job_id",
@@ -69,29 +70,16 @@ class CollectResult(BaseModel):
     skipped_paths: list[str] = []
 
 
-class ComputeError(DomainError):
-    """A refusal or failure talking to a compute backend."""
+class BackendBusyError(Exception):
+    """The exec host has no free slot.
 
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
-
-
-class ComputeBusyError(ComputeError):
-    """The exec host has no free slot. No other 503 means busy."""
+    Flow control for `run_job.launch`, which polls `create` on it. Never a
+    client refusal, so not a `DomainError`.
+    """
 
     def __init__(self, detail: str) -> None:
-        super().__init__(503, detail)
-
-
-class JobNotFoundError(ComputeError):
-    """No job with this id exists on this backend. Always constructed with 404."""
-
-
-# Status codes a caller should treat as worth retrying rather than giving up
-# on the run outright (a backend restart, a slow connection to the SSH
-# backend's remote host, a mid-request connection reset), mirroring the poll
-# loop's own transient/permanent split.
-TRANSIENT_STATUSES = frozenset({502, 503, 504})
+        self.detail = detail
+        super().__init__(detail)
 
 
 class ComputeBackend(Protocol):
@@ -173,7 +161,7 @@ def validate_workdir(workdir: str) -> None:
 
 
 def require_valid_workdir(workdir: str) -> None:
-    """`validate_workdir`, mapped to `ComputeError(422, ...)`.
+    """`validate_workdir`, mapped to `UnprocessableError(...)`.
 
     Shared by every adapter so a bad workdir is caught client-side rather
     than each one mapping the same `ValueError` on its own.
@@ -181,18 +169,18 @@ def require_valid_workdir(workdir: str) -> None:
     try:
         validate_workdir(workdir)
     except ValueError as exc:
-        raise ComputeError(422, str(exc)) from exc
+        raise UnprocessableError(str(exc)) from exc
 
 
 def require_valid_job_id(job_id: str) -> None:
-    """`runner.control.validate_job_id`, mapped to `ComputeError(422, ...)`.
+    """`runner.control.validate_job_id`, mapped to `UnprocessableError(...)`.
 
     Shared by every adapter for the same reason as `require_valid_workdir`.
     """
     try:
         _validate_job_id_format(job_id)
     except ValueError as exc:
-        raise ComputeError(422, str(exc)) from exc
+        raise UnprocessableError(str(exc)) from exc
 
 
 def compute_backend_for(row: ComputeBackendRow) -> ComputeBackend:
@@ -221,7 +209,7 @@ def compute_backend_for(row: ComputeBackendRow) -> ComputeBackend:
             if isinstance(spec, SlurmSshBackendSpec) and spec.name == row.name:
                 return SlurmSshComputeBackend.from_spec(spec)
         msg = f"backend {row.name!r} is not declared in the backends file"
-        raise ComputeError(500, msg)
+        raise UnavailableError(msg)
 
     msg = f"backend type {row.type} is not available yet"
-    raise ComputeError(501, msg)
+    raise UnavailableError(msg)

@@ -6,12 +6,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import IntegrityError
 
+from pypsa_app.backend.errors import ConflictError, UnprocessableError
 from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus, utcnow
-from pypsa_app.backend.services.agent.errors import (
-    NotLastReplyError,
-    TurnInProgressError,
-    UnknownVersionError,
-)
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 
 if TYPE_CHECKING:
@@ -107,13 +103,16 @@ def set_active_version(
 ) -> None:
     """Make the last reply's ``index``-th completed version the active one."""
     if any(m.status in OPEN_STATUSES for m in session.messages):
-        raise TurnInProgressError
+        msg = "A turn is already running in this session"
+        raise ConflictError(msg)
     current = last_reply(session)
     if current is None or current.id != message_id or current.prompt_id is None:
-        raise NotLastReplyError
+        msg = "Only the last reply can be regenerated or switched"
+        raise ConflictError(msg)
     versions = completed_versions(session, current.prompt_id)
     if not 1 <= index <= len(versions):
-        raise UnknownVersionError
+        msg = "No such version of this reply"
+        raise UnprocessableError(msg)
     target = versions[index - 1]
     if target.id != current.id:
         # Separate flushes: the one-active-reply index sees each statement.
@@ -126,6 +125,7 @@ def set_active_version(
         except IntegrityError as exc:
             # A concurrent regenerate or switch committed first.
             db.rollback()
-            raise TurnInProgressError from exc
+            msg = "A turn is already running in this session"
+            raise ConflictError(msg) from exc
     else:
         db.commit()

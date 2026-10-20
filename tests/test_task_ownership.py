@@ -8,9 +8,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import Task, TaskStatus, User
 from pypsa_app.backend.services.tasks.queue import (
-    TaskNotFoundError,
     require_task_access,
 )
 from tests.helpers.users import add_user, admin_user, authenticate_as
@@ -82,5 +82,5 @@ def test_require_task_access_returns_the_row_to_its_owner(db: Session, app: Fast
     task_id = owned_task(db, owner.id)
 
     assert require_task_access(db, task_id, owner).id == task_id
-    with pytest.raises(TaskNotFoundError):
+    with pytest.raises(NotFoundError):
         require_task_access(db, task_id, add_user(db))

@@ -10,11 +10,11 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Final, cast
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import ChartData, ChartSpec, SankeyQuery
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.query import COMPONENTS
 from recordstats.views import record_sql
 
@@ -135,7 +135,7 @@ class SankeySource:
             )
         if not rows:
             msg = "the network has no energy flow to draw"
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
         bus_carriers = {b for _, _, b, _ in rows}
         if params.bus_carrier is not None:
             # focus before the noise floor, so the floor, the notes and the
@@ -144,7 +144,7 @@ class SankeySource:
             rows = [r for r in rows if r[2] == focus]
             if not rows:
                 msg = f"bus_carrier: no flow touches {focus!r}"
-                raise ChartRenderError(msg)
+                raise UnprocessableError(msg)
         edges, raw, own_ports, (noise_count, noise_total) = _edges(rows)
         notes: list[str] = []
         if mass:
@@ -157,7 +157,7 @@ class SankeySource:
             )
         if params.bus_carrier is not None and not edges:
             msg = f"bus_carrier: no flow touches {params.bus_carrier!r}"
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
         total = sum(e.value for e in edges)
         small = [e for e in edges if e.value < params.threshold * total]
         if small or noise_count:
@@ -172,7 +172,7 @@ class SankeySource:
             )
         if not edges:
             msg = "threshold: every flow is under it; lower the threshold"
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
         keys: dict[str, tuple[str, str]] = {}
         for e in edges:
             for node in (e.source, e.target):

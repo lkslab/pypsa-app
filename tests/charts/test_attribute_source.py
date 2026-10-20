@@ -16,14 +16,13 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.errors import DomainError, recordstats_status
+from pypsa_app.backend.errors import DomainError, UnprocessableError, recordstats_status
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.sources.attribute import (
     _step_typing,
     _zero_noise,
 )
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.errors import RecordStatsError
 from tests.charts.helpers import render_spec
 from tests.helpers.networks import (
@@ -458,7 +457,7 @@ def test_an_all_uncovered_nan_default_sum_member_reads_none_not_zero(
 def test_a_categorical_attribute_is_refused(tmp_path: Path) -> None:
     path = record(dispatch_network(), tmp_path)
 
-    with pytest.raises(ChartRenderError, match="categorical attribute 'carrier'"):
+    with pytest.raises(UnprocessableError, match="categorical attribute 'carrier'"):
         render(path, component="Generator", attribute="carrier")
 
 
@@ -491,7 +490,7 @@ def test_an_output_attribute_of_an_unsolved_record_is_refused(tmp_path: Path) ->
     ):
         (path / "outputs" / f"{attribute}.parquet").unlink(missing_ok=True)
 
-    with pytest.raises(ChartRenderError, match="optimization result"):
+    with pytest.raises(UnprocessableError, match="optimization result"):
         render(path, component="Link", attribute="mu_upper")
 
 
@@ -508,7 +507,7 @@ def test_an_output_attribute_absent_from_an_unsolved_record_is_404(
 def test_empty_params_name_component_and_attribute(tmp_path: Path) -> None:
     path = record(dispatch_network(), tmp_path)
 
-    with pytest.raises(ChartRenderError) as err:
+    with pytest.raises(UnprocessableError) as err:
         render(path)
     assert "component" in str(err.value)
     assert "attribute" in str(err.value)
@@ -517,7 +516,7 @@ def test_empty_params_name_component_and_attribute(tmp_path: Path) -> None:
 def test_a_blank_component_is_refused_by_validation(tmp_path: Path) -> None:
     path = record(dispatch_network(), tmp_path)
 
-    with pytest.raises(ChartRenderError, match="component"):
+    with pytest.raises(UnprocessableError, match="component"):
         render(path, component="", attribute="p_nom")
 
 
@@ -525,7 +524,7 @@ def test_over_and_chart_are_no_longer_query_fields(tmp_path: Path) -> None:
     path = record(dispatch_network(), tmp_path)
 
     for extra in ({"over": "time"}, {"chart": "line"}):
-        with pytest.raises(ChartRenderError, match="Extra inputs"):
+        with pytest.raises(UnprocessableError, match="Extra inputs"):
             render(path, component="Link", attribute="p_nom", **extra)
 
 

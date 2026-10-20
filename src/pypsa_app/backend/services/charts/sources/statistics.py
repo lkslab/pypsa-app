@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final, cast
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import ChartSpec, Encoding
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.bars import bars
@@ -13,10 +14,9 @@ from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, assign_encoding
-from pypsa_app.backend.services.charts.spec import ChartRenderError, chart_data
+from pypsa_app.backend.services.charts.spec import chart_data
 from pypsa_app.backend.services.statistics.service import (
-    MAX_ROWS,
-    StatisticsResultTooLargeError,
+    require_within_row_limit,
 )
 from recordstats.engine import compute_statistics
 from recordstats.query import STATIC_METRICS, StatisticsFrame, StatisticsQuery
@@ -51,10 +51,9 @@ def compute_encoded(
         networks=list(network_ids), **params.model_dump(exclude_unset=True)
     )
     result = compute_statistics(query, records)
-    if len(result.frame) > MAX_ROWS:
-        raise StatisticsResultTooLargeError(len(result.frame), MAX_ROWS)
+    require_within_row_limit(len(result.frame))
     if require_time and not set(TIME_COLUMNS) & set(result.frame.columns):
-        raise ChartRenderError(NO_TIME_AXIS)
+        raise UnprocessableError(NO_TIME_AXIS)
     frame, enc, notes = assign_encoding(result, query, facet=facet)
     return result, frame, enc, notes
 
@@ -107,7 +106,7 @@ class StatisticsSource:
                 f"{params.metric} has no time axis; "
                 "chart a time-resolved metric instead"
             )
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
         result, frame, enc, notes = compute_encoded(
             params, records, network_ids, require_time=needs_time, facet=facet
         )

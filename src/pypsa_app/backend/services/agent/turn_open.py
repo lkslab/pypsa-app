@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.exc import IntegrityError
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -24,10 +24,6 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.schemas.agent import TurnStartedResponse
-from pypsa_app.backend.services.agent.errors import (
-    NotLastReplyError,
-    TurnInProgressError,
-)
 from pypsa_app.backend.services.agent.llm import agent_capability
 from pypsa_app.backend.services.agent.session import derive_title
 from pypsa_app.backend.services.agent.skills import invoke_skill
@@ -41,19 +37,13 @@ if TYPE_CHECKING:
     from pypsa_app.backend.schemas.agent import SkillName
 
 
-class AssistantUnavailableError(DomainError):
-    """Refused: no LLM provider is configured for the caller."""
-
-    status_code = 409
-
-
 def _require_ready(db: Session) -> None:
     if agent_capability(db).state != "ready":
         msg = (
             "The assistant is not configured. Ask an admin to enable one in "
             "Admin > Models."
         )
-        raise AssistantUnavailableError(msg)
+        raise ConflictError(msg)
 
 
 def _queue_reply(
@@ -85,7 +75,7 @@ def open_spec(
     ``message_id``, with the `turn` job the worker claims it by.
 
     Flushes only, the caller commits. A concurrent open turn trips the partial
-    unique index and raises ``TurnInProgressError`` after a rollback.
+    unique index and raises ``ConflictError`` after a rollback.
 
     A ``skill`` is invoked after the flush, so the session row locks after the
     message rows, as finalize does.
@@ -109,7 +99,8 @@ def _flush_pending(
         db.flush()
     except IntegrityError as exc:
         db.rollback()
-        raise TurnInProgressError from exc
+        msg = "A turn is already running in this session"
+        raise ConflictError(msg) from exc
     if skill is not None:
         invoke_skill(db, session.id, skill)
         db.flush()
@@ -152,13 +143,16 @@ def open_regenerate_turn(
     """Deactivate the last reply and queue a new reply to its prompt."""
     _require_ready(db)
     if any(m.status in OPEN_STATUSES for m in session.messages):
-        raise TurnInProgressError
+        msg = "A turn is already running in this session"
+        raise ConflictError(msg)
     target = last_reply(session)
     if target is None or target.id != target_id or target.prompt_id is None:
-        raise NotLastReplyError
+        msg = "Only the last reply can be regenerated or switched"
+        raise ConflictError(msg)
     prompt_row = last_prompt(session)
     if prompt_row is None:
-        raise NotLastReplyError
+        msg = "Only the last reply can be regenerated or switched"
+        raise ConflictError(msg)
 
     # Flushed alone so the old row is inactive before the new one inserts.
     target.active = False
@@ -203,8 +197,6 @@ def start_regenerate_turn(
 
 
 __all__ = [
-    "AssistantUnavailableError",
-    "TurnInProgressError",
     "open_interactive_turn",
     "open_regenerate_turn",
     "open_spec",

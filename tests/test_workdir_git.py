@@ -10,13 +10,14 @@ from pathlib import Path
 
 import pytest
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.kernel.workdir import (
     app_dir,
     has_workflow,
     project_dir,
 )
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.process.command import GitError, run_git
+from pypsa_app.backend.process.command import run_git
 from pypsa_app.backend.services.projects.git import (
     ChangedFile,
     anchor_ref,
@@ -223,7 +224,7 @@ def test_git_failure_surfaces_as_git_error(
 ) -> None:
     proj, _wd = project
 
-    with pytest.raises(GitError):
+    with pytest.raises(UnprocessableError):
         commit_tree_of(proj, "no-such-committish")
 
 
@@ -387,7 +388,7 @@ def test_clone_repo_cleans_up_git_dir_on_failure_and_keeps_app_dir(
     (dest / APP_DIR).mkdir(parents=True)
     (dest / APP_DIR / "project.json").write_text('{"project_id": "keep-me"}')
 
-    with pytest.raises(GitError):
+    with pytest.raises(UnprocessableError):
         clone_repo(str(origin), dest, "no-such-ref")
 
     assert not (dest / ".git").exists()

@@ -7,7 +7,7 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.observability.correlation import (
     current_context,
     request_id_var,
@@ -102,7 +102,7 @@ def test_capture_exception_once_for_unexpected_error_never_for_domain_error(
     @router.get("/domain-oops")
     def _domain_oops() -> None:
         msg = "nope"
-        raise DomainError(msg, status_code=418)
+        raise UnprocessableError(msg)
 
     app = app_factory((router, ""), sentry_dsn="https://key@example.com/1")
     client = TestClient(app, raise_server_exceptions=False)

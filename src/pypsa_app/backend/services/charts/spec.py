@@ -1,4 +1,4 @@
-"""The rendered chart's engine constants, error and frame conversion."""
+"""The rendered chart's engine constants and frame conversion."""
 
 from __future__ import annotations
 
@@ -7,18 +7,11 @@ import numbers
 
 import pandas as pd
 
-from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.schemas.charts import ChartData
 
 # The render cache key carries this. Bump it whenever any compiler or source
 # changes its output, so cached renders from the old engine are never served.
 ENGINE_SALT = "4"
-
-
-class ChartRenderError(DomainError):
-    """A chart cannot be drawn from what was asked for."""
-
-    status_code = 422
 
 
 def chart_data(frame: pd.DataFrame) -> ChartData:

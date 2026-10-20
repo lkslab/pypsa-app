@@ -127,7 +127,7 @@ def test_a_disabled_user_is_refused_and_the_turn_settles_in_error(
 
     refused = begin_turn(message.id)
 
-    assert refused == TurnRefused("Project not found")
+    assert refused == TurnRefused("Your account is disabled")
     assert _row(engine_db, message).status == MessageStatus.ERROR
     assert _job_done(engine_db, message)
 

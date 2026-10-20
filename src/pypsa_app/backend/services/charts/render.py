@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from pypsa_app.backend.errors import NotFoundError
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     ChartLint,
     ChartNetwork,
@@ -20,7 +20,6 @@ from pypsa_app.backend.services.charts.definition import (
 )
 from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.charts.registry import render_definition
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import default_title
 from pypsa_app.backend.services.networks.store import network_name, optional_network
 
@@ -119,7 +118,7 @@ def resolve_records(
             if records.count(record) > 1
         )
         msg = f"duplicate network {dup} in the chart's networks"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     return paths, records
 
 

@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.feedback import router as feedback_router
+from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.models import AgentMessage, AgentSession, Feedback
 from pypsa_app.backend.services.agent import llm
-from pypsa_app.backend.services.agent.errors import TurnInProgressError
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.turn_open import open_regenerate_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
@@ -327,7 +327,7 @@ def test_a_regenerate_losing_the_active_reply_race_is_refused_and_keeps_the_repl
 
     with (
         patch.object(db, "flush", flush),
-        pytest.raises(TurnInProgressError),
+        pytest.raises(ConflictError),
     ):
         open_regenerate_turn(db, session, reply.id, uuid.uuid4())
 

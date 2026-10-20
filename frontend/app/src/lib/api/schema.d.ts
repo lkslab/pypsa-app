@@ -683,7 +683,7 @@ export interface paths {
         };
         /**
          * Me
-         * @description The signed-in user, or 401. Never 400.
+         * @description The signed-in user, 401 when signed out, 403 for an inactive account.
          */
         get: operations["me_api_v1_auth_me_get"];
         put?: never;

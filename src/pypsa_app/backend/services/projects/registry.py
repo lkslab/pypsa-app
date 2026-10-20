@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from pypsa_app.backend.errors import RegistrationError
+from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
 from pypsa_app.backend.kernel.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.kernel.workdir import ensure_app_dir, exclude_app_dir
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
@@ -77,13 +77,16 @@ def browse_directory(path: str | None) -> DirectoryListingResponse:
     """
     root = Path(path).expanduser() if path else Path.cwd()
     if not root.is_absolute():
-        raise RegistrationError(422, "path must be absolute")
+        msg = "path must be absolute"
+        raise UnprocessableError(msg)
     if not root.is_dir():
-        raise RegistrationError(404, "Directory not found")
+        msg = "Directory not found"
+        raise NotFoundError(msg)
     try:
         children = sorted(root.iterdir(), key=lambda child: child.name.lower())
     except OSError as exc:
-        raise RegistrationError(403, "Directory not readable") from exc
+        msg = "Directory not readable"
+        raise ForbiddenError(msg) from exc
 
     entries = []
     for child in children:
@@ -120,13 +123,13 @@ def _validate_checkout(path: Path) -> None:
     """Refuse anything that is not an existing git checkout at an absolute path."""
     if not path.is_absolute():
         msg = "path must be absolute"
-        raise RegistrationError(422, msg)
+        raise UnprocessableError(msg)
     if not path.is_dir():
         msg = f"directory not found: {path}"
-        raise RegistrationError(404, msg)
+        raise NotFoundError(msg)
     if not (path / ".git").is_dir():
         msg = f"not a git repository: {path}"
-        raise RegistrationError(422, msg)
+        raise UnprocessableError(msg)
 
 
 def _reattach(db: Session, path: Path, user: User) -> Project | None:

@@ -13,9 +13,9 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.errors import ConflictError, ForbiddenError, UnprocessableError
 from pypsa_app.backend.models import ComputeBackendRow, Project
 from pypsa_app.backend.services.agent.backends import (
-    BackendRegistrationError,
     add_backend,
 )
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -117,10 +117,9 @@ def test_add_backend_refuses_with_the_ssh_error_and_writes_nothing(
         "#!/bin/bash\necho 'Host key verification failed.' >&2\nexit 255\n",
     )
 
-    with pytest.raises(BackendRegistrationError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
-    assert exc.value.status_code == 400
     assert "ssh z3 failed: Host key verification failed." == exc.value.detail
     assert not settings.backends_file_path.exists()
     assert _rows(db) == {}
@@ -140,10 +139,9 @@ def test_add_backend_refuses_when_sinfo_fails(
         "#!/bin/bash\necho 'Unable to contact slurm controller' >&2\nexit 1\n",
     )
 
-    with pytest.raises(BackendRegistrationError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
-    assert exc.value.status_code == 400
     assert exc.value.detail == "sinfo on z3 failed: Unable to contact slurm controller"
     assert not settings.backends_file_path.exists()
 
@@ -155,10 +153,9 @@ def test_add_backend_refuses_an_existing_name(
     before = "backends:\n- {name: z3, type: slurm-ssh, host: z3}\n"
     settings.backends_file_path.write_text(before)
 
-    with pytest.raises(BackendRegistrationError) as exc:
+    with pytest.raises(ConflictError) as exc:
         add_backend(db, ACCESS, BackendRegistry(), alias="other", name=name)
 
-    assert exc.value.status_code == 409
     assert repr(name) in exc.value.detail
     assert settings.backends_file_path.read_text() == before
 
@@ -168,10 +165,9 @@ def test_add_backend_refuses_in_server_mode(
 ) -> None:
     monkeypatch.setattr(settings, "mode", "server")
 
-    with pytest.raises(BackendRegistrationError) as exc:
+    with pytest.raises(ForbiddenError):
         add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
-    assert exc.value.status_code == 403
     assert not (shim_dir / "calls.log").exists()
     assert not settings.backends_file_path.exists()
 
@@ -206,12 +202,11 @@ def test_add_backend_name_defaults_to_the_alias_and_another_name_is_taken(
 def test_add_backend_rejects_a_relative_remote_root(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
-    with pytest.raises(BackendRegistrationError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         add_backend(
             db, ACCESS, BackendRegistry(), alias="z3", remote_root="scratch/pypsa-app"
         )
 
-    assert exc.value.status_code == 422
     assert "remote_root" in exc.value.detail
     assert not settings.backends_file_path.exists()
 
@@ -222,10 +217,9 @@ def test_add_backend_refuses_a_file_it_cannot_append_to(
     before = "backends: []\n"
     settings.backends_file_path.write_text(before)
 
-    with pytest.raises(BackendRegistrationError) as exc:
+    with pytest.raises(ConflictError) as exc:
         add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
-    assert exc.value.status_code == 409
     assert "backends.yaml could not take the new entry" in exc.value.detail
     assert settings.backends_file_path.read_text() == before
     assert list(settings.backends_file_path.parent.glob("*.tmp*")) == []
@@ -237,10 +231,9 @@ def test_add_backend_refuses_a_malformed_file_without_its_path(
     before = "backends:\n- {name: broken, type: nope}\n"
     settings.backends_file_path.write_text(before)
 
-    with pytest.raises(BackendRegistrationError) as exc:
+    with pytest.raises(ConflictError) as exc:
         add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
-    assert exc.value.status_code == 409
     assert str(settings.backends_file_path) not in exc.value.detail
     assert exc.value.detail.startswith("backends.yaml: ")
     assert settings.backends_file_path.read_text() == before

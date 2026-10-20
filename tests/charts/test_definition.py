@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.cache import cache_key
 from pypsa_app.backend.services.charts.definition import FORMS, parse_definition
 from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.render import cache_dump, chart_lint
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import default_title
 from tests.charts.gallery_cases import GALLERY_CASES
 from tests.charts.helpers import render_spec
@@ -43,30 +43,30 @@ def test_the_query_keeps_only_what_the_caller_set() -> None:
 
 
 def test_an_unknown_source_names_the_known_ones() -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         parse_definition("nope", None, {}, ["a"])
     for name in FORMS:
         assert name in raised.value.detail
 
 
 def test_an_unknown_form_names_the_sources_forms() -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         parse_definition("statistics", "pie", CAPACITY, ["a"])
     assert "'pie'" in raised.value.detail
     for form in FORMS["statistics"]:
         assert form in raised.value.detail
-    with pytest.raises(ChartRenderError, match="sankey"):
+    with pytest.raises(UnprocessableError, match="sankey"):
         parse_definition("sankey", "bar", {}, ["a"])
 
 
 def test_a_second_network_on_a_special_fails() -> None:
-    with pytest.raises(ChartRenderError, match="at most 1 network"):
+    with pytest.raises(UnprocessableError, match="at most 1 network"):
         parse_definition("sankey", None, {}, ["a", "b"])
 
 
 def test_nine_networks_on_statistics_fail_and_eight_pass() -> None:
     nine = [f"n{i}" for i in range(9)]
-    with pytest.raises(ChartRenderError, match="at most 8 network"):
+    with pytest.raises(UnprocessableError, match="at most 8 network"):
         parse_definition("statistics", "bar", CAPACITY, nine)
     assert (
         parse_definition("statistics", "bar", CAPACITY, nine[:8]).networks == nine[:8]
@@ -74,12 +74,12 @@ def test_nine_networks_on_statistics_fail_and_eight_pass() -> None:
 
 
 def test_no_networks_fail() -> None:
-    with pytest.raises(ChartRenderError, match="at least one network"):
+    with pytest.raises(UnprocessableError, match="at least one network"):
         parse_definition("statistics", "bar", CAPACITY, [])
 
 
 def test_an_invalid_query_field_reports_loc_and_message() -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         parse_definition("statistics", "bar", {"metric": "nope"}, ["a"])
     assert raised.value.detail.startswith(
         "invalid query for source 'statistics': metric: "
@@ -120,7 +120,7 @@ def test_a_facet_is_kept_and_defaults_to_none() -> None:
 
 
 def test_a_facet_on_a_non_faceting_form_names_the_faceting_forms() -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         parse_definition("statistics", "heatmap", CAPACITY, ["a"], "network")
     assert raised.value.detail == (
         "source 'statistics' form 'heatmap' draws no facets; facets work on "
@@ -129,13 +129,13 @@ def test_a_facet_on_a_non_faceting_form_names_the_faceting_forms() -> None:
 
 
 def test_a_facet_on_a_source_without_facets_is_refused() -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         parse_definition("sankey", None, {}, ["a"], "network")
     assert raised.value.detail == "source 'sankey' draws no facets"
 
 
 def test_a_value_facet_is_refused() -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         parse_definition("statistics", "bar", CAPACITY, ["a"], "value")
     assert raised.value.detail == (
         "facet 'value' is the measured number, not a dimension to split by"
@@ -144,7 +144,7 @@ def test_a_value_facet_is_refused() -> None:
 
 @pytest.mark.parametrize("column", ["snapshot", "step"])
 def test_a_time_facet_is_refused(column: str) -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         parse_definition("statistics", "bar", CAPACITY, ["a"], column)
     assert raised.value.detail == (
         f"facet {column!r} is a time column; chart time on x instead"

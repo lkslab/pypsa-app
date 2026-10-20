@@ -11,7 +11,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import selectinload
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import (
+    ForbiddenError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.models import ComputeBackendRow, User, backend_allowlist
 from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.schemas.backend import BackendPublicResponse, BackendResponse
@@ -22,13 +26,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy.orm import Session
-
-
-class RunRequestError(DomainError):
-    """A run request was refused before dispatch. Status is per refusal."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
 
 
 def backend_response(row: ComputeBackendRow) -> BackendResponse:
@@ -122,7 +119,8 @@ def select_backend(
         msg = "pass backend_id or name, not both"
         raise ValueError(msg)
     if not available:
-        raise RunRequestError(503, "No execution backends available")
+        msg = "No execution backends available"
+        raise UnavailableError(msg)
 
     if backend_id is not None or name is not None:
         backend = next(
@@ -134,19 +132,18 @@ def select_backend(
             None,
         )
         if backend is None:
-            raise RunRequestError(403, "You don't have access to the requested backend")
+            msg = "You don't have access to the requested backend"
+            raise ForbiddenError(msg)
         return backend
 
     backend = default_backend(available)
     if backend is None:
-        raise RunRequestError(
-            400, "A backend is required when multiple backends are available"
-        )
+        msg = "A backend is required when multiple backends are available"
+        raise UnprocessableError(msg)
     return backend
 
 
 __all__ = [
-    "RunRequestError",
     "admin_backends",
     "backend_response",
     "default_backend",

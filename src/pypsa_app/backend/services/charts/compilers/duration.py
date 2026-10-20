@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import DEFAULT_HEIGHT
 from pypsa_app.backend.services.charts.compilers.axes import (
     LINE_TOOLTIP,
@@ -16,7 +17,6 @@ from pypsa_app.backend.services.charts.compilers.axes import (
     value_axis,
 )
 from pypsa_app.backend.services.charts.compilers.frames import color_key, series_groups
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -40,7 +40,7 @@ def duration(frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
         values = np.sort(values[np.isfinite(values)])[::-1]
         if not len(values):
             msg = f"series {name!r} has no values to sort"
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
         curves.append((name, values))
     points = max(_MIN_GRID, min(MAX_POINTS, max(len(v) for _, v in curves)))
     shares = np.linspace(0.0, 100.0, points)

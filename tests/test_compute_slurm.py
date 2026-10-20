@@ -22,9 +22,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pypsa_app.backend.errors import ConflictError, UnavailableError, UnprocessableError
 from pypsa_app.backend.process.command import CommandResult
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
-from pypsa_app.backend.services.runs.compute import ComputeError, slurm_ssh
+from pypsa_app.backend.services.runs.compute import slurm_ssh
 from pypsa_app.backend.services.runs.compute.slurm_env import pixi_binary_path
 from pypsa_app.backend.services.runs.compute.slurm_ssh import (
     HEARTBEAT_STALE,
@@ -232,7 +233,7 @@ def test_ssh_control_root_refuses_a_planted_symlink(
     elsewhere.mkdir()
     root.symlink_to(elsewhere)
 
-    with pytest.raises(ComputeError):
+    with pytest.raises(UnavailableError):
         _ssh_control_root()
 
 
@@ -247,7 +248,7 @@ def test_ssh_control_root_refuses_a_dangling_symlink(
     root = tmp_path / f"pypsa-app-ssh-{os.getuid()}"
     root.symlink_to(tmp_path / "does-not-exist")
 
-    with pytest.raises(ComputeError):
+    with pytest.raises(UnavailableError):
         _ssh_control_root()
 
 
@@ -349,10 +350,9 @@ def test_home_resolution_failure_is_a_500_naming_the_host(
     spec = _make_spec(tmp_path, remote_root="~/remote")
     backend = SlurmSshComputeBackend(spec, SshSession(spec, tmp_path / "ssh"))
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnavailableError) as exc:
         _ = backend.remote_root
 
-    assert exc.value.status_code == 500
     assert "cluster" in exc.value.detail
 
 
@@ -497,7 +497,7 @@ def test_health_is_degraded_not_raised_when_sinfo_fails(
     make_backend: Callable[..., SlurmSshComputeBackend],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A stalled `slurmctld` (a `sinfo` timeout, surfacing as `ComputeError`
+    """A stalled `slurmctld` (a `sinfo` timeout, surfacing as `UnavailableError`
     from `SshSession.run`) must degrade `health()`, not escape it -- the run
     flow's own `_backend_runtime` calls this and must not blow up over it.
     """
@@ -506,7 +506,7 @@ def test_health_is_degraded_not_raised_when_sinfo_fails(
 
     def _flaky_run(command: str, **kwargs: object) -> CommandResult:
         if command == "sinfo":
-            raise ComputeError(504, "sinfo timed out")
+            raise UnavailableError("sinfo timed out")
         return original_run(command, **kwargs)
 
     monkeypatch.setattr(backend._session, "run", _flaky_run)
@@ -616,9 +616,8 @@ def test_cancel_raises_on_an_ssh_transport_failure_instead_of_declaring_dead(
 
     monkeypatch.setattr(backend._session, "run", _flaky_run)
 
-    with pytest.raises(ComputeError) as exc_info:
+    with pytest.raises(UnavailableError):
         backend.cancel(JOB_ID, str(workdir))
-    assert exc_info.value.status_code == 503
 
     monkeypatch.setattr(backend._session, "run", original_run)
     backend.cancel(JOB_ID, str(workdir))
@@ -650,9 +649,8 @@ def test_create_propagates_a_transport_failure_from_the_sibling_check(
 
     monkeypatch.setattr(backend._session, "run", _flaky_run)
 
-    with pytest.raises(ComputeError) as exc_info:
+    with pytest.raises(UnavailableError):
         backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
-    assert exc_info.value.status_code == 503
 
     monkeypatch.setattr(backend._session, "run", original_run)
     backend.cancel("sibling-a", str(workdir))
@@ -685,9 +683,8 @@ def test_create_propagates_a_transport_failure_from_the_sibling_listing(
 
     monkeypatch.setattr(backend._session, "run", _flaky_run)
 
-    with pytest.raises(ComputeError) as exc_info:
+    with pytest.raises(UnavailableError):
         backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
-    assert exc_info.value.status_code == 503
 
     monkeypatch.setattr(backend._session, "run", original_run)
     backend.cancel("sibling-a", str(workdir))
@@ -1064,10 +1061,9 @@ def test_push_refuses_when_git_cannot_list_ignored_inputs(
     monkeypatch.setattr(slurm_ssh, "run_git", _failing_ls_files)
     backend = make_backend(sleep=0.1)
 
-    with pytest.raises(ComputeError) as excinfo:
+    with pytest.raises(UnavailableError):
         backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
 
-    assert excinfo.value.status_code == 500
     mirror = Path(backend.mirror(str(workdir)))
     assert not (mirror / "Snakefile").exists()
     assert not (mirror / control.APP_DIR / control.RUNS_DIR / JOB_ID).exists()
@@ -1205,9 +1201,8 @@ def test_collect_is_a_noop_after_a_409_sibling_refusal(
     backend = make_backend(sleep=30.0)
     backend.create("sibling-a", JobCreate(workdir_path=str(workdir)), [])
 
-    with pytest.raises(ComputeError) as exc_info:
+    with pytest.raises(ConflictError):
         backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
-    assert exc_info.value.status_code == 409
 
     (Path(backend.mirror(str(workdir))) / "partial.txt").write_text("sibling mid-write")
 
@@ -1240,9 +1235,8 @@ def test_collect_raises_on_an_ssh_transport_failure_leaving_the_hub_unchanged(
     failing_ssh.chmod(0o755)
     monkeypatch.setenv("PATH", f"{failing_dir}:{os.environ['PATH']}")
 
-    with pytest.raises(ComputeError) as exc_info:
+    with pytest.raises(UnavailableError):
         backend.collect(JOB_ID, str(workdir), None)
-    assert exc_info.value.status_code == 503
 
     assert marker.read_text() == "before"
 
@@ -1266,10 +1260,9 @@ def test_create_without_a_profile_refuses_422_and_pushes_nothing(
     if probe.ok:
         pytest.skip("host carries /etc/xdg/snakemake/slurm")
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
 
-    assert exc.value.status_code == 422
     assert exc.value.detail == REASON_PROFILE_MISSING.format(
         name="slurm", host="cluster"
     )
@@ -1357,10 +1350,9 @@ def test_malformed_profile_refuses_422_naming_the_profile(
     path = write_slurm_profile(tmp_path / "xdg")
     path.write_text("a: [\n")
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         make_backend().resolve_profile()
 
-    assert exc.value.status_code == 422
     assert exc.value.detail == REASON_PROFILE_INVALID.format(
         name="slurm", host="cluster"
     )
@@ -1413,14 +1405,13 @@ def test_denied_snakemake_arg_fails_before_any_push(
 ) -> None:
     backend = make_backend()
 
-    with pytest.raises(ComputeError) as excinfo:
+    with pytest.raises(UnprocessableError):
         backend.create(
             JOB_ID,
             JobCreate(workdir_path=str(workdir), snakemake_args=["--unlock"]),
             [],
         )
 
-    assert excinfo.value.status_code == 422
     assert not Path(backend.mirror(str(workdir))).exists()
     assert not Path(control.control_dir(str(workdir), JOB_ID)).exists()
 
@@ -1474,9 +1465,8 @@ def test_read_workdir_tail_raises_on_an_ssh_transport_failure(
 
     monkeypatch.setattr(backend._session, "run", _down)
 
-    with pytest.raises(ComputeError) as exc_info:
+    with pytest.raises(UnavailableError):
         backend.read_workdir_tail(str(workdir), "a.log", 10)
-    assert exc_info.value.status_code == 503
 
 
 def test_workdir_relative_maps_a_symlink_resolved_mirror_prefix(

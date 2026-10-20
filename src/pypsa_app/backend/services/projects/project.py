@@ -13,7 +13,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.audit import audit_event
-from pypsa_app.backend.errors import SharingDisabledError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.kernel.workdir import (
     delete_project_dir,
@@ -444,7 +444,8 @@ def update_project(
     visibility_changed = False
     if body.instance_visible is not None:
         if body.instance_visible and not settings.sharing_instance_visible_enabled:
-            raise SharingDisabledError
+            msg = "Instance-wide visibility is disabled on this instance"
+            raise UnprocessableError(msg)
         visibility_changed = body.instance_visible != project.instance_visible
         project.instance_visible = body.instance_visible
 

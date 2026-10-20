@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.filters import FieldMap, FieldSpec, apply_filter_to_query
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -39,13 +39,6 @@ SNAPSHOT_MAX_BYTES = 256_000
 PART_STRING_MAX = 2_000
 
 _FEEDBACK_KINDS = get_args(FeedbackKind)
-
-
-class FeedbackError(DomainError):
-    """A feedback action was refused. Status is per refusal."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
 
 
 def coerce_kind(s: str) -> str:
@@ -132,11 +125,14 @@ def rate_message(
     session = get_own_session(db, user, session_id)
     message = db.get(AgentMessage, message_id)
     if message is None or message.session_id != session.id:
-        raise FeedbackError(404, "Message not found")
+        msg = "Message not found"
+        raise NotFoundError(msg)
     if message.role != "assistant" or message.status != MessageStatus.COMPLETE:
-        raise FeedbackError(422, "Only a complete assistant message can be rated")
+        msg = "Only a complete assistant message can be rated"
+        raise UnprocessableError(msg)
     if not message.active:
-        raise FeedbackError(422, "A replaced version can no longer be rated")
+        msg = "A replaced version can no longer be rated"
+        raise UnprocessableError(msg)
 
     snapshot = build_snapshot(session, message)
 
@@ -170,7 +166,8 @@ def clear_rating(db: Session, user: User, session_id: UUID, message_id: UUID) ->
     session = get_own_session(db, user, session_id)
     message = db.get(AgentMessage, message_id)
     if message is None or message.session_id != session.id:
-        raise FeedbackError(404, "Message not found")
+        msg = "Message not found"
+        raise NotFoundError(msg)
 
     row = _own_rating(db, user, message_id)
     if row is not None:

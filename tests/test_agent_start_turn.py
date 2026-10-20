@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -27,11 +28,7 @@ from pypsa_app.backend.services.agent.monitors import (
     evaluate_monitors,
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
-from pypsa_app.backend.services.agent.turn_open import (
-    AssistantUnavailableError,
-    open_interactive_turn,
-    start_turn,
-)
+from pypsa_app.backend.services.agent.turn_open import open_interactive_turn, start_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.users import add_project, admin_user
@@ -116,7 +113,7 @@ def test_a_turn_that_fails_to_open_adds_nothing(app: FastAPI) -> None:
     session_id = _new_session()
     opened: list[uuid.UUID] = []
 
-    with pytest.raises(AssistantUnavailableError):
+    with pytest.raises(ConflictError):
         start_turn(_opener(session_id, opened))
 
     assert _status(opened[0]) is None

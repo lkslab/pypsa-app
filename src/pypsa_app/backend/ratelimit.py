@@ -11,13 +11,14 @@ import time
 from dataclasses import dataclass
 from math import ceil
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, Request
 from limits import RateLimitItem, parse_many
 from limits.aio.storage import RedisStorage, Storage
 from limits.aio.strategies import SlidingWindowCounterRateLimiter
 from limits.errors import StorageError
 
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.errors import TooManyRequestsError, UnavailableError
 from pypsa_app.backend.models import User
 from pypsa_app.backend.settings import Settings, settings
 
@@ -97,17 +98,11 @@ async def _enforce(request: Request, user: User | None, tier: str) -> None:
                     "limit": str(item),
                 },
             )
-            raise HTTPException(
-                status_code=429,
-                detail=f"Too many requests. Try again in {retry_after} seconds.",
-                headers={"Retry-After": str(retry_after)},
-            )
+            raise TooManyRequestsError(retry_after)
     except StorageError:
         logger.exception("Rate limit storage error")
-        raise HTTPException(
-            status_code=503,
-            detail="Rate limiting temporarily unavailable. Please try again.",
-        ) from None
+        msg = "Rate limiting temporarily unavailable. Please try again."
+        raise UnavailableError(msg) from None
 
 
 async def rate_limit_default(

@@ -18,6 +18,7 @@ from pypsa_app.backend.auth.session import (
     clear_session_cookie,
     request_session_id,
 )
+from pypsa_app.backend.errors import ForbiddenError
 from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_login
 from pypsa_app.backend.schemas.auth import (
@@ -41,7 +42,8 @@ def _require_password_login(db: Session) -> None:
     verify a password go through this.
     """
     if not password_login_enabled(db):
-        raise auth_service.AuthError(403, "Password login is disabled")
+        msg = "Password login is disabled"
+        raise ForbiddenError(msg)
 
 
 def _sign_in(response: Response, user: User) -> None:
@@ -121,8 +123,8 @@ def logout(request: Request) -> Response:
 def me(
     user: Annotated[User | None, Depends(get_current_user_optional)],
 ) -> UserResponse:
-    """The signed-in user, or 401. Never 400."""
-    return user_response(auth_service.require_signed_in(user))
+    """The signed-in user, 401 when signed out, 403 for an inactive account."""
+    return user_response(auth_service.require_active(user))
 
 
 @router.put("/password", status_code=204)
@@ -134,7 +136,7 @@ def change_password(
 ) -> Response:
     """Change the signed-in user's password. 403 on a wrong current password."""
     _require_password_login(db)
-    signed_in = auth_service.require_signed_in(user)
+    signed_in = auth_service.require_active(user)
 
     auth_service.change_password(
         db,

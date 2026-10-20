@@ -725,7 +725,7 @@ def test_admin_uses_a_restricted_backend_without_being_allowlisted(
     assert res.status_code == 201, res.text
 
 
-def test_create_with_two_non_local_backends_and_no_pick_is_400(
+def test_create_with_two_non_local_backends_and_no_pick_is_422(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _add_hpc_backend(db)
@@ -738,7 +738,7 @@ def test_create_with_two_non_local_backends_and_no_pick_is_400(
         "/runs/", headers=JSON, json={"project_id": str(project.id)}
     )
 
-    assert res.status_code == 400
+    assert res.status_code == 422
     assert (
         res.json()["detail"]
         == "A backend is required when multiple backends are available"
@@ -1070,7 +1070,7 @@ def add_slurm_ssh_backend(db: Session) -> ComputeBackendRow:
     the lifespan's ``BackendRegistry.load``: the app's registry, built once at
     startup, never sees it. A row synced from a declared backends-file entry
     registers a real ``SlurmSshComputeBackend`` and works; one whose name is
-    undeclared raises ``ComputeError(500)`` at register time. This helper
+    undeclared is skipped with a warning at register time. This helper
     exercises neither path, only the simpler "never registered at all" gap a
     run request against an unknown backend id hits either way.
     """

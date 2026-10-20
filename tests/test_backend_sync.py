@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs.access import default_backend
 from pypsa_app.backend.services.runs.backend_registry import (
@@ -26,11 +27,10 @@ from pypsa_app.backend.services.runs.backend_registry import (
     sync_backends,
 )
 from pypsa_app.backend.services.runs.backends_file import (
-    BackendsFileError,
     LocalBackendSpec,
     SlurmSshBackendSpec,
 )
-from pypsa_app.backend.services.runs.compute import ComputeError, compute_backend_for
+from pypsa_app.backend.services.runs.compute import compute_backend_for
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.settings import settings
@@ -179,7 +179,7 @@ def test_compute_backend_for_local_returns_the_local_adapter() -> None:
     assert isinstance(compute_backend_for(row), LocalComputeBackend)
 
 
-def test_compute_backend_for_slurm_ssh_raises_500_when_not_declared(
+def test_compute_backend_for_slurm_ssh_raises_unavailable_when_not_declared(
     app: FastAPI,
 ) -> None:
     """`app` (via `app_factory`) points `settings.data_dir` at an empty
@@ -188,10 +188,9 @@ def test_compute_backend_for_slurm_ssh_raises_500_when_not_declared(
     """
     row = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH)
 
-    with pytest.raises(ComputeError) as exc_info:
+    with pytest.raises(UnavailableError) as exc_info:
         compute_backend_for(row)
 
-    assert exc_info.value.status_code == 500
     assert "cluster" in exc_info.value.detail
 
 
@@ -271,7 +270,7 @@ def test_load_configured_backends_fails_on_an_explicit_missing_file(
     monkeypatch.setattr(settings, "mode", "server")
     monkeypatch.setattr(settings, "backends_file", "/nowhere/backends.yaml")
 
-    with pytest.raises(BackendsFileError, match="does not exist"):
+    with pytest.raises(UnavailableError, match="does not exist"):
         load_configured_backends(db, BackendRegistry())
 
 
@@ -291,22 +290,19 @@ def test_load_registers_only_active_rows(app: FastAPI, db: Session) -> None:
     assert registry.get_name(inactive.id) is None
 
 
-def test_load_raises_for_a_slurm_ssh_row_not_declared_in_the_backends_file(
-    app: FastAPI, db: Session
+def test_load_skips_a_slurm_ssh_row_not_declared_in_the_backends_file(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Every active row `sync_backends` produces matches a current backends
-    file entry by construction, so a mismatch here is a misconfiguration
-    (the file changed since the last sync), not the old no-adapter-yet case
-    (`compute_backend_for` raises 500, not 501) -- `register` re-raises it
-    rather than silently skipping the row.
+    """A mismatch here means the file changed since the last sync. The row is
+    skipped with a warning like any other row the registry cannot build.
     """
     slurm = add_backend(db, "cluster", type_=BackendType.SLURM_SSH)
     registry = BackendRegistry()
 
-    with pytest.raises(ComputeError) as exc_info:
+    with caplog.at_level("WARNING"):
         registry.load([slurm])
 
-    assert exc_info.value.status_code == 500
+    assert "not declared in the backends file" in caplog.text
     assert registry.get_backend(slurm.id) is None
 
 

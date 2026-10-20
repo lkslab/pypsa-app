@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 from pypsa_app.backend.claims import claim
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.kernel.workdir import run_label
 from pypsa_app.backend.liveness import current_instance_id, owner_gone
 from pypsa_app.backend.models import (
@@ -142,13 +142,6 @@ def arm_monitor(
     return monitor
 
 
-class MonitorSubjectNotFoundError(DomainError):
-    """``arm_by_subject`` was handed an id that names neither a run in the
-    turn's project nor a task the turn's own user queued."""
-
-    status_code = 404
-
-
 def arm_by_subject(
     db: Session,
     *,
@@ -191,7 +184,7 @@ def arm_by_subject(
             timeout=timeout,
         )
     msg = f"No run or task {subject_id} to monitor"
-    raise MonitorSubjectNotFoundError(msg)
+    raise NotFoundError(msg)
 
 
 def monitor_run_status(db: Session, monitor: AgentMonitor) -> RunStatus | None:
@@ -847,7 +840,6 @@ __all__ = [
     "RUN_FIRE_STATUSES",
     "TASK_DEFAULT_TIMEOUT",
     "Delivery",
-    "MonitorSubjectNotFoundError",
     "active_monitors",
     "arm_by_subject",
     "arm_monitor",

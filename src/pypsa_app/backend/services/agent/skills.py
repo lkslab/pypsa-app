@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -20,42 +20,8 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.policy import Access, require
 from pypsa_app.backend.referee.specs import settled_value
 from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
-from pypsa_app.backend.services.agent.artifacts import (
-    ArtifactNotFoundError,
-    peek_artifact,
-)
+from pypsa_app.backend.services.agent.artifacts import peek_artifact
 from pypsa_app.backend.services.networks.store import optional_network
-
-
-class RunNotInProjectError(DomainError):
-    """The run named on a close is missing or belongs to another project."""
-
-    status_code = 422
-
-    def __init__(self) -> None:
-        super().__init__("run does not belong to this project")
-
-
-class StudyNotClosableError(DomainError):
-    """The run is not a completed bundle run with a session to close."""
-
-    status_code = 409
-
-    def __init__(self) -> None:
-        super().__init__("only a completed bundle run's study can be closed")
-
-
-class SolvedNetworkMissingError(DomainError):
-    """specs.yaml does not settle `solved_network` to a ready network."""
-
-    status_code = 409
-
-    def __init__(self) -> None:
-        super().__init__(
-            "specs.yaml must settle solved_network to the project-relative path of "
-            "a ready network, as the networks listing shows it, before the study "
-            "can close"
-        )
 
 
 def _was_noop(part: dict[str, Any]) -> bool:
@@ -150,7 +116,7 @@ def _specs_text(session: AgentSession) -> str:
     """specs.yaml as written so far, empty when the session never wrote one."""
     try:
         return peek_artifact(session, "specs.yaml").content
-    except ArtifactNotFoundError:
+    except NotFoundError:
         return ""
 
 
@@ -164,18 +130,26 @@ def close_study_for_run(db: Session, access: Access, run_id: UUID) -> None:
     project = access.project
     run = db.get(Run, run_id)
     if run is None or run.project_id != project.id:
-        raise RunNotInProjectError
+        msg = "run does not belong to this project"
+        raise UnprocessableError(msg)
     if (
         run.kind != "bundle"
         or run.status != RunStatus.COMPLETED
         or run.agent_session_id is None
     ):
-        raise StudyNotClosableError
+        msg = "only a completed bundle run's study can be closed"
+        raise ConflictError(msg)
     session = db.get(AgentSession, run.agent_session_id)
     if session is None:
-        raise StudyNotClosableError
+        msg = "only a completed bundle run's study can be closed"
+        raise ConflictError(msg)
     path = settled_value(_specs_text(session), "solved_network")
     if not isinstance(path, str) or optional_network(project, path) is None:
-        raise SolvedNetworkMissingError
+        msg = (
+            "specs.yaml must settle solved_network to the project-relative path of "
+            "a ready network, as the networks listing shows it, before the study "
+            "can close"
+        )
+        raise ConflictError(msg)
     close_study(db, run)
     db.commit()

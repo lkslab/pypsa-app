@@ -26,15 +26,12 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import ErrorCode
+from pypsa_app.backend.errors import ConflictError, ErrorCode
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import BackendType, ComputeBackendRow, Project
 from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.projects.workflow import (
-    WorkflowRequestError,
-    clone_workflow,
-)
+from pypsa_app.backend.services.projects.workflow import clone_workflow
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import create_project, create_project_full, local_git_origin
@@ -258,7 +255,7 @@ def test_clone_workflow_non_git_non_empty_target_error_has_no_path(
     dest.mkdir(parents=True)
     (dest / "leftover.txt").write_text("not a clone")
 
-    with pytest.raises(WorkflowRequestError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         clone_workflow(project_id, repo, "master")
 
     assert str(dest) not in str(exc_info.value)

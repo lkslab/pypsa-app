@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend import jobs
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     BackendType,
@@ -25,7 +26,6 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.runs import backend_registry
-from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.tasks import run_job
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend
@@ -105,7 +105,7 @@ def test_create_with_unknown_backend_id_is_403(app: FastAPI, db: Session) -> Non
     assert res.status_code == 403
 
 
-def test_create_with_multiple_backends_and_no_id_is_400(
+def test_create_with_multiple_backends_and_no_id_is_422(
     app: FastAPI, db: Session
 ) -> None:
     add_backend(db, "one")
@@ -114,7 +114,7 @@ def test_create_with_multiple_backends_and_no_id_is_400(
 
     res = TestClient(app).post("/runs/", json={"project_id": str(project.id)})
 
-    assert res.status_code == 400
+    assert res.status_code == 422
 
 
 def test_create_submits_through_the_mocked_client(
@@ -171,7 +171,7 @@ def test_cancel_marks_cancelled_when_backend_reports_conflict(
     project = add_project(db, admin_user(db))
     run = add_run(db, project, status=RunStatus.RUNNING)
     client = Mock()
-    client.cancel.side_effect = ComputeError(409, "already gone")
+    client.cancel.side_effect = ConflictError("already gone")
     monkeypatch.setattr(backend_registry, "compute_backend_for", lambda _row: client)
 
     res = TestClient(app).post(f"/runs/{run.id}/cancel")

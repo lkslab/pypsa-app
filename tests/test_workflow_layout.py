@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.kernel.layout import (
     LAYOUT_FILE,
-    WorkflowLayoutError,
     escape_pattern,
     parse_layout,
 )
@@ -53,7 +53,7 @@ def test_pull_and_keep_are_read() -> None:
 def test_malformed_file_is_a_422_naming_the_file_and_key(
     text: str, detail: str
 ) -> None:
-    with pytest.raises(WorkflowLayoutError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         parse_layout(text)
 
     assert exc.value.status_code == 422
@@ -94,7 +94,7 @@ def test_non_utf8_layout_file_is_a_422(workdir: tuple[Project, Path]) -> None:
     project, root = workdir
     (root / LAYOUT_FILE).write_bytes(b"\xff\xfe\x00bad")
 
-    with pytest.raises(WorkflowLayoutError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         read_workflow_layout(project)
 
     assert exc.value.status_code == 422
@@ -105,7 +105,7 @@ def test_layout_file_as_a_directory_is_a_422(workdir: tuple[Project, Path]) -> N
     project, root = workdir
     (root / LAYOUT_FILE).mkdir()
 
-    with pytest.raises(WorkflowLayoutError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         read_workflow_layout(project)
 
     assert exc.value.status_code == 422
@@ -120,7 +120,7 @@ def test_layout_symlink_escaping_the_workdir_is_a_422_and_not_read(
     outside.write_text("SECRET_KEY: 1\n")
     (root / LAYOUT_FILE).symlink_to(outside)
 
-    with pytest.raises(WorkflowLayoutError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         read_workflow_layout(project)
 
     assert exc.value.status_code == 422
@@ -137,7 +137,7 @@ def test_layout_symlink_to_a_hidden_or_dangling_target_is_a_422(
     (root / ".git" / "config").write_text("pull: [a]\n")
     (root / LAYOUT_FILE).symlink_to(root / target)
 
-    with pytest.raises(WorkflowLayoutError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         read_workflow_layout(project)
 
     assert exc.value.status_code == 422

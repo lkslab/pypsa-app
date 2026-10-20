@@ -21,7 +21,7 @@ import shapely.wkt
 from shapely.geometry import LineString, MultiLineString
 from shapely.ops import linemerge
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.schemas.network import MapGeoResponse
 from pypsa_app.backend.utils.serializers import clean_float
 from recordstats.views import connection_table, static_table
@@ -51,24 +51,18 @@ _LON_RANGE = (-180.0, 180.0)
 _LAT_RANGE = (-90.0, 90.0)
 
 
-class UnknownBusCarrierError(DomainError):
-    """`bus_carrier` was asked for but no bus in the network carries it."""
-
-    status_code = 404
-
-
 def resolve_bus_carrier(names: Sequence[str], requested: str | None) -> str:
     """`requested`, resolved against the bus carriers `names` actually holds.
 
     `None` resolves to `"AC"` when present, else the first name. Raises
-    `UnknownBusCarrierError` when `requested` is given and not in `names`.
+    `NotFoundError` when `requested` is given and not in `names`.
     """
     if requested is None:
         return "AC" if "AC" in names else names[0]
     if requested in names:
         return requested
     msg = f"Carrier '{requested}' has no buses"
-    raise UnknownBusCarrierError(msg)
+    raise NotFoundError(msg)
 
 
 class MapLocations(TypedDict):
@@ -114,7 +108,7 @@ def network_map(record_path: Path, bus_carrier: str | None) -> MapGeoResponse:
     """The map payload for one bus carrier of the record at `record_path`.
 
     `bus_carrier=None` resolves to AC when the network has AC buses, else the
-    first carrier by name. Raises `UnknownBusCarrierError` when `bus_carrier`
+    first carrier by name. Raises `NotFoundError` when `bus_carrier`
     is given and no bus carries it.
     """
     buses = static_table(record_path, "Bus")

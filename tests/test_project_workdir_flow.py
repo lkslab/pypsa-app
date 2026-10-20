@@ -494,7 +494,7 @@ def test_upload_is_refused_while_a_run_is_live(
 
     assert res.status_code == 409, res.text
     body = res.json()
-    assert body["code"] == ErrorCode.RUN_IN_PROGRESS
+    assert "code" not in body
     assert body["run_id"] == str(run_id)
     assert str(run_id) in body["detail"]
     assert status.value in body["detail"]

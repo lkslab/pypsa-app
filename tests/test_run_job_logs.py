@@ -13,12 +13,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import RunJob, RunJobCauseClass, RunJobStatus
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import ContextFilter
 from pypsa_app.backend.services.runs import job_logs
 from pypsa_app.backend.services.runs.cause import cause_line, classify
-from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.job_logs import (
     MAX_LOG_FILES,
     TAIL_BYTES,
@@ -179,7 +179,7 @@ def test_traceback_already_set_is_not_refetched() -> None:
 def test_compute_error_logs_a_warning_and_stops_the_batch(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    files = _Files({"logs/a.log": ComputeError(503, "ssh down"), "logs/b.log": "x"})
+    files = _Files({"logs/a.log": UnavailableError("ssh down"), "logs/b.log": "x"})
     first, second = _failure("logs/a.log"), _failure("logs/b.log")
 
     with caplog.at_level(logging.WARNING), bound(run_id=first.job.run_id):
@@ -197,7 +197,7 @@ def test_compute_error_logs_a_warning_and_stops_the_batch(
 
 
 def test_rows_enriched_before_a_compute_error_keep_their_values() -> None:
-    files = _Files({"logs/a.log": "ok", "logs/b.log": ComputeError(503, "down")})
+    files = _Files({"logs/a.log": "ok", "logs/b.log": UnavailableError("down")})
     first, second = _failure("logs/a.log"), _failure("logs/b.log")
 
     enrich_failed_jobs(files, WORKDIR, [first, second])  # type: ignore[arg-type]

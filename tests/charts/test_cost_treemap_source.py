@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import pytest
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.sources import cost_treemap
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 from tests.charts.helpers import render_spec
@@ -67,12 +67,12 @@ def test_two_levels_with_color_keys(stats_fixtures: FixtureStore) -> None:
 
 def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get("comparison")
-    with pytest.raises(ChartRenderError, match="at most 1"):
+    with pytest.raises(UnprocessableError, match="at most 1"):
         render_spec("cost_treemap", {}, f.records, f.networks)
 
 
 def test_params_are_empty() -> None:
-    with pytest.raises(ChartRenderError):
+    with pytest.raises(UnprocessableError):
         render_spec("cost_treemap", {"x": 1}, [], ["n"])
 
 
@@ -105,7 +105,7 @@ def test_no_note_without_revenues(stats_fixtures: FixtureStore) -> None:
 
 
 def test_several_periods_or_scenarios_are_refused(stats_fixtures: FixtureStore) -> None:
-    with pytest.raises(ChartRenderError, match="several periods"):
+    with pytest.raises(UnprocessableError, match="several periods"):
         render(stats_fixtures, "multi_period")
-    with pytest.raises(ChartRenderError, match="several scenarios"):
+    with pytest.raises(UnprocessableError, match="several scenarios"):
         render(stats_fixtures, "stochastic_network")

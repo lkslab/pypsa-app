@@ -12,7 +12,13 @@ from pypsa_app.backend.agent import calls, exec_tools, tools
 from pypsa_app.backend.agent.calls import workflow_not_ready
 from pypsa_app.backend.agent.project_dir import LiveRun
 from pypsa_app.backend.agent.tools import TurnDeps
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.kernel.workdir import WorkflowNotReadyError
 from pypsa_app.backend.models import User, UserStatus
 from pypsa_app.backend.schemas.agent import MonitorResponse
@@ -251,7 +257,7 @@ async def test_workflow_not_ready_surfaces_a_failed_status_read_as_error_dict(
         monkeypatch,
         calls,
         "workflow_status",
-        raises=DomainError("internal error", status_code=500),
+        raises=UnavailableError("internal error"),
     )
     deps = _missing_project_deps(engine_db, exec_config, tmp_path)
 
@@ -560,7 +566,7 @@ async def test_run_shell_reports_a_live_run_lookup_failure_as_an_error(
         monkeypatch,
         turn_actions,
         "session_live_run",
-        raises=DomainError("boom", status_code=500),
+        raises=UnavailableError("boom"),
     )
     recorder = RecordingExecutor()
     deps.executor = recorder
@@ -881,7 +887,7 @@ async def test_project_scoped_calls_after_the_user_is_disabled_are_refused(
     not_ready = await workflow_not_ready(deps)
 
     assert not_ready == {
-        "error": "Could not read the workflow status: Project not found"
+        "error": "Could not read the workflow status: Your account is disabled"
     }
 
 
@@ -1108,7 +1114,7 @@ async def test_get_run_status_surfaces_404_as_readable_error(
         monkeypatch,
         turn_actions,
         "session_run_view",
-        raises=DomainError("Run not found.", status_code=404),
+        raises=NotFoundError("Run not found."),
     )
 
     result = await tools.get_run_status_impl(deps, run_id)
@@ -1167,7 +1173,7 @@ async def test_monitor_surfaces_error(
         monkeypatch,
         turn_actions,
         "arm_session_monitor",
-        raises=DomainError("Run not found.", status_code=404),
+        raises=NotFoundError("Run not found."),
     )
 
     result = await tools.monitor_impl(deps, str(uuid.uuid4()))
@@ -1311,7 +1317,7 @@ async def test_clone_workflow_surfaces_refusal(
         monkeypatch,
         turn_actions,
         "clone_session_workflow",
-        raises=DomainError("a clone is already running", status_code=409),
+        raises=ConflictError("a clone is already running"),
     )
 
     result = await tools.clone_workflow_impl(deps, url="http://repo")
@@ -1326,7 +1332,7 @@ async def test_clone_workflow_422_returns_the_detail_as_an_error(
         monkeypatch,
         turn_actions,
         "clone_session_workflow",
-        raises=DomainError("workflow must be an http(s) git URL", status_code=422),
+        raises=UnprocessableError("workflow must be an http(s) git URL"),
     )
 
     result = await tools.clone_workflow_impl(deps, url="bad")
@@ -1692,7 +1698,7 @@ async def test_cancel_run_refusal_comes_back_as_an_error(
         monkeypatch,
         turn_actions,
         "cancel_session_run_action",
-        raises=DomainError("not yours", status_code=403),
+        raises=ForbiddenError("not yours"),
     )
 
     result = await tools.cancel_run(run_context(deps), run_id)
@@ -1749,7 +1755,7 @@ async def test_a_live_run_lookup_failure_fails_the_write(
         monkeypatch,
         turn_actions,
         "session_live_run",
-        raises=DomainError("boom", status_code=500),
+        raises=UnavailableError("boom"),
     )
     (_project_path(deps) / "a.txt").write_text("old")
 

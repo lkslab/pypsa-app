@@ -93,3 +93,15 @@ def test_build_appearing_mid_run_is_served(spa_client) -> None:
 
     for path in ("/", "/assets/index-test.js", "/projects"):
         assert client.get(path).status_code == 200, path
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/anything-unrouted", "/healthz", "/redoc-x", "/openapi.json.bak"]
+)
+def test_excluded_prefixes_answer_404_not_found(spa_client, path: str) -> None:
+    client, _ = spa_client
+
+    response = client.get(path)
+
+    assert response.status_code == 404
+    assert response.text == "Not found"

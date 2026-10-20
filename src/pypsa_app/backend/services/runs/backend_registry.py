@@ -5,22 +5,20 @@ startup DB sync that feeds it.
 import logging
 import uuid
 from collections.abc import Iterable, Sequence
-from http import HTTPStatus
 from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs.backends_file import (
-    BackendsFileError,
     BackendSpec,
     LocalBackendSpec,
     load_backends_file,
 )
 from pypsa_app.backend.services.runs.compute import (
     ComputeBackend,
-    ComputeError,
     compute_backend_for,
 )
 from pypsa_app.backend.settings import settings
@@ -55,13 +53,10 @@ class BackendRegistry:
     def register(self, row: ComputeBackendRow) -> None:
         """Register or update a backend from a DB row.
 
-        A row whose type has no adapter yet (`compute_backend_for` raises a
-        501 `ComputeError`) is logged at WARNING and skipped rather than
-        failing boot. The row still lists through the API, and
-        `require_backend` answers 503 for it. Any other `ComputeError` (a
-        slurm-ssh row not declared in the backends file, for instance) is a
-        misconfiguration, not a missing adapter, and re-raises through to
-        the caller.
+        A row `compute_backend_for` cannot build (its type has no adapter
+        yet, or a slurm-ssh row not declared in the backends file) is logged
+        at WARNING and skipped rather than failing boot. The row still lists
+        through the API, and `require_backend` answers 503 for it.
         """
         entry = self._entry_for(row)
         if entry is not None:
@@ -71,9 +66,7 @@ class BackendRegistry:
     def _entry_for(row: ComputeBackendRow) -> _BackendEntry | None:
         try:
             backend = compute_backend_for(row)
-        except ComputeError as exc:
-            if exc.status_code != HTTPStatus.NOT_IMPLEMENTED:
-                raise
+        except UnavailableError as exc:
             logger.warning(
                 "Backend %s (%s) not registered: %s", row.name, row.id, exc.detail
             )
@@ -95,13 +88,12 @@ class BackendRegistry:
     def require_backend(self, backend_id: uuid.UUID | None) -> ComputeBackend:
         """The backend for a backend_id, or 503. For paths that need it to proceed.
 
-        Raises ComputeError rather than HTTPException so this stays out of
-        the API layer; main.py already turns it into a response.
+        Raises `UnavailableError`, which the API handler turns into a 503.
         """
         backend = self.get_backend(backend_id)
         if backend is None:
             msg = "Run backend is not available"
-            raise ComputeError(503, msg)
+            raise UnavailableError(msg)
         return backend
 
     def all_backends(self) -> dict[uuid.UUID, ComputeBackend]:
@@ -177,7 +169,7 @@ def load_configured_backends(
     """
     if settings.backends_file and not settings.backends_file_path.exists():
         msg = f"BACKENDS_FILE={settings.backends_file} does not exist"
-        raise BackendsFileError(msg)
+        raise UnavailableError(msg)
     specs: list[BackendSpec] = list(load_backends_file(settings.backends_file_path))
     if settings.resolved_exec_runtime != "disabled":
         specs.insert(0, LocalBackendSpec())

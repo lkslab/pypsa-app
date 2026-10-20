@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import ForbiddenError, UnauthenticatedError
 from pypsa_app.backend.models import (
     Project,
     ProjectMember,
@@ -24,13 +25,17 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.policy import (
     ROLE_RANK,
     Access,
-    RoleRequiredError,
     effective_role,
     membership_role,
     require,
     resolved_role,
     satisfies,
     visible_projects_clause,
+)
+from pypsa_app.backend.services.accounts.auth import (
+    AccountDisabledError,
+    AccountPendingError,
+    require_active,
 )
 from tests.helpers.users import add_member, add_project, add_user
 
@@ -104,27 +109,6 @@ def db(app_factory) -> Iterator[Session]:
             UserStatus.ACTIVE,
             (ProjectRole.OWNER, True),
         ),
-        (
-            None,
-            False,
-            UserRole.MEMBER,
-            UserStatus.PENDING,
-            (None, False),
-        ),
-        (
-            None,
-            False,
-            UserRole.MEMBER,
-            UserStatus.DISABLED,
-            (None, False),
-        ),
-        (
-            None,
-            True,
-            UserRole.ADMIN,
-            UserStatus.DISABLED,
-            (None, False),
-        ),
         # an explicit membership row wins over the admin bypass, at every rank,
         # for both a plain member and an admin
         (
@@ -169,20 +153,13 @@ def db(app_factory) -> Iterator[Session]:
             UserStatus.ACTIVE,
             (ProjectRole.OWNER, False),
         ),
-        # status gates a membership row too
+        # status is `require_active`'s business, not the ladder's
         (
             ProjectRole.OWNER,
             False,
             UserRole.MEMBER,
-            UserStatus.PENDING,
-            (None, False),
-        ),
-        (
-            ProjectRole.OWNER,
-            False,
-            UserRole.ADMIN,
             UserStatus.DISABLED,
-            (None, False),
+            (ProjectRole.OWNER, False),
         ),
     ],
 )
@@ -250,12 +227,38 @@ def test_admin_without_a_row_resolves_owner_via_admin() -> None:
     assert _held(access) == (ProjectRole.OWNER, True)
 
 
-def test_disabled_admin_resolves_no_access() -> None:
-    admin = user(UserRole.ADMIN, UserStatus.DISABLED)
-    p = project()
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (UserStatus.PENDING, AccountPendingError),
+        (UserStatus.DISABLED, AccountDisabledError),
+    ],
+)
+def test_active_gate_refuses_a_non_active_user_the_ladder_does_not(
+    status: UserStatus, error: type[ForbiddenError]
+) -> None:
+    u = user(UserRole.ADMIN, status)
 
-    assert _held(effective_role(admin, p, instance_visible_enabled=True)) == (
-        None,
+    with pytest.raises(error):
+        require_active(u)
+    assert effective_role(u, project(), instance_visible_enabled=True).via_admin
+
+
+def test_active_gate_refuses_no_identity_and_returns_an_active_user() -> None:
+    with pytest.raises(UnauthenticatedError) as exc:
+        require_active(None)
+    assert exc.value.detail == "Authentication required"
+    u = user()
+    assert require_active(u) is u
+
+
+def test_effective_role_for_a_disabled_member_is_the_membership_role() -> None:
+    u = user(status=UserStatus.DISABLED)
+    p = project()
+    membered(p, u, ProjectRole.EDITOR)
+
+    assert _held(effective_role(u, p, instance_visible_enabled=True)) == (
+        ProjectRole.EDITOR,
         False,
     )
 
@@ -433,7 +436,7 @@ def test_effective_role_returns_the_user_and_project_it_was_given() -> None:
 
 
 def test_effective_role_carries_user_and_project_with_no_role() -> None:
-    u = user(status=UserStatus.DISABLED)
+    u = user()
     p = project()
 
     access = effective_role(u, p, instance_visible_enabled=True)
@@ -455,7 +458,7 @@ def test_require_editor_passes_editor_and_owner(role: ProjectRole) -> None:
 def test_require_editor_refuses_viewer_and_none_with_403(
     role: ProjectRole | None,
 ) -> None:
-    with pytest.raises(RoleRequiredError) as exc:
+    with pytest.raises(ForbiddenError) as exc:
         require(_access(role), ProjectRole.EDITOR)
 
     assert exc.value.status_code == 403

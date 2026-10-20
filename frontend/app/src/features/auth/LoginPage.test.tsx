@@ -1,6 +1,6 @@
 /**
  * The login page posts {identifier, password} to /auth/login. A pending account
- * comes back 403 "pending" and must be told inline, not bounced. The register
+ * comes back 403 with code `account_pending` and must be told inline, not bounced. The register
  * link only exists where the server allows self-service sign-up. The payload
  * shapes here mirror backend/api/routes/auth.py. SSO is a separate path, a
  * button that hands off to the backend's redirect dance, and a set of inline
@@ -74,7 +74,7 @@ describe("LoginPage", () => {
   })
 
   it("tells an unapproved account it is awaiting approval, without leaving the form", async () => {
-    http.route("/api/v1/auth/login", { detail: "pending" }, 403)
+    http.route("/api/v1/auth/login", { detail: "Your account is pending approval", code: "account_pending" }, 403)
     setup()
     await userEvent.type(screen.getByLabelText("Username or email"), "ada")
     await userEvent.type(screen.getByLabelText("Password"), "hunter2")
@@ -82,6 +82,17 @@ describe("LoginPage", () => {
 
     expect(await screen.findByText(/awaiting approval/i)).toBeInTheDocument()
     expect(screen.getByLabelText("Password")).toBeInTheDocument()
+  })
+
+  it("does not claim awaiting approval for a 403 without the account_pending code", async () => {
+    http.route("/api/v1/auth/login", { detail: "pending" }, 403)
+    setup()
+    await userEvent.type(screen.getByLabelText("Username or email"), "ada")
+    await userEvent.type(screen.getByLabelText("Password"), "hunter2")
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
+
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/login")).toBe(true))
+    expect(screen.queryByText(/awaiting approval/i)).not.toBeInTheDocument()
   })
 
   it("shows a generic message on bad credentials", async () => {

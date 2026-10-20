@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.compilers.axes import Drawn, clamp_height
 from pypsa_app.backend.services.charts.compilers.frames import color_key
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 NODE_GAP = 10
 NODE_WIDTH = 14
@@ -114,7 +114,7 @@ def sankey(
     kept, notes = break_cycles(edges)
     if not kept:
         msg = "no flow is left to draw"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     names: list[str] = []
     for edge in kept:
         for name in (edge.source, edge.target):

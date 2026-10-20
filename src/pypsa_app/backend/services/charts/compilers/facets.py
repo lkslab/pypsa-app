@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import Encoding
 from pypsa_app.backend.services.charts.compilers.axes import (
     Drawn,
@@ -21,7 +22,6 @@ from pypsa_app.backend.services.charts.compilers.frames import (
     x_labels,
 )
 from pypsa_app.backend.services.charts.compilers.lines import lines
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -63,17 +63,17 @@ def facet_panels(
     facet = enc.facet
     if facet is None or facet not in frame.columns:
         msg = f"cannot facet on {facet!r}: the statistic has no such column"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     if form not in _FORMS:
         msg = f"form {form!r} does not facet; use one of {', '.join(_FORMS)}"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     values = _panel_values(frame, facet, order)
     if len(values) > MAX_PANELS:
         msg = (
             f"{len(values)} panels on {facet!r} exceed the {MAX_PANELS} a chart "
             f"draws; filter {facet} to fewer values"
         )
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
 
     inner = Encoding(x=enc.x, series=enc.series, time=enc.time)
     labelled = frame[facet].map(label)

@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.services.runs.backends_file import (
     DEFAULT_REMOTE_ROOT,
-    BackendsFileError,
     SlurmSshBackendSpec,
     load_backends_file,
 )
@@ -98,7 +98,7 @@ def test_two_default_entries_raise_naming_both(tmp_path: Path) -> None:
     )
 
     with pytest.raises(
-        BackendsFileError, match="more than one entry marked default: hpc-a, hpc-b"
+        UnavailableError, match="more than one entry marked default: hpc-a, hpc-b"
     ):
         load_backends_file(path)
 
@@ -133,7 +133,7 @@ def test_unknown_type_raises(tmp_path: Path) -> None:
         """,
     )
 
-    with pytest.raises(BackendsFileError, match=r"'cluster-a'\) has unknown type"):
+    with pytest.raises(UnavailableError, match=r"'cluster-a'\) has unknown type"):
         load_backends_file(path)
 
 
@@ -153,7 +153,7 @@ def test_unknown_field_raises(tmp_path: Path) -> None:
         """,
     )
 
-    with pytest.raises(BackendsFileError):
+    with pytest.raises(UnavailableError):
         load_backends_file(path)
 
 
@@ -173,7 +173,7 @@ def test_removed_pull_exclude_field_is_rejected(tmp_path: Path) -> None:
         """,
     )
 
-    with pytest.raises(BackendsFileError):
+    with pytest.raises(UnavailableError):
         load_backends_file(path)
 
 
@@ -199,7 +199,7 @@ def test_duplicate_name_raises(tmp_path: Path) -> None:
         """,
     )
 
-    with pytest.raises(BackendsFileError, match="cluster-a"):
+    with pytest.raises(UnavailableError, match="cluster-a"):
         load_backends_file(path)
 
 
@@ -218,21 +218,21 @@ def test_reserved_name_local_raises(tmp_path: Path) -> None:
         """,
     )
 
-    with pytest.raises(BackendsFileError, match="local"):
+    with pytest.raises(UnavailableError, match="local"):
         load_backends_file(path)
 
 
 def test_non_mapping_document_raises(tmp_path: Path) -> None:
     path = write(tmp_path, "- just\n- a\n- list\n")
 
-    with pytest.raises(BackendsFileError):
+    with pytest.raises(UnavailableError):
         load_backends_file(path)
 
 
 def test_missing_backends_key_raises(tmp_path: Path) -> None:
     path = write(tmp_path, "other: 1\n")
 
-    with pytest.raises(BackendsFileError):
+    with pytest.raises(UnavailableError):
         load_backends_file(path)
 
 
@@ -293,7 +293,7 @@ def test_slurm_ssh_unset_env_reference_raises_naming_it(tmp_path: Path) -> None:
     )
 
     with pytest.raises(
-        BackendsFileError,
+        UnavailableError,
         match="references unset environment variable DOES_NOT_EXIST_VAR",
     ):
         load_backends_file(path)
@@ -361,7 +361,7 @@ def test_slurm_ssh_refuses_a_relative_remote_path(
     )
 
     with pytest.raises(
-        BackendsFileError, match=f"{field} must be an absolute path or start with ~/"
+        UnavailableError, match=f"{field} must be an absolute path or start with ~/"
     ):
         load_backends_file(path)
 
@@ -401,7 +401,7 @@ def test_slurm_ssh_unset_env_reference_in_pixi_cache_dir_raises(
     )
 
     with pytest.raises(
-        BackendsFileError,
+        UnavailableError,
         match="references unset environment variable DOES_NOT_EXIST_VAR",
     ):
         load_backends_file(path)
@@ -475,7 +475,7 @@ def test_slurm_ssh_refuses_a_denied_snakemake_flag(
         """,
     )
 
-    with pytest.raises(BackendsFileError, match=flag) as exc:
+    with pytest.raises(UnavailableError, match=flag) as exc:
         load_backends_file(path)
     assert "hpc-a" in str(exc.value)
 

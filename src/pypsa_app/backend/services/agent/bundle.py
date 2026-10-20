@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 import yaml
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.kernel.layout import escape_pattern
 from pypsa_app.backend.kernel.workdir import (
     SESSION_RUNS_DIR,
@@ -125,13 +125,6 @@ _BUNDLE_CONFIGFILE_RE = re.compile(
 )
 
 
-class BundleError(DomainError):
-    """A bundle could not be submitted. Client-facing, so the message is
-    fail lines or a plain sentence, never a filesystem path."""
-
-    status_code = 422
-
-
 @dataclass(frozen=True)
 class BundleRunSpec:
     """Everything `submit_bundle` needs to dispatch, already rendered."""
@@ -162,7 +155,7 @@ def _network_asserts_declared(bundle: Bundle, profile: WorkflowProfile | None) -
 def gate_bundle(session: AgentSession) -> Bundle:
     """Every static check a bundle must pass before it can be submitted.
 
-    Raises `BundleError` joining every failing check's fail lines. Nothing is
+    Raises `UnprocessableError` joining every failing check's fail lines. Nothing is
     written or dispatched here.
     """
     return _gate(session)[0]
@@ -176,7 +169,7 @@ def _gate(session: AgentSession) -> tuple[Bundle, WorkflowProfile | None]:
 
     bundle, verdict = check_bundle(text)
     if bundle is None:
-        raise BundleError(verdict.fail_lines())
+        raise UnprocessableError(verdict.fail_lines())
 
     model_id, profile = resolve_workflow(project.workflow_url)
     if model_id is not None and model_id != bundle.model:
@@ -228,7 +221,7 @@ def _gate(session: AgentSession) -> tuple[Bundle, WorkflowProfile | None]:
     verdict.merge(check_specs(sdir, "pre-bundle", profile))
 
     if verdict.failed:
-        raise BundleError(verdict.fail_lines())
+        raise UnprocessableError(verdict.fail_lines())
 
     return bundle, profile
 
@@ -236,7 +229,7 @@ def _gate(session: AgentSession) -> tuple[Bundle, WorkflowProfile | None]:
 def build_run_spec(session: AgentSession) -> BundleRunSpec:
     """The bundle's run spec, folded config, rendered targets, and verify pairs.
 
-    Assumes `gate_bundle` already passed. A `ProfileError` past this point
+    Assumes `gate_bundle` already passed. An `UnprocessableError` past this point
     means a target or verify template names a key absent from the effective
     config, not a bundle-gate failure.
     """
@@ -288,14 +281,14 @@ async def submit_bundle(
     project = access.project
     if not is_local_backend(backend):
         msg = "Bundle runs execute on the local backend only in this phase"
-        raise BundleError(msg)
+        raise UnprocessableError(msg)
 
     spec = build_run_spec(session)
 
     if project.path is not None:
         if not has_workflow(project):
             msg = "registered project directory is unavailable"
-            raise BundleError(msg)
+            raise UnprocessableError(msg)
         workflow = project.path
     elif project.workflow_url:
         workflow = project.workflow_url
@@ -608,7 +601,6 @@ def settle_bundle_run(db: Session, run: Run) -> str:
 
 __all__ = [
     "MANIFEST_NAME",
-    "BundleError",
     "BundleRunSpec",
     "BundleVerdict",
     "build_run_spec",

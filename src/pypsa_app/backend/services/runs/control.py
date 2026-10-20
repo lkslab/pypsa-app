@@ -13,14 +13,13 @@ from typing import TYPE_CHECKING, NamedTuple
 from pypsa_app.backend import jobs
 from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import ForbiddenError, NotFoundError
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import ProjectRole, Run, RunStatus
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.callback import send_pending
-from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
 from pypsa_app.backend.services.runs.storage import delete_run_storage
 
@@ -50,7 +49,7 @@ def stop_job(run_id: uuid.UUID) -> None:
             backend = backend_registry.compute_backend_for(run.backend)
             workdir = str(project_dir(run.project))
         backend.cancel(str(run_id), workdir)
-    except JobNotFoundError:
+    except NotFoundError:
         logger.debug("No job to stop for run %s", run_id)
     except Exception:
         logger.warning("Backend cancel failed for run %s", run_id, exc_info=True)
@@ -119,25 +118,17 @@ def cancel_and_follow_up(
     return MessageResponse(message="Run cancelled")
 
 
-class RunNotCancellableError(DomainError):
-    """The run was not dispatched by the asking assistant session."""
-
-    status_code = 403
-
-    def __init__(self, run_id: uuid.UUID) -> None:
-        super().__init__(
-            f"run {run_id} was not started by this session; "
-            "the user must cancel it from the run page"
-        )
-
-
 def cancel_session_run(
     db: Session, access: Access, run: Run, session_id: uuid.UUID
 ) -> CancelOutcome | None:
     """Cancel a run only if this assistant session dispatched it."""
     require(access, ProjectRole.EDITOR)
     if run.agent_session_id != session_id:
-        raise RunNotCancellableError(run.id)
+        msg = (
+            f"run {run.id} was not started by this session; "
+            "the user must cancel it from the run page"
+        )
+        raise ForbiddenError(msg)
     return cancel_run(db, access, run)
 
 
@@ -172,7 +163,6 @@ def admin_delete_run(
 
 __all__ = [
     "CancelOutcome",
-    "RunNotCancellableError",
     "admin_delete_run",
     "cancel_and_follow_up",
     "cancel_run",

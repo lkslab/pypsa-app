@@ -3,7 +3,7 @@
 `statistics_table` runs the engine over the resolved records and turns its
 frame into plain columns: timestamps (snapshots, steps) become ISO strings, and
 NaN or infinite values become `None`, since JSON cannot carry them. The chart
-sources share only the `MAX_ROWS` cap and `StatisticsResultTooLargeError`.
+sources share only the `MAX_ROWS` cap and `require_within_row_limit`.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.statistics import StatisticsResponse
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
@@ -32,16 +32,14 @@ Cell = str | float | int | None
 MAX_ROWS = 100_000
 
 
-class StatisticsResultTooLargeError(DomainError):
-    """The statistic has more rows than the caller may be sent."""
-
-    status_code = 422
-
-    def __init__(self, rows: int, max_rows: int) -> None:
-        super().__init__(
-            f"the result has {rows} rows, above the {max_rows} limit; "
+def require_within_row_limit(rows: int) -> None:
+    """Raise `UnprocessableError` when a result of `rows` rows is above `MAX_ROWS`."""
+    if rows > MAX_ROWS:
+        msg = (
+            f"the result has {rows} rows, above the {MAX_ROWS} limit; "
             "group or filter it further"
         )
+        raise UnprocessableError(msg)
 
 
 def statistics_query(networks: list[str], params: StatisticsParams) -> StatisticsQuery:
@@ -69,14 +67,13 @@ def statistics_table(
 ) -> StatisticsTable:
     """`query` over the `records`, aligned with `query.networks`, as a table.
 
-    Raises `StatisticsResultTooLargeError` before any cell is converted when
+    Raises `UnprocessableError` before any cell is converted when
     the frame has more than `MAX_ROWS` rows.
     """
     result = compute_statistics(query, records)
     frame = result.frame
     total = len(frame)
-    if total > MAX_ROWS:
-        raise StatisticsResultTooLargeError(total, MAX_ROWS)
+    require_within_row_limit(total)
     return StatisticsTable(
         metric=query.metric,
         unit=result.unit,

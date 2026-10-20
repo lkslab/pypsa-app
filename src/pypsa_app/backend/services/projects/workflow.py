@@ -14,11 +14,10 @@ from typing import TYPE_CHECKING
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError, ErrorCode
+from pypsa_app.backend.errors import ConflictError, ErrorCode, UnprocessableError
 from pypsa_app.backend.kernel import workdir as project_workdir
 from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.policy import require
-from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.projects import git as workdir_git
@@ -43,17 +42,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class WorkflowRequestError(DomainError):
-    """Rejected workflow request."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
-
-
-class WorkflowReadyError(DomainError):
+class WorkflowReadyError(ConflictError):
     """A clone was requested for a project whose workflow is already ready."""
 
-    status_code = 409
     code = ErrorCode.WORKFLOW_READY
 
     def __init__(self) -> None:
@@ -64,8 +55,8 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
     """Clone a project's workflow into its workdir, returning HEAD's sha.
 
     Runs in a worker, its job sharing the project's group key with the project's runs.
-    Idempotent, an existing `.git` dir is read and never recloned into. Raises GitError
-    on a clone failure.
+    Idempotent, an existing `.git` dir is read and never recloned into. Raises
+    `UnprocessableError` on a clone failure.
     """
     with new_session() as db:
         project = db.get(Project, project_id)
@@ -91,7 +82,8 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
             return sha
 
     if not project_workdir.dir_holds_only_app_dir(dest):
-        raise WorkflowRequestError(409, "project directory already contains files")
+        msg = "project directory already contains files"
+        raise ConflictError(msg)
 
     workdir_git.clone_repo(url, dest, ref)
     project_workdir.exclude_app_dir(dest)
@@ -100,7 +92,7 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
     sha = workdir_git.head_sha_at(dest)
     if sha is None:
         msg = f"clone of {url} produced no commit sha"
-        raise GitError(msg)
+        raise UnprocessableError(msg)
 
     with new_session() as db:
         project = db.get(Project, project_id)
@@ -141,7 +133,7 @@ async def workflow_status(db: Session, project: Project) -> WorkflowStatusRespon
         # here; either way there's no branch to report.
         try:
             branch = await run_in_threadpool(workdir_git.current_branch, project)
-        except GitError:
+        except UnprocessableError:
             branch = None
         return WorkflowStatusResponse(
             status="ready",
@@ -198,7 +190,7 @@ def resolve_workflow_selection(
 
     The one choke point every clone path routes through. `default_workflow_ref`
     only applies to a URL that came from the default substitution. Anything
-    unresolvable raises `WorkflowRequestError` (422).
+    unresolvable raises `UnprocessableError`.
     """
     selection = workflow
     from_default = False
@@ -219,7 +211,7 @@ def resolve_workflow_selection(
         f"unknown workflow {selection!r}: expected one of {supported_ids()} "
         "or an http(s) git URL"
     )
-    raise WorkflowRequestError(422, msg)
+    raise UnprocessableError(msg)
 
 
 def default_workflow_url() -> str:
@@ -246,7 +238,8 @@ async def prepare_workflow_clone(
     a code the agent branches on (`WORKFLOW_READY`, `WORKFLOW_NOT_READY`).
     """
     if project.path is not None:
-        raise WorkflowRequestError(409, "registered projects use their own checkout")
+        msg = "registered projects use their own checkout"
+        raise ConflictError(msg)
     info = await workflow_status(db, project)
     if info.status == "ready":
         raise WorkflowReadyError

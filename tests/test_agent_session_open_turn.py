@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -28,11 +29,7 @@ from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import session as session_service
 from pypsa_app.backend.services.agent.session import apply_generated_title
 from pypsa_app.backend.services.agent.skills import close_study
-from pypsa_app.backend.services.agent.turn_open import (
-    AssistantUnavailableError,
-    TurnInProgressError,
-    open_interactive_turn,
-)
+from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from tests.helpers.agent import (
     open_interactive,
     open_regenerate,
@@ -82,7 +79,7 @@ def test_open_interactive_turn_while_a_message_is_open_raises_and_adds_no_rows(
     )
     db.commit()
 
-    with pytest.raises(TurnInProgressError):
+    with pytest.raises(ConflictError):
         open_interactive_turn(db, session, "hello", uuid.uuid4(), skill="study")
 
     assert len(db.scalars(select(AgentMessage)).all()) == 1
@@ -222,7 +219,7 @@ def test_open_interactive_turn_without_a_usable_model_raises(
     session = _session(db, user)
     monkeypatch.setattr(llm, "allowed_models", lambda _db: [])
 
-    with pytest.raises(AssistantUnavailableError):
+    with pytest.raises(ConflictError):
         open_interactive_turn(db, session, "hello", uuid.uuid4())
 
     assert len(db.scalars(select(AgentMessage)).all()) == 0

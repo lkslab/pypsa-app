@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.kernel.workdir import drop_staged_upload
 from pypsa_app.backend.models import Project, TaskKind
 from pypsa_app.backend.services.networks.store import (
@@ -27,7 +27,7 @@ def _load_project(project_id: str) -> Project:
         project = db.get(Project, uuid.UUID(project_id))
         if project is None:
             msg = "Project not found"
-            raise DomainError(msg, status_code=404)
+            raise NotFoundError(msg)
         db.expunge(project)
         return project
 
