@@ -134,7 +134,6 @@ PyPSA App
 - `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.
 - `main.py`: The ASGI application factory.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
-- `models.py`: SQLAlchemy database models
 - `pagination.py`: Pagination and sorting utilities for list endpoints, free of FastAPI imports.
 - `permissions.py`: The instance-admin capability table.
 - `policy.py`: Project-membership policy, who can do what on a project and why.
@@ -247,6 +246,18 @@ The kernel layer below the service domains: workdir paths, layout, record.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 - `record.py`: The app's write-side door to `datarecord`.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
+
+### src/pypsa_app/backend/models
+
+SQLAlchemy tables, their enums and the declarative base, one module per domain.
+
+- `accounts.py`: Users, roles, permissions and federated identities.
+- `agent.py`: Agent sessions, messages, runs, monitors, feedback and the model catalogue.
+- `base.py`: The declarative base and the column helpers every table module shares.
+- `infra.py`: The job queue, upload tasks, worker instances and runtime settings.
+- `projects.py`: Projects and their members.
+- `reports.py`: Reports and their cell runs.
+- `runs.py`: Runs, their snakemake jobs and the compute backends they target.
 
 ### src/pypsa_app/backend/observability
 

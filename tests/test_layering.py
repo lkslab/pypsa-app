@@ -240,6 +240,24 @@ def test_agent_messages_are_created_only_by_turn_openers() -> None:
     assert not offenders, offenders
 
 
+def test_models_is_a_leaf() -> None:
+    """The table modules import nothing from pypsa_app outside the models package."""
+    offenders = {
+        path.name: outside
+        for path in _python_files("models")
+        if (
+            outside := {
+                module
+                for module in imports_of(path)
+                if module.split(".")[0] == "pypsa_app"
+                and module != "pypsa_app.backend.models"
+                and not module.startswith("pypsa_app.backend.models.")
+            }
+        )
+    }
+    assert not offenders, offenders
+
+
 _PLUGIN_DIR = RUNNER_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app"
 
 

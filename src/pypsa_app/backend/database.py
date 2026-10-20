@@ -9,7 +9,7 @@ import asyncio
 from functools import lru_cache
 
 from sqlalchemy import Engine, create_engine, event, text
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from pypsa_app.backend import jobs_nudge
 from pypsa_app.backend.observability.health import Check, healthy, unhealthy
@@ -63,10 +63,6 @@ def _session_factory() -> sessionmaker[Session]:
 def new_session() -> Session:
     """Open a session. Close it, or use it as a context manager."""
     return _session_factory()()
-
-
-class Base(DeclarativeBase):
-    pass
 
 
 def check_database() -> Check:
