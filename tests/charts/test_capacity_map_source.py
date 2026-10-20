@@ -10,10 +10,10 @@ import pypsa
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, basemap
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.sources.capacity_map import _coordinates
+from pypsa_app.backend.workdir.record import write_network_record
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 from recordstats.views import record_sql

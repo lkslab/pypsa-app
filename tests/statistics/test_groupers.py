@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.workdir.record import write_network_record
 from recordstats.engine import compute_statistics
 from recordstats.errors import StatisticsQueryError
 from recordstats.groupers import GROUPERS, known_groupers

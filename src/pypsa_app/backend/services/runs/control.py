@@ -14,7 +14,6 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError
-from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import ProjectRole, Run, RunStatus
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.common import MessageResponse
@@ -22,6 +21,7 @@ from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
 from pypsa_app.backend.services.runs.storage import delete_run_storage
+from pypsa_app.backend.workdir.paths import project_dir
 
 if TYPE_CHECKING:
     import uuid

@@ -1,51 +1,31 @@
-"""The project workdir store, unit level.
+"""The visible workdir: resolution guards, listing and size-limited writes."""
 
-The store owns every workdir path decision. Covers key-based resolution and its
-escape guards, the dotfile-hiding listing, the size-limited write, the app-owned
-.pypsa-app/ dir, and the create/delete wiring around it.
-"""
-
-import json
 import os
-import shutil
 import stat
 import uuid
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, PayloadTooLargeError
-from pypsa_app.backend.kernel.guest_stat import guest_symlink_target
-from pypsa_app.backend.kernel.workdir import (
-    SESSION_RUNS_DIR,
-    WorkdirEntry,
+from pypsa_app.backend.models import Project
+from pypsa_app.backend.workdir.guest_stat import guest_symlink_target
+from pypsa_app.backend.workdir.paths import (
     WorkflowNotReadyError,
     app_dir,
-    bundle_run_dir,
-    bundle_run_reldir,
-    create_session_dir,
-    delete_project_dir,
     ensure_app_dir,
-    exclude_app_dir,
-    list_workdir,
-    next_bundle_run_index,
     project_dir,
-    resolve_workdir_file,
-    session_dir,
     snakemake_cache_dir,
-    under_projects_root,
+)
+from pypsa_app.backend.workdir.tree import (
+    WorkdirEntry,
+    list_workdir,
+    resolve_visible,
+    resolve_workdir_file,
+    top_level_symlinks,
     write_workdir_file,
 )
-from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.networks.store import convert_project_source
-from pypsa_app.backend.services.projects.project import delete_project_cascade
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.settings import settings
-from runner.caching import SNAKEMAKE_CACHE_DIRNAME
-from tests.helpers.git import mark_checkout
 from tests.helpers.workdir import (
     link_cached_output,
     pseudo_link,
@@ -63,13 +43,8 @@ def put_cache_file(rel_path: str, data: bytes = b"cached bytes") -> Path:
 
 
 def pseudo_link_with_nul_target(project: Project, rel_path: str) -> Path:
-    """A pseudo-symlink whose raw target text carries an embedded NUL byte.
-
-    `guest_symlink_target` decodes this to `None` (`_decode_symlink_target`
-    refuses to hand back an undecodable target), even though the xattr's mode
-    still says `S_ISLNK` — the gap `write_workdir_file`'s pre-write unlink
-    check must not miss.
-    """
+    """A pseudo-symlink whose target text has an embedded NUL, which decodes to `None`
+    though its mode is `S_ISLNK`."""
     path = project_dir(project) / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"results/\x00nope.txt")
@@ -82,106 +57,6 @@ def _detached(**kwargs) -> Project:
     return Project(id=uuid.uuid4(), name="p", **kwargs)
 
 
-# --- resolution -----------------------------------------------------------
-
-
-def test_project_dir_is_keyed_under_projects_path(app_factory) -> None:
-    app_factory()
-    project = _detached()
-
-    path = project_dir(project)
-
-    assert path == settings.projects_path / str(project.id)
-    assert not path.exists()
-
-
-def test_project_dir_is_the_registered_path_when_set(app_factory, tmp_path) -> None:
-    app_factory()
-    project = _detached(path=str(tmp_path / "elsewhere" / "wf"))
-
-    assert project_dir(project) == tmp_path / "elsewhere" / "wf"
-
-
-def test_explicit_projects_root_wins(app_factory, tmp_path: Path) -> None:
-    app_factory(projects_root=str(tmp_path / "proot"))
-
-    assert settings.projects_path == tmp_path / "proot"
-
-
-def test_under_projects_root_is_true_for_a_provisioned_project(app_factory) -> None:
-    app_factory()
-    project = _detached()
-
-    assert under_projects_root(project_dir(project)) is True
-
-
-def test_under_projects_root_is_false_for_a_registered_path_outside_it(
-    app_factory, tmp_path: Path
-) -> None:
-    app_factory()
-    project = _detached(path=str(tmp_path / "elsewhere" / "wf"))
-
-    assert under_projects_root(project_dir(project)) is False
-
-
-def test_snakemake_cache_dir_is_under_projects_path(app_factory) -> None:
-    app_factory()
-
-    path = snakemake_cache_dir()
-
-    assert path == settings.projects_path / SNAKEMAKE_CACHE_DIRNAME
-    assert not path.exists()
-
-
-def test_snakemake_cache_dir_follows_an_explicit_projects_root(
-    app_factory, tmp_path: Path
-) -> None:
-    app_factory(projects_root=str(tmp_path / "proot"))
-
-    assert snakemake_cache_dir() == tmp_path / "proot" / SNAKEMAKE_CACHE_DIRNAME
-
-
-def test_app_dir_is_dot_hidden_inside_the_workdir(store_env) -> None:
-    _db, _user, project = store_env
-
-    assert app_dir(project) == project_dir(project) / ".pypsa-app"
-    assert not app_dir(project).exists()
-
-
-def test_ensure_app_dir_writes_the_project_identity(store_env) -> None:
-    _db, _user, project = store_env
-
-    path = ensure_app_dir(project)
-
-    assert path == app_dir(project)
-    assert json.loads((path / "project.json").read_text()) == {
-        "project_id": str(project.id)
-    }
-
-
-def test_ensure_app_dir_leaves_an_existing_identity_alone(store_env) -> None:
-    _db, _user, project = store_env
-    ensure_app_dir(project)
-    (app_dir(project) / "project.json").write_text('{"project_id": "kept"}')
-
-    ensure_app_dir(project)
-
-    assert json.loads((app_dir(project) / "project.json").read_text()) == {
-        "project_id": "kept"
-    }
-
-
-def test_ensure_app_dir_stamps_a_registered_directory(registered_env) -> None:
-    _db, _user, project = registered_env
-
-    path = ensure_app_dir(project)
-
-    assert path == Path(project.path) / ".pypsa-app"
-    assert json.loads((path / "project.json").read_text()) == {
-        "project_id": str(project.id)
-    }
-
-
 def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
     _db, _user, project = store_env
     ensure_app_dir(project)
@@ -190,29 +65,6 @@ def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
     assert [e.path for e in list_workdir(project)] == ["Snakefile"]
     with pytest.raises(NotFoundError):
         resolve_workdir_file(project, ".pypsa-app/project.json")
-
-
-def test_exclude_app_dir_hides_the_app_dir_and_script_temp_files(
-    tmp_path: Path,
-) -> None:
-    mark_checkout(tmp_path)
-
-    exclude_app_dir(tmp_path)
-
-    lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
-    assert ".pypsa-app/" in lines
-    assert ".script-*" in lines
-
-
-def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
-    mark_checkout(tmp_path)
-
-    exclude_app_dir(tmp_path)
-    exclude_app_dir(tmp_path)
-
-    lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
-    assert lines.count(".pypsa-app/") == 1
-    assert lines.count(".script-*") == 1
 
 
 def test_resolve_returns_the_file_inside_the_workdir(store_env) -> None:
@@ -281,9 +133,8 @@ def test_resolve_rejects_dot_prefixed_segments(store_env) -> None:
 
 
 def test_resolve_follows_a_cached_output_symlink(store_env) -> None:
-    """A cache hit resolves and reads the cached bytes, and lists as a file
-    with the cached size.
-    """
+    """A cache hit resolves and reads the cached bytes, and lists as a file with the
+    cached size."""
     _db, _user, project = store_env
     cache_file = put_cache_file("output-cache/abc123")
     link_cached_output(project, "results/shared.txt", cache_file)
@@ -318,10 +169,8 @@ def test_resolve_rejects_a_dot_prefixed_key_even_into_the_cache(store_env) -> No
 
 
 def test_list_of_a_cache_directory_symlink_lists_its_children(store_env) -> None:
-    """A `directory()` cache hit restores as a symlink whose resolved target
-    is a directory. Listing it must key children on the request path, not
-    the resolved (out-of-root) target, and never raise a bare ValueError.
-    """
+    """A `directory()` cache hit lists its children keyed on the request path and never
+    raises ValueError."""
     _db, _user, project = store_env
     cache_dir = snakemake_cache_dir() / "output-cache" / "bundle-hash"
     cache_dir.mkdir(parents=True)
@@ -334,10 +183,8 @@ def test_list_of_a_cache_directory_symlink_lists_its_children(store_env) -> None
 
 
 def test_resolve_returns_the_resolved_cache_target_not_the_link(store_env) -> None:
-    """TOCTOU guard. The returned path is the cache target itself, not the
-    still-live symlink, so a later open cannot be retargeted by flipping the
-    link after this check has already run.
-    """
+    """TOCTOU guard: the returned path is the cache target, not the live symlink, so a
+    flip cannot retarget it."""
     _db, _user, project = store_env
     cache_file = put_cache_file("output-cache/abc123")
     link = link_cached_output(project, "results/shared.txt", cache_file)
@@ -350,10 +197,8 @@ def test_resolve_returns_the_resolved_cache_target_not_the_link(store_env) -> No
 
 
 def test_resolve_rejects_a_symlink_aliasing_the_hidden_tree(store_env) -> None:
-    """A symlink whose own key carries no dot segment but whose target does
-    (an alias committed inside a cloned workflow repo) must not expose the
-    dot-hidden app tree.
-    """
+    """A symlink whose target, not its key, has a dot segment must not expose the dot-
+    hidden app tree."""
     _db, _user, project = store_env
     ensure_app_dir(project)
 
@@ -374,9 +219,8 @@ def test_list_rejects_a_symlink_aliasing_the_hidden_tree(store_env) -> None:
 
 
 def test_resolve_rejects_a_symlink_reading_the_workdirs_git_config(store_env) -> None:
-    """A symlink can alias `.git/config` directly, which can carry a
-    credentialed clone URL, without any dot segment in its own key.
-    """
+    """A symlink aliasing `.git/config`, which can hold a credentialed clone URL, is
+    refused."""
     _db, _user, project = store_env
     put_file(project, ".git/config", b"[remote]\nurl = https://user:pw@host/repo\n")
     (project_dir(project) / "leaf.json").symlink_to(
@@ -398,10 +242,8 @@ def test_resolve_missing_file_raises(store_env) -> None:
 
 
 def test_resolve_follows_a_pseudo_symlink_into_the_cache(store_env) -> None:
-    """A run microVM records a guest symlink as a regular file carrying an
-    xattr rather than a real symlink. It must resolve exactly like the real
-    cache-hit symlink case.
-    """
+    """A guest-recorded pseudo-symlink resolves exactly like the real cache-hit
+    symlink."""
     _db, _user, project = store_env
     cache_file = put_cache_file("output-cache/abc123")
     pseudo_link(project, "results/shared.txt", str(cache_file))
@@ -480,11 +322,8 @@ def test_list_shows_zero_size_for_a_pseudo_symlink_with_a_missing_target(
 def test_list_shows_zero_size_for_a_pseudo_symlink_outside_containment(
     store_env,
 ) -> None:
-    """A listing must never become a metadata oracle. A guest-controlled
-    target string pointing at a host path outside both the project root and
-    the shared cache (here `/etc/passwd`) reports as size 0, not the real
-    file's size or existence, the same as a missing target.
-    """
+    """A target outside the root and cache (here `/etc/passwd`) reports size 0, so a
+    listing is no metadata oracle."""
     _db, _user, project = store_env
     pseudo_link(project, "results/escape.txt", "/etc/passwd")
 
@@ -494,10 +333,8 @@ def test_list_shows_zero_size_for_a_pseudo_symlink_outside_containment(
 
 
 def test_resolve_rejects_a_pseudo_symlink_chain(store_env) -> None:
-    """`_resolve_pseudo_symlink` follows exactly one hop: a pseudo-symlink
-    whose target is itself another pseudo-symlink refuses like a dangling
-    link, rather than serving the intermediate link's raw target text.
-    """
+    """A pseudo-symlink pointing at another pseudo-symlink refuses like a dangling
+    link."""
     _db, _user, project = store_env
     put_file(project, "results/real.txt", b"real bytes")
     pseudo_link(project, "results/inner.txt", "real.txt")
@@ -508,9 +345,7 @@ def test_resolve_rejects_a_pseudo_symlink_chain(store_env) -> None:
 
 
 def test_resolve_rejects_a_pseudo_symlink_pointing_at_a_directory(store_env) -> None:
-    """A directory target 404s the same way a dangling link does, rather
-    than serving the directory's own inode metadata as a file.
-    """
+    """A directory target 404s like a dangling link."""
     _db, _user, project = store_env
     (project_dir(project) / "results" / "adir").mkdir(parents=True)
     pseudo_link(project, "results/to_dir.txt", "adir")
@@ -547,12 +382,9 @@ def test_list_shows_zero_size_for_a_pseudo_symlink_pointing_at_a_directory(
 
 
 def test_write_over_a_nul_target_pseudo_symlink_unlinks_it_first(store_env) -> None:
-    """A pseudo-symlink whose target text embeds a NUL byte fails to decode
-    (`guest_symlink_target` returns `None`), but its xattr mode still says
-    `S_ISLNK`. The pre-write unlink must key off that mode, or the upload
-    writes through into a file still carrying the link xattr instead of
-    replacing it.
-    """
+    """A pseudo-symlink with a NUL in its target must still be unlinked before an
+    upload,
+    keyed off its xattr mode."""
     _db, _user, project = store_env
     pseudo_link_with_nul_target(project, "results/nul.txt")
 
@@ -582,105 +414,6 @@ def test_write_to_a_pseudo_symlink_replaces_it_without_touching_the_cache(
     written = project_dir(project) / "results" / "shared.txt"
     assert not written.is_symlink()
     assert written.read_bytes() == b"new bytes"
-
-
-# --- sessions ---------------------------------------------------------------
-
-
-def test_session_dir_sits_under_the_app_dir(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-
-    path = session_dir(project, sid)
-
-    assert path == app_dir(project) / "sessions" / str(sid)
-    assert not path.exists()
-
-
-def test_create_session_dir_creates_it(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-
-    path = create_session_dir(project, sid)
-
-    assert path == session_dir(project, sid)
-    assert path.is_dir()
-    assert (app_dir(project) / "project.json").exists()
-
-
-def test_create_session_dir_needs_no_checkout_for_a_provisioned_project(
-    app_factory,
-) -> None:
-    app_factory()
-    with new_session() as db:
-        project = Project(name="p")
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-
-        path = create_session_dir(project, uuid.uuid4())
-
-        assert path.is_dir()
-        assert not (project_dir(project) / ".git").exists()
-
-
-def test_create_session_dir_works_on_a_registered_directory(registered_env) -> None:
-    _db, _user, project = registered_env
-    sid = uuid.uuid4()
-
-    path = create_session_dir(project, sid)
-
-    assert path == Path(project.path) / ".pypsa-app" / "sessions" / str(sid)
-    assert path.is_dir()
-
-
-# --- bundle runs -------------------------------------------------------------
-
-
-def test_bundle_run_reldir_renders_the_posix_relpath() -> None:
-    sid = uuid.uuid4()
-
-    assert bundle_run_reldir(sid, 3) == f".pypsa-app/sessions/{sid}/runs/3"
-
-
-def test_bundle_run_dir_creates_it_under_the_session(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-
-    path = bundle_run_dir(project, sid, 1)
-
-    assert path == session_dir(project, sid) / SESSION_RUNS_DIR / "1"
-    assert path.is_dir()
-
-
-def test_bundle_run_dir_refuses_a_checkout_less_provisioned_project(
-    app_factory,
-) -> None:
-    app_factory()
-    with new_session() as db:
-        project = Project(name="p")
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-
-        with pytest.raises(WorkflowNotReadyError):
-            bundle_run_dir(project, uuid.uuid4(), 1)
-
-
-def test_next_bundle_run_index_is_one_when_none_exist(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-
-    assert next_bundle_run_index(project, sid) == 1
-
-
-def test_next_bundle_run_index_is_max_plus_one_with_gaps(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-    bundle_run_dir(project, sid, 1)
-    bundle_run_dir(project, sid, 4)
-
-    assert next_bundle_run_index(project, sid) == 5
 
 
 # --- listing --------------------------------------------------------------
@@ -849,65 +582,33 @@ def test_write_over_the_limit_raises_and_leaves_no_file(store_env) -> None:
     assert not (project_dir(project) / "data" / "big.bin").exists()
 
 
-# --- wiring ---------------------------------------------------------------
+# --- top-level symlinks and the bare guard ----------------------------------
 
 
-def test_create_project_route_leaves_only_the_app_dir(app_factory) -> None:
-    app = app_factory((projects_router, "/projects"))
-    client = TestClient(app)
-
-    response = client.post("/projects/", json={"name": "fresh"})
-
-    assert response.status_code == 201
-    project_id = response.json()["id"]
-    workdir = settings.projects_path / project_id
-    # The app-owned container exists the moment the row does, no clone needed.
-    assert (workdir / ".pypsa-app" / "project.json").is_file()
-    # But no workflow content yet, the clone still needs an empty-of-repo target.
-    assert not (workdir / ".git").exists()
-
-
-async def test_cascade_delete_removes_the_workdir(nc_workdir_env) -> None:
-    db, _user, project, _source = nc_workdir_env
-    convert_project_source(project, "results/net.nc")
-    db.commit()
-    workdir = project_dir(project)
-
-    await delete_project_cascade(project, db, BackendRegistry())
-
-    assert not workdir.exists()
-
-
-def test_delete_project_dir_leaves_a_registered_directory_in_place(
-    registered_env,
+def test_top_level_symlinks_lists_a_root_link_and_not_a_nested_one(
+    store_env, tmp_path: Path
 ) -> None:
-    _db, _user, project = registered_env
-    ensure_app_dir(project)
+    _db, _user, project = store_env
+    root = project_dir(project)
+    target = tmp_path / "shared"
+    target.mkdir()
+    (root / "results").symlink_to(target)
     put_file(project, "Snakefile")
+    (root / "sub").mkdir()
+    (root / "sub" / "inner").symlink_to(target)
 
-    delete_project_dir(project)
-
-    assert (Path(project.path) / "Snakefile").exists()
-    assert (Path(project.path) / ".pypsa-app" / "project.json").exists()
+    assert top_level_symlinks(project) == ["results"]
 
 
-async def test_cascade_delete_keeps_a_registered_directory(
-    registered_env, nc_file: Path
+def test_visible_key_resolution_allows_a_missing_key_only_when_not_required(
+    store_env,
 ) -> None:
-    db, _user, project = registered_env
-    ensure_app_dir(project)
-    source = Path(project.path) / "results" / "net.nc"
-    source.parent.mkdir(parents=True)
-    shutil.copy(nc_file, source)
-    convert_project_source(project, "results/net.nc")
-    promoted = Path(project.path) / "results" / "net.record"
-    db.commit()
-    owned = Path(project.path)
+    _db, _user, project = store_env
 
-    await delete_project_cascade(project, db, BackendRegistry())
-
-    assert owned.is_dir()  # noqa: ASYNC240 single cheap local-FS stat
-    assert source.exists()
-    assert (owned / ".pypsa-app" / "project.json").exists()
-    # A file inside the user's directory is never unlinked, only forgotten.
-    assert promoted.exists()
+    assert resolve_visible(project, "new/file.txt", must_exist=False) == (
+        project_dir(project).resolve() / "new" / "file.txt"
+    )
+    with pytest.raises(NotFoundError):
+        resolve_visible(project, "new/file.txt", must_exist=True)
+    with pytest.raises(NotFoundError):
+        resolve_visible(project, ".git/config", must_exist=False)

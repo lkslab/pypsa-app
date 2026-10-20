@@ -15,7 +15,6 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError, ErrorCode, UnprocessableError
-from pypsa_app.backend.kernel import workdir as project_workdir
 from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
@@ -24,6 +23,7 @@ from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.tasks.queue import latest_task, queue_task, task_status
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
+from pypsa_app.backend.workdir import paths as workdir_paths
 from pypsa_app.backend.workflows.profile import (
     get_profile,
     profile_for_url,
@@ -63,9 +63,9 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
         if project is None:
             msg = f"project {project_id} not found"
             raise ValueError(msg)
-        dest = project_workdir.project_dir(project)
+        dest = workdir_paths.project_dir(project)
 
-    if project_workdir.is_checkout(dest):
+    if workdir_paths.is_checkout(dest):
         sha = workdir_git.head_sha_at(dest)
         if sha is not None:
             with new_session() as db:
@@ -81,13 +81,13 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
                     db.commit()
             return sha
 
-    if not project_workdir.dir_holds_only_app_dir(dest):
+    if not workdir_paths.dir_holds_only_app_dir(dest):
         msg = "project directory already contains files"
         raise ConflictError(msg)
 
     workdir_git.clone_repo(url, dest, ref)
-    project_workdir.exclude_app_dir(dest)
-    project_workdir.ensure_app_dir(project)
+    workdir_paths.exclude_app_dir(dest)
+    workdir_paths.ensure_app_dir(project)
 
     sha = workdir_git.head_sha_at(dest)
     if sha is None:
@@ -127,7 +127,7 @@ async def workflow_status(db: Session, project: Project) -> WorkflowStatusRespon
     Otherwise a queued or running clone task maps to `cloning`, a failed or cancelled
     one to `failed` with its error, and a succeeded one or none to `absent`.
     """
-    if project_workdir.has_workflow(project):
+    if workdir_paths.has_workflow(project):
         # An unborn HEAD (a registered project's bare `git init` dir) or a
         # checkout damaged on disk after the row was written both raise
         # here; either way there's no branch to report.
@@ -245,7 +245,7 @@ async def prepare_workflow_clone(
         raise WorkflowReadyError
     if info.status == "cloning":
         msg = "workflow clone already running"
-        raise project_workdir.WorkflowNotReadyError(msg)
+        raise workdir_paths.WorkflowNotReadyError(msg)
     return resolve_workflow_selection(workflow, ref)
 
 

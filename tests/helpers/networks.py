@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import uuid
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.error import HTTPError
@@ -16,17 +18,17 @@ import pandas as pd
 import pypsa
 import pypsa.examples
 from pypsa.network.names import unchecked_names
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.record import (
-    RECORD_FORMAT,
-    ConversionStamp,
-    _stamp_manifest,
+from pypsa_app.backend.database import db_now, new_session
+from pypsa_app.backend.models import NetworkSourceVerdict, Project, User
+from pypsa_app.backend.workdir.networks import conversion_staging_root
+from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.backend.workdir.record import (
+    convert_to_record,
+    read_stamp,
     write_network_record,
 )
-from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.models import Project, User
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_project
 from tests.helpers.waiting import wait_for
@@ -351,9 +353,6 @@ def add_network(
     output, so `run_networks` lists it.
     """
     rel = rel or f"networks/{name}-{uuid.uuid4().hex[:8]}.record"
-    n = pypsa.Network(name=name)
-    n.add("Bus", "b")
-    add_record_network(project, rel, n)
     stamp_record(project, rel, name=name, run_id=source_run_id)
     return rel
 
@@ -361,16 +360,34 @@ def add_network(
 def stamp_record(
     project: Project, rel: str, *, name: str, run_id: uuid.UUID | None = None
 ) -> None:
-    """Stamp the record at ``rel`` the way a conversion would."""
-    _stamp_manifest(
-        project_dir(project) / rel,
-        ConversionStamp(
-            format=RECORD_FORMAT,
-            name=name,
+    """Convert a one-bus network named ``name`` into a stamped record at ``rel`` through
+    `convert_to_record`."""
+    n = pypsa.Network(name=name)
+    n.add("Bus", "b")
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / f"{name}.nc"
+        n.export_to_netcdf(source)
+        convert_to_record(
+            source,
+            project_dir(project) / rel,
+            staging_root=conversion_staging_root(project),
             origin="converted",
-            run_id=str(run_id) if run_id else None,
-        ),
-    )
+            source_path=None,
+            run_id=run_id,
+            display_name=source.name,
+            replace=True,
+        )
+
+
+def corrupt_stamp(record_dir: Path, value: object) -> None:
+    """Replace the record's stored stamp with the malformed ``value``, asserting
+    `read_stamp` saw the change."""
+    before = read_stamp(record_dir)
+    manifest = record_dir / "manifest.json"
+    data = json.loads(manifest.read_text())
+    data["meta"]["pypsa_app"] = value
+    manifest.write_text(json.dumps(data))
+    assert read_stamp(record_dir) != before
 
 
 @dataclass(frozen=True)
@@ -474,3 +491,19 @@ def add_record_network(project: Project, rel: str, network: pypsa.Network) -> st
     dest.parent.mkdir(parents=True, exist_ok=True)
     write_network_record(network, dest)
     return rel
+
+
+def age_verdict(db: Session, project: Project, path: str) -> None:
+    """Make the transient verdict on ``path`` due for its retry now.
+
+    The database clock cannot be monkeypatched, so a test ages the row instead.
+    """
+    db.execute(
+        update(NetworkSourceVerdict)
+        .where(
+            NetworkSourceVerdict.project_id == project.id,
+            NetworkSourceVerdict.path == path,
+        )
+        .values(retry_at=db_now(timedelta(seconds=-1)))
+    )
+    db.commit()

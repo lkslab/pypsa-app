@@ -12,34 +12,37 @@ import logging
 import time
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
-from uuid import UUID
 
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.kernel import workdir
-from pypsa_app.backend.models import Project, TaskStatus
+from pypsa_app.backend.models import NetworkSourceVerdict, Project, TaskStatus
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.services.networks.store import (
     drop_orphans,
     mark_interrupted,
     scan_project_networks,
 )
+from pypsa_app.backend.services.networks.verdicts import read_verdicts
 from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.services.tasks.queue import (
     TERMINAL,
     enqueue_task,
     queue_task,
-    tasks_by_ids,
+    upload_tasks,
 )
+from pypsa_app.backend.workdir import networks as workdir_networks
+from pypsa_app.backend.workdir import uploads as workdir_uploads
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.kernel.workdir import ScannedSource
     from pypsa_app.backend.models import User
     from pypsa_app.backend.schemas.task import TaskQueuedResponse
+    from pypsa_app.backend.workdir.networks import ScannedSource
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +71,12 @@ def _enqueue_convert(
 
 
 async def _queue(project: Project, sources: list[ScannedSource]) -> None:
-    verdicts = await run_in_threadpool(workdir.read_network_state, project)
+
+    def _read() -> dict[str, NetworkSourceVerdict]:
+        with new_session() as db:
+            return read_verdicts(db, project)
+
+    verdicts = await run_in_threadpool(_read)
     for source in sources:
         verdict = verdicts.get(source.path)
         attempts = (
@@ -102,9 +110,9 @@ async def list_networks(db: Session, project: Project) -> ProjectNetworkListResp
 
     def _scan() -> tuple[list[NetworkEntry], list[ScannedSource]]:
         live = live_run(db, project) is not None
-        listing = scan_project_networks(project, live=live)
+        listing = scan_project_networks(db, project, live=live)
         if not live:
-            drop_orphans(project, listing)
+            drop_orphans(db, project, listing)
         return listing.entries, listing.to_queue
 
     entries, to_queue = await run_in_threadpool(_scan)
@@ -115,34 +123,37 @@ async def list_networks(db: Session, project: Project) -> ProjectNetworkListResp
     )
 
 
-def _read_tasks(task_ids: list[UUID]) -> dict[UUID, TaskStatus]:
+def _upload_task_statuses(project_id: UUID) -> dict[str, TaskStatus]:
+    # Its own session, since the caller's may hold an uncommitted write that a second
+    # writer would block on.
     with new_session() as db:
-        return {t.id: t.status for t in tasks_by_ids(db, task_ids).values()}
+        return upload_tasks(db, project_id)
 
 
 async def _uploading(project: Project) -> list[NetworkEntry]:
     """Entries for the uploads still converting, collecting the staging of any whose
     task ended without cleaning up.
     """
-    staged = await run_in_threadpool(workdir.list_staged_uploads, project)
-    task_ids = [UUID(upload.task_id) for upload in staged if upload.task_id]
-    statuses = await run_in_threadpool(_read_tasks, task_ids) if task_ids else {}
+    staged = await run_in_threadpool(workdir_uploads.list_staged_uploads, project)
+    if not staged:
+        return []
+    statuses = await run_in_threadpool(_upload_task_statuses, project.id)
     now = time.time()
     entries: list[NetworkEntry] = []
     for upload in staged:
-        status = statuses.get(UUID(upload.task_id)) if upload.task_id else None
-        # No task was queued within the grace period, or its row is gone.
-        orphaned = (
-            upload.task_id is None and now - upload.staged_at > STAGED_GRACE
-        ) or (upload.task_id is not None and status is None)
-        if orphaned or (status is not None and status in TERMINAL):
+        status = statuses.get(upload.upload_id)
+        # Terminal, or no task row within the grace period (never queued, or gone).
+        orphaned = (status is None and now - upload.staged_at > STAGED_GRACE) or (
+            status is not None and status in TERMINAL
+        )
+        if orphaned:
             await run_in_threadpool(
-                workdir.drop_staged_upload, project, upload.upload_id
+                workdir_uploads.drop_staged_upload, project, upload.upload_id
             )
             continue
         entries.append(
             NetworkEntry(
-                path=f"{workdir.UPLOADS_DIR}/{upload.filename}",
+                path=workdir_networks.upload_listing_rel(upload.filename),
                 state="converting",
                 name=PurePosixPath(upload.filename).stem,
                 origin="upload",
@@ -183,11 +194,8 @@ async def queue_upload(
                 payload={**payload, "url": url},
             )
     except Exception:
-        await run_in_threadpool(workdir.drop_staged_upload, project, upload_id)
+        await run_in_threadpool(workdir_uploads.drop_staged_upload, project, upload_id)
         raise
-    await run_in_threadpool(
-        workdir.set_staged_upload_task, project, upload_id, queued.task_id
-    )
     return queued
 
 
@@ -205,9 +213,11 @@ async def queue_due_conversions(project_id: UUID) -> None:
                 msg = "Project not found"
                 raise NotFoundError(msg)
             live = live_run(db, project) is not None
-            listing = scan_project_networks(project, live=live)
+            listing = scan_project_networks(db, project, live=live)
             if not live:
-                drop_orphans(project, listing)
+                drop_orphans(db, project, listing)
+            # A verdict write committed the session and expired the project.
+            db.refresh(project)
             db.expunge(project)
             return project, listing.to_queue
 

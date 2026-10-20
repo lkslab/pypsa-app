@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 import duckdb
+import pypsa
 from datarecord import Record, connect
 
 from recordstats.errors import CorruptRecordError, StaleRecordError
@@ -80,3 +81,17 @@ def open_record(path: Path) -> Record:
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=_EXPERIMENTAL, category=UserWarning)
         return Record.at(str(path), connect())
+
+
+def load_network(path: Path) -> pypsa.Network:
+    """Materialise the whole record at `path` as a `pypsa.Network`."""
+    record = open_record(path)
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore", message=_EXPERIMENTAL, category=UserWarning
+            )
+            return pypsa.Network.from_datarecord(record)
+    except Exception as exc:
+        msg = "the stored network could not be read"
+        raise CorruptRecordError(msg) from exc

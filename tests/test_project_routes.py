@@ -27,11 +27,6 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.utils.streaming import file_download_response
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ErrorCode, NotFoundError, UnprocessableError
-from pypsa_app.backend.kernel.workdir import (
-    project_dir,
-    report_file_path,
-    write_report_file,
-)
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -53,6 +48,11 @@ from pypsa_app.backend.services.projects.workflow import (
     default_workflow_url,
 )
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.paths import (
+    project_dir,
+    report_file_path,
+    write_report_file,
+)
 from pypsa_app.backend.workflows.profile import PROFILES
 from tests.helpers.git import git, mark_checkout
 from tests.helpers.jobs import drain_jobs

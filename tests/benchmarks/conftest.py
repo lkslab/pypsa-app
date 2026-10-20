@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from pypsa_app.backend.kernel.record import load_source_network, write_network_record
+from pypsa_app.backend.workdir.record import load_source_network, write_network_record
 from tests.benchmarks.budgets import BUDGETS
 from tests.helpers import bench
 from tests.helpers.scale_network import scale_record_fixture

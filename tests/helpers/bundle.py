@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 import yaml
 from sqlalchemy import select
 
-from pypsa_app.backend.kernel.workdir import bundle_run_dir, bundle_run_reldir
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -23,6 +22,11 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
     User,
+)
+from pypsa_app.backend.workdir.paths import (
+    MANIFEST_NAME,
+    bundle_run_file,
+    bundle_run_reldir,
 )
 
 if TYPE_CHECKING:
@@ -122,7 +126,7 @@ def write_manifest(
         "verify": verify,
         "created": "2026-01-01T00:00:00+00:00",
     }
-    path = bundle_run_dir(project, session_id, index) / "manifest.json"
+    path = bundle_run_file(project, session_id, index, MANIFEST_NAME)
     path.write_text(json.dumps(manifest))
 
 

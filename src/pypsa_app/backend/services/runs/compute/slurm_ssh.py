@@ -44,7 +44,6 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.kernel.layout import escape_pattern
 from pypsa_app.backend.process.command import run_git
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
@@ -66,6 +65,8 @@ from pypsa_app.backend.services.runs.compute.ssh import (
     SSH_TRANSPORT_FAILURE_EXIT,
     SshSession,
 )
+from pypsa_app.backend.workdir.layout import escape_pattern
+from pypsa_app.backend.workdir.record import RECORD_SUFFIX
 from pypsa_app.backend.workflows.profile import profile_for_url
 from runner import control
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
@@ -96,9 +97,9 @@ logger = logging.getLogger(__name__)
 # mirror. Root-anchored except `*.record/`: converted records are hub-side
 # state at any depth, rebuilt from the pulled sources.
 SYNC_EXCLUDES: tuple[str, ...] = (
-    "*.record/",
+    f"*{RECORD_SUFFIX}/",
     "/.pixi/",
-    "/.pypsa-app/",
+    f"/{control.APP_DIR}/",
     "/.snakemake/conda/",
     "/.snakemake/conda-archive/",
     "/.snakemake/locks/",
@@ -895,7 +896,8 @@ class SlurmSshComputeBackend:
         )
         command = (
             f"find {shlex.quote(mirror)} -type l "
-            "-not -path '*/.snakemake/*' -not -path '*/.pypsa-app/*' "
+            "-not -path '*/.snakemake/*' "
+            f"-not -path '*/{control.APP_DIR}/*' "
             f"-not -path '*/.pixi/*' {prunes}-printf '%P\\t%T@\\n'"
         )
         result = self._session.run(command, timeout=_PULL_TIMEOUT)

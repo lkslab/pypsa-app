@@ -6,17 +6,15 @@ from pathlib import Path
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.kernel.layout import (
+from pypsa_app.backend.models import Project
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.layout import (
     LAYOUT_FILE,
     escape_pattern,
     parse_layout,
 )
-from pypsa_app.backend.kernel.workdir import (
-    project_dir,
-    read_workflow_layout,
-)
-from pypsa_app.backend.models import Project
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.backend.workdir.tree import read_workflow_layout
 
 
 def test_empty_file_is_a_declared_empty_layout() -> None:

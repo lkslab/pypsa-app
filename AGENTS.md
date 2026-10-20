@@ -68,10 +68,15 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
   service acts without an `Access`.
 - `src/recordstats` (standalone, like `runner`) owns read-side record opening, the SQL views over
   an opened record, the statistics vocabulary the agent imports and the read errors the backend maps
-  to statuses (`RECORDSTATS_STATUS`). `backend/kernel/record.py` is the write-side door (conversion,
+  to statuses (`RECORDSTATS_STATUS`). `backend/workdir/record.py` is the write-side door (conversion,
   stamps); nothing else imports datarecord (`record-doors`; ruff `TID251` bans
   `pypsa.network.io.datarecord` outside those two).
-- `backend/kernel/workdir.py` is the only module that touches workdir paths.
+- `backend/workdir/` is the one package that names the project root, the containment guard and the
+  app's on-disk layout (`.pypsa-app/`, `*.record/`, `networks/`). Others do I/O on the paths it
+  returns and read the checkout's own files under a root they were handed, never joining into the
+  layout or restating its names. The runner and the exec host build control dirs under their own
+  `APP_DIR` contract. Two containment guards exist by design: the app's (`workdir.tree`) and the
+  runner's. `tests/test_layering.py` enforces it.
 - A new model-facing tool must meet the typed-tool criterion in docs/agent.md; otherwise it is skill
   text plus exec.
 - Agent tools write project paths through the executor seam (`Executor.write_text`, or `stage` for

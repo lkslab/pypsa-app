@@ -17,12 +17,12 @@ import pypsa
 import pytest
 
 from pypsa_app.backend.errors import DomainError, UnprocessableError, recordstats_status
-from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.sources.attribute import (
     _step_typing,
     _zero_noise,
 )
+from pypsa_app.backend.workdir.record import write_network_record
 from recordstats.errors import RecordStatsError
 from tests.charts.helpers import render_spec
 from tests.helpers.networks import (

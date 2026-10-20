@@ -19,7 +19,6 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.kernel.workdir import WorkflowNotReadyError
 from pypsa_app.backend.models import User, UserStatus
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
@@ -38,6 +37,7 @@ from pypsa_app.backend.services.agent.results import (
     AgentWorkflowClonedResponse,
 )
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
+from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
 from runner.envstore import EnvInstallError
 from runner.percall.executor import (
     ExecResult,

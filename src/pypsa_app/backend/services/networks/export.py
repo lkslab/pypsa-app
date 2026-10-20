@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING
 from starlette.background import BackgroundTask
 from starlette.responses import FileResponse
 
-from pypsa_app.backend.kernel.record import build_network
 from pypsa_app.backend.services.networks.store import require_network
+from recordstats.record import load_network
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -36,7 +36,7 @@ def export_netcdf(record_dir: Path) -> Path:
 
     Built fresh on every call. The caller owns the file and must unlink it.
     """
-    network = build_network(record_dir)
+    network = load_network(record_dir)
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as tmp:
         tmp_path = Path(tmp.name)
     try:

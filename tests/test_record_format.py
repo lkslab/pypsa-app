@@ -17,9 +17,9 @@ import pypsa
 import pytest
 
 from pypsa_app.backend.errors import recordstats_status
-from pypsa_app.backend.kernel.record import build_network, write_network_record
+from pypsa_app.backend.workdir.record import write_network_record
 from recordstats.errors import StaleRecordError
-from recordstats.record import LONG_COLUMNS, open_record
+from recordstats.record import LONG_COLUMNS, load_network, open_record
 from recordstats.views import record_sql
 from tests.helpers.networks import dispatch_network, example_network, solved
 
@@ -185,7 +185,7 @@ def test_eur_mini_imports_with_the_names_pypsa_gives_on_load(tmp_path: Path) -> 
             names = sql.query(f"SELECT name FROM {sql.static(c.name)}")
             assert sorted(names["name"]) == sorted(c.static.index), c.name
 
-    assert list(build_network(path).buses.index) == list(n.buses.index)
+    assert list(load_network(path).buses.index) == list(n.buses.index)
 
 
 def test_scigrid_de_imports_with_the_names_pypsa_gives_on_load(tmp_path: Path) -> None:
@@ -210,7 +210,7 @@ def test_the_committed_scigrid_seed_round_trips(tmp_path: Path) -> None:
     n = pypsa.Network(SCIGRID_SEED)
     path = _record(n, tmp_path)
 
-    back = build_network(path)
+    back = load_network(path)
     assert set(back.buses.index) == set(n.buses.index)
     assert set(back.lines.index) == set(n.lines.index)
     assert len(back.snapshots) == len(n.snapshots)
@@ -257,9 +257,9 @@ def test_a_manifest_without_pypsa_meta_is_stale(tmp_path: Path) -> None:
         pass
 
 
-def test_a_record_round_trips_through_build_network(tmp_path: Path) -> None:
+def test_a_record_round_trips_through_load_network(tmp_path: Path) -> None:
     n = solved(dispatch_network())
-    built = build_network(_record(n, tmp_path))
+    built = load_network(_record(n, tmp_path))
 
     assert list(built.buses.index) == list(n.buses.index)
     assert built.objective == pytest.approx(n.objective)

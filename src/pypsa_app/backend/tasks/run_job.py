@@ -29,7 +29,6 @@ from sqlalchemy import select
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError, NotFoundError, UnavailableError
-from pypsa_app.backend.kernel.workdir import exclude_app_dir, project_dir
 from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
 from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.runs import storage
@@ -54,6 +53,7 @@ from pypsa_app.backend.services.runs.status import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.scope import job_scope
+from pypsa_app.backend.workdir.paths import exclude_app_dir, is_checkout, project_dir
 from runner.events import SCHEMA_VERSION, parse_events
 from runner.models import JobCreate
 
@@ -232,7 +232,7 @@ def prepare(spec: RunSpec) -> None:
     A run that finds no clone fails preparation, the clone task is the only clone-maker.
     A registered project's directory runs as-is.
     """
-    if not (spec.workdir / ".git").is_dir():
+    if not is_checkout(spec.workdir):
         if spec.in_place:
             msg = f"project directory is not a git repository: {spec.workdir}"
         else:

@@ -12,7 +12,6 @@ from sqlalchemy import select
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.workdir import has_workflow
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentRun,
@@ -54,6 +53,7 @@ from pypsa_app.backend.services.projects.git import (
     snapshot_tree,
 )
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
+from pypsa_app.backend.workdir.paths import has_workflow
 
 if TYPE_CHECKING:
     import uuid

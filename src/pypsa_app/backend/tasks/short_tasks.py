@@ -10,7 +10,6 @@ from typing import Any
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.kernel.workdir import drop_staged_upload
 from pypsa_app.backend.models import Project, TaskKind
 from pypsa_app.backend.services.networks.store import (
     convert_project_source,
@@ -18,6 +17,7 @@ from pypsa_app.backend.services.networks.store import (
     download_upload,
 )
 from pypsa_app.backend.services.projects.workflow import clone_workflow
+from pypsa_app.backend.workdir.uploads import drop_staged_upload
 
 TaskBody = Callable[[dict[str, Any]], Any]
 

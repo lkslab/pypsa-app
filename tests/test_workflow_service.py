@@ -15,10 +15,6 @@ import pytest
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError, UnprocessableError
-from pypsa_app.backend.kernel.workdir import (
-    has_workflow,
-    project_dir,
-)
 from pypsa_app.backend.models import Project, Task, TaskStatus
 from pypsa_app.backend.services.projects.workflow import (
     clone_workflow,
@@ -27,6 +23,7 @@ from pypsa_app.backend.services.projects.workflow import (
     workflow_status,
 )
 from pypsa_app.backend.settings import Settings, settings
+from pypsa_app.backend.workdir.paths import has_workflow, project_dir
 from pypsa_app.backend.workflows.profile import PROFILES
 from tests.helpers.git import git, mark_checkout
 

@@ -224,7 +224,7 @@ type = "layers"
 layers = [
     "pypsa_app.backend.api : pypsa_app.backend.agent",
     "pypsa_app.backend.services : pypsa_app.backend.tasks",
-    "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
+    "pypsa_app.backend.workdir : pypsa_app.backend.schemas",
     "pypsa_app.backend.jobs : pypsa_app.backend.liveness",
     "pypsa_app.backend.database | pypsa_app.backend.models",
     "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge",
@@ -261,7 +261,7 @@ forbidden_modules = [
     "pypsa_app.backend.services",
     "pypsa_app.backend.tasks",
     "pypsa_app.backend.api",
-    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.workdir",
     "pypsa_app.backend.auth",
     "pypsa_app.backend.permissions",
     "pypsa_app.backend.policy",
@@ -279,13 +279,13 @@ name = "routes-stay-thin"
 type = "forbidden"
 source_modules = ["pypsa_app.backend.api.routes"]
 forbidden_modules = [
-    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.workdir",
     "pypsa_app.backend.settings",
     "pathlib",
     "os",
     "tempfile",
 ]
-# Direct imports only: a route reaches the kernel, settings and the filesystem
+# Direct imports only: a route reaches the workdir package, settings and the filesystem
 # through a service.
 allow_indirect_imports = true
 ignore_imports = [
@@ -300,7 +300,7 @@ source_modules = ["pypsa_app", "agent_contract", "runner"]
 forbidden_modules = ["datarecord"]
 # Direct imports only: recordstats owns the read-side door, and consumers reach it.
 allow_indirect_imports = true
-ignore_imports = ["pypsa_app.backend.kernel.record -> datarecord"]
+ignore_imports = ["pypsa_app.backend.workdir.record -> datarecord"]
 
 
 [[tool.importlinter.contracts]]
@@ -366,7 +366,7 @@ forbidden_modules = [
     "pypsa_app.backend.database",
     "pypsa_app.backend.models",
     "pypsa_app.backend.auth",
-    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.workdir",
     "pypsa_app.backend.process",
 ]
 allow_indirect_imports = true
@@ -484,7 +484,7 @@ ignore = [
 # Relative imports are the only form that resolves both in-repo and deployed.
 "src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = ['TID252']
 "src/recordstats/**" = ['TID251']
-"src/pypsa_app/backend/kernel/record.py" = ['TID251']
+"src/pypsa_app/backend/workdir/record.py" = ['TID251']
 "tests/**" = ['TID251']
 
 [tool.ruff.lint.pylint]
@@ -494,5 +494,5 @@ max-args = 7
 ban-relative-imports = "all"
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"pypsa.network.io.datarecord".msg = "Only kernel/record.py and recordstats touch the datarecord format."
+"pypsa.network.io.datarecord".msg = "Only workdir/record.py and recordstats touch the datarecord format."
 "fastapi.HTTPException".msg = "Raise a DomainError subclass (backend/errors.py); only the API layer speaks HTTP."

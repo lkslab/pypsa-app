@@ -10,10 +10,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
-from pypsa_app.backend.kernel.workdir import (
-    project_dir,
-    session_dir,
-)
 from pypsa_app.backend.models import ProjectRole, RunStatus
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.referee.bundle import check_bundle
@@ -32,6 +28,11 @@ from pypsa_app.backend.services.agent.stage import (
 )
 from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.paths import (
+    project_dir,
+    session_dir,
+    session_file_path,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -56,7 +57,7 @@ def read_artifact(session: AgentSession, name: str) -> str:
     bundle write, so a missing one is an error rather than a blank file.
     """
     _require_known(name)
-    path = session_dir(session.project, session.id) / name
+    path = session_file_path(session.project, session.id, name)
     if path.is_file():
         return path.read_text()
     if name == "bundle.yaml":
@@ -78,7 +79,7 @@ def peek_artifact(session: AgentSession, name: str) -> ArtifactContent:
     if name not in ARTIFACT_NAMES:
         msg = "Unknown artifact"
         raise NotFoundError(msg)
-    path = session_dir(session.project, session.id) / name
+    path = session_file_path(session.project, session.id, name)
     if not path.is_file():
         msg = f"{name} does not exist yet"
         raise NotFoundError(msg)
@@ -113,15 +114,19 @@ def write_artifact(
     """
     require(access, ProjectRole.EDITOR)
     _require_known(name)
-    sdir = session_dir(session.project, session.id)
+    path = session_file_path(session.project, session.id, name)
     if name == "specs.yaml":
         stage = session_stage(db, session)
         refusal = runs_rewrite(read_artifact(session, name), content)
         if refusal is not None:
             raise UnprocessableError(refusal)
-        (sdir / name).write_text(content)
-        return check_specs(sdir, stage, effective_profile(session.project))
-    (sdir / name).write_text(content)
+        path.write_text(content)
+        return check_specs(
+            session_dir(session.project, session.id),
+            stage,
+            effective_profile(session.project),
+        )
+    path.write_text(content)
     return _check_bundle(session, content)
 
 

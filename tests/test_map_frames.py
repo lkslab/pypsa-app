@@ -162,13 +162,11 @@ def test_a_missing_record_reads_as_gone(dispatched: Dispatched) -> None:
 def test_reading_frames_never_builds_the_network(
     dispatched: Dispatched, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The frames route reads the record through the SQL door, never through a
-    full `pypsa.Network` build.
+    """The frames route reads the record through the SQL door, never a full
+    `pypsa.Network` build.
 
-    Patches the deepest build seam, `pypsa.Network.from_datarecord` itself,
-    rather than `build_network`: callers import `build_network` by name, so a
-    patch on the module attribute never reaches that already-bound reference.
-    Every path that builds a network ends up calling the classmethod.
+    Patches `pypsa.Network.from_datarecord`, since `load_network` is imported by name
+    and a module patch misses it.
     """
 
     def _boom(record: object) -> pypsa.Network:

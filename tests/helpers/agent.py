@@ -17,7 +17,6 @@ from pypsa_app.backend.agent import tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -32,7 +31,11 @@ from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn import ModelConfig, MonitorContext, ProjectDirInfo
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
-from pypsa_app.backend.services.agent.turn_input import TurnInput, build_turn_input
+from pypsa_app.backend.services.agent.turn_input import (
+    TurnInput,
+    build_turn_input,
+    project_networks_payload,
+)
 from pypsa_app.backend.services.agent.turn_open import (
     open_interactive_turn,
     open_regenerate_turn,
@@ -40,6 +43,7 @@ from pypsa_app.backend.services.agent.turn_open import (
 from pypsa_app.backend.services.agent.turn_sink import NewPart
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.backend.workdir.paths import create_session_dir
 from runner.envstore import EnvRef
 from runner.percall.executor import Executor, LocalExecutor
 from tests.helpers.agent_monitors import add_session
@@ -234,7 +238,8 @@ def turn_input_for(
     if skills is not None:
         session.skills = skills
         db.commit()
-    return build_turn_input(db, queue_turn(db, session, status=MessageStatus.ERROR))
+    message = queue_turn(db, session, status=MessageStatus.ERROR)
+    return build_turn_input(db, message, project_networks_payload(session.project))
 
 
 def seed_turn(

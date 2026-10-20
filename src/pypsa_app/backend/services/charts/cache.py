@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.kernel.record import record_version
 from pypsa_app.backend.schemas.charts import ChartSpec
 from pypsa_app.backend.services.charts.spec import ENGINE_SALT
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.record import record_version
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence

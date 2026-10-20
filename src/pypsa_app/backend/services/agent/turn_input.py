@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import TypeAdapter
 
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError, UnavailableError
-from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import AgentMessage, AgentSession, Project, User
 from pypsa_app.backend.schemas.agent import AgentMessageParts, MessagePart
 from pypsa_app.backend.schemas.turn import (
@@ -41,6 +41,7 @@ from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.profile import resolve_workflow
 from runner.percall.models import ExecConfig
 
@@ -127,12 +128,13 @@ def exec_payload() -> dict[str, Any] | None:
 def project_networks_payload(project: Project) -> list[dict[str, str]]:
     """A project's ready networks keyed by record path, as the agent-facing list.
 
-    Shared with the report cell runs, which need the same list for a script's
-    read-only record mounts. A converting or failed source has no record yet
-    and is left out.
+    The scan commits verdicts on its own session, so a caller holding a write lock must
+    call it first.
     """
     payload: list[dict[str, str]] = []
-    for entry in scan_project_networks(project, live=True).entries:
+    with new_session() as scan_db:
+        entries = scan_project_networks(scan_db, project, live=True).entries
+    for entry in entries:
         if entry.state != "ready":
             continue
         # A record deleted since the scan drops its entry, not the payload.
@@ -170,11 +172,11 @@ def backends_payload(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:
 _HISTORY = TypeAdapter(list[HistoryEntry])
 
 
-def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
-    """Assemble the input of the turn ``message`` (its assistant row) opens.
-
-    Claims any settled monitor the prompt does not carry yet, so the caller commits.
-    """
+def build_turn_input(
+    db: Session, message: AgentMessage, networks: list[dict[str, str]]
+) -> TurnInput:
+    """Assemble the input of the turn ``message`` opens, claiming any settled monitor,
+    so the caller commits."""
     session = db.get(AgentSession, message.session_id)
     if session is None:
         msg = "Session not found"
@@ -211,7 +213,7 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
                 "workflow_model": (workflow.model_id if workflow_url else None),
                 "profiled": workflow_url is not None and profile is not None,
                 "workdir": str(project_dir(project)) if project is not None else "",
-                "networks": project_networks_payload(project) if project else [],
+                "networks": networks,
                 "live_run_id": live_run_id(db, session.project_id),
                 "stage": session_stage(db, session),
             }

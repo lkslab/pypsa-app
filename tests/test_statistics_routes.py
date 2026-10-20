@@ -11,9 +11,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.statistics import router as statistics_router
-from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.services.statistics import service as statistics_service
+from pypsa_app.backend.workdir.paths import project_dir
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 from tests.helpers.networks import add_record_network, dispatch_network, solved

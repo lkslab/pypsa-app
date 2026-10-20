@@ -19,7 +19,11 @@ from pypsa_app.backend.models import AgentMessage, MessageStatus, ProjectRole
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.services.agent.access import resolve_turn_access
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
-from pypsa_app.backend.services.agent.turn_input import TurnInput, build_turn_input
+from pypsa_app.backend.services.agent.turn_input import (
+    TurnInput,
+    build_turn_input,
+    project_networks_payload,
+)
 from pypsa_app.backend.services.agent.turn_sink import interrupt_turn
 
 if TYPE_CHECKING:
@@ -72,6 +76,9 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
         except DomainError as e:
             return _refuse(db, message_id, e.detail)
 
+        # The scan commits on its own connection, which would wait on the claim's SQLite
+        # write lock.
+        networks = project_networks_payload(session.project)
         moved = cast(
             "CursorResult[Any]",
             db.execute(
@@ -89,7 +96,7 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
             return None
         db.refresh(row)
         try:
-            turn = build_turn_input(db, row)
+            turn = build_turn_input(db, row, networks)
         except DomainError as e:
             db.rollback()
             return _refuse(db, message_id, e.detail)

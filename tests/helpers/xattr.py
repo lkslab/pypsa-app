@@ -1,12 +1,4 @@
-"""Shared guest-stat xattr planting for tests exercising pseudo-symlinks.
-
-The microVM file layer records a guest-created symlink (or any other guest
-stat override) as a regular file carrying `user.msb.override_stat`
-(`pypsa_app.backend.kernel.guest_stat`). Planting one for real needs a real
-xattr, which Darwin (the dev host) has no `os.setxattr` for at all, so both
-`tests/test_guest_stat.py` and `tests/test_project_workdir_store.py` skip the
-same way through this one helper instead of each carrying its own copy.
-"""
+"""Shared guest-stat xattr planting, skipping where Darwin has no `os.setxattr`."""
 
 from __future__ import annotations
 
@@ -17,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.kernel.guest_stat import GUEST_STAT_XATTR
+from pypsa_app.backend.workdir.guest_stat import GUEST_STAT_XATTR
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -29,9 +21,13 @@ def plant_guest_stat(path: Path, *, uid: int, gid: int, mode: int) -> None:
     Skips outright on a platform with no `os.setxattr` (Darwin), and on a
     Linux filesystem that refuses xattrs (`OSError(ENOTSUP)`).
     """
+    plant_raw_guest_stat(path, struct.pack("<5I", 1, uid, gid, mode, 0))
+
+
+def plant_raw_guest_stat(path: Path, raw: bytes) -> None:
+    """Write ``raw`` as the guest-stat xattr on `path`, skipping where unsupported."""
     if not hasattr(os, "setxattr"):
         pytest.skip("platform has no os.setxattr (non-Linux)")
-    raw = struct.pack("<5I", 1, uid, gid, mode, 0)
     try:
         os.setxattr(path, GUEST_STAT_XATTR, raw, follow_symlinks=False)
     except OSError as exc:

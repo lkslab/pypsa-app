@@ -18,11 +18,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
-from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.map.metrics import (
     bus_energy_unit,
     transmission_carriers,
 )
+from pypsa_app.backend.workdir.record import write_network_record
 from recordstats.errors import RecordReadError
 from recordstats.views import record_sql
 from tests.helpers.networks import (
@@ -164,13 +164,11 @@ def test_a_missing_record_reads_as_gone(sited: Sited) -> None:
 def test_reading_metrics_never_builds_the_network(
     sited: Sited, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The metrics route reads the record through the SQL door, never through
-    a full `pypsa.Network` build.
+    """The metrics route reads the record through the SQL door, never a full
+    `pypsa.Network` build.
 
-    Patches the deepest build seam, `pypsa.Network.from_datarecord` itself,
-    rather than `build_network`: callers import `build_network` by name, so a
-    patch on the module attribute never reaches that already-bound reference.
-    Every path that builds a network ends up calling the classmethod.
+    Patches `pypsa.Network.from_datarecord`, since `load_network` is imported by name
+    and a module patch misses it.
     """
 
     def _boom(record: object) -> pypsa.Network:

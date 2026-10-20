@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0058
+Revision ID: 0059
 Revises:
-Create Date: 2026-10-20 09:43:35.791802
+Create Date: 2026-10-20 12:01:49.718040
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0058"
+revision: str = "0059"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -236,6 +236,37 @@ def upgrade() -> None:
         "federated_identities",
         ["user_id"],
         unique=False,
+    )
+    op.create_table(
+        "network_source_verdicts",
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("path", sa.String(length=1024), nullable=False),
+        sa.Column("size", sa.BigInteger(), nullable=False),
+        sa.Column("mtime_ns", sa.BigInteger(), nullable=False),
+        sa.Column(
+            "kind",
+            sa.Enum(
+                "failed",
+                "not_network",
+                name="verdictkind",
+                native_enum=False,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column(
+            "origin",
+            sa.Enum(
+                "converted", "upload", name="sourceorigin", native_enum=False, length=32
+            ),
+            nullable=False,
+        ),
+        sa.Column("detail", sa.Text(), nullable=True),
+        sa.Column("transient", sa.Boolean(), server_default=sa.false(), nullable=False),
+        sa.Column("attempts", sa.Integer(), server_default="1", nullable=False),
+        sa.Column("retry_at", sa.TIMESTAMP(), nullable=True),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("project_id", "path"),
     )
     op.create_table(
         "project_members",

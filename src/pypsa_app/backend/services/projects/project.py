@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import delete, func, select, update
@@ -14,12 +13,6 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.audit import audit_event
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.kernel.workdir import (
-    delete_project_dir,
-    delete_report_file,
-    delete_report_outputs,
-    ensure_app_dir,
-)
 from pypsa_app.backend.listing import (
     FieldMap,
     apply_filter_to_query,
@@ -61,10 +54,18 @@ from pypsa_app.backend.schemas.project import (
     ProjectUpdate,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
+from pypsa_app.backend.services.networks.verdicts import prune_verdicts
 from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.services.reports.report import report_network_paths
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.paths import (
+    delete_project_dir,
+    delete_report_file,
+    delete_report_outputs,
+    ensure_app_dir,
+    project_dir,
+)
 
 if TYPE_CHECKING:
     import uuid
@@ -169,6 +170,8 @@ def _delete_project_contents_sync(
     for run in contents.runs:
         control.delete_run(db, run, registry)
 
+    # Explicitly: SQLite does not enforce the FK cascade.
+    prune_verdicts(db, project, set())
     # Before the row goes, since resolving the workdir reads the project.
     delete_project_dir(project)
     db.delete(project)
@@ -521,7 +524,7 @@ def project_response(project: Project, access: Access) -> ProjectResponse:
         name=project.name,
         description=project.description,
         path=project.path,
-        path_missing=project.path is not None and not Path(project.path).is_dir(),
+        path_missing=project.path is not None and not project_dir(project).is_dir(),
         workflow_url=project.workflow_url,
         workflow_sha=project.workflow_sha,
         instance_visible=instance_visible_enabled and project.instance_visible,

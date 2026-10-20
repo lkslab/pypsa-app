@@ -18,13 +18,15 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.kernel import workdir
-from pypsa_app.backend.kernel.record import (
+from pypsa_app.backend.services.projects.project import create_project
+from pypsa_app.backend.workdir import networks as workdir_networks
+from pypsa_app.backend.workdir import paths as workdir_paths
+from pypsa_app.backend.workdir import uploads as workdir_uploads
+from pypsa_app.backend.workdir.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
     convert_to_record,
 )
-from pypsa_app.backend.services.projects.project import create_project
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -52,7 +54,7 @@ def open_network_file(db: Session, path: str | Path, user: User) -> Project:
         try:
             db.delete(project)
             db.commit()
-            workdir.delete_project_dir(project)
+            workdir_paths.delete_project_dir(project)
         except Exception:
             logger.warning(
                 "Failed to clean up project after failed file open",
@@ -69,17 +71,19 @@ def open_network_file(db: Session, path: str | Path, user: User) -> Project:
 
 
 def _convert_into(project: Project, path: Path) -> None:
-    workdir.exclude_records(project)
+    workdir_networks.exclude_records(project)
     while True:
-        rel = workdir.upload_record_rel(project, path.name)
-        source_rel = workdir.upload_source_rel(rel, path.name)
+        rel = workdir_uploads.upload_record_rel(project, path.name)
+        source_rel = workdir_uploads.upload_source_rel(rel, path.name)
         # A copy: a hardlink would let a write to the project's file reach the user's.
-        placed = workdir.place_upload_source(project, path, source_rel, link=False)
+        placed = workdir_uploads.place_upload_source(
+            project, path, source_rel, link=False
+        )
         try:
             convert_to_record(
                 placed,
-                workdir.upload_record_dest(project, rel),
-                staging_root=workdir.conversion_staging_root(project),
+                workdir_uploads.upload_record_dest(project, rel),
+                staging_root=workdir_networks.conversion_staging_root(project),
                 origin="upload",
                 source_path=source_rel,
                 run_id=None,
@@ -93,7 +97,7 @@ def _convert_into(project: Project, path: Path) -> None:
             placed.unlink(missing_ok=True)
             raise
         try:
-            workdir.publish_upload_source(project, placed, source_rel, rel)
+            workdir_uploads.publish_upload_source(project, placed, source_rel, rel)
         except FileExistsError:
             continue
         return
@@ -105,7 +109,7 @@ def _validate_path(path: Path) -> None:
         msg = "path must be absolute"
         raise UnprocessableError(msg)
     try:
-        workdir.check_ingest_name(path.name)
+        workdir_uploads.check_ingest_name(path.name)
     except DomainError as exc:
         raise UnprocessableError(exc.detail) from exc
     if path.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:

@@ -17,12 +17,6 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.kernel.workdir import (
-    create_session_dir,
-    project_dir,
-    read_report_file,
-    session_dir,
-)
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -53,6 +47,12 @@ from pypsa_app.backend.services.agent.turn_log import LogEntry
 from pypsa_app.backend.services.reports.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
+from pypsa_app.backend.workdir.paths import (
+    create_session_dir,
+    project_dir,
+    read_report_file,
+    session_dir,
+)
 from tests.helpers.agent import capture_opened_turns
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend

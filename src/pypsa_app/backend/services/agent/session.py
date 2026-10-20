@@ -11,7 +11,6 @@ from sqlalchemy.orm import joinedload
 from pypsa_app.backend import jobs
 from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
-from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.listing import (
     FieldMap,
     FieldSpec,
@@ -37,6 +36,7 @@ from pypsa_app.backend.schemas.agent import (
 from pypsa_app.backend.services.agent.llm import agent_capability
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
 from pypsa_app.backend.services.agent.versions import active_messages
+from pypsa_app.backend.workdir.paths import create_session_dir
 
 if TYPE_CHECKING:
     import uuid

@@ -100,7 +100,7 @@ def test_routes_never_import_other_route_modules() -> None:
     assert not offenders, offenders
 
 
-# The workdir path is resolved exactly once, in kernel/workdir.py. Everywhere
+# The workdir path is resolved exactly once, in workdir/paths.py. Everywhere
 # else derives it from a value that module already handed back (a Project's
 # resolved dir, an HpcRunSpec's workdir, a ProjectDirInfo's workdir), never
 # from these raw settings again.
@@ -108,11 +108,117 @@ _WORKDIR_ROOT_NAMES = frozenset({"projects_path", "projects_root", "workdir_root
 _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/settings.py",
-        "pypsa_app/backend/kernel/workdir.py",
+        "pypsa_app/backend/workdir/paths.py",
         "runner/exechost/settings.py",
         "runner/exechost/app.py",
     }
 )
+
+
+_LAYOUT_LITERALS = (".pypsa-app", ".record", "project.json", "manifest.json")
+_APP_DIR_IMPORT = "runner.control.APP_DIR"
+_APP_DIR_IMPORT_ALLOWED = "pypsa_app/backend/services/runs/compute/"
+_LAYOUT_LITERAL_ALLOWED_FILES = frozenset(
+    {
+        # #297's conformance item, the agent layer may not import workdir yet.
+        "pypsa_app/backend/agent/project_dir.py",
+    }
+)
+
+
+def _docstring_nodes(tree: ast.AST) -> set[int]:
+    """The `id()` of every docstring constant node in `tree`."""
+    ids: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(
+            node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+        ):
+            first = node.body[0] if node.body else None
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+            ):
+                ids.add(id(first.value))
+    return ids
+
+
+def _layout_literals(path: Path) -> set[str]:
+    """The non-docstring string constants in `path` that contain a layout name."""
+    tree = ast.parse(path.read_text(), filename=str(path))
+    docstrings = _docstring_nodes(tree)
+    return {
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+        and any(name in node.value for name in _LAYOUT_LITERALS)
+    }
+
+
+def _imports_app_dir(path: Path) -> bool:
+    """Whether `path` imports `APP_DIR` or reads it as any module's attribute."""
+    if _APP_DIR_IMPORT in imports_of(path):
+        return True
+    tree = ast.parse(path.read_text(), filename=str(path))
+    return any(
+        isinstance(node, ast.Attribute) and node.attr == "APP_DIR"
+        for node in ast.walk(tree)
+    )
+
+
+def app_layout_offenders(root: Path) -> dict[str, set[str]]:
+    """Every module under `root` outside `backend/workdir/` that names the layout."""
+    found: dict[str, set[str]] = {}
+    for path in sorted(root.rglob("*.py")):
+        rel = f"{root.name}/{path.relative_to(root).as_posix()}"
+        if rel.startswith(f"{root.name}/backend/workdir/"):
+            continue
+        hits: set[str] = set()
+        if not rel.startswith(_APP_DIR_IMPORT_ALLOWED) and _imports_app_dir(path):
+            hits.add("APP_DIR")
+        if rel not in _LAYOUT_LITERAL_ALLOWED_FILES:
+            hits |= _layout_literals(path)
+        if hits:
+            found[rel] = hits
+    return found
+
+
+def test_app_layout_is_named_only_by_workdir() -> None:
+    """Outside `backend/workdir/`, nothing imports `APP_DIR` (bar compute backends) or
+    spells a layout name in a string."""
+    assert not app_layout_offenders(PYPSA_APP_ROOT)
+
+
+def test_app_layout_scanner_reports_planted_violations(tmp_path: Path) -> None:
+    root = tmp_path / "pypsa_app"
+    (root / "backend" / "services").mkdir(parents=True)
+    (root / "backend" / "services" / "a.py").write_text(
+        "from runner.control import APP_DIR\n"
+    )
+    (root / "backend" / "services" / "b.py").write_text('X = "x/.pypsa-app/y"\n')
+    (root / "backend" / "services" / "c.py").write_text(
+        '"""Mentions .pypsa-app/ and project.json."""\n\n'
+        'def f() -> None:\n    """Also .record here."""\n'
+    )
+    (root / "backend" / "services" / "d.py").write_text(
+        "from runner import control\nX = control.APP_DIR\n"
+    )
+    (root / "backend" / "services" / "g.py").write_text(
+        "import runner.control as rc\nX = rc.APP_DIR\n"
+    )
+    (root / "backend" / "workdir").mkdir()
+    (root / "backend" / "workdir" / "e.py").write_text('X = ".record"\n')
+    compute = root / "backend" / "services" / "runs" / "compute"
+    compute.mkdir(parents=True)
+    (compute / "f.py").write_text("from runner.control import APP_DIR\n")
+    assert app_layout_offenders(root) == {
+        "pypsa_app/backend/services/a.py": {"APP_DIR"},
+        "pypsa_app/backend/services/b.py": {"x/.pypsa-app/y"},
+        "pypsa_app/backend/services/d.py": {"APP_DIR"},
+        "pypsa_app/backend/services/g.py": {"APP_DIR"},
+    }
 
 
 _RUNS_PATH_NAME = frozenset({"runs_path"})
@@ -318,7 +424,7 @@ def test_worker_import_contracts_are_declared() -> None:
         "pypsa_app.backend.database",
         "pypsa_app.backend.models",
         "pypsa_app.backend.auth",
-        "pypsa_app.backend.kernel",
+        "pypsa_app.backend.workdir",
         "pypsa_app.backend.process",
     }
     assert agent["allow_indirect_imports"] is True
@@ -348,7 +454,7 @@ def test_backend_layer_contracts_are_declared() -> None:
     assert contracts["backend-layers"]["layers"] == [
         "pypsa_app.backend.api : pypsa_app.backend.agent",
         "pypsa_app.backend.services : pypsa_app.backend.tasks",
-        "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
+        "pypsa_app.backend.workdir : pypsa_app.backend.schemas",
         "pypsa_app.backend.jobs : pypsa_app.backend.liveness",
         "pypsa_app.backend.database | pypsa_app.backend.models",
         (
@@ -366,7 +472,7 @@ def test_backend_layer_contracts_are_declared() -> None:
         "pypsa_app.backend.services",
         "pypsa_app.backend.tasks",
         "pypsa_app.backend.api",
-        "pypsa_app.backend.kernel",
+        "pypsa_app.backend.workdir",
         "pypsa_app.backend.auth",
         "pypsa_app.backend.permissions",
         "pypsa_app.backend.policy",
@@ -378,35 +484,3 @@ def test_backend_layer_contracts_are_declared() -> None:
     }
     fastapi_free = set(contracts["lower-layers-never-see-fastapi"]["source_modules"])
     assert "pypsa_app.backend.listing" in fastapi_free
-
-
-def test_kernel_imports_models_only_for_typing() -> None:
-    offenders = []
-    for path in sorted((BACKEND_ROOT / "kernel").rglob("*.py")):
-        tree = ast.parse(path.read_text())
-        typing_only = {
-            id(node)
-            for block in ast.walk(tree)
-            if isinstance(block, ast.If)
-            and (
-                (isinstance(block.test, ast.Name) and block.test.id == "TYPE_CHECKING")
-                or (
-                    isinstance(block.test, ast.Attribute)
-                    and block.test.attr == "TYPE_CHECKING"
-                )
-            )
-            for stmt in block.body
-            for node in ast.walk(stmt)
-        }
-        for node in ast.walk(tree):
-            if id(node) in typing_only:
-                continue
-            if isinstance(node, ast.ImportFrom):
-                names = [node.module or ""]
-            elif isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            else:
-                continue
-            if any(n.startswith("pypsa_app.backend.models") for n in names):
-                offenders.append(f"{path.relative_to(BACKEND_ROOT)}:{node.lineno}")
-    assert not offenders, offenders

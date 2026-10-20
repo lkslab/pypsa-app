@@ -173,10 +173,6 @@ def _register(target: Path) -> None:
         NotFoundError,
         UnprocessableError,
     )
-    from pypsa_app.backend.kernel.record import (  # noqa: PLC0415
-        ACCEPTED_SOURCE_SUFFIXES,
-        SUPPORTED_SOURCE_SUFFIXES,
-    )
     from pypsa_app.backend.migrations import (  # noqa: PLC0415
         run_migrations,
         verify_schema,
@@ -189,6 +185,10 @@ def _register(target: Path) -> None:
         registry as project_registry,
     )
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
+    from pypsa_app.backend.workdir.record import (  # noqa: PLC0415
+        ACCEPTED_SOURCE_SUFFIXES,
+        SUPPORTED_SOURCE_SUFFIXES,
+    )
 
     bootstrap(settings)
     if not target.is_dir() and target.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
