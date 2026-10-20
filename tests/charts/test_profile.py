@@ -56,6 +56,9 @@ def test_solved_hourly_power_network(stats_fixtures: FixtureStore) -> None:
     assert [b.name for b in profile.bus_carriers] == ["AC", "DC"]
     assert profile.sectors == ("Power",)
     assert profile.energy_only
+    # no CO2 bus: emissions are the generators' primary energy times the factor
+    assert profile.atmosphere is None
+    assert profile.emission_factors == {"gas": pytest.approx(0.24)}
     assert profile.mass_bus_carriers == {}
     ac = bus_carrier(profile, "AC")
     assert ac.sector == "Power"
@@ -98,6 +101,11 @@ def test_sector_coupled_network_names_mass_carriers_and_sectors(
     ]
     assert "H2 Electrolysis" in bus_carrier(profile, "H2").carriers
     assert "battery" in profile.storage_carriers
+    # emissions are booked on the atmosphere bus; its own carrier's -1 is the
+    # store's bookkeeping, not an emission factor
+    assert profile.atmosphere == "co2"
+    assert "co2" not in profile.emission_factors
+    assert profile.emission_factors["geothermal"] == pytest.approx(0.03)
 
 
 def test_multi_period_network_names_its_periods(stats_fixtures: FixtureStore) -> None:
@@ -150,6 +158,29 @@ def test_carbon_bus_without_a_unit_is_mass_by_name(tmp_path: Path) -> None:
     assert profile.mass_bus_carriers == {"co2": MASS_BY_NAME}
     assert bus_carrier(profile, "co2").unit is None
     assert not bus_carrier(profile, "AC").mass
+    assert profile.atmosphere == "co2"
+
+
+def test_atmosphere_is_found_by_bus_name_when_the_carrier_is_named_otherwise(
+    tmp_path: Path,
+) -> None:
+    n = example_network("ac_dc_meshed")
+    n.add("Carrier", ["co2 stored", "emissions"])
+    n.add("Bus", "co2 atmosphere", carrier="emissions", unit="t_co2")
+    n.add("Bus", "DE co2 stored", carrier="co2 stored", unit="t_co2")
+    record = tmp_path / "renamed"
+    write_network_record(n, record)
+    profile = record_profile(record)
+    assert set(profile.mass_bus_carriers) == {"co2 stored", "emissions"}
+    assert profile.atmosphere == "emissions"
+
+
+def test_network_without_carbon_buses_or_factors_books_no_emissions(
+    stats_fixtures: FixtureStore,
+) -> None:
+    profile = profile_of(stats_fixtures, "model_energy")
+    assert profile.atmosphere is None
+    assert profile.emission_factors == {}
 
 
 def test_cached_per_record_version(

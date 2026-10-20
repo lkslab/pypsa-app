@@ -2,7 +2,8 @@
 
 A source reads the profile before it decides what to draw (solved or not, one
 period or several, which bus carriers carry mass rather than energy, which
-sector each belongs to), so that knowledge lives here and not in the agent.
+sector each belongs to, where the model books its emissions), so that
+knowledge lives here and not in the agent.
 The profile is built from one `record_sql` open and cached in-process by
 `(path, record_version)`.
 
@@ -41,6 +42,10 @@ _STEP_SAMPLE: Final = 1000
 _NOT_A_USER: Final = frozenset({"Bus", "Carrier"})
 _STORAGE: Final = ("Store", "StorageUnit")
 _PROFILES_KEPT: Final = 64
+# The bus carrier sector-coupled models book emissions on, and the word in a
+# bus name that marks it when the carrier is called something else.
+_ATMOSPHERE: Final = "co2"
+_ATMOSPHERE_IN_NAME: Final = "atmosphere"
 
 
 class BusCarrierProfile(BaseModel, frozen=True):
@@ -77,6 +82,12 @@ class RecordProfile(BaseModel, frozen=True):
     storage_carriers: tuple[str, ...]
     bus_carriers: tuple[BusCarrierProfile, ...]
     sectors: tuple[str, ...]
+    atmosphere: str | None
+    """The mass bus carrier the model books emissions on (`co2` on pypsa-eur and
+    pypsa-earth), None on a network without one."""
+    emission_factors: dict[str, float]
+    """`Carrier.co2_emissions` per carrier that sets one, the atmosphere's own
+    carrier left out: what a generator's primary energy emits."""
 
     @property
     def mass_bus_carriers(self) -> dict[str, str]:
@@ -115,6 +126,7 @@ def _profile(sql: RecordSQL) -> RecordProfile:
     start, end, step = _snapshots(sql)
     bus_carriers = _bus_carriers(sql, buses)
     seen = {b.sector for b in bus_carriers}
+    atmosphere = _atmosphere(bus_carriers, buses)
     return RecordProfile(
         solved=bool(sql.outputs & RESULT_OUTPUTS),
         multi_period=meta.multi_period,
@@ -136,6 +148,8 @@ def _profile(sql: RecordSQL) -> RecordProfile:
         ),
         bus_carriers=bus_carriers,
         sectors=tuple(s for s in SECTORS if s in seen),
+        atmosphere=atmosphere,
+        emission_factors=_emission_factors(sql, atmosphere),
     )
 
 
@@ -208,6 +222,38 @@ def _bus_carriers(sql: RecordSQL, buses: pd.DataFrame) -> tuple[BusCarrierProfil
             )
         )
     return tuple(profiles)
+
+
+def _atmosphere(
+    bus_carriers: tuple[BusCarrierProfile, ...], buses: pd.DataFrame
+) -> str | None:
+    """The carbon mass bus carrier named `co2`, else one whose buses are named
+    after the atmosphere, else None."""
+    carbon = [b.name for b in bus_carriers if b.mass and b.sector == "Carbon"]
+    for name in carbon:
+        if name.lower() == _ATMOSPHERE:
+            return name
+    for name in carbon:
+        named = buses.loc[buses["carrier"].astype(str) == name, "name"]
+        if any(_ATMOSPHERE_IN_NAME in str(bus).lower() for bus in named):
+            return name
+    return None
+
+
+def _emission_factors(sql: RecordSQL, atmosphere: str | None) -> dict[str, float]:
+    """`co2_emissions` per carrier where it is set and not zero, the atmosphere's
+    own carrier (pypsa-eur books the store there at -1) left out."""
+    if "Carrier" not in sql.components:
+        return {}
+    if "co2_emissions" not in sql.static_columns("Carrier"):
+        return {}
+    frame = sql.query(f"SELECT name, co2_emissions FROM {sql.static('Carrier')}")  # noqa: S608 our own view name
+    factors: dict[str, float] = {}
+    for name, value in zip(frame["name"], frame["co2_emissions"], strict=True):
+        if pd.isna(value) or float(value) == 0.0 or str(name) == atmosphere:
+            continue
+        factors[str(name)] = float(value)
+    return factors
 
 
 def _unit_of(units: pd.Series) -> str | None:
