@@ -39,7 +39,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.bundle import (
     build_run_spec,
-    bundle_run_index_from_configfile,
     bundle_verdict,
     gate_bundle,
     read_manifest,
@@ -51,7 +50,8 @@ from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.agent.turn_actions import submit_session_bundle
 from pypsa_app.backend.workdir.networks import record_dest
 from pypsa_app.backend.workdir.paths import (
-    bundle_run_dir,
+    MANIFEST_NAME,
+    bundle_run_file,
     bundle_run_reldir,
     create_session_dir,
     project_dir,
@@ -1229,7 +1229,7 @@ def test_settle_bundle_run_corrupt_manifest_settles_infra_error(
     db.add(session)
     db.commit()
     run = bundle_run(db, user=user, project=project, session_id=session.id)
-    bundle_run_dir(project, session.id, 1).joinpath("manifest.json").write_bytes(
+    bundle_run_file(project, session.id, 1, MANIFEST_NAME).write_bytes(
         b"\xff\xfe not valid json or utf-8"
     )
 
@@ -1330,17 +1330,13 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
 
     settle_bundle_run(db, run)
 
-    outdir = bundle_run_dir(project, session.id, 1) / "extraction"
+    outdir = bundle_run_file(project, session.id, 1, "extraction")
     assert (outdir / "result.csv").is_file()
 
     manifest = read_manifest(project, session.id, 1)
     codes = [f["code"] for f in manifest["findings"]]
     assert "script-ran" in codes
     assert "output" in codes
-
-
-# Fixed, not uuid4(): xdist workers must collect identical test ids.
-_SESSION_ID = "4c19e684-951b-46d0-8832-9393ce8ccf59"
 
 
 @pytest.mark.parametrize("verdict", ["pass", "fail", "infra-error", "transient"])
@@ -1353,23 +1349,6 @@ def test_bundle_verdict_round_trips_the_verdict_block(verdict: str) -> None:
 @pytest.mark.parametrize("text", ["", "Run finished", "Bundle verdict: bogus\nx"])
 def test_bundle_verdict_is_none_for_foreign_text(text: str) -> None:
     assert bundle_verdict(text) is None
-
-
-@pytest.mark.parametrize(
-    ("configfile", "expected"),
-    [
-        (f".pypsa-app/sessions/{_SESSION_ID}/runs/7/config.yaml", 7),
-        (f".pypsa-app/sessions/{_SESSION_ID}/runs/1/config.yaml", 1),
-        ("config/test/config.validator.yaml", None),
-        (f".pypsa-app/sessions/{_SESSION_ID}/runs/abc/config.yaml", None),
-        (f".pypsa-app/sessions/{_SESSION_ID}/runs/7/config.yml", None),
-        (f"other/sessions/{_SESSION_ID}/runs/7/config.yaml", None),
-    ],
-)
-def test_bundle_run_index_from_configfile(
-    configfile: str, expected: int | None
-) -> None:
-    assert bundle_run_index_from_configfile(configfile) == expected
 
 
 @pytest.mark.parametrize(

@@ -115,6 +115,118 @@ _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
 )
 
 
+_LAYOUT_LITERALS = (".pypsa-app", ".record", "project.json", "manifest.json")
+_APP_DIR_IMPORT = "runner.control.APP_DIR"
+_APP_DIR_IMPORT_ALLOWED = "pypsa_app/backend/services/runs/compute/"
+_LAYOUT_LITERAL_ALLOWED_FILES = frozenset(
+    {
+        # #297's conformance item: the agent layer may not import workdir yet.
+        "pypsa_app/backend/agent/project_dir.py",
+    }
+)
+
+
+def _docstring_nodes(tree: ast.AST) -> set[int]:
+    """The `id()` of every docstring constant node in `tree`."""
+    ids: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(
+            node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+        ):
+            first = node.body[0] if node.body else None
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+            ):
+                ids.add(id(first.value))
+    return ids
+
+
+def _layout_literals(path: Path) -> set[str]:
+    """The non-docstring string constants in `path` that contain a layout name."""
+    tree = ast.parse(path.read_text(), filename=str(path))
+    docstrings = _docstring_nodes(tree)
+    return {
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+        and any(name in node.value for name in _LAYOUT_LITERALS)
+    }
+
+
+def _imports_app_dir(path: Path) -> bool:
+    """Whether `path` imports `APP_DIR` or reads `control.APP_DIR`."""
+    if _APP_DIR_IMPORT in imports_of(path):
+        return True
+    tree = ast.parse(path.read_text(), filename=str(path))
+    return any(
+        isinstance(node, ast.Attribute)
+        and node.attr == "APP_DIR"
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "control"
+        for node in ast.walk(tree)
+    )
+
+
+def app_layout_offenders(root: Path) -> dict[str, set[str]]:
+    """Every module under `root` outside `backend/workdir/` that names the layout.
+
+    `root` is the `pypsa_app` package dir. A module is reported for importing
+    `APP_DIR` (outside `backend/services/runs/compute/`) or for a non-docstring
+    string constant holding a layout name (outside the allowlist).
+    """
+    found: dict[str, set[str]] = {}
+    for path in sorted(root.rglob("*.py")):
+        rel = f"{root.name}/{path.relative_to(root).as_posix()}"
+        if rel.startswith(f"{root.name}/backend/workdir/"):
+            continue
+        hits: set[str] = set()
+        if not rel.startswith(_APP_DIR_IMPORT_ALLOWED) and _imports_app_dir(path):
+            hits.add("APP_DIR")
+        if rel not in _LAYOUT_LITERAL_ALLOWED_FILES:
+            hits |= _layout_literals(path)
+        if hits:
+            found[rel] = hits
+    return found
+
+
+def test_app_layout_is_named_only_by_workdir() -> None:
+    """Outside `backend/workdir/`, nothing imports `APP_DIR` (bar the compute
+    backends, which build control dirs under the runner's own contract) or
+    spells a layout name in a string constant (bar #297's allowlisted file).
+    Docstrings may describe the layout."""
+    assert not app_layout_offenders(PYPSA_APP_ROOT)
+
+
+def test_app_layout_scanner_reports_planted_violations(tmp_path: Path) -> None:
+    root = tmp_path / "pypsa_app"
+    (root / "backend" / "services").mkdir(parents=True)
+    (root / "backend" / "services" / "a.py").write_text(
+        "from runner.control import APP_DIR\n"
+    )
+    (root / "backend" / "services" / "b.py").write_text('X = "x/.pypsa-app/y"\n')
+    (root / "backend" / "services" / "c.py").write_text(
+        '"""Mentions .pypsa-app/ and project.json."""\n\n'
+        'def f() -> None:\n    """Also .record here."""\n'
+    )
+    (root / "backend" / "services" / "d.py").write_text(
+        "from runner import control\nX = control.APP_DIR\n"
+    )
+    (root / "backend" / "workdir").mkdir()
+    (root / "backend" / "workdir" / "e.py").write_text('X = ".record"\n')
+    compute = root / "backend" / "services" / "runs" / "compute"
+    compute.mkdir(parents=True)
+    (compute / "f.py").write_text("from runner.control import APP_DIR\n")
+    assert app_layout_offenders(root) == {
+        "pypsa_app/backend/services/a.py": {"APP_DIR"},
+        "pypsa_app/backend/services/b.py": {"x/.pypsa-app/y"},
+        "pypsa_app/backend/services/d.py": {"APP_DIR"},
+    }
+
+
 _RUNS_PATH_NAME = frozenset({"runs_path"})
 _RUNS_PATH_ALLOWED_FILES = frozenset(
     {

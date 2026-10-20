@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.process.command import CLONE_TIMEOUT, run_git
 from pypsa_app.backend.workdir.paths import has_workflow, project_dir
+from pypsa_app.backend.workdir.tree import top_level_symlinks
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -85,13 +86,12 @@ def snapshot_tree(project: Project) -> str:
     would then diff as deleted on every turn. Seeded from HEAD, the ignore
     rules apply only to untracked files, as they do in a real checkout.
     """
-    wd = project_dir(project)
     index_dir = tempfile.mkdtemp(prefix="pypsa-app-git-")
     try:
         env = {"GIT_INDEX_FILE": str(Path(index_dir) / "index")}
         _git(project, "read-tree", "HEAD", env=env)
         _git(project, "add", "-A", env=env)
-        drop = [entry.name for entry in wd.iterdir() if entry.is_symlink()]
+        drop = top_level_symlinks(project)
         if drop:
             _git(
                 project,

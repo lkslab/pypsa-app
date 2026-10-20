@@ -14,7 +14,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,7 +21,11 @@ from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 import yaml
 
-from pypsa_app.backend.errors import UnprocessableError
+from pypsa_app.backend.errors import (
+    ForbiddenError,
+    NotFoundError,
+    UnprocessableError,
+)
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -65,21 +68,23 @@ from pypsa_app.backend.workdir.networks import (
     record_rel_for,
 )
 from pypsa_app.backend.workdir.paths import (
-    SESSION_RUNS_DIR,
+    MANIFEST_NAME,
     WorkflowNotReadyError,
-    bundle_run_dir,
+    bundle_run_file,
+    bundle_run_key,
     bundle_run_reldir,
+    bundle_run_relfile,
     has_workflow,
     next_bundle_run_index,
     project_dir,
     session_dir,
 )
+from pypsa_app.backend.workdir.tree import resolve_workdir_file
 from pypsa_app.backend.workflows.profile import (
     GENERIC_CONFIG,
     profile_for_url,
     resolve_workflow,
 )
-from runner.control import APP_DIR
 
 if TYPE_CHECKING:
     import uuid
@@ -93,7 +98,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-MANIFEST_NAME = "manifest.json"
 BundleVerdict = Literal["pass", "fail", "infra-error", "transient"]
 
 
@@ -120,11 +124,6 @@ def _failed_run_verdict(
 
 
 _NO_CHECKS_STATUSES = frozenset({RunStatus.FAILED, RunStatus.CRASHED})
-
-_BUNDLE_CONFIGFILE_RE = re.compile(
-    rf"{re.escape(APP_DIR)}/sessions/[^/]+/{re.escape(SESSION_RUNS_DIR)}"
-    r"/(\d+)/config\.yaml"
-)
 
 
 @dataclass(frozen=True)
@@ -298,8 +297,9 @@ async def submit_bundle(
         raise WorkflowNotReadyError
 
     index = next_bundle_run_index(project, session.id)
-    run_dir = bundle_run_dir(project, session.id, index)
-    run_dir.joinpath("config.yaml").write_text(spec.config_text)
+    bundle_run_file(project, session.id, index, "config.yaml").write_text(
+        spec.config_text
+    )
     configfile = f"{bundle_run_reldir(session.id, index)}/config.yaml"
 
     params = RunCreateParams(
@@ -324,7 +324,9 @@ async def submit_bundle(
         "verify": [{"stage": stage, "path": path} for stage, path in spec.verify],
         "created": datetime.now(UTC).isoformat(),
     }
-    run_dir.joinpath(MANIFEST_NAME).write_text(json.dumps(manifest, indent=2))
+    bundle_run_file(project, session.id, index, MANIFEST_NAME).write_text(
+        json.dumps(manifest, indent=2)
+    )
 
     return run, index
 
@@ -333,20 +335,9 @@ def read_manifest(
     project: Project, session_id: uuid.UUID, index: int
 ) -> dict[str, Any]:
     """A bundle run's manifest, read back from where `submit_bundle` wrote it."""
-    path = bundle_run_dir(project, session_id, index) / MANIFEST_NAME
+    path = bundle_run_file(project, session_id, index, MANIFEST_NAME)
     manifest: dict[str, Any] = json.loads(path.read_text())
     return manifest
-
-
-def bundle_run_index_from_configfile(configfile: str) -> int | None:
-    """The `<k>` a bundle run's configfile encodes, `None` on any other shape."""
-    match = _BUNDLE_CONFIGFILE_RE.fullmatch(configfile)
-    return int(match.group(1)) if match else None
-
-
-def _manifest_relpath(index: int) -> str:
-    """A bundle run's manifest path, relative to its session dir."""
-    return f"{SESSION_RUNS_DIR}/{index}/{MANIFEST_NAME}"
 
 
 def _one_fail(code: str, msg: str) -> Verdict:
@@ -386,9 +377,18 @@ def verdict_block(
 _NETWORK_STAGES: tuple[NetworkStage, ...] = ("solved", "prepared")
 
 
+def _verify_file(project: Project, relpath: str) -> Path | None:
+    """The verify path resolved inside the project's workdir, `None` when it is
+    missing or refused."""
+    try:
+        return resolve_workdir_file(project, relpath)
+    except (NotFoundError, ForbiddenError):
+        return None
+
+
 def _pick_network(
-    workdir: Path, verify: list[dict[str, Any]]
-) -> tuple[Verdict, tuple[NetworkStage, str] | None]:
+    project: Project, verify: list[dict[str, Any]]
+) -> tuple[Verdict, tuple[NetworkStage, Path, str] | None]:
     """The assert network, the first existing `solved` verify path, else the
     first existing `prepared` one.
 
@@ -404,31 +404,39 @@ def _pick_network(
             "no verify network declared -- post-run network checks skipped",
         )
         return checks, None
-    existing: dict[NetworkStage, list[str]] = {"solved": [], "prepared": []}
+    existing: dict[NetworkStage, list[tuple[str, Path]]] = {
+        "solved": [],
+        "prepared": [],
+    }
     any_existing = False
     for entry in verify:
         stage = entry.get("stage")
         relpath = str(entry.get("path", ""))
-        if (workdir / relpath).is_file():
+        resolved = _verify_file(project, relpath)
+        if resolved is not None:
             any_existing = True
             if stage in existing:
-                existing[stage].append(relpath)
+                existing[stage].append((relpath, resolved))
         else:
             checks.warn("artifact-missing", relpath)
 
     for stage in _NETWORK_STAGES:
         if existing[stage]:
-            return checks, (stage, existing[stage][0])
+            relpath, resolved = existing[stage][0]
+            return checks, (stage, resolved, relpath)
     if not any_existing:
         checks.fail("no-network", "no verify network exists in the workdir")
     return checks, None
 
 
-def _current_record(project: Project, workdir: Path, relpath: str) -> Path | None:
+def _current_record(project: Project, relpath: str) -> Path | None:
     """The record converted from the source at `relpath`, only when it was
     converted from the source's current stat."""
+    source_path = _verify_file(project, relpath)
+    if source_path is None:
+        return None
     try:
-        stat = (workdir / relpath).stat()
+        stat = source_path.stat()
     except FileNotFoundError:
         return None
     source = ScannedSource(
@@ -453,11 +461,10 @@ def _settle_completed(
         )
 
     workdir = project_dir(project)
-    checks, picked = _pick_network(workdir, manifest.get("verify") or [])
+    checks, picked = _pick_network(project, manifest.get("verify") or [])
     if picked is not None:
-        stage, relpath = picked
-        network_path = workdir / relpath
-        record = _current_record(project, workdir, relpath)
+        stage, network_path, relpath = picked
+        record = _current_record(project, relpath)
         profile = profile_for_url(project.workflow_url)
         checks.merge(
             check_network_asserts(
@@ -470,7 +477,7 @@ def _settle_completed(
         )
         if _extraction_declared(bundle):
             if settings.exec_active:
-                outdir = bundle_run_dir(project, session.id, index) / "extraction"
+                outdir = bundle_run_file(project, session.id, index, "extraction")
                 checks.merge(run_extraction(bundle, workdir, network_path, outdir))
             else:
                 checks.skip(
@@ -493,7 +500,7 @@ def _write_manifest_verdict(
     manifest["verdict"] = verdict
     manifest["findings"] = [finding.model_dump() for finding in checks.findings]
     manifest["settled_at"] = datetime.now(UTC).isoformat()
-    path = bundle_run_dir(project, session_id, index) / MANIFEST_NAME
+    path = bundle_run_file(project, session_id, index, MANIFEST_NAME)
     path.write_text(json.dumps(manifest, indent=2))
 
 
@@ -523,7 +530,8 @@ def _resolve_manifest(
             "Manifest read failed for run %s at index %s", run.id, index, exc_info=True
         )
         return _one_fail(
-            "manifest-unreadable", f"manifest unreadable: {_manifest_relpath(index)}"
+            "manifest-unreadable",
+            f"manifest unreadable: {bundle_run_relfile(index, MANIFEST_NAME)}",
         )
     return project, session, manifest
 
@@ -561,7 +569,9 @@ def _settle_resolved(
     except Exception:  # the verdict still reaches the chat
         logger.warning("Manifest rewrite failed for run %s", run.id, exc_info=True)
 
-    return verdict_block(verdict, checks, _manifest_relpath(index), cause)
+    return verdict_block(
+        verdict, checks, bundle_run_relfile(index, MANIFEST_NAME), cause
+    )
 
 
 def settle_bundle_run(db: Session, run: Run) -> str:
@@ -572,8 +582,10 @@ def settle_bundle_run(db: Session, run: Run) -> str:
     as "infra-error" with a one-line reason instead of raising, so a
     settlement bug never breaks the resume sweep.
     """
-    index = bundle_run_index_from_configfile(run.configfile or "")
-    manifest_relpath = _manifest_relpath(index) if index is not None else None
+    index = bundle_run_key(run.configfile or "")
+    manifest_relpath = (
+        bundle_run_relfile(index, MANIFEST_NAME) if index is not None else None
+    )
     try:
         if index is None:
             return verdict_block(
@@ -602,11 +614,9 @@ def settle_bundle_run(db: Session, run: Run) -> str:
 
 
 __all__ = [
-    "MANIFEST_NAME",
     "BundleRunSpec",
     "BundleVerdict",
     "build_run_spec",
-    "bundle_run_index_from_configfile",
     "bundle_verdict",
     "gate_bundle",
     "read_manifest",

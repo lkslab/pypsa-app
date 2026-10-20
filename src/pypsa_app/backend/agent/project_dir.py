@@ -86,6 +86,9 @@ def safe_path(root: Path, user_path: str) -> Path:
     return resolved
 
 
+# The `.pypsa-app` literal below is #297's conformance item: the agent layer may
+# not import `workdir`, so the control dir's name stays restated here until that
+# issue gives it a seam. `test_app_layout_is_named_only_by_workdir` allowlists it.
 def safe_read_path(root: Path, user_path: str) -> Path:
     """Resolve a read target, refusing the app's `.pypsa-app` control dir.
 

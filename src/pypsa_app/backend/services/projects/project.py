@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import delete, func, select, update
@@ -65,6 +64,7 @@ from pypsa_app.backend.workdir.paths import (
     delete_report_file,
     delete_report_outputs,
     ensure_app_dir,
+    project_dir,
 )
 
 if TYPE_CHECKING:
@@ -524,7 +524,7 @@ def project_response(project: Project, access: Access) -> ProjectResponse:
         name=project.name,
         description=project.description,
         path=project.path,
-        path_missing=project.path is not None and not Path(project.path).is_dir(),
+        path_missing=project.path is not None and not project_dir(project).is_dir(),
         workflow_url=project.workflow_url,
         workflow_sha=project.workflow_sha,
         instance_visible=instance_visible_enabled and project.instance_visible,

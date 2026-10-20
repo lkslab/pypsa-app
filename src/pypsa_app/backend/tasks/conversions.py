@@ -32,7 +32,7 @@ from pypsa_app.backend.services.tasks.queue import (
     queue_task,
     upload_tasks,
 )
-from pypsa_app.backend.workdir import paths as workdir_paths
+from pypsa_app.backend.workdir import networks as workdir_networks
 from pypsa_app.backend.workdir import uploads as workdir_uploads
 
 if TYPE_CHECKING:
@@ -153,7 +153,7 @@ async def _uploading(project: Project) -> list[NetworkEntry]:
             continue
         entries.append(
             NetworkEntry(
-                path=f"{workdir_paths.UPLOADS_DIR}/{upload.filename}",
+                path=workdir_networks.upload_listing_rel(upload.filename),
                 state="converting",
                 name=PurePosixPath(upload.filename).stem,
                 origin="upload",

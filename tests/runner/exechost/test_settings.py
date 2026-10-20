@@ -74,7 +74,7 @@ def test_runner_config_carries_vm_only_under_microvm() -> None:
     assert settings.runner_config(vm).vm == vm
 
 
-def test_runner_config_derives_the_pixi_layout_under_projects_root() -> None:
+def test_runner_config_derives_the_pixi_layout_beneath_the_projects_root() -> None:
     settings = ExecHostSettings(secret=SECRET, projects_root="/work")
 
     config = settings.runner_config(VmSettings())

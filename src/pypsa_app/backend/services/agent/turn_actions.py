@@ -14,11 +14,7 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import MonitorKind, ProjectRole
 from pypsa_app.backend.policy import require
-from pypsa_app.backend.services.agent.bundle import (
-    MANIFEST_NAME,
-    read_manifest,
-    submit_bundle,
-)
+from pypsa_app.backend.services.agent.bundle import read_manifest, submit_bundle
 from pypsa_app.backend.services.agent.monitors import (
     arm_by_subject,
     arm_monitor,
@@ -51,7 +47,11 @@ from pypsa_app.backend.services.runs.dispatch import (
     resolve_run_target,
 )
 from pypsa_app.backend.services.runs.live import live_run, run_label
-from pypsa_app.backend.workdir.paths import SESSION_RUNS_DIR, read_report_file
+from pypsa_app.backend.workdir.paths import (
+    MANIFEST_NAME,
+    bundle_run_relfile,
+    read_report_file,
+)
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -296,7 +296,7 @@ async def submit_session_bundle(
         model=manifest["model"],
         configfile=manifest["configfile"],
         targets=manifest["targets"],
-        manifest_path=f"{SESSION_RUNS_DIR}/{index}/{MANIFEST_NAME}",
+        manifest_path=bundle_run_relfile(index, MANIFEST_NAME),
         monitor_id=monitor.id,
     )
 

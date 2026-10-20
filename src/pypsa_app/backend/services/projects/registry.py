@@ -1,18 +1,16 @@
 """Adopting a directory on this machine as a project.
 
 The checkout is taken as-is, never copied or cloned, and no git state is ever
-moved. The app writes only `.pypsa-app/` inside it, plus one exclude line in
-`.git/info/exclude`.
+moved. The app writes only its own dir inside it, plus one line in the
+checkout's exclude list.
 
-Identity lives in `.pypsa-app/project.json`, so a moved checkout reattaches
+Identity lives in the identity file of that dir, so a moved checkout reattaches
 to its existing project instead of forking a second one.
 """
 
 from __future__ import annotations
 
-import json
 import logging
-import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,9 +20,13 @@ from pypsa_app.backend.errors import ForbiddenError, NotFoundError, Unprocessabl
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.workdir.paths import ensure_app_dir, exclude_app_dir
+from pypsa_app.backend.workdir.paths import (
+    exclude_app_dir,
+    is_checkout,
+    read_project_identity,
+    write_project_identity,
+)
 from pypsa_app.backend.workdir.record import SUPPORTED_SOURCE_SUFFIXES
-from runner.control import APP_DIR
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -58,8 +60,8 @@ def register_project_dir(db: Session, path: str | Path, user: User) -> Project:
         db.add(project)
         db.commit()
         db.refresh(project)
-    if _stored_project_id(path) != project.id:
-        _write_identity(project)
+    if read_project_identity(path) != project.id:
+        write_project_identity(project)
 
     exclude_app_dir(path, best_effort=True)
     logger.info(
@@ -114,7 +116,7 @@ def browse_directory(path: str | None) -> DirectoryListingResponse:
 def _is_git_repo(path: Path) -> bool:
     """Whether a directory is a checkout, tolerating one we cannot look into."""
     try:
-        return (path / ".git").is_dir()
+        return is_checkout(path)
     except OSError:
         return False
 
@@ -127,7 +129,7 @@ def _validate_checkout(path: Path) -> None:
     if not path.is_dir():
         msg = f"directory not found: {path}"
         raise NotFoundError(msg)
-    if not (path / ".git").is_dir():
+    if not is_checkout(path):
         msg = f"not a git repository: {path}"
         raise UnprocessableError(msg)
 
@@ -148,7 +150,7 @@ def _reattach(db: Session, path: Path, user: User) -> Project | None:
     hold no membership on, for example after a fresh machine or a restored
     database, adds them as owner rather than refusing.
     """
-    project_id = _stored_project_id(path)
+    project_id = read_project_identity(path)
     project = db.get(Project, project_id) if project_id is not None else None
     if project is not None:
         project.path = str(path)
@@ -163,19 +165,3 @@ def _reattach(db: Session, path: Path, user: User) -> Project | None:
     db.commit()
     db.refresh(project)
     return project
-
-
-def _stored_project_id(path: Path) -> uuid.UUID | None:
-    """The project id the directory claims, if it claims a well-formed one."""
-    identity = path / APP_DIR / "project.json"
-    try:
-        stored = json.loads(identity.read_text())["project_id"]
-        return uuid.UUID(str(stored))
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-
-
-def _write_identity(project: Project) -> None:
-    """Stamp the directory with the project it belongs to, overwriting a stale id."""
-    identity = ensure_app_dir(project) / "project.json"
-    identity.write_text(json.dumps({"project_id": str(project.id)}))
