@@ -196,13 +196,10 @@ def claim_job(
     claimed_by: uuid.UUID,
     exclude: Collection[uuid.UUID] = (),
 ) -> Job | None:
-    """Lease the oldest due job of ``kinds`` to ``claimed_by`` for its kind's ``LEASE``,
-    committed.
+    """Lease and commit the oldest due job of ``kinds`` to ``claimed_by``.
 
-    ``exclude`` ids are never candidates, and a group_key admits one held row at a time
-    (``uq_jobs_group_held``). ``db`` must have no transaction begun, a SQLite claim
-    taking the write lock up front. The returned row is detached with its values
-    loaded, so reading it never begins a transaction.
+    ``db`` must have no transaction begun, a SQLite claim takes the write lock up
+    front. The returned row is detached with its values loaded.
     """
     sqlite = db.get_bind().dialect.name == "sqlite"
     if sqlite:

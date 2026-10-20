@@ -30,8 +30,7 @@ if TYPE_CHECKING:
 class Report(Base):
     """A document's metadata. The markdown body lives in a workdir file.
 
-    Its own table rather than a blob on the network: a report is a project-level
-    artifact, and ``updated_at`` doubles as the save endpoint's concurrency token.
+    ``updated_at`` doubles as the save endpoint's concurrency token.
     """
 
     __tablename__ = "reports"
@@ -101,8 +100,7 @@ class ReportCellRun(Base):
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
     finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    # The run's `CellSpec` list (the cells up to `total`), so the worker rebuilds
-    # its request from the row alone.
+    # The run's `CellSpec` list, so the worker rebuilds its request from the row.
     cells: Mapped[Any | None] = mapped_column(JSON)
     # A cancel was requested on the run's open job and the worker has not settled it.
     cancelling: Mapped[bool] = column_property(

@@ -62,9 +62,8 @@ def settle_message(
 def reap_stale_turns(db: Session) -> int:
     """Settle open turns whose job lease lapsed to interrupted.
 
-    A turn is stale once its job's lease has lapsed, or once its row outlives
-    ``agent_turn_timeout`` plus ``TURN_BACKSTOP_SLACK``, which also covers a row no
-    worker claimed. Caller commits. Returns the count reaped.
+    Stale means a lapsed lease, or a row older than ``agent_turn_timeout`` plus
+    ``TURN_BACKSTOP_SLACK``. Caller commits. Returns the count reaped.
     """
     backstop = db_now(
         -(timedelta(seconds=settings.agent_turn_timeout) + TURN_BACKSTOP_SLACK)

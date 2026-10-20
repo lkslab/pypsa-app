@@ -1,4 +1,4 @@
-"""The run guard: a project's live run, and the workdir-write refusal while one is live."""  # noqa: E501
+"""The run guard: a project's live run and the workdir-write refusal."""
 
 from __future__ import annotations
 

@@ -23,10 +23,7 @@ def utcnow() -> datetime:
 def str_enum(enum_cls: type[enum.Enum]) -> Enum:
     """Store an enum's values as a VARCHAR(32), never a native database enum.
 
-    The database is private to this app and every write path is typed, so a native
-    type only adds an ``ALTER TYPE ... ADD VALUE`` per member, members that cannot
-    be removed and additions unusable in their own transaction. Revisit only if a
-    second writer appears.
+    A native type needs an ``ALTER TYPE`` per new member and cannot drop one.
     """
     return Enum(
         enum_cls,

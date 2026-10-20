@@ -47,25 +47,20 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
 
-    # Null means provisioned, with the workdir under projects_path/{id}.
-    # Unique, so a directory can't be registered twice.
+    # Null means provisioned under projects_path/{id}. Unique per directory.
     path: Mapped[str | None] = mapped_column(Text, unique=True)
 
-    # Git URL the project's runs execute from, read from origin/HEAD when the
-    # checkout lands or at registration.
+    # Read from origin/HEAD at checkout or registration.
     workflow_url: Mapped[str | None] = mapped_column(Text)
 
-    # Immutable ground-truth commit the diff story measures against, read
-    # from origin/HEAD when the checkout lands or at registration.
+    # Immutable commit the diff story measures against, read from origin/HEAD.
     workflow_sha: Mapped[str | None] = mapped_column(String(40))
 
-    # When true, every active user without a membership row gets implicit
-    # VIEWER access.
+    # When true, active users without a membership row get implicit VIEWER access.
     instance_visible: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False, index=True
     )
-    # True while `name` is still the app-assigned placeholder, cleared once a
-    # user rename or the auto-naming turn writes one.
+    # True until a rename or the auto-naming turn replaces the placeholder `name`.
     name_is_default: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )

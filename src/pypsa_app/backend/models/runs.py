@@ -69,9 +69,8 @@ class BackendType(enum.StrEnum):
 class ComputeBackendRow(Base):
     """A registered compute backend (`local` or `slurm-ssh`).
 
-    A backend with no ``allowlist_users`` rows is open to every active
-    member; one or more rows restrict it to admins plus the listed users
-    (see ``services/runs/access.get_user_backends``).
+    No ``allowlist_users`` rows means open to every active member, otherwise only
+    admins and the listed users (see ``services/runs/access.get_user_backends``).
     """
 
     __tablename__ = "compute_backends"
@@ -142,10 +141,7 @@ class RunJobCauseClass(enum.StrEnum):
 class RunJob(Base):
     """One Snakemake job within a run, projected from the backend's event stream.
 
-    Rows are keyed by ``(run_id, snakemake_job_id)`` and written only by
-    ``services/runs/record.py``'s ``apply_events``, which upserts them as the
-    run's event stream is tailed rather than the backend or plugin writing
-    them directly.
+    Written only by ``apply_events`` in ``services/runs/record.py``.
     """
 
     __tablename__ = "run_jobs"
@@ -196,9 +192,7 @@ class RunJob(Base):
 class Run(Base):
     """Persists run metadata for statistics.
 
-    Job metadata is projected from the backend's event stream onto
-    ``run_jobs`` rows (``services/runs/record.py``) and survives after the
-    backend itself garbage collects the job.
+    Job metadata lives on ``run_jobs`` rows and outlives the backend's own job.
     """
 
     __tablename__ = "runs"
@@ -212,8 +206,7 @@ class Run(Base):
     backend: Mapped["ComputeBackendRow | None"] = relationship(
         foreign_keys=[backend_id]
     )
-    # Every run lives in a project, so this cascades with it rather than
-    # detaching.
+    # Cascades with the project.
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
@@ -240,14 +233,11 @@ class Run(Base):
     workflow: Mapped[str] = mapped_column(Text)
     configfile: Mapped[str | None] = mapped_column(String(512))
     snakemake_args: Mapped[Any | None] = mapped_column(JSON)
-    # rsync filter patterns, workdir-relative. None pulls everything the
-    # backend allows. Meaningful only to a backend that pulls outputs back to
-    # the hub on collect (see services/runs/compute). No-op elsewhere.
+    # rsync filters, workdir-relative. None pulls all. Only pulling backends use it.
     pull: Mapped[Any | None] = mapped_column(JSON)
     # The `keep` patterns of the workflow's pypsa-app.yaml, workdir-relative.
     keep: Mapped[Any | None] = mapped_column(JSON)
-    # The config file this run launched with. Deferred so list queries never
-    # ship the text, and paired with a SQL-computed presence flag.
+    # Deferred so list queries skip the text, paired with a SQL-computed presence flag.
     config_snapshot: Mapped[str | None] = mapped_column(Text, deferred=True)
     has_config_snapshot: Mapped[bool] = column_property(config_snapshot.isnot(None))
     # A cancel was requested on the run's open job and the worker has not settled it.
@@ -272,8 +262,7 @@ class Run(Base):
         nullable=False,
     )
     exit_code: Mapped[int | None] = mapped_column(Integer)
-    # Client-facing explanation set only when a forced terminal fires, never
-    # for a run that ends through its own natural report.
+    # Set only when a forced terminal fires, not on a natural report.
     status_reason: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
@@ -281,12 +270,9 @@ class Run(Base):
     jobs_finished: Mapped[int | None] = mapped_column(Integer)
     # The workflow's DAG, projected from the backend's `rulegraph` event.
     rulegraph: Mapped[Any | None] = mapped_column(JSON)
-    # The workflow-level failure message (a `error` event's `exception` or
-    # `message`), distinct from a single job's own `error_message`.
+    # The workflow-level failure, distinct from a job's own `error_message`.
     error: Mapped[str | None] = mapped_column(Text)
-    # Workdir-relative paths `collect` found already newer at the hub and left
-    # alone (hub-wins). Null until a collect has run, empty once one has and
-    # found nothing to skip.
+    # Paths `collect` left as newer at the hub. Null before a collect.
     skipped_paths: Mapped[Any | None] = mapped_column(JSON)
     # True when a job-reported terminal run parsed no events, null until decided.
     telemetry_missing: Mapped[bool | None] = mapped_column(Boolean)

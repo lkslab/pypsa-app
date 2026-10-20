@@ -13,7 +13,7 @@ import itertools
 import sys
 import time
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -141,9 +141,9 @@ def _enqueue(kind: JobKind = "run", *, ref_id: uuid.UUID | None = None) -> uuid.
         job = jobs.enqueue(db, kind, ref, group_key=None)
         db.flush()
         # The server clock ties within a second on SQLite, so pin the claim order.
-        job.created_at = datetime(2030, 1, 1, tzinfo=UTC).replace(
-            tzinfo=None
-        ) + timedelta(milliseconds=next(_ORDER))
+        job.created_at = datetime(2030, 1, 1) + timedelta(  # noqa: DTZ001
+            milliseconds=next(_ORDER)
+        )
         db.commit()
     return ref
 

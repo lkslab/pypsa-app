@@ -59,8 +59,7 @@ class AgentSession(Base):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
-    # Every session lives in a project, so this cascades with it rather than
-    # detaching. Sessions are otherwise private, only the owner ever reaches one.
+    # Cascades with the project, sessions are private to their owner.
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
@@ -87,14 +86,9 @@ class AgentSession(Base):
     invoked_skills: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list
     )
-    # When a close-study last dropped the study skill. A turn that began before
-    # it must not re-add the skill when it persists its own loads.
+    # A turn begun before a close-study must not re-add the study skill.
     study_closed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
-    # The session's own report, created lazily on first write. Deleting the
-    # session leaves the report behind (a report is a project deliverable,
-    # not scratch space that dies with its chat) since nothing cascades that
-    # direction; SET NULL instead fires the other way, clearing this column
-    # when the report itself is deleted.
+    # The report outlives its session. SET NULL clears this if the report goes.
     report_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("reports.id", ondelete="SET NULL"),
         index=True,
@@ -118,10 +112,7 @@ class AgentSession(Base):
         cascade="all, delete-orphan",
         order_by="AgentMessage.created_at",
     )
-    # Named distinctly from the API's ``monitors`` (the armed, status-joined
-    # shape in ``AgentSessionResponse``), so the two never collide under
-    # ``from_attributes``, which would otherwise lazy-load every settled row
-    # on every list instead of the real service query.
+    # Not `monitors`, the API shape's name, which ``from_attributes`` would lazy-load.
     monitor_rows: Mapped[list["AgentMonitor"]] = relationship(
         back_populates="session",
         cascade="all, delete-orphan",
@@ -161,9 +152,7 @@ class AgentMessage(Base):
             sqlite_where=text("status IN ('queued', 'streaming')"),
             postgresql_where=text("status IN ('queued', 'streaming')"),
         ),
-        # At most one active reply per prompt, so a regenerate that flips the
-        # old row off and the new one on can never leave two. Same dialect
-        # split as `uq_agent_models_default`.
+        # At most one active reply per prompt, as `uq_agent_models_default` per dialect.
         Index(
             "uq_agent_messages_active_reply",
             "prompt_id",
@@ -181,14 +170,11 @@ class AgentMessage(Base):
     session: Mapped["AgentSession"] = relationship(back_populates="messages")
 
     role: Mapped[str] = mapped_column(String(16))
-    # On an assistant row, the user or event row it answers. Regenerated
-    # replies share one prompt_id. Prompt rows are only deleted with their
-    # whole session.
+    # On an assistant row, the prompt row it answers. Regenerated replies share one.
     prompt_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_messages.id", ondelete="CASCADE"), index=True
     )
-    # False on a superseded version of a regenerated reply; the thread, the
-    # model's history and snapshots only see active rows.
+    # False on a superseded regenerated reply, which the thread and history skip.
     active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true(), nullable=False
     )
@@ -203,8 +189,7 @@ class AgentMessage(Base):
     output_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     # The PydanticAI messages this turn produced, stored opaque and replayed as history.
     model_messages: Mapped[Any | None] = mapped_column(JSON, default=None)
-    # Set on the turn that compacted the history: later turns start from this
-    # summary plus that turn's own prompt and reply.
+    # Set on the turn that compacted history, later turns start from this summary.
     compact_summary: Mapped[str | None] = mapped_column(Text, default=None)
     cache_read_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     cache_write_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
@@ -212,8 +197,7 @@ class AgentMessage(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
-    # Stamped when the row moves out of "streaming" into a terminal status.
-    # Null for a row created already complete (created_at suffices there).
+    # Stamped on leaving "streaming", null for a row created complete.
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
     # The seq of the last event folded into `parts`, the turn log holds the rest.
     parts_seq: Mapped[int] = mapped_column(
@@ -313,14 +297,10 @@ class AgentMonitor(Base):
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
     settled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    # Set on an armed run monitor once its one early wake (a sibling FIRED
-    # row) went out for the run's first failed job.
+    # Set once the monitor's one early wake went out for the run's first failed job.
     early_fired_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     delivered_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    # The resume turn's event message this monitor's outcome was carried
-    # into. No FK, it would be circular between agent_monitors and
-    # agent_messages in the squashed migration, so the delete cascade is
-    # service-owned.
+    # The resume event message carrying this outcome. No FK, the service cascades.
     delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
         index=True, default=None
     )
@@ -329,16 +309,10 @@ class AgentMonitor(Base):
 
 
 class Feedback(Base):
-    """One rating or report, plain string ``kind`` for the same reason as
-    ``AgentMessage.role``.
+    """One rating or report, with a plain string ``kind`` like ``AgentMessage.role``.
 
-    A rating (``kind="rating"``) carries ``message_id``, ``rating``, and a
-    ``snapshot`` of the conversation at rating time. A report (``bug``,
-    ``idea``, ``other``) carries neither ``rating`` nor ``snapshot``, and
-    ``message_id`` is null. ``message_id`` also goes null for a rating whose
-    message was later deleted, orphaning the row rather than the rating
-    itself. The unique constraint caps one row per user per message, so a
-    changed rating updates the existing row instead of inserting another.
+    Only a rating carries ``rating`` and ``snapshot``, and ``message_id`` goes null
+    when its message is deleted. One row per user per message.
     """
 
     __tablename__ = "feedback"
@@ -382,8 +356,7 @@ class AgentModel(Base):
 
     __tablename__ = "agent_models"
     __table_args__ = (
-        # SQLite has no bare-boolean predicate and needs `is_default = 1`, while
-        # Postgres accepts the bare column, hence two dialect-specific where clauses.
+        # SQLite needs `is_default = 1`, Postgres the bare column, so two where clauses.
         Index(
             "uq_agent_models_default",
             "is_default",

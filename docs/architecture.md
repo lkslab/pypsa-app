@@ -456,7 +456,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `exec_host.py`: Probe and boot-time verification of the exec host.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
 - `job_logs.py`: Enrich failed job rows with the tail of the logs their rule wrote.
-- `live.py`: The run guard: a project's live run, and the workdir-write refusal while one is live.
+- `live.py`: The run guard: a project's live run and the workdir-write refusal.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: The stuck-run sweep, the net for runs no worker will settle.

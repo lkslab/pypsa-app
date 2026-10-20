@@ -288,7 +288,7 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
     assert engine_db.get(Instance, instance_b) is not None
 
 
-def test_a_held_run_limits_lock_makes_the_sweep_a_no_op(
+def test_a_held_reconcile_lock_makes_the_sweep_a_no_op(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if engine_db.get_bind().dialect.name != "postgresql":

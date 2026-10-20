@@ -1,13 +1,9 @@
 """The engine, sessions, and the primitives that differ by dialect.
 
-The engine and session factory are built on first use rather than on import, so
-importing a module does not open a connection pool to whatever
-`settings.database_url` happened to say at that time. A test, a CLI command or
-alembic can set the URL first and still get the real objects.
+The engine and session factory are built on first use, so the URL can be set first.
 
-Clock rule: a timestamp another process compares against is written with
-``db_now``, so skewed clocks agree. ``models.base.utcnow`` is for stamps nobody
-compares across processes (a report's optimistic token, display columns).
+Timestamps another process compares are written with ``db_now``, ``models.base.utcnow``
+is for stamps nobody compares across processes.
 """
 
 import asyncio

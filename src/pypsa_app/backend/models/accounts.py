@@ -77,8 +77,7 @@ class User(Base):
         nullable=False,
         index=True,
     )
-    # Account lifecycle, independent of role. Gates sign-in, not what an
-    # active user is allowed to do.
+    # Account lifecycle, gates sign-in only.
     status: Mapped[UserStatus] = mapped_column(
         str_enum(UserStatus),
         default=UserStatus.PENDING,
