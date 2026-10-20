@@ -2556,7 +2556,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph";
+            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "emissions";
         };
         /**
          * ChartFormInfo

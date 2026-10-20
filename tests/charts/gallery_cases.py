@@ -124,6 +124,7 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
     GalleryCase(
         "conversion-graph", "conversion_graph", "conversion_graph", "model_energy", {}
     ),
+    GalleryCase("emissions", "emissions", "emissions", "ac_dc_meshed", {}),
 )
 
 
@@ -145,6 +146,7 @@ SWEEP_CASES: tuple[SweepCase, ...] = (
     SweepCase("cost-treemap", "cost_treemap", "cost_treemap", {}),
     SweepCase("capacity-map", "capacity_map", "capacity_map", {}),
     SweepCase("conversion-graph", "conversion_graph", "conversion_graph", {}),
+    SweepCase("emissions", "emissions", "emissions", {}),
     SweepCase("statistics-bar", "statistics", "bar", dict(_CAPACITY)),
     SweepCase("statistics-area", "statistics", "area", dict(_NO_TIME)),
     SweepCase(

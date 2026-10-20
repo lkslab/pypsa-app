@@ -73,4 +73,5 @@ BENCH_CASES: tuple[BenchCase, ...] = (
     BenchCase("cost_treemap", "cost_treemap", "cost_treemap", {}),
     BenchCase("capacity_map", "capacity_map", "capacity_map", {}),
     BenchCase("conversion_graph", "conversion_graph", "conversion_graph", {}),
+    BenchCase("emissions", "emissions", "emissions", {}),
 )

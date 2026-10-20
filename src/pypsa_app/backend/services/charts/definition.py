@@ -18,6 +18,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartDefinition,
     ConversionGraphQuery,
     CostTreemapQuery,
+    EmissionsQuery,
     SankeyQuery,
     Source,
 )
@@ -114,6 +115,13 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             1,
         )
     },
+    "emissions": {
+        "emissions": FormRule(
+            "Carbon emissions of one network by source: sources as bars largest "
+            "first, removals below zero, summed over the window.",
+            1,
+        )
+    },
 }
 
 _QUERY_MODELS: dict[Source, type[BaseModel]] = {
@@ -123,6 +131,7 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "cost_treemap": CostTreemapQuery,
     "capacity_map": CapacityMapQuery,
     "conversion_graph": ConversionGraphQuery,
+    "emissions": EmissionsQuery,
 }
 
 

@@ -428,6 +428,7 @@ Sources: one module per chart source, each exposing a `SOURCE` instance.
 - `capacity_map.py`: The `capacity_map` source: capacity by carrier as a pie at every bus.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
+- `emissions.py`: The `emissions` source: carbon emissions of one network by source.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
 - `statistics.py`: The `statistics` source: any statistics query, drawn as one of six forms.
 

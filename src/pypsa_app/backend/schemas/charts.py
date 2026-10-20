@@ -23,6 +23,7 @@ __all__ = [
     "ColorKey",
     "ConversionGraphQuery",
     "CostTreemapQuery",
+    "EmissionsQuery",
     "Encoding",
     "SankeyQuery",
     "Source",
@@ -35,6 +36,7 @@ Source = Literal[
     "cost_treemap",
     "capacity_map",
     "conversion_graph",
+    "emissions",
 ]
 
 
@@ -119,6 +121,32 @@ class SankeyQuery(BaseModel):
     )
     window: SnapshotWindow | None = Field(
         default=None, description="Restrict the balance to a snapshot range."
+    )
+    period: int | None = Field(
+        default=None,
+        description=(
+            "Multi-period networks: draw this investment period alone; by "
+            "default every period is drawn, one panel each."
+        ),
+    )
+
+
+class EmissionsQuery(BaseModel):
+    """Which emissions to draw."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    threshold: float = Field(
+        default=0.01,
+        ge=0,
+        lt=1,
+        description=(
+            "Sources under this share of the gross emissions are pooled into one "
+            "'other sources' bar, removals likewise into 'other removals'."
+        ),
+    )
+    window: SnapshotWindow | None = Field(
+        default=None, description="Restrict the emissions to a snapshot range."
     )
     period: int | None = Field(
         default=None,

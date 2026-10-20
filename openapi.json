@@ -1438,7 +1438,8 @@
        "sankey",
        "cost_treemap",
        "capacity_map",
-       "conversion_graph"
+       "conversion_graph",
+       "emissions"
       ],
       "title": "Source",
       "type": "string"

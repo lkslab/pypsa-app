@@ -23,7 +23,7 @@ from pypsa_app.backend.services.charts.compilers.sankey import (
     sankey,
     sankey_panels,
 )
-from pypsa_app.backend.services.charts.profile import RecordProfile, record_profile
+from pypsa_app.backend.services.charts.profile import record_profile, refuse_undrawable
 from pypsa_app.backend.services.charts.sectors import sector_of, sector_rank
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.query import COMPONENTS
@@ -46,22 +46,6 @@ _ENERGY_UNIT = "MWh"
 _LISTED = 6
 
 Row = tuple[str, str, float]
-
-
-def _refuse_undrawable(profile: RecordProfile, period: int | None) -> None:
-    """Refuse an unsolved record, and a `period` the record does not have."""
-    if not profile.solved:
-        msg = "the network is not solved; the sankey draws the optimised energy balance"
-        raise ChartRenderError(msg)
-    if period is None:
-        return
-    if not profile.multi_period:
-        msg = "period: the network has one period; leave period unset"
-        raise ChartRenderError(msg)
-    if period not in profile.periods:
-        periods = ", ".join(str(p) for p in profile.periods)
-        msg = f"period: the network has no period {period}; it has {periods}"
-        raise ChartRenderError(msg)
 
 
 def _sort_rows(rows: list[tuple[str, str, str, float]]) -> None:
@@ -291,7 +275,9 @@ class SankeySource:
         """Compute the balance, build the edges and compile them."""
         params = cast("SankeyQuery", query)  # parse_definition validated it
         profile = record_profile(records[0])
-        _refuse_undrawable(profile, params.period)
+        refuse_undrawable(
+            profile, params.period, what="the sankey draws the optimised energy balance"
+        )
         mass = profile.mass_bus_carriers
         # One bucket of rows per period drawn: the periods asked for, in the
         # profile's order, or the one bucket of a single-period record.

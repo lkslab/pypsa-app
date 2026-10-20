@@ -214,6 +214,7 @@ _DATA_COLUMNS = {
     ("cost_treemap", "cost_treemap"): ["bus_carrier", "carrier", "value"],
     ("capacity_map", "capacity_map"): ["bus", "carrier", "value"],
     ("conversion_graph", "conversion_graph"): ["source", "target", "bus_carrier"],
+    ("emissions", "emissions"): ["carrier", "value"],
 }
 
 

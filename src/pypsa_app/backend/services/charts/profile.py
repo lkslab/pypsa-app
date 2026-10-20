@@ -27,6 +27,7 @@ from pydantic import BaseModel
 
 from pypsa_app.backend.kernel.record import record_version
 from pypsa_app.backend.services.charts.sectors import SECTORS, sector_of
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.views import RESULT_OUTPUTS, record_sql
 
 if TYPE_CHECKING:
@@ -106,6 +107,23 @@ class RecordProfile(BaseModel, frozen=True):
 def record_profile(path: Path) -> RecordProfile:
     """The profile of the record at `path`, computed once per record version."""
     return _cached_profile(str(path), record_version(path))
+
+
+def refuse_undrawable(profile: RecordProfile, period: int | None, *, what: str) -> None:
+    """Refuse an unsolved record (`what` says what the chart reads off the
+    results), and a `period` the record does not have."""
+    if not profile.solved:
+        msg = f"the network is not solved; {what}"
+        raise ChartRenderError(msg)
+    if period is None:
+        return
+    if not profile.multi_period:
+        msg = "period: the network has one period; leave period unset"
+        raise ChartRenderError(msg)
+    if period not in profile.periods:
+        periods = ", ".join(str(p) for p in profile.periods)
+        msg = f"period: the network has no period {period}; it has {periods}"
+        raise ChartRenderError(msg)
 
 
 @lru_cache(maxsize=_PROFILES_KEPT)

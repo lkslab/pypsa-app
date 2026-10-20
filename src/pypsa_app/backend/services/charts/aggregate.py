@@ -46,13 +46,15 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
     window: SnapshotWindow | None = None,
     time_sum: bool = False,
     components: Sequence[str] | None = None,
+    bus_carrier: str | None = None,
     allow_empty: bool = False,
 ) -> tuple[pd.DataFrame, str | None]:
     """`[*keys, value]` and the unit of `metric`, summed over time and components.
 
-    Several periods or scenarios are refused unless the column is one of
-    `keys` (a source that draws one panel per period asks for it), and an
-    empty result unless `allow_empty`.
+    `components` and `bus_carrier` filter what is counted. Several periods or
+    scenarios are refused unless the column is one of `keys` (a source that
+    draws one panel per period asks for it), and an empty result unless
+    `allow_empty`.
     """
     (network_id,) = network_ids  # the registry already refuses several
     (record,) = records
@@ -65,7 +67,8 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
         groupby_time="sum" if time_sum else None,
         window=window,
         filters=StatisticsFilters(
-            components=None if components is None else list(components)
+            components=None if components is None else list(components),
+            bus_carrier=bus_carrier,
         ),
     )
     result = compute_statistics(query, [record])

@@ -31,7 +31,7 @@ const FRAME_KEYS = ["title", "subtitle", "caption", "credit", "width"] as const
 export const CHART_ATTRS = ["source", "form", "networks", "query", "facet", ...FRAME_KEYS] as const
 
 /** Sources with one form, which is their own name; the directive leaves `form` off for them. */
-export const SPECIAL_SOURCES: readonly string[] = ["sankey", "cost_treemap", "capacity_map", "conversion_graph"]
+export const SPECIAL_SOURCES: readonly string[] = ["sankey", "cost_treemap", "capacity_map", "conversion_graph", "emissions"]
 
 /** JSON with every object's keys sorted, so equal definitions share a cache key. */
 export function canonicalJSON(value: unknown): string {

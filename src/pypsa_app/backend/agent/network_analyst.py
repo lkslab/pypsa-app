@@ -121,7 +121,7 @@ network_agent: Agent[NetworkDeps, NetworkBrief | NetworkFailure] = Agent(
 
 # Sources that read optimisation results, refused locally on an unsolved
 # network so the model never waits on the app for the obvious.
-SOLVED_ONLY_SOURCES = frozenset({"sankey", "cost_treemap"})
+SOLVED_ONLY_SOURCES = frozenset({"sankey", "cost_treemap", "emissions"})
 _CALL_GET_NETWORK = "Call get_network first."
 
 
