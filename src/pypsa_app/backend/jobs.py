@@ -199,8 +199,8 @@ def claim_job(
     """Lease and commit the oldest due job of ``kinds`` to ``claimed_by``.
 
     ``db`` must have no transaction begun, a SQLite claim takes the write lock up
-    front. The returned row is detached with its values loaded, so reading it never begins
-    a transaction.
+    front. The returned row is detached with its values loaded, so reading it never
+    begins a transaction.
     """
     sqlite = db.get_bind().dialect.name == "sqlite"
     if sqlite:
