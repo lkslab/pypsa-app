@@ -762,7 +762,11 @@ def test_a_placed_upload_source_is_invisible_until_published(env) -> None:
 
     assert placed.is_file()
     assert scan_networks(project).sources == []
-    assert listing(client, project) == {}
+    # Only the staged file's own "converting" entry shows, not the placed copy.
+    entries = listing(client, project)
+    assert {path: e["state"] for path, e in entries.items()} == {
+        "networks/up.nc": "converting"
+    }
     assert not (root / "networks" / "up.nc").exists()
 
     publish_upload_source(project, placed, "networks/up.nc", "networks/up.record")
