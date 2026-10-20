@@ -2,69 +2,38 @@
 
 `decide` serves a `noul` (yes/no probability), `choice` (one of several
 options) or `score` (a position on an ordered scale) question set. A
-`"decision"`-kind model is OpenRouter's Jev, called over HTTP; any failure
-there, and every `"chat"`-kind model, goes through emulation instead: one
-structured-output run of the module-level `decision_agent` per question, its
-answers carrying confidence 1.0 and a degenerate probability distribution.
-Only an emulation failure is an error, `DecisionError`.
+`"decision"`-kind model is OpenRouter's Jev, asked over HTTP by
+`services.agent.jev`; any failure there, and every `"chat"`-kind model, goes
+through emulation instead: one structured-output run of the module-level
+`decision_agent` per question, its answers carrying confidence 1.0 and a
+degenerate probability distribution. Only an emulation failure is an error,
+`DecisionError`.
 """
 
 import logging
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-import httpx
-from pydantic import (
-    AfterValidator,
-    BaseModel,
-    Field,
-    ValidationError,
-    create_model,
-    field_validator,
-)
+from pydantic import BaseModel, create_model, field_validator
 from pydantic_ai import Agent
 
 from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.llm import build_model
+from pypsa_app.backend.schemas.decision import (
+    ChoiceAnswer,
+    ChoiceQuestion,
+    DecisionAnswer,
+    DecisionQuestion,
+    DecisionResponse,
+    NoulAnswer,
+    NoulQuestion,
+    ScoreAnswer,
+    ScoreQuestion,
+)
 from pypsa_app.backend.schemas.turn import ModelConfig
+from pypsa_app.backend.services.agent.jev import JEV_TIMEOUT_SECONDS, JevError, ask_jev
 
 logger = logging.getLogger(__name__)
-
-# Well under the retitle's shared TITLE_TIMEOUT (15s), so a hung Jev endpoint
-# leaves room for the emulation fallback and the title request.
-JEV_TIMEOUT_SECONDS = 5.0
-
-
-def _unique(values: list[str]) -> list[str]:
-    if len(set(values)) != len(values):
-        msg = "entries must be unique"
-        raise ValueError(msg)
-    return values
-
-
-Unique = Annotated[list[str], Field(min_length=2), AfterValidator(_unique)]
-
-
-class NoulQuestion(BaseModel):
-    type: Literal["noul"]
-    instructions: str
-
-
-class ChoiceQuestion(BaseModel):
-    type: Literal["choice"]
-    instructions: str
-    options: Unique
-
-
-class ScoreQuestion(BaseModel):
-    type: Literal["score"]
-    instructions: str
-    scale: Unique
-
-
-DecisionQuestion = Annotated[
-    NoulQuestion | ChoiceQuestion | ScoreQuestion, Field(discriminator="type")
-]
 
 
 class DecisionRequest(BaseModel):
@@ -88,123 +57,11 @@ class DecisionRequest(BaseModel):
         return value
 
 
-class NoulAnswer(BaseModel):
-    type: Literal["noul"]
-    p_yes: float
-    confidence: float
-
-
-class ChoiceAnswer(BaseModel):
-    type: Literal["choice"]
-    choice: str
-    probabilities: dict[str, float]
-    confidence: float
-
-
-class ScoreAnswer(BaseModel):
-    type: Literal["score"]
-    position: str
-    probabilities: dict[str, float]
-    confidence: float
-
-
-DecisionAnswer = Annotated[
-    NoulAnswer | ChoiceAnswer | ScoreAnswer, Field(discriminator="type")
-]
-
-
-class DecisionResponse(BaseModel):
-    answers: dict[str, DecisionAnswer]
-    # Jev's usage.cost, None when the answers were emulated.
-    cost: float | None = None
-
-
 class DecisionError(Exception):
     """Emulation failed. `str(error)` is client-facing: no paths, no secrets."""
 
 
 decision_agent: Agent[None, Any] = Agent(instructions=TREE.render("decision-emulation"))
-
-
-def _jev_url(base_url: str) -> str:
-    return f"{base_url.rstrip('/').removesuffix('/v1')}/alpha/decisions"
-
-
-def _jev_questions(questions: dict[str, DecisionQuestion]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for name, question in questions.items():
-        entry: dict[str, Any] = {
-            "type": question.type,
-            "instructions": question.instructions,
-        }
-        if isinstance(question, ChoiceQuestion):
-            entry["criteria"] = question.options
-        elif isinstance(question, ScoreQuestion):
-            entry["criteria"] = question.scale
-        out[name] = entry
-    return out
-
-
-def _parse_jev_answer(question: DecisionQuestion, raw: dict[str, Any]) -> Any:
-    """One Jev answer as ours; raises on a type or option mismatch."""
-    if raw["type"] != question.type:
-        msg = "answer type does not match the question"
-        raise ValueError(msg)
-    confidence = float(raw["confidence"])
-    if isinstance(question, NoulQuestion):
-        return NoulAnswer(type="noul", p_yes=float(raw["noul"]), confidence=confidence)
-    probabilities = {str(k): float(v) for k, v in raw["probabilities"].items()}
-    if isinstance(question, ChoiceQuestion):
-        if raw["choice"] not in question.options:
-            msg = "answer choice is not one of the options"
-            raise ValueError(msg)
-        return ChoiceAnswer(
-            type="choice",
-            choice=raw["choice"],
-            probabilities=probabilities,
-            confidence=confidence,
-        )
-    if raw["score"] not in question.scale:
-        msg = "answer score is not on the scale"
-        raise ValueError(msg)
-    return ScoreAnswer(
-        type="score",
-        position=raw["score"],
-        probabilities=probabilities,
-        confidence=confidence,
-    )
-
-
-async def _ask_jev(
-    request: DecisionRequest, http: httpx.AsyncClient | None
-) -> DecisionResponse:
-    config = request.model
-    headers = {"Authorization": f"Bearer {config.api_key}"} if config.api_key else {}
-    body = {
-        "model": config.model,
-        "state": request.state,
-        "questions": _jev_questions(request.questions),
-    }
-    owned = http is None
-    client = http or httpx.AsyncClient(timeout=JEV_TIMEOUT_SECONDS)
-    try:
-        response = await client.post(
-            _jev_url(config.base_url), json=body, headers=headers
-        )
-    finally:
-        if owned:
-            await client.aclose()
-    response.raise_for_status()
-    payload = response.json()
-    raw_answers = payload["answers"]
-    answers = {
-        name: _parse_jev_answer(question, raw_answers[name])
-        for name, question in request.questions.items()
-    }
-    cost = payload.get("usage", {}).get("cost")
-    return DecisionResponse(
-        answers=answers, cost=float(cost) if cost is not None else None
-    )
 
 
 def _emulated_answer(question: DecisionQuestion, picked: str) -> Any:
@@ -255,24 +112,16 @@ async def _emulate(request: DecisionRequest) -> DecisionResponse:
     return DecisionResponse(answers=answers, cost=None)
 
 
-async def decide(
-    request: DecisionRequest, *, http: httpx.AsyncClient | None = None
-) -> DecisionResponse:
+async def decide(request: DecisionRequest, *, http: Any = None) -> DecisionResponse:
     """Answer every question over `request.state`. Raises `DecisionError` only
     when emulation, the total fallback, fails."""
     with telemetry.role_span("decision") as span:
         if request.model.kind == "decision":
             try:
-                response = await _ask_jev(request, http)
-            except (
-                httpx.HTTPError,
-                httpx.InvalidURL,
-                ValidationError,
-                ValueError,
-                KeyError,
-                TypeError,
-                AttributeError,
-            ):
+                response = await ask_jev(
+                    request.model, request.state, request.questions, http=http
+                )
+            except JevError:
                 logger.warning(
                     "decision model failed, falling back to emulation",
                     extra={"subject_id": request.subject_id},
@@ -292,3 +141,21 @@ async def decide(
             )
             msg = "the decision could not be produced by the configured model"
             raise DecisionError(msg) from exc
+
+
+__all__ = [
+    "JEV_TIMEOUT_SECONDS",
+    "ChoiceAnswer",
+    "ChoiceQuestion",
+    "DecisionAnswer",
+    "DecisionError",
+    "DecisionQuestion",
+    "DecisionRequest",
+    "DecisionResponse",
+    "NoulAnswer",
+    "NoulQuestion",
+    "ScoreAnswer",
+    "ScoreQuestion",
+    "decide",
+    "decision_agent",
+]

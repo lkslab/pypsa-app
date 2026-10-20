@@ -314,6 +314,7 @@ Pydantic schemas for API request/response models.
 - `cache.py`: Cache response schemas
 - `charts.py`: Chart schemas: the render request and response, and the chart wire types.
 - `common.py`: Common response schemas shared across routes
+- `decision.py`: The decision model's wire shapes: named questions in, typed answers out.
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `network.py`: Network response schemas
 - `project.py`: Project request and response schemas
@@ -356,6 +357,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `handover.py`: The study's end: a passed submission's solved networks close the study.
 - `history.py`: Turn a session's message log into the model's history entries.
+- `jev.py`: The decision model over HTTP: OpenRouter's Jev, `POST .../alpha/decisions`.
 - `knowledge_docs.py`: What a session's agent read beyond its files, served to an observer.
 - `landing.py`: The landing state a session's turn starts from: its networks and specs.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
