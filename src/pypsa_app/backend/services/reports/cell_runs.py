@@ -277,7 +277,7 @@ def _cell_request(
     cells: list[dict[str, Any]],
     payload_exec: dict[str, Any],
 ) -> CellRunRequest:
-    networks = project_networks_payload(project)
+    networks = project_networks_payload(db, project)
     return CellRunRequest(
         cells=[CellSpec.model_validate(c) for c in cells],
         exec=ExecConfig.model_validate(payload_exec),

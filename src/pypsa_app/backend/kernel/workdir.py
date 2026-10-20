@@ -5,16 +5,14 @@ and app-owned state under a git-excluded `.pypsa-app/` inside it. A provisioned
 project's workdir sits under `projects_path/{id}`. A registered one *is* the
 directory the user handed us, carried on `Project.path`. Callers hand in a
 project plus a workdir-relative key and get resolution, listing and writes.
-The network scan (`scan_networks`), the conversion state file and the
-placement of records next to their sources live here too, since they are all
-workdir paths, as is the staging of an upload before its conversion. Nothing
-else in pypsa-app may touch workdir paths.
+The network scan (`scan_networks`) and the placement of records next to their
+sources live here too, since they are all workdir paths, as is the staging of an
+upload before its conversion. Nothing else in pypsa-app may touch workdir paths.
 """
 
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import itertools
 import json
 import logging
@@ -27,8 +25,6 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
-
-from pydantic import BaseModel, TypeAdapter
 
 from pypsa_app.backend.errors import (
     ConflictError,
@@ -61,7 +57,7 @@ from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Iterable, Mapping
 
     from pypsa_app.backend.models import Project
 
@@ -672,8 +668,6 @@ class NetworkScan:
 # A record path two sources share goes to the first suffix in this order.
 _SOURCE_PRIORITY = (".nc", ".h5", ".xlsx")
 
-NETWORK_STATE_FILE = "network-state.json"
-_NETWORK_STATE_LOCK = "network-state.lock"
 _STAGING_DIR = "staging"
 
 
@@ -1058,109 +1052,3 @@ def exclude_records(project: Project) -> None:
     root = project_dir(project)
     if is_checkout(root):
         exclude_app_dir(root, best_effort=True)
-
-
-class SourceVerdict(BaseModel):
-    """Why a source file is not listed as converting, valid for one stat of it.
-
-    `not_network` is a header check that refused the file; `failed` is a
-    conversion that raised, with the client-facing `detail`, `transient` when
-    it may pass on a retry.
-    """
-
-    size: int
-    mtime_ns: int
-    kind: Literal["failed", "not_network"]
-    detail: str | None = None
-    # A transient failure lists as converting and is queued again from
-    # `retry_at` (epoch seconds), `attempts` conversions in.
-    transient: bool = False
-    attempts: int = 1
-    retry_at: float | None = None
-    # The origin a retry restores, since a failed conversion discards the
-    # stamped record that carried it.
-    origin: Literal["converted", "upload"] = "converted"
-
-
-def _network_state_path(project: Project) -> Path:
-    return app_dir(project) / NETWORK_STATE_FILE
-
-
-def read_network_state(project: Project) -> dict[str, SourceVerdict]:
-    """The per-source verdicts, `{}` when there is no state file.
-
-    A file that does not parse or validate is logged and read as empty, so the
-    sources are judged again instead of the listing failing for good.
-    """
-    try:
-        raw = json.loads(_network_state_path(project).read_text())
-        verdicts = TypeAdapter(dict[str, SourceVerdict]).validate_python(raw)
-    except FileNotFoundError:
-        return {}
-    except ValueError:
-        logger.warning(
-            "Network state is malformed",
-            extra={"project_id": str(project.id)},
-            exc_info=True,
-        )
-        return {}
-    return verdicts
-
-
-def _rewrite_network_state(
-    project: Project, update: Callable[[dict[str, SourceVerdict]], None]
-) -> None:
-    """Apply `update` to the verdicts under the state lock and replace the file.
-
-    Serialised across processes by an `flock` on a sibling lock file, and the
-    state replaced atomically, so concurrent writers lose nothing and a reader
-    never sees half a file.
-    """
-    directory = ensure_app_dir(project)
-    with (directory / _NETWORK_STATE_LOCK).open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        state = read_network_state(project)
-        update(state)
-        scratch = directory / f"{NETWORK_STATE_FILE}.{uuid.uuid4().hex}.tmp"
-        scratch.write_text(
-            json.dumps({key: value.model_dump() for key, value in state.items()})
-        )
-        scratch.replace(directory / NETWORK_STATE_FILE)
-
-
-def set_source_verdict(
-    project: Project,
-    rel: str,
-    verdict: SourceVerdict | None,
-    *,
-    only_if: Callable[[SourceVerdict | None], bool] | None = None,
-) -> None:
-    """Record, or with `None` clear, the verdict on source `rel`.
-
-    With `only_if`, the write is skipped unless it holds for the verdict stored
-    at the time the state lock is taken.
-    """
-    if only_if is None and verdict is None and rel not in read_network_state(project):
-        return
-
-    def update(state: dict[str, SourceVerdict]) -> None:
-        if only_if is not None and not only_if(state.get(rel)):
-            return
-        if verdict is None:
-            state.pop(rel, None)
-        else:
-            state[rel] = verdict
-
-    _rewrite_network_state(project, update)
-
-
-def prune_network_state(project: Project, keep: set[str]) -> None:
-    """Drop every verdict whose source path is not in `keep`."""
-    if not any(rel not in keep for rel in read_network_state(project)):
-        return
-
-    def update(state: dict[str, SourceVerdict]) -> None:
-        for rel in [rel for rel in state if rel not in keep]:
-            del state[rel]
-
-    _rewrite_network_state(project, update)

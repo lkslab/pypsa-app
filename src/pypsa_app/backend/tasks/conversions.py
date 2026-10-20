@@ -19,13 +19,14 @@ from starlette.concurrency import run_in_threadpool
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.kernel import workdir
-from pypsa_app.backend.models import Project, TaskStatus
+from pypsa_app.backend.models import NetworkSourceVerdict, Project, TaskStatus
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.services.networks.store import (
     drop_orphans,
     mark_interrupted,
     scan_project_networks,
 )
+from pypsa_app.backend.services.networks.verdicts import read_verdicts
 from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.services.tasks.queue import (
     TERMINAL,
@@ -68,7 +69,12 @@ def _enqueue_convert(
 
 
 async def _queue(project: Project, sources: list[ScannedSource]) -> None:
-    verdicts = await run_in_threadpool(workdir.read_network_state, project)
+
+    def _read() -> dict[str, NetworkSourceVerdict]:
+        with new_session() as db:
+            return read_verdicts(db, project)
+
+    verdicts = await run_in_threadpool(_read)
     for source in sources:
         verdict = verdicts.get(source.path)
         attempts = (
@@ -102,9 +108,9 @@ async def list_networks(db: Session, project: Project) -> ProjectNetworkListResp
 
     def _scan() -> tuple[list[NetworkEntry], list[ScannedSource]]:
         live = live_run(db, project) is not None
-        listing = scan_project_networks(project, live=live)
+        listing = scan_project_networks(db, project, live=live)
         if not live:
-            drop_orphans(project, listing)
+            drop_orphans(db, project, listing)
         return listing.entries, listing.to_queue
 
     entries, to_queue = await run_in_threadpool(_scan)
@@ -205,9 +211,11 @@ async def queue_due_conversions(project_id: UUID) -> None:
                 msg = "Project not found"
                 raise NotFoundError(msg)
             live = live_run(db, project) is not None
-            listing = scan_project_networks(project, live=live)
+            listing = scan_project_networks(db, project, live=live)
             if not live:
-                drop_orphans(project, listing)
+                drop_orphans(db, project, listing)
+            # A verdict write committed the session and expired the project.
+            db.refresh(project)
             db.expunge(project)
             return project, listing.to_queue
 

@@ -29,6 +29,11 @@ from pypsa_app.backend.models.infra import (
     TaskKind,
     TaskStatus,
 )
+from pypsa_app.backend.models.networks import (
+    NetworkSourceVerdict,
+    SourceOrigin,
+    VerdictKind,
+)
 from pypsa_app.backend.models.projects import (
     Project,
     ProjectMember,
@@ -68,6 +73,7 @@ __all__ = [
     "MessageStatus",
     "MonitorKind",
     "MonitorState",
+    "NetworkSourceVerdict",
     "Permission",
     "Project",
     "ProjectMember",
@@ -82,6 +88,7 @@ __all__ = [
     "RunJobStatus",
     "RunStatus",
     "RuntimeSetting",
+    "SourceOrigin",
     "Task",
     "TaskKind",
     "TaskStatus",
@@ -89,6 +96,7 @@ __all__ = [
     "User",
     "UserRole",
     "UserStatus",
+    "VerdictKind",
     "backend_allowlist",
     "str_enum",
     "utcnow",

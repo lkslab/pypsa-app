@@ -61,6 +61,7 @@ from pypsa_app.backend.schemas.project import (
     ProjectUpdate,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
+from pypsa_app.backend.services.networks.verdicts import prune_verdicts
 from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.services.reports.report import report_network_paths
 from pypsa_app.backend.services.runs import control
@@ -169,6 +170,8 @@ def _delete_project_contents_sync(
     for run in contents.runs:
         control.delete_run(db, run, registry)
 
+    # Explicitly: SQLite does not enforce the FK cascade.
+    prune_verdicts(db, project, set())
     # Before the row goes, since resolving the workdir reads the project.
     delete_project_dir(project)
     db.delete(project)

@@ -21,7 +21,7 @@ from uuid import UUID
 
 import httpx
 
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.errors import (
     ConflictError,
     DomainError,
@@ -43,13 +43,18 @@ from pypsa_app.backend.kernel.record import (
 from pypsa_app.backend.kernel.workdir import (
     ScannedRecord,
     ScannedSource,
-    SourceVerdict,
-    set_source_verdict,
 )
+from pypsa_app.backend.models import NetworkSourceVerdict, SourceOrigin, VerdictKind
 from pypsa_app.backend.policy import resolved_role
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import NetworkDetail, NetworkEntry
 from pypsa_app.backend.services.networks.info import record_info
+from pypsa_app.backend.services.networks.verdicts import (
+    db_clock,
+    prune_verdicts,
+    read_verdicts,
+    set_verdict,
+)
 from pypsa_app.backend.services.runs.live import require_workdir_writable
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.uploads import (
@@ -162,14 +167,16 @@ def _is_orphan(
     return stamp.source_path not in sources
 
 
-def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
+def scan_project_networks(
+    db: Session, project: Project, *, live: bool
+) -> NetworkListing:
     """List the project's networks, sniffing only sources not yet judged for their stat.
 
     While a run is `live` its due sources list as converting but none is queued:
     the run's finalize converts them once the workdir is quiet.
     """
     scan = workdir.scan_networks(project)
-    verdicts = workdir.read_network_state(project)
+    verdicts = read_verdicts(db, project)
     records = {record.path: record for record in scan.records}
     listing = NetworkListing(sources={source.path for source in scan.sources})
     source_records = {source.record for source in scan.sources}
@@ -180,7 +187,7 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
     pending: list[NetworkEntry] = []
 
     claimed: set[str] = set()
-    now = time.time()
+    now = db_clock(db)
     for source in scan.sources:
         record = records.get(source.record)
         conflict = source.record in claimed
@@ -197,15 +204,18 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
             if not is_network_source(
                 workdir.resolve_workdir_file(project, source.path)
             ):
-                set_source_verdict(
+                set_verdict(
+                    db,
                     project,
                     source.path,
-                    SourceVerdict(
-                        size=source.size, mtime_ns=source.mtime_ns, kind="not_network"
+                    NetworkSourceVerdict(
+                        size=source.size,
+                        mtime_ns=source.mtime_ns,
+                        kind=VerdictKind.NOT_NETWORK,
                     ),
                 )
                 continue
-        elif verdict.kind == "not_network":
+        elif verdict.kind is VerdictKind.NOT_NETWORK:
             continue
         retry = verdict is not None and verdict.transient
         if conflict:
@@ -233,7 +243,7 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
     return listing
 
 
-def drop_orphans(project: Project, listing: NetworkListing) -> None:
+def drop_orphans(db: Session, project: Project, listing: NetworkListing) -> None:
     """Remove the records whose source is gone, and the verdicts of sources gone.
 
     Only for a project no run is live on: a run may be about to write the
@@ -241,7 +251,7 @@ def drop_orphans(project: Project, listing: NetworkListing) -> None:
     """
     for rel in listing.orphans:
         workdir.discard_orphan_record(project, rel)
-    workdir.prune_network_state(project, listing.sources)
+    prune_verdicts(db, project, listing.sources)
 
 
 def _started_ns(run: Run | None) -> int | None:
@@ -251,27 +261,32 @@ def _started_ns(run: Run | None) -> int | None:
     return (started - _EPOCH) // timedelta(microseconds=1) * 1000
 
 
-def _attempts_made(verdict: SourceVerdict | None, size: int, mtime_ns: int) -> int:
+def _attempts_made(
+    verdict: NetworkSourceVerdict | None, size: int, mtime_ns: int
+) -> int:
     """Transient attempts already recorded for this stat of the source."""
     if verdict is None or (verdict.size, verdict.mtime_ns) != (size, mtime_ns):
         return 0
     return verdict.attempts if verdict.transient else 0
 
 
-def _known_origin(project: Project, rel: str) -> Literal["converted", "upload"]:
+def _known_origin(db: Session, project: Project, rel: str) -> SourceOrigin:
     """The origin of the source's record, or the one its failure verdict kept.
 
     A failed conversion discards the stamped record, so the verdict carries the
     origin for the retry.
     """
-    verdict = workdir.read_network_state(project).get(rel)
-    if verdict is not None and verdict.origin == "upload":
-        return "upload"
+    verdict = read_verdicts(db, project).get(rel)
+    if verdict is not None and verdict.origin is SourceOrigin.UPLOAD:
+        return SourceOrigin.UPLOAD
     existing = read_stamp(workdir.record_dest(project, rel))
-    return "upload" if existing and existing.origin == "upload" else "converted"
+    if existing and existing.origin == "upload":
+        return SourceOrigin.UPLOAD
+    return SourceOrigin.CONVERTED
 
 
-def _record_failure(
+def _record_failure(  # noqa: PLR0913
+    db: Session,
     project: Project,
     rel: str,
     *,
@@ -279,7 +294,7 @@ def _record_failure(
     mtime_ns: int,
     detail: str,
     transient: bool,
-    origin: Literal["converted", "upload"],
+    origin: SourceOrigin,
 ) -> None:
     """Write the verdict for a failed conversion of the source at this stat.
 
@@ -288,23 +303,25 @@ def _record_failure(
     The write is skipped when another writer recorded an attempt meanwhile, so
     one failure is never counted twice.
     """
-    made = _attempts_made(workdir.read_network_state(project).get(rel), size, mtime_ns)
+    made = _attempts_made(read_verdicts(db, project).get(rel), size, mtime_ns)
     attempts = made + 1
     transient = transient and attempts < MAX_CONVERSION_ATTEMPTS
-    retry_at = (
-        time.time() + CONVERSION_RETRY_DELAYS[attempts - 1] if transient else None
-    )
-    set_source_verdict(
+    set_verdict(
+        db,
         project,
         rel,
-        SourceVerdict(
+        NetworkSourceVerdict(
             size=size,
             mtime_ns=mtime_ns,
-            kind="failed",
+            kind=VerdictKind.FAILED,
             detail=f"{detail}; it will be retried" if transient else detail,
             transient=transient,
             attempts=attempts,
-            retry_at=retry_at,
+            retry_at=(
+                db_now(timedelta(seconds=CONVERSION_RETRY_DELAYS[attempts - 1]))
+                if transient
+                else None
+            ),
             origin=origin,
         ),
         only_if=lambda stored: _attempts_made(stored, size, mtime_ns) == made,
@@ -327,14 +344,15 @@ def convert_project_source(
     except OSError:
         return
     workdir.exclude_records(project)
-    origin = _known_origin(project, source_rel)
+    with new_session() as db:
+        origin = _known_origin(db, project, source_rel)
     run_id = run.id if run and stat.st_mtime_ns >= (_started_ns(run) or 0) else None
     try:
         convert_to_record(
             source,
             workdir.record_dest(project, source_rel),
             staging_root=workdir.conversion_staging_root(project),
-            origin=origin,
+            origin=origin.value,
             source_path=source_rel,
             run_id=run_id,
             display_name=PurePosixPath(source_rel).name,
@@ -349,22 +367,27 @@ def convert_project_source(
         detail = exc.detail if isinstance(exc, DomainError) else _UNREADABLE_DETAIL
         workdir.discard_record(project, source_rel)
         transient = isinstance(exc, UnavailableError | OSError)
-        _record_failure(
-            project,
-            source_rel,
-            size=stat.st_size,
-            mtime_ns=stat.st_mtime_ns,
-            detail=detail,
-            transient=transient,
-            origin=origin,
-        )
+        with new_session() as db:
+            _record_failure(
+                db,
+                project,
+                source_rel,
+                size=stat.st_size,
+                mtime_ns=stat.st_mtime_ns,
+                detail=detail,
+                transient=transient,
+                origin=origin,
+            )
         return
-    set_source_verdict(project, source_rel, None)
+    with new_session() as db:
+        set_verdict(db, project, source_rel, None)
 
 
 def convert_due(project: Project, *, run: Run | None = None) -> None:
     """Convert every source the workdir holds that is new or changed, in place."""
-    for source in scan_project_networks(project, live=False).to_queue:
+    with new_session() as db:
+        to_queue = scan_project_networks(db, project, live=False).to_queue
+    for source in to_queue:
         convert_project_source(project, source.path, run=run)
 
 
@@ -376,15 +399,17 @@ def mark_interrupted(project: Project, source: ScannedSource) -> None:
     """
     if workdir.record_matches(project, source):
         return
-    _record_failure(
-        project,
-        source.path,
-        size=source.size,
-        mtime_ns=source.mtime_ns,
-        detail=INTERRUPTED_DETAIL,
-        transient=True,
-        origin=_known_origin(project, source.path),
-    )
+    with new_session() as db:
+        _record_failure(
+            db,
+            project,
+            source.path,
+            size=source.size,
+            mtime_ns=source.mtime_ns,
+            detail=INTERRUPTED_DETAIL,
+            transient=True,
+            origin=_known_origin(db, project, source.path),
+        )
 
 
 def require_network(project: Project, path: str) -> Path:
@@ -414,7 +439,9 @@ def run_networks(project: Project, run_id: UUID) -> list[NetworkEntry]:
     ]
 
 
-def network_detail(project: Project, path: str, access: Access) -> NetworkDetail:
+def network_detail(
+    db: Session, project: Project, path: str, access: Access
+) -> NetworkDetail:
     """The network at `path` with the headline facts its record carries.
 
     Its state is the one the listing shows for the path, so a record whose
@@ -428,7 +455,7 @@ def network_detail(project: Project, path: str, access: Access) -> NetworkDetail
     listed = next(
         (
             item
-            for item in scan_project_networks(project, live=False).entries
+            for item in scan_project_networks(db, project, live=False).entries
             if item.path == path
         ),
         None,

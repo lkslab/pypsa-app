@@ -6,6 +6,7 @@ import os
 import tempfile
 import uuid
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.error import HTTPError
@@ -16,9 +17,9 @@ import pandas as pd
 import pypsa
 import pypsa.examples
 from pypsa.network.names import unchecked_names
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.kernel.record import (
     RECORD_FORMAT,
     ConversionStamp,
@@ -26,7 +27,7 @@ from pypsa_app.backend.kernel.record import (
     write_network_record,
 )
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.models import Project, User
+from pypsa_app.backend.models import NetworkSourceVerdict, Project, User
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_project
 from tests.helpers.waiting import wait_for
@@ -474,3 +475,19 @@ def add_record_network(project: Project, rel: str, network: pypsa.Network) -> st
     dest.parent.mkdir(parents=True, exist_ok=True)
     write_network_record(network, dest)
     return rel
+
+
+def age_verdict(db: Session, project: Project, path: str) -> None:
+    """Make the transient verdict on ``path`` due for its retry now.
+
+    The database clock cannot be monkeypatched, so a test ages the row instead.
+    """
+    db.execute(
+        update(NetworkSourceVerdict)
+        .where(
+            NetworkSourceVerdict.project_id == project.id,
+            NetworkSourceVerdict.path == path,
+        )
+        .values(retry_at=db_now(timedelta(seconds=-1)))
+    )
+    db.commit()

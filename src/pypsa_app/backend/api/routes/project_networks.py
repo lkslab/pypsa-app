@@ -101,10 +101,12 @@ async def upload_network_from_url(
 
 @router.get("/{project_id}/networks/detail")
 def get_project_network(
-    auth: Annotated[Authorized[Project], Depends(require_project())], path: NetworkPath
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+    path: NetworkPath,
+    db: Annotated[Session, Depends(get_db)],
 ) -> NetworkDetail:
     """One network's entry with the headline facts its record carries."""
-    return network_detail(auth.model, path, auth.access)
+    return network_detail(db, auth.model, path, auth.access)
 
 
 @router.get("/{project_id}/networks/components/{component_name}")

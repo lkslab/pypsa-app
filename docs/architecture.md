@@ -257,6 +257,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 - `agent.py`: Agent sessions, messages, runs, monitors, feedback and the model catalogue.
 - `base.py`: The declarative base and the column helpers every table module shares.
 - `infra.py`: The job queue, upload tasks, worker instances and runtime settings.
+- `networks.py`: Conversion verdicts on a project's network source files.
 - `projects.py`: Projects and their members.
 - `reports.py`: Reports and their cell runs.
 - `runs.py`: Runs, their snakemake jobs and the compute backends they target.
@@ -419,6 +420,7 @@ Network import, loading, and promotion.
 - `info.py`: A network record's headline facts: axes, component counts, `n.meta` and facets.
 - `store.py`: A project's networks, as the records its workdir holds.
 - `tables.py`: Paged reads of a component's static table, for the network component route.
+- `verdicts.py`: The verdict rows: why a source file is not listed as converting.
 
 ### src/pypsa_app/backend/services/projects
 

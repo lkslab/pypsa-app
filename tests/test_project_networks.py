@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
 from pypsa_app.backend.api.routes.project_networks import router
-from pypsa_app.backend.errors import UnavailableError
+from pypsa_app.backend.errors import UnavailableError, UnprocessableError
 from pypsa_app.backend.kernel.record import (
     _STAMP_KEY,
     RECORD_FORMAT,
@@ -29,23 +29,36 @@ from pypsa_app.backend.kernel.record import (
     read_stamp,
 )
 from pypsa_app.backend.kernel.workdir import (
-    SourceVerdict,
     discard_orphan_record,
     place_upload_source,
     project_dir,
     publish_upload_source,
-    read_network_state,
     scan_networks,
-    set_source_verdict,
 )
-from pypsa_app.backend.models import ProjectRole, Run, RunStatus, TaskStatus, User
+from pypsa_app.backend.models import (
+    NetworkSourceVerdict,
+    ProjectRole,
+    Run,
+    RunStatus,
+    SourceOrigin,
+    TaskStatus,
+    User,
+    VerdictKind,
+)
 from pypsa_app.backend.services.networks import export, store
+from pypsa_app.backend.services.networks.verdicts import (
+    db_clock,
+    prune_verdicts,
+    read_verdicts,
+    set_verdict,
+)
 from pypsa_app.backend.services.projects.workdir import workdir_listing
 from pypsa_app.backend.tasks import conversions, short_tasks
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.networks import (
     add_record_network,
+    age_verdict,
     clashing_network_file,
     cutout_stub_nc,
     dtype_clash_network,
@@ -174,7 +187,7 @@ def test_a_cutout_is_never_listed(env) -> None:
 
 
 def test_a_failed_conversion_is_not_retried_until_the_file_changes(
-    env, monkeypatch: pytest.MonkeyPatch
+    env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app, project, root = env
     queued: list[str] = []
@@ -280,16 +293,6 @@ def test_an_invalid_stamp_reconverts_instead_of_listing_as_workflow(env) -> None
     wait_for(reconverted, timeout=60, interval=0.3, message="stamp never replaced")
 
 
-def test_a_corrupt_state_file_is_read_as_empty(env) -> None:
-    _app, project, root = env
-    state = root / ".pypsa-app" / "network-state.json"
-    state.parent.mkdir(exist_ok=True)
-    state.write_text("[1, 2")
-    assert read_network_state(project) == {}
-    state.write_text("[]")
-    assert read_network_state(project) == {}
-
-
 def test_losing_a_publish_race_keeps_the_winners_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -319,7 +322,7 @@ def test_losing_a_publish_race_keeps_the_winners_record(
 
 
 def test_a_conversion_that_dies_without_a_verdict_is_retried_then_fails(
-    env, monkeypatch: pytest.MonkeyPatch
+    env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app, project, root = env
 
@@ -372,100 +375,96 @@ def _convert_raising(
 
 
 def test_a_disk_full_write_is_retried_after_the_delay_and_succeeds(
-    env, monkeypatch: pytest.MonkeyPatch
+    env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _app, project, root = env
     write_nc(tiny(), root / "study.nc")
-    clock = [1000.0]
-    monkeypatch.setattr(store.time, "time", lambda: clock[0])
-    _convert_raising(monkeypatch, OSError(28, "No space left on device"), clock)
+    _convert_raising(monkeypatch, OSError(28, "No space left on device"), [1.0])
 
     store.convert_project_source(project, "study.nc")
 
-    verdict = read_network_state(project)["study.nc"]
+    verdict = read_verdicts(db, project)["study.nc"]
     assert verdict.transient
     assert verdict.attempts == 1
-    assert verdict.retry_at == 1000.0 + store.CONVERSION_RETRY_DELAYS[0]
-    early = store.scan_project_networks(project, live=False)
+    assert verdict.retry_at is not None
+    assert verdict.retry_at > db_clock(db)
+    early = store.scan_project_networks(db, project, live=False)
     assert [e.state for e in early.entries] == ["converting"]
     assert early.to_queue == []
 
-    clock[0] = verdict.retry_at
-    due = store.scan_project_networks(project, live=False)
+    age_verdict(db, project, "study.nc")
+    due = store.scan_project_networks(db, project, live=False)
     assert [e.state for e in due.entries] == ["converting"]
     assert [s.path for s in due.to_queue] == ["study.nc"]
 
     store.convert_project_source(project, "study.nc")
-    assert "study.nc" not in read_network_state(project)
+    assert "study.nc" not in read_verdicts(db, project)
     assert (root / "study.record").is_dir()
 
 
 def test_the_third_transient_failure_sticks_as_failed(
-    env, monkeypatch: pytest.MonkeyPatch
+    env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _app, project, root = env
     write_nc(tiny(), root / "study.nc")
-    clock = [0.0]
-    monkeypatch.setattr(store.time, "time", lambda: clock[0])
     _convert_raising(monkeypatch, OSError("disk full"), [-1.0])
 
     for expected in (1, 2):
         store.convert_project_source(project, "study.nc")
-        verdict = read_network_state(project)["study.nc"]
+        verdict = read_verdicts(db, project)["study.nc"]
         assert (verdict.transient, verdict.attempts) == (True, expected)
     store.convert_project_source(project, "study.nc")
 
-    verdict = read_network_state(project)["study.nc"]
+    verdict = read_verdicts(db, project)["study.nc"]
     assert not verdict.transient
     assert verdict.attempts == store.MAX_CONVERSION_ATTEMPTS
     assert verdict.retry_at is None
     assert verdict.detail == "the network file could not be read"
-    listed = store.scan_project_networks(project, live=False)
+    listed = store.scan_project_networks(db, project, live=False)
     assert [e.state for e in listed.entries] == ["failed"]
     assert listed.to_queue == []
 
 
-def test_a_source_load_failure_is_permanent_and_waits_for_the_file(env) -> None:
+def test_a_source_load_failure_is_permanent_and_waits_for_the_file(env, db) -> None:
     _app, project, root = env
     write_nc(dtype_clash_network(), root / "bad.nc")
 
     store.convert_project_source(project, "bad.nc")
 
-    verdict = read_network_state(project)["bad.nc"]
+    verdict = read_verdicts(db, project)["bad.nc"]
     assert not verdict.transient
     assert verdict.retry_at is None
-    listed = store.scan_project_networks(project, live=False)
+    listed = store.scan_project_networks(db, project, live=False)
     assert [e.state for e in listed.entries] == ["failed"]
     assert listed.to_queue == []
 
 
 def test_an_interrupted_conversion_is_retried(
-    env, monkeypatch: pytest.MonkeyPatch
+    env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _app, project, root = env
     write_nc(tiny(), root / "study.nc")
-    monkeypatch.setattr(store.time, "time", lambda: 50.0)
-    source = store.scan_project_networks(project, live=False).to_queue[0]
+    source = store.scan_project_networks(db, project, live=False).to_queue[0]
 
     store.mark_interrupted(project, source)
 
-    verdict = read_network_state(project)["study.nc"]
+    verdict = read_verdicts(db, project)["study.nc"]
     assert verdict.transient
     assert verdict.detail == f"{store.INTERRUPTED_DETAIL}; it will be retried"
-    assert verdict.retry_at == 50.0 + store.CONVERSION_RETRY_DELAYS[0]
-    monkeypatch.setattr(store.time, "time", lambda: verdict.retry_at)
-    due = store.scan_project_networks(project, live=False)
+    assert verdict.retry_at is not None
+    age_verdict(db, project, "study.nc")
+    due = store.scan_project_networks(db, project, live=False)
     assert [s.path for s in due.to_queue] == ["study.nc"]
 
 
 def test_the_queue_key_changes_per_attempt(
-    env, monkeypatch: pytest.MonkeyPatch
+    env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import asyncio
 
     _app, project, root = env
     write_nc(tiny(), root / "study.nc")
-    source = store.scan_project_networks(project, live=False).to_queue[0]
+    source = store.scan_project_networks(db, project, live=False).to_queue[0]
     keys: list[str] = []
 
     def fake(_project, _source, key):
@@ -474,16 +473,16 @@ def test_the_queue_key_changes_per_attempt(
 
     monkeypatch.setattr(conversions, "_enqueue_convert", fake)
     asyncio.run(conversions._queue(project, [source]))
-    set_source_verdict(
+    set_verdict(
+        db,
         project,
         "study.nc",
-        SourceVerdict(
+        NetworkSourceVerdict(
             size=source.size,
             mtime_ns=source.mtime_ns,
-            kind="failed",
+            kind=VerdictKind.FAILED,
             transient=True,
             attempts=1,
-            retry_at=0.0,
         ),
     )
     asyncio.run(conversions._queue(project, [source]))
@@ -792,14 +791,17 @@ def test_a_non_dict_stamp_with_an_existing_source_is_not_swept(env) -> None:
     assert stamp.source_path == "study.nc"
 
 
-def test_deleting_a_converted_source_drops_its_record_and_verdict(env) -> None:
+def test_deleting_a_converted_source_drops_its_record_and_verdict(env, db) -> None:
     app, project, root = env
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
     settled(client, project, "study.record", "ready")
     (root / "bad.nc").write_bytes(b"not a network")
-    set_source_verdict(
-        project, "bad.nc", SourceVerdict(size=1, mtime_ns=1, kind="not_network")
+    set_verdict(
+        db,
+        project,
+        "bad.nc",
+        NetworkSourceVerdict(size=1, mtime_ns=1, kind=VerdictKind.NOT_NETWORK),
     )
     (root / "bad.nc").unlink()
     (root / "study.nc").unlink()
@@ -807,7 +809,7 @@ def test_deleting_a_converted_source_drops_its_record_and_verdict(env) -> None:
     assert "study.record" not in listing(client, project)
 
     assert not (root / "study.record").exists()
-    assert read_network_state(project) == {}
+    assert read_verdicts(db, project) == {}
 
 
 def test_a_workflow_record_survives_the_orphan_cleanup(env) -> None:
@@ -885,7 +887,7 @@ def _upload_record(project: Project, root: Path) -> str:
 
 
 def test_a_transient_failure_keeps_an_upload_an_upload_across_the_retry(
-    env, monkeypatch: pytest.MonkeyPatch
+    env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _app, project, root = env
     source_rel = _upload_record(project, root)
@@ -895,7 +897,7 @@ def test_a_transient_failure_keeps_an_upload_an_upload_across_the_retry(
     store.convert_project_source(project, source_rel)
 
     assert not (root / "networks" / "up.record").exists()
-    assert read_network_state(project)[source_rel].origin == "upload"
+    assert read_verdicts(db, project)[source_rel].origin is SourceOrigin.UPLOAD
     store.convert_project_source(project, source_rel)
     stamp = read_stamp(root / "networks" / "up.record")
     assert stamp is not None
@@ -903,49 +905,55 @@ def test_a_transient_failure_keeps_an_upload_an_upload_across_the_retry(
 
 
 def test_the_retry_note_shows_only_while_a_failure_is_transient(
-    env, monkeypatch: pytest.MonkeyPatch
+    env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _app, project, root = env
     write_nc(tiny(), root / "study.nc")
     _convert_raising(monkeypatch, OSError("disk full"), [-1.0])
 
     store.convert_project_source(project, "study.nc")
-    assert read_network_state(project)["study.nc"].detail.endswith("will be retried")
+    assert read_verdicts(db, project)["study.nc"].detail.endswith("will be retried")
     for _ in range(store.MAX_CONVERSION_ATTEMPTS - 1):
         store.convert_project_source(project, "study.nc")
 
-    assert "retried" not in read_network_state(project)["study.nc"].detail
+    assert "retried" not in read_verdicts(db, project)["study.nc"].detail
 
 
 def test_a_verdict_write_conditional_on_the_stored_state_is_skipped_when_it_moved(
     env,
+    db,
 ) -> None:
     _app, project, _root = env
-    first = SourceVerdict(size=1, mtime_ns=1, kind="failed", attempts=1)
-    set_source_verdict(project, "a.nc", first)
-
-    set_source_verdict(
+    set_verdict(
+        db,
         project,
         "a.nc",
-        SourceVerdict(size=1, mtime_ns=1, kind="failed", attempts=2),
+        NetworkSourceVerdict(size=1, mtime_ns=1, kind=VerdictKind.FAILED, attempts=1),
+    )
+
+    set_verdict(
+        db,
+        project,
+        "a.nc",
+        NetworkSourceVerdict(size=1, mtime_ns=1, kind=VerdictKind.FAILED, attempts=2),
         only_if=lambda stored: stored is None,
     )
 
-    assert read_network_state(project)["a.nc"] == first
+    assert read_verdicts(db, project)["a.nc"].attempts == 1
 
 
 def test_a_fresh_record_is_not_swept_as_an_orphan(
-    env, monkeypatch: pytest.MonkeyPatch
+    env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _app, project, root = env
     monkeypatch.setattr(store, "ORPHAN_GRACE_SECONDS", 60.0)
     source_rel = _upload_record(project, root)
     (root / source_rel).unlink()
 
-    assert store.scan_project_networks(project, live=False).orphans == []
+    assert store.scan_project_networks(db, project, live=False).orphans == []
 
     monkeypatch.setattr(store, "ORPHAN_GRACE_SECONDS", 0.0)
-    assert store.scan_project_networks(project, live=False).orphans == [
+    assert store.scan_project_networks(db, project, live=False).orphans == [
         "networks/up.record"
     ]
 
@@ -1079,11 +1087,11 @@ def test_the_kernel_refuses_an_existing_dest_without_replace(env) -> None:
         )
 
 
-def test_a_record_is_current_right_after_an_upload_publishes(env) -> None:
+def test_a_record_is_current_right_after_an_upload_publishes(env, db) -> None:
     _app, project, root = env
     _upload_record(project, root)
 
-    listed = store.scan_project_networks(project, live=False)
+    listed = store.scan_project_networks(db, project, live=False)
 
     assert listed.to_queue == []
     assert [e.state for e in listed.entries] == ["ready"]
@@ -1139,3 +1147,95 @@ def test_workdir_listing_of_the_root_reports_the_empty_path(env) -> None:
 
     assert listed.path == ""
     assert [entry.path for entry in listed.entries] == ["results"]
+
+
+def _verdict_count(db: Session, project: Project) -> int:
+    return len(read_verdicts(db, project))
+
+
+def test_a_failed_conversions_attempts_and_retry_survive_a_second_listing(
+    env, db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    _convert_raising(monkeypatch, OSError("disk full"), [1.0])
+    store.convert_project_source(project, "study.nc")
+    before = read_verdicts(db, project)["study.nc"]
+
+    store.scan_project_networks(db, project, live=False)
+
+    after = read_verdicts(db, project)["study.nc"]
+    assert (after.attempts, after.retry_at) == (before.attempts, before.retry_at)
+    assert after.attempts == 1
+    assert after.retry_at is not None
+
+
+def test_a_changed_stat_is_judged_again(env, db) -> None:
+    _app, project, root = env
+    cutout_stub_nc(root / "cutout.nc")
+    store.scan_project_networks(db, project, live=False)
+    old = read_verdicts(db, project)["cutout.nc"]
+    assert old.kind is VerdictKind.NOT_NETWORK
+
+    bump_mtime(root / "cutout.nc")
+    store.scan_project_networks(db, project, live=False)
+
+    new = read_verdicts(db, project)["cutout.nc"]
+    assert new.kind is VerdictKind.NOT_NETWORK
+    assert new.mtime_ns != old.mtime_ns
+    assert _verdict_count(db, project) == 1
+
+
+def test_the_listing_and_the_convert_task_share_one_verdict_row(
+    env, db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, project, root = env
+    _convert_raising(monkeypatch, UnprocessableError("unreadable"), [1.0])
+    cutout_stub_nc(root / "cutout.nc")
+    client = TestClient(app)
+    listing(client, project)
+    assert _verdict_count(db, project) == 1
+
+    short_tasks._convert({"project_id": str(project.id), "source_path": "cutout.nc"})
+
+    assert _verdict_count(db, project) == 1
+    assert read_verdicts(db, project)["cutout.nc"].kind is VerdictKind.FAILED
+
+
+def test_pruning_keeps_only_the_named_sources(engine_db: Session) -> None:
+    project = add_project(engine_db, add_user(engine_db))
+    for path in ("a.nc", "b.nc"):
+        set_verdict(
+            engine_db,
+            project,
+            path,
+            NetworkSourceVerdict(size=1, mtime_ns=1, kind=VerdictKind.NOT_NETWORK),
+        )
+
+    prune_verdicts(engine_db, project, {"a.nc"})
+    assert set(read_verdicts(engine_db, project)) == {"a.nc"}
+
+    prune_verdicts(engine_db, project, set())
+    assert read_verdicts(engine_db, project) == {}
+
+
+def test_a_refused_conditional_write_leaves_the_stored_row(
+    engine_db: Session,
+) -> None:
+    project = add_project(engine_db, add_user(engine_db))
+    set_verdict(
+        engine_db,
+        project,
+        "a.nc",
+        NetworkSourceVerdict(size=1, mtime_ns=1, kind=VerdictKind.FAILED, attempts=1),
+    )
+
+    set_verdict(
+        engine_db,
+        project,
+        "a.nc",
+        NetworkSourceVerdict(size=1, mtime_ns=1, kind=VerdictKind.FAILED, attempts=2),
+        only_if=lambda stored: stored is None,
+    )
+
+    assert read_verdicts(engine_db, project)["a.nc"].attempts == 1

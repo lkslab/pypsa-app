@@ -124,7 +124,7 @@ def exec_payload() -> dict[str, Any] | None:
     }
 
 
-def project_networks_payload(project: Project) -> list[dict[str, str]]:
+def project_networks_payload(db: Session, project: Project) -> list[dict[str, str]]:
     """A project's ready networks keyed by record path, as the agent-facing list.
 
     Shared with the report cell runs, which need the same list for a script's
@@ -132,7 +132,7 @@ def project_networks_payload(project: Project) -> list[dict[str, str]]:
     and is left out.
     """
     payload: list[dict[str, str]] = []
-    for entry in scan_project_networks(project, live=True).entries:
+    for entry in scan_project_networks(db, project, live=True).entries:
         if entry.state != "ready":
             continue
         # A record deleted since the scan drops its entry, not the payload.
@@ -211,7 +211,7 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
                 "workflow_model": (workflow.model_id if workflow_url else None),
                 "profiled": workflow_url is not None and profile is not None,
                 "workdir": str(project_dir(project)) if project is not None else "",
-                "networks": project_networks_payload(project) if project else [],
+                "networks": project_networks_payload(db, project) if project else [],
                 "live_run_id": live_run_id(db, session.project_id),
                 "stage": session_stage(db, session),
             }
