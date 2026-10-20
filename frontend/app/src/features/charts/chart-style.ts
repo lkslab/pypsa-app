@@ -9,6 +9,8 @@ import { liftForDark } from "@/lib/registry/colour"
 const CARRIER_DIMENSIONS = new Set(["carrier", "bus_carrier"])
 
 const NETWORK_DIMENSION = "network"
+/** The dimension whose values are the sector vocabulary (`sectors.py`), coloured from the theme's `sectors`. */
+const SECTOR_DIMENSION = "sector"
 
 function validColor(color: string | null | undefined): color is string {
   return typeof color === "string" && color.trim() !== "" && color !== "nan" && color !== "None"
@@ -100,6 +102,8 @@ export function chartStyle(chart: Pick<ChartRenderResponse, "networks" | "spec">
     colorFor: (name, dimension) => {
       if (dimension === undefined || CARRIER_DIMENSIONS.has(dimension)) return carrierColor(name)
       if (dimension === NETWORK_DIMENSION) return networkSlot(name) ?? slotColor(dimension, name)
+      // a sector is one hue in every chart; a name outside the vocabulary takes Other's grey
+      if (dimension === SECTOR_DIMENSION) return theme.sectors[name] ?? theme.sectors.Other ?? theme.steelLight
       return slotColor(dimension, name)
     },
     nameFor: (name, dimension) => {

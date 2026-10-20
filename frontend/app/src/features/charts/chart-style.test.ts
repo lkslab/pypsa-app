@@ -153,6 +153,47 @@ describe("chartStyle through bindFigure", () => {
     expect(items[0].label.color).not.toBe(items[1].label.color)
   })
 
+  it("colours a graph's nodes, edges and regions by sector from the theme, and names its nodes as carriers", () => {
+    const spec = chart({
+      option: {
+        series: [
+          {
+            type: "graph",
+            data: [
+              { name: "AC", kind: "bus", colorKey: { dimension: "sector", value: "Power" } },
+              { name: "CCGT", kind: "link", colorKey: { dimension: "sector", value: "Power" } },
+              { name: "widget", kind: "bus", colorKey: { dimension: "sector", value: "Widgets" } },
+            ],
+            links: [{ source: "CCGT", target: "AC", colorKey: { dimension: "sector", value: "Power" } }],
+            sectors: [
+              { name: "Power", cx: 1, cy: 1, rx: 1, ry: 1, colorKey: { dimension: "sector", value: "Power" } },
+              { name: "Other", cx: 2, cy: 2, rx: 1, ry: 1, colorKey: { dimension: "sector", value: "Other" } },
+            ],
+            label: { show: true },
+          },
+        ],
+      },
+    })
+    const light = chartTheme(false)
+    const out = bindFigure(spec.spec, chartStyle(spec, false)).option as {
+      series: {
+        data: { itemStyle: { color: string } }[]
+        links: { lineStyle: { color: string } }[]
+        sectors: { color: string }[]
+        label: { formatter: (p: { name: string }) => string }
+      }[]
+    }
+    const [graph] = out.series
+    expect(graph.data[0].itemStyle.color).toBe(light.sectors.Power)
+    // a sector outside the vocabulary takes Other's grey
+    expect(graph.data[2].itemStyle.color).toBe(light.sectors.Other)
+    expect(graph.links[0].lineStyle.color).toBe(light.sectors.Power)
+    expect(graph.sectors.map((s) => s.color)).toEqual([light.sectors.Power, light.sectors.Other])
+    // the node is a carrier whatever its hue: the token's display name
+    expect(graph.label.formatter({ name: "CCGT" })).toBe("Combined-Cycle Gas")
+    expect(chartTheme(true).sectors.Power).not.toBe(light.sectors.Power)
+  })
+
   it("themes the map land and tick formatting", () => {
     const spec = chart({ option: { geo: { map: "m" }, yAxis: { type: "value" }, series: [] } })
     const { option } = bindFigure(spec.spec, chartStyle(spec, true))

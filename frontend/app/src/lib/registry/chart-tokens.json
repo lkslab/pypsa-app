@@ -1671,7 +1671,17 @@
    "#7d5bb3",
    "#d9a92e",
    "#c0392b"
-  ]
+  ],
+  "sectors": {
+   "Power": "#2563a6",
+   "Heat": "#c0392b",
+   "Transport": "#e8772f",
+   "Industry": "#7d5bb3",
+   "Hydrogen": "#1f9a7a",
+   "Fuels": "#d9a92e",
+   "Carbon": "#9aa9b7",
+   "Other": "#c9d3dc"
+  }
  },
  "dark": {
   "categorical": [
@@ -1723,6 +1733,16 @@
    "#9b7fcf",
    "#e0b545",
    "#d9574a"
-  ]
+  ],
+  "sectors": {
+   "Power": "#4a86cc",
+   "Heat": "#d9574a",
+   "Transport": "#ee8a48",
+   "Industry": "#9b7fcf",
+   "Hydrogen": "#2fb08c",
+   "Fuels": "#e0b545",
+   "Carbon": "#6b7a8a",
+   "Other": "#3d4a58"
+  }
  }
 }

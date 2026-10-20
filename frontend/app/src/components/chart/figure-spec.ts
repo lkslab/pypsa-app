@@ -44,6 +44,8 @@ export interface ChartTheme {
   pale: string
   /** The six fixed accents for series that are not carriers, in order, never cycled past six. */
   accents: string[]
+  /** One hue per sector of the chart vocabulary (`sectors.py`), `Other` the light steel. */
+  sectors: Record<string, string>
 }
 
 export interface FigureStyle {
@@ -114,6 +116,10 @@ interface SeriesEntry extends StyledItem {
   links?: unknown
   /** A sankey's cut loop edges, drawn as return arcs by the client (`sankey-returns.ts`). */
   returns?: unknown
+  /** A conversion graph's sector ellipses, drawn by the client (`graph-sectors.ts`). */
+  sectors?: unknown
+  /** Set on a dense graph whose component labels wait for the zoomed-in view. */
+  detailLabels?: boolean
   map?: string
   datasetId?: unknown
   colorKey?: ColorKey
@@ -352,6 +358,24 @@ function fitSankeyLabels(
 }
 
 /** Whether any data item (or a treemap child of one) names its own colorKey. */
+/** A graph past this many nodes shows only its hubs' and sectors' names at rest. */
+export const LABELS_AT_REST = 60
+
+/**
+ * A dense graph opens with its component labels hidden (the hubs keep theirs)
+ * and marked `detailLabels`, so the roam handler (`graph-sectors.ts`) shows
+ * them once the view is zoomed in.
+ */
+function restStateLabels(entry: SeriesEntry): void {
+  const nodes = asList<StyledItem>(entry.data).filter((node) => node?.kind !== "frame")
+  if (nodes.length <= LABELS_AT_REST) return
+  entry.label = { ...entry.label, show: false }
+  entry.detailLabels = true
+  for (const node of nodes) {
+    if (node.kind === "bus") node.label = { ...node.label, show: true }
+  }
+}
+
 function itemsCarryColorKey(items: unknown): boolean {
   return asList<StyledItem>(items).some(
     (item) => !!item && typeof item === "object" && (item.colorKey !== undefined || itemsCarryColorKey(item.children)),
@@ -749,6 +773,13 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
           : undefined
       if (color) link.lineStyle = { ...link.lineStyle, color }
     }
+    // A graph's sector regions take their sector's hue; the client draws them.
+    for (const region of asList<GraphLink>(entry.sectors)) {
+      if (region.color !== undefined || !region.colorKey) continue
+      const color = colorFor(region.colorKey.value, region.colorKey.dimension)
+      if (color) region.color = color
+    }
+    if (entry.type === "graph") restStateLabels(entry)
     const named =
       entry.type === "pie" || entry.type === "sankey" || entry.type === "treemap" || entry.type === "graph"
     // A bare `{b}` template is the raw id: bind it to the display name like an unset formatter.
@@ -760,9 +791,11 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
         entry.type === "sankey"
           ? (value: unknown) => (typeof value === "number" ? `\n{amount|${formatQuantity(value, spec.unit)}}` : "")
           : () => ""
+      // a graph's nodes are carriers whatever hue they take, so they read by their carrier name
+      const nodeName = entry.type === "graph" ? (name: string) => style.nameFor(name, "carrier") : nameFor
       entry.label = {
         ...entry.label,
-        formatter: (p: { name?: string; value?: unknown }) => `${nameFor(p.name ?? "")}${amount(p.value)}`,
+        formatter: (p: { name?: string; value?: unknown }) => `${nodeName(p.name ?? "")}${amount(p.value)}`,
       }
     }
     if (entry.type === "sankey") {

@@ -12,11 +12,15 @@ import {
   GROUND_STEEL,
   HALO,
   HOUSE_DEFAULTS,
+  HUB_RING,
   MARK,
   OUTLINE,
   SEAM,
+  SECTOR_FILL,
+  SECTOR_STROKE,
   textWidth,
 } from "./house-style"
+import { tinted } from "./sankey-returns"
 
 const theme: ChartTheme = {
   categorical: ["#111111"],
@@ -33,6 +37,7 @@ const theme: ChartTheme = {
   steelLight: "#c9d3dc",
   pale: "#e8edf1",
   accents: ["#2563a6"],
+  sectors: { Power: "#2563a6", Heat: "#c0392b", Other: "#c9d3dc" },
 }
 
 type Obj = Record<string, unknown>
@@ -196,6 +201,48 @@ describe("applyHouseStyle", () => {
     expect(series.map((s) => s.markLine !== undefined)).toEqual([true, false, true, false])
     expect(series.map((s) => s.label)).toEqual([undefined, undefined, undefined, undefined])
     expect((option.xAxis as Obj[]).map((a) => a.axisLine)).toEqual([{ show: false }, { show: false }])
+  })
+
+  it("draws a graph in its sector hue: ringed hubs, tinted and edged components, hazy edges, the region style", () => {
+    const option: Obj = {
+      series: [
+        {
+          type: "graph",
+          data: [
+            { name: "AC", kind: "bus", itemStyle: { color: "#2563a6" }, label: { fontSize: 12, fontWeight: "bold", position: "left" } },
+            { name: "wind", kind: "generator", itemStyle: { color: "#2563a6" } },
+            { name: "​0", kind: "frame", symbolSize: 0 },
+          ],
+          links: [],
+          sectors: [{ name: "Power", cx: 1, cy: 2, rx: 3, ry: 4 }],
+          label: { show: true, position: "right", fontSize: 10 },
+          emphasis: { focus: "adjacency", lineStyle: { width: 3 } },
+        },
+      ],
+    }
+    applyHouseStyle(option, theme)
+    const [graph] = option.series as Obj[]
+    const halo = { textBorderColor: theme.surface, textBorderWidth: HALO }
+    expect(graph.label).toEqual({ show: true, position: "right", fontFamily: CHART_FONT, fontSize: FONT_SIZE, color: theme.muted, ...halo })
+    expect(graph.lineStyle).toEqual({ opacity: 0.45, width: EDGE, curveness: 0.25 })
+    expect(graph.edgeSymbolSize).toBe(6)
+    expect(graph.emphasis).toEqual({ focus: "adjacency", lineStyle: { width: EDGE * 2 } })
+    const [hub, component, frame] = graph.data as Obj[]
+    expect(hub.itemStyle).toEqual({ color: "#2563a6", borderColor: theme.surface, borderWidth: HUB_RING })
+    // the hub's name a step larger and in medium weight, its compiler-set side kept
+    expect(hub.label).toEqual({ position: "left", fontFamily: CHART_FONT, fontSize: FONT_SIZE + 1, fontWeight: EMPHASIS, color: theme.ink, ...halo })
+    expect(component.itemStyle).toEqual({ color: tinted("#2563a6", theme.surface), borderColor: theme.ink, borderWidth: MARK })
+    expect(frame).toEqual({ name: "​0", kind: "frame", symbolSize: 0 })
+    expect(graph.sectors).toEqual([{ name: "Power", cx: 1, cy: 2, rx: 3, ry: 4 }])
+    expect(graph.sectorStyle).toEqual({
+      ink: theme.ink,
+      surface: theme.surface,
+      fontFamily: CHART_FONT,
+      fontSize: FONT_SIZE,
+      fontWeight: EMPHASIS,
+      fillOpacity: SECTOR_FILL,
+      strokeOpacity: SECTOR_STROKE,
+    })
   })
 
   it("estimates text width glyph by glyph, capitals and m/w wide, i/l and points narrow", () => {

@@ -7,7 +7,8 @@ import { layoutOption } from "./layout"
 const setOption = vi.fn()
 const dispose = vi.fn()
 const resize = vi.fn()
-const init = vi.fn(() => ({ setOption, dispose, resize }))
+const on = vi.fn()
+const init = vi.fn(() => ({ setOption, dispose, resize, on }))
 
 vi.mock("echarts", () => ({ init }))
 vi.mock("echarts/theme/dark", () => ({}))

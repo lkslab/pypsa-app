@@ -11,6 +11,7 @@
  * widths, positions) are kept. Plain module, no React or DOM.
  */
 import type { ChartTheme } from "./figure-spec"
+import { tinted } from "./sankey-returns"
 
 // Single quotes on purpose: the SSR renderer writes the family into a double-quoted SVG attribute.
 export const CHART_FONT = "'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif"
@@ -44,6 +45,14 @@ export const CORNER_RADIUS = 2
 export const HALO = 2.5
 /** The amount under a sankey node's name, or on a bar, a step smaller than the name. */
 export const AMOUNT_SIZE = 9.5
+
+// The conversion graph: the page-ground ring around a hub, its arrow heads,
+// the edges' translucency, and the fill and stroke of a sector's region.
+export const HUB_RING = 2
+const GRAPH_ARROW = 6
+const GRAPH_EDGE_OPACITY = 0.45
+export const SECTOR_FILL = 0.09
+export const SECTOR_STROKE = 0.45
 
 /**
  * Advance widths of the house face in em by glyph class, each a step over
@@ -227,6 +236,55 @@ function styleSankey(series: Obj, theme: ChartTheme): void {
   series.returnStyle = { ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE }
 }
 
+/**
+ * The conversion graph, the sector as its only hue: a hub filled solid with a
+ * page-ground ring, a component node a tint of the hue with an ink edge,
+ * edges translucent in the hue of the bus they touch. Hub names a step larger
+ * and in medium weight, component names muted, both over a page-ground halo.
+ * The sector regions themselves are drawn by the client (`graph-sectors.ts`)
+ * with the style handed over on the series.
+ */
+function styleGraph(series: Obj, theme: ChartTheme): void {
+  const halo = { textBorderColor: theme.surface, textBorderWidth: HALO }
+  set(series, "label", text(theme, { color: theme.muted, ...halo }))
+  set(series, "lineStyle", { opacity: GRAPH_EDGE_OPACITY, width: EDGE, curveness: 0.25 })
+  series.edgeSymbolSize = GRAPH_ARROW
+  set(series, "emphasis", { lineStyle: { width: EDGE * 2 } })
+  series.data = asList<unknown>(series.data).map((item) => {
+    if (!item || typeof item !== "object") return item
+    const node = item as Obj
+    if (node.kind === "frame") return node
+    const itemStyle = (node.itemStyle as Obj | undefined) ?? {}
+    const color = typeof itemStyle.color === "string" ? itemStyle.color : undefined
+    if (node.kind === "bus") {
+      return {
+        ...node,
+        itemStyle: { ...itemStyle, borderColor: theme.surface, borderWidth: HUB_RING },
+        label: { ...((node.label as Obj | undefined) ?? {}), ...text(theme, { fontSize: FONT_SIZE + 1, fontWeight: EMPHASIS, ...halo }) },
+      }
+    }
+    return {
+      ...node,
+      itemStyle: {
+        ...itemStyle,
+        ...(color ? { color: tinted(color, theme.surface) } : {}),
+        borderColor: theme.ink,
+        borderWidth: MARK,
+      },
+    }
+  })
+  // what the region overlay (`graph-sectors.ts`) fills, strokes and letters the sectors with
+  series.sectorStyle = {
+    ink: theme.ink,
+    surface: theme.surface,
+    fontFamily: CHART_FONT,
+    fontSize: FONT_SIZE,
+    fontWeight: EMPHASIS,
+    fillOpacity: SECTOR_FILL,
+    strokeOpacity: SECTOR_STROKE,
+  }
+}
+
 /** Where each bar series sits, read off the axes it is bound to. */
 function placeBars(option: Obj): Map<Obj, BarPlace> {
   const xAxes = asList<Obj>(option.xAxis)
@@ -260,6 +318,7 @@ export function applyHouseStyle(option: Obj, theme: ChartTheme): void {
   for (const series of asList<Obj>(option.series)) {
     if (series.type === "bar") styleBar(series, theme, places.get(series) ?? { horizontal: false, labelled: false, grounded: false })
     else if (series.type === "sankey") styleSankey(series, theme)
+    else if (series.type === "graph") styleGraph(series, theme)
   }
   // the ground strip stands in for the category axis' spine
   for (const [series, place] of places) {

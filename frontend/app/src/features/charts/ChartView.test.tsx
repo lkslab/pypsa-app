@@ -7,7 +7,7 @@ import type { ChartDefinition } from "./definition"
 import { ChartView } from "./ChartView"
 
 const setOption = vi.fn()
-const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
+const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn(), on: vi.fn() }))
 vi.mock("echarts", () => ({ init, registerMap: vi.fn() }))
 vi.mock("echarts/theme/dark", () => ({}))
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { bindFigure, breakAtHyphens, probeTooltip, type FigureSpec, type FigureStyle } from "./figure-spec"
+import { bindFigure, breakAtHyphens, LABELS_AT_REST, probeTooltip, type FigureSpec, type FigureStyle } from "./figure-spec"
 import { formatQuantity } from "./format"
 import { AMOUNT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
@@ -38,6 +38,7 @@ describe("bindFigure", () => {
     steelLight: "#c9c9c9",
     pale: "#e8e8e8",
     accents: ["#111111"],
+    sectors: { Power: "#2563a6", Hydrogen: "#1f9a7a", Other: "#c9c9c9" },
   }
 
   it("inks a treemap group header with the theme ink, not the fill's", () => {
@@ -632,6 +633,7 @@ describe("bindFigure facet titles", () => {
     categorical: ["#111111"], sequential: ["#000000"], diverging: ["#000000"], ink: "#123456", muted: "#888888",
     grid: "#dddddd", axis: "#cccccc", land: "#eeeeee", landBorder: "#bbbbbb", surface: "#fafafa",
     steel: "#9a9a9a", steelLight: "#c9c9c9", pale: "#e8e8e8", accents: ["#111111"],
+    sectors: { Power: "#2563a6", Other: "#c9c9c9" },
   }
   const faceted = (): FigureSpec => ({
     option: {
@@ -727,6 +729,7 @@ describe("bindFigure colorKey and layout", () => {
       steelLight: "#c9c9c9",
       pale: "#e8e8e8",
       accents: ["#111111"],
+      sectors: { Power: "#2563a6", Other: "#c9c9c9" },
     }
     const input: FigureSpec = {
       version: 1,
@@ -834,6 +837,41 @@ describe("bindFigure colorKey and layout", () => {
     const out = bindFigure(input, plain).option as { yAxis: { name: string; axisLabel: { formatter: (v: number) => string } } }
     expect(out.yAxis.name).toBe("EUR/MWh")
     expect(out.yAxis.axisLabel.formatter(2.5e6)).toBe("2.5e6")
+  })
+
+  it("hides a dense graph's component labels at rest, keeping the hubs', and leaves a small graph alone", () => {
+    const graph = (count: number): FigureSpec => ({
+      version: 1,
+      option: {
+        series: [
+          {
+            type: "graph",
+            data: [
+              { name: "AC", kind: "bus", colorKey: { dimension: "sector", value: "Power" }, label: { position: "left" } },
+              ...Array.from({ length: count }, (_, i) => ({
+                name: `g${i}`,
+                kind: "generator",
+                colorKey: { dimension: "sector", value: "Power" },
+              })),
+              { name: "​0", kind: "frame", colorKey: { dimension: "sector", value: "Other" }, label: { show: false } },
+            ],
+            links: [],
+            sectors: [],
+            label: { show: true, position: "right" },
+          },
+        ],
+      },
+      datasets: {},
+    })
+    type Out = { series: { label: { show?: boolean }; detailLabels?: boolean; data: { label?: { show?: boolean } }[] }[] }
+    const dense = (bindFigure(graph(LABELS_AT_REST), plain).option as Out).series[0]
+    expect(dense.label.show).toBe(false)
+    expect(dense.detailLabels).toBe(true)
+    expect(dense.data[0].label).toMatchObject({ position: "left", show: true })
+    expect(dense.data[1].label).toBeUndefined()
+    const small = (bindFigure(graph(LABELS_AT_REST - 1), plain).option as Out).series[0]
+    expect(small.label.show).toBe(true)
+    expect(small.detailLabels).toBeUndefined()
   })
 
   it("scales a stacked axis by the stack's height, not its tallest segment", () => {
