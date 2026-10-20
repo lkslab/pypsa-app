@@ -25,13 +25,27 @@ from typing import TYPE_CHECKING, Final, Literal
 import pandas as pd
 from pydantic import BaseModel
 
-from pypsa_app.backend.kernel.record import record_state
-from pypsa_app.backend.services.charts.sectors import SECTORS, sector_of
+from pypsa_app.backend.kernel.record import read_annotation, record_state
+from pypsa_app.backend.services.charts.sectors import (
+    OTHER,
+    SECTOR_OPTIONS,
+    SECTORS,
+    sector_of,
+)
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.views import RESULT_OUTPUTS, record_sql
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from recordstats.views import RecordSQL
+
+# The annotation kind the decision model's sector per carrier is written as,
+# and the format of its payload this module reads.
+SECTORS_ANNOTATION: Final = "sectors"
+SECTORS_FORMAT: Final = 1
+# A classification under this confidence is listed as unsure.
+UNSURE: Final = 0.5
 
 # A bus unit in tonnes (`t`, `t_co2`, `Mt`): mass, not energy.
 _TONNE_UNIT: Final = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
@@ -66,7 +80,7 @@ class BusCarrierProfile(BaseModel, frozen=True):
 class RecordProfile(BaseModel, frozen=True):
     """The network-level facts a chart source reads before drawing a record."""
 
-    version: Literal[1] = 1
+    version: Literal[2] = 2
     solved: bool
     multi_period: bool
     stochastic: bool
@@ -94,6 +108,14 @@ class RecordProfile(BaseModel, frozen=True):
     co2_limit: float | None
     """The tightest CO2 cap among the global constraints on `co2_emissions`
     (pypsa's primary-energy cap or pypsa-eur's atmosphere cap), in tonnes."""
+    classified: bool
+    """Whether the decision model's sector classification (the `sectors`
+    annotation) was read; without it sectors come from the name rules."""
+    carrier_sectors: dict[str, str]
+    """The classified sector of every carrier the annotation names, bus and
+    component carriers alike, `Other` included; `{}` without an annotation."""
+    unsure: tuple[str, ...]
+    """The carriers classified with a confidence under `UNSURE`, sorted."""
 
     @property
     def mass_bus_carriers(self) -> dict[str, str]:
@@ -132,9 +154,39 @@ def refuse_undrawable(profile: RecordProfile, period: int | None, *, what: str) 
 
 
 @lru_cache(maxsize=_PROFILES_KEPT)
-def _cached_profile(path: str, _version: str) -> RecordProfile:
+def _cached_profile(path: str, _state: str) -> RecordProfile:
+    classification = _classification(Path(path))
     with record_sql(Path(path)) as sql:
-        return _profile(sql)
+        return _profile(sql, classification)
+
+
+class Classification(BaseModel, frozen=True):
+    """The `sectors` annotation as the profile reads it."""
+
+    sectors: dict[str, str]
+    unsure: tuple[str, ...]
+
+
+def _classification(record: Path) -> Classification | None:
+    """The decision model's sector per carrier, read off the record's `sectors`
+    annotation (`services.networks.sector_annotation` writes it), None without
+    one or with one of another format. A sector outside the options is dropped."""
+    raw = read_annotation(record, SECTORS_ANNOTATION)
+    if raw is None or raw.get("format") != SECTORS_FORMAT:
+        return None
+    entries = raw.get("sectors")
+    if not isinstance(entries, dict):
+        return None
+    sectors: dict[str, str] = {}
+    unsure: list[str] = []
+    for name, entry in entries.items():
+        if not isinstance(entry, dict) or entry.get("sector") not in SECTOR_OPTIONS:
+            continue
+        sectors[str(name)] = str(entry["sector"])
+        confidence = entry.get("confidence")
+        if isinstance(confidence, int | float) and confidence < UNSURE:
+            unsure.append(str(name))
+    return Classification(sectors=sectors, unsure=tuple(sorted(unsure)))
 
 
 def _names(values: pd.Series) -> list[str]:
@@ -142,12 +194,13 @@ def _names(values: pd.Series) -> list[str]:
     return sorted({str(v) for v in values if isinstance(v, str) and v})
 
 
-def _profile(sql: RecordSQL) -> RecordProfile:
+def _profile(sql: RecordSQL, classification: Classification | None) -> RecordProfile:
     meta = sql.meta
     buses = _buses(sql)
     carriers = _carriers(sql)
     start, end, step = _snapshots(sql)
-    bus_carriers = _bus_carriers(sql, buses)
+    classified = classification.sectors if classification else {}
+    bus_carriers = _bus_carriers(sql, buses, classified)
     seen = {b.sector for b in bus_carriers}
     atmosphere = _atmosphere(bus_carriers, buses)
     return RecordProfile(
@@ -174,6 +227,9 @@ def _profile(sql: RecordSQL) -> RecordProfile:
         atmosphere=atmosphere,
         emission_factors=_emission_factors(sql, atmosphere),
         co2_limit=_co2_limit(sql),
+        classified=classification is not None,
+        carrier_sectors=dict(classified),
+        unsure=classification.unsure if classification else (),
     )
 
 
@@ -204,7 +260,11 @@ def _carriers(sql: RecordSQL) -> dict[str, set[str]]:
     return carriers
 
 
-def _bus_carriers(sql: RecordSQL, buses: pd.DataFrame) -> tuple[BusCarrierProfile, ...]:
+def _bus_carriers(
+    sql: RecordSQL, buses: pd.DataFrame, classified: Mapping[str, str]
+) -> tuple[BusCarrierProfile, ...]:
+    """One profile per bus carrier; its sector is the classified one when there
+    is one (`Other` reads as none), else what the name rules say."""
     if buses.empty:
         return ()
     users: dict[str, set[str]] = {}
@@ -227,7 +287,12 @@ def _bus_carriers(sql: RecordSQL, buses: pd.DataFrame) -> tuple[BusCarrierProfil
     profiles: list[BusCarrierProfile] = []
     for name, group in buses.groupby(buses["carrier"].astype(str), sort=True):
         unit = _unit_of(group["unit"]) if "unit" in group else None
-        sector = sector_of(str(name))
+        picked = classified.get(str(name))
+        sector = (
+            (None if picked == OTHER else picked)
+            if picked is not None
+            else sector_of(str(name))
+        )
         # A declared unit decides; without one, a carbon bus is tonnes by name.
         mass = (
             _TONNE_UNIT.match(unit) is not None

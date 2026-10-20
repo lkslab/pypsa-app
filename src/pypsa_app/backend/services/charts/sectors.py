@@ -19,6 +19,61 @@ SECTORS: Final[tuple[str, ...]] = (
     "Carbon",
 )
 
+# The bin for what no sector describes; a chart draws it last, in grey.
+OTHER: Final = "Other"
+# What the decision model chooses from when it classifies a record's carriers.
+SECTOR_OPTIONS: Final[tuple[str, ...]] = (*SECTORS, OTHER)
+
+# One line per option, the rubric the decision model reads with the record.
+SECTOR_RUBRIC: Final[dict[str, str]] = {
+    "Power": (
+        "electricity: grid and distribution buses (AC, DC, low voltage), power "
+        "plants and renewable generators, batteries and pumped hydro, converters "
+        "whose main product is electricity (gas turbines, fuel cells, the electric "
+        "side of CHP)"
+    ),
+    "Heat": (
+        "heat for buildings and district networks: residential and services heat "
+        "buses (urban central, urban and rural decentral), heat pumps, boilers, "
+        "resistive heaters, solar thermal, water tanks and pits, the heat side of CHP"
+    ),
+    "Transport": (
+        "moving people and goods: EV batteries and chargers, vehicle-to-grid, land "
+        "transport fuel demand, shipping and aviation fuels and their demand links"
+    ),
+    "Industry": (
+        "industrial demand and processes: process heat bands, steel (DRI, HBI, "
+        "EAF, BOF), cement and clinker, high-value chemicals, ammonia, naphtha, "
+        "gas, biomass and hydrogen for industry, industrial carbon capture"
+    ),
+    "Hydrogen": (
+        "hydrogen production, storage and transport: H2 buses, electrolysis, "
+        "steam reforming with or without capture, hydrogen storage, pipelines, "
+        "liquefaction"
+    ),
+    "Fuels": (
+        "primary and synthetic fuel supply: natural gas and LNG, oil, coal and "
+        "lignite, uranium, solid biomass and biogas, waste, and the processes that "
+        "make fuels (methanation, Fischer-Tropsch, methanolisation, "
+        "biomass-to-liquid, biogas upgrading)"
+    ),
+    "Carbon": (
+        "CO2 accounting and handling: atmosphere and process-emission buses, "
+        "captured and stored CO2, direct air capture, sequestration, CO2 pipelines "
+        "and venting"
+    ),
+    OTHER: (
+        "bookkeeping or nothing above: placeholder carriers such as 'none', "
+        "markets, agriculture loads, anything unplaceable"
+    ),
+}
+
+PLACEMENT_RULES: Final = (
+    "A converter belongs to the sector of its main product; a bus carrier to what "
+    "it carries; a store or storage unit to the carrier it stores; a load to the "
+    "demand it serves."
+)
+
 _SECTOR_EXACT: dict[str, str] = {
     "ac": "Power",
     "dc": "Power",

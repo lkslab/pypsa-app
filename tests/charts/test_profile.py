@@ -7,11 +7,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.record import write_annotation, write_network_record
 from pypsa_app.backend.services.charts import profile as profile_module
 from pypsa_app.backend.services.charts.profile import (
     _TONNE_UNIT,
     MASS_BY_NAME,
+    SECTORS_ANNOTATION,
+    SECTORS_FORMAT,
     BusCarrierProfile,
     RecordProfile,
     record_profile,
@@ -35,7 +37,10 @@ def bus_carrier(profile: RecordProfile, name: str) -> BusCarrierProfile:
 
 def test_solved_hourly_power_network(stats_fixtures: FixtureStore) -> None:
     profile = profile_of(stats_fixtures, "ac_dc_meshed")
-    assert profile.version == 1
+    assert profile.version == 2
+    assert not profile.classified
+    assert profile.carrier_sectors == {}
+    assert profile.unsure == ()
     assert profile.solved
     assert not profile.multi_period
     assert not profile.stochastic
@@ -235,3 +240,69 @@ def test_tonne_unit_regex() -> None:
     assert not _TONNE_UNIT.match("MWh")
     assert not _TONNE_UNIT.match("MW")
     assert not _TONNE_UNIT.match("MWh_th")
+
+
+def _classified(record: Path, sectors: dict[str, tuple[str, float]]) -> None:
+    write_annotation(
+        record,
+        SECTORS_ANNOTATION,
+        {
+            "format": SECTORS_FORMAT,
+            "sectors": {
+                name: {"sector": sector, "confidence": confidence}
+                for name, (sector, confidence) in sectors.items()
+            },
+        },
+    )
+
+
+def test_a_classification_overrides_the_name_rules(tmp_path: Path) -> None:
+    record = tmp_path / "classified"
+    write_network_record(example_network("ac_dc_meshed"), record)
+    before = record_profile(record)
+    assert bus_carrier(before, "DC").sector == "Power"
+    _classified(
+        record,
+        {
+            "DC": ("Industry", 0.9),
+            "AC": ("Other", 0.95),
+            "wind": ("Power", 0.3),
+            "gas": ("Fuels", 0.8),
+        },
+    )
+    profile = record_profile(record)
+    assert profile is not before
+    assert profile.classified
+    assert bus_carrier(profile, "DC").sector == "Industry"
+    # Other reads as no sector, as an unmatched name does
+    assert bus_carrier(profile, "AC").sector is None
+    assert profile.sectors == ("Industry",)
+    assert profile.carrier_sectors == {
+        "DC": "Industry",
+        "AC": "Other",
+        "wind": "Power",
+        "gas": "Fuels",
+    }
+    assert profile.unsure == ("wind",)
+
+
+def test_a_classification_of_another_format_or_shape_is_ignored(
+    tmp_path: Path,
+) -> None:
+    record = tmp_path / "odd"
+    write_network_record(example_network("ac_dc_meshed"), record)
+    write_annotation(record, SECTORS_ANNOTATION, {"format": 2, "sectors": {}})
+    assert not record_profile(record).classified
+    write_annotation(
+        record,
+        SECTORS_ANNOTATION,
+        {
+            "format": SECTORS_FORMAT,
+            "sectors": {"AC": {"sector": "Widgets", "confidence": 1.0}, "DC": "Power"},
+        },
+    )
+    profile = record_profile(record)
+    assert profile.classified
+    # a sector outside the options and a malformed entry are dropped, the rules stay
+    assert profile.carrier_sectors == {}
+    assert bus_carrier(profile, "AC").sector == "Power"

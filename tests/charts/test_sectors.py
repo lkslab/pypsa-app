@@ -7,6 +7,10 @@ import pytest
 from pypsa_app.backend.services.charts.sectors import (
     _SECTOR_EXACT,
     _SECTOR_RULES,
+    OTHER,
+    PLACEMENT_RULES,
+    SECTOR_OPTIONS,
+    SECTOR_RUBRIC,
     SECTORS,
     sector_of,
     sector_rank,
@@ -60,3 +64,12 @@ def test_rank_follows_the_order_and_puts_unknown_last() -> None:
     assert sector_rank("Power") < sector_rank("Carbon")
     assert sector_rank(None) == len(SECTORS)
     assert sector_rank("not a sector") == len(SECTORS)
+    assert sector_rank(OTHER) == len(SECTORS)
+
+
+def test_the_options_are_the_sectors_then_other_each_with_a_rubric() -> None:
+    assert SECTOR_OPTIONS == (*SECTORS, OTHER)
+    assert len(set(SECTOR_OPTIONS)) == len(SECTOR_OPTIONS)
+    assert set(SECTOR_RUBRIC) == set(SECTOR_OPTIONS)
+    assert all(line.strip() for line in SECTOR_RUBRIC.values())
+    assert "main product" in PLACEMENT_RULES
