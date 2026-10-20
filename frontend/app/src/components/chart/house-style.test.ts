@@ -4,6 +4,8 @@ import {
   AMOUNT_SIZE,
   applyHouseStyle,
   CHART_FONT,
+  CORNER_RADIUS,
+  EDGE,
   EMPHASIS,
   FONT_SIZE,
   GROUND_INK,
@@ -73,7 +75,7 @@ describe("applyHouseStyle", () => {
     expect(title.textStyle).toMatchObject({ color: theme.ink, fontWeight: EMPHASIS, fontFamily: CHART_FONT })
   })
 
-  it("outlines bars in ink, thinner inside a stack, and never touches their fill", () => {
+  it("edges and softens bars like sankey nodes, thin and square inside a stack, and never touches their fill", () => {
     const option: Obj = {
       series: [
         { type: "bar", name: "a", itemStyle: { color: "#123456" } },
@@ -82,8 +84,9 @@ describe("applyHouseStyle", () => {
     }
     applyHouseStyle(option, theme)
     const [plain, stacked] = option.series as Obj[]
-    expect(plain.itemStyle).toEqual({ color: "#123456", borderColor: theme.ink, borderWidth: MARK, borderRadius: 0 })
+    expect(plain.itemStyle).toEqual({ color: "#123456", borderColor: theme.ink, borderWidth: EDGE, borderRadius: CORNER_RADIUS })
     expect(stacked.itemStyle).toEqual({ color: "#654321", borderColor: theme.ink, borderWidth: SEAM, borderRadius: 0 })
+    expect(EDGE).toBeGreaterThan(MARK)
   })
 
   it("styles a sankey's nodes, links and labels and keeps the compiler's label layout", () => {

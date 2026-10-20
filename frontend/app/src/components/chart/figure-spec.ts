@@ -252,6 +252,36 @@ function axisMagnitudes(option: Record<string, unknown>, xAxes: AxisEntry[], yAx
   return out
 }
 
+/** The width of one category's slot on a vertical bar chart, and the room its value axis labels take. */
+const BAR_SLOT = 76
+const VALUE_LABELS = 64
+const CHART_SIDES = 32
+
+/**
+ * A vertical bar chart with a few categories keeps its bars together: the
+ * single grid takes only `BAR_SLOT` per category (plus the value axis'
+ * labels) and sits centred, instead of spreading two bars over the whole
+ * width. Faceted charts (several grids) and horizontal bars are left alone.
+ */
+function fitFewBars(option: Record<string, unknown>, width: number): void {
+  const grid = option.grid
+  if (!grid || typeof grid !== "object" || Array.isArray(grid)) return
+  const xAxis = option.xAxis
+  const yAxis = option.yAxis
+  if (Array.isArray(xAxis) || Array.isArray(yAxis)) return
+  const x = xAxis as AxisEntry | undefined
+  const y = yAxis as AxisEntry | undefined
+  if (x?.type !== "category" || !isValueAxis(y)) return
+  const series = asList<SeriesEntry>(option.series)
+  if (!series.length || !series.every((s) => s.type === "bar")) return
+  const categories = asList<unknown>((x as { data?: unknown }).data).length
+  if (!categories) return
+  const wanted = VALUE_LABELS + categories * BAR_SLOT
+  if (wanted >= width - CHART_SIDES) return
+  Object.assign(grid, { left: "center", width: wanted })
+  delete (grid as { right?: unknown }).right
+}
+
 /** Whether any data item (or a treemap child of one) names its own colorKey. */
 function itemsCarryColorKey(items: unknown): boolean {
   return asList<StyledItem>(items).some(
@@ -789,7 +819,9 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   if (option.grid === undefined && (option.xAxis !== undefined || option.yAxis !== undefined)) {
     option.grid = { left: 8, right: 24, top: topLegend ? 40 : 24, bottom: 8, containLabel: true }
   }
-  const legendExtra = layoutBottomLegends(option, nameFor, layout.width ?? DEFAULT_FIGURE_WIDTH)
+  const width = layout.width ?? DEFAULT_FIGURE_WIDTH
+  fitFewBars(option, width)
+  const legendExtra = layoutBottomLegends(option, nameFor, width)
 
   return {
     option: option as unknown as EChartsOption,

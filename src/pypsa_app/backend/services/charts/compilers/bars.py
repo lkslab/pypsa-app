@@ -31,6 +31,11 @@ if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import Encoding
 
 
+# A vertical chart grows from this height by this much per category up to the default.
+VERTICAL_BASE = 200
+VERTICAL_PER_BAR = 40
+
+
 def bar_layout(frame: pd.DataFrame, enc: Encoding) -> tuple[list[str], bool]:
     """The category order and horizontal choice `bars` draws `frame` with.
 
@@ -116,6 +121,9 @@ def bars(
 
 def _height(n_categories: int, n_series: int, stacked: bool, horizontal: bool) -> int:  # noqa: FBT001
     if not horizontal:
-        return DEFAULT_HEIGHT
+        # a handful of bars needs less sky over it than a full row
+        return clamp_height(
+            min(DEFAULT_HEIGHT, VERTICAL_BASE + VERTICAL_PER_BAR * n_categories)
+        )
     per_category = 1 if stacked else n_series
     return clamp_height(80 + n_categories * (10 + 9 * per_category))

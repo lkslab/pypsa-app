@@ -34,8 +34,10 @@ export const GROUND_STEEL = 3.4
 const SANKEY_NODE_WIDTH = 12
 const SANKEY_NODE_GAP = 12
 const SANKEY_LINK_OPACITY = 0.55
-/** The corner radius of a sankey node: softened, not round. */
-const SANKEY_NODE_RADIUS = 2
+/** The edge of a bar: the sankey node's weight, a step over the mark. */
+export const EDGE = 1.5
+/** The corner radius of a sankey node and of a bar: softened, not round. */
+export const CORNER_RADIUS = 2
 /** The page-ground halo behind a label that sits on links, in px of stroke. */
 export const HALO = 2.5
 /** The amount under a sankey node's name, or on a bar, a step smaller than the name. */
@@ -130,7 +132,12 @@ const index = (value: unknown): number => (typeof value === "number" ? value : 0
  */
 function styleBar(series: Obj, theme: ChartTheme, place: BarPlace): void {
   const stacked = series.stack !== undefined && series.stack !== null
-  set(series, "itemStyle", { borderColor: theme.ink, borderWidth: stacked ? SEAM : MARK, borderRadius: 0 })
+  // a bar is edged and softened like a sankey node; a stack's segments keep the thin seam and square joins
+  set(series, "itemStyle", {
+    borderColor: theme.ink,
+    borderWidth: stacked ? SEAM : EDGE,
+    borderRadius: stacked ? 0 : CORNER_RADIUS,
+  })
   if (place.grounded) {
     const at = place.horizontal ? "xAxis" : "yAxis"
     series.markLine = {
@@ -167,7 +174,7 @@ function styleBar(series: Obj, theme: ChartTheme, place: BarPlace): void {
 function styleSankey(series: Obj, theme: ChartTheme): void {
   series.nodeWidth = SANKEY_NODE_WIDTH
   series.nodeGap = SANKEY_NODE_GAP
-  set(series, "itemStyle", { borderColor: theme.ink, borderWidth: MARK, borderRadius: SANKEY_NODE_RADIUS })
+  set(series, "itemStyle", { borderColor: theme.ink, borderWidth: MARK, borderRadius: CORNER_RADIUS })
   set(series, "lineStyle", { opacity: SANKEY_LINK_OPACITY, curveness: 0.5 })
   const halo = { textBorderColor: theme.surface, textBorderWidth: HALO }
   set(

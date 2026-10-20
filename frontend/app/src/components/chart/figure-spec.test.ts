@@ -754,6 +754,36 @@ describe("bindFigure colorKey and layout", () => {
     expect(html).toContain("<b>106.12</b> Mt CO₂")
   })
 
+  it("keeps a few vertical bars together on a centred grid and leaves full rows alone", () => {
+    const chart = (categories: string[]) =>
+      ({
+        version: 1,
+        option: {
+          grid: { left: 8, right: 24, top: 36, bottom: 8, containLabel: true },
+          xAxis: { type: "category", data: categories },
+          yAxis: { type: "value", name: "t_co2" },
+          series: [{ type: "bar", name: "total", data: categories.map((_, i) => i + 1) }],
+        },
+        datasets: {},
+      }) satisfies FigureSpec
+    const few = bindFigure(chart(["coal", "lignite"]), plain, { width: 900 }).option as { grid: Record<string, unknown> }
+    expect(few.grid).toEqual({ left: "center", width: 64 + 2 * 76, top: 36, bottom: 8, containLabel: true })
+    const six = bindFigure(chart(["a", "b", "c", "d", "e", "f"]), plain, { width: 500 }).option as { grid: Record<string, unknown> }
+    expect(six.grid).toEqual({ left: 8, right: 24, top: 36, bottom: 8, containLabel: true })
+    // horizontal bars and faceted grids keep their layout
+    const horizontal: FigureSpec = {
+      version: 1,
+      option: {
+        grid: { left: 8, right: 24, top: 24, bottom: 44, containLabel: true },
+        xAxis: { type: "value", name: "MWh" },
+        yAxis: { type: "category", data: ["a"], inverse: true },
+        series: [{ type: "bar", name: "total", data: [1] }],
+      },
+      datasets: {},
+    }
+    expect((bindFigure(horizontal, plain, { width: 900 }).option as { grid: { left: unknown } }).grid.left).toBe(8)
+  })
+
   it("leaves a value axis in a unit the prefix cannot move as it is", () => {
     const input: FigureSpec = {
       version: 1,
