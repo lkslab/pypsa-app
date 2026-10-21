@@ -37,6 +37,8 @@ EXPECTED_SERVER_ONLY = {
     "callback_url_allowed_domains",
     "agent_llm_api_key",
     "agent_llm_base_url",
+    "agent_decision_api_key",
+    "agent_decision_base_url",
     "agent_turn_timeout",
     "agent_exec_timeout",
     "agent_exec_output_cap",

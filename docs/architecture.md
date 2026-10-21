@@ -217,7 +217,7 @@ The assistant loop for pypsa-app.
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
-- `settings.py`: The instance-wide assistant connection and its curated model catalogue.
+- `settings.py`: The instance-wide assistant connections and the curated model catalogue.
 - `statistics.py`: The statistics route: one metric over one or several networks.
 - `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
@@ -320,7 +320,7 @@ Pydantic schemas for API request/response models.
 - `project.py`: Project request and response schemas
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
-- `settings.py`: Instance-wide assistant connection and curated-model schemas.
+- `settings.py`: Instance-wide assistant connections and curated-model schemas.
 - `statistics.py`: The statistics response, one tidy table.
 - `task.py`: Task response schemas
 - `turn.py`: Turn shapes shared by the turn input (services) and the agent's wire request.
@@ -333,7 +333,7 @@ Backend services: the root holds only `execution.py`, the rest live in packages.
 
 - `redis_admin.py`: Redis cache inspection and clearing for the admin routes.
 - `runtime_settings.py`: Generic global key-value settings store.
-- `settings.py`: The assistant connection and model catalogue settings, as the API reports them.
+- `settings.py`: The assistant connections and model catalogue settings, as the API reports them.
 - `version.py`: The bootstrap payload the frontend branches on.
 
 ### src/pypsa_app/backend/services/accounts
@@ -360,7 +360,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `jev.py`: The decision model over HTTP: OpenRouter's Jev, `POST .../alpha/decisions`.
 - `knowledge_docs.py`: What a session's agent read beyond its files, served to an observer.
 - `landing.py`: The landing state a session's turn starts from: its networks and specs.
-- `llm.py`: The instance-wide assistant connection and its curated model catalogue.
+- `llm.py`: The instance-wide assistant connections and the curated model catalogue.
 - `model_profile.py`: Model execution profiles: what a bundle's run needs to invoke a model the way its Snakefile does, and the config layering the fold reproduces.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).

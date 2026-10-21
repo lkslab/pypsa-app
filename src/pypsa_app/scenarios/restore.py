@@ -22,7 +22,6 @@ from urllib.parse import quote
 
 from sqlalchemy import delete
 
-from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.kernel.workdir import (
     app_dir,
     ensure_app_dir,
@@ -39,6 +38,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Report,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.projects.project import delete_project_cascade_sync
 from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.settings import settings
@@ -186,7 +186,13 @@ def _open_path(
     return meta.open.format_map(ids)
 
 
-LLM_SETTING_KEYS = (runtime_settings.KEY_API_KEY, runtime_settings.KEY_BASE_URL)
+LLM_SETTING_KEYS = (
+    runtime_settings.KEY_API_KEY,
+    runtime_settings.KEY_BASE_URL,
+    runtime_settings.KEY_DECISION_API_KEY,
+    runtime_settings.KEY_DECISION_BASE_URL,
+    runtime_settings.KEY_DECISION_MODEL,
+)
 # Before the instance-wide model table, the enabled models were a
 # comma-separated setting, per user or global; a data dir not yet recreated
 # still carries it.

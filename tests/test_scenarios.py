@@ -351,6 +351,13 @@ def test_the_assistant_settings_are_carried_from_the_previous_data_dir(
     with new_session() as db:
         db.add(RuntimeSetting(key=runtime_settings.KEY_BASE_URL, value="http://llm/v1"))
         db.add(RuntimeSetting(key=runtime_settings.KEY_API_KEY, value="k"))
+        db.add(RuntimeSetting(key=runtime_settings.KEY_DECISION_API_KEY, value="dk"))
+        db.add(
+            RuntimeSetting(
+                key=runtime_settings.KEY_DECISION_BASE_URL, value="http://jev/v1"
+            )
+        )
+        db.add(RuntimeSetting(key=runtime_settings.KEY_DECISION_MODEL, value="jev-1"))
         db.add(
             RuntimeSetting(
                 key=runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, value="true"
@@ -368,6 +375,19 @@ def test_the_assistant_settings_are_carried_from_the_previous_data_dir(
             == "http://llm/v1"
         )
         assert runtime_settings.get_value(db, runtime_settings.KEY_API_KEY) == "k"
+        # The decision role's connection and model travel with it.
+        assert (
+            runtime_settings.get_value(db, runtime_settings.KEY_DECISION_API_KEY)
+            == "dk"
+        )
+        assert (
+            runtime_settings.get_value(db, runtime_settings.KEY_DECISION_BASE_URL)
+            == "http://jev/v1"
+        )
+        assert (
+            runtime_settings.get_value(db, runtime_settings.KEY_DECISION_MODEL)
+            == "jev-1"
+        )
         models = {m.id: m.is_default for m in db.scalars(select(AgentModel))}
         assert models == {"m1": False, "m2": True}
         # Only the assistant's settings travel, and never from the dir itself.

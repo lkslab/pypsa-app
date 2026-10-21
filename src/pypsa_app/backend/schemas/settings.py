@@ -1,4 +1,4 @@
-"""Instance-wide assistant connection and curated-model schemas."""
+"""Instance-wide assistant connections and curated-model schemas."""
 
 from datetime import datetime
 from typing import Literal
@@ -14,6 +14,13 @@ class AgentLLMSettingsResponse(BaseModel):
     configured: bool
     # The model id assigned to the decision role, None while unset.
     decision_model: str | None
+    # The decision role's own base URL: in effect once a decision key or base
+    # URL is set, the default until then.
+    decision_base_url: str
+    # Whether a decision key resolves (saved or env), never the key itself.
+    decision_has_api_key: bool
+    # True while the decision role rides the chat connection.
+    decision_mirrors_chat: bool
 
 
 class AgentLLMSettingsUpdate(BaseModel):
@@ -21,6 +28,9 @@ class AgentLLMSettingsUpdate(BaseModel):
     # override back to the env default.
     base_url: str | None = None
     api_key: str | None = None
+    # The decision role's own connection; clearing both returns it to chat's.
+    decision_base_url: str | None = None
+    decision_api_key: str | None = None
     # Not validated against the endpoint's model list.
     decision_model: str | None = None
 

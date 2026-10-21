@@ -3,8 +3,9 @@
  * prefix, open/closed defaults driven by whether a group holds an enabled
  * model, the enabled/search filters, the switch and star PATCH bodies, and
  * that the connection form never renders or sends a key value it doesn't
- * have to, the probe badges, the visible Add model id field, the starring
- * warning and the no-default notice carrying the bootstrap refusal.
+ * have to, the decision connection's own fields, placeholders, test and the
+ * way back to chat's, the probe badges, the visible Add model id field, the
+ * starring warning and the no-default notice carrying the bootstrap refusal.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -26,7 +27,13 @@ const settings = {
   has_api_key: true,
   configured: true,
   decision_model: "openai/gpt-4o-mini" as string | null,
+  decision_base_url: "https://openrouter.ai/api/v1",
+  decision_has_api_key: false,
+  decision_mirrors_chat: true,
 }
+
+/** The decision role on a saved key of its own. */
+const standalone = { ...settings, decision_has_api_key: true, decision_mirrors_chat: false }
 
 /** A naive-UTC timestamp (no trailing Z), the shape the backend serializes. */
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString().replace("Z", "")
@@ -122,6 +129,98 @@ describe("AgentModelsPanel decision model", () => {
 
     await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
     expect(http.requests.find((r) => r.method === "PUT")?.body).toEqual({ decision_model: null })
+  })
+})
+
+describe("AgentModelsPanel decision connection", () => {
+  const DECISION_TEST_PATH = "/api/v1/settings/agent-llm/test-decision"
+  const DECISION_OK: AgentConnectionTestResult = { outcome: "ok", model_count: null, status_code: null, message: null }
+
+  it("shows Same as chat while mirroring, with no way back needed", async () => {
+    setup()
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    const key = screen.getByLabelText("Decision API key") as HTMLInputElement
+    expect(key.value).toBe("")
+    expect(key.placeholder).toBe("Same as chat")
+    expect(screen.getByLabelText("Decision base URL")).toHaveValue("https://openrouter.ai/api/v1")
+    expect(screen.queryByRole("button", { name: "Use chat connection" })).toBeNull()
+  })
+
+  it("shows Saved on its own key and offers the way back to chat's connection", async () => {
+    http.route(LLM_PATH, standalone)
+    http.route(MODELS_PATH, MODELS)
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <AgentModelsPanel />
+      </Wrapper>,
+    )
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    const key = screen.getByLabelText("Decision API key") as HTMLInputElement
+    expect(key.placeholder).toBe("Saved")
+    await userEvent.click(screen.getByRole("button", { name: "Use chat connection" }))
+
+    await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
+    expect(http.requests.find((r) => r.method === "PUT")?.body).toEqual({ decision_base_url: null, decision_api_key: null })
+  })
+
+  it("sends a typed decision key, trimmed, and nothing else", async () => {
+    setup()
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.type(screen.getByLabelText("Decision API key"), " sk-d ")
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
+    expect(http.requests.find((r) => r.method === "PUT")?.body).toEqual({ decision_api_key: "sk-d" })
+  })
+
+  it("clears a blanked decision base URL with null", async () => {
+    setup()
+    const field = await screen.findByDisplayValue("https://openrouter.ai/api/v1")
+    await userEvent.clear(field)
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
+    expect(http.requests.find((r) => r.method === "PUT")?.body).toEqual({ decision_base_url: null })
+  })
+
+  it("tests what a save would put in effect and renders its own ok line", async () => {
+    setup()
+    http.route(DECISION_TEST_PATH, DECISION_OK)
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.type(screen.getByLabelText("Decision API key"), " sk-d ")
+    await userEvent.click(screen.getByRole("button", { name: "Test decisions" }))
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Decision model answered")
+    expect(screen.getByRole("status")).toHaveClass("text-muted-foreground")
+    const post = http.requests.find((r) => r.path === DECISION_TEST_PATH)
+    expect(post?.method).toBe("POST")
+    expect(post?.body).toEqual({ base_url: "https://openrouter.ai/api/v1", api_key: "sk-d" })
+  })
+
+  it("tests the connection in effect with an empty body when nothing is edited", async () => {
+    setup()
+    http.route(DECISION_TEST_PATH, { ...DECISION_OK, outcome: "key_rejected", status_code: 401, message: "bad key" })
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.click(screen.getByRole("button", { name: "Test decisions" }))
+
+    const status = await screen.findByRole("status")
+    expect(status).toHaveTextContent("Key rejected (401): bad key")
+    expect(status).toHaveClass("text-warning")
+    expect(http.requests.find((r) => r.path === DECISION_TEST_PATH)?.body).toEqual({})
+  })
+
+  it("disables the test without a saved decision model", async () => {
+    http.route(LLM_PATH, { ...settings, decision_model: null })
+    http.route(MODELS_PATH, MODELS)
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <AgentModelsPanel />
+      </Wrapper>,
+    )
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    expect(screen.getByRole("button", { name: "Test decisions" })).toBeDisabled()
   })
 })
 

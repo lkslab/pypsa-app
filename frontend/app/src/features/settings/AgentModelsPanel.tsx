@@ -1,8 +1,9 @@
 /**
- * The instance-wide assistant connection (base URL + API key) and the
- * curated model table it feeds, one place to point the assistant at an
- * OpenAI-compatible endpoint, refresh its catalogue, and decide which of its
- * models the assistant may pick from. Each row carries the outcome of the
+ * The instance-wide assistant connections and the curated model table the
+ * chat one feeds: one place to point the assistant at an OpenAI-compatible
+ * endpoint, give the decision model (Jev) a connection of its own or leave it
+ * on chat's, refresh the catalogue, and decide which of its models the
+ * assistant may pick from. Each row carries the outcome of the
  * last probe of that model (Verified or Refused, with when it was checked),
  * a model the endpoint does not list is badged Unlisted, and a model the
  * endpoint serves without listing is enabled through the Add model id field.
@@ -35,6 +36,7 @@ import {
   useAgentModels,
   useRefreshAgentModels,
   useTestAgentConnection,
+  useTestAgentDecision,
   useUpdateAgentLLMSettings,
   useUpdateAgentModel,
 } from "@/lib/api/queries"
@@ -44,6 +46,11 @@ import { cn } from "@/lib/utils"
 
 /** A blank input clears the base URL or decision model override, so it goes to the server as null. */
 const orNull = (value: string) => (value.trim() === "" ? null : value.trim())
+
+/** The one-line outcome of a decision test: ok carries no model count. */
+function decisionTestLine(r: AgentConnectionTestResult): string {
+  return r.outcome === "ok" ? "Decision model answered" : testLine(r)
+}
 
 /** The one-line outcome of a connection test, plain text. */
 function testLine(r: AgentConnectionTestResult): string {
@@ -64,18 +71,28 @@ function ConnectionForm() {
   const update = useUpdateAgentLLMSettings()
   const [baseUrl, setBaseUrl] = useState<string | null>(null)
   const [apiKey, setApiKey] = useState("")
+  const [decisionBaseUrl, setDecisionBaseUrl] = useState<string | null>(null)
+  const [decisionApiKey, setDecisionApiKey] = useState("")
   const [decisionModel, setDecisionModel] = useState<string | null>(null)
   const test = useTestAgentConnection()
+  const testDecision = useTestAgentDecision()
   const [result, setResult] = useState<AgentConnectionTestResult | null>(null)
+  const [decisionResult, setDecisionResult] = useState<AgentConnectionTestResult | null>(null)
 
   const resolvedBaseUrl = data?.base_url ?? ""
   const shownBaseUrl = baseUrl ?? resolvedBaseUrl
+  const resolvedDecisionBaseUrl = data?.decision_base_url ?? ""
+  const shownDecisionBaseUrl = decisionBaseUrl ?? resolvedDecisionBaseUrl
   const resolvedDecisionModel = data?.decision_model ?? ""
   const shownDecisionModel = decisionModel ?? resolvedDecisionModel
+  const mirrorsChat = data?.decision_mirrors_chat ?? true
+  // An edit that would give the decision role a connection of its own.
+  const decisionEdited = shownDecisionBaseUrl !== resolvedDecisionBaseUrl || decisionApiKey.trim() !== ""
   const changed =
     !!data &&
     (shownBaseUrl !== resolvedBaseUrl ||
       apiKey.trim() !== "" ||
+      decisionEdited ||
       shownDecisionModel !== resolvedDecisionModel)
 
   const save = () => {
@@ -84,15 +101,33 @@ function ConnectionForm() {
     // A blank key never clears the saved one, since the API cannot echo it back
     // to distinguish an untouched field from an intentional clear.
     if (apiKey.trim() !== "") body.api_key = apiKey.trim()
+    if (shownDecisionBaseUrl !== resolvedDecisionBaseUrl) body.decision_base_url = orNull(shownDecisionBaseUrl)
+    if (decisionApiKey.trim() !== "") body.decision_api_key = decisionApiKey.trim()
     if (shownDecisionModel !== resolvedDecisionModel) body.decision_model = orNull(shownDecisionModel)
     update.mutate(body, {
       onSuccess: (saved) => {
         setApiKey("")
         setBaseUrl(null)
+        setDecisionApiKey("")
+        setDecisionBaseUrl(null)
         setDecisionModel(null)
         setResult(saved.test)
       },
     })
+  }
+
+  /** Back to the chat connection: the only way to drop a saved decision key, since a blank one never clears. */
+  const useChatConnection = () => {
+    update.mutate(
+      { decision_base_url: null, decision_api_key: null },
+      {
+        onSuccess: () => {
+          setDecisionApiKey("")
+          setDecisionBaseUrl(null)
+          setDecisionResult(null)
+        },
+      },
+    )
   }
 
   const runTest = () => {
@@ -100,6 +135,15 @@ function ConnectionForm() {
     const body: AgentConnectionTestRequest = { base_url: shownBaseUrl.trim() }
     if (apiKey.trim() !== "") body.api_key = apiKey.trim()
     test.mutate(body, { onSuccess: setResult })
+  }
+
+  /** Tests what a save would put in effect: the shown URL once anything here is edited, else the connection in effect. */
+  const runDecisionTest = () => {
+    setDecisionResult(null)
+    const body: AgentConnectionTestRequest = {}
+    if (decisionEdited) body.base_url = shownDecisionBaseUrl.trim()
+    if (decisionApiKey.trim() !== "") body.api_key = decisionApiKey.trim()
+    testDecision.mutate(body, { onSuccess: setDecisionResult })
   }
 
   return (
@@ -130,26 +174,7 @@ function ConnectionForm() {
           placeholder={data?.has_api_key ? "Saved" : "sk-…"}
         />
       </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="agent-decision-model">
-          Decision model <span className="font-normal text-muted-foreground">(optional)</span>
-        </Label>
-        <Input
-          id="agent-decision-model"
-          value={shownDecisionModel}
-          onChange={(e) => setDecisionModel(e.target.value)}
-          placeholder="gpt-4o-mini"
-          aria-describedby="agent-decision-model-description"
-        />
-        <FieldDescription id="agent-decision-model-description">
-          Empty means the chat model emulates decisions.
-        </FieldDescription>
-      </div>
       <div className="flex gap-2">
-        <Button onClick={save} disabled={!changed || update.isPending}>
-          {update.isPending && <Loader2 className="size-4 animate-spin" />}
-          Save
-        </Button>
         <Button
           variant="outline"
           onClick={runTest}
@@ -167,6 +192,86 @@ function ConnectionForm() {
           {testLine(result)}
         </p>
       )}
+
+      <div className="flex flex-col gap-1 border-t pt-4">
+        <h3 className="text-sm font-medium">Decisions</h3>
+        <p className="text-sm text-muted-foreground">
+          {mirrorsChat
+            ? "Jev, the decision model, uses the chat connection. A key or URL here gives it its own."
+            : "Jev, the decision model, has its own connection."}
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="agent-decision-base-url">Decision base URL</Label>
+        <Input
+          id="agent-decision-base-url"
+          value={shownDecisionBaseUrl}
+          onChange={(e) => {
+            setDecisionBaseUrl(e.target.value)
+            setDecisionResult(null)
+            testDecision.reset()
+          }}
+          placeholder="https://openrouter.ai/api/v1"
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="agent-decision-api-key">Decision API key</Label>
+        <PasswordInput
+          id="agent-decision-api-key"
+          value={decisionApiKey}
+          onChange={(value) => {
+            setDecisionApiKey(value)
+            setDecisionResult(null)
+            testDecision.reset()
+          }}
+          placeholder={mirrorsChat ? "Same as chat" : data?.decision_has_api_key ? "Saved" : "sk-…"}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="agent-decision-model">
+          Decision model <span className="font-normal text-muted-foreground">(optional)</span>
+        </Label>
+        <Input
+          id="agent-decision-model"
+          value={shownDecisionModel}
+          onChange={(e) => setDecisionModel(e.target.value)}
+          placeholder="gpt-4o-mini"
+          aria-describedby="agent-decision-model-description"
+        />
+        <FieldDescription id="agent-decision-model-description">
+          Empty means the chat model emulates decisions.
+        </FieldDescription>
+      </div>
+      <div className="flex gap-2">
+        <Button
+          variant="outline"
+          onClick={runDecisionTest}
+          disabled={resolvedDecisionModel === "" || testDecision.isPending}
+        >
+          {testDecision.isPending && <Loader2 className="size-4 animate-spin" />}
+          Test decisions
+        </Button>
+        {!!data && !mirrorsChat && (
+          <Button variant="ghost" onClick={useChatConnection} disabled={update.isPending}>
+            Use chat connection
+          </Button>
+        )}
+      </div>
+      {decisionResult && (
+        <p
+          role="status"
+          className={cn("text-sm", decisionResult.outcome === "ok" ? "text-muted-foreground" : "text-warning")}
+        >
+          {decisionTestLine(decisionResult)}
+        </p>
+      )}
+
+      <div className="flex gap-2 border-t pt-4">
+        <Button onClick={save} disabled={!changed || update.isPending}>
+          {update.isPending && <Loader2 className="size-4 animate-spin" />}
+          Save
+        </Button>
+      </div>
     </div>
   )
 }

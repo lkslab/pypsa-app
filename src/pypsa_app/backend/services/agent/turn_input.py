@@ -29,6 +29,7 @@ from pypsa_app.backend.services.agent.llm import (
     allowed_models,
     decision_model,
     resolve_connection,
+    resolve_decision_connection,
 )
 from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.retitle import title_plan
@@ -109,14 +110,21 @@ def _model_block(model: str | None, db: Session) -> dict[str, Any]:
 def _roles_block(model: str | None, db: Session) -> dict[str, dict[str, Any]]:
     """The turn's role map: `chat`, plus `decision` when one is assigned.
 
-    Both ride the instance-wide connection. Roles left out fall back to chat
-    inside the agent package.
+    Chat rides the instance-wide chat connection, the decision role its own
+    (`resolve_decision_connection`: chat's until a decision key or base URL
+    is set). Roles left out fall back to chat inside the agent package.
     """
     chat = _model_block(model, db)
     roles = {"chat": {**chat, "kind": "chat"}}
     decision = decision_model(db)
-    if decision:
-        roles["decision"] = {**chat, "model": decision, "kind": "decision"}
+    connection = resolve_decision_connection(db) if decision else None
+    if decision and connection is not None:
+        roles["decision"] = {
+            "model": decision,
+            "api_key": connection.api_key,
+            "base_url": connection.base_url,
+            "kind": "decision",
+        }
     return roles
 
 

@@ -1,4 +1,4 @@
-"""The instance-wide assistant connection and curated-model routes.
+"""The instance-wide assistant connections and curated-model routes.
 
 Every case that exercises curation goes through HTTP, `/models` faked by the
 shared `stub_models_fetch` helper (the seam this suite has always used, moved
@@ -8,6 +8,10 @@ the same 401/403 ladder as the other admin-gated routers
 route also works through the synthetic admin with no auth header at all.
 """
 
+import json
+from typing import Any
+
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -20,6 +24,7 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import AgentModel
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
+from pypsa_app.backend.services.agent.jev import JevError
 from pypsa_app.backend.settings import Settings
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.users import add_user, anonymous, authenticate_as
@@ -80,6 +85,7 @@ SETTINGS_ROUTES = [
     ("GET", "/settings/agent-llm"),
     ("PUT", "/settings/agent-llm"),
     ("POST", "/settings/agent-llm/test"),
+    ("POST", "/settings/agent-llm/test-decision"),
     ("GET", "/settings/agent-models"),
     ("PATCH", "/settings/agent-models"),
 ]
@@ -256,6 +262,429 @@ def test_decision_model_set_alongside_a_base_url_change_is_kept(
 
     assert res.status_code == 200, res.text
     assert res.json()["decision_model"] == "jev-2"
+
+
+# --- decision connection (local mode) ---------------------------------------
+
+LLM_URL = f"{API}/settings/agent-llm"
+OPENROUTER = "https://openrouter.ai/api/v1"
+
+
+def test_get_decision_connection_mirrors_chat_by_default(local_app: TestClient) -> None:
+    body = local_app.get(LLM_URL).json()
+
+    assert body["decision_base_url"] == OPENROUTER
+    assert body["decision_has_api_key"] is False
+    assert body["decision_mirrors_chat"] is True
+
+
+def test_get_agent_llm_never_leaks_the_decision_key(local_app: TestClient) -> None:
+    put_res = local_app.put(LLM_URL, json={"decision_api_key": "sk-dec-secret"})
+    assert put_res.status_code == 200, put_res.text
+    assert "sk-dec-secret" not in put_res.text
+
+    res = local_app.get(LLM_URL)
+
+    assert "sk-dec-secret" not in res.text
+    assert res.json()["decision_has_api_key"] is True
+    assert res.json()["decision_mirrors_chat"] is False
+
+
+def test_mirroring_follows_the_chat_connection(local_app: TestClient) -> None:
+    with new_session() as db:
+        assert llm.resolve_connection(db) is None
+        assert llm.resolve_decision_connection(db) is None
+    local_app.put(LLM_URL, json={"base_url": "http://proxy/v1", "api_key": "sk-chat"})
+
+    with new_session() as db:
+        assert llm.resolve_decision_connection(db) == llm.Connection(
+            "http://proxy/v1", "sk-chat"
+        )
+        assert llm.resolve_decision_connection(db) == llm.resolve_connection(db)
+
+
+def test_a_decision_key_alone_stands_on_the_decision_default_url(
+    local_app: TestClient,
+) -> None:
+    """Chat's URL is never mixed in: a decision key reaches the decision default."""
+    local_app.put(LLM_URL, json={"base_url": "http://proxy/v1", "api_key": "sk-chat"})
+
+    local_app.put(LLM_URL, json={"decision_api_key": "sk-dec"})
+
+    with new_session() as db:
+        assert llm.resolve_decision_connection(db) == llm.Connection(
+            OPENROUTER, "sk-dec"
+        )
+    body = local_app.get(LLM_URL).json()
+    assert body["decision_mirrors_chat"] is False
+    assert body["decision_base_url"] == OPENROUTER
+    assert body["base_url"] == "http://proxy/v1"
+
+
+def test_a_decision_url_alone_goes_keyless(local_app: TestClient) -> None:
+    local_app.put(LLM_URL, json={"api_key": "sk-chat"})
+
+    local_app.put(LLM_URL, json={"decision_base_url": "http://jev/v1"})
+
+    with new_session() as db:
+        assert llm.resolve_decision_connection(db) == llm.Connection(
+            "http://jev/v1", None
+        )
+
+
+def test_decision_base_url_set_via_env_stands_alone(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AGENT_DECISION_BASE_URL alone gives the role a connection of its own,
+    keyless; a saved URL still wins over it."""
+    monkeypatch.setattr(
+        settings_module.settings, "agent_decision_base_url", "http://jev-env/v1"
+    )
+    local_app.put(LLM_URL, json={"api_key": "sk-chat"})
+
+    with new_session() as db:
+        assert llm.resolve_decision_connection(db) == llm.Connection(
+            "http://jev-env/v1", None
+        )
+    body = local_app.get(LLM_URL).json()
+    assert body["decision_mirrors_chat"] is False
+    assert body["decision_base_url"] == "http://jev-env/v1"
+
+    local_app.put(LLM_URL, json={"decision_base_url": "http://jev-saved/v1"})
+
+    assert local_app.get(LLM_URL).json()["decision_base_url"] == "http://jev-saved/v1"
+
+
+def test_clearing_both_decision_overrides_mirrors_chat_again(
+    local_app: TestClient,
+) -> None:
+    local_app.put(
+        LLM_URL,
+        json={
+            "api_key": "sk-chat",
+            "decision_api_key": "sk-dec",
+            "decision_base_url": "http://jev/v1",
+        },
+    )
+    assert local_app.get(LLM_URL).json()["decision_mirrors_chat"] is False
+
+    res = local_app.put(
+        LLM_URL, json={"decision_api_key": None, "decision_base_url": "  "}
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json()["decision_mirrors_chat"] is True
+    assert res.json()["decision_has_api_key"] is False
+    with new_session() as db:
+        assert llm.resolve_decision_connection(db) == llm.Connection(
+            OPENROUTER, "sk-chat"
+        )
+
+
+def test_chat_base_url_change_keeps_the_decision_model_when_standalone(
+    local_app: TestClient,
+) -> None:
+    local_app.put(
+        LLM_URL, json={"decision_api_key": "sk-dec", "decision_model": "jev-1"}
+    )
+
+    res = local_app.put(LLM_URL, json={"base_url": "http://new-proxy/v1"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["decision_model"] == "jev-1"
+
+
+def test_decision_base_url_change_clears_the_model_and_leaves_the_catalogue(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    with new_session() as db:
+        seed_agent_models(db, "gpt-x")
+    local_app.put(
+        LLM_URL, json={"decision_api_key": "sk-dec", "decision_model": "jev-1"}
+    )
+
+    res = local_app.put(LLM_URL, json={"decision_base_url": "http://jev-2/v1"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["decision_model"] is None
+    with new_session() as db:
+        assert [m.id for m in db.query(AgentModel).all()] == ["gpt-x"]
+
+
+def test_a_decision_key_alone_moves_the_model_off_a_mirrored_proxy(
+    local_app: TestClient,
+) -> None:
+    """The one surprising case: a decision key alone moves the role from the
+    mirrored proxy URL onto the decision default, which drops the model id
+    that described the proxy."""
+    local_app.put(
+        LLM_URL,
+        json={
+            "base_url": "http://proxy/v1",
+            "api_key": "sk-chat",
+            "decision_model": "jev-1",
+        },
+    )
+
+    res = local_app.put(LLM_URL, json={"decision_api_key": "sk-dec"})
+
+    assert res.json()["decision_model"] is None
+
+
+def test_a_decision_key_alone_keeps_the_model_on_a_mirrored_default(
+    local_app: TestClient,
+) -> None:
+    local_app.put(LLM_URL, json={"api_key": "sk-chat", "decision_model": "jev-1"})
+
+    res = local_app.put(LLM_URL, json={"decision_api_key": "sk-dec"})
+
+    assert res.json()["decision_model"] == "jev-1"
+
+
+def test_decision_model_set_alongside_a_decision_url_change_is_kept(
+    local_app: TestClient,
+) -> None:
+    local_app.put(LLM_URL, json={"decision_model": "jev-1"})
+
+    res = local_app.put(
+        LLM_URL, json={"decision_base_url": "http://jev/v1", "decision_model": "jev-2"}
+    )
+
+    assert res.json()["decision_model"] == "jev-2"
+
+
+def test_chat_url_change_with_the_old_url_as_decision_url_keeps_the_model(
+    local_app: TestClient,
+) -> None:
+    """Before: the mirrored chat URL. After: the same URL, now the decision
+    role's own. The role is reached beside the same URL, so the model stays."""
+    local_app.put(
+        LLM_URL, json={"base_url": "http://proxy/v1", "decision_model": "jev-1"}
+    )
+
+    res = local_app.put(
+        LLM_URL,
+        json={"base_url": "http://other/v1", "decision_base_url": "http://proxy/v1"},
+    )
+
+    assert res.json()["decision_model"] == "jev-1"
+    assert res.json()["decision_mirrors_chat"] is False
+
+
+def test_decision_base_url_change_is_a_single_commit(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local_app.put(
+        LLM_URL, json={"decision_api_key": "sk-dec", "decision_model": "jev-1"}
+    )
+
+    from sqlalchemy.orm import Session as OrmSession
+
+    commits = {"n": 0}
+    original_commit = OrmSession.commit
+
+    def counting_commit(self: OrmSession) -> None:
+        commits["n"] += 1
+        original_commit(self)
+
+    monkeypatch.setattr(OrmSession, "commit", counting_commit)
+    with new_session() as db:
+        llm.save_connection(db, {"decision_base_url": "http://jev-2/v1"})
+
+    assert commits["n"] == 1
+    with new_session() as db:
+        assert llm.decision_model(db) is None
+
+
+# --- decision connection test ------------------------------------------------
+
+DECISION_TEST_URL = f"{API}/settings/agent-llm/test-decision"
+JEV_ANSWER = {
+    "answers": {"ready": {"type": "noul", "noul": 0.99, "confidence": 0.9}},
+    "usage": {"cost": 0.0001},
+}
+
+
+def _recording_jev(
+    seen: dict[str, Any], response: httpx.Response | Exception | None = None
+) -> httpx.AsyncClient:
+    """A Jev endpoint that records the one request and answers `response`
+    (the ready answer by default, or raises an exception instance)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = json.loads(request.content)
+        if isinstance(response, Exception):
+            raise response
+        return response or httpx.Response(200, json=JEV_ANSWER)
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def test_decision_test_needs_a_decision_model(local_app: TestClient) -> None:
+    res = local_app.post(DECISION_TEST_URL, json={})
+
+    assert res.status_code == 422, res.text
+    assert res.json()["detail"] == "Set a decision model before testing it"
+
+
+def test_decision_test_ok_asks_the_model_on_the_decision_connection(
+    local_app: TestClient,
+) -> None:
+    local_app.put(
+        LLM_URL, json={"decision_api_key": "sk-dec", "decision_model": "jev-1"}
+    )
+    seen: dict[str, Any] = {}
+
+    with new_session() as db:
+        result = llm.test_decision_connection(db, None, None, http=_recording_jev(seen))
+
+    assert result == llm.ConnectionTest("ok", None, None, None)
+    assert seen["url"] == "https://openrouter.ai/api/alpha/decisions"
+    assert seen["auth"] == "Bearer sk-dec"
+    assert seen["body"]["model"] == "jev-1"
+    assert list(seen["body"]["questions"]) == ["ready"]
+
+
+def test_decision_test_blank_fields_use_the_connection_in_effect(
+    local_app: TestClient,
+) -> None:
+    """While mirroring, that is chat's."""
+    local_app.put(
+        LLM_URL,
+        json={
+            "base_url": "http://proxy/v1",
+            "api_key": "sk-chat",
+            "decision_model": "jev-1",
+        },
+    )
+    seen: dict[str, Any] = {}
+
+    with new_session() as db:
+        llm.test_decision_connection(db, "  ", "", http=_recording_jev(seen))
+
+    assert seen["url"] == "http://proxy/alpha/decisions"
+    assert seen["auth"] == "Bearer sk-chat"
+
+
+def test_decision_test_supplied_fields_override_trimmed(local_app: TestClient) -> None:
+    local_app.put(LLM_URL, json={"api_key": "sk-chat", "decision_model": "jev-1"})
+    seen: dict[str, Any] = {}
+
+    with new_session() as db:
+        llm.test_decision_connection(
+            db, " http://jev/v1 ", " sk-typed ", http=_recording_jev(seen)
+        )
+
+    assert seen["url"] == "http://jev/alpha/decisions"
+    assert seen["auth"] == "Bearer sk-typed"
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_decision_test_key_rejected(local_app: TestClient, status: int) -> None:
+    local_app.put(LLM_URL, json={"decision_model": "jev-1"})
+
+    with new_session() as db:
+        result = llm.test_decision_connection(
+            db,
+            "http://jev/v1",
+            "sk-bad",
+            http=_recording_jev({}, httpx.Response(status, json={"error": "bad key"})),
+        )
+
+    assert result.outcome == "key_rejected"
+    assert result.status_code == status
+    assert result.message == f"the decision model could not be reached (HTTP {status})"
+
+
+@pytest.mark.parametrize("status", [400, 404, 503])
+def test_decision_test_unreachable_on_another_status(
+    local_app: TestClient, status: int
+) -> None:
+    local_app.put(LLM_URL, json={"decision_model": "jev-1"})
+
+    with new_session() as db:
+        result = llm.test_decision_connection(
+            db,
+            "http://jev/v1",
+            "sk-a",
+            http=_recording_jev({}, httpx.Response(status, text="down")),
+        )
+
+    assert result.outcome == "unreachable"
+    assert result.status_code == status
+
+
+def test_decision_test_unreachable_on_transport_error(local_app: TestClient) -> None:
+    local_app.put(LLM_URL, json={"decision_model": "jev-1"})
+
+    with new_session() as db:
+        result = llm.test_decision_connection(
+            db,
+            "http://jev/v1",
+            "sk-a",
+            http=_recording_jev({}, httpx.ConnectError("no route")),
+        )
+
+    assert result.outcome == "unreachable"
+    assert result.status_code is None
+    assert result.message == "the decision model could not be reached (ConnectError)"
+    assert "jev" not in (result.message or "")
+
+
+def test_decision_test_unreachable_on_an_answer_outside_the_question(
+    local_app: TestClient,
+) -> None:
+    local_app.put(LLM_URL, json={"decision_model": "jev-1"})
+
+    with new_session() as db:
+        result = llm.test_decision_connection(
+            db,
+            "http://jev/v1",
+            "sk-a",
+            http=_recording_jev({}, httpx.Response(200, json={"answers": {}})),
+        )
+
+    assert result.outcome == "unreachable"
+    assert result.status_code is None
+    assert "outside the questions" in (result.message or "")
+
+
+def test_decision_test_route_reports_the_outcome_and_saves_nothing(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local_app.put(LLM_URL, json={"decision_model": "jev-1"})
+    seen: dict[str, Any] = {}
+
+    async def fake_ask(config, state, questions, *, http=None, seconds=5.0):  # type: ignore[no-untyped-def]
+        seen["config"] = config
+        msg = "the decision model could not be reached (HTTP 401)"
+        raise JevError(msg, upstream_status=401)
+
+    monkeypatch.setattr(llm, "ask_jev", fake_ask)
+
+    res = local_app.post(
+        DECISION_TEST_URL, json={"base_url": "http://jev/v1", "api_key": " sk-typed "}
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json() == {
+        "outcome": "key_rejected",
+        "model_count": None,
+        "status_code": 401,
+        "message": "the decision model could not be reached (HTTP 401)",
+    }
+    assert seen["config"].model == "jev-1"
+    assert seen["config"].kind == "decision"
+    assert seen["config"].api_key == "sk-typed"
+    assert seen["config"].base_url == "http://jev/v1"
+    body = local_app.get(LLM_URL).json()
+    assert body["decision_mirrors_chat"] is True
+    assert body["decision_has_api_key"] is False
+    assert body["decision_model"] == "jev-1"
+    assert "sk-typed" not in res.text
 
 
 # --- catalogue GET (env-only connection, bootstrap, refresh) ----------------

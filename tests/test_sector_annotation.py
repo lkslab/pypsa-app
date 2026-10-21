@@ -225,6 +225,16 @@ def test_nothing_is_queued_without_a_decision_model(
     assert db.scalar(select(Task)) is None
 
 
+def test_a_record_is_queued_on_a_standalone_decision_connection(
+    project: Project, db: Session
+) -> None:
+    """No chat key at all: the decision role's own key is enough."""
+    rel = add_record_network(project, "nets/a.record", sited_network())
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_API_KEY, "sk-dec")
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev-1")
+    assert annotations.queue_due_annotations(db, project, _entries(project, rel)) == 1
+
+
 def test_a_ready_record_is_queued_once_per_version(
     project: Project, db: Session
 ) -> None:
@@ -283,6 +293,45 @@ def test_the_task_body_refuses_without_a_decision_model(
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-x")
     with pytest.raises(DomainError, match="no decision model is configured"):
         TASK_BODIES["annotate"]({"project_id": str(project.id), "path": rel})
+
+
+def test_the_task_body_refuses_without_any_connection(
+    project: Project, db: Session
+) -> None:
+    from pypsa_app.backend.errors import DomainError
+    from pypsa_app.backend.tasks.short_tasks import TASK_BODIES
+
+    rel = add_record_network(project, "nets/a.record", sited_network())
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev-1")
+    with pytest.raises(DomainError, match="no decision connection is configured"):
+        TASK_BODIES["annotate"]({"project_id": str(project.id), "path": rel})
+
+
+def test_the_task_body_carries_the_decision_connection(
+    project: Project, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.tasks.short_tasks import TASK_BODIES
+
+    rel = add_record_network(project, "nets/a.record", sited_network())
+    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-x")
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_API_KEY, "sk-dec")
+    runtime_settings.set_value(
+        db, runtime_settings.KEY_DECISION_BASE_URL, "http://jev/v1"
+    )
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev-1")
+    calls: list[dict[str, Any]] = []
+    real = module.classify
+
+    async def with_fake_http(contexts, state, config, *, http=None):  # type: ignore[no-untyped-def]
+        assert config.api_key == "sk-dec"
+        assert config.base_url == "http://jev/v1"
+        return await real(
+            contexts, state, config, http=_answering(_sector_from_name, calls)
+        )
+
+    monkeypatch.setattr(module, "classify", with_fake_http)
+    result = TASK_BODIES["annotate"]({"project_id": str(project.id), "path": rel})
+    assert result["carriers"] == len(calls[0]["questions"])
 
 
 def test_the_task_body_classifies_through_the_decision_model(

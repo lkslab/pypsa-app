@@ -13,7 +13,10 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import drop_staged_upload
 from pypsa_app.backend.models import Project, TaskKind
 from pypsa_app.backend.schemas.turn import ModelConfig
-from pypsa_app.backend.services.agent.llm import decision_model, resolve_connection
+from pypsa_app.backend.services.agent.llm import (
+    decision_model,
+    resolve_decision_connection,
+)
 from pypsa_app.backend.services.charts.sector_annotation import annotate_sectors
 from pypsa_app.backend.services.networks.store import (
     convert_project_source,
@@ -68,13 +71,13 @@ def _convert(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _decision_config() -> ModelConfig:
-    """The decision model on the instance's connection, or a refusal naming
-    what is missing."""
+    """The decision model on the decision connection (chat's until one of
+    its own is set), or a refusal naming what is missing."""
     with new_session() as db:
-        connection = resolve_connection(db)
+        connection = resolve_decision_connection(db)
         model = decision_model(db)
     if connection is None:
-        msg = "no assistant connection is configured"
+        msg = "no decision connection is configured"
         raise DomainError(msg)
     if model is None:
         msg = "no decision model is configured"

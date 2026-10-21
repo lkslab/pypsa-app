@@ -1849,8 +1849,10 @@ export interface paths {
          * @description Set or clear each override. A null field clears it back to env.
          *     The decision model has no env default; clearing it unsets it.
          *
-         *     A base URL change drops every curated model, since the enabled set only
-         *     ever describes one provider. A failing connection test never refuses the save.
+         *     A chat base URL change drops every curated model, and a change of the
+         *     base URL the decision role is reached beside drops the decision model,
+         *     since each only ever describes one provider. A failing connection test
+         *     never refuses the save.
          */
         put: operations["update_agent_llm_settings_api_v1_settings_agent_llm_put"];
         post?: never;
@@ -1874,6 +1876,27 @@ export interface paths {
          * @description Test a connection without saving it. Blank fields use the saved values.
          */
         post: operations["test_agent_llm_connection_api_v1_settings_agent_llm_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/agent-llm/test-decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Agent Decision Connection
+         * @description Ask the decision model one question without saving anything. Blank
+         *     fields use the decision connection in effect, chat's while it mirrors chat.
+         */
+        post: operations["test_agent_decision_connection_api_v1_settings_agent_llm_test_decision_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2149,6 +2172,12 @@ export interface components {
             base_url: string;
             /** Configured */
             configured: boolean;
+            /** Decision Base Url */
+            decision_base_url: string;
+            /** Decision Has Api Key */
+            decision_has_api_key: boolean;
+            /** Decision Mirrors Chat */
+            decision_mirrors_chat: boolean;
             /** Decision Model */
             decision_model: string | null;
             /** Has Api Key */
@@ -2161,6 +2190,12 @@ export interface components {
             base_url: string;
             /** Configured */
             configured: boolean;
+            /** Decision Base Url */
+            decision_base_url: string;
+            /** Decision Has Api Key */
+            decision_has_api_key: boolean;
+            /** Decision Mirrors Chat */
+            decision_mirrors_chat: boolean;
             /** Decision Model */
             decision_model: string | null;
             /** Has Api Key */
@@ -2172,6 +2207,10 @@ export interface components {
             api_key?: string | null;
             /** Base Url */
             base_url?: string | null;
+            /** Decision Api Key */
+            decision_api_key?: string | null;
+            /** Decision Base Url */
+            decision_base_url?: string | null;
             /** Decision Model */
             decision_model?: string | null;
         };
@@ -8514,6 +8553,39 @@ export interface operations {
         };
     };
     test_agent_llm_connection_api_v1_settings_agent_llm_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentConnectionTestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentConnectionTestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_agent_decision_connection_api_v1_settings_agent_llm_test_decision_post: {
         parameters: {
             query?: never;
             header?: never;

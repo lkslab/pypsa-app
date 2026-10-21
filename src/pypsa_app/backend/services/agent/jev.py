@@ -40,9 +40,14 @@ class JevError(DomainError):
 
     status_code = 502
 
+    def __init__(self, detail: str, *, upstream_status: int | None = None) -> None:
+        super().__init__(detail)
+        # The endpoint's HTTP status when it answered with an error, else None.
+        self.upstream_status = upstream_status
+
 
 def jev_url(base_url: str) -> str:
-    """The decisions endpoint beside a chat `base_url` (`/v1` dropped)."""
+    """The decisions endpoint beside an OpenAI-style `base_url` (`/v1` dropped)."""
     return f"{base_url.rstrip('/').removesuffix('/v1')}/alpha/decisions"
 
 
@@ -130,7 +135,7 @@ async def ask_jev(
             await client.aclose()
     if response.is_error:
         msg = f"the decision model could not be reached (HTTP {response.status_code})"
-        raise JevError(msg)
+        raise JevError(msg, upstream_status=response.status_code)
     try:
         payload = response.json()
         raw_answers = payload["answers"]

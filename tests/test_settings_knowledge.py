@@ -37,6 +37,19 @@ def test_empty_agent_llm_api_key_env_falls_back_to_none(
     assert s.agent_llm_api_key is None
 
 
+def test_empty_agent_decision_api_key_env_falls_back_to_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_DECISION_API_KEY", "")
+    s = Settings(
+        mode="server",
+        database_url=POSTGRES_URL,
+        redis_url=REDIS_URL,
+        _env_file=None,
+    )
+    assert s.agent_decision_api_key is None
+
+
 def test_knowledge_path_defaults_to_the_bundled_tree(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

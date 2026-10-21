@@ -329,7 +329,7 @@ def test_build_turn_input_roles_carry_only_chat_without_a_decision_model(
     assert role_config(request.roles, "title") == request.roles["chat"]
 
 
-def test_build_turn_input_roles_add_the_decision_model_on_the_connection(
+def test_build_turn_input_roles_add_the_decision_model_on_the_chat_connection(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _ready_model(db, monkeypatch)
@@ -342,6 +342,27 @@ def test_build_turn_input_roles_add_the_decision_model_on_the_connection(
     assert decision.model == "jev/decide"
     assert decision.api_key == "sk-test"
     assert decision.base_url == request.roles["chat"].base_url
+
+
+def test_build_turn_input_decision_role_rides_its_own_connection(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ready_model(db, monkeypatch)
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_API_KEY, "sk-dec")
+    runtime_settings.set_value(
+        db, runtime_settings.KEY_DECISION_BASE_URL, "http://jev/v1"
+    )
+
+    request = build_turn_input(db, seed_turn(db))
+
+    decision = request.roles["decision"]
+    assert decision.kind == "decision"
+    assert decision.api_key == "sk-dec"
+    assert decision.base_url == "http://jev/v1"
+    chat = request.roles["chat"]
+    assert chat.api_key == "sk-test"
+    assert chat.base_url != "http://jev/v1"
 
 
 def test_save_connection_clears_the_decision_model_on_a_base_url_change(

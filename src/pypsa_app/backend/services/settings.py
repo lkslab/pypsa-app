@@ -1,4 +1,4 @@
-"""The assistant connection and model catalogue settings, as the API reports them."""
+"""The assistant connections and model catalogue settings, as the API reports them."""
 
 from sqlalchemy.orm import Session
 
@@ -53,13 +53,19 @@ def _models_response(view: llm.ModelsView) -> AgentModelsResponse:
 
 
 def llm_settings(db: Session) -> AgentLLMSettingsResponse:
-    """The resolved connection, carrying whether a key is set but never the key."""
+    """Both resolved connections, carrying whether a key is set but never the key."""
     base_url, has_api_key, configured = llm.connection_settings(db)
+    decision_base_url, decision_has_api_key, mirrors_chat = (
+        llm.decision_connection_settings(db)
+    )
     return AgentLLMSettingsResponse(
         base_url=base_url,
         has_api_key=has_api_key,
         configured=configured,
         decision_model=llm.decision_model(db),
+        decision_base_url=decision_base_url,
+        decision_has_api_key=decision_has_api_key,
+        decision_mirrors_chat=mirrors_chat,
     )
 
 
@@ -79,6 +85,14 @@ def test_llm_connection(
 ) -> AgentConnectionTestResult:
     """Test a connection without saving it. Blank fields use the saved values."""
     return _test_result(llm.test_connection(db, body.base_url, body.api_key))
+
+
+def test_decision_llm_connection(
+    db: Session, body: AgentConnectionTestRequest
+) -> AgentConnectionTestResult:
+    """Ask the decision model one question without saving anything. Blank
+    fields use the connection the decision role is in effect sending on."""
+    return _test_result(llm.test_decision_connection(db, body.base_url, body.api_key))
 
 
 def agent_models(db: Session, *, refresh: bool) -> AgentModelsResponse:

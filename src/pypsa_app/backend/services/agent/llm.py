@@ -1,7 +1,11 @@
-"""The instance-wide assistant connection and its curated model catalogue.
+"""The instance-wide assistant connections and the curated model catalogue.
 
-One connection (a base URL and an optional key, saved value over env) backs
-every user's assistant. `allowed_models` is the single source `capability`,
+Two connections, each a base URL and an optional key, saved value over env.
+The chat connection backs every user's assistant; the decision connection is
+what the decision role (Jev) sends on, and rides the chat connection until a
+decision key or base URL is set (`resolve_decision_connection`). The
+catalogue, discovery and probes below all describe the chat connection only.
+`allowed_models` is the single source `capability`,
 `/version`, session validation and the turn payload read for which model ids
 a turn may use, and the settings routes are thin adapters over the functions
 here.
@@ -18,6 +22,7 @@ model becomes the default or the default is refreshed. A refused bootstrap
 probe has no row, so it is kept as a runtime setting until a default exists.
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -32,8 +37,11 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentModel, utcnow
+from pypsa_app.backend.schemas.decision import NoulQuestion
+from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.schemas.version import AgentState
 from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent.jev import JevError, ask_jev
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -141,38 +149,113 @@ def connection_settings(db: Session) -> tuple[str, bool, bool]:
     return base_url, has_api_key, configured
 
 
+# Where the decision model lives unless a decision base URL says otherwise.
+DECISION_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
+
+
+def _decision_base_url_override(db: Session) -> str | None:
+    saved = runtime_settings.get_value(db, runtime_settings.KEY_DECISION_BASE_URL)
+    return saved if saved is not None else settings.agent_decision_base_url
+
+
+def _resolved_decision_base_url(db: Session) -> str:
+    return _decision_base_url_override(db) or DECISION_DEFAULT_BASE_URL
+
+
+def _resolved_decision_api_key(db: Session) -> str | None:
+    saved = runtime_settings.get_value(db, runtime_settings.KEY_DECISION_API_KEY)
+    return saved if saved is not None else settings.agent_decision_api_key
+
+
+def _decision_standalone(db: Session) -> bool:
+    """Whether the decision role has a connection of its own: a decision key
+    or base URL resolves (saved or env). Unlike chat's base URL the decision
+    one has no env default, so set means set and `model_fields_set` plays no
+    part."""
+    return (
+        _resolved_decision_api_key(db) is not None
+        or _decision_base_url_override(db) is not None
+    )
+
+
+def resolve_decision_connection(db: Session) -> Connection | None:
+    """The connection the decision role (Jev) sends on.
+
+    Its own base URL and key once either is set, chat's values never mixed
+    in: a decision key alone reaches the decision base URL's default, a
+    decision URL alone goes keyless. While neither is set the role rides the
+    chat connection, None included.
+    """
+    if not _decision_standalone(db):
+        return resolve_connection(db)
+    return Connection(
+        base_url=_resolved_decision_base_url(db),
+        api_key=_resolved_decision_api_key(db),
+    )
+
+
+def _effective_decision_base_url(db: Session) -> str:
+    """The base URL the decision role is reached beside right now; chat's
+    resolved URL while it mirrors a chat connection that does not resolve.
+    Only `save_connection`'s wipe rule compares it."""
+    connection = resolve_decision_connection(db)
+    return connection.base_url if connection is not None else _resolved_base_url(db)
+
+
+def decision_connection_settings(db: Session) -> tuple[str, bool, bool]:
+    """(base_url, has_api_key, mirrors_chat) for the settings GET response.
+
+    The URL and key are the decision role's own, what a save of either would
+    put in effect, never chat's; `mirrors_chat` says the role rides chat now.
+    """
+    return (
+        _resolved_decision_base_url(db),
+        _resolved_decision_api_key(db) is not None,
+        not _decision_standalone(db),
+    )
+
+
+_CONNECTION_KEYS = (
+    ("base_url", runtime_settings.KEY_BASE_URL),
+    ("api_key", runtime_settings.KEY_API_KEY),
+    ("decision_base_url", runtime_settings.KEY_DECISION_BASE_URL),
+    ("decision_api_key", runtime_settings.KEY_DECISION_API_KEY),
+)
+
+
 def save_connection(db: Session, updates: dict[str, str | None]) -> bool:
     """Apply the given overrides, keys absent from `updates` stay untouched.
 
-    Returns whether the resolved API key changed.
+    Returns whether the resolved chat API key changed.
 
-    The keys are `base_url`, `api_key` and `decision_model`.
+    The keys are `base_url`, `api_key`, `decision_base_url`,
+    `decision_api_key` and `decision_model`.
 
     A None or blank value clears that override back to env (the decision
-    model has no env default; clearing it unsets it). When the
-    resolved base URL changes (ignoring a trailing slash), every curated
-    model, the decision model and any stored bootstrap refusal is dropped,
-    since each only ever describes one provider.
-    The setting writes and that wipe land in one commit, so a mid-way
-    failure cannot save the new URL while leaving the old provider's rows
+    model has no env default; clearing it unsets it). When the resolved chat
+    base URL changes (ignoring a trailing slash), every curated model and any
+    stored bootstrap refusal is dropped, since each only ever describes one
+    provider. The decision model is dropped on the same ground when the base
+    URL the decision role is in effect reached beside changes: its own URL,
+    chat's while it mirrors chat, or a decision key alone moving it off a
+    mirrored chat URL onto the decision default. A decision model sent in the
+    same update lands after that drop.
+    The setting writes and those wipes land in one commit, so a mid-way
+    failure cannot save a new URL while leaving the old provider's rows
     (or vice versa).
     """
     before = _resolved_base_url(db).rstrip("/")
     key_before = _resolved_api_key(db)
-    if "base_url" in updates:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_BASE_URL, updates["base_url"], commit=False
-        )
-    if "api_key" in updates:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_API_KEY, updates["api_key"], commit=False
-        )
-    after = _resolved_base_url(db).rstrip("/")
-    if before != after:
+    decision_before = _effective_decision_base_url(db).rstrip("/")
+    for name, key in _CONNECTION_KEYS:
+        if name in updates:
+            runtime_settings.set_value(db, key, updates[name], commit=False)
+    if _resolved_base_url(db).rstrip("/") != before:
         db.query(AgentModel).delete()
         runtime_settings.set_value(
             db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL, None, commit=False
         )
+    if _effective_decision_base_url(db).rstrip("/") != decision_before:
         runtime_settings.set_value(
             db, runtime_settings.KEY_DECISION_MODEL, None, commit=False
         )
@@ -324,6 +407,54 @@ def test_connection(
         "key_rejected" if status in (401, 403) else "unreachable"
     )
     return ConnectionTest(outcome, None, status, _redact(label, connection.api_key))
+
+
+# One question the endpoint answers for any model, enough to tell a working
+# key from a refused one.
+_DECISION_PROBE_QUESTIONS = {
+    "ready": NoulQuestion(type="noul", instructions="Answer yes."),
+}
+
+
+def test_decision_connection(
+    db: Session,
+    base_url: str | None,
+    api_key: str | None,
+    *,
+    http: httpx.AsyncClient | None = None,  # noqa: PT028 a service, not a test
+) -> ConnectionTest:
+    """One trivial question to the decision model, without writing anything.
+
+    Blank fields fall back to the connection the decision role is in effect
+    sending on, chat's while it mirrors chat. Needs a decision model, since
+    the endpoint answers for one. `ok` means the model answered; a 401 or 403
+    from the endpoint is `key_rejected`, any other failure `unreachable`.
+    `http` is the client to send with, for tests.
+    """
+    model = decision_model(db)
+    if model is None:
+        msg = "Set a decision model before testing it"
+        raise DomainError(msg, status_code=422)
+    effective = resolve_decision_connection(db)
+    url = base_url.strip() if base_url and base_url.strip() else None
+    key = api_key.strip() if api_key and api_key.strip() else None
+    if url is None:
+        url = effective.base_url if effective else _resolved_decision_base_url(db)
+    if key is None and effective is not None:
+        key = effective.api_key
+    config = ModelConfig(model=model, api_key=key, base_url=url, kind="decision")
+    try:
+        asyncio.run(
+            ask_jev(config, "A connection test.", _DECISION_PROBE_QUESTIONS, http=http)
+        )
+    except JevError as exc:
+        outcome: Literal["key_rejected", "unreachable"] = (
+            "key_rejected" if exc.upstream_status in (401, 403) else "unreachable"
+        )
+        return ConnectionTest(
+            outcome, None, exc.upstream_status, _redact(exc.detail, key)
+        )
+    return ConnectionTest("ok", None, None, None)
 
 
 def save_and_test(db: Session, updates: dict[str, str | None]) -> ConnectionTest | None:

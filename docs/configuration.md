@@ -90,6 +90,8 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 |----------|-------------|---------|------|
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
 | `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | server |
+| `AGENT_DECISION_API_KEY` | API key for the decision model (Jev). Leave this and AGENT_DECISION_BASE_URL unset and the decision role uses the assistant's connection. | - | server |
+| `AGENT_DECISION_BASE_URL` | API base URL the decision model is reached from, its decisions endpoint sits beside it. Unset means OpenRouter. Setting it, or a decision key, takes the decision role off the assistant's connection. | - | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
 | `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |

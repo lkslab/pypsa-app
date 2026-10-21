@@ -1,4 +1,4 @@
-"""The instance-wide assistant connection and its curated model catalogue.
+"""The instance-wide assistant connections and the curated model catalogue.
 
 Every route requires SYSTEM_MANAGE. Mounted under /api/v1/settings/ rather
 than the admin router, so local mode reaches it through its synthetic admin
@@ -44,8 +44,10 @@ def update_agent_llm_settings(
     """Set or clear each override. A null field clears it back to env.
     The decision model has no env default; clearing it unsets it.
 
-    A base URL change drops every curated model, since the enabled set only
-    ever describes one provider. A failing connection test never refuses the save.
+    A chat base URL change drops every curated model, and a change of the
+    base URL the decision role is reached beside drops the decision model,
+    since each only ever describes one provider. A failing connection test
+    never refuses the save.
     """
     return settings_service.save_llm_settings(db, body)
 
@@ -58,6 +60,18 @@ def test_agent_llm_connection(
 ) -> AgentConnectionTestResult:
     """Test a connection without saving it. Blank fields use the saved values."""
     return settings_service.test_llm_connection(db, body)
+
+
+@router.post("/agent-llm/test-decision")
+def test_agent_decision_connection(
+    body: AgentConnectionTestRequest,
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
+) -> AgentConnectionTestResult:
+    """Ask the decision model one question without saving anything. Blank
+    fields use the decision connection in effect, chat's while it mirrors chat.
+    """
+    return settings_service.test_decision_llm_connection(db, body)
 
 
 @router.get("/agent-models")

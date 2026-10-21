@@ -1,6 +1,6 @@
 /**
- * The assistant's LLM configuration, the instance-wide connection and its
- * curated model catalogue.
+ * The assistant's LLM configuration: the instance-wide chat and decision
+ * connections and the curated model catalogue.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -51,6 +51,15 @@ export function useTestAgentConnection() {
   return useMutation({
     mutationFn: async (body: AgentConnectionTestRequest) =>
       unwrap(await api.POST("/api/v1/settings/agent-llm/test", { body })),
+    onError: showApiError,
+  })
+}
+
+/** Ask the decision model one question on the decision connection, saving nothing; no invalidation, no toast. */
+export function useTestAgentDecision() {
+  return useMutation({
+    mutationFn: async (body: AgentConnectionTestRequest) =>
+      unwrap(await api.POST("/api/v1/settings/agent-llm/test-decision", { body })),
     onError: showApiError,
   })
 }

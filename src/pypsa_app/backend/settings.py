@@ -518,6 +518,24 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Agent"},
     )
+    agent_decision_api_key: str | None = Field(
+        default=None,
+        description=(
+            "API key for the decision model (Jev). Leave this and "
+            "AGENT_DECISION_BASE_URL unset and the decision role uses the "
+            "assistant's connection."
+        ),
+        json_schema_extra={"server_only": True, "category": "Agent"},
+    )
+    agent_decision_base_url: str | None = Field(
+        default=None,
+        description=(
+            "API base URL the decision model is reached from, its decisions "
+            "endpoint sits beside it. Unset means OpenRouter. Setting it, or a "
+            "decision key, takes the decision role off the assistant's connection."
+        ),
+        json_schema_extra={"server_only": True, "category": "Agent"},
+    )
     agent_turn_timeout: int = Field(
         default=600,
         description="Wall clock limit in seconds for one agent turn.",

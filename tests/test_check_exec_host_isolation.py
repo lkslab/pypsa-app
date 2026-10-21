@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 SCRIPT = Path(__file__).parent.parent / "scripts" / "check_exec_host_isolation.py"
 
 
@@ -84,14 +86,15 @@ def test_compliant_render_passes(tmp_path: Path) -> None:
     assert result.stderr == ""
 
 
-def test_the_llm_key_on_the_exec_host_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize("key", ["AGENT_LLM_API_KEY", "AGENT_DECISION_API_KEY"])
+def test_an_llm_key_on_the_exec_host_is_refused(tmp_path: Path, key: str) -> None:
     render = _compliant()
-    render["services"]["exec-host"]["environment"]["AGENT_LLM_API_KEY"] = "sk-x"
+    render["services"]["exec-host"]["environment"][key] = "sk-x"
 
     result = _run(tmp_path, render)
 
     assert result.returncode == 1
-    assert "exec-host: env AGENT_LLM_API_KEY" in result.stdout + result.stderr
+    assert f"exec-host: env {key}" in result.stdout + result.stderr
 
 
 def test_crafted_render_reports_each_violation_class(tmp_path: Path) -> None:

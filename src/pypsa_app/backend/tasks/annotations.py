@@ -19,7 +19,10 @@ from sqlalchemy import select
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import record_version
 from pypsa_app.backend.models import Task, TaskStatus
-from pypsa_app.backend.services.agent.llm import decision_model, resolve_connection
+from pypsa_app.backend.services.agent.llm import (
+    decision_model,
+    resolve_decision_connection,
+)
 from pypsa_app.backend.services.charts.sector_annotation import annotation_current
 from pypsa_app.backend.services.networks.store import optional_network
 from pypsa_app.backend.services.tasks.queue import enqueue_task
@@ -58,7 +61,7 @@ def queue_due_annotations(
     """Queue a classification for each ready record without a current one,
     returning how many were queued. Nothing is queued without a decision
     model and a connection to reach it on."""
-    if decision_model(db) is None or resolve_connection(db) is None:
+    if decision_model(db) is None or resolve_decision_connection(db) is None:
         return 0
     queued = 0
     for entry in entries:

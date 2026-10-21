@@ -89,6 +89,18 @@ async def test_http_error_names_the_status() -> None:
             await ask_jev(_CONFIG, "s", _QUESTIONS, http=http)
 
 
+async def test_http_error_carries_the_upstream_status() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, text="bad key")
+
+    async with _client(handler) as http:
+        with pytest.raises(JevError) as caught:
+            await ask_jev(_CONFIG, "s", _QUESTIONS, http=http)
+    assert caught.value.upstream_status == 401
+    # The client-facing status stays the gateway's, whatever the endpoint said.
+    assert caught.value.status_code == 502
+
+
 async def test_unreachable_endpoint_names_the_error_class_not_the_url() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         msg = "no route"
@@ -99,6 +111,7 @@ async def test_unreachable_endpoint_names_the_error_class_not_the_url() -> None:
             await ask_jev(_CONFIG, "s", _QUESTIONS, http=http)
     assert "ConnectError" in caught.value.detail
     assert "or.example" not in caught.value.detail
+    assert caught.value.upstream_status is None
 
 
 async def test_answer_outside_the_options_is_refused() -> None:
