@@ -398,6 +398,24 @@ export function fitGraphHeight(option: Record<string, unknown>, width: number, h
   return Math.round(Math.min(GRAPH_MAX_HEIGHT, grown))
 }
 
+/** The tallest a map's card grows to: a tall, narrow window takes side margins past this. */
+export const MAP_MAX_HEIGHT = 900
+
+/**
+ * The card height for a map that keeps its window's shape (`windowAspect`,
+ * the plot's height over its width, with the `frame` around the plot in px):
+ * the plot is as wide as the card less the frame, and as tall as the aspect
+ * says, so the window is never letterboxed. Other figures keep `height`.
+ */
+export function fitMapHeight(option: Record<string, unknown>, width: number, height: number): number {
+  const aspect = option.windowAspect
+  if (typeof aspect !== "number" || !(aspect > 0)) return height
+  const frame = (option.frame ?? {}) as { top?: number; bottom?: number; left?: number; right?: number }
+  const plotWidth = Math.max(1, width - (frame.left ?? 0) - (frame.right ?? 0))
+  const grown = plotWidth * aspect + (frame.top ?? 0) + (frame.bottom ?? 0)
+  return Math.round(Math.min(MAP_MAX_HEIGHT, grown))
+}
+
 /** A graph past this many nodes shows only its hubs' and sectors' names at rest. */
 export const LABELS_AT_REST = 60
 
@@ -1014,7 +1032,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
 
   return {
     option: option as unknown as EChartsOption,
-    height: fitGraphHeight(option, width, spec.height ?? DEFAULT_FIGURE_HEIGHT) + legendExtra,
+    height: fitMapHeight(option, width, fitGraphHeight(option, width, spec.height ?? DEFAULT_FIGURE_HEIGHT)) + legendExtra,
     legendHeight: legendExtra,
     maps,
   }

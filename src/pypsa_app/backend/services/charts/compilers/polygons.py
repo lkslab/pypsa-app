@@ -113,10 +113,16 @@ class Window:
     def width(self) -> float:
         return self.east - self.west
 
-    def height(self, extra: int = 0) -> int:
-        """The card height that shows the window at the chat width, plus `extra`."""
+    @property
+    def aspect(self) -> float:
+        """The plot's height over its width when the window fills it."""
         width = max(self.width, 1e-6) * self.aspect_scale
-        fit = _WIDTH * (self.north - self.south) / width
+        return round((self.north - self.south) / width, 4)
+
+    def height(self, extra: int = 0) -> int:
+        """The card height that shows the window at the chat width, plus `extra`:
+        the fallback for a client that has not measured its width."""
+        fit = (_WIDTH - 2 * _PAD) * self.aspect + 2 * _PAD
         return clamp_height(min(_MAX_HEIGHT, fit) + extra)
 
 
@@ -407,6 +413,10 @@ def polygons(
         "tooltip": {"trigger": "item", "formatter": "{b} · {a}: {c}" + suffix},
         "geo": geo,
         "series": [*under, *series, *over],
+        # the client sizes the card from its own width, so the window keeps its
+        # shape on every screen: plot height = plot width x aspect, plus the frame
+        "windowAspect": window.aspect,
+        "frame": {"top": _PAD, "bottom": bottom, "left": _PAD, "right": _PAD},
     }
     if shaded:
         values = [v for layer in layers for v in layer.values if v is not None]

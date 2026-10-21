@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { bindFigure, breakAtHyphens, LABELS_AT_REST, probeTooltip, type FigureSpec, type FigureStyle, fitGraphHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT } from "./figure-spec"
+import { bindFigure, breakAtHyphens, LABELS_AT_REST, probeTooltip, type FigureSpec, type FigureStyle, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
 import { formatQuantity } from "./format"
 import { AMOUNT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
@@ -1029,5 +1029,25 @@ describe("bindFigure map context", () => {
     expect(out.geo[0].itemStyle).toEqual({ borderWidth: 0, areaColor: "#eeeeee", borderColor: "#bbbbbb" })
     expect(out.series[0].itemStyle).toEqual({ borderWidth: 0 })
     expect(out.series[2].lineStyle).toEqual({ width: 1.1, opacity: 1 })
+  })
+})
+
+describe("fitMapHeight", () => {
+  const map = { windowAspect: 0.5, frame: { top: 8, bottom: 44, left: 8, right: 8 } }
+
+  it("sizes the card from the width and the window's aspect plus the frame", () => {
+    expect(fitMapHeight(map, 704, 360)).toBe(Math.round((704 - 16) * 0.5 + 52))
+    expect(fitMapHeight(map, 1200, 360)).toBe(Math.round((1200 - 16) * 0.5 + 52))
+    expect(fitMapHeight({ windowAspect: 3 }, 1200, 360)).toBe(MAP_MAX_HEIGHT)
+  })
+
+  it("leaves other figures at their own height", () => {
+    expect(fitMapHeight({ series: [{ type: "bar" }] }, 1200, 360)).toBe(360)
+    expect(fitMapHeight({ windowAspect: "wide" }, 1200, 360)).toBe(360)
+  })
+
+  it("binds a map's slot height from the bound width", () => {
+    const input = spec({ option: { ...map, geo: [{ map: "land" }], series: [] }, datasets: {}, maps: { land: { type: "FeatureCollection", features: [] } }, height: 300 })
+    expect(bindFigure(input, { colorFor: () => undefined, nameFor: (n) => n }, { width: 1000 }).height).toBe(Math.round(984 * 0.5 + 52))
   })
 })

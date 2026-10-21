@@ -83,6 +83,13 @@ def test_co2_storage_draws_a_series_per_kind_over_the_land_outline() -> None:
 
 def test_the_window_frames_the_whole_model_by_default_with_its_aspect() -> None:
     _, spec = _render(layer="co2_storage")
+    (west, north), (east, south) = spec.option["geo"][0]["boundingCoords"]
+    scale = spec.option["geo"][0]["aspectScale"]
+    # the client sizes the card by this: the window's height over its width
+    assert spec.option["windowAspect"] == pytest.approx(
+        (north - south) / ((east - west) * scale), abs=1e-3
+    )
+    assert spec.option["frame"] == {"top": 8, "bottom": 8, "left": 8, "right": 8}
     geo = spec.option["geo"][0]
     (west, north), (east, south) = geo["boundingCoords"]
     assert west < 7.5 < 11.6 < east
