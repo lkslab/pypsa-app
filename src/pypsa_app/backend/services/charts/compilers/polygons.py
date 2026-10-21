@@ -66,8 +66,9 @@ _LINE_SERIES: tuple[tuple[str, str, dict[str, Any]], ...] = (
     ("motorwayCasing", "motorway", {"width": 2.4, "opacity": 0.8}),
     ("motorway", "motorway", {"width": 1.1}),
     ("rail", "rail", {"width": 0.6, "type": [3, 2]}),
-    ("stateBorder", "stateBorder", {"width": 0.7, "type": [3, 2]}),
-    ("countryBorder", "countryBorder", {"width": 1.0, "type": [6, 2, 1.5, 2]}),
+    # borders run solid: a dash reads as a railway or a planned road
+    ("stateBorder", "stateBorder", {"width": 0.7}),
+    ("countryBorder", "countryBorder", {"width": 1.1}),
 )
 _Z_AREA = 1
 _Z_LINE = 2
