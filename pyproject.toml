@@ -413,10 +413,10 @@ ignore_imports = [
 ]
 
 [tool.ruff]
-# submodules: the fork, the knowledge base and pypsa-app-dev lint themselves
+# submodules: the fork and the knowledge base lint themselves
 # scenarios/: recorded app state (a bundle's empty generate.py), not code;
 # tests/fixtures/knowledge: a mirror of the knowledge tree's toy-model scripts
-extend-exclude = ["workflows", "src/pypsa_app/knowledge", "tests/fixtures/knowledge", "dev", "scenarios"]
+extend-exclude = ["workflows", "src/pypsa_app/knowledge", "tests/fixtures/knowledge", "scenarios"]
 
 [tool.ruff.per-file-target-version]
 # The plugin deploys into the workflow's own environment (pypsa-eur: Python >= 3.12).

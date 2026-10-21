@@ -6,10 +6,10 @@ Issues/PRs live on `lkslab/pypsa-app`; pass `--repo lkslab/pypsa-app` to `gh`.
 
 ## Submodules, greenfield, versioning
 
-- Three submodules, initialised non-recursively (`git submodule update --init`):
+- Two submodules, initialised non-recursively (`git submodule update --init`):
   `workflows/pypsa-eur` (`lkslab/pypsa-eur` soft fork; future forks land as `workflows/<model>`),
-  `src/pypsa_app/knowledge` (`lkslab/zygon-knowledge`, the assistant's knowledge base), `dev`
-  (`lkslab/pypsa-app-dev`, evals). Ruff and pytest exclude all three.
+  `src/pypsa_app/knowledge` (`lkslab/zygon-knowledge`, the assistant's knowledge base). Ruff
+  excludes both.
 - Change one by committing inside it, then commit the pointer bump here in the same step. Push the
   submodule to a branch named like the pypsa-app branch before the PR.
 - Greenfield while releases carry a prerelease suffix: no backwards compatibility, no data

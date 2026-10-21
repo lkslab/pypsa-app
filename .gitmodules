@@ -4,6 +4,3 @@
 [submodule "knowledge"]
 	path = src/pypsa_app/knowledge
 	url = git@github.com:lkslab/zygon-knowledge.git
-[submodule "dev"]
-	path = dev
-	url = git@github.com:lkslab/pypsa-app-dev.git
