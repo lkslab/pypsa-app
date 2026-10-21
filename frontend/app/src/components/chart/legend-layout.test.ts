@@ -33,7 +33,7 @@ describe("layoutBottomLegends", () => {
         { type: "inside" },
       ],
       geo: { bottom: 8 },
-      series: [{ type: "graph", bottom: 8 }, { type: "bar", name: "x" }],
+      series: [{ type: "graph", bottom: 8 }, { type: "bar", name: "x" }, { type: "map", map: "sites", bottom: 8 }],
     }
     const extra = layoutBottomLegends(option, (n) => n, 720)
     expect(extra).toBeGreaterThan(100)
@@ -44,9 +44,11 @@ describe("layoutBottomLegends", () => {
     expect(slider.bottom).toBe(12 + extra)
     expect(inside.bottom).toBeUndefined()
     expect((option.geo as { bottom: number }).bottom).toBe(8 + extra)
-    const [graph, bar] = option.series as { bottom?: number }[]
+    const [graph, bar, map] = option.series as { bottom?: number }[]
     expect(graph.bottom).toBe(8 + extra)
     expect(bar.bottom).toBeUndefined()
+    // a map series frames its own box like the geo it sits on, so the two stay aligned
+    expect(map.bottom).toBe(8 + extra)
   })
 
   it("keeps a two-grid energy balance both its grids when the legend wraps", () => {

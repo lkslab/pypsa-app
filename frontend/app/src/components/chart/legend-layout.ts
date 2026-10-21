@@ -4,7 +4,7 @@
  * paged) legend wraps into depend on the card's width, which only the client
  * knows. `layoutBottomLegends` estimates those rows from the display names,
  * pushes every box with a numeric `bottom` (grids, dataZoom sliders, the
- * geo, a graph series) up by the legend's height and returns that height so
+ * geo, a graph or map series) up by the legend's height and returns that height so
  * the caller grows the chart slot by it, keeping the plot area the size the
  * template asked for. Plain module, no DOM, so the headless gallery renderer
  * uses it too; text is measured by a per-character estimate on purpose,
@@ -139,7 +139,8 @@ export function layoutBottomLegends(
     if (zoom.type === "slider") lift(zoom)
   }
   for (const entry of series) {
-    if (entry.type === "graph" || entry.type === "treemap" || entry.type === "sankey") lift(entry)
+    // a map series frames its own box exactly like a geo, so it moves with it
+    if (entry.type === "graph" || entry.type === "treemap" || entry.type === "sankey" || entry.type === "map") lift(entry)
   }
   return extra
 }
