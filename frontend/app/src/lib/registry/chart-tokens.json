@@ -1669,6 +1669,7 @@
    "motorway": "#a08f7c",
    "trunk": "#b9ada0",
    "rail": "#a39d94",
+   "coast": "#6b665f",
    "stateBorder": "#7a7a7a",
    "countryBorder": "#3d3d3d",
    "place": "#0b1f45"
@@ -1744,6 +1745,7 @@
    "motorway": "#7a7268",
    "trunk": "#5f5a52",
    "rail": "#5b574f",
+   "coast": "#8d887f",
    "stateBorder": "#6e6a63",
    "countryBorder": "#b5b0a6",
    "place": "#dfe6ee"

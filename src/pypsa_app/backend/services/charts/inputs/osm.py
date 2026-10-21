@@ -94,6 +94,8 @@ _AREAS: dict[str, tuple[str, Callable[[Properties], bool]]] = {
         ),
     ),
 }
+# The sea alone, whose edge is the coast: the borders stop at the shore.
+_OCEAN = ("water", _by_class("ocean"))
 _LINES: dict[str, tuple[str, Callable[[Properties], bool]]] = {
     "river": ("waterway", _by_class("river", "canal")),
     "trunk": ("transportation", _by_class("trunk", "primary")),
@@ -389,6 +391,7 @@ class _Found:
 
     areas: dict[str, list[Any]] = field(default_factory=dict)
     lines: dict[str, list[Any]] = field(default_factory=dict)
+    ocean: list[Any] = field(default_factory=list)
     places: list[Place] = field(default_factory=list)
 
 
@@ -407,6 +410,7 @@ class _Collector:
         self._min_length = 4 * pixel
         self._areas: dict[str, list[Any]] = defaultdict(list)
         self._lines: dict[str, list[Any]] = defaultdict(list)
+        self._ocean: list[Any] = []
         self._places: dict[str, Place] = {}
         self._line_roles = [r for r in _LINES if r in _at_scale(_LINES_AT, zoom)]
 
@@ -429,6 +433,9 @@ class _Collector:
         tile = _Tile(data, self._zoom, x, y, box)
         for role, (layer, pick) in _AREAS.items():
             found.areas[role] = tile.geometries(layer, pick, self._area_tolerance)
+        # unsimplified: two tiles' pieces must meet exactly, or the seam between
+        # them shows up as a hairline of coast across the open sea
+        found.ocean = tile.geometries(*_OCEAN, 0.0)
         for role in self._line_roles:
             layer, pick = _LINES[role]
             found.lines[role] = tile.geometries(layer, pick, self._tolerance)
@@ -439,6 +446,7 @@ class _Collector:
     def add(self, found: _Found) -> None:
         for role, geometries in found.areas.items():
             self._areas[role].extend(geometries)
+        self._ocean.extend(found.ocean)
         for role, geometries in found.lines.items():
             self._lines[role].extend(geometries)
         # a town in two tiles' buffers is one town
@@ -514,6 +522,23 @@ class _Collector:
                 kept.append(place)
         return kept
 
+    def _coast(self) -> list[Any]:
+        """The sea's edge inside the window: the merged ocean's boundary less
+        the window frame it was clipped to."""
+        parts = [
+            p
+            for g in self._ocean
+            for p in shapely.get_parts(g)
+            if p.geom_type == "Polygon"
+        ]
+        if not parts:
+            return []
+        sea = shapely.union_all(shapely.make_valid(np.asarray(parts, dtype=object)))
+        w = self._window
+        frame = shapely.box(w.west, w.south, w.east, w.north).exterior
+        edge = shapely.boundary(sea).difference(frame.buffer(2 * self._tolerance))
+        return [edge] if not edge.is_empty else []
+
     def context(self, tiles: int) -> MapContext:
         areas = {
             role: geometry
@@ -525,6 +550,8 @@ class _Collector:
             for role, found in self._lines.items()
             if (polylines := self._polylines(found))
         }
+        if coast := self._polylines(self._coast()):
+            lines["coast"] = coast
         places = self._spread(sorted(self._places.values(), key=Place.order))
         return MapContext(
             zoom=self._zoom, tiles=tiles, areas=areas, lines=lines, places=places

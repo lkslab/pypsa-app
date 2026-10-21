@@ -240,17 +240,18 @@ def test_the_map_context_draws_under_the_sites_and_the_towns_over_them() -> None
     roles = [s.get("mapRole") for s in option["series"]]
     kinds = [s["name"] for s in option["series"] if "mapRole" not in s]
     assert roles[:3] == ["water", "forest", "builtUp"]
-    assert roles[3:11] == [
+    assert roles[3:12] == [
         "river",
         "trunkCasing",
         "trunk",
         "motorwayCasing",
         "motorway",
         "rail",
+        "coast",
         "stateBorder",
         "countryBorder",
     ]
-    assert roles[11 : 11 + len(kinds)] == [None] * len(kinds)
+    assert roles[12 : 12 + len(kinds)] == [None] * len(kinds)
     assert roles[-1] == "place"
     for entry in option["series"]:
         if "mapRole" not in entry:
@@ -266,7 +267,9 @@ def test_the_map_context_draws_under_the_sites_and_the_towns_over_them() -> None
             # ECharts' half-opacity default is overridden; a casing is translucent
             casing = entry["mapRole"].endswith("Casing")
             assert (entry["lineStyle"]["opacity"] == 1) is not casing
-            assert entry["z"] == 2
+            # borders and the coast run over the data, roads and rivers under it
+            over = entry["mapRole"] in {"coast", "stateBorder", "countryBorder"}
+            assert entry["z"] == (4 if over else 2)
         elif entry["type"] == "map":
             assert entry["map"] == f"osm:{entry['mapRole']}"
             assert entry["boundingCoords"] == option["geo"][0]["boundingCoords"]

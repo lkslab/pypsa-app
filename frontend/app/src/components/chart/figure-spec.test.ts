@@ -632,7 +632,7 @@ describe("bindFigure display names, item colours and maps", () => {
     const out = bindFigure(input, { colorFor, nameFor: (n) => n, theme }).option as {
       series: Array<{ itemStyle: Record<string, unknown> }>
     }
-    expect(out.series[0].itemStyle).toEqual({ color: "#e0577a", areaColor: "#e0577a", borderColor: "#fafafa" })
+    expect(out.series[0].itemStyle).toEqual({ color: "#e0577a", areaColor: "#e0577a", borderColor: "#9d3d55" })
     expect(out.series[1].itemStyle).toEqual({
       areaColor: "rgba(0,0,0,0)",
       borderWidth: 0.5,
@@ -984,6 +984,7 @@ describe("bindFigure map context", () => {
       motorway: "#a08f7c",
       trunk: "#b9ada0",
       rail: "#a39d94",
+      coast: "#6b665f",
       stateBorder: "#7a7a7a",
       countryBorder: "#3d3d3d",
       place: "#0b1f45",
@@ -1015,9 +1016,23 @@ describe("bindFigure map context", () => {
     expect(out.series[0].itemStyle).toEqual({ borderWidth: 0, color: "#d3e2ec", areaColor: "#d3e2ec", borderColor: "#d3e2ec" })
     expect(out.series[1].lineStyle).toEqual({ width: 2.4, opacity: 0.8, color: "#fafafa" })
     expect(out.series[2].lineStyle).toEqual({ width: 1.1, opacity: 1, color: "#a08f7c" })
-    expect(out.series[3].itemStyle).toEqual({ color: "#e0577a", areaColor: "#e0577a", borderColor: "#fafafa" })
+    expect(out.series[3].itemStyle).toEqual({ color: "#e0577a", areaColor: "#e0577a", borderColor: "#9d3d55" })
     expect(out.series[4].itemStyle).toEqual({ borderWidth: 1, color: "#0b1f45", borderColor: "#fafafa" })
     expect(out.series[4].label).toEqual({ show: true, color: "#123456", textBorderColor: "#fafafa" })
+  })
+
+  it("edges a shaded map series with translucent ink, darker than any ramp step", () => {
+    const shaded = spec({
+      option: {
+        geo: [{ map: "land" }],
+        series: [{ type: "map", map: "salt", name: "salt caverns", itemStyle: { borderWidth: 0.5 }, data: [{ name: "a", value: 3 }] }],
+        visualMap: { type: "continuous", min: 0, max: 10, seriesIndex: [0], colorKey: { dimension: "value", value: "sequential" } },
+      },
+      datasets: {},
+      maps: { land: { type: "FeatureCollection", features: [] }, salt: { type: "FeatureCollection", features: [] } },
+    })
+    const out = bindFigure(shaded, { colorFor, nameFor: (n) => n, theme }).option as { series: Array<{ itemStyle: Record<string, unknown> }> }
+    expect(out.series[0].itemStyle).toEqual({ borderWidth: 0.5, borderColor: "rgba(18,52,86,0.35)" })
   })
 
   it("leaves the context to ECharts on a theme without map tokens", () => {

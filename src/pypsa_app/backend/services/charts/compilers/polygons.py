@@ -54,6 +54,7 @@ LINE_ROLES: tuple[str, ...] = (
     "trunk",
     "motorway",
     "rail",
+    "coast",
     "stateBorder",
     "countryBorder",
 )
@@ -66,14 +67,19 @@ _LINE_SERIES: tuple[tuple[str, str, dict[str, Any]], ...] = (
     ("motorwayCasing", "motorway", {"width": 2.4, "opacity": 0.8}),
     ("motorway", "motorway", {"width": 1.1}),
     ("rail", "rail", {"width": 0.6, "type": [3, 2]}),
-    # borders run solid: a dash reads as a railway or a planned road
+    # borders run solid: a dash reads as a railway or a planned road; the
+    # coast is drawn as one, since the borders stop at the shore
+    ("coast", "coast", {"width": 0.8}),
     ("stateBorder", "stateBorder", {"width": 0.7}),
     ("countryBorder", "countryBorder", {"width": 1.1}),
 )
 _Z_AREA = 1
 _Z_LINE = 2
 _Z_LAYER = 3
+# the coast and the borders stay legible over the data, under the towns
+_Z_BORDER = 4
 _Z_PLACE = 5
+_OVER_LAYERS = frozenset({"coast", "stateBorder", "countryBorder"})
 # The data polygons let the context show through, so a map of sites stays a map;
 # a hollow one is only its outline, so that is drawn a full pixel wide.
 _LAYER_OPACITY = 0.72
@@ -277,7 +283,7 @@ def _context_series(
                 # ECharts draws lines at half opacity unless told otherwise
                 "lineStyle": {"opacity": 1, **stroke},
                 "data": [{"coords": c} for c in coords],
-                "z": _Z_LINE,
+                "z": _Z_BORDER if role in _OVER_LAYERS else _Z_LINE,
                 **_silent(role),
             }
         )

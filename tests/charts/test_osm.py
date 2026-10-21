@@ -67,6 +67,9 @@ def test_a_tile_lands_in_lon_lat_inside_the_window_and_roles_merge() -> None:
         assert SH.west - 1e-6 <= lon <= SH.east + 1e-6
         assert SH.south - 1e-6 <= lat <= SH.north + 1e-6
     assert set(context.lines) == set(LINE_ROLES)
+    # the sea strip's inner edge, one line per column of tiles, never the window frame
+    for line in context.lines["coast"]:
+        assert all(abs(lon - SH.west) > 1e-3 for lon, _ in line)
     # the motorway runs through every tile of a row: merged into one line per
     # row, the window's full width (a row whose middle lies outside is clipped)
     rows = len({y for _, y in tiles_for(SH, 9)})
@@ -88,7 +91,7 @@ def test_the_continent_keeps_rivers_and_country_borders_and_names_no_town() -> N
     context = context_for(EUROPE, SyntheticTileStore())
     assert context is not None
     assert context.zoom == 5
-    assert set(context.lines) == {"river", "countryBorder"}
+    assert set(context.lines) == {"river", "coast", "countryBorder"}
     assert context.places == []  # the continent names no town
 
 

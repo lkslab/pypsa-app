@@ -135,3 +135,18 @@ export function inkOn(fill: string, dark: string, light: string): string | null 
   if (!rgb) return null
   return luminance(rgb) > INK_CROSSOVER ? dark : light
 }
+
+/** `color` darkened by `amount` (0 keeps it, 1 is black), hue kept; an unparseable colour passes through. */
+export function shade(color: string, amount: number): string {
+  const rgb = parseColor(color)
+  if (!rgb) return color
+  const keep = clamp(1 - amount, 0, 1)
+  return toHex(rgb.map((v) => Math.round(v * keep)) as Rgb)
+}
+
+/** `color` at `alpha` as `rgba()`; an unparseable colour passes through. */
+export function withAlpha(color: string, alpha: number): string {
+  const rgb = parseColor(color)
+  if (!rgb) return color
+  return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${clamp(alpha, 0, 1)})`
+}

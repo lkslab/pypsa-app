@@ -4,7 +4,7 @@
  * so the headless gallery renderer imports it.
  */
 import type { ECharts, EChartsOption } from "echarts"
-import { inkOn } from "@/lib/registry/colour"
+import { inkOn, shade, withAlpha } from "@/lib/registry/colour"
 import { axisScale, displayUnit, formatCompact, formatQuantity, isScalable } from "./format"
 import { AMOUNT_SIZE, applyHouseStyle, FONT_SIZE, SANKEY_NODE_WIDTH, textWidth } from "./house-style"
 import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout"
@@ -34,6 +34,7 @@ export interface MapTokens {
   motorway: string
   trunk: string
   rail: string
+  coast: string
   stateBorder: string
   countryBorder: string
   place: string
@@ -397,6 +398,11 @@ export function fitGraphHeight(option: Record<string, unknown>, width: number, h
   const grown = GRAPH_MARGIN + ((height - GRAPH_MARGIN) * (width - GRAPH_MARGIN)) / (GRAPH_LAYOUT_WIDTH - GRAPH_MARGIN)
   return Math.round(Math.min(GRAPH_MAX_HEIGHT, grown))
 }
+
+/** How far a filled map polygon's edge is darkened from its fill. */
+const EDGE_SHADE = 0.3
+/** The opacity of the ink a shaded map polygon is edged with. */
+const EDGE_INK_ALPHA = 0.35
 
 /** The tallest a map's card grows to: a tall, narrow window takes side margins past this. */
 export const MAP_MAX_HEIGHT = 900
@@ -763,10 +769,13 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
       themeContext(entry, entry.mapRole, theme)
       continue
     }
-    // Polygons of a map series part on a hairline of the card ground.
+    // Polygons of a map series shaded by a visualMap part on an edge of translucent ink,
+    // darker than any step of the ramp; a series with its own fill was edged when it was coloured.
     if (entry.type === "map") {
       const item = (entry.itemStyle ?? {}) as Styled
-      if (item.borderColor === undefined) item.borderColor = theme.surface
+      if (item.borderColor === undefined) {
+        item.borderColor = item.color === undefined ? withAlpha(theme.ink, EDGE_INK_ALPHA) : theme.surface
+      }
       entry.itemStyle = item
     }
   }
@@ -841,8 +850,14 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   }
 
   const series = asList<SeriesEntry>(option.series)
-  for (const entry of series) {
+  // A series a visualMap shades takes its colours from the ramp, not from a name.
+  const shaded = new Set<number>()
+  for (const map of asList<{ seriesIndex?: unknown }>(option.visualMap)) {
+    for (const i of asList<number>(map.seriesIndex)) if (typeof i === "number") shaded.add(i)
+  }
+  for (const [index, entry] of series.entries()) {
     if (entry.type === "map" && entry.map && renamed.has(entry.map)) entry.map = renamed.get(entry.map)
+    if (shaded.has(index)) continue
     if (entry.type === "pie") materialisePie(entry, spec)
     const perItem =
       entry.type === "pie" ||
@@ -855,10 +870,12 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       const color = entry.colorKey ? colorFor(entry.colorKey.value, entry.colorKey.dimension) : colorFor(entry.name)
       if (color && entry.type === "map") {
         // A map series fills its regions with `color` and the rest of its map with `areaColor`, and
-        // the legend swatch reads `color`; one drawn hollow (its own areaColor) takes the hue on its border.
+        // the legend swatch reads `color`; its edge is the same hue a step darker, so neighbouring
+        // polygons part; one drawn hollow (its own areaColor) takes the hue on its border.
         const style = (entry.itemStyle ?? {}) as { areaColor?: unknown; borderColor?: unknown }
-        if (style.areaColor === undefined) entry.itemStyle = { ...style, color, areaColor: color }
-        else entry.itemStyle = { ...style, color: style.areaColor, borderColor: style.borderColor ?? color }
+        if (style.areaColor === undefined) {
+          entry.itemStyle = { ...style, color, areaColor: color, borderColor: style.borderColor ?? shade(color, EDGE_SHADE) }
+        } else entry.itemStyle = { ...style, color: style.areaColor, borderColor: style.borderColor ?? color }
       } else if (color) {
         entry.itemStyle = { ...entry.itemStyle, color }
         if (entry.type === "line") {
