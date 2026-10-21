@@ -36,6 +36,7 @@ from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.subagent import run_nested
 from pypsa_app.backend.agent.workdir import list_networks_impl, network_statistics_impl
+from pypsa_app.backend.services.charts.registry import INPUTS
 
 # The instruction text lives in the context tree, `agents/network_analyst.md`.
 _NETWORK_METHOD = TREE.nested("network_analyst").body
@@ -183,6 +184,16 @@ async def create_chart(  # noqa: PLR0913, PLR0917 the model passes keywords
     deps = ctx.deps
     if not deps.networks:
         return {"error": _CALL_GET_NETWORK}
+    if source in INPUTS:
+        # an input source draws the run's files named in `query`, no network
+        return _placed(
+            await create_chart_impl(
+                deps.turn, source, [], query=query, form=form, facet=facet
+            ),
+            name,
+            title,
+            caption,
+        )
     paths = networks or [deps.reference_path]
     unknown = [p for p in paths if deps.known(p) is None]
     if unknown:
@@ -198,6 +209,13 @@ async def create_chart(  # noqa: PLR0913, PLR0917 the model passes keywords
     result = await create_chart_impl(
         deps.turn, source, paths, query=query, form=form, facet=facet
     )
+    return _placed(result, name, title, caption)
+
+
+def _placed(
+    result: dict[str, Any], name: str, title: str, caption: str
+) -> dict[str, Any]:
+    """The rendered chart with where the analyst places it, or the refusal as is."""
     if "error" in result:
         return result
     return {**result, "anchor": name, "caption": caption, "heading": title}
