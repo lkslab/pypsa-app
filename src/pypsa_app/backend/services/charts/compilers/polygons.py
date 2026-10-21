@@ -44,7 +44,7 @@ _WIDTH = 704
 _MAX_HEIGHT = 560
 _PAD = 8
 # Room under the map for the continuous colour bar of a shaded layer.
-_BAR_ROOM = 44
+_BAR_ROOM = 40
 _FEATURES = "FeatureCollection"
 
 # Drawing order, bottom to top: the areas, the lines, then the data layers.
@@ -80,6 +80,9 @@ _Z_LAYER = 3
 _Z_BORDER = 4
 _Z_PLACE = 5
 _OVER_LAYERS = frozenset({"coast", "stateBorder", "countryBorder"})
+# How much heavier the coast and borders run per context zoom: a region's
+# borders are its story, a continent's a hairline between many.
+_BORDER_WEIGHT_AT: dict[int, float] = {5: 1.0, 7: 1.25, 9: 1.6}
 # The data polygons let the context show through, so a map of sites stays a map;
 # a hollow one is only its outline, so that is drawn a full pixel wide.
 _LAYER_OPACITY = 0.72
@@ -205,6 +208,14 @@ class MapContext:
     places: list[Place]
 
 
+def _amount(value: float, unit: str | None) -> str:
+    """A colour bar's end label: the number with a thousands separator, its
+    unit after it; a decimal only below ten."""
+    whole = value == 0 or abs(value) >= 10  # noqa: PLR2004
+    text = f"{value:,.0f}" if whole else f"{value:,.1f}"
+    return f"{text} {unit}" if unit else text
+
+
 def _frame(window: Window, bottom: int = _PAD) -> dict[str, Any]:
     return {
         "roam": False,
@@ -271,17 +282,21 @@ def _context_series(
                 **frame,
             }
         )
+    weight = _BORDER_WEIGHT_AT[
+        max((z for z in _BORDER_WEIGHT_AT if z <= context.zoom), default=5)
+    ]
     for role, line, stroke in _LINE_SERIES:
         coords = context.lines.get(line)
         if not coords:
             continue
+        width = stroke["width"] * (weight if role in _OVER_LAYERS else 1.0)
         under.append(
             {
                 "type": "lines",
                 "coordinateSystem": "geo",
                 "polyline": True,
                 # ECharts draws lines at half opacity unless told otherwise
-                "lineStyle": {"opacity": 1, **stroke},
+                "lineStyle": {"opacity": 1, **stroke, "width": round(width, 2)},
                 "data": [{"coords": c} for c in coords],
                 "z": _Z_BORDER if role in _OVER_LAYERS else _Z_LINE,
                 **_silent(role),
@@ -431,15 +446,24 @@ def polygons(
     if shaded:
         values = [v for layer in layers for v in layer.values if v is not None]
         low = min(values, default=0.0)
+        lowest = min(low, 0.0) if low > 0 else low
+        highest = max(values, default=1.0)
         option["visualMap"] = {
             "type": "continuous",
             # from zero when nothing is negative, so the lowest class still shows a tint
-            "min": min(low, 0.0) if low > 0 else low,
-            "max": max(values, default=1.0),
-            "calculable": True,
+            "min": lowest,
+            "max": highest,
+            # a plain strip with its ends labelled beside it: a range handle
+            # would hang its labels over the map's bottom edge
+            "calculable": False,
+            "text": [_amount(highest, unit), _amount(lowest, unit)],
             "orient": "horizontal",
             "left": _PAD,
             "bottom": _PAD,
+            "itemWidth": 12,
+            "itemHeight": 220,
+            "textGap": 8,
+            "textStyle": {"fontSize": 11},
             # the data layers only: the context keeps its own colours
             "seriesIndex": [len(under) + i for i in range(len(series))],
             "colorKey": {"dimension": "value", "value": "sequential"},

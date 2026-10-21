@@ -135,6 +135,11 @@ def test_regions_draw_as_borders_only_beneath_the_sites() -> None:
 
 def test_salt_caverns_shade_one_layer_by_storage_per_area() -> None:
     _, spec = _render(layer="salt_caverns", window=SH)
+    bar = spec.option["visualMap"]
+    assert bar["calculable"] is False
+    assert bar["text"][1] == "0 GWh/km²"
+    assert bar["text"][0].endswith(" GWh/km²")
+    assert bar["text"][0].split(" ")[0] == f"{bar['max']:,.0f}"
     option = spec.option
     (series,) = option["series"]
     assert series["name"] == "salt caverns"
@@ -270,6 +275,8 @@ def test_the_map_context_draws_under_the_sites_and_the_towns_over_them() -> None
             # borders and the coast run over the data, roads and rivers under it
             over = entry["mapRole"] in {"coast", "stateBorder", "countryBorder"}
             assert entry["z"] == (4 if over else 2)
+            if entry["mapRole"] == "countryBorder":
+                assert entry["lineStyle"]["width"] == pytest.approx(1.1 * 1.6)  # z9
         elif entry["type"] == "map":
             assert entry["map"] == f"osm:{entry['mapRole']}"
             assert entry["boundingCoords"] == option["geo"][0]["boundingCoords"]
