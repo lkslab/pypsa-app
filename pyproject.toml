@@ -74,6 +74,9 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.44,<2",
     # runner/percall/cell_driver.py's execution shell for report cells.
     "ipython>=9,<10",
+    # services/charts/inputs/osm.py decodes the OpenMapTiles vector tiles the
+    # resource maps draw their coast, water, roads and towns from.
+    "mapbox-vector-tile>=2.2,<3",
 ]
 
 [project.optional-dependencies]

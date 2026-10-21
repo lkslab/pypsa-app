@@ -957,3 +957,77 @@ describe("fitGraphHeight", () => {
     expect(fitGraphHeight({ series: [{ type: "bar" }] }, 1400, 500)).toBe(500)
   })
 })
+
+describe("bindFigure map context", () => {
+  const theme = {
+    categorical: ["#111111"],
+    sequential: ["#000000", "#ffffff"],
+    diverging: ["#000000", "#ffffff"],
+    ink: "#123456",
+    muted: "#888888",
+    grid: "#dddddd",
+    axis: "#cccccc",
+    land: "#eeeeee",
+    landBorder: "#bbbbbb",
+    surface: "#fafafa",
+    steel: "#9a9a9a",
+    steelLight: "#c9c9c9",
+    pale: "#e8e8e8",
+    accents: ["#111111"],
+    sectors: { Other: "#c9c9c9" },
+    map: {
+      land: "#f7f5ee",
+      water: "#d3e2ec",
+      forest: "#cbdbc2",
+      builtUp: "#cecbc5",
+      river: "#9fc2d9",
+      motorway: "#a08f7c",
+      trunk: "#b9ada0",
+      rail: "#a39d94",
+      stateBorder: "#7a7a7a",
+      countryBorder: "#3d3d3d",
+      place: "#0b1f45",
+    },
+  }
+  const input = () =>
+    spec({
+      option: {
+        geo: [{ map: "land", mapRole: "land", itemStyle: { borderWidth: 0 } }],
+        series: [
+          { type: "map", map: "osm:water", name: "water", mapRole: "water", itemStyle: { borderWidth: 0 }, data: [] },
+          { type: "lines", name: "motorwayCasing", mapRole: "motorwayCasing", lineStyle: { width: 2.4, opacity: 0.8 }, data: [] },
+          { type: "lines", name: "motorway", mapRole: "motorway", lineStyle: { width: 1.1, opacity: 1 }, data: [] },
+          { type: "map", map: "gas", name: "gas field", colorKey: { dimension: "kind", value: "gas field" }, data: [] },
+          { type: "scatter", name: "place", mapRole: "place", label: { show: true }, itemStyle: { borderWidth: 1 }, data: [] },
+        ],
+      },
+      datasets: {},
+      maps: { land: { type: "FeatureCollection", features: [] }, "osm:water": { type: "FeatureCollection", features: [] }, gas: { type: "FeatureCollection", features: [] } },
+    })
+  const colorFor = (name: string) => ({ "gas field": "#e0577a" })[name] ?? "#ff00ff"
+
+  it("colours every context series by its role from the map tokens, never the palette", () => {
+    const out = bindFigure(input(), { colorFor, nameFor: (n) => n, theme }).option as {
+      geo: Array<{ itemStyle: Record<string, unknown> }>
+      series: Array<{ itemStyle?: Record<string, unknown>; lineStyle?: Record<string, unknown>; label?: Record<string, unknown> }>
+    }
+    expect(out.geo[0].itemStyle).toEqual({ borderWidth: 0, areaColor: "#f7f5ee", borderColor: "#f7f5ee" })
+    expect(out.series[0].itemStyle).toEqual({ borderWidth: 0, color: "#d3e2ec", areaColor: "#d3e2ec", borderColor: "#d3e2ec" })
+    expect(out.series[1].lineStyle).toEqual({ width: 2.4, opacity: 0.8, color: "#fafafa" })
+    expect(out.series[2].lineStyle).toEqual({ width: 1.1, opacity: 1, color: "#a08f7c" })
+    expect(out.series[3].itemStyle).toEqual({ color: "#e0577a", areaColor: "#e0577a", borderColor: "#fafafa" })
+    expect(out.series[4].itemStyle).toEqual({ borderWidth: 1, color: "#0b1f45", borderColor: "#fafafa" })
+    expect(out.series[4].label).toEqual({ show: true, color: "#123456", textBorderColor: "#fafafa" })
+  })
+
+  it("leaves the context to ECharts on a theme without map tokens", () => {
+    const { map: _map, ...bare } = theme
+    const out = bindFigure(input(), { colorFor, nameFor: (n) => n, theme: bare }).option as {
+      geo: Array<{ itemStyle: Record<string, unknown> }>
+      series: Array<{ itemStyle?: Record<string, unknown>; lineStyle?: Record<string, unknown> }>
+    }
+    expect(out.geo[0].itemStyle).toEqual({ borderWidth: 0, areaColor: "#eeeeee", borderColor: "#bbbbbb" })
+    expect(out.series[0].itemStyle).toEqual({ borderWidth: 0 })
+    expect(out.series[2].lineStyle).toEqual({ width: 1.1, opacity: 1 })
+  })
+})

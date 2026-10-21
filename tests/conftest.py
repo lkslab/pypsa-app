@@ -199,6 +199,13 @@ class FakeSessionStore:
 
 
 @pytest.fixture(autouse=True)
+def _no_tile_server(_restore_installed_settings: None) -> None:
+    """Resource maps draw bare unless a test hands in a tile store: the suite
+    never asks the tile server."""
+    settings_override(osm_tiles_url="")
+
+
+@pytest.fixture(autouse=True)
 def _restore_installed_settings() -> Iterator[None]:
     """Reinstall the pre-test settings instance and its explicit-field state.
 

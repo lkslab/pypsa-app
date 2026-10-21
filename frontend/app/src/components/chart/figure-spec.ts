@@ -24,6 +24,21 @@ export interface FigureSpec {
   unit?: string | null
 }
 
+/** The colours of a resource map's context layers, keyed by the `mapRole` the compiler tags each series with. */
+export interface MapTokens {
+  land: string
+  water: string
+  forest: string
+  builtUp: string
+  river: string
+  motorway: string
+  trunk: string
+  rail: string
+  stateBorder: string
+  countryBorder: string
+  place: string
+}
+
 /** The theme's chrome and ramps, one block of `chart-tokens.json`. */
 export interface ChartTheme {
   categorical: string[]
@@ -36,6 +51,9 @@ export interface ChartTheme {
   /** A map's land fill and its hairline border; the sea is the page ground. */
   land: string
   landBorder: string
+  /** A resource map's context by role (`mapRole`): the window's land, water, forest, built-up land, rivers,
+   * roads, rail, borders and town marks. Absent on an older theme: the context keeps ECharts' own colours. */
+  map?: MapTokens
   /** The card ground a treemap's level bands and gaps take, so they sit on the page instead of glaring white. */
   surface: string
   /** The icon style's support greys: ticks and map outlines, the ground strip, grid lines and period bands. */
@@ -121,6 +139,8 @@ interface SeriesEntry extends StyledItem {
   /** Set on a dense graph whose component labels wait for the zoomed-in view. */
   detailLabels?: boolean
   map?: string
+  /** A resource map's context series: themed by role, never by the palette. */
+  mapRole?: string
   datasetId?: unknown
   colorKey?: ColorKey
   encode?: unknown
@@ -660,6 +680,30 @@ function themeTreemap(entry: Styled, theme: ChartTheme) {
   for (const level of asList<Styled>(entry.levels)) ground(level)
 }
 
+/** The colour a context role takes: a road's casing is cut from the card ground, the rest from the map tokens. */
+function mapColour(role: string, theme: ChartTheme): string | undefined {
+  if (role.endsWith("Casing")) return theme.surface
+  return theme.map?.[role as keyof MapTokens]
+}
+
+/**
+ * A resource map's context series in its role's colour: an area fills with it,
+ * a line strokes with it, a town is a dot of it on a halo of the card ground
+ * with its name in ink.
+ */
+function themeContext(entry: Styled, role: string, theme: ChartTheme) {
+  const color = mapColour(role, theme)
+  if (color === undefined) return
+  if (entry.type === "map") {
+    entry.itemStyle = { ...(entry.itemStyle as Styled), color, areaColor: color, borderColor: color }
+  } else if (entry.type === "lines") {
+    entry.lineStyle = { ...(entry.lineStyle as Styled), color }
+  } else {
+    entry.itemStyle = { ...(entry.itemStyle as Styled), color, borderColor: theme.surface }
+    entry.label = { ...(entry.label as Styled), color: theme.ink, textBorderColor: theme.surface }
+  }
+}
+
 /**
  * The theme's chrome: ink for text and legends, muted axis labels and names,
  * hairline grid and axis lines, and the ramp a heatmap's visualMap colours by
@@ -679,18 +723,28 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
   }
   for (const legend of asList<Styled>(option.legend)) tint(legend, "textStyle", theme.ink)
   for (const title of asList<Styled>(option.title)) tint(title, "textStyle", theme.ink)
-  // Land is a step off the ground, not ECharts' mid-grey, and the border a hairline.
-  for (const geo of asList<Styled>(option.geo)) {
+  // Land is a step off the ground, not ECharts' mid-grey, and the border a hairline;
+  // a resource map's land is the window itself, in its context colour.
+  for (const geo of asList<Styled & { mapRole?: string }>(option.geo)) {
     const item = (geo.itemStyle ?? {}) as Styled
+    const context = geo.mapRole ? mapColour(geo.mapRole, theme) : undefined
+    if (context !== undefined) {
+      item.areaColor = context
+      item.borderColor = context
+    }
     if (item.areaColor === undefined) item.areaColor = theme.land
     if (item.borderColor === undefined) item.borderColor = theme.landBorder
     if (item.borderWidth === undefined) item.borderWidth = 0.5
     geo.itemStyle = item
   }
   // A sankey names its nodes beside the bars, on the page ground.
-  for (const entry of asList<Styled>(option.series)) {
+  for (const entry of asList<Styled & { mapRole?: string }>(option.series)) {
     if (entry.type === "sankey") tint(entry, "label", theme.ink)
     if (entry.type === "treemap") themeTreemap(entry, theme)
+    if (entry.mapRole) {
+      themeContext(entry, entry.mapRole, theme)
+      continue
+    }
     // Polygons of a map series part on a hairline of the card ground.
     if (entry.type === "map") {
       const item = (entry.itemStyle ?? {}) as Styled
@@ -779,7 +833,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       itemsCarryColorKey(entry.data)
     if (perItem) {
       colourItems(entry.data, colorFor, entry.type === "treemap")
-    } else if (entry.name && !hasOwnColor(entry)) {
+    } else if (entry.name && !entry.mapRole && !hasOwnColor(entry)) {
       const color = entry.colorKey ? colorFor(entry.colorKey.value, entry.colorKey.dimension) : colorFor(entry.name)
       if (color && entry.type === "map") {
         // A map series fills its regions with `color` and the rest of its map with `areaColor`, and

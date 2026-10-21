@@ -5,6 +5,12 @@ as land; the layer's polygons are `map` series over their own registered
 GeoJSON, one series per category so the legend lists the kinds, or one series
 under a `visualMap` when the layer is shaded by a value. Every coordinate
 system gets the same `boundingCoords`, `aspectScale` and box, so they coincide.
+
+With a `MapContext` the window itself is the land, and the context's areas
+(water, forest, built-up land), lines (rivers, roads, rail, borders) and towns
+are drawn beneath and above the layer as silent series. Each carries a
+`mapRole` naming the client's `map` theme token that colours it; widths and
+dashes are set here, colours never.
 """
 
 from __future__ import annotations
@@ -13,13 +19,24 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+import shapely
+
 from pypsa_app.backend.services.charts.compilers.axes import (
     LEGEND,
     Drawn,
     clamp_height,
 )
 
-__all__ = ["Layer", "Window", "polygons"]
+__all__ = [
+    "AREA_ROLES",
+    "LINE_ROLES",
+    "Ground",
+    "Layer",
+    "MapContext",
+    "Place",
+    "Window",
+    "polygons",
+]
 
 # The chat card's plot width in px; the height follows the window's aspect,
 # up to a cap: a tall window takes margins at the sides rather than the page.
@@ -29,6 +46,33 @@ _PAD = 8
 # Room under the map for the continuous colour bar of a shaded layer.
 _BAR_ROOM = 44
 _FEATURES = "FeatureCollection"
+
+# Drawing order, bottom to top: the areas, the lines, then the data layers.
+AREA_ROLES: tuple[str, ...] = ("water", "forest", "builtUp")
+LINE_ROLES: tuple[str, ...] = (
+    "river",
+    "trunk",
+    "motorway",
+    "rail",
+    "stateBorder",
+    "countryBorder",
+)
+# (role, the context line it draws, its stroke): a cased road is two series,
+# the casing first in the page colour, the road over it.
+_LINE_SERIES: tuple[tuple[str, str, dict[str, Any]], ...] = (
+    ("river", "river", {"width": 0.9}),
+    ("trunkCasing", "trunk", {"width": 1.6, "opacity": 0.7}),
+    ("trunk", "trunk", {"width": 0.7}),
+    ("motorwayCasing", "motorway", {"width": 2.4, "opacity": 0.8}),
+    ("motorway", "motorway", {"width": 1.1}),
+    ("rail", "rail", {"width": 0.6, "type": [3, 2]}),
+    ("stateBorder", "stateBorder", {"width": 0.7, "type": [3, 2]}),
+    ("countryBorder", "countryBorder", {"width": 1.0, "type": [6, 2, 1.5, 2]}),
+)
+_Z_AREA = 1
+_Z_LINE = 2
+_Z_LAYER = 3
+_Z_PLACE = 5
 
 
 @dataclass(frozen=True)
@@ -54,9 +98,13 @@ class Window:
             [round(self.east, 4), round(self.south, 4)],
         ]
 
+    @property
+    def width(self) -> float:
+        return self.east - self.west
+
     def height(self, extra: int = 0) -> int:
         """The card height that shows the window at the chat width, plus `extra`."""
-        width = max(self.east - self.west, 1e-6) * self.aspect_scale
+        width = max(self.width, 1e-6) * self.aspect_scale
         fit = _WIDTH * (self.north - self.south) / width
         return clamp_height(min(_MAX_HEIGHT, fit) + extra)
 
@@ -78,6 +126,44 @@ class Layer:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Ground:
+    """What the layers stand on without a map context: the run's `outline`
+    (its country shapes), its model `regions` drawn as borders only when
+    given, and the `backdrop` of land beyond the run's shapes (the bundled
+    Europe outline) drawn without borders beneath the outline."""
+
+    outline: list[dict[str, Any]]
+    regions: list[dict[str, Any]] | None = None
+    backdrop: list[dict[str, Any]] | None = None
+
+
+@dataclass(frozen=True)
+class Place:
+    """A town to label: its name, position and whether it is a city."""
+
+    name: str
+    lon: float
+    lat: float
+    city: bool = False
+
+
+@dataclass(frozen=True)
+class MapContext:
+    """The map context of a window, ready to draw.
+
+    `areas` holds one GeoJSON geometry per `AREA_ROLES` entry present, `lines`
+    the polylines (lon/lat pairs) per `LINE_ROLES` entry present, `places` the
+    towns to label. `zoom` and `tiles` say what it was read from.
+    """
+
+    zoom: int
+    tiles: int
+    areas: dict[str, dict[str, Any]]
+    lines: dict[str, list[list[list[float]]]]
+    places: list[Place]
+
+
 def _frame(window: Window, bottom: int = _PAD) -> dict[str, Any]:
     return {
         "roam": False,
@@ -96,48 +182,162 @@ def _collection(features: list[dict[str, Any]]) -> dict[str, Any]:
     return {"type": _FEATURES, "features": features}
 
 
+def _silent(role: str) -> dict[str, Any]:
+    """What every context series shares: no pointer, no legend, no palette."""
+    return {
+        "name": role,
+        "mapRole": role,
+        "silent": True,
+        "tooltip": {"show": False},
+        "legendHoverLink": False,
+    }
+
+
+def _land(window: Window) -> list[dict[str, Any]]:
+    geometry = shapely.box(window.west, window.south, window.east, window.north)
+    return [
+        {
+            "type": "Feature",
+            "properties": {"name": "land"},
+            "geometry": shapely.geometry.mapping(geometry),
+        }
+    ]
+
+
+def _context_series(
+    context: MapContext, frame: dict[str, Any], maps: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The context's series beneath the data layers, and the places above them."""
+    under: list[dict[str, Any]] = []
+    for role in AREA_ROLES:
+        geometry = context.areas.get(role)
+        if geometry is None:
+            continue
+        key = f"osm:{role}"
+        maps[key] = _collection(
+            [{"type": "Feature", "properties": {"name": role}, "geometry": geometry}]
+        )
+        under.append(
+            {
+                "type": "map",
+                "map": key,
+                "nameProperty": "name",
+                "label": {"show": False},
+                "itemStyle": {"borderWidth": 0},
+                "data": [],
+                "z": _Z_AREA,
+                **_silent(role),
+                **frame,
+            }
+        )
+    for role, line, stroke in _LINE_SERIES:
+        coords = context.lines.get(line)
+        if not coords:
+            continue
+        under.append(
+            {
+                "type": "lines",
+                "coordinateSystem": "geo",
+                "polyline": True,
+                # ECharts draws lines at half opacity unless told otherwise
+                "lineStyle": {"opacity": 1, **stroke},
+                "data": [{"coords": c} for c in coords],
+                "z": _Z_LINE,
+                **_silent(role),
+            }
+        )
+    over: list[dict[str, Any]] = []
+    if context.places:
+        over.append(
+            {
+                "type": "scatter",
+                "coordinateSystem": "geo",
+                "symbolSize": 5,
+                "itemStyle": {"borderWidth": 1},
+                "label": {
+                    "show": True,
+                    "position": "right",
+                    "distance": 4,
+                    "fontSize": 11,
+                    "fontWeight": 600,
+                    "textBorderWidth": 2.5,
+                    "formatter": "{b}",
+                },
+                "labelLayout": {"hideOverlap": True},
+                "data": [
+                    {
+                        "name": p.name,
+                        "value": [round(p.lon, 4), round(p.lat, 4)],
+                        "symbolSize": 5 if p.city else 3.2,
+                    }
+                    for p in context.places
+                ],
+                "z": _Z_PLACE,
+                **_silent("place"),
+            }
+        )
+    return under, over
+
+
 def polygons(
     layers: list[Layer],
-    outline: list[dict[str, Any]],
-    regions: list[dict[str, Any]] | None,
+    ground: Ground,
     window: Window,
     *,
     unit: str | None,
     shaded: bool,
-    backdrop: list[dict[str, Any]] | None = None,
+    context: MapContext | None = None,
 ) -> tuple[Drawn, dict[str, Any]]:
-    """The layers over `outline` inside `window`, and the maps to carry.
+    """The layers on `ground` inside `window`, and the maps to carry.
 
     `shaded` draws the single layer under a sequential `visualMap` of its
     values; otherwise each layer is a legend entry coloured by its `color_key`.
-    `regions`, when given, are drawn as borders only beneath the layers.
-    `backdrop` is land beyond the run's own shapes (the bundled Europe
-    outline), drawn without borders beneath the outline.
+    With `context` the whole window is land and the ground's outline and
+    backdrop give way to the context's own coast, borders and areas; its
+    regions stay.
     """
-    maps: dict[str, Any] = {"outline": _collection(outline)}
+    maps: dict[str, Any] = {}
     bottom = _BAR_ROOM if shaded else _PAD
+    frame = _frame(window, bottom)
     geo: list[dict[str, Any]] = []
-    if backdrop:
-        maps["backdrop"] = _collection(backdrop)
+    if context is not None:
+        maps["land"] = _collection(_land(window))
         geo.append(
             {
-                "map": "backdrop",
+                "map": "land",
                 "silent": True,
+                "mapRole": "land",
                 "itemStyle": {"borderWidth": 0},
-                **_frame(window, bottom),
+                **frame,
             }
         )
-    geo.append({"map": "outline", "silent": True, **_frame(window, bottom)})
-    if regions is not None:
-        maps["regions"] = _collection(regions)
+    else:
+        maps["outline"] = _collection(ground.outline)
+        if ground.backdrop:
+            maps["backdrop"] = _collection(ground.backdrop)
+            geo.append(
+                {
+                    "map": "backdrop",
+                    "silent": True,
+                    "itemStyle": {"borderWidth": 0},
+                    **frame,
+                }
+            )
+        geo.append({"map": "outline", "silent": True, **frame})
+    if ground.regions is not None:
+        maps["regions"] = _collection(ground.regions)
         geo.append(
             {
                 "map": "regions",
                 "silent": True,
                 "itemStyle": {"areaColor": "transparent", "borderWidth": 0.6},
-                **_frame(window, bottom),
+                **frame,
             }
         )
+    under: list[dict[str, Any]] = []
+    over: list[dict[str, Any]] = []
+    if context is not None:
+        under, over = _context_series(context, frame, maps)
     series: list[dict[str, Any]] = []
     suffix = f" {unit}" if unit else ""
     for layer in layers:
@@ -165,7 +365,8 @@ def polygons(
                 {"name": str(f["properties"]["name"]), "value": v}
                 for f, v in zip(layer.features, layer.values, strict=True)
             ],
-            **_frame(window, bottom),
+            "z": _Z_LAYER,
+            **frame,
             **hollow_tip,
             **layer.extra,
         }
@@ -175,7 +376,7 @@ def polygons(
     option: dict[str, Any] = {
         "tooltip": {"trigger": "item", "formatter": "{b} · {a}: {c}" + suffix},
         "geo": geo,
-        "series": series,
+        "series": [*under, *series, *over],
     }
     if shaded:
         values = [v for layer in layers for v in layer.values if v is not None]
@@ -189,7 +390,8 @@ def polygons(
             "orient": "horizontal",
             "left": _PAD,
             "bottom": _PAD,
-            "seriesIndex": list(range(len(series))),
+            # the data layers only: the context keeps its own colours
+            "seriesIndex": [len(under) + i for i in range(len(series))],
             "colorKey": {"dimension": "value", "value": "sequential"},
             **({"unit": unit} if unit else {}),
         }

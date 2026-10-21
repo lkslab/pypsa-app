@@ -33,17 +33,26 @@ from pypsa_app.backend.schemas.charts import (
 from pypsa_app.backend.services.charts.compilers.frames import color_key
 from pypsa_app.backend.services.charts.compilers.geo import basemap
 from pypsa_app.backend.services.charts.compilers.polygons import (
+    Ground,
     Layer,
     Window,
     polygons,
 )
+from pypsa_app.backend.services.charts.inputs import osm
 from pypsa_app.backend.services.charts.inputs.files import LayerFiles, layer_files
 from pypsa_app.backend.services.charts.spec import ChartRenderError
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
-__all__ = ["SOURCE", "ResourceMapSource"]
+    from pypsa_app.backend.services.charts.inputs.osm import TileStore
+
+__all__ = ["OFFLINE_NOTE", "SOURCE", "ResourceMapSource"]
+
+# The note a spec carries when the tile server could not be reached; such a
+# spec is drawn bare and never cached.
+OFFLINE_NOTE = "drawn without map context: the tile server was not reachable"
 
 # Simplification: half a pixel at the card width, in the window's degrees.
 _PIXELS = 704 * 2
@@ -68,9 +77,9 @@ _NOT_COUNTED = "not counted"
 _KIND_DIMENSION = "storage_kind"
 # The canvas mockup's palette for the kinds; the client reads it off `carriers`.
 _CO2_STYLES: Final[dict[str, CarrierStyle]] = {
-    "saline aquifer": CarrierStyle(color="#f3b6c4", nice_name="Saline aquifer"),
+    "saline aquifer": CarrierStyle(color="#f6c4d0", nice_name="Saline aquifer"),
     "gas field": CarrierStyle(color="#e0577a", nice_name="Depleted gas field"),
-    "oil field": CarrierStyle(color="#9c1f45", nice_name="Depleted oil field"),
+    "oil field": CarrierStyle(color="#8f1d3f", nice_name="Depleted oil field"),
     _NOT_COUNTED: CarrierStyle(color="#e39aae", nice_name="No conservative estimate"),
 }
 _SALT_VALUE = "capacity_per_area"
@@ -277,6 +286,13 @@ def _fitted_features(
     ]
 
 
+class _Default:
+    """The marker for "the app's own tile store"."""
+
+
+_DEFAULT = _Default()
+
+
 class ResourceMapSource:
     """One input layer of a run (CO2 storage sites, salt caverns) as polygons on
     the run's land outline, framed on the whole model or one window."""
@@ -288,7 +304,8 @@ class ResourceMapSource:
         "(CO2Stop) coloured by kind with the sites the run does not count "
         "hollow; salt_caverns draws the salt structures fit for hydrogen caverns "
         "shaded by storage per km². Frame the whole model, a country, a model "
-        "region or a bbox; the polygons are clipped and simplified to the frame."
+        "region or a bbox; the polygons are clipped and simplified to the frame, "
+        "over the coast, water, forest, towns, roads and borders of the frame."
     )
     query_model = ResourceMapQuery
 
@@ -296,8 +313,18 @@ class ResourceMapSource:
         assert isinstance(query, ResourceMapQuery)  # noqa: S101
         return layer_files(workdir, query.run, query.layer).all()
 
-    def render(self, form: str, query: BaseModel, workdir: Path) -> ChartSpec:
+    def render(
+        self,
+        form: str,
+        query: BaseModel,
+        workdir: Path,
+        *,
+        tiles: TileStore | _Default | None = _DEFAULT,
+    ) -> ChartSpec:
+        """The layer's spec; `tiles` overrides the app's tile store (None draws
+        the map bare)."""
         assert isinstance(query, ResourceMapQuery)  # noqa: S101
+        store = osm.default_store() if isinstance(tiles, _Default) else tiles
         files = layer_files(workdir, query.run, query.layer)
         raw = _read(files.data)
         sites = _co2_sites(raw) if query.layer == "co2_storage" else _salt_sites(raw)
@@ -320,16 +347,20 @@ class ResourceMapSource:
             if query.regions
             else None
         )
-        drawn, maps = polygons(
-            layers,
+        context = osm.context_for(window, store) if store is not None else None
+        ground = Ground(
             outline,
             regions,
-            window,
-            unit=sites.unit,
-            shaded=shaded,
-            backdrop=_backdrop(window, files.country_shapes),
+            backdrop=None if context else _backdrop(window, files.country_shapes),
+        )
+        drawn, maps = polygons(
+            layers, ground, window, unit=sites.unit, shaded=shaded, context=context
         )
         notes = [f"{len(frame)} polygons drawn"]
+        if context is not None:
+            notes.append(f"map context: OSM z{context.zoom}, {context.tiles} tiles")
+        elif store is not None:
+            notes.append(OFFLINE_NOTE)
         if outside:
             notes.append(f"{outside} polygons of the layer lie outside the window")
         if not shaded:
@@ -412,6 +443,14 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--case", default=None, help="the doc's case name")
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--tiles",
+        type=Path,
+        help="a tile cache folder to read the map context from (default: the app's)",
+    )
+    parser.add_argument(
+        "--no-context", action="store_true", help="draw the map without OSM context"
+    )
     args = parser.parse_args(argv)
     window: dict[str, Any] | None = None
     if args.bbox:
@@ -421,7 +460,12 @@ def main(argv: list[str] | None = None) -> None:
     query = ResourceMapQuery(
         layer=args.layer, run=args.run, window=window, regions=args.regions
     )
-    spec = SOURCE.render("map", query, args.workdir)
+    tiles: TileStore | _Default | None = _DEFAULT
+    if args.no_context:
+        tiles = None
+    elif args.tiles:
+        tiles = osm.DiskTileStore(args.tiles, settings.osm_tiles_url)
+    spec = SOURCE.render("map", query, args.workdir, tiles=tiles)
     case = args.case or f"resource-map-{args.layer}"
     doc: dict[str, Any] = {
         "case": case,

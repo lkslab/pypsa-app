@@ -23,10 +23,15 @@ from pypsa_app.backend.services.charts.directive import (
     parse_chart_directives,
 )
 from pypsa_app.backend.services.charts.inputs.files import layer_files
-from pypsa_app.backend.services.charts.inputs.resource_map import SOURCE
+from pypsa_app.backend.services.charts.inputs.resource_map import (
+    OFFLINE_NOTE,
+    SOURCE,
+)
 from pypsa_app.backend.services.charts.registry import input_files, render_input
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import default_title
+from tests.helpers.settings import settings_override
+from tests.helpers.tiles import SyntheticTileStore
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "inputs" / "demo"
 """A Schleswig-Holstein slice of a Germany run's files, `resources/demo/` + `data/`."""
@@ -211,3 +216,103 @@ def test_the_cli_writes_a_gallery_doc(tmp_path: Path) -> None:
     assert doc["case"] == "co2-sh"
     assert doc["networks"] == []
     assert doc["spec"]["source"] == "resource_map"
+
+
+def _with_context(**query: object) -> ChartSpec:
+    model = ResourceMapQuery.model_validate({"run": "demo", **query})
+    return SOURCE.render("map", model, FIXTURE, tiles=SyntheticTileStore())
+
+
+def test_the_map_context_draws_under_the_sites_and_the_towns_over_them() -> None:
+    spec = _with_context(layer="co2_storage", window=SH, regions=True)
+    option = spec.option
+    assert [g["map"] for g in option["geo"]] == ["land", "regions"]
+    assert option["geo"][0]["mapRole"] == "land"
+    assert "outline" not in spec.maps
+    roles = [s.get("mapRole") for s in option["series"]]
+    kinds = [s["name"] for s in option["series"] if "mapRole" not in s]
+    assert roles[:3] == ["water", "forest", "builtUp"]
+    assert roles[3:11] == [
+        "river",
+        "trunkCasing",
+        "trunk",
+        "motorwayCasing",
+        "motorway",
+        "rail",
+        "stateBorder",
+        "countryBorder",
+    ]
+    assert roles[11 : 11 + len(kinds)] == [None] * len(kinds)
+    assert roles[-1] == "place"
+    for entry in option["series"]:
+        if "mapRole" not in entry:
+            assert entry["z"] == 3
+            continue
+        assert entry["silent"] is True
+        assert entry["tooltip"] == {"show": False}
+        assert entry["legendHoverLink"] is False
+        if entry["type"] == "lines":
+            assert entry["coordinateSystem"] == "geo"
+            assert entry["polyline"] is True
+            # ECharts' half-opacity default is overridden; a casing is translucent
+            casing = entry["mapRole"].endswith("Casing")
+            assert (entry["lineStyle"]["opacity"] == 1) is not casing
+            assert entry["z"] == 2
+        elif entry["type"] == "map":
+            assert entry["map"] == f"osm:{entry['mapRole']}"
+            assert entry["boundingCoords"] == option["geo"][0]["boundingCoords"]
+            assert entry["z"] == 1
+        else:
+            assert entry["type"] == "scatter"
+            assert entry["labelLayout"] == {"hideOverlap": True}
+            assert {d["name"] for d in entry["data"]} == {"Port", "Mill"}
+    assert option["legend"]["data"] == kinds
+    assert {"osm:water", "osm:forest", "osm:builtUp", "land"} <= set(spec.maps)
+    assert "map context: OSM z9" in " ".join(spec.notes)
+    json.dumps(spec.model_dump(mode="json"))
+
+
+def test_a_shaded_layer_keeps_its_colour_bar_on_the_sites_only() -> None:
+    spec = _with_context(layer="salt_caverns", window=SH)
+    series = spec.option["series"]
+    shaded = [i for i, s in enumerate(series) if "mapRole" not in s]
+    assert spec.option["visualMap"]["seriesIndex"] == shaded
+
+
+def test_a_dead_tile_server_draws_the_map_bare_and_keeps_it_out_of_the_cache() -> None:
+    model = ResourceMapQuery.model_validate({"run": "demo", "layer": "co2_storage"})
+    coords = (9, 266, 160)
+    store = SyntheticTileStore(broken=frozenset({coords}))
+    spec = SOURCE.render("map", model, FIXTURE, tiles=store)
+    assert OFFLINE_NOTE in spec.notes
+    assert [g["map"] for g in spec.option["geo"]] == ["outline"]
+    assert not any("mapRole" in s for s in spec.option["series"])
+    # the suite's default store is none: bare, and not offline
+    bare = SOURCE.render("map", model, FIXTURE)
+    assert OFFLINE_NOTE not in bare.notes
+    assert "map context" not in " ".join(bare.notes)
+    settings_override(osm_tiles_url="https://tiles.test/build")
+    definition = ChartDefinition(
+        source="resource_map",
+        form="map",
+        query={"layer": "co2_storage", "run": "demo"},
+        networks=[],
+    )
+    from pypsa_app.backend.services.charts import cache as cache_module
+
+    served: list[ChartSpec] = []
+
+    def compute() -> ChartSpec:
+        served.append(spec)
+        return spec
+
+    files = input_files(definition, FIXTURE)
+    first = cache_module.cached_file_spec(
+        {"q": "offline"}, files, compute, keep=lambda s: OFFLINE_NOTE not in s.notes
+    )
+    second = cache_module.cached_file_spec(
+        {"q": "offline"}, files, compute, keep=lambda s: OFFLINE_NOTE not in s.notes
+    )
+    assert first is spec
+    assert second is spec
+    assert len(served) == 2  # computed twice: never stored

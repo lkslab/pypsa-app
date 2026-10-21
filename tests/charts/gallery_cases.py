@@ -130,12 +130,14 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
 
 class InputCase(NamedTuple):
     """One input chart to draw: its source and form, and the query over the
-    input fixture (`tests/fixtures/inputs/demo`, a Schleswig-Holstein slice)."""
+    input fixture (`tests/fixtures/inputs/demo`, a Schleswig-Holstein slice).
+    A map draws its context from the synthetic tile store unless `bare`."""
 
     name: str
     source: str
     form: str
     query: dict[str, Any]
+    bare: bool = False
 
 
 _SH = {"bbox": [7.5, 53.2, 11.6, 55.3]}
@@ -152,6 +154,13 @@ INPUT_CASES: tuple[InputCase, ...] = (
         "resource_map",
         "map",
         {"layer": "co2_storage", "run": "demo", "window": _SH, "regions": True},
+    ),
+    InputCase(
+        "resource-map-co2-bare",
+        "resource_map",
+        "map",
+        {"layer": "co2_storage", "run": "demo", "window": _SH},
+        bare=True,
     ),
     InputCase(
         "resource-map-salt-caverns",

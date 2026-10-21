@@ -23,7 +23,7 @@ from pypsa_app.backend.services.charts.definition import (
     StatisticsForm,
     parse_definition,
 )
-from pypsa_app.backend.services.charts.registry import render_input
+from pypsa_app.backend.services.charts.registry import INPUTS
 from recordstats.errors import RecordStatsError
 from tests.charts.gallery_cases import (
     GALLERY_CASES,
@@ -35,6 +35,7 @@ from tests.charts.gallery_cases import (
 )
 from tests.charts.helpers import interim_profile, render_spec
 from tests.corpus.manifest import load_manifest
+from tests.helpers.tiles import SyntheticTileStore
 
 if TYPE_CHECKING:
     from tests.corpus.store import CorpusStore
@@ -84,7 +85,9 @@ def _check_spec(spec: dict[str, Any], *, zero_ok: bool = False) -> str:
     payload = json.dumps(spec)  # raises on anything unserialisable
     series = spec["option"].get("series", [])
     # a heatmap, or a shaded map, colours through its visualMap's ramp
-    shaded = bool(series) and all(s.get("type") in {"heatmap", "map"} for s in series)
+    shaded = bool(series) and all(
+        s.get("type") in {"heatmap", "map"} or "mapRole" in s for s in series
+    )
     if shaded and "visualMap" in spec["option"]:
         assert spec["option"]["visualMap"]["colorKey"]
     else:
@@ -93,7 +96,8 @@ def _check_spec(spec: dict[str, Any], *, zero_ok: bool = False) -> str:
             m
             for i, s in enumerate(series)
             for m in _uncoloured(s, f"series[{i}]")
-            if "colorKey" not in s
+            # a map's context series are themed by role, never by a colorKey
+            if "colorKey" not in s and "mapRole" not in s
         ]
         assert not missing, f"no colorKey at {missing}"
         if not zero_ok:
@@ -139,8 +143,14 @@ _INPUT_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "inputs" / "
 def test_input_case_renders(case: InputCase) -> None:
     """An input case draws the run files of the input fixture, no network."""
     definition = parse_definition(case.source, case.form, case.query, [])
-    spec = render_input(definition, _INPUT_FIXTURE).model_dump()
+    source = INPUTS[definition.source]
+    query = source.query_model.model_validate(definition.query)
+    tiles = None if case.bare else SyntheticTileStore()
+    spec = source.render(
+        definition.form, query, _INPUT_FIXTURE, tiles=tiles
+    ).model_dump()
     payload = _check_spec(spec)
+    assert ("map context" in " ".join(spec["notes"])) is not case.bare
     out = os.environ.get("CHART_GALLERY_DIR")
     if out:
         doc = {

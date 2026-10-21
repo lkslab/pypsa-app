@@ -102,6 +102,17 @@ class Settings(BaseSettings):
         description="MapLibre style URL used for the map lens in dark mode",
         json_schema_extra={"category": "Application"},
     )
+    osm_tiles_url: str = Field(
+        default="https://tiles.openfreemap.org/planet/20261004_113936_pt",
+        description=(
+            "Vector tile build (OpenMapTiles schema, `{z}/{x}/{y}.pbf` under it) "
+            "the resource maps draw their coast, water, forest, built-up land, "
+            "roads, borders and towns from; pinned so a chart renders the same "
+            "twice. Empty draws the maps without that context, for a deployment "
+            "without egress."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
     default_workflow: str = Field(
         default="pypsa-eur",
         description=(

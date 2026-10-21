@@ -15,6 +15,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `KNOWLEDGE_DIR` | Directory to read the assistant's knowledge base from instead of the bundled tree, e.g. a local zygon-knowledge checkout. Read in place, cards are re-read on every call. | - | both |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
+| `OSM_TILES_URL` | Vector tile build (OpenMapTiles schema, `{z}/{x}/{y}.pbf` under it) the resource maps draw their coast, water, forest, built-up land, roads, borders and towns from; pinned so a chart renders the same twice. Empty draws the maps without that context, for a deployment without egress. | `https://tiles.openfreemap.org/planet/20261004_113936_pt` | both |
 | `DEFAULT_WORKFLOW` | Workflow the agent clones when a project has none: a profiled model id or an http(s) git URL. | `pypsa-eur` | both |
 | `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a profiled id always uses the profile's pinned ref. | - | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |

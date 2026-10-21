@@ -22,6 +22,7 @@ from pypsa_app.backend.services.charts.definition import (
     query_model,
 )
 from pypsa_app.backend.services.charts.directive import chart_directive
+from pypsa_app.backend.services.charts.inputs.resource_map import OFFLINE_NOTE
 from pypsa_app.backend.services.charts.registry import (
     input_files,
     render_definition,
@@ -153,7 +154,11 @@ def render_input_cached(definition: ChartDefinition, workdir: Path) -> ChartSpec
     """`render_input` through the cache, keyed on the files the source reads."""
     files = input_files(definition, workdir)
     return cached_file_spec(
-        cache_dump(definition), files, lambda: render_input(definition, workdir)
+        cache_dump(definition),
+        files,
+        lambda: render_input(definition, workdir),
+        # a map drawn while the tile server was down is served, not kept
+        keep=lambda spec: OFFLINE_NOTE not in spec.notes,
     )
 
 
