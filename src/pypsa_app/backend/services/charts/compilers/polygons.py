@@ -73,6 +73,17 @@ _Z_AREA = 1
 _Z_LINE = 2
 _Z_LAYER = 3
 _Z_PLACE = 5
+# The data polygons let the context show through, so a map of sites stays a map.
+_LAYER_OPACITY = 0.72
+_MAJOR_CITY_RANK = 4
+# Per place tier: the dot's size, the label's size and weight, and how far
+# the label fades, so a capital reads before a town.
+_PLACE_STYLES: dict[int, tuple[float, float, int, float]] = {
+    0: (6.0, 12.0, 700, 1.0),
+    1: (5.0, 11.0, 600, 1.0),
+    2: (3.6, 10.0, 500, 0.9),
+    3: (2.6, 9.0, 400, 0.72),
+}
 
 
 @dataclass(frozen=True)
@@ -140,12 +151,27 @@ class Ground:
 
 @dataclass(frozen=True)
 class Place:
-    """A town to label: its name, position and whether it is a city."""
+    """A town to label: its name, position, and its standing (a city or a
+    town, its OSM rank with 1 the most important, a country's capital)."""
 
     name: str
     lon: float
     lat: float
     city: bool = False
+    rank: int | None = None
+    capital: bool = False
+
+    @property
+    def tier(self) -> int:
+        """0 a capital, 1 a major city, 2 a city, 3 a town: what the label weighs."""
+        if self.capital:
+            return 0
+        if self.city:
+            return 1 if self.rank is not None and self.rank <= _MAJOR_CITY_RANK else 2
+        return 3
+
+    def order(self) -> tuple[int, int, str]:
+        return (self.tier, self.rank if self.rank is not None else 99, self.name)
 
 
 @dataclass(frozen=True)
@@ -252,31 +278,35 @@ def _context_series(
             {
                 "type": "scatter",
                 "coordinateSystem": "geo",
-                "symbolSize": 5,
                 "itemStyle": {"borderWidth": 1},
                 "label": {
                     "show": True,
                     "position": "right",
                     "distance": 4,
-                    "fontSize": 11,
-                    "fontWeight": 600,
                     "textBorderWidth": 2.5,
                     "formatter": "{b}",
                 },
                 "labelLayout": {"hideOverlap": True},
+                # the weightiest first: overlap hiding keeps the capital over the town
                 "data": [
-                    {
-                        "name": p.name,
-                        "value": [round(p.lon, 4), round(p.lat, 4)],
-                        "symbolSize": 5 if p.city else 3.2,
-                    }
-                    for p in context.places
+                    _place_item(p) for p in sorted(context.places, key=Place.order)
                 ],
                 "z": _Z_PLACE,
                 **_silent("place"),
             }
         )
     return under, over
+
+
+def _place_item(place: Place) -> dict[str, Any]:
+    size, font, weight, fade = _PLACE_STYLES[place.tier]
+    return {
+        "name": place.name,
+        "value": [round(place.lon, 4), round(place.lat, 4)],
+        "symbolSize": size,
+        "itemStyle": {"opacity": fade},
+        "label": {"fontSize": font, "fontWeight": weight, "opacity": fade},
+    }
 
 
 def polygons(
@@ -343,7 +373,7 @@ def polygons(
     for layer in layers:
         key = f"layer:{layer.name}"
         maps[key] = _collection(layer.features)
-        item_style: dict[str, Any] = {"borderWidth": 0.5}
+        item_style: dict[str, Any] = {"borderWidth": 0.5, "opacity": _LAYER_OPACITY}
         hollow_tip: dict[str, Any] = {}
         if layer.hollow:
             # a faint hairline: what the run reads but does not count stays legible

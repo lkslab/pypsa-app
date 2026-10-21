@@ -71,7 +71,11 @@ def synthetic_tile() -> bytes:
         _layer(
             "place",
             ("POINT(1700 1700)", {"class": "city", "name": "Port", "rank": 3}),
-            ("POINT(3100 2500)", {"class": "town", "name": "Mill", "rank": 9}),
+            (
+                "POINT(3500 1200)",
+                {"class": "city", "name": "Capital", "rank": 1, "capital": 2},
+            ),
+            ("POINT(3100 2500)", {"class": "town", "name": "Mill", "rank": 7}),
             ("POINT(2800 3700)", {"class": "town", "name": "Hamlet", "rank": 14}),
             ("POINT(2200 900)", {"class": "village", "name": "Croft", "rank": 12}),
         ),

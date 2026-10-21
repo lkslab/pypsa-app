@@ -247,6 +247,7 @@ def test_the_map_context_draws_under_the_sites_and_the_towns_over_them() -> None
     for entry in option["series"]:
         if "mapRole" not in entry:
             assert entry["z"] == 3
+            assert entry["itemStyle"]["opacity"] < 1  # the context shows through
             continue
         assert entry["silent"] is True
         assert entry["tooltip"] == {"show": False}
@@ -265,7 +266,11 @@ def test_the_map_context_draws_under_the_sites_and_the_towns_over_them() -> None
         else:
             assert entry["type"] == "scatter"
             assert entry["labelLayout"] == {"hideOverlap": True}
-            assert {d["name"] for d in entry["data"]} == {"Port", "Mill"}
+            assert [d["name"] for d in entry["data"]] == ["Capital", "Port"]
+            capital, port = entry["data"]
+            assert capital["symbolSize"] > port["symbolSize"]
+            assert capital["label"]["fontWeight"] > port["label"]["fontWeight"]
+            assert capital["label"]["opacity"] == 1
     assert option["legend"]["data"] == kinds
     assert {"osm:water", "osm:forest", "osm:builtUp", "land"} <= set(spec.maps)
     assert "map context: OSM z9" in " ".join(spec.notes)

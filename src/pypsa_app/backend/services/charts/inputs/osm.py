@@ -137,11 +137,16 @@ _KEYS = frozenset(
 )
 # The towns worth a label per zoom: (class, the lowest rank kept; rank 1 is the
 # most important). A city with no rank is kept, and so is a country's capital.
+# The continent names no town: its sites and borders are the story.
 _PLACES: dict[int, tuple[tuple[str, int], ...]] = {
-    5: (("city", 3),),
-    7: (("city", 12),),
+    5: (),
+    7: (("city", 9),),
     9: (("city", 99), ("town", 11)),
 }
+# No map labels more towns than this; the weightiest stay, and none closer
+# than this many card pixels to a weightier one.
+_MAX_PLACES_AT: dict[int, int] = {5: 0, 7: 28, 9: 32}
+_PLACE_SPACING = 44.0
 _COUNTRY_CAPITAL = 2
 
 
@@ -367,7 +372,15 @@ class _Tile:
             if point.geom_type == "Point" and self._box.holds(point.x, point.y):
                 # the Latin spelling where the local one is in another script
                 name = str(props.get("name:latin") or props["name"]).strip()
-                yield Place(name, point.x, point.y, city=props.get("class") == "city")
+                rank = props.get("rank")
+                yield Place(
+                    name,
+                    point.x,
+                    point.y,
+                    city=props.get("class") == "city",
+                    rank=int(rank) if rank is not None else None,
+                    capital=props.get("capital") == _COUNTRY_CAPITAL,
+                )
 
 
 @dataclass
@@ -419,7 +432,8 @@ class _Collector:
         for role in self._line_roles:
             layer, pick = _LINES[role]
             found.lines[role] = tile.geometries(layer, pick, self._tolerance)
-        found.places = list(tile.places(_at_scale(_PLACES, self._zoom)))
+        kept = _at_scale(_PLACES, self._zoom)
+        found.places = list(tile.places(kept)) if kept else []
         return found
 
     def add(self, found: _Found) -> None:
@@ -482,6 +496,24 @@ class _Collector:
                 lines.append(coords)
         return lines
 
+    def _spread(self, ordered: list[Place]) -> list[Place]:
+        """The weightiest places, each clear of the ones kept before it, up
+        to the scale's count."""
+        limit = _at_scale(_MAX_PLACES_AT, self._zoom)
+        # a degree of latitude is a degree of longitude over the window's aspect
+        lon_px, lat_px = self._pixel, self._pixel * self._window.aspect_scale
+        kept: list[Place] = []
+        for place in ordered:
+            if len(kept) >= limit:
+                break
+            if all(
+                math.hypot((place.lon - k.lon) / lon_px, (place.lat - k.lat) / lat_px)
+                >= _PLACE_SPACING
+                for k in kept
+            ):
+                kept.append(place)
+        return kept
+
     def context(self, tiles: int) -> MapContext:
         areas = {
             role: geometry
@@ -493,7 +525,7 @@ class _Collector:
             for role, found in self._lines.items()
             if (polylines := self._polylines(found))
         }
-        places = sorted(self._places.values(), key=lambda p: (not p.city, p.name))
+        places = self._spread(sorted(self._places.values(), key=Place.order))
         return MapContext(
             zoom=self._zoom, tiles=tiles, areas=areas, lines=lines, places=places
         )

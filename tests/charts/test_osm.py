@@ -74,20 +74,22 @@ def test_a_tile_lands_in_lon_lat_inside_the_window_and_roles_merge() -> None:
     assert rows - 2 <= len(motorways) <= rows
     assert all(line[0][0] == SH.west and line[-1][0] == SH.east for line in motorways)
     assert all(len(line) >= 2 for lines in context.lines.values() for line in lines)
-    names = {p.name for p in context.places}
-    assert names == {
-        "Port",
-        "Mill",
-    }  # the city, the town in rank; no village, no low town
-    assert [p.city for p in context.places] == [True, False]  # the city first
+    # the capital and the city; the town in rank sits too close to the capital
+    # on a 110 px tile, the village and the low town are never asked
+    assert [p.name for p in context.places] == ["Capital", "Port"]
+    assert [p.tier for p in context.places] == [0, 1]
+    wide = context_for(SH, store, pixels=2000)  # a wider card: the town clears it
+    assert wide is not None
+    assert [p.name for p in wide.places] == ["Capital", "Port", "Mill"]
+    assert [p.tier for p in wide.places] == [0, 1, 3]
 
 
-def test_the_continent_keeps_rivers_and_country_borders_and_only_big_cities() -> None:
+def test_the_continent_keeps_rivers_and_country_borders_and_names_no_town() -> None:
     context = context_for(EUROPE, SyntheticTileStore())
     assert context is not None
     assert context.zoom == 5
     assert set(context.lines) == {"river", "countryBorder"}
-    assert {p.name for p in context.places} == {"Port"}
+    assert context.places == []  # the continent names no town
 
 
 def test_a_missing_tile_is_sea_and_an_unreachable_one_is_no_context() -> None:
