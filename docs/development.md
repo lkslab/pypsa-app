@@ -7,7 +7,7 @@ frontend gates, and the full code-style prose.
 
 Submodules are initialised non-recursively (`git submodule update --init`): `workflows/pypsa-eur`
 is the `lkslab/pypsa-eur` soft fork (future forks land as `workflows/<model>`),
-`src/pypsa_app/knowledge` is `lkslab/zygon-knowledge`, and `dev` is `lkslab/pypsa-app-dev` (evals).
+and `src/pypsa_app/knowledge` is `lkslab/zygon-knowledge`.
 The knowledge base ships as package data, so its gitlink is its only pin. The image and the wheel
 build carry only the knowledge submodule. The submodule repos' `main` is caught up by hand; the
 headless harness pushes the same-named submodule branch itself.
