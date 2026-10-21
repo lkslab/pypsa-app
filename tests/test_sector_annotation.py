@@ -135,6 +135,32 @@ def _sector_from_name(key: str, question: dict[str, Any]) -> str:
     return "Power" if "AC" in text else "Other"
 
 
+async def test_a_choice_without_confidence_falls_back_to_its_probability() -> None:
+    """The endpoint may leave `confidence` off; the chosen sector's share of
+    the mass stands in, so the unsure listing still has a number to compare."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        answers = {
+            key: {
+                "type": "choice",
+                "choice": "Hydrogen",
+                "probabilities": {"Hydrogen": 0.4},
+            }
+            for key in body["questions"]
+        }
+        return httpx.Response(200, json={"answers": answers, "usage": {"cost": 0.01}})
+
+    contexts = [
+        CarrierContext(name="H2", kinds=("Bus",), members=1, inputs=(), outputs=())
+    ]
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    choices, _cost = await classify(contexts, "state", _CONFIG, http=http)
+
+    assert choices["H2"].confidence == pytest.approx(0.4)
+    assert choices["H2"].probability == pytest.approx(0.4)
+
+
 async def test_classify_batches_the_questions_and_sums_the_cost() -> None:
     contexts = [
         CarrierContext(

@@ -52,7 +52,9 @@ def jev_url(base_url: str) -> str:
 
 
 def jev_questions(questions: Mapping[str, DecisionQuestion]) -> dict[str, Any]:
-    """The questions as the endpoint wants them (`criteria` for options and scales)."""
+    """The questions as the endpoint wants them: a choice's `criteria` is a
+    record keyed by option (each option describes itself), a score's the scale
+    as a list."""
     out: dict[str, Any] = {}
     for name, question in questions.items():
         entry: dict[str, Any] = {
@@ -60,7 +62,7 @@ def jev_questions(questions: Mapping[str, DecisionQuestion]) -> dict[str, Any]:
             "instructions": question.instructions,
         }
         if isinstance(question, ChoiceQuestion):
-            entry["criteria"] = question.options
+            entry["criteria"] = {option: option for option in question.options}
         elif isinstance(question, NoulQuestion):
             pass
         else:
@@ -70,14 +72,22 @@ def jev_questions(questions: Mapping[str, DecisionQuestion]) -> dict[str, Any]:
 
 
 def parse_answer(question: DecisionQuestion, raw: dict[str, Any]) -> Any:
-    """One raw answer as ours; raises `ValueError` on a type or option mismatch."""
+    """One raw answer as ours; raises `ValueError` on a type or option mismatch.
+
+    The endpoint sends `confidence` with a choice or score answer and never
+    with a noul; `probabilities` may be left off. A score comes back as a
+    number on the scale's index with a `legend` from index to entry, and its
+    probabilities keyed by index; both are mapped back onto the scale's
+    entries (a score sent as an entry's name is taken as is).
+    """
     if raw["type"] != question.type:
         msg = "answer type does not match the question"
         raise ValueError(msg)
-    confidence = float(raw["confidence"])
+    raw_confidence = raw.get("confidence")
+    confidence = float(raw_confidence) if raw_confidence is not None else None
     if isinstance(question, NoulQuestion):
         return NoulAnswer(type="noul", p_yes=float(raw["noul"]), confidence=confidence)
-    probabilities = {str(k): float(v) for k, v in raw["probabilities"].items()}
+    raw_probabilities: dict[Any, Any] = raw.get("probabilities") or {}
     if isinstance(question, ChoiceQuestion):
         if raw["choice"] not in question.options:
             msg = "answer choice is not one of the options"
@@ -85,16 +95,28 @@ def parse_answer(question: DecisionQuestion, raw: dict[str, Any]) -> Any:
         return ChoiceAnswer(
             type="choice",
             choice=raw["choice"],
-            probabilities=probabilities,
+            probabilities={str(k): float(v) for k, v in raw_probabilities.items()},
             confidence=confidence,
         )
-    if raw["score"] not in question.scale:
+    legend = {str(k): str(v) for k, v in (raw.get("legend") or {}).items()}
+    score = raw["score"]
+    position: str | None
+    if isinstance(score, str):
+        position = score
+    else:
+        index = round(float(score))
+        position = legend.get(str(index))
+        if position is None and 0 <= index < len(question.scale):
+            position = question.scale[index]
+    if position not in question.scale:
         msg = "answer score is not on the scale"
         raise ValueError(msg)
     return ScoreAnswer(
         type="score",
-        position=raw["score"],
-        probabilities=probabilities,
+        position=position,
+        probabilities={
+            legend.get(str(k), str(k)): float(v) for k, v in raw_probabilities.items()
+        },
         confidence=confidence,
     )
 

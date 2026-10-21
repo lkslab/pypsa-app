@@ -263,10 +263,15 @@ async def classify(
             if not isinstance(answer, ChoiceAnswer):
                 msg = "the decision model answered a sector question with another type"
                 raise JevError(msg)
+            probability = answer.probabilities.get(answer.choice, 0.0)
             choices[by_key[key].name] = SectorChoice(
                 sector=answer.choice,
-                confidence=answer.confidence,
-                probability=answer.probabilities.get(answer.choice, 0.0),
+                # The model's own confidence when it reports one, else the
+                # share of the mass the chosen sector got.
+                confidence=(
+                    answer.confidence if answer.confidence is not None else probability
+                ),
+                probability=probability,
             )
         if response.cost is not None:
             cost = (cost or 0.0) + response.cost

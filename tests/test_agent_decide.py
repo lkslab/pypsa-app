@@ -109,7 +109,7 @@ async def test_jev_request_shape_and_answer_parsing() -> None:
             "topic": {
                 "type": "choice",
                 "instructions": "Which topic?",
-                "criteria": ["grid", "storage"],
+                "criteria": {"grid": "grid", "storage": "storage"},
             },
             "size": {
                 "type": "score",

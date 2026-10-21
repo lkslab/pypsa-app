@@ -43,24 +43,31 @@ DecisionQuestion = Annotated[
 ]
 
 
+# `confidence` is the model's own, when it reports one: the endpoint sends
+# none with a noul answer and may leave it off a choice or score; emulation
+# always sets 1.0. `probabilities` is empty when the endpoint sends none.
+
+
 class NoulAnswer(BaseModel):
     type: Literal["noul"]
     p_yes: float
-    confidence: float
+    confidence: float | None = None
 
 
 class ChoiceAnswer(BaseModel):
     type: Literal["choice"]
     choice: str
     probabilities: dict[str, float]
-    confidence: float
+    confidence: float | None = None
 
 
 class ScoreAnswer(BaseModel):
     type: Literal["score"]
+    # One entry of the question's scale.
     position: str
+    # Keyed by scale entry.
     probabilities: dict[str, float]
-    confidence: float
+    confidence: float | None = None
 
 
 DecisionAnswer = Annotated[
