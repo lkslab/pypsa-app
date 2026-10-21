@@ -401,8 +401,8 @@ ignore_imports = [
 ]
 
 [tool.ruff]
-# submodules: the fork, the knowledge base and pypsa-app-dev lint themselves
-extend-exclude = ["workflows", "src/pypsa_app/knowledge", "dev"]
+# submodules: the fork and the knowledge base lint themselves
+extend-exclude = ["workflows", "src/pypsa_app/knowledge"]
 
 [tool.ruff.per-file-target-version]
 # The plugin deploys into the workflow's own environment (pypsa-eur: Python >= 3.12).

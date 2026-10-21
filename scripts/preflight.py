@@ -46,7 +46,6 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 FORK_REL = "workflows/pypsa-eur"
 KNOWLEDGE_REL = "src/pypsa_app/knowledge"
-DEV_REL = "dev"
 VERSIONS_DIR = REPO / "src/pypsa_app/backend/alembic/versions"
 STATIC_INDEX = REPO / "src/pypsa_app/backend/static/app/index.html"
 FRONTEND_SRC = REPO / "frontend/app/src"
@@ -777,10 +776,6 @@ def check_tree(ctx: Ctx) -> None:
         )
     if untracked_src:
         pieces.append("untracked under src/: " + ", ".join(untracked_src[:4]))
-    dev_link = gitlink(ctx.repo, DEV_REL)
-    dev_head = git(["rev-parse", "HEAD"], ctx.repo / DEV_REL)
-    if dev_link and dev_head and dev_link != dev_head:
-        pieces.append(f"dev submodule at {short(dev_head)}, gitlink {short(dev_link)}")
     ctx.add(
         "repo",
         "working tree",
