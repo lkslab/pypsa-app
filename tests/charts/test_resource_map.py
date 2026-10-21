@@ -69,6 +69,7 @@ def test_co2_storage_draws_a_series_per_kind_over_the_land_outline() -> None:
         ]
     hollow = option["series"][0]
     assert hollow["itemStyle"]["areaColor"] == "rgba(0,0,0,0)"
+    assert hollow["itemStyle"]["borderWidth"] == 1.0  # an outline is all it has
     assert all(d["value"] is None for d in hollow["data"])
     counted = [s for s in option["series"] if s["name"] != "not counted"]
     assert all(d["value"] > 0 for s in counted for d in s["data"])

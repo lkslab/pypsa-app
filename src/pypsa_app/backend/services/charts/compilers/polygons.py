@@ -73,8 +73,10 @@ _Z_AREA = 1
 _Z_LINE = 2
 _Z_LAYER = 3
 _Z_PLACE = 5
-# The data polygons let the context show through, so a map of sites stays a map.
+# The data polygons let the context show through, so a map of sites stays a map;
+# a hollow one is only its outline, so that is drawn a full pixel wide.
 _LAYER_OPACITY = 0.72
+_HOLLOW_BORDER = 1.0
 _MAJOR_CITY_RANK = 4
 # Per place tier: the dot's size, the label's size and weight, and how far
 # the label fades, so a capital reads before a town.
@@ -366,7 +368,7 @@ def polygons(
             {
                 "map": "regions",
                 "silent": True,
-                "itemStyle": {"areaColor": "transparent", "borderWidth": 0.6},
+                "itemStyle": {"areaColor": "transparent", "borderWidth": 0.8},
                 **frame,
             }
         )
@@ -382,12 +384,13 @@ def polygons(
         item_style: dict[str, Any] = {"borderWidth": 0.5, "opacity": _LAYER_OPACITY}
         hollow_tip: dict[str, Any] = {}
         if layer.hollow:
-            # a faint hairline: what the run reads but does not count stays legible
-            # without texturing the map; its hover names no amount
+            # an outline a pixel wide: what the run reads but does not count
+            # stays legible over the context without texturing the map; its
+            # hover names no amount
             item_style = {
                 "areaColor": "rgba(0,0,0,0)",
-                "borderWidth": 0.5,
-                "opacity": 0.6,
+                "borderWidth": _HOLLOW_BORDER,
+                "opacity": 0.75,
             }
             hollow_tip = {"tooltip": {"formatter": "{b}: not counted by the run"}}
         entry: dict[str, Any] = {
