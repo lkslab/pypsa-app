@@ -60,6 +60,8 @@ export interface FigureStyle {
 export interface FigureLayout {
   /** The chart's width in px, what the legend rows are counted against. */
   width?: number
+  /** One of the option's `colorings` to draw in; absent, the option's own `coloring`. */
+  coloring?: string
 }
 
 export interface BoundFigure {
@@ -95,6 +97,10 @@ interface TitleEntry {
 interface StyledItem {
   name?: string
   colorKey?: ColorKey
+  /** What the item is named by when its colorKey is not its carrier (a sankey node coloured by sector). */
+  nameKey?: ColorKey
+  /** Its colorKey under each of the option's `colorings`. */
+  colorKeys?: Record<string, ColorKey>
   itemStyle?: { color?: unknown; [key: string]: unknown }
   /** A treemap sector's carriers. */
   children?: unknown
@@ -415,7 +421,8 @@ function collectDimensions(option: Record<string, unknown>, encoding: FigureSpec
   const visit = (items: unknown) => {
     for (const item of asList<StyledItem>(items)) {
       if (!item || typeof item !== "object") continue
-      if (item.colorKey) note(item.name, item.colorKey.dimension)
+      const key = item.nameKey ?? item.colorKey
+      if (key) note(item.name, key.dimension)
       visit(item.children)
     }
   }
@@ -721,9 +728,43 @@ function formatVisualMaps(option: Record<string, unknown>) {
   }
 }
 
+/** The width in px a figure needs at the least (a deep flow diagram's columns); 0 when it fits any card. */
+export function figureMinWidth(option: Record<string, unknown>): number {
+  return typeof option.minWidth === "number" && option.minWidth > 0 ? option.minWidth : 0
+}
+
+/** The colourings an option can be flipped between, and the one it opens in; none for a single colouring. */
+export function figureColorings(option: Record<string, unknown>): { options: string[]; initial: string } | undefined {
+  const options = option.colorings
+  if (!Array.isArray(options) || options.length < 2) return undefined
+  const names = options.filter((o): o is string => typeof o === "string")
+  const initial = typeof option.coloring === "string" && names.includes(option.coloring) ? option.coloring : names[0]!
+  return { options: names, initial }
+}
+
+/**
+ * Every node's and edge's `colorKey` set to its `colorKeys[coloring]`, so the
+ * rest of the binding colours by it; an item without one keeps its own.
+ */
+function applyColoring(option: Record<string, unknown>, coloring: string | undefined): void {
+  if (coloring === undefined || !figureColorings(option)?.options.includes(coloring)) return
+  option.coloring = coloring
+  for (const entry of asList<SeriesEntry>(option.series)) {
+    for (const item of [
+      ...asList<StyledItem>(entry.data),
+      ...asList<StyledItem>(entry.links),
+      ...asList<StyledItem>(entry.returns),
+    ]) {
+      const key = item?.colorKeys?.[coloring]
+      if (key) item.colorKey = key
+    }
+  }
+}
+
 /** Binds `spec` for `style` and `layout.width`, returning the option, maps and the grown height. */
 export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureLayout = {}): BoundFigure {
   const option = structuredClone(spec.option)
+  applyColoring(option, layout.coloring)
   const { colorFor } = style
   const dims = collectDimensions(option, spec.encoding)
   // A sankey node renamed off its carrier (`urban central heat load`, `gas
@@ -733,7 +774,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   for (const entry of asList<SeriesEntry>(option.series)) {
     if (entry.type !== "sankey") continue
     for (const node of asList<StyledItem>(entry.data)) {
-      const key = node?.colorKey
+      const key = node?.nameKey ?? node?.colorKey
       if (!node?.name || !key || node.name === key.value || !node.name.startsWith(key.value)) continue
       renamedNodes.set(node.name, { raw: key.value, dimension: key.dimension, suffix: node.name.slice(key.value.length) })
     }
@@ -820,7 +861,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       // A sankey node carries its amount on a second row in the house style's `amount` rich
       // style (smaller, muted); its return arcs letter name and amount on one line.
       const amount =
-        entry.type === "sankey"
+        entry.type === "sankey" && entry.amounts !== false
           ? (value: unknown) => (typeof value === "number" ? `\n{amount|${formatQuantity(value, spec.unit)}}` : "")
           : () => ""
       // a graph's nodes are carriers whatever hue they take, so they read by their carrier name

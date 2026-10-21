@@ -13,8 +13,10 @@ needs time takes a time-resolved metric with groupby_time="none" or a step.
 The sources are statistics (forms bar, stacked_bar, line, area,
 duration_curve, heatmap), attribute (a raw component attribute the
 statistics engine does not cover, one network), sankey, cost_treemap,
-capacity_map, conversion_graph and emissions (carbon emissions by source,
-one network), the last five each drawing their own single form.
+capacity_map, conversion_graph, conversion_sankey (the conversion graph's
+structure as a sankey, every flow one width, coloured by carrier or sector)
+and emissions (carbon emissions by source, one network), the last six each
+drawing their own single form.
 
 A statistics chart's query is the statistics source's query_schema, as
 `list_chart_sources` returns it: the metric and its options. Nothing else

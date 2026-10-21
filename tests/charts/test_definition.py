@@ -219,6 +219,12 @@ _DATA_COLUMNS = {
         "bus_carrier",
         "sector",
     ],
+    ("conversion_sankey", "conversion_sankey"): [
+        "source",
+        "target",
+        "carrier",
+        "sector",
+    ],
     ("emissions", "emissions"): ["carrier", "value"],
 }
 

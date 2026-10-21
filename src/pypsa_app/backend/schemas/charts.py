@@ -22,6 +22,7 @@ __all__ = [
     "ChartSpec",
     "ColorKey",
     "ConversionGraphQuery",
+    "ConversionSankeyQuery",
     "CostTreemapQuery",
     "EmissionsQuery",
     "Encoding",
@@ -40,6 +41,7 @@ Source = Literal[
     "cost_treemap",
     "capacity_map",
     "conversion_graph",
+    "conversion_sankey",
     "emissions",
     "resource_map",
 ]
@@ -155,6 +157,20 @@ class ConversionGraphQuery(BaseModel):
     """The graph takes no query fields."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+class ConversionSankeyQuery(BaseModel):
+    """Which colouring the flow diagram opens in; the reader can flip it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    color_by: Literal["carrier", "sector"] = Field(
+        default="carrier",
+        description=(
+            "Colour the nodes and flows by their carrier, or by their sector "
+            "(the record's classification, as the conversion graph draws it)."
+        ),
+    )
 
 
 class CostTreemapQuery(BaseModel):

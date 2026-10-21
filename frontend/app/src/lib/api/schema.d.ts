@@ -2599,7 +2599,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "emissions" | "resource_map";
+            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "conversion_sankey" | "emissions" | "resource_map";
         };
         /**
          * ChartFormInfo

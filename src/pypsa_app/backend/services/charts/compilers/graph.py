@@ -95,14 +95,16 @@ class Link:
 class Topology:
     """The carrier-level structure of a network.
 
-    `buses` are the bus carriers (the hubs); `generators` and `storage` pair a
-    carrier with the bus carrier it attaches to.
+    `buses` are the bus carriers (the hubs); `generators`, `storage` and
+    `loads` pair a carrier with the bus carrier it attaches to. The graph
+    draws no loads; the flow diagram (`conversion_sankey`) ends in them.
     """
 
     buses: list[str]
     generators: list[tuple[str, str]] = field(default_factory=list)
     storage: list[tuple[str, str]] = field(default_factory=list)
     links: list[Link] = field(default_factory=list)
+    loads: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

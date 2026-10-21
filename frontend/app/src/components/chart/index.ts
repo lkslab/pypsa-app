@@ -4,6 +4,8 @@ export {
   bindFigure,
   colorSeriesByName,
   DEFAULT_FIGURE_HEIGHT,
+  figureColorings,
+  figureMinWidth,
   probeTooltip,
   type BoundFigure,
   type ChartTheme,

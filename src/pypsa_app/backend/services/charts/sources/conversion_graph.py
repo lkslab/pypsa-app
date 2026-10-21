@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 _EFFICIENCIES = ("efficiency", "efficiency2", "efficiency3", "efficiency4")
 _MIN_BUS_CARRIERS = 2
-_ATTACHED = ("Generator", "Store", "StorageUnit")
+_ATTACHED = ("Generator", "Store", "StorageUnit", "Load")
 # Low-confidence classifications named in the note before "and n more".
 _UNSURE_SHOWN = 8
 
@@ -84,17 +84,29 @@ def _read(record: Path) -> _Record:
 
 
 def _attached(
-    rec: _Record, component: str, carrier_of_bus: dict[str, str]
+    rec: _Record, component: str, carrier_of_bus: dict[str, str], *, own: bool = False
 ) -> dict[str, str]:
-    """Each carrier of a one-port component and the bus carrier most of it sits on."""
+    """Each carrier of a one-port component and the bus carrier most of it sits on.
+
+    With `own`, a member without a carrier counts as its bus carrier's own
+    (pypsa leaves a load's carrier empty by default), else it is left out.
+    """
     conns = rec.connections.get(component)
     statics = rec.statics.get(component)
-    if conns is None or statics is None or "carrier" not in statics.columns:
+    if conns is None or statics is None:
         return {}
+    if "carrier" not in statics.columns:
+        if not own:
+            return {}
+        statics = statics.assign(carrier="")
     merged = conns[conns["role"] == "attached"].merge(
         statics[["name", "carrier"]], on="name", how="left"
     )
     merged["bus_carrier"] = merged["bus"].map(carrier_of_bus)
+    if own:
+        merged["carrier"] = merged["carrier"].where(
+            merged["carrier"].map(_is_name), merged["bus_carrier"]
+        )
     merged = merged[
         merged["carrier"].map(_is_name) & merged["bus_carrier"].map(_is_name)
     ]
@@ -173,12 +185,14 @@ def topology(record: Path) -> tuple[Topology, list[str]]:
             continue
         storage[carrier] = bus
     links, link_notes = _links(rec, carrier_of_bus)
+    loads = _attached(rec, "Load", carrier_of_bus, own=True)
     return (
         Topology(
             buses=hubs,
             generators=sorted(generators.items()),
             storage=sorted(storage.items()),
             links=links,
+            loads=sorted(loads.items()),
         ),
         [*notes, *link_notes],
     )
@@ -198,6 +212,7 @@ def node_sectors(found: Topology, profile: RecordProfile) -> dict[Key, str]:
         *found.buses,
         *(b for _, b in found.generators),
         *(b for _, b in found.storage),
+        *(b for _, b in found.loads),
         *(b for link in found.links for b in (*link.inputs, *link.outputs)),
     }
     for bus in hubs:
@@ -216,6 +231,8 @@ def node_sectors(found: Topology, profile: RecordProfile) -> dict[Key, str]:
         sectors[("generator", carrier)] = pick(carrier, bus)
     for carrier, bus in found.storage:
         sectors[("storage", carrier)] = pick(carrier, bus)
+    for carrier, bus in found.loads:
+        sectors[("load", carrier)] = pick(carrier, bus)
     for link in found.links:
         first = link.outputs[0] if link.outputs else None
         sectors[("link", link.carrier)] = pick(link.carrier, first)
@@ -244,7 +261,7 @@ def _edges(found: Topology, sectors: dict[Key, str]) -> list[list[str | float | 
     return rows
 
 
-def _sector_notes(profile: RecordProfile) -> list[str]:
+def sector_notes(profile: RecordProfile) -> list[str]:
     notes: list[str] = []
     if not profile.classified:
         notes.append("sectors from name rules; no classification for this record yet")
@@ -292,7 +309,7 @@ class ConversionGraphSource:
             form=form,
             option=drawn.option,
             height=drawn.height,
-            notes=[*notes, *cap_notes, *_sector_notes(profile)],
+            notes=[*notes, *cap_notes, *sector_notes(profile)],
             carriers=carrier_styles(records, names),
             data=ChartData(
                 columns=["source", "target", "bus_carrier", "sector"],

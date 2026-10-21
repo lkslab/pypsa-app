@@ -7,7 +7,7 @@ import "echarts/theme/dark"
 import { expect, test } from "vitest"
 import { chartStyle } from "@/features/charts"
 import type { ChartRenderResponse } from "@/lib/api/client"
-import { bindFigure, type FigureSpec } from "./figure-spec"
+import { bindFigure, figureMinWidth, type FigureSpec } from "./figure-spec"
 import { overlayGraphSectors } from "./graph-sectors"
 import { overlaySankeyReturns } from "./sankey-returns"
 
@@ -47,14 +47,16 @@ const fileStem = (doc: GalleryDoc) => (doc.slug ? `${doc.case}--${doc.slug}` : d
 function renderSvg(doc: GalleryDoc, spec: FigureSpec, mode: (typeof MODES)[number]): string {
   const isDark = mode === "dark"
   const chart = { networks: doc.networks, spec } as unknown as Pick<ChartRenderResponse, "networks" | "spec">
-  const bound = bindFigure(spec, chartStyle(chart, isDark), { width: WIDTH })
+  // a figure wider than the sheet's column (a deep flow diagram) is drawn at its own width
+  const width = Math.max(WIDTH, figureMinWidth(spec.option))
+  const bound = bindFigure(spec, chartStyle(chart, isDark), { width })
   for (const [name, geojson] of Object.entries(bound.maps)) {
     echarts.registerMap(name, geojson as Parameters<typeof echarts.registerMap>[1])
   }
   const instance = echarts.init(null, isDark ? "dark" : undefined, {
     renderer: "svg",
     ssr: true,
-    width: WIDTH,
+    width,
     height: bound.height,
   })
   try {

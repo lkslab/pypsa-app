@@ -400,7 +400,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
 - `profile.py`: The record profile: what a network is, read once per record for every chart.
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
-- `render.py`: Rendering a chart definition: records from its networks, through the cache.
+- `render.py`: Rendering a chart definition: records from its networks (or the run's files for an input source), through the cache.
 - `sector_annotation.py`: Classify a record's carriers into sectors with the decision model, once.
 - `sectors.py`: The sector a bus carrier belongs to, read off its name, and the sector order.
 - `source.py`: The protocol every chart source satisfies.
@@ -420,8 +420,16 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 - `graph.py`: The conversion graph: bus carriers as hubs, components drawn between them, each sector laid out on its own and encircled by an ellipse.
 - `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
 - `lines.py`: Line and area charts over a time or category x.
+- `polygons.py`: Polygons of an input layer on a land outline, at any window.
 - `sankey.py`: Sankeys: weighted edges between named nodes, loops drawn as return arcs.
 - `treemap.py`: Treemaps: an outer group, its members inside, sized by value.
+
+### src/pypsa_app/backend/services/charts/inputs
+
+Input sources: charts of the files a run reads, not of the networks it writes.
+
+- `files.py`: Which run files each input layer reads, resolved inside the project workdir.
+- `resource_map.py`: The resource map: one input layer of a run drawn on its land outline.
 
 ### src/pypsa_app/backend/services/charts/sources
 
@@ -430,6 +438,7 @@ Sources: one module per chart source, each exposing a `SOURCE` instance.
 - `attribute.py`: The `attribute` source: any component attribute, over its members or over time.
 - `capacity_map.py`: The `capacity_map` source: capacity by carrier as a pie at every bus.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
+- `conversion_sankey.py`: The `conversion_sankey` source: what converts into what, as a flow diagram.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
 - `emissions.py`: The `emissions` source: carbon emissions of one network by source.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { bindFigure, breakAtHyphens, LABELS_AT_REST, probeTooltip, type FigureSpec, type FigureStyle, fitGraphHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT } from "./figure-spec"
+import { bindFigure, breakAtHyphens, figureColorings, LABELS_AT_REST, probeTooltip, type FigureSpec, type FigureStyle, fitGraphHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT } from "./figure-spec"
 import { formatQuantity } from "./format"
 import { AMOUNT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
@@ -955,5 +955,68 @@ describe("fitGraphHeight", () => {
     expect(fitGraphHeight(graph(true), 4000, 900)).toBe(GRAPH_MAX_HEIGHT)
     expect(fitGraphHeight(graph(false), 1400, 500)).toBe(500)
     expect(fitGraphHeight({ series: [{ type: "bar" }] }, 1400, 500)).toBe(500)
+  })
+})
+
+describe("figure colourings", () => {
+  const carrier = (value: string, dimension = "carrier") => ({ dimension, value })
+  const sector = (value: string) => ({ dimension: "sector", value })
+  const flowSpec = (): FigureSpec => ({
+    version: 1,
+    option: {
+      colorings: ["carrier", "sector"],
+      coloring: "carrier",
+      series: [
+        {
+          type: "sankey",
+          amounts: false,
+          data: [
+            { name: "wind", value: 1, colorKey: carrier("wind"), nameKey: carrier("wind"), colorKeys: { carrier: carrier("wind"), sector: sector("Power") } },
+            { name: "AC load", value: 1, colorKey: carrier("AC"), nameKey: carrier("AC"), colorKeys: { carrier: carrier("AC"), sector: sector("Power") } },
+            { name: "AC", value: 2, colorKey: carrier("AC", "bus_carrier"), nameKey: carrier("AC", "bus_carrier"), colorKeys: { carrier: carrier("AC", "bus_carrier"), sector: sector("Power") } },
+          ],
+          links: [
+            { source: "wind", target: "AC", value: 1, colorKey: carrier("wind"), colorKeys: { carrier: carrier("wind"), sector: sector("Power") } },
+            { source: "AC", target: "AC load", value: 1, colorKey: carrier("AC"), colorKeys: { carrier: carrier("AC"), sector: sector("Power") } },
+          ],
+        },
+      ],
+    },
+  })
+  const colours: Record<string, string> = { wind: "#0000aa", AC: "#00aa00", Power: "#aa0000" }
+  const style: FigureStyle = {
+    colorFor: (name) => colours[name],
+    nameFor: (name, dimension) => (dimension === "carrier" || dimension === "bus_carrier" ? name.toUpperCase() : name),
+  }
+  type Bound = {
+    series: Array<{
+      data: Array<{ name: string; itemStyle?: { color?: string } }>
+      links: Array<{ lineStyle?: { color?: string } }>
+      label: { formatter: (p: { name?: string; value?: unknown }) => string }
+    }>
+  }
+
+  it("reads the colourings and the one an option opens in", () => {
+    expect(figureColorings(flowSpec().option)).toEqual({ options: ["carrier", "sector"], initial: "carrier" })
+    expect(figureColorings({ colorings: ["carrier"] })).toBeUndefined()
+    expect(figureColorings({ series: [] })).toBeUndefined()
+  })
+
+  it("recolours every node and flow by the chosen colouring and keeps their carrier names", () => {
+    const byCarrier = bindFigure(flowSpec(), style).option as unknown as Bound
+    expect(byCarrier.series[0].data.map((d) => d.itemStyle?.color)).toEqual(["#0000aa", "#00aa00", "#00aa00"])
+    const bySector = bindFigure(flowSpec(), style, { coloring: "sector" }).option as unknown as Bound
+    const [series] = bySector.series
+    expect(series.data.map((d) => d.itemStyle?.color)).toEqual(["#aa0000", "#aa0000", "#aa0000"])
+    expect(series.links.map((l) => l.lineStyle?.color)).toEqual(["#aa0000", "#aa0000"])
+    // named by the carrier, the suffix kept, and no amount row on a uniform sankey
+    expect(series.label.formatter({ name: "wind", value: 1 })).toBe("WIND")
+    expect(series.label.formatter({ name: "AC load", value: 1 })).toBe("AC load")
+    expect(series.label.formatter({ name: "AC", value: 2 })).toBe("AC")
+  })
+
+  it("ignores a colouring the option does not offer", () => {
+    const bound = bindFigure(flowSpec(), style, { coloring: "network" }).option as unknown as Bound
+    expect(bound.series[0].data[0].itemStyle?.color).toBe("#0000aa")
   })
 })

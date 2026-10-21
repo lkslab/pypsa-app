@@ -17,6 +17,7 @@ from pypsa_app.backend.schemas.charts import (
     CapacityMapQuery,
     ChartDefinition,
     ConversionGraphQuery,
+    ConversionSankeyQuery,
     CostTreemapQuery,
     EmissionsQuery,
     ResourceMapQuery,
@@ -123,6 +124,14 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             1,
         )
     },
+    "conversion_sankey": {
+        "conversion_sankey": FormRule(
+            "What converts into what in one network as a sankey: supply into "
+            "bus carriers, through the conversions, out to storage and demand, "
+            "every flow one width; coloured by carrier or by sector.",
+            1,
+        )
+    },
     "emissions": {
         "emissions": FormRule(
             "Carbon emissions of one network by source: sources as bars largest "
@@ -148,6 +157,7 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "cost_treemap": CostTreemapQuery,
     "capacity_map": CapacityMapQuery,
     "conversion_graph": ConversionGraphQuery,
+    "conversion_sankey": ConversionSankeyQuery,
     "emissions": EmissionsQuery,
     "resource_map": ResourceMapQuery,
 }

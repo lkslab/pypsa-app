@@ -39,6 +39,7 @@ export const SPECIAL_SOURCES: readonly string[] = [
   "cost_treemap",
   "capacity_map",
   "conversion_graph",
+  "conversion_sankey",
   "emissions",
   "resource_map",
 ]

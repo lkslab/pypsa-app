@@ -11,6 +11,7 @@ from pypsa_app.backend.services.charts.sources import (
     attribute,
     capacity_map,
     conversion_graph,
+    conversion_sankey,
     cost_treemap,
     emissions,
     sankey,
@@ -31,6 +32,7 @@ _BUILTIN: tuple[ChartSource, ...] = (
     cost_treemap.SOURCE,
     capacity_map.SOURCE,
     conversion_graph.SOURCE,
+    conversion_sankey.SOURCE,
     emissions.SOURCE,
 )
 

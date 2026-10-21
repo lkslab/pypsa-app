@@ -69,6 +69,53 @@ def find_cycle(edges: list[Edge]) -> list[Edge] | None:
     return None
 
 
+def feedback_arcs(edges: list[Edge]) -> set[tuple[str, str]]:
+    """The `(source, target)` pairs that run backwards in a node order with
+    few of them: without them `edges` form a DAG.
+
+    The greedy order of Eades, Lin and Smyth: sinks peel off to the end, sources
+    to the front, and of the rest the node with the most outflow over inflow
+    goes next. Ties go to the order the nodes first appear in `edges`. Where
+    every flow weighs the same this cuts loops where they run back (a fuel
+    cell into the grid), not wherever the names sort first.
+    """
+    nodes = list(dict.fromkeys(n for e in edges for n in (e.source, e.target)))
+    out: dict[str, set[str]] = {n: set() for n in nodes}
+    into: dict[str, set[str]] = {n: set() for n in nodes}
+    for e in edges:
+        if e.source != e.target:
+            out[e.source].add(e.target)
+            into[e.target].add(e.source)
+    left = dict.fromkeys(nodes)
+    head: list[str] = []
+    tail: list[str] = []
+
+    def drop(node: str) -> None:
+        del left[node]
+        for nxt in out[node]:
+            into[nxt].discard(node)
+        for prev in into[node]:
+            out[prev].discard(node)
+
+    while left:
+        while sinks := [n for n in left if not out[n]]:
+            for n in sinks:
+                tail.insert(0, n)
+                drop(n)
+        while sources := [n for n in left if not into[n]]:
+            for n in sources:
+                head.append(n)
+                drop(n)
+        if left:
+            pick = max(left, key=lambda n: len(out[n]) - len(into[n]))
+            head.append(pick)
+            drop(pick)
+    position = {n: i for i, n in enumerate(head + tail)}
+    return {
+        (e.source, e.target) for e in edges if position[e.source] >= position[e.target]
+    }
+
+
 def break_cycles(edges: list[Edge]) -> tuple[list[Edge], list[Edge], list[str]]:
     """`edges` with every loop cut at its weakest edge, the cut edges as the
     return arcs to draw, and a note per loop.
