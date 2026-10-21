@@ -177,3 +177,37 @@ def test_connected_sectors_sit_nearer_than_unconnected_ones() -> None:
 
     assert gap("Power", "Hydrogen") < gap("Power", "Fuels")
     assert gap("Power", "Hydrogen") < gap("Hydrogen", "Fuels")
+
+
+def _star(leaves: int) -> Topology:
+    """One hub with `leaves` generators on it: the crowded case around AC."""
+    return Topology(buses=["AC"], generators=[(f"g{i}", "AC") for i in range(leaves)])
+
+
+def test_leaves_around_a_busy_hub_keep_a_hoverable_distance() -> None:
+    drawn, _ = conversion_graph(_star(30))
+    nodes = _drawn_nodes(_series(drawn.option))
+    points = [(n["x"], n["y"]) for n in nodes]
+    nearest = min(
+        ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+        for i, a in enumerate(points)
+        for b in points[i + 1 :]
+    )
+    # the push-apart holds `_MIN_SEP` in layout units; the fit to the card
+    # width only shrinks it by the layout's own scale
+    ellipse = _series(drawn.option)["sectors"][0]
+    scale = (2 * ellipse["rx"]) / graph._WIDTH
+    assert nearest >= 0.9 * graph._MIN_SEP * min(1.0, scale) / 2
+
+
+def test_the_layout_is_scaled_alike_both_ways_and_the_card_follows_it() -> None:
+    topology, sectors = _sector_topology()
+    drawn, _ = conversion_graph(topology, sectors)
+    series = _series(drawn.option)
+    frame = [n for n in series["data"] if n["kind"] == FRAME_KIND]
+    width = frame[1]["x"] - frame[0]["x"]
+    height = frame[1]["y"] - frame[0]["y"]
+    assert series["preserveAspect"] is True
+    drawn_width = graph._WIDTH - 2 * graph._SIDE
+    expected = height * drawn_width / width + graph._TOP + graph._BOTTOM
+    assert abs(drawn.height - min(max(expected, 240), 960)) <= 1

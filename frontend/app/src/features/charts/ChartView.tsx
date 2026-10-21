@@ -53,6 +53,12 @@ function useMapsRegistered(maps: BoundFigure["maps"] | undefined): { ready: bool
   return { ready: names === "" || registered === names, error }
 }
 
+/** Whether the figure zooms and pans (the conversion graph), so its area needs a visible frame. */
+function roams(option: EChartsOption): boolean {
+  const series = Array.isArray(option.series) ? option.series : option.series ? [option.series] : []
+  return series.some((s) => (s as { roam?: unknown }).roam === true || (s as { roam?: unknown }).roam === "move")
+}
+
 export function ChartView({
   projectId,
   definition,
@@ -102,7 +108,10 @@ export function ChartView({
         </div>
       )}
       {!failure && option && mapsReady && (
-        <div style={{ height }}>
+        <div
+          style={{ height }}
+          className={cn(roams(option) && "overflow-hidden rounded-lg border border-border bg-muted/40")}
+        >
           <EChart option={option} layout={false} onInit={setChart} />
         </div>
       )}

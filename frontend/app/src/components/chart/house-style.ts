@@ -267,8 +267,9 @@ function styleGraph(series: Obj, theme: ChartTheme): void {
       ...node,
       itemStyle: {
         ...itemStyle,
+        // a component node is its sector's hue lightened, edged in the full hue
         ...(color ? { color: tinted(color, theme.surface) } : {}),
-        borderColor: theme.ink,
+        borderColor: color ?? theme.ink,
         borderWidth: MARK,
       },
     }

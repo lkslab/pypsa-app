@@ -231,7 +231,8 @@ describe("applyHouseStyle", () => {
     expect(hub.itemStyle).toEqual({ color: "#2563a6", borderColor: theme.surface, borderWidth: HUB_RING })
     // the hub's name a step larger and in medium weight, its compiler-set side kept
     expect(hub.label).toEqual({ position: "left", fontFamily: CHART_FONT, fontSize: FONT_SIZE + 1, fontWeight: EMPHASIS, color: theme.ink, ...halo })
-    expect(component.itemStyle).toEqual({ color: tinted("#2563a6", theme.surface), borderColor: theme.ink, borderWidth: MARK })
+    // a component edged in its own sector hue, not the ink
+    expect(component.itemStyle).toEqual({ color: tinted("#2563a6", theme.surface), borderColor: "#2563a6", borderWidth: MARK })
     expect(frame).toEqual({ name: "​0", kind: "frame", symbolSize: 0 })
     expect(graph.sectors).toEqual([{ name: "Power", cx: 1, cy: 2, rx: 3, ry: 4 }])
     expect(graph.sectorStyle).toEqual({

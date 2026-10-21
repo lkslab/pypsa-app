@@ -35,20 +35,33 @@ _SYMBOL: dict[str, tuple[str, int]] = {
 _SIDE_PORT_LENGTH = 2.0
 _WIDTH = 690
 _TOP = 8
+_SIDE = 8
 _BOTTOM = 8
 _LABEL_FLIP = 0.8
-_BASE_HEIGHT = 400
-_PER_NODE = 3.2
-_PER_SECTOR = 24
 # The sector layout, in nominal pixels before the fit to the card: the
 # distance nearest neighbours inside a sector sit apart, the room an ellipse
 # leaves around its nodes for their labels, the smallest ellipse, and the gap
 # between two ellipses.
-_PITCH = 46.0
+_PITCH = 58.0
 _PAD = 30.0
 _MIN_RX = 48.0
 _MIN_RY = 34.0
-_GAP = 24.0
+_GAP = 36.0
+# No two nodes of a sector closer than this, so the leaves around a busy hub
+# stay apart enough to hover one at a time; and the rounds the push-apart takes.
+_MIN_SEP = _PITCH
+_SPREAD_ROUNDS = 200
+# The rounds the sector packing takes to part overlapping ellipses.
+_PACK_ROUNDS = 400
+# A packed arrangement wider than this (width over height) is squeezed
+# sideways and packed again, so the sectors stack into the card's height
+# instead of shrinking to fit its width; each squeeze keeps this much of x.
+_TARGET_ASPECT = 1.15
+_SQUEEZE = 0.9
+_SQUEEZES = 12
+# The gap two packed sectors keep grows by this many `_GAP`s when no edge runs
+# between them, less the more edges do, so connected sectors stay nearer.
+_APART = 1.5
 # How much nearer two sectors sit for the edges between them (none: 1.6 times
 # the sum of their radii apart; many: just over 1).
 _PULL = 0.6
@@ -183,6 +196,36 @@ def _pitched(positions: dict[Key, Point]) -> dict[Key, Point]:
     return {k: (x * factor, y * factor) for k, (x, y) in positions.items()}
 
 
+def _spread(positions: dict[Key, Point]) -> dict[Key, Point]:
+    """`positions` pushed apart pairwise until no two sit under `_MIN_SEP`
+    (or the rounds run out). Two coincident nodes part along a fixed angle per
+    pair, so the layout stays deterministic."""
+    keys = sorted(positions)
+    points = [list(positions[k]) for k in keys]
+    for _ in range(_SPREAD_ROUNDS):
+        moved = False
+        for i in range(len(points)):
+            for j in range(i + 1, len(points)):
+                dx = points[j][0] - points[i][0]
+                dy = points[j][1] - points[i][1]
+                d = math.hypot(dx, dy)
+                if d >= _MIN_SEP:
+                    continue
+                if d < _COINCIDENT:
+                    angle = (i * 7 + j * 13) % 360 * math.pi / 180
+                    dx, dy, d = math.cos(angle), math.sin(angle), 1.0
+                push = (_MIN_SEP - d) / 2
+                ux, uy = dx / d, dy / d
+                points[i][0] -= ux * push
+                points[i][1] -= uy * push
+                points[j][0] += ux * push
+                points[j][1] += uy * push
+                moved = True
+        if not moved:
+            break
+    return {k: (p[0], p[1]) for k, p in zip(keys, points, strict=True)}
+
+
 def _at_origin(positions: dict[Key, Point]) -> tuple[dict[Key, Point], float, float]:
     """`positions` shifted to start at (0, 0), and their width and height."""
     xs = [p[0] for p in positions.values()]
@@ -207,7 +250,7 @@ def _local_layout(graph: Any, members: list[Key]) -> dict[Key, Point]:
             continue
         raw = nx.kamada_kawai_layout(sub.subgraph(part), weight="length")
         pitched = _pitched({k: (float(p[0]), float(p[1])) for k, p in raw.items()})
-        placed.append(_at_origin(pitched))
+        placed.append(_at_origin(_spread(pitched)))
     if len(placed) == 1:
         return placed[0][0]
     area = sum((w + _PITCH) * (h + _PITCH) for _, w, h in placed)
@@ -263,27 +306,111 @@ def _centres(
             graph.add_edge(a, b)
     raw = nx.kamada_kawai_layout(graph, dist=dist)
     centres = {s: (float(p[0]), float(p[1])) for s, p in raw.items()}
-    # Kamada-Kawai rescales to the unit box: find the one factor that keeps
-    # every pair of ellipses `_GAP` apart along the line between them.
-    factor = 1.0
+    return _packed(order, radii, between, centres)
+
+
+def _need(
+    radii: dict[str, tuple[float, float]],
+    between: dict[frozenset[str], int],
+    pair: tuple[str, str],
+    direction: Point,
+) -> float:
+    """How far apart the centres of a pair of sectors must sit along
+    `direction` for their ellipses to keep their gap: `_GAP`, widened for a
+    pair with few edges between them."""
+    a, b = pair
+    dx, dy = direction
+    edges = between.get(frozenset(pair), 0)
+    gap = _GAP * (1 + _APART / (1 + edges))
+    return _radius_along(*radii[a], dx, dy) + _radius_along(*radii[b], dx, dy) + gap
+
+
+def _packed(
+    order: list[str],
+    radii: dict[str, tuple[float, float]],
+    between: dict[frozenset[str], int],
+    centres: dict[str, Point],
+) -> dict[str, Point]:
+    """`centres` scaled out of Kamada-Kawai's unit box by the median pair's
+    need, then pushed apart pair by pair until no two ellipses come within
+    `_GAP`. Only the pairs that overlap move, so the sectors pack close
+    instead of all spreading by the tightest pair's factor."""
+    factors: list[float] = []
+    points = {s: [x, y] for s, (x, y) in centres.items()}
     for i, a in enumerate(order):
         for b in order[i + 1 :]:
-            dx = centres[b][0] - centres[a][0]
-            dy = centres[b][1] - centres[a][1]
+            dx = points[b][0] - points[a][0]
+            dy = points[b][1] - points[a][1]
             d = math.hypot(dx, dy)
             if d < _COINCIDENT:
+                points[b][0] += 1.0
                 dx, d = 1.0, 1.0
-                centres[b] = (centres[a][0] + 1.0, centres[a][1])
-            need = _radius_along(*radii[a], dx, dy) + _radius_along(*radii[b], dx, dy)
-            factor = max(factor, (need + _GAP) / d)
-    return {s: (x * factor, y * factor) for s, (x, y) in centres.items()}
+            factors.append(_need(radii, between, (a, b), (dx, dy)) / d)
+    factors.sort()
+    scale = factors[len(factors) // 2]
+    for p in points.values():
+        p[0] *= scale
+        p[1] *= scale
+    _part(order, radii, between, points)
+    for _ in range(_SQUEEZES):
+        if _aspect(order, radii, points) <= _TARGET_ASPECT:
+            break
+        for p in points.values():
+            p[0] *= _SQUEEZE
+        _part(order, radii, between, points)
+    return {s: (p[0], p[1]) for s, p in points.items()}
+
+
+def _aspect(
+    order: list[str],
+    radii: dict[str, tuple[float, float]],
+    points: dict[str, list[float]],
+) -> float:
+    """Width over height of the ellipses at `points`."""
+    width = max(points[s][0] + radii[s][0] for s in order) - min(
+        points[s][0] - radii[s][0] for s in order
+    )
+    height = max(points[s][1] + radii[s][1] for s in order) - min(
+        points[s][1] - radii[s][1] for s in order
+    )
+    return width / (height or 1.0)
+
+
+def _part(
+    order: list[str],
+    radii: dict[str, tuple[float, float]],
+    between: dict[frozenset[str], int],
+    points: dict[str, list[float]],
+) -> None:
+    """Push overlapping ellipse pairs apart in place, half the deficit each."""
+    for _ in range(_PACK_ROUNDS):
+        moved = False
+        for i, a in enumerate(order):
+            for b in order[i + 1 :]:
+                dx = points[b][0] - points[a][0]
+                dy = points[b][1] - points[a][1]
+                d = math.hypot(dx, dy)
+                if d < _COINCIDENT:
+                    dx, dy, d = 1.0, 0.0, 1.0
+                deficit = _need(radii, between, (a, b), (dx, dy)) - d
+                if deficit <= 0:
+                    continue
+                ux, uy = dx / d, dy / d
+                points[a][0] -= ux * deficit / 2
+                points[a][1] -= uy * deficit / 2
+                points[b][0] += ux * deficit / 2
+                points[b][1] += uy * deficit / 2
+                moved = True
+        if not moved:
+            break
 
 
 def _layout(
-    keys: list[Key], edges: list[Edge], sectors: Mapping[Key, str], *, aspect: float
-) -> tuple[dict[Key, Point], list[Ellipse]]:
-    """Every node's position and every sector's ellipse, fitted to `_WIDTH`
-    across and the card's aspect."""
+    keys: list[Key], edges: list[Edge], sectors: Mapping[Key, str]
+) -> tuple[dict[Key, Point], list[Ellipse], int]:
+    """Every node's position and every sector's ellipse, scaled alike in both
+    directions to `_WIDTH` across, and the card height that keeps the layout's
+    own proportions (the client fits the view without distorting it)."""
     graph: Any = nx.Graph()
     graph.add_nodes_from(keys)
     between: dict[frozenset[str], int] = {}
@@ -313,8 +440,7 @@ def _layout(
     right = max(centres[s][0] + radii[s][0] for s in order)
     top = min(centres[s][1] - radii[s][1] for s in order)
     bottom = max(centres[s][1] + radii[s][1] for s in order)
-    scale_x = _WIDTH / ((right - left) or 1.0)
-    scale_y = (_WIDTH / aspect) / ((bottom - top) or 1.0)
+    scale_x = scale_y = _WIDTH / ((right - left) or 1.0)
     positions = {
         k: (round((x - left) * scale_x, 1), round((y - top) * scale_y, 1))
         for k, (x, y) in placed.items()
@@ -329,7 +455,12 @@ def _layout(
         )
         for sector in order
     ]
-    return positions, ellipses
+    # the frame's room for the sector names widens and heightens what is fitted
+    framed_w = _WIDTH + _FRAME_PAD_LEFT
+    framed_h = (bottom - top) * scale_y + _FRAME_PAD_TOP
+    drawn_w = _WIDTH - 2 * _SIDE
+    height = clamp_height(framed_h * drawn_w / framed_w + _TOP + _BOTTOM)
+    return positions, ellipses, height
 
 
 def _capped(keys: list[Key], edges: list[Edge]) -> tuple[list[Key], list[Edge]]:
@@ -396,13 +527,7 @@ def conversion_graph(
         else []
     )
     sector_of_key = {key: (sectors or {}).get(key) or OTHER for key in keys}
-    sector_count = len(set(sector_of_key.values()))
-    height = clamp_height(
-        _BASE_HEIGHT + _PER_NODE * len(keys) + _PER_SECTOR * sector_count
-    )
-    positions, ellipses = _layout(
-        keys, edges, sector_of_key, aspect=_WIDTH / (height - _TOP - _BOTTOM)
-    )
+    positions, ellipses, height = _layout(keys, edges, sector_of_key)
     names = _names(keys)
     items: list[dict[str, Any]] = []
     for key in keys:
@@ -436,10 +561,13 @@ def conversion_graph(
                 "name": "conversions",
                 "layout": "none",
                 "roam": True,
+                # fit the view alike both ways: a card narrower than `_WIDTH`
+                # shrinks the graph instead of squeezing it sideways
+                "preserveAspect": True,
                 "scaleLimit": {"min": 0.6, "max": 4},
                 "top": _TOP,
-                "left": 8,
-                "right": 8,
+                "left": _SIDE,
+                "right": _SIDE,
                 "bottom": _BOTTOM,
                 "data": items,
                 "links": [
