@@ -128,6 +128,40 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
 )
 
 
+class InputCase(NamedTuple):
+    """One input chart to draw: its source and form, and the query over the
+    input fixture (`tests/fixtures/inputs/demo`, a Schleswig-Holstein slice)."""
+
+    name: str
+    source: str
+    form: str
+    query: dict[str, Any]
+
+
+_SH = {"bbox": [7.5, 53.2, 11.6, 55.3]}
+
+INPUT_CASES: tuple[InputCase, ...] = (
+    InputCase(
+        "resource-map-co2-model",
+        "resource_map",
+        "map",
+        {"layer": "co2_storage", "run": "demo"},
+    ),
+    InputCase(
+        "resource-map-co2-window",
+        "resource_map",
+        "map",
+        {"layer": "co2_storage", "run": "demo", "window": _SH, "regions": True},
+    ),
+    InputCase(
+        "resource-map-salt-caverns",
+        "resource_map",
+        "map",
+        {"layer": "salt_caverns", "run": "demo", "window": _SH, "regions": True},
+    ),
+)
+
+
 class SweepCase(NamedTuple):
     """One chart to draw over every corpus record: source, form and a query
     that names nothing record-specific."""

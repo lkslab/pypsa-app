@@ -104,12 +104,15 @@ export function chartStyle(chart: Pick<ChartRenderResponse, "networks" | "spec">
       if (dimension === NETWORK_DIMENSION) return networkSlot(name) ?? slotColor(dimension, name)
       // a sector is one hue in every chart; a name outside the vocabulary takes Other's grey
       if (dimension === SECTOR_DIMENSION) return theme.sectors[name] ?? theme.sectors.Other ?? theme.steelLight
+      // a spec may style its own categories (an input layer's kinds) the way a record styles carriers
+      const own = records[name]?.color
+      if (validColor(own)) return isDark ? liftForDark(own) : own
       return slotColor(dimension, name)
     },
     nameFor: (name, dimension) => {
       if (dimension === NETWORK_DIMENSION) return networkNames.get(name) ?? name
       if (dimension === undefined || CARRIER_DIMENSIONS.has(dimension)) return carrierName(name)
-      return name
+      return records[name]?.nice_name || name
     },
   }
 }

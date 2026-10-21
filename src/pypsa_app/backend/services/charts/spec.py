@@ -12,7 +12,7 @@ from pypsa_app.backend.schemas.charts import ChartData
 
 # The render cache key carries this. Bump it whenever any compiler or source
 # changes its output, so cached renders from the old engine are never served.
-ENGINE_SALT = "10"
+ENGINE_SALT = "11"
 
 
 class ChartRenderError(DomainError):

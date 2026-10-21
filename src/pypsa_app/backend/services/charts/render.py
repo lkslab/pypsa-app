@@ -1,4 +1,5 @@
-"""Rendering a chart definition: records from its networks, through the cache."""
+"""Rendering a chart definition: records from its networks (or the run's files
+for an input source), through the cache."""
 
 from __future__ import annotations
 
@@ -7,19 +8,25 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.errors import NotFoundError
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.schemas.charts import (
     ChartLint,
     ChartNetwork,
     ChartRenderResponse,
 )
-from pypsa_app.backend.services.charts.cache import cached_spec
+from pypsa_app.backend.services.charts.cache import cached_file_spec, cached_spec
 from pypsa_app.backend.services.charts.compilers.facets import MAX_PANELS
 from pypsa_app.backend.services.charts.definition import (
+    needs_networks,
     parse_definition,
     query_model,
 )
 from pypsa_app.backend.services.charts.directive import chart_directive
-from pypsa_app.backend.services.charts.registry import render_definition
+from pypsa_app.backend.services.charts.registry import (
+    input_files,
+    render_definition,
+    render_input,
+)
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import default_title
 from pypsa_app.backend.services.networks.store import network_name, optional_network
@@ -42,6 +49,7 @@ __all__ = [
     "render_cached",
     "render_chart",
     "render_chart_response",
+    "render_input_cached",
     "resolve_records",
 ]
 
@@ -141,11 +149,23 @@ def render_cached(
     )
 
 
+def render_input_cached(definition: ChartDefinition, workdir: Path) -> ChartSpec:
+    """`render_input` through the cache, keyed on the files the source reads."""
+    files = input_files(definition, workdir)
+    return cached_file_spec(
+        cache_dump(definition), files, lambda: render_input(definition, workdir)
+    )
+
+
 def render_chart(project: Project, definition: ChartDefinition) -> RenderedChart:
     """The definition's spec and its networks' current names.
 
-    Names are read after the cache, so a rename never serves a stale one.
+    Names are read after the cache, so a rename never serves a stale one. An
+    input definition reads the project's workdir instead and names no network.
     """
+    if not needs_networks(definition.source, definition.form):
+        spec = render_input_cached(definition, project_dir(project))
+        return RenderedChart(definition=definition, spec=spec, networks=[])
     paths, records = resolve_records(project, definition)
     spec = render_cached(definition, records, paths)
     return RenderedChart(

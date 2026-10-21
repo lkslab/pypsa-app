@@ -21,12 +21,16 @@ from pypsa_app.backend.services.charts.definition import (
     FORMS,
     AttributeForm,
     StatisticsForm,
+    parse_definition,
 )
+from pypsa_app.backend.services.charts.registry import render_input
 from recordstats.errors import RecordStatsError
 from tests.charts.gallery_cases import (
     GALLERY_CASES,
+    INPUT_CASES,
     SWEEP_CASES,
     GalleryCase,
+    InputCase,
     SweepCase,
 )
 from tests.charts.helpers import interim_profile, render_spec
@@ -79,8 +83,9 @@ def _check_spec(spec: dict[str, Any], *, zero_ok: bool = False) -> str:
     """The flat assertions on a rendered spec; returns its JSON payload."""
     payload = json.dumps(spec)  # raises on anything unserialisable
     series = spec["option"].get("series", [])
-    heatmap = bool(series) and all(s.get("type") == "heatmap" for s in series)
-    if heatmap:
+    # a heatmap, or a shaded map, colours through its visualMap's ramp
+    shaded = bool(series) and all(s.get("type") in {"heatmap", "map"} for s in series)
+    if shaded and "visualMap" in spec["option"]:
         assert spec["option"]["visualMap"]["colorKey"]
     else:
         assert series
@@ -122,6 +127,27 @@ def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
                 {"id": n, "name": f"Network {chr(ord('A') + i)}"}
                 for i, n in enumerate(f.networks)
             ],
+            "spec": json.loads(payload),
+        }
+        _write_doc(out, case.name, doc)
+
+
+_INPUT_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "inputs" / "demo"
+
+
+@pytest.mark.parametrize("case", INPUT_CASES, ids=lambda c: c.name)
+def test_input_case_renders(case: InputCase) -> None:
+    """An input case draws the run files of the input fixture, no network."""
+    definition = parse_definition(case.source, case.form, case.query, [])
+    spec = render_input(definition, _INPUT_FIXTURE).model_dump()
+    payload = _check_spec(spec)
+    out = os.environ.get("CHART_GALLERY_DIR")
+    if out:
+        doc = {
+            "case": case.name,
+            "source": case.source,
+            "form": case.form,
+            "networks": [],
             "spec": json.loads(payload),
         }
         _write_doc(out, case.name, doc)
@@ -170,8 +196,10 @@ def test_sweep_case_renders(
 
 
 def test_every_source_and_form_has_a_case() -> None:
-    """Each `(source, form)` of the compatibility table renders a fixture network."""
-    assert {(c.source, c.form) for c in GALLERY_CASES} == {
+    """Each `(source, form)` of the compatibility table renders a fixture
+    network, or the input fixture's run files."""
+    cases: list[GalleryCase | InputCase] = [*GALLERY_CASES, *INPUT_CASES]
+    assert {(c.source, c.form) for c in cases} == {
         (source, form) for source, forms in FORMS.items() for form in forms
     }
 
@@ -182,7 +210,8 @@ def test_form_literals_equal_the_table() -> None:
 
 
 def test_case_names_are_unique() -> None:
-    names = [c.name for c in GALLERY_CASES]
+    cases: list[GalleryCase | InputCase] = [*GALLERY_CASES, *INPUT_CASES]
+    names = [c.name for c in cases]
     assert len(names) == len(set(names))
 
 

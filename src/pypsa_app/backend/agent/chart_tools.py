@@ -36,7 +36,7 @@ async def list_chart_sources_impl(deps: TurnDeps) -> dict[str, Any]:
 async def create_chart_impl(
     deps: TurnDeps,
     source: str,
-    networks: list[str],
+    networks: list[str] | None = None,
     query: dict[str, Any] | None = None,
     form: str | None = None,
     facet: str | None = None,
@@ -53,7 +53,7 @@ async def create_chart_impl(
                     source=source,
                     form=form,
                     query=query or {},
-                    networks=networks,
+                    networks=networks or [],
                     facet=facet,
                 ),
             ),
@@ -84,7 +84,7 @@ async def list_chart_sources(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
 async def create_chart(
     ctx: RunContext[TurnDeps],
     source: str,
-    networks: list[str],
+    networks: list[str] | None = None,
     query: dict[str, Any] | None = None,
     form: str | None = None,
     facet: str | None = None,
@@ -93,7 +93,9 @@ async def create_chart(
     the networks it draws.
 
     `networks` are record paths from list_networks, in the order the chart
-    draws them. `form` defaults to the source's own; list_chart_sources says
+    draws them; an input source (needs_networks false in list_chart_sources,
+    e.g. resource_map) draws a run's input files instead and takes none, its
+    query names the run. `form` defaults to the source's own; list_chart_sources says
     which forms a source draws. A refusal names the field or rule to change;
     fix the arguments and call again. Nothing is stored: the result's
     `directive` is the whole chart (source, form, networks, query), a

@@ -358,6 +358,26 @@ function fitSankeyLabels(
 }
 
 /** Whether any data item (or a treemap child of one) names its own colorKey. */
+/** The width the graph compiler lays a conversion graph out for (`compilers/graph.py: _WIDTH`). */
+export const GRAPH_LAYOUT_WIDTH = 690
+/** The room the graph compiler leaves above, below and beside the view. */
+const GRAPH_MARGIN = 16
+/** The tallest a graph's card grows to on a wide screen. */
+export const GRAPH_MAX_HEIGHT = 1100
+
+/**
+ * The card height for a graph that keeps its proportions (`preserveAspect`):
+ * the compiler sized it for `GRAPH_LAYOUT_WIDTH`, so a wider card grows taller
+ * in step and the graph fills the width instead of sitting between two empty
+ * bands. Other figures keep `height`.
+ */
+export function fitGraphHeight(option: Record<string, unknown>, width: number, height: number): number {
+  const keepsAspect = asList<SeriesEntry>(option.series).some((s) => s?.type === "graph" && s.preserveAspect === true)
+  if (!keepsAspect || width <= GRAPH_LAYOUT_WIDTH) return height
+  const grown = GRAPH_MARGIN + ((height - GRAPH_MARGIN) * (width - GRAPH_MARGIN)) / (GRAPH_LAYOUT_WIDTH - GRAPH_MARGIN)
+  return Math.round(Math.min(GRAPH_MAX_HEIGHT, grown))
+}
+
 /** A graph past this many nodes shows only its hubs' and sectors' names at rest. */
 export const LABELS_AT_REST = 60
 
@@ -671,6 +691,12 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
   for (const entry of asList<Styled>(option.series)) {
     if (entry.type === "sankey") tint(entry, "label", theme.ink)
     if (entry.type === "treemap") themeTreemap(entry, theme)
+    // Polygons of a map series part on a hairline of the card ground.
+    if (entry.type === "map") {
+      const item = (entry.itemStyle ?? {}) as Styled
+      if (item.borderColor === undefined) item.borderColor = theme.surface
+      entry.itemStyle = item
+    }
   }
   for (const map of asList<Styled & { colorKey?: ColorKey }>(option.visualMap)) {
     const ramp = map.colorKey?.value === "diverging" ? theme.diverging : theme.sequential
@@ -755,7 +781,13 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       colourItems(entry.data, colorFor, entry.type === "treemap")
     } else if (entry.name && !hasOwnColor(entry)) {
       const color = entry.colorKey ? colorFor(entry.colorKey.value, entry.colorKey.dimension) : colorFor(entry.name)
-      if (color) {
+      if (color && entry.type === "map") {
+        // A map series fills its regions with `color` and the rest of its map with `areaColor`, and
+        // the legend swatch reads `color`; one drawn hollow (its own areaColor) takes the hue on its border.
+        const style = (entry.itemStyle ?? {}) as { areaColor?: unknown; borderColor?: unknown }
+        if (style.areaColor === undefined) entry.itemStyle = { ...style, color, areaColor: color }
+        else entry.itemStyle = { ...style, color: style.areaColor, borderColor: style.borderColor ?? color }
+      } else if (color) {
         entry.itemStyle = { ...entry.itemStyle, color }
         if (entry.type === "line") {
           entry.lineStyle = { ...entry.lineStyle, color }
@@ -928,7 +960,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
 
   return {
     option: option as unknown as EChartsOption,
-    height: (spec.height ?? DEFAULT_FIGURE_HEIGHT) + legendExtra,
+    height: fitGraphHeight(option, width, spec.height ?? DEFAULT_FIGURE_HEIGHT) + legendExtra,
     legendHeight: legendExtra,
     maps,
   }

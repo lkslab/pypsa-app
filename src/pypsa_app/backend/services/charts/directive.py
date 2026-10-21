@@ -2,7 +2,8 @@
 
 A directive carries the whole definition (`source`, `form`, `networks`,
 `query`, `facet`), so a report needs no stored chart. `networks` and `query` are compact
-JSON, quoted so a path holding `}`, `,` or a quote survives the round trip.
+JSON, quoted so a path holding `}`, `,` or a quote survives the round trip. An
+input source's directive names no `networks`: its files are the query's run.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.charts.definition import FORMS
+from pypsa_app.backend.services.charts.definition import FORMS, needs_networks
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -58,7 +59,8 @@ def chart_directive(
     attrs: list[tuple[str, str]] = [("source", definition.source)]
     if len(FORMS[definition.source]) > 1:
         attrs.append(("form", definition.form))
-    attrs.append(("networks", _json(definition.networks)))
+    if needs_networks(definition.source, definition.form):
+        attrs.append(("networks", _json(definition.networks)))
     if definition.query:
         attrs.append(("query", _json(definition.query)))
     if definition.facet:

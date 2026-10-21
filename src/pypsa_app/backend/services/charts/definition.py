@@ -19,6 +19,7 @@ from pypsa_app.backend.schemas.charts import (
     ConversionGraphQuery,
     CostTreemapQuery,
     EmissionsQuery,
+    ResourceMapQuery,
     SankeyQuery,
     Source,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "AttributeForm",
     "FormRule",
     "StatisticsForm",
+    "needs_networks",
     "parse_definition",
     "query_model",
 ]
@@ -45,12 +47,17 @@ _TIME_NEEDED = 'Needs a time-resolved metric with groupby_time="none" or a step.
 
 @dataclass(frozen=True)
 class FormRule:
-    """One drawable form: what it is, its network bound and its time need."""
+    """One drawable form: what it is, its network bound and its time need.
+
+    An input form (`needs_networks=False`) reads a run's files and takes no
+    network at all.
+    """
 
     description: str
     max_networks: int
     needs_time: bool = False
     facets: bool = False
+    needs_networks: bool = True
 
 
 FORMS: dict[Source, dict[str, FormRule]] = {
@@ -123,6 +130,15 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             1,
         )
     },
+    "resource_map": {
+        "map": FormRule(
+            "Polygons of one input layer of a run on its land outline: CO2 "
+            "storage sites by kind, or salt caverns shaded by storage per km2; "
+            "framed on the whole model, a country, a model region or a bbox.",
+            0,
+            needs_networks=False,
+        )
+    },
 }
 
 _QUERY_MODELS: dict[Source, type[BaseModel]] = {
@@ -133,7 +149,13 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "capacity_map": CapacityMapQuery,
     "conversion_graph": ConversionGraphQuery,
     "emissions": EmissionsQuery,
+    "resource_map": ResourceMapQuery,
 }
+
+
+def needs_networks(source: Source, form: str) -> bool:
+    """Whether `(source, form)` draws networks, or a run's files."""
+    return FORMS[source][form].needs_networks
 
 
 def query_model(source: Source) -> type[BaseModel]:
@@ -171,7 +193,14 @@ def parse_definition(
     except ValidationError as err:
         raise ChartRenderError(_describe(source, err)) from err
     limit = forms[chosen].max_networks
-    if not networks:
+    if not forms[chosen].needs_networks:
+        if networks:
+            msg = (
+                f"source {source!r} draws a run's files, not a network; "
+                "leave networks empty and name the run in the query"
+            )
+            raise ChartRenderError(msg)
+    elif not networks:
         msg = f"source {source!r} needs at least one network"
         raise ChartRenderError(msg)
     if len(networks) > limit:

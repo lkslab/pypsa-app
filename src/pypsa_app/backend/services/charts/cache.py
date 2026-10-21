@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
-__all__ = ["cache_key", "cached_spec"]
+__all__ = ["cache_key", "cached_file_spec", "cached_spec", "file_version"]
 
 _MAX_ENTRIES = 256
 
@@ -89,7 +89,32 @@ def cached_spec(
         versions = [record_state(p) for p in record_paths]
     except OSError as exc:
         raise NetworkNotFoundError from exc
-    key = cache_key(definition_dump, record_paths, versions)
+    return _cached(definition_dump, record_paths, versions, compute)
+
+
+def file_version(path: Path) -> str:
+    """A plain file's version for the key: its size and mtime."""
+    stat = path.stat()
+    return f"{stat.st_size}:{stat.st_mtime_ns}"
+
+
+def cached_file_spec(
+    definition_dump: Mapping[str, Any],
+    files: Sequence[Path],
+    compute: Callable[[], ChartSpec],
+) -> ChartSpec:
+    """`cached_spec` for an input source: keyed on the files it reads, by
+    `file_version`, instead of on records."""
+    return _cached(definition_dump, files, [file_version(p) for p in files], compute)
+
+
+def _cached(
+    definition_dump: Mapping[str, Any],
+    paths: Sequence[Path],
+    versions: Sequence[str],
+    compute: Callable[[], ChartSpec],
+) -> ChartSpec:
+    key = cache_key(definition_dump, paths, versions)
     lru = _get_lru()
 
     hit = lru.get(key)

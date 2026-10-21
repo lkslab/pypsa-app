@@ -2527,7 +2527,8 @@ export interface components {
         };
         /**
          * CarrierStyle
-         * @description A record carrier's own `color` and `nice_name`, theme-free.
+         * @description An id's own `color` and `nice_name`, theme-free: a record carrier's, or a
+         *     category of an input layer (a storage kind).
          */
         CarrierStyle: {
             /** Color */
@@ -2579,6 +2580,9 @@ export interface components {
         /**
          * ChartDefinition
          * @description A chart as data: the source, its form, the source's query and the networks.
+         *
+         *     An input source (`resource_map`) draws a run's files, not a network, and
+         *     carries an empty `networks`.
          */
         ChartDefinition: {
             /** Facet */
@@ -2595,7 +2599,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "emissions";
+            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "emissions" | "resource_map";
         };
         /**
          * ChartFormInfo
@@ -2610,6 +2614,11 @@ export interface components {
             max_networks: number;
             /** Name */
             name: string;
+            /**
+             * Needs Networks
+             * @default true
+             */
+            needs_networks: boolean;
             /** Needs Time */
             needs_time: boolean;
         };
@@ -2678,7 +2687,7 @@ export interface components {
             /** Form */
             form?: string | null;
             /** Networks */
-            networks: string[];
+            networks?: string[];
             /**
              * Project Id
              * Format: uuid

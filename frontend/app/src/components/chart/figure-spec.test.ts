@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { bindFigure, breakAtHyphens, LABELS_AT_REST, probeTooltip, type FigureSpec, type FigureStyle } from "./figure-spec"
+import { bindFigure, breakAtHyphens, LABELS_AT_REST, probeTooltip, type FigureSpec, type FigureStyle, fitGraphHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT } from "./figure-spec"
 import { formatQuantity } from "./format"
 import { AMOUNT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
@@ -592,6 +592,55 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(Object.keys(bindFigure(input, style).maps)).toEqual([hashed])
   })
 
+  it("fills a map series and its legend swatch with its colorKey, and only the border of a hollow one", () => {
+    const input = spec({
+      option: {
+        geo: { map: "land" },
+        series: [
+          { type: "map", map: "gas", name: "gas field", colorKey: { dimension: "kind", value: "gas field" }, data: [] },
+          {
+            type: "map",
+            map: "skipped",
+            name: "not counted",
+            colorKey: { dimension: "kind", value: "not counted" },
+            itemStyle: { areaColor: "rgba(0,0,0,0)", borderWidth: 0.5 },
+            data: [],
+          },
+        ],
+      },
+      datasets: {},
+      maps: { land: { type: "FeatureCollection", features: [] } },
+    })
+    const colorFor = (name: string) => ({ "gas field": "#e0577a", "not counted": "#e39aae" })[name]
+    const theme = {
+      categorical: ["#111111"],
+      sequential: ["#000000", "#ffffff"],
+      diverging: ["#000000", "#ffffff"],
+      ink: "#123456",
+      muted: "#888888",
+      grid: "#dddddd",
+      axis: "#cccccc",
+      land: "#eeeeee",
+      landBorder: "#bbbbbb",
+      surface: "#fafafa",
+      steel: "#9a9a9a",
+      steelLight: "#c9c9c9",
+      pale: "#e8e8e8",
+      accents: ["#111111"],
+      sectors: { Other: "#c9c9c9" },
+    }
+    const out = bindFigure(input, { colorFor, nameFor: (n) => n, theme }).option as {
+      series: Array<{ itemStyle: Record<string, unknown> }>
+    }
+    expect(out.series[0].itemStyle).toEqual({ color: "#e0577a", areaColor: "#e0577a", borderColor: "#fafafa" })
+    expect(out.series[1].itemStyle).toEqual({
+      areaColor: "rgba(0,0,0,0)",
+      borderWidth: 0.5,
+      color: "rgba(0,0,0,0)",
+      borderColor: "#e39aae",
+    })
+  })
+
   it("colours a graph's edges by the bus carrier they name", () => {
     const input = spec({
       option: {
@@ -890,5 +939,21 @@ describe("bindFigure colorKey and layout", () => {
     const out = bindFigure(input, plain).option as { yAxis: { name: string; axisLabel: { formatter: (v: number) => string } } }
     expect(out.yAxis.name).toBe("GWh")
     expect(out.yAxis.axisLabel.formatter(1000)).toBe("1")
+  })
+})
+
+describe("fitGraphHeight", () => {
+  const graph = (preserveAspect: boolean) => ({ series: [{ type: "graph", preserveAspect }] })
+
+  it("grows a proportion-keeping graph's card with a card wider than the layout width", () => {
+    expect(fitGraphHeight(graph(true), GRAPH_LAYOUT_WIDTH, 500)).toBe(500)
+    expect(fitGraphHeight(graph(true), 2 * GRAPH_LAYOUT_WIDTH - 16, 500)).toBe(16 + 2 * (500 - 16))
+    expect(fitGraphHeight(graph(true), 600, 500)).toBe(500)
+  })
+
+  it("caps the growth and leaves other figures alone", () => {
+    expect(fitGraphHeight(graph(true), 4000, 900)).toBe(GRAPH_MAX_HEIGHT)
+    expect(fitGraphHeight(graph(false), 1400, 500)).toBe(500)
+    expect(fitGraphHeight({ series: [{ type: "bar" }] }, 1400, 500)).toBe(500)
   })
 })

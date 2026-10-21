@@ -47,6 +47,17 @@ describe("parseChartAttrs", () => {
     expect(parseChartAttrs({ source: "statistics", networks: "[1]" }).problem).toBe("networks is not a list of paths")
     expect(parseChartAttrs({ source: "statistics", networks: "[]", query: "[" }).problem).toBe("query is not valid JSON")
   })
+
+  it("lets an input source go without networks", () => {
+    const parsed = parseChartAttrs({ source: "resource_map", query: '{"layer":"co2_storage","run":"demo"}' })
+    expect(parsed.problem).toBeNull()
+    expect(parsed.definition).toEqual({
+      source: "resource_map",
+      form: null,
+      query: { layer: "co2_storage", run: "demo" },
+      networks: [],
+    })
+  })
 })
 
 describe("canonicalJSON", () => {

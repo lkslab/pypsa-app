@@ -1310,7 +1310,7 @@
     "type": "object"
    },
    "CarrierStyle": {
-    "description": "A record carrier's own `color` and `nice_name`, theme-free.",
+    "description": "An id's own `color` and `nice_name`, theme-free: a record carrier's, or a\ncategory of an input layer (a storage kind).",
     "properties": {
      "color": {
       "anyOf": [
@@ -1454,7 +1454,7 @@
    },
    "ChartDefinition": {
     "additionalProperties": false,
-    "description": "A chart as data: the source, its form, the source's query and the networks.",
+    "description": "A chart as data: the source, its form, the source's query and the networks.\n\nAn input source (`resource_map`) draws a run's files, not a network, and\ncarries an empty `networks`.",
     "properties": {
      "facet": {
       "anyOf": [
@@ -1491,7 +1491,8 @@
        "cost_treemap",
        "capacity_map",
        "conversion_graph",
-       "emissions"
+       "emissions",
+       "resource_map"
       ],
       "title": "Source",
       "type": "string"
@@ -1524,6 +1525,11 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "needs_networks": {
+      "default": true,
+      "title": "Needs Networks",
+      "type": "boolean"
      },
      "needs_time": {
       "title": "Needs Time",
@@ -1726,8 +1732,7 @@
     },
     "required": [
      "project_id",
-     "source",
-     "networks"
+     "source"
     ],
     "title": "ChartRenderRequest",
     "type": "object"

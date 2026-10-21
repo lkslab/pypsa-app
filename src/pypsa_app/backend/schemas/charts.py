@@ -25,8 +25,12 @@ __all__ = [
     "CostTreemapQuery",
     "EmissionsQuery",
     "Encoding",
+    "ResourceLayer",
+    "ResourceMapQuery",
     "SankeyQuery",
     "Source",
+    "WindowBox",
+    "WindowRegion",
 ]
 
 Source = Literal[
@@ -37,11 +41,16 @@ Source = Literal[
     "capacity_map",
     "conversion_graph",
     "emissions",
+    "resource_map",
 ]
 
 
 class ChartDefinition(BaseModel):
-    """A chart as data: the source, its form, the source's query and the networks."""
+    """A chart as data: the source, its form, the source's query and the networks.
+
+    An input source (`resource_map`) draws a run's files, not a network, and
+    carries an empty `networks`.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -85,6 +94,60 @@ class CapacityMapQuery(BaseModel):
     )
     carrier: list[str] | None = Field(
         default=None, description="Keep only these carriers; unset keeps all."
+    )
+
+
+class WindowBox(BaseModel):
+    """A lon/lat window: west, south, east, north in degrees."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bbox: tuple[float, float, float, float] = Field(
+        description="[west, south, east, north] in degrees (EPSG:4326)."
+    )
+
+
+class WindowRegion(BaseModel):
+    """A window named by a shape of the run: a country code or a model region."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    region: str = Field(
+        min_length=1,
+        description="A country code of the run (DE, IT, ...) or the name of one "
+        "of its model regions (a bus name).",
+    )
+
+
+ResourceLayer = Literal["co2_storage", "salt_caverns"]
+
+
+class ResourceMapQuery(BaseModel):
+    """Which input layer to draw, from which run's files, over which window."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    layer: ResourceLayer = Field(
+        description=(
+            "co2_storage: geological CO2 storage sites (CO2Stop) as the run "
+            "reads them, coloured by kind; salt_caverns: salt structures fit "
+            "for hydrogen caverns, shaded by storage per km2."
+        )
+    )
+    run: str = Field(
+        default="",
+        max_length=200,
+        description="The run name whose resources/ folder holds the files; "
+        "empty for a run without a name.",
+    )
+    window: WindowBox | WindowRegion | None = Field(
+        default=None,
+        description="What the map frames: a bbox, a country or a model region; "
+        "unset frames the whole model.",
+    )
+    regions: bool = Field(
+        default=False,
+        description="Also draw the model region borders the layer is summed into.",
     )
 
 
@@ -165,7 +228,8 @@ class ColorKey(BaseModel):
 
 
 class CarrierStyle(BaseModel):
-    """A record carrier's own `color` and `nice_name`, theme-free."""
+    """An id's own `color` and `nice_name`, theme-free: a record carrier's, or a
+    category of an input layer (a storage kind)."""
 
     color: str | None = None
     nice_name: str | None = None
@@ -219,6 +283,7 @@ class ChartFormInfo(BaseModel):
     max_networks: int
     needs_time: bool
     facets: bool
+    needs_networks: bool = True
 
 
 class ChartSourceInfo(BaseModel):
@@ -242,7 +307,7 @@ class ChartRenderRequest(BaseModel):
     source: str = Field(..., min_length=1, max_length=64)
     form: str | None = None
     query: dict[str, Any] = Field(default_factory=dict)
-    networks: list[str]
+    networks: list[str] = Field(default_factory=list)
     facet: str | None = None
 
 

@@ -1,0 +1,213 @@
+"""The resource map: a run's input layer as polygons on its land outline."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+
+from pypsa_app.backend.schemas.charts import (
+    ChartDefinition,
+    ChartSpec,
+    ResourceMapQuery,
+)
+from pypsa_app.backend.services.charts.cache import cache_key, file_version
+from pypsa_app.backend.services.charts.definition import parse_definition
+from pypsa_app.backend.services.charts.directive import (
+    chart_directive,
+    directive_networks,
+    parse_chart_directives,
+)
+from pypsa_app.backend.services.charts.inputs.files import layer_files
+from pypsa_app.backend.services.charts.inputs.resource_map import SOURCE
+from pypsa_app.backend.services.charts.registry import input_files, render_input
+from pypsa_app.backend.services.charts.spec import ChartRenderError
+from pypsa_app.backend.services.charts.titles import default_title
+
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "inputs" / "demo"
+"""A Schleswig-Holstein slice of a Germany run's files, `resources/demo/` + `data/`."""
+
+SH = {"bbox": [7.5, 53.2, 11.6, 55.3]}
+
+
+def _render(**query: object) -> tuple[ChartDefinition, ChartSpec]:
+    definition = parse_definition("resource_map", None, {"run": "demo", **query}, [])
+    return definition, render_input(definition, FIXTURE)
+
+
+def test_co2_storage_draws_a_series_per_kind_over_the_land_outline() -> None:
+    definition, spec = _render(layer="co2_storage")
+    assert definition.form == "map"
+    assert definition.networks == []
+    option = spec.option
+    geo = option["geo"]
+    assert [g["map"] for g in geo] == ["outline"]  # a narrow window: no backdrop
+    names = [s["name"] for s in option["series"]]
+    assert names[0] == "not counted"  # hollow first, counted sites on top
+    assert set(names) <= {"not counted", "gas field", "oil field", "saline aquifer"}
+    assert set(spec.maps) == {"outline", *(f"layer:{n}" for n in names)}
+    for entry in option["series"]:
+        assert entry["type"] == "map"
+        assert entry["colorKey"] == {
+            "dimension": "storage_kind",
+            "value": entry["name"],
+        }
+        assert entry["boundingCoords"] == geo[0]["boundingCoords"]
+        assert entry["aspectScale"] == geo[0]["aspectScale"]
+        features = spec.maps[f"layer:{entry['name']}"]["features"]
+        assert [f["properties"]["name"] for f in features] == [
+            d["name"] for d in entry["data"]
+        ]
+    hollow = option["series"][0]
+    assert hollow["itemStyle"]["areaColor"] == "rgba(0,0,0,0)"
+    assert all(d["value"] is None for d in hollow["data"])
+    counted = [s for s in option["series"] if s["name"] != "not counted"]
+    assert all(d["value"] > 0 for s in counted for d in s["data"])
+    assert option["legend"]["data"] == names
+    assert spec.unit == "Mt CO₂"
+    assert spec.carriers["gas field"].nice_name == "Depleted gas field"
+    assert spec.data is not None
+    assert spec.data.columns == ["name", "kind", "value"]
+    assert len(spec.data.rows) == sum(len(s["data"]) for s in option["series"])
+    json.dumps(spec.model_dump(mode="json"))
+
+
+def test_the_window_frames_the_whole_model_by_default_with_its_aspect() -> None:
+    _, spec = _render(layer="co2_storage")
+    geo = spec.option["geo"][0]
+    (west, north), (east, south) = geo["boundingCoords"]
+    assert west < 7.5 < 11.6 < east
+    assert south < 53.5 < 55 < north
+    # a window at 54 N is narrower than ECharts' default 0.75
+    assert 0.55 < geo["aspectScale"] < 0.62
+    assert 240 <= spec.height <= 560
+
+
+def test_a_bbox_window_clips_and_a_region_names_a_country() -> None:
+    _, boxed = _render(layer="co2_storage", window={"bbox": [8.0, 53.5, 9.0, 54.5]})
+    (west, north), (east, south) = boxed.option["geo"][0]["boundingCoords"]
+    assert west < 8.0 < 9.0 < east
+    assert south < 53.5 < 54.5 < north
+    assert any("outside the window" in n for n in boxed.notes)
+    for name, collection in boxed.maps.items():
+        for feature in collection["features"]:
+            xs = [x for part in _rings(feature["geometry"]) for x, _ in part]
+            assert all(west - 1e-6 <= x <= east + 1e-6 for x in xs), name
+    _, country = _render(layer="co2_storage", window={"region": "DE"})
+    assert (
+        country.option["geo"][0]["boundingCoords"]
+        != boxed.option["geo"][0]["boundingCoords"]
+    )
+    with pytest.raises(ChartRenderError, match="no country or model region"):
+        _render(layer="co2_storage", window={"region": "XX"})
+
+
+def _rings(geometry: dict[str, Any]) -> list[list[list[float]]]:
+    if geometry["type"] == "Polygon":
+        return cast("list[list[list[float]]]", geometry["coordinates"])
+    return [ring for polygon in geometry["coordinates"] for ring in polygon]
+
+
+def test_regions_draw_as_borders_only_beneath_the_sites() -> None:
+    _, spec = _render(layer="co2_storage", regions=True)
+    geo = spec.option["geo"]
+    assert [g["map"] for g in geo] == ["outline", "regions"]
+    assert geo[1]["itemStyle"]["areaColor"] == "transparent"
+    assert spec.maps["regions"]["features"]
+
+
+def test_salt_caverns_shade_one_layer_by_storage_per_area() -> None:
+    _, spec = _render(layer="salt_caverns", window=SH)
+    option = spec.option
+    (series,) = option["series"]
+    assert series["name"] == "salt caverns"
+    assert "colorKey" not in series
+    assert all(d["value"] > 0 for d in series["data"])
+    ramp = option["visualMap"]
+    assert ramp["colorKey"] == {"dimension": "value", "value": "sequential"}
+    assert ramp["min"] == 0.0
+    assert ramp["unit"] == "GWh/km²"
+    assert "legend" not in option
+    assert spec.unit == "GWh/km²"
+    assert spec.carriers == {}
+    # the colour bar gets room under the map
+    assert option["geo"][0]["bottom"] > 8
+
+
+def test_a_missing_file_says_the_cluster_keeps_it(tmp_path: Path) -> None:
+    (tmp_path / "resources").mkdir()
+    with pytest.raises(ChartRenderError, match="not on this machine"):
+        layer_files(tmp_path, "", "co2_storage")
+    with pytest.raises(ChartRenderError, match="not a plain run name"):
+        layer_files(tmp_path, "../x", "co2_storage")
+
+
+def test_the_definition_takes_no_networks_and_its_directive_names_none() -> None:
+    definition = parse_definition("resource_map", None, {"layer": "co2_storage"}, [])
+    assert definition.query == {"layer": "co2_storage"}
+    directive = chart_directive(definition)
+    assert "networks" not in directive
+    (parsed,) = parse_chart_directives(directive)
+    assert parsed.attrs == {
+        "source": "resource_map",
+        "query": '{"layer":"co2_storage"}',
+    }
+    assert directive_networks(parsed.attrs) == []
+    assert default_title(definition) == "CO2 storage sites"
+    with pytest.raises(ChartRenderError, match="leave networks empty"):
+        parse_definition("resource_map", None, {"layer": "co2_storage"}, ["a.record"])
+    with pytest.raises(ChartRenderError, match="layer"):
+        parse_definition("resource_map", None, {}, [])
+
+
+def test_the_cache_keys_on_the_files_read(tmp_path: Path) -> None:
+    definition = ChartDefinition(
+        source="resource_map",
+        form="map",
+        query={"layer": "co2_storage", "run": "demo"},
+        networks=[],
+    )
+    files = input_files(definition, FIXTURE)
+    assert files == SOURCE.files(
+        ResourceMapQuery(layer="co2_storage", run="demo"), FIXTURE
+    )
+    assert files[0].name == "co2_sequestration_potentials.geojson"
+    before = cache_key({"q": 1}, files, [file_version(p) for p in files])
+    copy = tmp_path / "f.geojson"
+    copy.write_bytes(files[0].read_bytes())
+    stat = copy.stat()
+    os.utime(copy, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    touched = [file_version(copy), *(file_version(p) for p in files[1:])]
+    assert cache_key({"q": 1}, [copy, *files[1:]], touched) != before
+    time.sleep(0)  # keep the mtime arithmetic honest on fast filesystems
+
+
+def test_the_cli_writes_a_gallery_doc(tmp_path: Path) -> None:
+    from pypsa_app.backend.services.charts.inputs.resource_map import main
+
+    out = tmp_path / "doc.json"
+    main(
+        [
+            "--workdir",
+            str(FIXTURE),
+            "--run",
+            "demo",
+            "--layer",
+            "co2_storage",
+            "--bbox",
+            *(str(v) for v in SH["bbox"]),
+            "--regions",
+            "--case",
+            "co2-sh",
+            "--out",
+            str(out),
+        ]
+    )
+    doc = json.loads(out.read_text())
+    assert doc["case"] == "co2-sh"
+    assert doc["networks"] == []
+    assert doc["spec"]["source"] == "resource_map"

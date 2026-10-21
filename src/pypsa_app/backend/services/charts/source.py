@@ -51,3 +51,36 @@ class ChartSource(Protocol):
         for sources whose forms do not facet.
         """
         ...
+
+
+class InputSource(Protocol):
+    """A named way to read a run's input files into a drawing.
+
+    The sibling of `ChartSource` for the files a run reads rather than the
+    networks it writes: `render` gets the project workdir, and `files` names
+    what it will read so the cache can key on their versions.
+    """
+
+    @property
+    def name(self) -> Source:
+        """The registry key."""
+        ...
+
+    @property
+    def description(self) -> str:
+        """What the source reads, as the model and the UI read it."""
+        ...
+
+    @property
+    def query_model(self) -> type[BaseModel]:
+        """The query schema."""
+        ...
+
+    def files(self, query: BaseModel, workdir: Path) -> list[Path]:
+        """The files `render` would read for `query`, each existing, else a
+        `ChartRenderError` naming the missing one."""
+        ...
+
+    def render(self, form: str, query: BaseModel, workdir: Path) -> ChartSpec:
+        """Draw `query` as `form` from the run's files under `workdir`."""
+        ...

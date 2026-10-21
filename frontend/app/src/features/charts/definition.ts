@@ -30,8 +30,18 @@ const FRAME_KEYS = ["title", "subtitle", "caption", "credit", "width"] as const
 /** Every named directive attr, in the order the backend writes them: the definition's, then the frame's. */
 export const CHART_ATTRS = ["source", "form", "networks", "query", "facet", ...FRAME_KEYS] as const
 
+/** Sources that draw a run's input files, not networks; their directive names no `networks`. */
+export const INPUT_SOURCES: readonly string[] = ["resource_map"]
+
 /** Sources with one form, which is their own name; the directive leaves `form` off for them. */
-export const SPECIAL_SOURCES: readonly string[] = ["sankey", "cost_treemap", "capacity_map", "conversion_graph", "emissions"]
+export const SPECIAL_SOURCES: readonly string[] = [
+  "sankey",
+  "cost_treemap",
+  "capacity_map",
+  "conversion_graph",
+  "emissions",
+  "resource_map",
+]
 
 /** JSON with every object's keys sorted, so equal definitions share a cache key. */
 export function canonicalJSON(value: unknown): string {
@@ -63,14 +73,18 @@ export function parseChartAttrs(attrs: Record<string, string | null | undefined>
   const fail = (problem: string): ParsedChart => ({ definition: null, problem, frame })
 
   if (!attrs.source) return fail("no source")
-  let networks: unknown
-  try {
-    networks = JSON.parse(attrs.networks ?? "")
-  } catch {
-    return fail(attrs.networks ? "networks is not valid JSON" : "no networks")
-  }
-  if (!Array.isArray(networks) || !networks.every((n) => typeof n === "string")) {
-    return fail("networks is not a list of paths")
+  let networks: unknown = []
+  if (attrs.networks) {
+    try {
+      networks = JSON.parse(attrs.networks)
+    } catch {
+      return fail("networks is not valid JSON")
+    }
+    if (!Array.isArray(networks) || !networks.every((n) => typeof n === "string")) {
+      return fail("networks is not a list of paths")
+    }
+  } else if (!INPUT_SOURCES.includes(attrs.source)) {
+    return fail("no networks")
   }
   let query: unknown = {}
   if (attrs.query) {
