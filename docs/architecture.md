@@ -431,6 +431,7 @@ Input sources: charts of the files a run reads, not of the networks it writes.
 - `cells.py`: Weather-cell rasters of a run: the capacity factor and the land open to a technology, one value per 0.3° cutout cell inside a window.
 - `files.py`: Which run files each input layer reads, resolved inside the project workdir.
 - `grid.py`: The grid a run starts from: the lines, DC links and substations of its base network, and the model bus each substation folds into.
+- `netcdf.py`: One reader at a time for a run's netCDF files.
 - `osm.py`: The map context of a window from OpenStreetMap: coast and water, forest, built-up land, rivers, roads, rail, borders and towns.
 - `plants.py`: The existing power plants of a run, from its powerplantmatching list.
 - `profiles.py`: What each model region offers a renewable technology, as the model sees it.

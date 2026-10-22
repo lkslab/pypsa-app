@@ -23,6 +23,7 @@ import shapely
 import xarray as xr
 
 from pypsa_app.backend.services.charts.inputs.files import techs_of
+from pypsa_app.backend.services.charts.inputs.netcdf import NETCDF_LOCK
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
@@ -95,9 +96,10 @@ def open_share(files: LayerFiles, tech: str) -> xr.DataArray | None:
         return None
     total: xr.DataArray | None = None
     for path in paths:
-        matrix = _grid(xr.open_dataarray(path))
-        share = matrix.sum("bus") if "bus" in matrix.dims else matrix
-        share = share.load()
+        with NETCDF_LOCK, xr.open_dataarray(path) as raw:
+            matrix = _grid(raw)
+            share = matrix.sum("bus") if "bus" in matrix.dims else matrix
+            share = share.load()
         total = share if total is None else total + share.reindex_like(total).fillna(0)
     assert total is not None  # noqa: S101
     return total.clip(0.0, 1.0)
@@ -116,7 +118,8 @@ def capacity_cells(
     cell's open share from the availability matrix; the cells whose centre
     lies in `regions` (the run's onshore or offshore regions) or that hold any
     open land, so the raster stops at the run's edge."""
-    grid = _grid(xr.open_dataarray(files.data)).load()
+    with NETCDF_LOCK, xr.open_dataarray(files.data) as raw:
+        grid = _grid(raw).load()
     size = _size(grid)
     part = _inside(grid, window, size)
     share = open_share(files, tech)

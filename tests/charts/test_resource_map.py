@@ -598,6 +598,7 @@ def test_capacity_factor_by_region_fills_the_model_regions_under_five_bands(
         "Germany (DE0 7AC): 22.5% capacity factor, 4.0 GW could be built"
     )
     assert "not in the model" in items["DE0 8AC"]["tooltip"]["formatter"]
+    assert option["tooltip"]["confine"] is True  # the hover card stays in the column
     assert "label" not in items["DE0 8AC"]
     assert items["DE0 0AC"]["label"] == {"show": True, "formatter": "30"}
     features = spec.maps[series["map"]]["features"]

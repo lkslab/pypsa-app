@@ -275,3 +275,26 @@ def test_quantile_bands_spread_skewed_values_and_fall_back_when_flat() -> None:
     assert max(held) <= 3  # no band holds most regions
     assert cells.quantile_bands([5.0] * 10) == cells.bands([5.0] * 10)
     assert cells.quantile_bands([1.0, 2.0]) == cells.bands([1.0, 2.0])
+
+
+def test_the_readers_hold_up_under_parallel_renders(demo_run: Path) -> None:
+    """The api renders a report's maps in parallel threads; HDF5 is not
+    thread-safe, so the readers take turns (a race failed with HDF errors
+    and could take the process down)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    folder = demo_run / "resources" / "demo"
+    files = layer_files(demo_run, "demo", "capacity_factor", "onwind")
+    regions = _regions(demo_run)
+
+    def read(i: int) -> tuple[int, float]:
+        if i % 2:
+            drawn = cells.capacity_cells(files, "onwind", SH, regions)
+            return len(drawn.items), 0.0
+        values, _ = region_values([folder / "profile_onwind.nc"])
+        return len(values), float(values["cf"].sum())
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(read, range(32)))
+    assert len({r for i, r in enumerate(results) if i % 2}) == 1
+    assert len({r for i, r in enumerate(results) if not i % 2}) == 1

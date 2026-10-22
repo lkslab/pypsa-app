@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from pypsa_app.backend.services.charts.inputs.netcdf import NETCDF_LOCK
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
@@ -32,7 +33,7 @@ _VARIABLES = ("profile", "p_nom_max", "average_distance")
 def _one(path: Path) -> tuple[pd.DataFrame, int]:
     """The per-bus, per-bin values of one profile file, and how many weather
     years it holds (the last is read)."""
-    with xr.open_dataset(path) as data:
+    with NETCDF_LOCK, xr.open_dataset(path) as data:
         missing = [v for v in _VARIABLES if v not in data]
         if missing:
             msg = f"{path.name} lacks {', '.join(missing)}: not a renewable profile"

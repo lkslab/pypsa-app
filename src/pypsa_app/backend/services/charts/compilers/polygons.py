@@ -935,7 +935,12 @@ def polygons(
     banded_index = None if banded_at is None else len(under) + len(series) + banded_at
     series.extend(drawn)
     option: dict[str, Any] = {
-        "tooltip": {"trigger": "item", "formatter": "{b} · {a}: {c}" + suffix},
+        "tooltip": {
+            "trigger": "item",
+            "formatter": "{b} · {a}: {c}" + suffix,
+            # a map fills its column: the hover card stays inside it
+            "confine": True,
+        },
         "geo": geo,
         "series": [*under, *series, *over],
         # the client sizes the card from its own width, so the window keeps its

@@ -22,6 +22,7 @@ import pandas as pd
 import shapely
 import xarray as xr
 
+from pypsa_app.backend.services.charts.inputs.netcdf import NETCDF_LOCK
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
@@ -185,7 +186,7 @@ def _model_bus(files: LayerFiles) -> pd.Series | None:
 
 def _read_tables(path: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     try:
-        with xr.open_dataset(path) as ds:
+        with NETCDF_LOCK, xr.open_dataset(path) as ds:
             buses = _table(ds, "buses", ["x", "y", "v_nom", "substation_lv", "country"])
             lines = _table(
                 ds,
