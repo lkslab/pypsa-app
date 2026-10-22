@@ -24,6 +24,7 @@ import xarray as xr
 from PIL import Image
 from pyproj import Transformer
 
+from pypsa_app.backend.services.charts.inputs.netcdf import NETCDF_LOCK
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
@@ -79,7 +80,7 @@ def _rgb(hex_colour: str) -> tuple[int, int, int]:
 def _block(path: Path, window: Window) -> tuple[np.ndarray, float, float, float, str]:
     """The source cells under the window: the array, its resolution, and the
     left and top edges of its first cell in EPSG:3035."""
-    with xr.open_dataset(path) as ds:
+    with NETCDF_LOCK, xr.open_dataset(path) as ds:
         if "eligible" not in ds:
             msg = f"{path.name} holds no `eligible` grid"
             raise ChartRenderError(msg)

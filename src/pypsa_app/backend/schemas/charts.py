@@ -170,6 +170,7 @@ ResourceLayer = Literal[
     "power_plants",
     "grid",
     "plants_on_grid",
+    "potential",
 ]
 ResourceTech = Literal[
     "onwind",
@@ -193,7 +194,9 @@ class ResourceMapQuery(BaseModel):
             "reads them, coloured by kind; salt_caverns: salt structures fit "
             "for hydrogen caverns, shaded by storage per km2; capacity_factor: "
             "the mean capacity factor of `tech` per weather cell, values printed "
-            "at region scale; land_availability: the land open to `tech` after "
+            "at region scale, or per model region with by=region; potential: "
+            "the capacity of `tech` each model region could host (GW), as the "
+            "model bounds it; land_availability: the land open to `tech` after "
             "the run's exclusions, per weather cell at country and continent "
             "scale and at the excluder's 100 m at region scale; power_plants: "
             "the existing plants of the run's plant list as circles sized by "
@@ -204,9 +207,9 @@ class ResourceMapQuery(BaseModel):
     )
     tech: ResourceTech = Field(
         default="onwind",
-        description="The technology capacity_factor and land_availability "
-        "show: onwind, offwind (all offshore kinds), offwind-ac, offwind-dc, "
-        "offwind-float, solar, solar-hsat.",
+        description="The technology capacity_factor, potential and "
+        "land_availability show: onwind, offwind (all offshore kinds), "
+        "offwind-ac, offwind-dc, offwind-float, solar, solar-hsat.",
     )
     run: str = Field(
         default="",
@@ -222,6 +225,11 @@ class ResourceMapQuery(BaseModel):
     regions: bool = Field(
         default=False,
         description="Also draw the model region borders the layer is summed into.",
+    )
+    by: Literal["cell", "region"] = Field(
+        default="cell",
+        description="capacity_factor only: per weather cell, or per model "
+        "region as the model sees it (each region filled by its mean).",
     )
 
 

@@ -1,13 +1,15 @@
 """The resource map: one input layer of a run drawn over its map context.
 
 The deterministic script behind `::chart{source=resource_map ...}`: given the
-run's files and a query (layer, tech, window, regions) it reads the layer at
+run's files and a query (layer, tech, window, regions, by) it reads the layer at
 the scale the window asks for (the OSM context's zoom: region, country,
 continent), fits it to the window and hands it to `compilers/polygons.py`.
 Polygon layers (CO2 storage, salt caverns) are clipped and simplified; the
 weather-cell rasters (capacity factor, land availability) become cells or an
-image through `cells.py` and `raster.py`; the plant list and the base grid
-become points and strokes through `plants.py` and `grid.py`. Run as a module
+image through `cells.py` and `raster.py`; the per-region profiles (capacity
+factor and potential by region) fill the model regions through `profiles.py`
+and `shapes.py`; the plant list and the base grid become points and strokes
+through `plants.py` and `grid.py`. Run as a module
 it writes a gallery doc, so the look can be checked without the app.
 """
 
@@ -21,8 +23,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-import geopandas as gpd
-import numpy as np
 import pandas as pd
 import shapely
 
@@ -39,11 +39,13 @@ from pypsa_app.backend.services.charts.compilers.geo import basemap
 from pypsa_app.backend.services.charts.compilers.polygons import (
     Bands,
     Cells,
+    Choropleth,
     Ground,
     Layer,
     Overlay,
     Points,
     Raster,
+    Region,
     Strokes,
     Window,
     polygons,
@@ -55,12 +57,24 @@ from pypsa_app.backend.services.charts.inputs.files import (
     techs_of,
 )
 from pypsa_app.backend.services.charts.inputs.grid import grid
+from pypsa_app.backend.services.charts.inputs.profiles import region_values
 from pypsa_app.backend.services.charts.inputs.raster import availability_image
+from pypsa_app.backend.services.charts.inputs.shapes import (
+    feature,
+    fit,
+    fitted_features,
+    model_regions,
+    outline,
+    read_shapes,
+    region_areas,
+    region_title,
+)
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import TECH_NAMES
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
+    import geopandas as gpd
     from pydantic import BaseModel
 
     from pypsa_app.backend.services.charts.inputs.osm import TileStore
@@ -69,13 +83,9 @@ __all__ = ["OFFLINE_NOTE", "SOURCE", "ResourceMapSource"]
 
 OFFLINE_NOTE = osm.OFFLINE_NOTE
 
-# Simplification: half a pixel at the card width, in the window's degrees.
-_PIXELS = 704 * 2
 # The frame around a window, as a share of its extent, and at least this many degrees.
 _PAD_SHARE = 0.05
 _PAD_MIN = 0.05
-_DECIMALS = 4
-_WGS84 = 4326
 # The bundled 110 m outline only serves as land beyond the run's countries on
 # windows this wide (degrees): continent scale. Closer in, its coarse edges
 # mislead more than they help, and the run's own shapes are the land.
@@ -129,6 +139,10 @@ _HATCH_ICON = (
 # Substations take their model bus's colour, the fullest bus first.
 _BUS_COLOURS = ("#1f4e79", "#b4632a", "#3f7d4e", "#7a4f9a", "#2a8a8f", "#a13d5a")
 _UNNAMED_BUS = "#7d7d7d"
+# The seam between model regions by zoom (px), and the band of the regions
+# pypsa-eur leaves out (under its minimum capacity factor or potential).
+_SEAM_AT: Final[dict[int, float]] = {5: 0.5, 7: 0.7, 9: 1.0}
+_NOT_IN_MODEL = "Not in the model"
 _NATURA_LABEL = "Natura 2000, excluded"
 
 
@@ -148,13 +162,6 @@ class _Sites:
 
     frame: pd.DataFrame  # columns: name, kind, value, geometry
     unit: str
-
-
-def _read(path: Path) -> gpd.GeoDataFrame:
-    frame = gpd.read_file(path)
-    if frame.crs is not None and frame.crs.to_epsg() != _WGS84:
-        frame = frame.to_crs(_WGS84)
-    return frame
 
 
 def _clean(value: object) -> str | None:
@@ -239,7 +246,7 @@ def _window(query: ResourceMapQuery, files: LayerFiles) -> Window:
         west, south, east, north = _region_bounds(query.window.region, files)
     else:
         west, south, east, north = _bounds(
-            _read(files.europe_shape).geometry.to_numpy()
+            read_shapes(files.europe_shape).geometry.to_numpy()
         )
     pad_lon = max(_PAD_MIN, (east - west) * _PAD_SHARE)
     pad_lat = max(_PAD_MIN, (north - south) * _PAD_SHARE)
@@ -247,10 +254,10 @@ def _window(query: ResourceMapQuery, files: LayerFiles) -> Window:
 
 
 def _region_bounds(name: str, files: LayerFiles) -> tuple[float, float, float, float]:
-    countries = _read(files.country_shapes)
+    countries = read_shapes(files.country_shapes)
     hit = countries[countries["name"].astype(str) == name]
     if hit.empty:
-        regions = _read(files.onshore_regions)
+        regions = read_shapes(files.onshore_regions)
         hit = regions[regions["name"].astype(str) == name]
         if hit.empty:
             known = ", ".join(sorted(countries["name"].astype(str)))
@@ -262,57 +269,9 @@ def _region_bounds(name: str, files: LayerFiles) -> tuple[float, float, float, f
     return _bounds(hit.geometry.to_numpy())
 
 
-def _polygonal(geometry: Any) -> Any:
-    """Only the polygon parts of a clipped geometry, or None when nothing is left."""
-    if geometry is None or geometry.is_empty:
-        return None
-    if geometry.geom_type in ("Polygon", "MultiPolygon"):
-        return geometry
-    parts = [
-        p
-        for p in shapely.get_parts(geometry)
-        if p.geom_type in ("Polygon", "MultiPolygon")
-    ]
-    return shapely.union_all(parts) if parts else None
-
-
-def _fit(geometries: Any, window: Window) -> tuple[list[Any], float]:
-    """Each geometry clipped to the window and simplified to the card's pixel,
-    None where nothing of it is inside; and the tolerance used."""
-    tolerance = round((window.east - window.west) / _PIXELS, 5)
-    # digitised inputs carry self-touching rings; GEOS refuses to clip or merge those
-    valid = shapely.make_valid(np.asarray(geometries, dtype=object))
-    clipped = shapely.clip_by_rect(
-        valid,
-        window.west,
-        window.south,
-        window.east,
-        window.north,
-    )
-    simplified = shapely.simplify(clipped, tolerance, preserve_topology=True)
-    rounded = shapely.set_precision(simplified, 10**-_DECIMALS, mode="pointwise")
-    return [_polygonal(g) for g in rounded], tolerance
-
-
-def _feature(name: str, geometry: Any) -> dict[str, Any]:
-    return {
-        "type": "Feature",
-        "properties": {"name": name},
-        "geometry": shapely.geometry.mapping(geometry),
-    }
-
-
-def _outline(path: Path, window: Window) -> list[dict[str, Any]]:
-    """The run's shapes fitted to the window."""
-    shapes = _read(path)
-    return _fitted_features(
-        shapes["name"].astype(str), shapes.geometry.to_numpy(), window
-    )
-
-
 def _covered(path: Path) -> Any:
     """The union of the run's country shapes: the land it draws itself."""
-    geometries = shapely.make_valid(_read(path).geometry.to_numpy())
+    geometries = shapely.make_valid(read_shapes(path).geometry.to_numpy())
     return shapely.union_all(geometries)
 
 
@@ -328,18 +287,7 @@ def _backdrop(window: Window, country_shapes: Path) -> list[dict[str, Any]] | No
         shapely.difference(shapely.geometry.shape(f["geometry"]), covered)
         for f in features
     ]
-    return _fitted_features(names, geometries, window)
-
-
-def _fitted_features(
-    names: Any, geometries: Any, window: Window
-) -> list[dict[str, Any]]:
-    fitted, _ = _fit(geometries, window)
-    return [
-        _feature(str(name), g)
-        for name, g in zip(names, fitted, strict=True)
-        if g is not None
-    ]
+    return fitted_features(names, geometries, window)
 
 
 class _Default:
@@ -355,19 +303,25 @@ class ResourceMapSource:
 
     name: Final = "resource_map"
     description = (
-        "A run's input data on a map, from the files pypsa-eur reads, no "
-        "network needed: co2_storage draws the geological CO2 storage sites "
-        "(CO2Stop) coloured by kind with the sites the run does not count "
-        "hollow; salt_caverns draws the salt structures fit for hydrogen caverns "
-        "shaded by storage per km². Frame the whole model, a country, a model "
-        "region or a bbox; the polygons are clipped and simplified to the frame, "
-        "over the coast, water, forest, towns, roads and borders of the frame."
+        "A run's input data on a map, from the files pypsa-eur reads, no network "
+        "needed: co2_storage draws the geological CO2 storage sites (CO2Stop) "
+        "coloured by kind with the sites the run does not count hollow; "
+        "salt_caverns draws the salt structures fit for hydrogen caverns shaded by "
+        "storage per km²; capacity_factor the mean capacity factor of a technology "
+        "per weather cell, or per model region with by=region; potential the "
+        "capacity each model region could host; land_availability, power_plants, "
+        "grid and plants_on_grid the land open after exclusions, the existing "
+        "plants and the base grid. Frame the whole model, a country, a model region"
+        " or a bbox; the polygons are clipped and simplified to the frame, over the"
+        " coast, water, forest, towns, roads and borders of the frame."
     )
     query_model = ResourceMapQuery
 
     def files(self, query: BaseModel, workdir: Path) -> list[Path]:
         assert isinstance(query, ResourceMapQuery)  # noqa: S101
-        return layer_files(workdir, query.run, query.layer, query.tech).all()
+        return layer_files(
+            workdir, query.run, query.layer, query.tech, by=query.by
+        ).all()
 
     def render(
         self,
@@ -381,7 +335,8 @@ class ResourceMapSource:
         the map bare)."""
         assert isinstance(query, ResourceMapQuery)  # noqa: S101
         store = osm.default_store() if isinstance(tiles, _Default) else tiles
-        files = layer_files(workdir, query.run, query.layer, query.tech)
+        _check_by(query)
+        files = layer_files(workdir, query.run, query.layer, query.tech, by=query.by)
         window = _window(query, files)
         context = osm.context_for(window, store) if store is not None else None
         zoom = context.zoom if context is not None else osm.zoom_for(window)
@@ -393,11 +348,11 @@ class ResourceMapSource:
         carriers: dict[str, CarrierStyle] = {}
         data: ChartData
         if query.layer in _POLYGON_LAYERS:
-            raw = _read(files.data)
+            raw = read_shapes(files.data)
             sites = (
                 _co2_sites(raw) if query.layer == "co2_storage" else _salt_sites(raw)
             )
-            fitted, _ = _fit(sites.frame["geometry"].to_numpy(), window)
+            fitted, _ = fit(sites.frame["geometry"].to_numpy(), window)
             frame = sites.frame.assign(geometry=fitted)
             outside = int(frame["geometry"].isna().sum())
             frame = frame[frame["geometry"].notna()].reset_index(drop=True)
@@ -432,17 +387,17 @@ class ResourceMapSource:
             notes.extend(drawn_layer.notes)
             carriers = drawn_layer.carriers
             data = drawn_layer.data
-        outline = _outline(files.country_shapes, window)
+        land = outline(files.country_shapes, window)
         regions = (
             [
-                *_outline(files.onshore_regions, window),
-                *_outline(files.offshore_regions, window),
+                *outline(files.onshore_regions, window),
+                *outline(files.offshore_regions, window),
             ]
             if query.regions
             else None
         )
         ground = Ground(
-            outline,
+            land,
             regions,
             backdrop=None if context else _backdrop(window, files.country_shapes),
         )
@@ -484,7 +439,7 @@ class ResourceMapSource:
                 Layer(
                     name=kind,
                     features=[
-                        _feature(str(n), g)
+                        feature(str(n), g)
                         for n, g in zip(part["name"], part["geometry"], strict=True)
                     ],
                     values=[None if pd.isna(v) else float(v) for v in part["value"]],
@@ -499,11 +454,17 @@ class ResourceMapSource:
         return Layer(
             name="salt caverns",
             features=[
-                _feature(str(n), g)
+                feature(str(n), g)
                 for n, g in zip(frame["name"], frame["geometry"], strict=True)
             ],
             values=[None if pd.isna(v) else float(v) for v in frame["value"]],
         )
+
+
+def _check_by(query: ResourceMapQuery) -> None:
+    if query.by == "region" and query.layer not in ("capacity_factor", "potential"):
+        msg = f"by=region applies to capacity_factor, not to {query.layer}"
+        raise ChartRenderError(msg)
 
 
 def _tech_name(tech: str) -> str:
@@ -522,7 +483,7 @@ def _capacity_factor(files: LayerFiles, tech: str, window: Window, zoom: int) ->
     regions_path = (
         files.offshore_regions if cells.offshore(tech) else files.onshore_regions
     )
-    regions = _read(regions_path).geometry.to_numpy()
+    regions = read_shapes(regions_path).geometry.to_numpy()
     grid_cells = cells.capacity_cells(files, tech, window, regions)
     name = _tech_name(tech)
     values = [v for _, _, v, _ in grid_cells.items]
@@ -573,6 +534,115 @@ def _capacity_factor(files: LayerFiles, tech: str, window: Window, zoom: int) ->
         ChartData(
             columns=["lon", "lat", "capacity_factor", "open_share"],
             rows=[[lon, lat, v, o] for lon, lat, v, o in grid_cells.items],
+        ),
+    )
+
+
+def _gw(mw: float) -> str:
+    gw = mw / 1000
+    return f"{gw:,.1f} GW" if gw < 100 else f"{gw:,.0f} GW"  # noqa: PLR2004
+
+
+def _gw_label(gw: float) -> str:
+    return f"{gw:.1f}" if gw < 10 else f"{gw:.0f}"  # noqa: PLR2004
+
+
+def _by_region(
+    files: LayerFiles, tech: str, window: Window, zoom: int, *, potential: bool
+) -> _Drawn:
+    """The model regions filled by the capacity factor or the potential the
+    run's profiles give them."""
+    offshore = cells.offshore(tech)
+    path = files.offshore_regions if offshore else files.onshore_regions
+    shapes = model_regions(path, window)
+    if not shapes:
+        msg = "no model region lies inside the window"
+        raise ChartRenderError(msg)
+    techs = techs_of(tech)
+    paths = [
+        files.data,
+        *(
+            files.extra[f"profile:{t}"]
+            for t in techs[1:]
+            if f"profile:{t}" in files.extra
+        ),
+    ]
+    values, years = region_values(paths)
+    areas = region_areas(path)
+    name = _tech_name(tech)
+    regions: list[Region] = []
+    rows: list[list[Any]] = []
+    for bus, geometry in shapes.items():
+        title = region_title(bus)
+        row = values.loc[bus] if bus in values.index else None
+        if row is None or float(row["potential_mw"]) <= 0:
+            tip = f"{title}: not in the model, too little {name} for the run's minimums"
+            regions.append(Region(bus, geometry, None, tip))
+            rows.append([bus, bus[:2], None, None])
+            continue
+        cf, mw = float(row["cf"]), float(row["potential_mw"])
+        shore = f", {float(row['distance_km']):.0f} km from shore" if offshore else ""
+        if potential:
+            density = mw / max(areas.get(bus, 0.0), 1e-9)
+            where = "of its sea" if offshore else "of the region"
+            tip = (
+                f"{title}: {_gw(mw)} could be built, "
+                f"{density:.1f} MW per km² {where}{shore}"
+            )
+            regions.append(Region(bus, geometry, mw / 1000, tip, _gw_label(mw / 1000)))
+        else:
+            tip = f"{title}: {cf:.1f}% capacity factor, {_gw(mw)} could be built{shore}"
+            regions.append(Region(bus, geometry, cf, tip, f"{cf:.0f}"))
+        rows.append([bus, bus[:2], round(cf, 2), round(mw / 1000, 2)])
+    drawn = [r.value for r in regions if r.value is not None]
+    left_out = len(regions) - len(drawn)
+    if not drawn:
+        msg = f"no model region in the window has {name} potential in the model"
+        raise ChartRenderError(msg)
+    if potential:
+        bands = Bands(
+            edges=cells.quantile_bands(drawn),
+            ramp=_RAMPS[tech],
+            unit=" GW",
+            missing=_NOT_IN_MODEL if left_out else None,
+            title="Potential",
+        )
+        total = sum(drawn)
+        notes = [
+            f"{len(drawn)} model regions, {name}: {_gw(total * 1000)} could be built"
+        ]
+    else:
+        bands = Bands(
+            edges=cells.bands(drawn),
+            ramp=_RAMPS[tech],
+            missing=_NOT_IN_MODEL if left_out else None,
+            title="Capacity factor",
+        )
+        notes = [
+            (
+                f"{len(drawn)} model regions, {name}: "
+                f"{min(drawn):.0f}-{max(drawn):.0f}% capacity factor"
+            )
+        ]
+    if left_out:
+        notes.append(f"{left_out} regions are not in the model for {name}")
+    if years > 1:
+        notes.append(
+            f"the profiles hold {years} turbine or panel models; the last is drawn"
+        )
+    notes.append("values print where a region has room")
+    overlay = Choropleth(
+        name=f"{'potential' if potential else 'capacity factor'}, {name}",
+        regions=regions,
+        bands=bands,
+        seam=_SEAM_AT[max((z for z in _SEAM_AT if z <= zoom), default=5)],
+    )
+    return _Drawn(
+        (overlay,),
+        notes,
+        {},
+        ChartData(
+            columns=["region", "country", "capacity_factor", "potential_gw"], rows=rows
         ),
     )
 
@@ -629,7 +699,7 @@ def _land_availability(
     regions_path = (
         files.offshore_regions if cells.offshore(tech) else files.onshore_regions
     )
-    regions = _read(regions_path).geometry.to_numpy()
+    regions = read_shapes(regions_path).geometry.to_numpy()
     grid_cells = cells.availability_cells(files, tech, window, regions)
     items = [
         (lon, lat, value, False, f"{value:.0f}% of the cell open to {name}")
@@ -796,6 +866,12 @@ def _grid_overlays(files: LayerFiles, window: Window, zoom: int) -> _Drawn:
 def _overlay_layer(
     query: ResourceMapQuery, files: LayerFiles, window: Window, zoom: int
 ) -> _Drawn:
+    if query.layer == "potential" or (
+        query.layer == "capacity_factor" and query.by == "region"
+    ):
+        return _by_region(
+            files, query.tech, window, zoom, potential=query.layer == "potential"
+        )
     if query.layer == "capacity_factor":
         return _capacity_factor(files, query.tech, window, zoom)
     if query.layer == "land_availability":
@@ -836,8 +912,10 @@ def main(argv: list[str] | None = None) -> None:
             "power_plants",
             "grid",
             "plants_on_grid",
+            "potential",
         ],
     )
+    parser.add_argument("--by", default="cell", choices=["cell", "region"])
     parser.add_argument("--tech", default="onwind")
     parser.add_argument("--region", help="a country code or model region name")
     parser.add_argument("--bbox", nargs=4, type=float, metavar=("W", "S", "E", "N"))
@@ -866,6 +944,7 @@ def main(argv: list[str] | None = None) -> None:
         run=args.run,
         window=window,
         regions=args.regions,
+        by=args.by,
     )
     tiles: TileStore | _Default | None = _DEFAULT
     if args.no_context:

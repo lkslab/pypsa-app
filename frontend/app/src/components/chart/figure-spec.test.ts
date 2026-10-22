@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { bindFigure, breakAtHyphens, figureColorings, LABELS_AT_REST, probeTooltip, type FigureSpec, type FigureStyle, fitBandKeys, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
+import { bindFigure, breakAtHyphens, figureColorings, LABELS_AT_REST, pieceFor, probeTooltip, type FigureSpec, type FigureStyle, fitBandKeys, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
 import { formatQuantity } from "./format"
 import { AMOUNT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
@@ -1397,7 +1397,7 @@ describe("bindFigure resource map overlays", () => {
     expect(fallback.visualMap.pieces[5].color).toBe("#ffffff")
   })
 
-  it("draws a weather cell as a rectangle through the geo, its label in the middle in a colour that reads on the band", () => {
+  it("draws a weather cell as a rectangle through the geo, its label at the top-left in a colour that reads on the band", () => {
     const input = spec({
       option: {
         geo: [{ map: "land", mapRole: "land" }],
@@ -1411,7 +1411,7 @@ describe("bindFigure resource map overlays", () => {
             cellWindow: [9.8, 60, 20, 50],
             name: "cells",
             data: [
-              { name: "a", value: [10, 54, 32.4, 0.74], label: "32%" },
+              { name: "a", value: [10, 54, 32.4, 0.74], label: "32" },
               { name: "b", value: [10.3, 54, 12.0, 0.28] },
             ],
           },
@@ -1436,8 +1436,8 @@ describe("bindFigure resource map overlays", () => {
     near(rect.shape, { x: 985, y: 585, width: 30, height: 30 })
     expect(rect.style).toMatchObject({ fill: "#3b6cc0", stroke: "#fafafa", lineWidth: 0.8, opacity: 0.74 })
     expect(text.type).toBe("text")
-    expect(text.style).toMatchObject({ text: "32%", fill: "#ffffff", align: "center", verticalAlign: "middle" })
-    near(text.style, { x: 1000, y: 600 })
+    expect(text.style).toMatchObject({ text: "32", fill: "#ffffff", align: "left", verticalAlign: "top" })
+    near(text.style, { x: 988, y: 588 })
     // on a light band the number is ink; on the dark theme, where the ramps run light at the top, the card ground
     const [, onLight] = render({ dataIndex: 0 }, wide([10, 54, 32.4, 0.74], "#dbe6f6")).children ?? []
     expect(onLight.style?.fill).toBe("#123456")
@@ -1506,6 +1506,92 @@ describe("bindFigure resource map overlays", () => {
     expect(out.series[2].lineStyle).toEqual({ opacity: 1, color: "#fafafa" })
     expect(out.series[3].lineStyle).toEqual({ opacity: 1, color: "#c62828" })
     expect(out.series[3].data?.[0].lineStyle).toEqual({ width: 2.2 }) // the width per line stays
+  })
+
+  it("parts a choropleth's regions on the card ground, inks each value against its band and keeps the band on hover", () => {
+    const region = (name: string, value: number, label?: string) => ({
+      name,
+      value,
+      ...(label ? { label: { show: true, formatter: label }, emphasis: { label: { show: true } } } : {}),
+    })
+    const input = spec({
+      option: {
+        geo: [{ map: "land", mapRole: "land" }],
+        series: [
+          { type: "map", map: "osm:water", mapRole: "water", data: [] },
+          {
+            type: "map",
+            map: "choropleth:cf",
+            regionEdge: "surface",
+            itemStyle: { borderWidth: 0.7, opacity: 0.92 },
+            emphasis: { disabled: false, itemStyle: { borderWidth: 1.6 } },
+            data: [region("light", 5, "5"), region("dark", 85, "85"), region("out", -1)],
+          },
+        ],
+        visualMap: {
+          type: "piecewise",
+          seriesIndex: [1],
+          colorKey: { dimension: "value", value: "ramp:onwind" },
+          pieces: [
+            { lt: 0, label: "Not in the model", mapRole: "excluded" },
+            { gte: 0, lt: 20, label: "under 20%" },
+            { gte: 20, lt: 40, label: "20–40%" },
+            { gte: 40, lt: 60, label: "40–60%" },
+            { gte: 60, lt: 80, label: "60–80%" },
+            { gte: 80, label: "80% and over" },
+          ],
+        },
+      },
+      datasets: {},
+      maps,
+    })
+    type Item = { label?: Record<string, unknown>; emphasis?: { itemStyle?: Record<string, unknown>; label?: Record<string, unknown> } }
+    const bound = (style: typeof theme) =>
+      bindFigure(input, { colorFor, nameFor: (n) => n, theme: style }).option as {
+        series: Array<{ itemStyle: Record<string, unknown>; emphasis: { itemStyle: Record<string, unknown> }; data: Item[] }>
+      }
+    const out = bound(theme)
+    const regions = out.series[1]
+    expect(regions.itemStyle.borderColor).toBe("#fafafa") // the seams take the card ground
+    expect(regions.emphasis.itemStyle).toEqual({ borderWidth: 1.6, borderColor: "#123456" })
+    const [pale, deep, left] = regions.data
+    expect(pale.label?.color).toBe("#123456")
+    expect(deep.label?.color).toBe("#ffffff")
+    expect(deep.emphasis?.label?.color).toBe("#ffffff")
+    expect(pale.emphasis?.itemStyle?.areaColor).toBe("#dbe6f6") // hover keeps the band
+    expect(deep.emphasis?.itemStyle?.areaColor).toBe("#173f86")
+    expect(left.emphasis?.itemStyle?.areaColor).toBe("#e4e4e0")
+    expect(left.label).toBeUndefined()
+    // on the dark theme a light band takes the card ground, a dark one the (light) ink
+    const night = bound(dark).series[1].data
+    expect(night[0].label?.color).toBe("#18181b")
+    expect(night[1].label?.color).toBe("#123456")
+  })
+
+  it("picks the first piece that holds a value, as ECharts does", () => {
+    const pieces = [{ lt: 0 }, { gte: 0, lt: 10 }, { gte: 10, lte: 20 }, { gt: 20 }]
+    expect(pieceFor(pieces, -1)).toBe(pieces[0])
+    expect(pieceFor(pieces, 0)).toBe(pieces[1])
+    expect(pieceFor(pieces, 10)).toBe(pieces[2])
+    expect(pieceFor(pieces, 20)).toBe(pieces[2])
+    expect(pieceFor(pieces, 20.5)).toBe(pieces[3])
+    expect(pieceFor([{ gte: 0, lt: 1 }], 5)).toBeUndefined()
+  })
+
+  it("edges the model regions in the colour of the role they name", () => {
+    const input = spec({
+      option: {
+        geo: [
+          { map: "land", mapRole: "land" },
+          { map: "land", itemStyle: { areaColor: "transparent", borderWidth: 0.8 }, borderRole: "stateBorder" },
+        ],
+        series: [],
+      },
+      datasets: {},
+      maps,
+    })
+    const out = bindFigure(input, { colorFor, nameFor: (n) => n, theme }).option as { geo: Array<{ itemStyle: Record<string, unknown> }> }
+    expect(out.geo[1].itemStyle).toMatchObject({ areaColor: "transparent", borderColor: "#7a7a7a", borderWidth: 0.8 })
   })
 })
 

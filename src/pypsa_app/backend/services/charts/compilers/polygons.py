@@ -14,15 +14,17 @@ dashes are set here, colours never.
 
 Overlays add the other input kinds over the same ground: `Cells` (one
 rectangle per weather cell under a piecewise colour scale, drawn by the
-client's `custom` cells renderer), a `Raster` (an image pinned to its lon/lat
-box), `Points` (plants, substations: scatter groups the legend lists) and
-`Strokes` (grid lines with a width per line, cased like the roads).
+client's `custom` cells renderer), a `Choropleth` (regions that cover the map,
+each filled by its value's band, the value printed where the region has room),
+a `Raster` (an image pinned to its lon/lat box), `Points` (plants,
+substations: scatter groups the legend lists) and `Strokes` (grid lines with
+a width per line, cased like the roads).
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import Any
 
@@ -40,6 +42,7 @@ __all__ = [
     "LINE_ROLES",
     "Bands",
     "Cells",
+    "Choropleth",
     "Ground",
     "Layer",
     "MapContext",
@@ -48,6 +51,7 @@ __all__ = [
     "Place",
     "Points",
     "Raster",
+    "Region",
     "Strokes",
     "Window",
     "polygons",
@@ -62,7 +66,7 @@ _PAD = 8
 # Room under the map for the continuous colour bar of a shaded layer, and
 # for the one-row band legend of a cell raster.
 _BAR_ROOM = 40
-_BANDS_ROOM = 36
+_BANDS_ROOM = 48
 _FEATURES = "FeatureCollection"
 
 # Drawing order, bottom to top: the areas, the lines, then the data layers.
@@ -112,6 +116,20 @@ _HOLLOW_BORDER = 1.0
 _CELL_OPACITY = 0.86
 _CELL_FADED = 0.3
 _CELL_BORDER = 0.8
+# A choropleth's regions are the data: the land cover barely shows through,
+# the seams between regions run in the page colour, a hovered region's edge
+# thickens in ink. A value prints where the region holds a circle of
+# `_LABEL_ROOM` px plus `_LABEL_PER_CHAR` per character beyond two; over the
+# fills only the capitals keep their names, and the state borders run under
+# them: the regions' own seams part the land.
+_REGION_OPACITY = 0.92
+_REGION_HOVER = 1.6
+_LABEL_SIZE = 10.5
+_LABEL_ROOM = 9.0
+_LABEL_PER_CHAR = 3.0
+_LABEL_CHARS = 2
+_CHOROPLETH_PLACE_TIER = 0
+_UNDER_CHOROPLETH = frozenset({"stateBorder"})
 # A grid line's casing in the page colour, around its own width.
 _STROKE_CASING = 1.4
 _DASH = [5, 3]
@@ -249,12 +267,14 @@ class Bands:
     """A piecewise colour scale: the inner `edges` of its equal bands, the
     client ramp that colours them (`ramp:<name>`), the unit the labels carry,
     an `excluded` band below zero drawn in the `excluded` token when named,
+    a `missing` band for the regions without a value (in the same token),
     what a faded cell means when some are, and the `title` the key opens with."""
 
     edges: list[float]
     ramp: str
     unit: str = "%"
     excluded: str | None = None
+    missing: str | None = None
     faded: str | None = None
     title: str | None = None
 
@@ -272,6 +292,31 @@ class Cells:
     bands: Bands
     label: bool = False
     border: float = _CELL_BORDER
+
+
+@dataclass(frozen=True)
+class Region:
+    """One region of a choropleth: its unique `name`, its geometry (shapely,
+    fitted to the window), its value (None: drawn in the missing band), its
+    tooltip, and the `label` to print when it fits ("" for none)."""
+
+    name: str
+    geometry: Any
+    value: float | None
+    tip: str
+    label: str = ""
+
+
+@dataclass(frozen=True)
+class Choropleth:
+    """Regions that cover the map, each filled by its value's band: one map
+    series under the bands' piecewise visualMap, the regions parted by `seam`
+    px of the page colour."""
+
+    name: str
+    regions: list[Region]
+    bands: Bands
+    seam: float = 0.7
 
 
 @dataclass(frozen=True)
@@ -387,9 +432,13 @@ def _land(window: Window) -> list[dict[str, Any]]:
 
 
 def _context_series(
-    context: MapContext, frame: dict[str, Any], maps: dict[str, Any]
+    context: MapContext,
+    frame: dict[str, Any],
+    maps: dict[str, Any],
+    over_roles: frozenset[str] = _OVER_LAYERS,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The context's series beneath the data layers, and the places above them."""
+    """The context's series beneath the data layers (the `over_roles` lines
+    above them), and the places above them."""
     under: list[dict[str, Any]] = []
     for role in AREA_ROLES:
         geometry = context.areas.get(role)
@@ -428,7 +477,7 @@ def _context_series(
                 # ECharts draws lines at half opacity unless told otherwise
                 "lineStyle": {"opacity": 1, **stroke, "width": round(width, 2)},
                 "data": [{"coords": c} for c in coords],
-                "z": _Z_BORDER if role in _OVER_LAYERS else _Z_LINE,
+                "z": _Z_BORDER if role in over_roles else _Z_LINE,
                 **_silent(role),
             }
         )
@@ -478,6 +527,9 @@ def _pieces(bands: Bands) -> list[dict[str, Any]]:
     edges = bands.edges
     unit = bands.unit
     pieces: list[dict[str, Any]] = []
+    if bands.missing:
+        # drawn at -1: the first band starts at zero, so the two never meet
+        pieces.append({"lt": 0, "label": bands.missing, "mapRole": "excluded"})
     if bands.excluded:
         pieces.append({"lte": 0, "label": bands.excluded, "mapRole": "excluded"})
         first: dict[str, Any] = {
@@ -487,6 +539,8 @@ def _pieces(bands: Bands) -> list[dict[str, Any]]:
         }
     else:
         first = {"lt": edges[0], "label": f"under {_band_label(edges[0], unit)}"}
+        if bands.missing:
+            first["gte"] = 0
     pieces.append(first)
     for low, high in pairwise(edges):
         pieces.append(
@@ -516,7 +570,7 @@ def _cells_series(cells: Cells, window: Window) -> dict[str, Any]:
             {
                 "name": tip,
                 "value": [lon, lat, value, _CELL_FADED if faded else _CELL_OPACITY],
-                **({"label": f"{value:.0f}%"} if cells.label and not faded else {}),
+                **({"label": f"{value:.0f}"} if cells.label and not faded else {}),
             }
             for lon, lat, value, faded, tip in cells.items
         ],
@@ -525,11 +579,13 @@ def _cells_series(cells: Cells, window: Window) -> dict[str, Any]:
     }
 
 
-def _bands_visual_map(bands: Bands, series_index: int) -> dict[str, Any]:
+def _bands_visual_map(
+    bands: Bands, series_index: int, dimension: int | None = None
+) -> dict[str, Any]:
     visual: dict[str, Any] = {
         "type": "piecewise",
         "pieces": _pieces(bands),
-        "dimension": 2,
+        **({"dimension": dimension} if dimension is not None else {}),
         "orient": "horizontal",
         "left": _PAD,
         "bottom": _PAD,
@@ -547,6 +603,76 @@ def _bands_visual_map(bands: Bands, series_index: int) -> dict[str, Any]:
         # ECharts puts the second text before the pieces, the first after them
         visual["text"] = [bands.faded or "", bands.title or ""]
     return visual
+
+
+def _px_per_degree(window: Window) -> float:
+    """How many card px a degree of latitude takes (longitude scaled by the
+    window's aspect), at the chat width and the height cap."""
+    width = (_WIDTH - 2 * _PAD) / max(window.width * window.aspect_scale, 1e-6)
+    tall = (_MAX_HEIGHT - 2 * _PAD) / max(window.north - window.south, 1e-6)
+    return min(width, tall)
+
+
+def _anchor(geometry: Any, window: Window) -> tuple[list[float], float]:
+    """Where a region's label sits (its pole of inaccessibility, lon/lat) and
+    the radius in px of the widest circle around it inside the region."""
+    scale = window.aspect_scale
+    squared = shapely.transform(geometry, lambda xy: xy * [scale, 1.0])
+    px = _px_per_degree(window)
+    circle = shapely.maximum_inscribed_circle(squared, 0.5 / px)
+    (x, y), _ = shapely.get_coordinates(circle)
+    return [round(float(x) / scale, 4), round(float(y), 4)], float(
+        shapely.length(circle)
+    ) * px
+
+
+def _choropleth_series(
+    choropleth: Choropleth, window: Window, frame: dict[str, Any], maps: dict[str, Any]
+) -> dict[str, Any]:
+    features: list[dict[str, Any]] = []
+    data: list[dict[str, Any]] = []
+    for region in choropleth.regions:
+        centre, room = _anchor(region.geometry, window)
+        features.append(
+            {
+                "type": "Feature",
+                # ECharts centres a region's label on `cp`
+                "properties": {"name": region.name, "cp": centre},
+                "geometry": shapely.geometry.mapping(region.geometry),
+            }
+        )
+        extra = max(len(region.label) - _LABEL_CHARS, 0)
+        shown = bool(region.label) and room >= _LABEL_ROOM + _LABEL_PER_CHAR * extra
+        item: dict[str, Any] = {
+            "name": region.name,
+            "value": -1 if region.value is None else region.value,
+            "tooltip": {"formatter": region.tip},
+        }
+        if shown:
+            item["label"] = {"show": True, "formatter": region.label}
+            item["emphasis"] = {"label": {"show": True}}
+        data.append(item)
+    key = f"choropleth:{choropleth.name}"
+    maps[key] = _collection(features)
+    return {
+        "type": "map",
+        "map": key,
+        "name": choropleth.name,
+        "nameProperty": "name",
+        **frame,
+        "label": {"show": False, "fontSize": _LABEL_SIZE, "fontWeight": 600},
+        "itemStyle": {"borderWidth": choropleth.seam, "opacity": _REGION_OPACITY},
+        # the seams take the page colour (the client's `surface`)
+        "regionEdge": "surface",
+        "emphasis": {
+            "disabled": False,
+            "itemStyle": {"borderWidth": _REGION_HOVER},
+            "label": {"show": False},
+        },
+        "selectedMode": False,
+        "data": data,
+        "z": _Z_LAYER,
+    }
 
 
 def _raster_series(raster: Raster) -> dict[str, Any]:
@@ -738,6 +864,8 @@ def _ground_geo(
                 "map": "regions",
                 "silent": True,
                 "itemStyle": {"areaColor": "transparent", "borderWidth": 0.8},
+                # the model regions part in the borders' colour
+                "borderRole": "stateBorder",
                 **frame,
             }
         )
@@ -782,49 +910,31 @@ def _layer_series(
     return entry
 
 
-Overlay = Cells | Raster | Points | Strokes | Pies
+Overlay = Cells | Choropleth | Raster | Points | Strokes | Pies
 
 
-def polygons(  # noqa: PLR0912 one branch per overlay kind
-    layers: list[Layer],
-    ground: Ground,
+def _overlay_series(
+    overlays: tuple[Overlay, ...],
     window: Window,
-    *,
-    unit: str | None,
-    shaded: bool,
-    context: MapContext | None = None,
-    overlays: tuple[Overlay, ...] = (),
-) -> tuple[Drawn, dict[str, Any]]:
-    """The layers and overlays on `ground` inside `window`, and the maps to carry.
-
-    `shaded` draws the single layer under a sequential `visualMap` of its
-    values; otherwise each layer is a legend entry coloured by its `color_key`.
-    With `context` the whole window is land and the ground's outline and
-    backdrop give way to the context's own coast, borders and areas; its
-    regions stay. Overlays draw in their order over the layers; a `Cells`
-    overlay brings its own piecewise visualMap, so a map carries a visualMap
-    or a legend, never both.
-    """
-    maps: dict[str, Any] = {}
-    cells = [o for o in overlays if isinstance(o, Cells)]
-    if len(cells) > 1:
-        msg = "a map draws one cell raster"
-        raise ValueError(msg)
-    bottom = _BAR_ROOM if shaded else _BANDS_ROOM if cells else _PAD
-    frame = _frame(window, bottom)
-    geo = _ground_geo(ground, window, frame, maps, with_context=context is not None)
-    under: list[dict[str, Any]] = []
+    frame: dict[str, Any],
+    maps: dict[str, Any],
+) -> tuple[
+    list[dict[str, Any]], list[dict[str, Any]], list[str | dict[str, Any]], int | None
+]:
+    """The overlays' series in drawing order, those drawn over the context
+    (pies), their legend entries, and where among the first the banded one
+    (cells or choropleth) sits."""
+    series: list[dict[str, Any]] = []
     over: list[dict[str, Any]] = []
-    if context is not None:
-        under, over = _context_series(context, frame, maps)
-    series = [_layer_series(layer, frame, maps) for layer in layers]
-    suffix = f" {unit}" if unit else ""
-    legend_names: list[str | dict[str, Any]] = [layer.name for layer in layers]
-    cells_index: int | None = None
+    legend_names: list[str | dict[str, Any]] = []
+    banded_index: int | None = None
     for overlay in overlays:
         if isinstance(overlay, Cells):
-            cells_index = len(under) + len(series)
+            banded_index = len(series)
             series.append(_cells_series(overlay, window))
+        elif isinstance(overlay, Choropleth):
+            banded_index = len(series)
+            series.append(_choropleth_series(overlay, window, frame, maps))
         elif isinstance(overlay, Raster):
             series.append(_raster_series(overlay))
             series.extend(_key_series(name, role) for name, role, _ in overlay.legend)
@@ -840,8 +950,99 @@ def polygons(  # noqa: PLR0912 one branch per overlay kind
             over.extend(_pies_series(overlay))
         else:
             series.extend(_strokes_series(overlay))
+    return series, over, legend_names, banded_index
+
+
+def _shaded_visual_map(
+    layers: list[Layer], unit: str | None, offset: int
+) -> dict[str, Any]:
+    """The continuous colour bar of a shaded layer; the layers' series start
+    at `offset`."""
+    values = [v for layer in layers for v in layer.values if v is not None]
+    low = min(values, default=0.0)
+    lowest = min(low, 0.0) if low > 0 else low
+    highest = max(values, default=1.0)
+    return {
+        "type": "continuous",
+        # from zero when nothing is negative, so the lowest class still shows a tint
+        "min": lowest,
+        "max": highest,
+        # a plain strip with its ends labelled beside it: a range handle
+        # would hang its labels over the map's bottom edge
+        "calculable": False,
+        "text": [_amount(highest, unit), _amount(lowest, unit)],
+        "orient": "horizontal",
+        "left": _PAD,
+        "bottom": _PAD,
+        "itemWidth": 12,
+        "itemHeight": 220,
+        "textGap": 8,
+        "textStyle": {"fontSize": 11},
+        # the data layers only: the context keeps its own colours
+        "seriesIndex": [offset + i for i in range(len(layers))],
+        "colorKey": {"dimension": "value", "value": "sequential"},
+        **({"unit": unit} if unit else {}),
+    }
+
+
+def polygons(
+    layers: list[Layer],
+    ground: Ground,
+    window: Window,
+    *,
+    unit: str | None,
+    shaded: bool,
+    context: MapContext | None = None,
+    overlays: tuple[Overlay, ...] = (),
+) -> tuple[Drawn, dict[str, Any]]:
+    """The layers and overlays on `ground` inside `window`, and the maps to carry.
+
+    `shaded` draws the single layer under a sequential `visualMap` of its
+    values; otherwise each layer is a legend entry coloured by its `color_key`.
+    With `context` the whole window is land and the ground's outline and
+    backdrop give way to the context's own coast, borders and areas; its
+    regions stay. Overlays draw in their order over the layers; a `Cells` or
+    `Choropleth` overlay brings its own piecewise visualMap, so a map carries
+    a visualMap or a legend, never both. A choropleth is the model regions,
+    so the ground's region borders give way to it.
+    """
+    maps: dict[str, Any] = {}
+    banded = [o for o in overlays if isinstance(o, Cells | Choropleth)]
+    if len(banded) > 1:
+        msg = "a map draws one banded overlay: a cell raster or a choropleth"
+        raise ValueError(msg)
+    choropleth = any(isinstance(o, Choropleth) for o in banded)
+    bottom = _BAR_ROOM if shaded else _BANDS_ROOM if banded else _PAD
+    frame = _frame(window, bottom)
+    if choropleth:
+        ground = replace(ground, regions=None)
+    geo = _ground_geo(ground, window, frame, maps, with_context=context is not None)
+    under: list[dict[str, Any]] = []
+    over: list[dict[str, Any]] = []
+    if context is not None:
+        if choropleth:
+            places = [p for p in context.places if p.tier <= _CHOROPLETH_PLACE_TIER]
+            context = replace(context, places=places)
+            under, over = _context_series(
+                context, frame, maps, _OVER_LAYERS - _UNDER_CHOROPLETH
+            )
+        else:
+            under, over = _context_series(context, frame, maps)
+    series = [_layer_series(layer, frame, maps) for layer in layers]
+    suffix = f" {unit}" if unit else ""
+    legend_names: list[str | dict[str, Any]] = [layer.name for layer in layers]
+    drawn, on_top, keys, banded_at = _overlay_series(overlays, window, frame, maps)
+    legend_names.extend(keys)
+    banded_index = None if banded_at is None else len(under) + len(series) + banded_at
+    series.extend(drawn)
+    over.extend(on_top)
     option: dict[str, Any] = {
-        "tooltip": {"trigger": "item", "formatter": "{b} · {a}: {c}" + suffix},
+        "tooltip": {
+            "trigger": "item",
+            "formatter": "{b} · {a}: {c}" + suffix,
+            # a map fills its column: the hover card stays inside it
+            "confine": True,
+        },
         "geo": geo,
         "series": [*under, *series, *over],
         # the client sizes the card from its own width, so the window keeps its
@@ -850,33 +1051,13 @@ def polygons(  # noqa: PLR0912 one branch per overlay kind
         "frame": {"top": _PAD, "bottom": bottom, "left": _PAD, "right": _PAD},
     }
     if shaded:
-        values = [v for layer in layers for v in layer.values if v is not None]
-        low = min(values, default=0.0)
-        lowest = min(low, 0.0) if low > 0 else low
-        highest = max(values, default=1.0)
-        option["visualMap"] = {
-            "type": "continuous",
-            # from zero when nothing is negative, so the lowest class still shows a tint
-            "min": lowest,
-            "max": highest,
-            # a plain strip with its ends labelled beside it: a range handle
-            # would hang its labels over the map's bottom edge
-            "calculable": False,
-            "text": [_amount(highest, unit), _amount(lowest, unit)],
-            "orient": "horizontal",
-            "left": _PAD,
-            "bottom": _PAD,
-            "itemWidth": 12,
-            "itemHeight": 220,
-            "textGap": 8,
-            "textStyle": {"fontSize": 11},
-            # the data layers only: the context keeps its own colours
-            "seriesIndex": [len(under) + i for i in range(len(layers))],
-            "colorKey": {"dimension": "value", "value": "sequential"},
-            **({"unit": unit} if unit else {}),
-        }
-    elif cells_index is not None:
-        option["visualMap"] = _bands_visual_map(cells[0].bands, cells_index)
+        option["visualMap"] = _shaded_visual_map(layers, unit, len(under))
+    elif banded_index is not None:
+        option["visualMap"] = _bands_visual_map(
+            banded[0].bands,
+            banded_index,
+            dimension=2 if isinstance(banded[0], Cells) else None,
+        )
     elif legend_names:
         option["legend"] = {**LEGEND, "data": legend_names}
         # a legend of stand-ins has nothing to toggle

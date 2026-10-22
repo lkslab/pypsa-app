@@ -846,13 +846,16 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
   for (const title of asList<Styled>(option.title)) tint(title, "textStyle", theme.ink)
   // Land is a step off the ground, not ECharts' mid-grey, and the border a hairline;
   // a resource map's land is the window itself, in its context colour.
-  for (const geo of asList<Styled & { mapRole?: string }>(option.geo)) {
+  // A geo naming a `borderRole` (the model regions) is edged in that role's colour.
+  for (const geo of asList<Styled & { mapRole?: string; borderRole?: string }>(option.geo)) {
     const item = (geo.itemStyle ?? {}) as Styled
     const context = geo.mapRole ? mapColour(geo.mapRole, theme) : undefined
     if (context !== undefined) {
       item.areaColor = context
       item.borderColor = context
     }
+    const edge = geo.borderRole ? mapColour(geo.borderRole, theme) : undefined
+    if (edge !== undefined && item.borderColor === undefined) item.borderColor = edge
     if (item.areaColor === undefined) item.areaColor = theme.land
     if (item.borderColor === undefined) item.borderColor = theme.landBorder
     if (item.borderWidth === undefined) item.borderWidth = 0.5
@@ -870,6 +873,8 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
     // darker than any step of the ramp; a series with its own fill was edged when it was coloured.
     if (entry.type === "map") {
       const item = (entry.itemStyle ?? {}) as Styled
+      // a choropleth's regions part on seams of the card ground
+      if (entry.regionEdge === "surface" && item.borderColor === undefined) item.borderColor = theme.surface
       if (item.borderColor === undefined) {
         item.borderColor = item.color === undefined ? withAlpha(theme.ink, EDGE_INK_ALPHA) : theme.surface
       }
@@ -901,6 +906,57 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
       map.controller = { ...controller, inRange: { ...controllerRange, color: (map.inRange as Styled).color } }
     }
     tint(map, "textStyle", theme.muted)
+  }
+  colourRegions(option, theme)
+}
+
+/** A visualMap piece's bounds, as ECharts reads them. */
+type Piece = Styled & { lt?: number; lte?: number; gt?: number; gte?: number; color?: string }
+
+/** The first piece whose bounds hold `value`, as ECharts picks it; undefined when none does. */
+export function pieceFor(pieces: Piece[], value: number): Piece | undefined {
+  return pieces.find(
+    (p) =>
+      (p.lt === undefined || value < p.lt) &&
+      (p.lte === undefined || value <= p.lte) &&
+      (p.gt === undefined || value > p.gt) &&
+      (p.gte === undefined || value >= p.gte),
+  )
+}
+
+/**
+ * The regions of a choropleth (a map series a piecewise visualMap colours):
+ * each printed value reads against its band as a weather cell's does (white
+ * on a dark band, the card ground on a light band of the dark theme's ramps,
+ * else ink), and a hovered region keeps its band's fill, only its edge
+ * thickening in ink.
+ */
+function colourRegions(option: Record<string, unknown>, theme: ChartTheme) {
+  const series = asList<Styled>(option.series)
+  const dark = isDarkTheme(theme)
+  for (const map of asList<Styled>(option.visualMap)) {
+    if (map.type !== "piecewise") continue
+    const pieces = asList<Piece>(map.pieces)
+    for (const index of asList<number>(map.seriesIndex)) {
+      const entry = series[index]
+      if (entry?.type !== "map") continue
+      const emphasis = (entry.emphasis ?? {}) as Styled
+      emphasis.itemStyle = { ...(emphasis.itemStyle as Styled), borderColor: theme.ink }
+      entry.emphasis = emphasis
+      for (const item of asList<Styled>(entry.data)) {
+        const value = typeof item.value === "number" ? item.value : undefined
+        const fill = value === undefined ? undefined : pieceFor(pieces, value)?.color
+        if (fill === undefined) continue
+        const own = (item.emphasis ?? {}) as Styled
+        item.emphasis = { ...own, itemStyle: { ...(own.itemStyle as Styled), areaColor: fill } }
+        const label = item.label as Styled | undefined
+        if (label?.show !== true) continue
+        const ink = !dark && isDarkColour(fill) ? CELL_LABEL_ON_DARK : dark && !isDarkColour(fill) ? theme.surface : theme.ink
+        item.label = { ...label, color: ink }
+        const hover = (item.emphasis as Styled).label as Styled | undefined
+        if (hover) (item.emphasis as Styled).label = { ...hover, color: ink }
+      }
+    }
   }
 }
 
@@ -951,14 +1007,15 @@ type RenderItem = (params: RenderParams, api: RenderApi) => Record<string, unkno
 /** The value label printed in a weather cell: small and bold, white on a dark band, ink on a light one. */
 const CELL_LABEL_FONT = "600 10.5px system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 const CELL_LABEL_ON_DARK = "#ffffff"
+const CELL_LABEL_INSET = 3
 /** The width and height in px a cut cell needs to keep its number. */
-const CELL_LABEL_ROOM = [30, 16]
+const CELL_LABEL_ROOM = [22, 16]
 
 /**
  * One rectangle per weather cell (`customKind: "cells"`): the cell's corners
  * through the geo, the fill from the visualMap's bands, its opacity from the
  * item (a faded cell has no open land), a hairline of the card ground, and
- * the value printed in the middle when the item carries a label, in white
+ * the value printed at the top-left when the item carries a label, in white
  * on a dark band and in ink on a light one.
  */
 export function cellsRenderer(entry: SeriesEntry, theme: ChartTheme | undefined): RenderItem {
@@ -998,13 +1055,13 @@ export function cellsRenderer(entry: SeriesEntry, theme: ChartTheme | undefined)
       silent: true,
       style: {
         text: label,
-        x: (x0 + x1) / 2,
-        y: (y0 + y1) / 2,
+        x: x0 + CELL_LABEL_INSET,
+        y: y0 + CELL_LABEL_INSET,
         font: CELL_LABEL_FONT,
         // the dark theme's ramps run light at the top, so its ink is light already
         fill: !dark && isDarkColour(fill) ? CELL_LABEL_ON_DARK : dark && !isDarkColour(fill) ? ground : ink,
-        align: "center",
-        verticalAlign: "middle",
+        align: "left",
+        verticalAlign: "top",
       },
     }
     return { type: "group", children: [rect, text] }

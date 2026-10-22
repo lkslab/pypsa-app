@@ -36,6 +36,7 @@ _DATA: dict[str, str] = {
 }
 _AVAILABILITY = "availability_matrix_{tech}.nc"
 _ELIGIBILITY = "availability_grid_{tech}.nc"
+_PROFILE = "profile_{tech}.nc"
 _BUSMAPS = {
     "busmap_simplify": "busmap_simplify_network.csv",
     "busmap_cluster": "busmap_cluster_network.csv",
@@ -46,8 +47,9 @@ _BUSMAPS = {
 class LayerFiles:
     """The layer's own file, the run's shapes it is framed on, and what else
     it reads by role: `availability:<tech>` (the 0.3° matrix), `eligibility:
-    <tech>` (the excluder-resolution grid), `busmap_simplify`,
-    `busmap_cluster`, `plants`. Optional roles are present only when the file
+    <tech>` (the excluder-resolution grid), `profile:<tech>` (the per-region
+    profile of a further offshore kind), `busmap_simplify`, `busmap_cluster`,
+    `plants`. Optional roles are present only when the file
     is."""
 
     data: Path
@@ -108,13 +110,26 @@ def _optional(folders: list[Path], names: dict[str, str]) -> dict[str, Path]:
 
 
 def layer_files(
-    workdir: Path, run: str, layer: ResourceLayer, tech: ResourceTech | str = "onwind"
+    workdir: Path,
+    run: str,
+    layer: ResourceLayer,
+    tech: ResourceTech | str = "onwind",
+    *,
+    by: str = "cell",
 ) -> LayerFiles:
-    """The files `layer` needs for `run`, the required ones checked to exist."""
+    """The files `layer` needs for `run`, the required ones checked to exist;
+    `by="region"` reads the capacity factor from the per-region profiles."""
     folders = _resources(workdir, run)
     techs = techs_of(tech)
     extra: dict[str, Path] = {}
-    if layer == "salt_caverns":
+    if layer == "potential" or (layer == "capacity_factor" and by == "region"):
+        data = _required(folders, _PROFILE.format(tech=techs[0]), workdir)
+        extra.update(
+            _optional(
+                folders, {f"profile:{t}": _PROFILE.format(tech=t) for t in techs[1:]}
+            )
+        )
+    elif layer == "salt_caverns":
         found = sorted(workdir.glob(_SALT_CAVERNS))
         data = (
             found[-1] if found else workdir / _SALT_CAVERNS.replace("*/*", "<version>")
@@ -123,11 +138,11 @@ def layer_files(
             data = _required([data.parent], data.name, workdir)
     else:
         data = _required(folders, _DATA[layer].format(tech=techs[0]), workdir)
-    if layer == "capacity_factor":
+    if layer == "capacity_factor" and by == "cell":
         extra[f"availability:{techs[0]}"] = _required(
             folders, _AVAILABILITY.format(tech=techs[0]), workdir
         )
-    if layer in ("capacity_factor", "land_availability"):
+    if (layer == "capacity_factor" and by == "cell") or layer == "land_availability":
         extra.update(
             _optional(
                 folders,
