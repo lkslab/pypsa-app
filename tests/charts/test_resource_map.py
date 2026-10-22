@@ -375,8 +375,8 @@ def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_regio
     labelled = [d for d in series["data"] if "label" in d]
     assert labelled
     assert all(d["label"].isdigit() for d in labelled)
-    # a region's cells draw over its borders (4) and towns (5)
-    assert series["z"] == 6
+    # the coast, borders (4) and towns (5) draw over the cells
+    assert series["z"] == 3
     faded = [d for d in series["data"] if d["value"][3] < 0.5]
     assert faded  # the shut column
     assert all("label" not in d for d in faded)
@@ -401,7 +401,6 @@ def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_regio
     series = next(s for s in wide.option["series"] if s.get("customKind") == "cells")
     assert not any("label" in d for d in series["data"])
     assert series["cellBorder"] < 0.8  # a continent's cells are a few px wide
-    assert series["z"] == 3  # under the borders, which orient a continent
     assert wide.option["visualMap"]["colorKey"]["value"] == "ramp:solar"
     assert any("print on the cells at region scale" in n for n in wide.notes)
     assert (

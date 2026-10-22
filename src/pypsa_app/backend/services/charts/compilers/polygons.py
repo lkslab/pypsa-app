@@ -251,9 +251,8 @@ class Bands:
 class Cells:
     """Weather cells on a regular lon/lat grid: `size` degrees a side, each
     item `(lon, lat, value, faded, tip)`; `label` prints the value in the
-    cell, `border` is the hairline between cells in px, `over` draws them
-    above the borders and towns. One custom series under the bands'
-    visualMap."""
+    cell, `border` is the hairline between cells in px. One custom series
+    under the bands' visualMap."""
 
     name: str
     size: float
@@ -261,7 +260,6 @@ class Cells:
     bands: Bands
     label: bool = False
     border: float = _CELL_BORDER
-    over: bool = False
 
 
 @dataclass(frozen=True)
@@ -488,7 +486,7 @@ def _cells_series(cells: Cells, window: Window) -> dict[str, Any]:
             for lon, lat, value, faded, tip in cells.items
         ],
         "tooltip": {"formatter": "{b}"},
-        "z": _Z_TOP if cells.over else _Z_LAYER,
+        "z": _Z_LAYER,
     }
 
 
