@@ -37,6 +37,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "inputs" / "demo"
 """A Schleswig-Holstein slice of a Germany run's files, `resources/demo/` + `data/`."""
 
 SH = {"bbox": [7.5, 53.2, 11.6, 55.3]}
+WIDE = {"bbox": [-2.0, 47.0, 18.0, 58.0]}
 
 
 def _render(**query: object) -> tuple[ChartDefinition, ChartSpec]:
@@ -339,3 +340,221 @@ def test_a_dead_tile_server_draws_the_map_bare_and_keeps_it_out_of_the_cache() -
     assert first is spec
     assert second is spec
     assert len(served) == 2  # computed twice: never stored
+
+
+# --- the weather-cell, plant and grid layers (the synthetic demo run) ---
+
+
+def _layer(demo_run: Path, **query: object) -> ChartSpec:
+    definition = parse_definition("resource_map", None, {"run": "demo", **query}, [])
+    source_query = ResourceMapQuery.model_validate(definition.query)
+    return SOURCE.render("map", source_query, demo_run, tiles=SyntheticTileStore())
+
+
+def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_region_scale(
+    demo_run: Path,
+) -> None:
+    spec = _layer(demo_run, layer="capacity_factor", window=SH)
+    option = spec.option
+    cells = [s for s in option["series"] if s.get("customKind") == "cells"]
+    assert len(cells) == 1
+    series = cells[0]
+    assert series["type"] == "custom"
+    assert series["coordinateSystem"] == "geo"
+    assert series["cellSize"] == pytest.approx(0.3)
+    assert series["z"] == 3
+    item = series["data"][0]
+    assert len(item["value"]) == 4
+    assert (
+        item["name"].endswith("% of the cell open to onshore wind")
+        or "no land open" in item["name"]
+    )
+    labelled = [d for d in series["data"] if "label" in d]
+    assert labelled
+    assert all(d["label"].isdigit() for d in labelled)
+    faded = [d for d in series["data"] if d["value"][3] < 0.5]
+    assert faded  # the shut column
+    assert all("label" not in d for d in faded)
+    visual = option["visualMap"]
+    assert visual["type"] == "piecewise"
+    assert visual["seriesIndex"] == [option["series"].index(series)]
+    assert visual["colorKey"] == {"dimension": "value", "value": "ramp:onwind"}
+    assert visual["showLabel"] is True
+    assert visual["text"] == ["", "faded: no land open to onshore wind"]
+    labels = [p["label"] for p in visual["pieces"]]
+    assert len(labels) == 5
+    assert labels[0].startswith("under ")
+    assert labels[-1].endswith("% and over")
+    assert "legend" not in option
+    assert option["frame"]["bottom"] == 36
+    assert spec.data is not None
+    assert spec.data.columns[2] == "capacity_factor"
+    assert any("weather cells of 0.3°" in n for n in spec.notes)
+    # the continent: no printed values, the solar ramp for solar
+    wide = _layer(demo_run, layer="capacity_factor", tech="solar", window=WIDE)
+    series = next(s for s in wide.option["series"] if s.get("customKind") == "cells")
+    assert not any("label" in d for d in series["data"])
+    assert wide.option["visualMap"]["colorKey"]["value"] == "ramp:solar"
+    assert any("print on the cells at region scale" in n for n in wide.notes)
+    assert (
+        default_title(
+            parse_definition(
+                "resource_map", None, {"layer": "capacity_factor", "tech": "solar"}, []
+            )
+        )
+        == "Capacity factor, solar"
+    )
+
+
+def test_land_availability_is_an_image_at_region_scale_and_cells_beyond(
+    demo_run: Path,
+) -> None:
+    region = _layer(demo_run, layer="land_availability", window=SH)
+    images = [s for s in region.option["series"] if s.get("customKind") == "image"]
+    assert len(images) == 1
+    image = images[0]
+    assert image["mapRole"] == "raster"
+    assert image["silent"] is True
+    item = image["data"][0]
+    assert item["light"].startswith("data:image/png;base64,")
+    assert item["dark"].startswith("data:image/png;base64,")
+    west, north, east, south = item["value"]
+    assert west == pytest.approx(SH["bbox"][0], abs=0.3)
+    assert north > south
+    assert east > west
+    assert "visualMap" not in region.option
+    assert "legend" not in region.option
+    assert any("Natura 2000 (hatched)" in n for n in region.notes)
+    continent = _layer(demo_run, layer="land_availability", window=WIDE)
+    cells = next(
+        s for s in continent.option["series"] if s.get("customKind") == "cells"
+    )
+    assert all(0 <= d["value"][2] <= 100 for d in cells["data"])
+    pieces = continent.option["visualMap"]["pieces"]
+    assert pieces[0] == {"lte": 0, "label": "Excluded", "mapRole": "excluded"}
+    assert [p["label"] for p in pieces[1:]] == [
+        "0–20%",  # noqa: RUF001
+        "20–40%",  # noqa: RUF001
+        "40–60%",  # noqa: RUF001
+        "60–80%",  # noqa: RUF001
+        "80% and over",
+    ]
+    # offshore kinds draw on the offshore regions
+    sea = _layer(demo_run, layer="land_availability", tech="offwind", window=WIDE)
+    assert sea.option["visualMap"]["colorKey"]["value"] == "ramp:offwind"
+    # a run without the eligibility grid falls back to the cells and says so
+    (demo_run / "resources" / "demo" / "availability_grid_onwind.nc").rename(
+        demo_run / "resources" / "demo" / "availability_grid_onwind.nc.away"
+    )
+    try:
+        fallback = _layer(demo_run, layer="land_availability", window=SH)
+    finally:
+        (demo_run / "resources" / "demo" / "availability_grid_onwind.nc.away").rename(
+            demo_run / "resources" / "demo" / "availability_grid_onwind.nc"
+        )
+    assert any(s.get("customKind") == "cells" for s in fallback.option["series"])
+    assert any("save_availability_grid" in n for n in fallback.notes)
+
+
+def test_power_plants_are_legend_groups_of_sized_dots(demo_run: Path) -> None:
+    spec = _layer(demo_run, layer="power_plants", window=SH)
+    option = spec.option
+    groups = [
+        s
+        for s in option["series"]
+        if s.get("colorKey", {}).get("dimension") == "plant_kind"
+    ]
+    names = [g["name"] for g in groups]
+    assert names[:3] == ["solar", "offwind", "onwind"]
+    assert option["legend"]["data"] == names
+    assert "visualMap" not in option
+    solar = groups[0]
+    assert solar["symbol"] == "rect"
+    assert solar["type"] == "scatter"
+    nuclear = next(g for g in groups if g["name"] == "nuclear")
+    assert nuclear["data"][0]["name"] == "Brokdorf: Nuclear, 1,410 MW, 1986"
+    assert nuclear["data"][0]["symbolSize"] > solar["data"][0]["symbolSize"]
+    assert nuclear["itemStyle"] == {"opacity": 0.9, "borderWidth": 0.8}
+    assert nuclear["tooltip"] == {"formatter": "{b}"}
+    assert spec.carriers["PHS"].nice_name == "Pumped hydro"
+    assert spec.carriers["other"].color == "#8e7cc3"
+    assert any("summed per 2 km" in n for n in spec.notes)
+    continent = _layer(demo_run, layer="power_plants", window=WIDE)
+    kinds = {s["name"] for s in continent.option["series"] if "colorKey" in s}
+    assert "onwind" not in kinds
+    assert "solar" not in kinds
+    assert any("left out at this scale" in n for n in continent.notes)
+
+
+def test_the_grid_strokes_by_voltage_with_substations_at_region_scale(
+    demo_run: Path,
+) -> None:
+    spec = _layer(demo_run, layer="grid", window=SH, regions=True)
+    option = spec.option
+    roles = [
+        s["mapRole"]
+        for s in option["series"]
+        if s.get("type") == "lines" and "mapRole" in s
+    ]
+    for role in ("ac220", "ac380", "dc"):
+        assert (
+            roles.index(f"{role}Casing") == roles.index(role) - 1
+        )  # the casing just under
+    stroke = next(s for s in option["series"] if s.get("mapRole") == "ac380")
+    casing = next(s for s in option["series"] if s.get("mapRole") == "ac380Casing")
+    assert stroke["z"] == 3
+    assert stroke["polyline"] is True
+    widths = [d["lineStyle"]["width"] for d in stroke["data"]]
+    casings = [d["lineStyle"]["width"] for d in casing["data"]]
+    assert all(
+        c == pytest.approx(w + 1.4) for w, c in zip(widths, casings, strict=True)
+    )
+    assert all("kV line" in d["name"] for d in stroke["data"])
+    assert casing["silent"] is True
+    assert "tooltip" in stroke
+    dc = next(s for s in option["series"] if s.get("mapRole") == "dc")
+    assert dc["lineStyle"]["type"] == [5, 3]
+    substations = [
+        s
+        for s in option["series"]
+        if s.get("colorKey", {}).get("dimension") == "model_bus"
+    ]
+    assert [s["name"] for s in substations] == ["DE0 0AC", "DE0 8AC", "substation"]
+    assert all(s["z"] == 4 for s in substations)
+    assert option["legend"]["data"] == ["DE0 0AC", "DE0 8AC", "substation"]
+    assert spec.carriers["DE0 0AC"].nice_name == "Substations folding into DE0 0AC"
+    assert [g["map"] for g in option["geo"]] == ["land", "regions"]
+    assert any("fold into 2 model buses" in n for n in spec.notes)
+    continent = _layer(demo_run, layer="grid", window=WIDE)
+    assert not any("colorKey" in s for s in continent.option["series"])
+    assert "legend" not in continent.option
+    thin = next(s for s in continent.option["series"] if s.get("mapRole") == "ac380")
+    assert max(d["lineStyle"]["width"] for d in thin["data"]) < max(widths)
+    on_grid = _layer(demo_run, layer="plants_on_grid", window=SH)
+    kinds = [s["name"] for s in on_grid.option["series"] if "colorKey" in s]
+    assert kinds.index("nuclear") > kinds.index(
+        "DE0 0AC"
+    )  # plants over the substations
+    assert on_grid.data is not None
+    assert on_grid.data.columns == [
+        "kind",
+        "count",
+        "capacity",
+    ]
+
+
+def test_the_new_layers_cache_on_their_optional_files_too(demo_run: Path) -> None:
+    definition = parse_definition(
+        "resource_map", None, {"layer": "grid", "run": "demo", "window": SH}, []
+    )
+    files = input_files(definition, demo_run)
+    assert {p.name for p in files} >= {"base.nc", "busmap_cluster_network.csv"}
+    before = cache_key({}, files, [file_version(p) for p in files])
+    busmap = demo_run / "resources" / "demo" / "busmap_cluster_network.csv"
+    busmap.write_text(busmap.read_text() + "x,DE0 9AC\n")
+    after = cache_key({}, files, [file_version(p) for p in files])
+    assert before != after
+    assert default_title(definition) == "The grid the model starts from"
+    assert "tech" not in chart_directive(definition)
+    with pytest.raises(ChartRenderError, match="tech"):
+        parse_definition("resource_map", None, {"layer": "grid", "tech": "gas"}, [])

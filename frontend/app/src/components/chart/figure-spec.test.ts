@@ -1066,3 +1066,182 @@ describe("fitMapHeight", () => {
     expect(bindFigure(input, { colorFor: () => undefined, nameFor: (n) => n }, { width: 1000 }).height).toBe(Math.round(984 * 0.5 + 52))
   })
 })
+
+describe("bindFigure resource map overlays", () => {
+  const theme = {
+    categorical: ["#111111"],
+    sequential: ["#000000", "#ffffff"],
+    diverging: ["#000000", "#ffffff"],
+    ink: "#123456",
+    muted: "#888888",
+    grid: "#dddddd",
+    axis: "#cccccc",
+    land: "#eeeeee",
+    landBorder: "#bbbbbb",
+    surface: "#fafafa",
+    steel: "#9a9a9a",
+    steelLight: "#c9c9c9",
+    pale: "#e8e8e8",
+    accents: ["#111111"],
+    sectors: { Other: "#c9c9c9" },
+    map: {
+      land: "#f7f5ee",
+      water: "#d3e2ec",
+      forest: "#cbdbc2",
+      builtUp: "#cecbc5",
+      river: "#9fc2d9",
+      motorway: "#a08f7c",
+      trunk: "#b9ada0",
+      rail: "#a39d94",
+      coast: "#6b665f",
+      stateBorder: "#7a7a7a",
+      countryBorder: "#3d3d3d",
+      place: "#0b1f45",
+      excluded: "#e4e4e0",
+      ac380: "#c62828",
+    },
+    ramps: { onwind: ["#dbe6f6", "#a9c3ea", "#6f97d6", "#3b6cc0", "#173f86"] },
+  }
+  const dark = { ...theme, surface: "#18181b" }
+  const colorFor = (name: string) => ({ gas: "#e05b09", "DE0 0AC": "#1f4e79" })[name]
+  const maps = { land: { type: "FeatureCollection", features: [] } }
+  type Rendered = { type: string; shape?: Record<string, number>; style?: Record<string, unknown>; children?: Rendered[] }
+  type Renderer = (params: { dataIndex: number }, api: { value: (d: number) => number; coord: (p: number[]) => number[]; visual: (k: string) => string }) => Rendered
+  // a geo of 10 px per degree, lat down the page
+  const near = (actual: Record<string, unknown> | undefined, expected: Record<string, number>) => {
+    for (const [key, value] of Object.entries(expected)) expect(actual?.[key]).toBeCloseTo(value, 6)
+  }
+  const api = (values: number[]) => ({
+    value: (d: number) => values[d],
+    coord: ([lon, lat]: number[]) => [lon * 10, (60 - lat) * 10],
+    visual: () => "#3b6cc0",
+  })
+
+  it("colours a piecewise visualMap's bands from the named ramp and its excluded piece from the map token", () => {
+    const input = spec({
+      option: {
+        geo: [{ map: "land", mapRole: "land" }],
+        series: [{ type: "custom", coordinateSystem: "geo", customKind: "cells", cellSize: 0.3, name: "cells", data: [] }],
+        visualMap: {
+          type: "piecewise",
+          seriesIndex: [0],
+          showLabel: true,
+          colorKey: { dimension: "value", value: "ramp:onwind" },
+          pieces: [
+            { lte: 0, label: "Excluded", mapRole: "excluded" },
+            { gt: 0, lt: 20, label: "0–20%" },
+            { gte: 20, lt: 40, label: "20–40%" },
+            { gte: 40, lt: 60, label: "40–60%" },
+            { gte: 60, lt: 80, label: "60–80%" },
+            { gte: 80, label: "80% and over" },
+          ],
+        },
+      },
+      datasets: {},
+      maps,
+    })
+    const out = bindFigure(input, { colorFor, nameFor: (n) => n, theme }).option as {
+      visualMap: { pieces: Array<{ color: string; label: string }>; formatter?: unknown; textStyle: { color: string } }
+    }
+    expect(out.visualMap.pieces.map((p) => p.color)).toEqual(["#e4e4e0", "#dbe6f6", "#a9c3ea", "#6f97d6", "#3b6cc0", "#173f86"])
+    expect(out.visualMap.pieces.map((p) => p.label)[1]).toBe("0–20%")
+    expect(out.visualMap.formatter).toBeUndefined() // the pieces keep their own labels
+    expect(out.visualMap.textStyle.color).toBe("#888888")
+    // an unknown ramp falls back to the sequential one
+    const other = structuredClone(input)
+    ;(other.option.visualMap as { colorKey: { value: string } }).colorKey.value = "ramp:nowhere"
+    const fallback = bindFigure(other, { colorFor, nameFor: (n) => n, theme }).option as { visualMap: { pieces: Array<{ color: string }> } }
+    expect(fallback.visualMap.pieces[1].color).toBe("#000000")
+    expect(fallback.visualMap.pieces[5].color).toBe("#ffffff")
+  })
+
+  it("draws a weather cell as a rectangle through the geo, printing its label on a halo", () => {
+    const input = spec({
+      option: {
+        geo: [{ map: "land", mapRole: "land" }],
+        series: [
+          {
+            type: "custom",
+            coordinateSystem: "geo",
+            customKind: "cells",
+            cellSize: 0.3,
+            cellBorder: 0.8,
+            name: "cells",
+            data: [
+              { name: "a", value: [10, 54, 32.4, 0.74], label: "32" },
+              { name: "b", value: [10.3, 54, 12.0, 0.28] },
+            ],
+          },
+        ],
+      },
+      datasets: {},
+      maps,
+    })
+    const out = bindFigure(input, { colorFor, nameFor: (n) => n, theme }).option as { series: Array<{ renderItem: Renderer }> }
+    const render = out.series[0].renderItem
+    expect(typeof render).toBe("function")
+    const labelled = render({ dataIndex: 0 }, api([10, 54, 32.4, 0.74]))
+    expect(labelled.type).toBe("group")
+    const [rect, text] = labelled.children ?? []
+    expect(rect.type).toBe("rect")
+    near(rect.shape, { x: 98.5, y: 58.5, width: 3, height: 3 })
+    expect(rect.style).toMatchObject({ fill: "#3b6cc0", stroke: "#fafafa", lineWidth: 0.8, opacity: 0.74 })
+    expect(text.type).toBe("text")
+    expect(text.style).toMatchObject({ text: "32", fill: "#123456", stroke: "#fafafa" })
+    near(text.style, { x: 101.5, y: 61.5 })
+    const faded = render({ dataIndex: 1 }, api([10.3, 54, 12.0, 0.28]))
+    expect(faded.type).toBe("rect")
+    expect(faded.style?.opacity).toBe(0.28)
+  })
+
+  it("pins an image to its box and picks the dark one on a dark theme", () => {
+    const input = spec({
+      option: {
+        geo: [{ map: "land", mapRole: "land" }],
+        series: [
+          {
+            type: "custom",
+            coordinateSystem: "geo",
+            customKind: "image",
+            mapRole: "raster",
+            silent: true,
+            data: [{ value: [7.5, 55.3, 11.6, 53.2], light: "data:light", dark: "data:dark" }],
+          },
+        ],
+      },
+      datasets: {},
+      maps,
+    })
+    const light = bindFigure(input, { colorFor, nameFor: (n) => n, theme }).option as { series: Array<{ renderItem: Renderer }> }
+    const drawn = light.series[0].renderItem({ dataIndex: 0 }, api([]))
+    expect(drawn.type).toBe("image")
+    expect(drawn.style?.image).toBe("data:light")
+    near(drawn.style, { x: 75, y: 47, width: 41, height: 21 })
+    const night = bindFigure(input, { colorFor, nameFor: (n) => n, theme: dark }).option as { series: Array<{ renderItem: Renderer }> }
+    expect(night.series[0].renderItem({ dataIndex: 0 }, api([])).style?.image).toBe("data:dark")
+  })
+
+  it("colours plant and substation dots by their key with a border of the card ground, and grid strokes by role", () => {
+    const input = spec({
+      option: {
+        geo: [{ map: "land", mapRole: "land" }],
+        series: [
+          { type: "scatter", coordinateSystem: "geo", name: "gas", colorKey: { dimension: "plant_kind", value: "gas" }, itemStyle: { opacity: 0.9, borderWidth: 0.8 }, data: [] },
+          { type: "scatter", coordinateSystem: "geo", name: "DE0 0AC", colorKey: { dimension: "model_bus", value: "DE0 0AC" }, itemStyle: { opacity: 1, borderWidth: 1 }, data: [] },
+          { type: "lines", coordinateSystem: "geo", name: "ac380Casing", mapRole: "ac380Casing", lineStyle: { opacity: 1 }, data: [] },
+          { type: "lines", coordinateSystem: "geo", name: "ac380", mapRole: "ac380", lineStyle: { opacity: 1 }, data: [{ coords: [[1, 2], [3, 4]], lineStyle: { width: 2.2 } }] },
+        ],
+      },
+      datasets: {},
+      maps,
+    })
+    const out = bindFigure(input, { colorFor, nameFor: (n) => n, theme }).option as {
+      series: Array<{ itemStyle?: Record<string, unknown>; lineStyle?: Record<string, unknown>; data?: Array<{ lineStyle: Record<string, unknown> }> }>
+    }
+    expect(out.series[0].itemStyle).toEqual({ opacity: 0.9, borderWidth: 0.8, color: "#e05b09", borderColor: "#fafafa" })
+    expect(out.series[1].itemStyle).toEqual({ opacity: 1, borderWidth: 1, color: "#1f4e79", borderColor: "#fafafa" })
+    expect(out.series[2].lineStyle).toEqual({ opacity: 1, color: "#fafafa" })
+    expect(out.series[3].lineStyle).toEqual({ opacity: 1, color: "#c62828" })
+    expect(out.series[3].data?.[0].lineStyle).toEqual({ width: 2.2 }) // the width per line stays
+  })
+})

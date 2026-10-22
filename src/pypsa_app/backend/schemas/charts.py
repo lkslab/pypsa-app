@@ -119,7 +119,24 @@ class WindowRegion(BaseModel):
     )
 
 
-ResourceLayer = Literal["co2_storage", "salt_caverns"]
+ResourceLayer = Literal[
+    "co2_storage",
+    "salt_caverns",
+    "capacity_factor",
+    "land_availability",
+    "power_plants",
+    "grid",
+    "plants_on_grid",
+]
+ResourceTech = Literal[
+    "onwind",
+    "offwind",
+    "offwind-ac",
+    "offwind-dc",
+    "offwind-float",
+    "solar",
+    "solar-hsat",
+]
 
 
 class ResourceMapQuery(BaseModel):
@@ -131,8 +148,22 @@ class ResourceMapQuery(BaseModel):
         description=(
             "co2_storage: geological CO2 storage sites (CO2Stop) as the run "
             "reads them, coloured by kind; salt_caverns: salt structures fit "
-            "for hydrogen caverns, shaded by storage per km2."
+            "for hydrogen caverns, shaded by storage per km2; capacity_factor: "
+            "the mean capacity factor of `tech` per weather cell, values printed "
+            "at region scale; land_availability: the land open to `tech` after "
+            "the run's exclusions, per weather cell at country and continent "
+            "scale and at the excluder's 100 m at region scale; power_plants: "
+            "the existing plants of the run's plant list as circles sized by "
+            "capacity and coloured by fuel; grid: the transmission lines, DC "
+            "links and (at region scale) substations of the run's base network; "
+            "plants_on_grid: both, for a region."
         )
+    )
+    tech: ResourceTech = Field(
+        default="onwind",
+        description="The technology capacity_factor and land_availability "
+        "show: onwind, offwind (all offshore kinds), offwind-ac, offwind-dc, "
+        "offwind-float, solar, solar-hsat.",
     )
     run: str = Field(
         default="",

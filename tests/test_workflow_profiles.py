@@ -70,7 +70,8 @@ def test_packaged_pypsa_eur_profile_carries_the_catalog_values() -> None:
         "solved": profile.run.targets[1],
     }
     assert profile.run.base_config == {
-        "solving": {"solver": {"name": "highs", "options": "highs-default"}}
+        "solving": {"solver": {"name": "highs", "options": "highs-default"}},
+        "atlite": {"save_availability_grid": True},
     }
     assert profile.run.run_dir == ("run.prefix", "run.name")
     assert profile.specs.min_nodes_all_countries == 40

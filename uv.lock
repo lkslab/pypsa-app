@@ -2848,15 +2848,18 @@ dependencies = [
     { name = "limits" },
     { name = "mapbox-vector-tile" },
     { name = "markupsafe" },
+    { name = "netcdf4" },
     { name = "networkx" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
     { name = "pandas" },
+    { name = "pillow" },
     { name = "platformdirs" },
     { name = "pyarrow" },
     { name = "pydantic", extra = ["email"] },
     { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
     { name = "pydantic-settings" },
+    { name = "pyproj" },
     { name = "pypsa", extra = ["datarecord", "excel", "hdf5"] },
     { name = "python-multipart" },
     { name = "pyyaml" },
@@ -2867,6 +2870,7 @@ dependencies = [
     { name = "sse-starlette" },
     { name = "starlette" },
     { name = "uvicorn", extra = ["standard"] },
+    { name = "xarray" },
 ]
 
 [package.optional-dependencies]
@@ -2914,10 +2918,12 @@ requires-dist = [
     { name = "markupsafe", specifier = ">=3.0,<4" },
     { name = "microsandbox", marker = "extra == 'microvm'", specifier = "==0.6.18" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.19,<3" },
+    { name = "netcdf4", specifier = ">=1.7,<2" },
     { name = "networkx", specifier = ">=3,<4" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.44,<2" },
     { name = "opentelemetry-sdk", specifier = ">=1.44,<2" },
     { name = "pandas", specifier = ">=3.0,<4" },
+    { name = "pillow", specifier = ">=11,<13" },
     { name = "platformdirs", specifier = ">=4.10.0,<5" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.6.0" },
     { name = "psycopg2-binary", marker = "extra == 'server'", specifier = ">=2.9,<3" },
@@ -2925,6 +2931,7 @@ requires-dist = [
     { name = "pydantic", extras = ["email"], specifier = ">=2.13.4,<3" },
     { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], specifier = ">=2,<3" },
     { name = "pydantic-settings", specifier = ">=2.14.2,<3" },
+    { name = "pyproj", specifier = ">=3.7,<4" },
     { name = "pypsa", extras = ["datarecord", "excel", "hdf5"], git = "https://github.com/lkslab/PyPSA?rev=bb55cd84dceab9bb8c985f696202a28a28aae28b" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1,<10" },
     { name = "pytest-alembic", marker = "extra == 'dev'", specifier = ">=0.12,<0.13" },
@@ -2945,6 +2952,7 @@ requires-dist = [
     { name = "starlette", specifier = ">=1.3.1,<2" },
     { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.49.0,<0.53" },
+    { name = "xarray", specifier = ">=2025.1" },
 ]
 provides-extras = ["server", "microvm", "dev"]
 

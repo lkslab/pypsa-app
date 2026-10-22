@@ -1672,7 +1672,19 @@
    "coast": "#6b665f",
    "stateBorder": "#7a7a7a",
    "countryBorder": "#3d3d3d",
-   "place": "#0b1f45"
+   "place": "#0b1f45",
+   "open": "#7fa0d6",
+   "natura": "#2e6e40",
+   "excluded": "#e4e4e0",
+   "ac380": "#c62828",
+   "ac220": "#2e7d32",
+   "dc": "#6a1b9a"
+  },
+  "ramps": {
+   "onwind": ["#dbe6f6", "#a9c3ea", "#6f97d6", "#3b6cc0", "#173f86"],
+   "offwind": ["#d6ecf7", "#a3d3ee", "#62afdc", "#2a83bd", "#0f5585"],
+   "solar": ["#fdf0c4", "#f8d872", "#efb92c", "#c98a06", "#8a5a00"],
+   "solarHsat": ["#fde6c8", "#f9c27e", "#f09a36", "#cc6d0c", "#8c4300"]
   },
   "surface": "#ffffff",
   "steel": "#9aa9b7",
@@ -1748,7 +1760,19 @@
    "coast": "#8d887f",
    "stateBorder": "#6e6a63",
    "countryBorder": "#b5b0a6",
-   "place": "#dfe6ee"
+   "place": "#dfe6ee",
+   "open": "#4b6fa8",
+   "natura": "#5f9c73",
+   "excluded": "#3a3a3f",
+   "ac380": "#e05a5a",
+   "ac220": "#5fb366",
+   "dc": "#b07ad0"
+  },
+  "ramps": {
+   "onwind": ["#1f3350", "#2a4f7f", "#3f73b3", "#6b9fe0", "#a9c8f5"],
+   "offwind": ["#173444", "#1f5a78", "#2a86ad", "#5db4dc", "#a3dcf3"],
+   "solar": ["#4a3b10", "#7d5f0c", "#b58a14", "#e0b53a", "#f8dc85"],
+   "solarHsat": ["#4a2c0f", "#7f4a12", "#b8711e", "#e49a46", "#f6c48a"]
   },
   "surface": "#18181b",
   "steel": "#6b7a8a",

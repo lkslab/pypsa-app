@@ -771,6 +771,20 @@ def test_a_placed_upload_source_is_invisible_until_published(env) -> None:
     assert [s.path for s in scan_networks(project).sources] == ["networks/up.nc"]
 
 
+def test_the_base_network_of_a_run_is_an_input_not_a_source(env) -> None:
+    """pypsa-eur's `resources/<run>/networks/base.nc` feeds the grid map; the
+    scan never offers it for conversion, while a base.nc elsewhere still is."""
+    _, project, root = env
+    write_nc(tiny("base"), root / "resources" / "demo" / "networks" / "base.nc")
+    write_nc(tiny("base"), root / "networks" / "base.nc")
+    write_nc(tiny("composed"), root / "resources" / "demo" / "networks" / "composed.nc")
+
+    assert [s.path for s in scan_networks(project).sources] == [
+        "networks/base.nc",
+        "resources/demo/networks/composed.nc",
+    ]
+
+
 def test_a_non_dict_stamp_with_an_existing_source_is_not_swept(env) -> None:
     app, project, root = env
     write_nc(tiny(), root / "study.nc")

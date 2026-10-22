@@ -8,7 +8,24 @@ if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import ChartDefinition
 
 _SUFFIX = {"duration_curve": "duration curve", "heatmap": "heatmap"}
-_LAYERS = {"co2_storage": "CO2 storage sites", "salt_caverns": "Salt caverns"}
+_LAYERS = {
+    "co2_storage": "CO2 storage sites",
+    "salt_caverns": "Salt caverns",
+    "capacity_factor": "Capacity factor, {tech}",
+    "land_availability": "Land open to {tech}",
+    "power_plants": "Existing power plants",
+    "grid": "The grid the model starts from",
+    "plants_on_grid": "Plants on the grid",
+}
+TECH_NAMES = {
+    "onwind": "onshore wind",
+    "offwind": "offshore wind",
+    "offwind-ac": "offshore wind, fixed (AC)",
+    "offwind-dc": "offshore wind, fixed (DC)",
+    "offwind-float": "floating offshore wind",
+    "solar": "solar",
+    "solar-hsat": "tracking solar",
+}
 
 
 def _words(value: str) -> str:
@@ -19,7 +36,8 @@ def default_title(definition: ChartDefinition) -> str:
     """`"Optimal capacity"`, `"Prices duration curve"`: what the chart shows."""
     layer = definition.query.get("layer")
     if definition.source == "resource_map" and layer in _LAYERS:
-        return _LAYERS[str(layer)]
+        tech = str(definition.query.get("tech") or "onwind")
+        return _LAYERS[str(layer)].format(tech=TECH_NAMES.get(tech, tech))
     subject = definition.query.get("metric") or definition.query.get("attribute")
     head = _words(str(subject)) if subject else _words(definition.source)
     suffix = _SUFFIX.get(definition.form)

@@ -38,6 +38,14 @@ export interface MapTokens {
   stateBorder: string
   countryBorder: string
   place: string
+  /** Land open to a technology, Natura 2000 hatching and excluded weather cells (`land_availability`). */
+  open?: string
+  natura?: string
+  excluded?: string
+  /** The grid's 380 kV and 220 kV circuits and its DC links. */
+  ac380?: string
+  ac220?: string
+  dc?: string
 }
 
 /** The theme's chrome and ramps, one block of `chart-tokens.json`. */
@@ -55,6 +63,8 @@ export interface ChartTheme {
   /** A resource map's context by role (`mapRole`): the window's land, water, forest, built-up land, rivers,
    * roads, rail, borders and town marks. Absent on an older theme: the context keeps ECharts' own colours. */
   map?: MapTokens
+  /** The five-step ramps a weather-cell raster's bands take, by technology (`colorKey.value` of `ramp:<name>`). */
+  ramps?: Record<string, string[]>
   /** The card ground a treemap's level bands and gaps take, so they sit on the page instead of glaring white. */
   surface: string
   /** The icon style's support greys: ticks and map outlines, the ground strip, grid lines and period bands. */
@@ -124,6 +134,10 @@ interface StyledItem {
 
 interface SeriesEntry extends StyledItem {
   type?: string
+  /** A `custom` series' drawing on a resource map (`cells`, `image`) and the cell it draws. */
+  customKind?: string
+  cellSize?: number
+  cellBorder?: number
   color?: unknown
   colorBy?: string
   lineStyle?: { color?: unknown; [key: string]: unknown }
@@ -778,8 +792,21 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
       }
       entry.itemStyle = item
     }
+    // Plants and substations on a map: a hairline of the card ground around each dot.
+    if (entry.type === "scatter") {
+      const item = (entry.itemStyle ?? {}) as Styled
+      if (item.borderColor === undefined && typeof item.borderWidth === "number" && item.borderWidth > 0) {
+        item.borderColor = theme.surface
+      }
+      entry.itemStyle = item
+    }
   }
   for (const map of asList<Styled & { colorKey?: ColorKey }>(option.visualMap)) {
+    if (map.type === "piecewise") {
+      themeBands(map, theme)
+      tint(map, "textStyle", theme.muted)
+      continue
+    }
     const ramp = map.colorKey?.value === "diverging" ? theme.diverging : theme.sequential
     const inRange = (map.inRange ?? {}) as Styled
     if (inRange.color === undefined) map.inRange = { ...inRange, color: ramp }
@@ -793,11 +820,134 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
   }
 }
 
+/**
+ * The bands of a piecewise visualMap (a weather-cell raster): each piece takes
+ * a step of the ramp `colorKey.value` names (`ramp:onwind` from the theme's
+ * `ramps`, else the sequential ramp), a piece tagged with a `mapRole` (the
+ * excluded cells) its map token. A piece coloured by the compiler keeps it.
+ */
+function themeBands(map: Styled & { colorKey?: ColorKey }, theme: ChartTheme) {
+  const key = map.colorKey?.value ?? ""
+  const name = key.startsWith("ramp:") ? key.slice(5) : undefined
+  const ramp = (name && theme.ramps?.[name]) ?? (key === "diverging" ? theme.diverging : theme.sequential)
+  const pieces = asList<Styled & { mapRole?: string }>(map.pieces)
+  const banded = pieces.filter((piece) => !piece.mapRole)
+  for (const [i, piece] of banded.entries()) {
+    if (piece.color !== undefined) continue
+    const step = banded.length <= 1 ? ramp.length - 1 : Math.round((i * (ramp.length - 1)) / (banded.length - 1))
+    piece.color = ramp[step]
+  }
+  for (const piece of pieces) {
+    if (piece.mapRole && piece.color === undefined) piece.color = mapColour(piece.mapRole, theme)
+  }
+}
+
+/** Whether a theme is the dark one: its card ground is darker than mid-grey. */
+function isDarkTheme(theme: ChartTheme | undefined): boolean {
+  const hex = theme?.surface ?? "#ffffff"
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
+  if (!match) return false
+  const [r, g, b] = match.slice(1).map((v) => parseInt(v, 16))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128
+}
+
+/** How a custom series' item is drawn: the ECharts `renderItem` signature, kept loose. */
+type RenderApi = {
+  value: (dim: number) => number
+  coord: (point: number[]) => number[]
+  visual: (kind: "color") => string
+}
+type RenderParams = { dataIndex: number }
+type RenderItem = (params: RenderParams, api: RenderApi) => Record<string, unknown>
+
+/** The value label printed in a weather cell: small, bold ink on a halo of the card ground. */
+const CELL_LABEL_FONT = "600 9.5px system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+const CELL_LABEL_INSET = 3
+const CELL_LABEL_HALO = 2.6
+
+/**
+ * One rectangle per weather cell (`customKind: "cells"`): the cell's corners
+ * through the geo, the fill from the visualMap's bands, its opacity from the
+ * item (a faded cell has no open land), a hairline of the card ground, and
+ * the value printed at the top-left when the item carries a label.
+ */
+export function cellsRenderer(entry: SeriesEntry, theme: ChartTheme | undefined): RenderItem {
+  const items = asList<{ label?: unknown }>(entry.data)
+  const half = (typeof entry.cellSize === "number" ? entry.cellSize : 0.3) / 2
+  const border = typeof entry.cellBorder === "number" ? entry.cellBorder : 0.8
+  const ground = theme?.surface ?? "#ffffff"
+  const ink = theme?.ink ?? "#1f1f1f"
+  return (params, api) => {
+    const lon = api.value(0)
+    const lat = api.value(1)
+    const opacity = api.value(3)
+    const [x0, y0] = api.coord([lon - half, lat + half])
+    const [x1, y1] = api.coord([lon + half, lat - half])
+    const rect = {
+      type: "rect",
+      shape: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+      style: { fill: api.visual("color"), stroke: ground, lineWidth: border, opacity: Number.isFinite(opacity) ? opacity : 1 },
+    }
+    const label = items[params.dataIndex]?.label
+    if (typeof label !== "string" || label === "") return rect
+    const text = {
+      type: "text",
+      silent: true,
+      style: {
+        text: label,
+        x: x0 + CELL_LABEL_INSET,
+        y: y0 + CELL_LABEL_INSET,
+        font: CELL_LABEL_FONT,
+        fill: ink,
+        stroke: ground,
+        lineWidth: CELL_LABEL_HALO,
+        align: "left",
+        verticalAlign: "top",
+      },
+    }
+    return { type: "group", children: [rect, text] }
+  }
+}
+
+/**
+ * An image pinned to its lon/lat box (`customKind: "image"`): one data item
+ * `[west, north, east, south]` with a `light` and a `dark` data URL, the
+ * theme picking which; drawn with an explicit size so the SVG renderer needs
+ * no loaded image to measure it.
+ */
+export function imageRenderer(entry: SeriesEntry, theme: ChartTheme | undefined): RenderItem {
+  const items = asList<{ value?: unknown; light?: unknown; dark?: unknown }>(entry.data)
+  const dark = isDarkTheme(theme)
+  return (params, api) => {
+    const item = items[params.dataIndex]
+    const box = asList<number>(item?.value)
+    const [x0, y0] = api.coord([box[0], box[1]])
+    const [x1, y1] = api.coord([box[2], box[3]])
+    const image = dark ? item?.dark : item?.light
+    return {
+      type: "image",
+      silent: true,
+      style: { image: typeof image === "string" ? image : "", x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+    }
+  }
+}
+
+/** Gives every `custom` series of a resource map its renderer; the option's JSON carries none. */
+function attachRenderers(option: Record<string, unknown>, theme: ChartTheme | undefined) {
+  for (const entry of asList<SeriesEntry>(option.series)) {
+    if (entry.type !== "custom" || entry.renderItem !== undefined) continue
+    if (entry.customKind === "cells") entry.renderItem = cellsRenderer(entry, theme)
+    else if (entry.customKind === "image") entry.renderItem = imageRenderer(entry, theme)
+  }
+}
+
 /** A visualMap's end labels: thousands separators, then the unit the spec names. */
 function formatVisualMaps(option: Record<string, unknown>) {
   for (const map of asList<Styled & { unit?: unknown }>(option.visualMap)) {
     const unit = typeof map.unit === "string" && map.unit !== "" ? ` ${map.unit}` : ""
     delete map.unit
+    // a piecewise map labels its own pieces
+    if (map.type === "piecewise") continue
     if (map.formatter === undefined) map.formatter = (value: number) => `${formatNumber(value)}${unit}`
   }
 }
@@ -1022,6 +1172,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     applyTheme(option, style.theme)
     applyHouseStyle(option, style.theme)
   }
+  attachRenderers(option, style.theme)
   // The value a labelled bar prints (the house style switched the label on), in its axis' tick scale.
   for (const entry of series) {
     if (entry.type !== "bar" || entry.label?.show !== true || entry.label.formatter !== undefined) continue

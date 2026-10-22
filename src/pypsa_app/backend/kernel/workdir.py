@@ -830,6 +830,9 @@ class NetworkScan:
 
 # A record path two sources share goes to the first suffix in this order.
 _SOURCE_PRIORITY = (".nc", ".h5", ".xlsx")
+# pypsa-eur's base network (`resources/**/networks/base.nc`): the OSM grid the
+# input maps draw, not a model to convert; it has no carriers to speak of.
+_INPUT_NETWORKS = frozenset({"base.nc"})
 
 NETWORK_STATE_FILE = "network-state.json"
 _NETWORK_STATE_LOCK = "network-state.lock"
@@ -866,6 +869,7 @@ def _scan_dir(
             elif (
                 Path(child.name).suffix.lower() in SUPPORTED_SOURCE_SUFFIXES
                 and child.is_file()
+                and not (child.name in _INPUT_NETWORKS and rel.startswith("resources/"))
             ):
                 candidates.append(rel)
         except OSError:

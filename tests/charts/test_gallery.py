@@ -84,9 +84,9 @@ def _check_spec(spec: dict[str, Any], *, zero_ok: bool = False) -> str:
     """The flat assertions on a rendered spec; returns its JSON payload."""
     payload = json.dumps(spec)  # raises on anything unserialisable
     series = spec["option"].get("series", [])
-    # a heatmap, or a shaded map, colours through its visualMap's ramp
+    # a heatmap, a shaded map or a cell raster colours through its visualMap's ramp
     shaded = bool(series) and all(
-        s.get("type") in {"heatmap", "map"} or "mapRole" in s for s in series
+        s.get("type") in {"heatmap", "map", "custom"} or "mapRole" in s for s in series
     )
     if shaded and "visualMap" in spec["option"]:
         assert spec["option"]["visualMap"]["colorKey"]
@@ -136,19 +136,14 @@ def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
         _write_doc(out, case.name, doc)
 
 
-_INPUT_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "inputs" / "demo"
-
-
 @pytest.mark.parametrize("case", INPUT_CASES, ids=lambda c: c.name)
-def test_input_case_renders(case: InputCase) -> None:
-    """An input case draws the run files of the input fixture, no network."""
+def test_input_case_renders(case: InputCase, demo_run: Path) -> None:
+    """An input case draws the run files of the synthetic demo run, no network."""
     definition = parse_definition(case.source, case.form, case.query, [])
     source = INPUTS[definition.source]
     query = source.query_model.model_validate(definition.query)
     tiles = None if case.bare else SyntheticTileStore()
-    spec = source.render(
-        definition.form, query, _INPUT_FIXTURE, tiles=tiles
-    ).model_dump()
+    spec = source.render(definition.form, query, demo_run, tiles=tiles).model_dump()
     payload = _check_spec(spec)
     assert ("map context" in " ".join(spec["notes"])) is not case.bare
     out = os.environ.get("CHART_GALLERY_DIR")

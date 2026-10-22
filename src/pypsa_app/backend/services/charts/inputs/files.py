@@ -1,14 +1,17 @@
 """Which run files each input layer reads, resolved inside the project workdir.
 
-pypsa-eur writes a run's derived inputs to `resources/<run>/` and keeps the
-raw downloads under `data/<name>/<source>/<version>/`. A remote backend brings
-only part of that back (`pypsa-app.yaml`'s pull list), so a file can be
-missing here while the cluster has it; the error says so.
+pypsa-eur writes a run's derived inputs to `resources/<run>/`, or to
+`resources/` itself for the files shared between the runs of one submission
+(`run.shared_resources.policy: base`), and keeps the raw downloads under
+`data/<name>/<source>/<version>/`. A remote backend brings only part of that
+back (`pypsa-app.yaml`'s pull list), so a file can be missing here while the
+cluster has it; the error says so. Some files are optional: a map draws less
+without them and says so in a note.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -16,25 +19,43 @@ from pypsa_app.backend.kernel.workdir import is_plain_relative
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.schemas.charts import ResourceLayer
+    from pypsa_app.backend.schemas.charts import ResourceLayer, ResourceTech
 
-__all__ = ["LayerFiles", "layer_files"]
+__all__ = ["LayerFiles", "layer_files", "techs_of"]
 
 _SALT_CAVERNS = "data/h2_salt_caverns/*/*/h2_salt_caverns_GWh_per_sqkm.geojson"
-_LAYER_FILES: dict[str, str] = {
+_OFFWIND: tuple[str, ...] = ("offwind-ac", "offwind-dc", "offwind-float")
+# The layer's main file; `{tech}` is the first technology it shows.
+_DATA: dict[str, str] = {
     "co2_storage": "co2_sequestration_potentials.geojson",
+    "capacity_factor": "capacity_factor_{tech}.nc",
+    "land_availability": "availability_matrix_{tech}.nc",
+    "power_plants": "powerplants.csv",
+    "grid": "networks/base.nc",
+    "plants_on_grid": "networks/base.nc",
+}
+_AVAILABILITY = "availability_matrix_{tech}.nc"
+_ELIGIBILITY = "availability_grid_{tech}.nc"
+_BUSMAPS = {
+    "busmap_simplify": "busmap_simplify_network.csv",
+    "busmap_cluster": "busmap_cluster_network.csv",
 }
 
 
 @dataclass(frozen=True)
 class LayerFiles:
-    """The layer's own file and the run's shapes it is framed on."""
+    """The layer's own file, the run's shapes it is framed on, and what else
+    it reads by role: `availability:<tech>` (the 0.3° matrix), `eligibility:
+    <tech>` (the excluder-resolution grid), `busmap_simplify`,
+    `busmap_cluster`, `plants`. Optional roles are present only when the file
+    is."""
 
     data: Path
     country_shapes: Path
     europe_shape: Path
     onshore_regions: Path
     offshore_regions: Path
+    extra: dict[str, Path] = field(default_factory=dict)
 
     def all(self) -> list[Path]:
         return [
@@ -43,41 +64,92 @@ class LayerFiles:
             self.europe_shape,
             self.onshore_regions,
             self.offshore_regions,
+            *self.extra.values(),
         ]
 
 
-def _resources(workdir: Path, run: str) -> Path:
+def techs_of(tech: ResourceTech | str) -> tuple[str, ...]:
+    """The pypsa-eur technologies one query technology stands for."""
+    return _OFFWIND if tech == "offwind" else (str(tech),)
+
+
+def _resources(workdir: Path, run: str) -> list[Path]:
+    """Where a run's file may lie: its own folder, then the shared one."""
     if run and not is_plain_relative(run):
         msg = f"run {run!r} is not a plain run name"
         raise ChartRenderError(msg)
-    return workdir / "resources" / PurePosixPath(run) if run else workdir / "resources"
+    shared = workdir / "resources"
+    return [shared / PurePosixPath(run), shared] if run else [shared]
 
 
-def _existing(path: Path, workdir: Path) -> Path:
-    if not path.is_file():
-        rel = path.relative_to(workdir) if path.is_relative_to(workdir) else path
-        msg = (
-            f"the run's file {rel.as_posix()} is not on this machine; a run on a "
-            "remote backend keeps its data/ and resources/ on the cluster"
-        )
-        raise ChartRenderError(msg)
-    return path
+def _find(folders: list[Path], name: str) -> Path | None:
+    for folder in folders:
+        if (folder / name).is_file():
+            return folder / name
+    return None
 
 
-def layer_files(workdir: Path, run: str, layer: ResourceLayer) -> LayerFiles:
-    """The files `layer` needs for `run`, each checked to exist."""
-    resources = _resources(workdir, run)
+def _required(folders: list[Path], name: str, workdir: Path) -> Path:
+    found = _find(folders, name)
+    if found is not None:
+        return found
+    path = folders[0] / name
+    rel = path.relative_to(workdir) if path.is_relative_to(workdir) else path
+    msg = (
+        f"the run's file {rel.as_posix()} is not on this machine; a run on a "
+        "remote backend keeps its data/ and resources/ on the cluster"
+    )
+    raise ChartRenderError(msg)
+
+
+def _optional(folders: list[Path], names: dict[str, str]) -> dict[str, Path]:
+    found = {role: _find(folders, name) for role, name in names.items()}
+    return {role: path for role, path in found.items() if path is not None}
+
+
+def layer_files(
+    workdir: Path, run: str, layer: ResourceLayer, tech: ResourceTech | str = "onwind"
+) -> LayerFiles:
+    """The files `layer` needs for `run`, the required ones checked to exist."""
+    folders = _resources(workdir, run)
+    techs = techs_of(tech)
+    extra: dict[str, Path] = {}
     if layer == "salt_caverns":
         found = sorted(workdir.glob(_SALT_CAVERNS))
         data = (
             found[-1] if found else workdir / _SALT_CAVERNS.replace("*/*", "<version>")
         )
+        if not data.is_file():
+            data = _required([data.parent], data.name, workdir)
     else:
-        data = resources / _LAYER_FILES[layer]
+        data = _required(folders, _DATA[layer].format(tech=techs[0]), workdir)
+    if layer == "capacity_factor":
+        extra[f"availability:{techs[0]}"] = _required(
+            folders, _AVAILABILITY.format(tech=techs[0]), workdir
+        )
+    if layer in ("capacity_factor", "land_availability"):
+        extra.update(
+            _optional(
+                folders,
+                {f"availability:{t}": _AVAILABILITY.format(tech=t) for t in techs[1:]},
+            )
+        )
+    if layer == "land_availability":
+        extra.update(
+            _optional(
+                folders,
+                {f"eligibility:{t}": _ELIGIBILITY.format(tech=t) for t in techs},
+            )
+        )
+    if layer in ("grid", "plants_on_grid"):
+        extra.update(_optional(folders, _BUSMAPS))
+    if layer == "plants_on_grid":
+        extra["plants"] = _required(folders, _DATA["power_plants"], workdir)
     return LayerFiles(
-        data=_existing(data, workdir),
-        country_shapes=_existing(resources / "country_shapes.geojson", workdir),
-        europe_shape=_existing(resources / "europe_shape.geojson", workdir),
-        onshore_regions=_existing(resources / "onshore_regions.geojson", workdir),
-        offshore_regions=_existing(resources / "offshore_regions.geojson", workdir),
+        data=data,
+        country_shapes=_required(folders, "country_shapes.geojson", workdir),
+        europe_shape=_required(folders, "europe_shape.geojson", workdir),
+        onshore_regions=_required(folders, "onshore_regions.geojson", workdir),
+        offshore_regions=_required(folders, "offshore_regions.geojson", workdir),
+        extra=extra,
     )
