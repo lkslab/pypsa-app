@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -28,7 +29,14 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.charts.compilers.polygons import Window
     from pypsa_app.backend.services.charts.inputs.files import LayerFiles
 
-__all__ = ["CellGrid", "availability_cells", "bands", "capacity_cells", "open_share"]
+__all__ = [
+    "CellGrid",
+    "availability_cells",
+    "bands",
+    "capacity_cells",
+    "open_share",
+    "quantile_bands",
+]
 
 _BANDS = 5
 _SPREAD = (2.0, 98.0)
@@ -214,4 +222,27 @@ def bands(values: list[float], n: int = _BANDS) -> list[float]:
         # a flat field: bands around its one value
         centre = round((low + high) / 2, 6)
         return [round(centre + (i - (n - 1) / 2 + 0.5) * step, 6) for i in range(n - 1)]
+    return edges
+
+
+def _round_to(value: float, digits: int = 2) -> float:
+    """`value` to `digits` significant digits."""
+    if value == 0:
+        return 0.0
+    return round(value, digits - 1 - math.floor(math.log10(abs(value))))
+
+
+def quantile_bands(values: list[float], n: int = _BANDS) -> list[float]:
+    """The `n - 1` inner edges of `n` bands holding about as many values each,
+    at two significant digits: for values spread over orders of magnitude,
+    where equal steps would put most of them in the first band. Falls back to
+    equal bands when the rounded edges collide."""
+    if len(values) < n:
+        return bands(values, n)
+    edges = [
+        _round_to(float(v))
+        for v in np.percentile(values, [100 * i / n for i in range(1, n)])
+    ]
+    if any(b <= a for a, b in pairwise(edges)):
+        return bands(values, n)
     return edges

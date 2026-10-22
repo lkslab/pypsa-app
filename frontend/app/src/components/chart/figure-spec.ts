@@ -853,6 +853,8 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
     // darker than any step of the ramp; a series with its own fill was edged when it was coloured.
     if (entry.type === "map") {
       const item = (entry.itemStyle ?? {}) as Styled
+      // a choropleth's regions part on seams of the card ground
+      if (entry.regionEdge === "surface" && item.borderColor === undefined) item.borderColor = theme.surface
       if (item.borderColor === undefined) {
         item.borderColor = item.color === undefined ? withAlpha(theme.ink, EDGE_INK_ALPHA) : theme.surface
       }
@@ -884,6 +886,57 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
       map.controller = { ...controller, inRange: { ...controllerRange, color: (map.inRange as Styled).color } }
     }
     tint(map, "textStyle", theme.muted)
+  }
+  colourRegions(option, theme)
+}
+
+/** A visualMap piece's bounds, as ECharts reads them. */
+type Piece = Styled & { lt?: number; lte?: number; gt?: number; gte?: number; color?: string }
+
+/** The first piece whose bounds hold `value`, as ECharts picks it; undefined when none does. */
+export function pieceFor(pieces: Piece[], value: number): Piece | undefined {
+  return pieces.find(
+    (p) =>
+      (p.lt === undefined || value < p.lt) &&
+      (p.lte === undefined || value <= p.lte) &&
+      (p.gt === undefined || value > p.gt) &&
+      (p.gte === undefined || value >= p.gte),
+  )
+}
+
+/**
+ * The regions of a choropleth (a map series a piecewise visualMap colours):
+ * each printed value reads against its band as a weather cell's does (white
+ * on a dark band, the card ground on a light band of the dark theme's ramps,
+ * else ink), and a hovered region keeps its band's fill, only its edge
+ * thickening in ink.
+ */
+function colourRegions(option: Record<string, unknown>, theme: ChartTheme) {
+  const series = asList<Styled>(option.series)
+  const dark = isDarkTheme(theme)
+  for (const map of asList<Styled>(option.visualMap)) {
+    if (map.type !== "piecewise") continue
+    const pieces = asList<Piece>(map.pieces)
+    for (const index of asList<number>(map.seriesIndex)) {
+      const entry = series[index]
+      if (entry?.type !== "map") continue
+      const emphasis = (entry.emphasis ?? {}) as Styled
+      emphasis.itemStyle = { ...(emphasis.itemStyle as Styled), borderColor: theme.ink }
+      entry.emphasis = emphasis
+      for (const item of asList<Styled>(entry.data)) {
+        const value = typeof item.value === "number" ? item.value : undefined
+        const fill = value === undefined ? undefined : pieceFor(pieces, value)?.color
+        if (fill === undefined) continue
+        const own = (item.emphasis ?? {}) as Styled
+        item.emphasis = { ...own, itemStyle: { ...(own.itemStyle as Styled), areaColor: fill } }
+        const label = item.label as Styled | undefined
+        if (label?.show !== true) continue
+        const ink = !dark && isDarkColour(fill) ? CELL_LABEL_ON_DARK : dark && !isDarkColour(fill) ? theme.surface : theme.ink
+        item.label = { ...label, color: ink }
+        const hover = (item.emphasis as Styled).label as Styled | undefined
+        if (hover) (item.emphasis as Styled).label = { ...hover, color: ink }
+      }
+    }
   }
 }
 

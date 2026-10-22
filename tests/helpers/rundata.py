@@ -7,8 +7,10 @@ The numbers are chosen to be checked: the capacity factor rises from west to
 east, the availability matrix opens the west half by a third and the east
 half fully with one column shut, the eligibility grid holds one open block
 and one Natura block, the plants cover every kind with two turbines a
-kilometre apart, and the base network has lines with and without a geometry,
-a DC link and a converter stub.
+kilometre apart, the base network has lines with and without a geometry,
+a DC link and a converter stub, and the renewable profiles give two of the
+three regions a capacity factor and a potential (one over two resource
+classes) and leave the third out of the model.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import pandas as pd
 import xarray as xr
 from pyproj import Transformer
 
-__all__ = ["FIXTURE", "RUN", "write_demo_run"]
+__all__ = ["FIXTURE", "PROFILES", "RUN", "write_demo_run"]
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "inputs" / "demo"
 RUN = "demo"
@@ -103,6 +105,19 @@ BUSMAP_SIMPLIFY = {
     "s5-380": "s5-380",
 }
 BUSMAP_CLUSTER = {"s1-380": "DE0 0AC", "s3-220": "DE0 0AC", "s5-380": "DE0 8AC"}
+# The profiles: per bus, (mean capacity factor, MW, km to shore) per resource
+# class. DE0 8AC is under the run's minimums, so not in the onshore file.
+PROFILES: dict[str, dict[str, list[tuple[float, float, float]]]] = {
+    "onwind": {
+        "DE0 0AC": [(0.30, 2000.0, 0.0)],
+        "DE0 7AC": [(0.30, 1000.0, 0.0), (0.20, 3000.0, 0.0)],  # 22.5% over 4 GW
+    },
+    "offwind-ac": {"DE0 0AC": [(0.45, 500.0, 20.0)]},
+    "offwind-dc": {
+        "DE0 0AC": [(0.55, 1500.0, 60.0)],  # with the AC kind: 52.5% over 2 GW
+        "DE0 7AC": [(0.50, 800.0, 90.0)],
+    },
+}
 
 
 def _capacity_factor(path: Path, low: float, high: float) -> None:
@@ -150,6 +165,36 @@ def _eligibility(path: Path) -> None:
         attrs={"crs": "EPSG:3035", "res": RES},
     )
     data.to_netcdf(path, encoding={"eligible": {"_FillValue": 255}})
+
+
+def _profile(path: Path, values: dict[str, list[tuple[float, float, float]]]) -> None:
+    buses = list(values)
+    bins = max(len(v) for v in values.values())
+    hours = 24
+    # each hour alternates 0.1 above and below the mean, so the mean is exact
+    swing = np.where(np.arange(hours) % 2 == 0, 0.1, -0.1)
+    profile = np.zeros((1, hours, len(buses), bins))
+    p_nom_max = np.zeros((len(buses), bins))
+    distance = np.zeros((len(buses), bins))
+    for i, bus in enumerate(buses):
+        for b, (mean, mw, km) in enumerate(values[bus]):
+            profile[0, :, i, b] = mean + swing
+            p_nom_max[i, b] = mw
+            distance[i, b] = km
+    coords = {
+        "year": [2020],
+        "time": pd.date_range("2013-01-01", periods=hours, freq="h"),
+        "bus": buses,
+        "bin": list(range(bins)),
+    }
+    xr.Dataset(
+        {
+            "profile": (("year", "time", "bus", "bin"), profile),
+            "p_nom_max": (("bus", "bin"), p_nom_max),
+            "average_distance": (("bus", "bin"), distance),
+        },
+        coords=coords,
+    ).to_netcdf(path)
 
 
 def _plants(path: Path) -> None:
@@ -224,6 +269,8 @@ def write_demo_run(target: Path) -> Path:
         resources / "availability_matrix_offwind-ac.nc", ["DE0 0AC", "DE0 7AC"]
     )
     _eligibility(resources / "availability_grid_onwind.nc")
+    for tech, values in PROFILES.items():
+        _profile(resources / f"profile_{tech}.nc", values)
     _plants(resources / "powerplants.csv")
     (resources / "networks").mkdir(exist_ok=True)
     _base_network(resources / "networks" / "base.nc")

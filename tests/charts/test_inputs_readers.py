@@ -14,7 +14,13 @@ from pypsa_app.backend.services.charts.compilers.polygons import Window
 from pypsa_app.backend.services.charts.inputs import cells, plants
 from pypsa_app.backend.services.charts.inputs.files import layer_files, techs_of
 from pypsa_app.backend.services.charts.inputs.grid import grid
+from pypsa_app.backend.services.charts.inputs.profiles import region_values
 from pypsa_app.backend.services.charts.inputs.raster import availability_image
+from pypsa_app.backend.services.charts.inputs.shapes import (
+    model_regions,
+    region_areas,
+    region_title,
+)
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from tests.helpers import rundata
 
@@ -60,6 +66,13 @@ def test_files_resolve_per_layer_with_optional_extras(
         path.rename(shared / "resources" / path.name)
     found = layer_files(shared, "other-run", "power_plants")
     assert found.data == shared / "resources" / "powerplants.csv"
+    # by region: the profiles, the further offshore kinds where present
+    by_region = layer_files(demo_run, "demo", "capacity_factor", "onwind", by="region")
+    assert by_region.data.name == "profile_onwind.nc"
+    assert by_region.extra == {}
+    potential = layer_files(demo_run, "demo", "potential", "offwind")
+    assert potential.data.name == "profile_offwind-ac.nc"
+    assert set(potential.extra) == {"profile:offwind-dc"}
 
 
 def test_capacity_cells_carry_the_open_share_and_stop_at_the_regions(
@@ -212,3 +225,53 @@ def test_the_grid_reads_the_base_network_with_widths_and_folds_substations(
     _, unnamed, _ = grid(bare, SH, 9)
     assert unnamed is not None
     assert set(unnamed.by_bus) == {""}
+
+
+def test_region_values_fold_the_classes_and_the_offshore_kinds(demo_run: Path) -> None:
+    folder = demo_run / "resources" / "demo"
+    onwind, years = region_values([folder / "profile_onwind.nc"])
+    assert years == 1
+    assert list(onwind.index) == ["DE0 0AC", "DE0 7AC"]  # DE0 8AC is left out
+    assert onwind.loc["DE0 0AC", "cf"] == pytest.approx(30.0)
+    # two resource classes: potential summed, the mean weighted by it
+    assert onwind.loc["DE0 7AC", "potential_mw"] == pytest.approx(4000.0)
+    assert onwind.loc["DE0 7AC", "cf"] == pytest.approx(22.5)
+    offshore, _ = region_values(
+        [folder / "profile_offwind-ac.nc", folder / "profile_offwind-dc.nc"]
+    )
+    assert offshore.loc["DE0 0AC", "potential_mw"] == pytest.approx(2000.0)
+    assert offshore.loc["DE0 0AC", "cf"] == pytest.approx(52.5)
+    assert offshore.loc["DE0 0AC", "distance_km"] == pytest.approx(50.0)
+    assert offshore.loc["DE0 7AC", "cf"] == pytest.approx(50.0)
+    with pytest.raises(ChartRenderError, match="not a renewable profile"):
+        region_values([folder / "availability_matrix_onwind.nc"])
+
+
+def test_model_regions_fit_the_window_and_name_their_country(demo_run: Path) -> None:
+    path = demo_run / "resources" / "demo" / "onshore_regions.geojson"
+    every = model_regions(path, WIDE)
+    assert set(every) == {"DE0 0AC", "DE0 7AC", "DE0 8AC"}
+    corner = model_regions(path, Window(7.5, 53.2, 8.5, 53.8))
+    assert 0 < len(corner) < 3
+    for geometry in corner.values():
+        west, _, _, north = geometry.bounds
+        assert west >= 7.5 - 1e-6
+        assert north <= 53.8 + 1e-6
+    areas = region_areas(path)
+    assert all(a > 1000 for a in areas.values())  # km², whole regions
+    assert region_title("DE0 7AC") == "Germany (DE0 7AC)"
+    assert region_title("ZZ1 0") == "ZZ1 0"
+
+
+def test_quantile_bands_spread_skewed_values_and_fall_back_when_flat() -> None:
+    skewed = [1.0, 2.0, 3.0, 5.0, 8.0, 13.0, 21.0, 34.0, 55.0, 89.0]
+    edges = cells.quantile_bands(skewed)
+    assert len(edges) == 4
+    assert edges == sorted(edges)
+    held = [
+        sum(1 for v in skewed if low <= v < high)
+        for low, high in zip([0.0, *edges], [*edges, 1e9], strict=True)
+    ]
+    assert max(held) <= 3  # no band holds most regions
+    assert cells.quantile_bands([5.0] * 10) == cells.bands([5.0] * 10)
+    assert cells.quantile_bands([1.0, 2.0]) == cells.bands([1.0, 2.0])

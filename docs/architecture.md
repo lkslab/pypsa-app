@@ -433,8 +433,10 @@ Input sources: charts of the files a run reads, not of the networks it writes.
 - `grid.py`: The grid a run starts from: the lines, DC links and substations of its base network, and the model bus each substation folds into.
 - `osm.py`: The map context of a window from OpenStreetMap: coast and water, forest, built-up land, rivers, roads, rail, borders and towns.
 - `plants.py`: The existing power plants of a run, from its powerplantmatching list.
+- `profiles.py`: What each model region offers a renewable technology, as the model sees it.
 - `raster.py`: The eligibility grid of a run as an image pinned to a lon/lat window.
 - `resource_map.py`: The resource map: one input layer of a run drawn over its map context.
+- `shapes.py`: A run's shapes fitted to a map window: its countries, its model regions.
 
 ### src/pypsa_app/backend/services/charts/sources
 

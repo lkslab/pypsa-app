@@ -184,6 +184,25 @@ INPUT_CASES: tuple[InputCase, ...] = (
         "map",
         {"layer": "capacity_factor", "run": "demo", "tech": "solar", "window": _WIDE},
     ),
+    # the model regions filled by their capacity factor and potential
+    InputCase(
+        "resource-map-cf-regions-region",
+        "resource_map",
+        "map",
+        {"layer": "capacity_factor", "by": "region", "run": "demo", "window": _SH},
+    ),
+    InputCase(
+        "resource-map-cf-regions-continent",
+        "resource_map",
+        "map",
+        {"layer": "capacity_factor", "by": "region", "run": "demo", "window": _WIDE},
+    ),
+    InputCase(
+        "resource-map-potential-offshore",
+        "resource_map",
+        "map",
+        {"layer": "potential", "tech": "offwind", "run": "demo", "window": _SH},
+    ),
     InputCase(
         "resource-map-land-region",
         "resource_map",

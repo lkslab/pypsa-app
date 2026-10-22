@@ -134,7 +134,8 @@ FORMS: dict[Source, dict[str, FormRule]] = {
         "map": FormRule(
             "One input layer of a run on a map: CO2 storage sites by kind, salt "
             "caverns shaded by storage per km2, the capacity factor or the land "
-            "open to a technology per weather cell, the existing power plants, "
+            "open to a technology per weather cell, the capacity factor or the "
+            "potential of a technology per model region, the existing power plants, "
             "or the base grid; framed on the whole model, a country, a model "
             "region or a bbox, with the detail the frame's scale asks for.",
             0,

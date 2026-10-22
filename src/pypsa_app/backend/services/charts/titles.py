@@ -16,6 +16,7 @@ _LAYERS = {
     "power_plants": "Existing power plants",
     "grid": "The grid the model starts from",
     "plants_on_grid": "Plants on the grid",
+    "potential": "Potential by region, {tech}",
 }
 TECH_NAMES = {
     "onwind": "onshore wind",
@@ -37,6 +38,8 @@ def default_title(definition: ChartDefinition) -> str:
     layer = definition.query.get("layer")
     if definition.source == "resource_map" and layer in _LAYERS:
         tech = str(definition.query.get("tech") or "onwind")
+        if layer == "capacity_factor" and definition.query.get("by") == "region":
+            return f"Capacity factor by region, {TECH_NAMES.get(tech, tech)}"
         return _LAYERS[str(layer)].format(tech=TECH_NAMES.get(tech, tech))
     subject = definition.query.get("metric") or definition.query.get("attribute")
     head = _words(str(subject)) if subject else _words(definition.source)

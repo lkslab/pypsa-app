@@ -569,6 +569,111 @@ def test_the_grid_strokes_by_voltage_with_substations_at_region_scale(
     ]
 
 
+def _choropleth(spec: ChartSpec) -> dict[str, Any]:
+    (entry,) = [
+        s
+        for s in spec.option["series"]
+        if str(s.get("map", "")).startswith("choropleth:")
+    ]
+    return cast("dict[str, Any]", entry)
+
+
+def test_capacity_factor_by_region_fills_the_model_regions_under_five_bands(
+    demo_run: Path,
+) -> None:
+    spec = _layer(demo_run, layer="capacity_factor", by="region", window=SH)
+    option = spec.option
+    series = _choropleth(spec)
+    assert series["type"] == "map"
+    assert series["z"] == 3
+    assert series["regionEdge"] == "surface"
+    assert series["itemStyle"]["borderWidth"] == pytest.approx(1.0)  # region scale
+    assert series["emphasis"]["disabled"] is False
+    items = {d["name"]: d for d in series["data"]}
+    assert set(items) == {"DE0 0AC", "DE0 7AC", "DE0 8AC"}
+    assert items["DE0 0AC"]["value"] == pytest.approx(30.0)
+    assert items["DE0 7AC"]["value"] == pytest.approx(22.5)
+    assert items["DE0 8AC"]["value"] == -1  # not in the model: the missing band
+    assert items["DE0 7AC"]["tooltip"]["formatter"] == (
+        "Germany (DE0 7AC): 22.5% capacity factor, 4.0 GW could be built"
+    )
+    assert "not in the model" in items["DE0 8AC"]["tooltip"]["formatter"]
+    assert "label" not in items["DE0 8AC"]
+    assert items["DE0 0AC"]["label"] == {"show": True, "formatter": "30"}
+    features = spec.maps[series["map"]]["features"]
+    assert [f["properties"]["name"] for f in features] == list(items)
+    (west, north), (east, south) = option["geo"][0]["boundingCoords"]
+    for feature in features:
+        lon, lat = feature["properties"]["cp"]
+        assert west <= lon <= east
+        assert south <= lat <= north
+    # the choropleth is the regions: no ground borders, a banded key
+    assert all(g["map"] != "regions" for g in option["geo"])
+    visual = option["visualMap"]
+    assert visual["type"] == "piecewise"
+    assert "dimension" not in visual
+    assert visual["seriesIndex"] == [option["series"].index(series)]
+    assert visual["colorKey"]["value"] == "ramp:onwind"
+    pieces = visual["pieces"]
+    assert pieces[0] == {"lt": 0, "label": "Not in the model", "mapRole": "excluded"}
+    assert pieces[1]["label"].startswith("under ")
+    assert pieces[1]["gte"] == 0
+    assert len(pieces) == 6
+    assert "legend" not in option
+    # the state borders run under the fills, the country borders over them
+    z = {s["name"]: s["z"] for s in option["series"] if s.get("mapRole")}
+    assert z.get("stateBorder", 2) == 2
+    assert z.get("countryBorder", 4) == 4
+    assert spec.data is not None
+    assert spec.data.columns == ["region", "country", "capacity_factor", "potential_gw"]
+    assert ["DE0 8AC", "DE", None, None] in spec.data.rows
+    assert any("not in the model" in n for n in spec.notes)
+    assert (
+        default_title(
+            parse_definition(
+                "resource_map", None, {"layer": "capacity_factor", "by": "region"}, []
+            )
+        )
+        == "Capacity factor by region, onshore wind"
+    )
+    # thinner seams at the continent; on a world-wide frame the regions are a
+    # few px across, with no room for their values
+    wide = _layer(demo_run, layer="capacity_factor", by="region", window=WIDE)
+    assert _choropleth(wide)["itemStyle"]["borderWidth"] < 1.0
+    world = ResourceMapQuery(
+        layer="capacity_factor",
+        by="region",
+        run="demo",
+        window={"bbox": [-170.0, -60.0, 170.0, 80.0]},
+    )
+    bare = SOURCE.render("map", world, demo_run, tiles=None)
+    assert not any("label" in d for d in _choropleth(bare)["data"])
+
+
+def test_potential_fills_the_offshore_regions_in_gigawatts(demo_run: Path) -> None:
+    spec = _layer(demo_run, layer="potential", tech="offwind", window=SH)
+    series = _choropleth(spec)
+    items = {d["name"]: d for d in series["data"]}
+    assert items["DE0 0AC"]["value"] == pytest.approx(2.0)
+    assert items["DE0 7AC"]["value"] == pytest.approx(0.8)
+    tip = items["DE0 0AC"]["tooltip"]["formatter"]
+    assert tip.startswith("Germany (DE0 0AC): 2.0 GW could be built, ")
+    assert "MW per km² of its sea, 50 km from shore" in tip
+    visual = spec.option["visualMap"]
+    assert visual["colorKey"]["value"] == "ramp:offwind"
+    assert visual["pieces"][-1]["label"].endswith(" GW and over")
+    assert visual["text"][1] == "Potential"
+    assert spec.option["series"][0] is not series  # the context draws beneath
+    assert (
+        default_title(
+            parse_definition("resource_map", None, {"layer": "potential"}, [])
+        )
+        == "Potential by region, onshore wind"
+    )
+    with pytest.raises(ChartRenderError, match="by=region applies to capacity_factor"):
+        _layer(demo_run, layer="grid", by="region", window=SH)
+
+
 def test_the_new_layers_cache_on_their_optional_files_too(demo_run: Path) -> None:
     definition = parse_definition(
         "resource_map", None, {"layer": "grid", "run": "demo", "window": SH}, []
