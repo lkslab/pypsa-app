@@ -1265,6 +1265,22 @@ describe("bindFigure resource map overlays", () => {
     expect(out.series[3].lineStyle).toEqual({ opacity: 1, color: "#c62828" })
     expect(out.series[3].data?.[0].lineStyle).toEqual({ width: 2.2 }) // the width per line stays
   })
+
+  it("edges the model regions in the colour of the role they name", () => {
+    const input = spec({
+      option: {
+        geo: [
+          { map: "land", mapRole: "land" },
+          { map: "land", itemStyle: { areaColor: "transparent", borderWidth: 0.8 }, borderRole: "stateBorder" },
+        ],
+        series: [],
+      },
+      datasets: {},
+      maps,
+    })
+    const out = bindFigure(input, { colorFor, nameFor: (n) => n, theme }).option as { geo: Array<{ itemStyle: Record<string, unknown> }> }
+    expect(out.geo[1].itemStyle).toMatchObject({ areaColor: "transparent", borderColor: "#7a7a7a", borderWidth: 0.8 })
+  })
 })
 
 describe("fitBandKeys", () => {

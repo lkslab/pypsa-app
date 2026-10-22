@@ -826,13 +826,16 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
   for (const title of asList<Styled>(option.title)) tint(title, "textStyle", theme.ink)
   // Land is a step off the ground, not ECharts' mid-grey, and the border a hairline;
   // a resource map's land is the window itself, in its context colour.
-  for (const geo of asList<Styled & { mapRole?: string }>(option.geo)) {
+  // A geo naming a `borderRole` (the model regions) is edged in that role's colour.
+  for (const geo of asList<Styled & { mapRole?: string; borderRole?: string }>(option.geo)) {
     const item = (geo.itemStyle ?? {}) as Styled
     const context = geo.mapRole ? mapColour(geo.mapRole, theme) : undefined
     if (context !== undefined) {
       item.areaColor = context
       item.borderColor = context
     }
+    const edge = geo.borderRole ? mapColour(geo.borderRole, theme) : undefined
+    if (edge !== undefined && item.borderColor === undefined) item.borderColor = edge
     if (item.areaColor === undefined) item.areaColor = theme.land
     if (item.borderColor === undefined) item.borderColor = theme.landBorder
     if (item.borderWidth === undefined) item.borderWidth = 0.5

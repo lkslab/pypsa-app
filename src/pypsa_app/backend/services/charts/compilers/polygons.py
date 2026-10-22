@@ -644,6 +644,8 @@ def _ground_geo(
                 "map": "regions",
                 "silent": True,
                 "itemStyle": {"areaColor": "transparent", "borderWidth": 0.8},
+                # the model regions part in the borders' colour
+                "borderRole": "stateBorder",
                 **frame,
             }
         )

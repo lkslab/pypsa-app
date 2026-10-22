@@ -549,6 +549,7 @@ def test_the_grid_strokes_by_voltage_with_substations_at_region_scale(
     colours = [spec.carriers[k].color for k in ("DE0 0AC", "DE0 8AC", "substation")]
     assert len(set(colours)) == 3
     assert [g["map"] for g in option["geo"]] == ["land", "regions"]
+    assert option["geo"][1]["borderRole"] == "stateBorder"  # edged like the borders
     assert any("fold into 2 model buses" in n for n in spec.notes)
     continent = _layer(demo_run, layer="grid", window=WIDE)
     assert not any("colorKey" in s for s in continent.option["series"])
