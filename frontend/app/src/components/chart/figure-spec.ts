@@ -931,14 +931,15 @@ type RenderItem = (params: RenderParams, api: RenderApi) => Record<string, unkno
 /** The value label printed in a weather cell: small and bold, white on a dark band, ink on a light one. */
 const CELL_LABEL_FONT = "600 10.5px system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 const CELL_LABEL_ON_DARK = "#ffffff"
+const CELL_LABEL_INSET = 3
 /** The width and height in px a cut cell needs to keep its number. */
-const CELL_LABEL_ROOM = [30, 16]
+const CELL_LABEL_ROOM = [22, 16]
 
 /**
  * One rectangle per weather cell (`customKind: "cells"`): the cell's corners
  * through the geo, the fill from the visualMap's bands, its opacity from the
  * item (a faded cell has no open land), a hairline of the card ground, and
- * the value printed in the middle when the item carries a label, in white
+ * the value printed at the top-left when the item carries a label, in white
  * on a dark band and in ink on a light one.
  */
 export function cellsRenderer(entry: SeriesEntry, theme: ChartTheme | undefined): RenderItem {
@@ -978,13 +979,13 @@ export function cellsRenderer(entry: SeriesEntry, theme: ChartTheme | undefined)
       silent: true,
       style: {
         text: label,
-        x: (x0 + x1) / 2,
-        y: (y0 + y1) / 2,
+        x: x0 + CELL_LABEL_INSET,
+        y: y0 + CELL_LABEL_INSET,
         font: CELL_LABEL_FONT,
         // the dark theme's ramps run light at the top, so its ink is light already
         fill: !dark && isDarkColour(fill) ? CELL_LABEL_ON_DARK : dark && !isDarkColour(fill) ? ground : ink,
-        align: "center",
-        verticalAlign: "middle",
+        align: "left",
+        verticalAlign: "top",
       },
     }
     return { type: "group", children: [rect, text] }

@@ -558,6 +558,8 @@ def _capacity_factor(files: LayerFiles, tech: str, window: Window, zoom: int) ->
         bands=bands,
         label=zoom >= _REGION_ZOOM,
         border=_cell_border(zoom),
+        # a region's cells are the map: its borders and towns go under them
+        over=zoom >= _REGION_ZOOM,
     )
     span = f"{min(values):.0f}-{max(values):.0f}% capacity factor"
     scope = f" over the {len(open_values)} cells with open land" if faded else ""

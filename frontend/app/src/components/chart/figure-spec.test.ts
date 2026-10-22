@@ -1155,7 +1155,7 @@ describe("bindFigure resource map overlays", () => {
     expect(fallback.visualMap.pieces[5].color).toBe("#ffffff")
   })
 
-  it("draws a weather cell as a rectangle through the geo, its label in the middle in a colour that reads on the band", () => {
+  it("draws a weather cell as a rectangle through the geo, its label at the top-left in a colour that reads on the band", () => {
     const input = spec({
       option: {
         geo: [{ map: "land", mapRole: "land" }],
@@ -1169,7 +1169,7 @@ describe("bindFigure resource map overlays", () => {
             cellWindow: [9.8, 60, 20, 50],
             name: "cells",
             data: [
-              { name: "a", value: [10, 54, 32.4, 0.74], label: "32%" },
+              { name: "a", value: [10, 54, 32.4, 0.74], label: "32" },
               { name: "b", value: [10.3, 54, 12.0, 0.28] },
             ],
           },
@@ -1194,8 +1194,8 @@ describe("bindFigure resource map overlays", () => {
     near(rect.shape, { x: 985, y: 585, width: 30, height: 30 })
     expect(rect.style).toMatchObject({ fill: "#3b6cc0", stroke: "#fafafa", lineWidth: 0.8, opacity: 0.74 })
     expect(text.type).toBe("text")
-    expect(text.style).toMatchObject({ text: "32%", fill: "#ffffff", align: "center", verticalAlign: "middle" })
-    near(text.style, { x: 1000, y: 600 })
+    expect(text.style).toMatchObject({ text: "32", fill: "#ffffff", align: "left", verticalAlign: "top" })
+    near(text.style, { x: 988, y: 588 })
     // on a light band the number is ink; on the dark theme, where the ramps run light at the top, the card ground
     const [, onLight] = render({ dataIndex: 0 }, wide([10, 54, 32.4, 0.74], "#dbe6f6")).children ?? []
     expect(onLight.style?.fill).toBe("#123456")

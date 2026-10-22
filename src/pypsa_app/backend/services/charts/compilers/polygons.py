@@ -58,7 +58,7 @@ _PAD = 8
 # Room under the map for the continuous colour bar of a shaded layer, and
 # for the one-row band legend of a cell raster.
 _BAR_ROOM = 40
-_BANDS_ROOM = 36
+_BANDS_ROOM = 48
 _FEATURES = "FeatureCollection"
 
 # Drawing order, bottom to top: the areas, the lines, then the data layers.
@@ -251,8 +251,9 @@ class Bands:
 class Cells:
     """Weather cells on a regular lon/lat grid: `size` degrees a side, each
     item `(lon, lat, value, faded, tip)`; `label` prints the value in the
-    cell, `border` is the hairline between cells in px. One custom series
-    under the bands' visualMap."""
+    cell, `border` is the hairline between cells in px, `over` draws them
+    above the borders and towns. One custom series under the bands'
+    visualMap."""
 
     name: str
     size: float
@@ -260,6 +261,7 @@ class Cells:
     bands: Bands
     label: bool = False
     border: float = _CELL_BORDER
+    over: bool = False
 
 
 @dataclass(frozen=True)
@@ -481,12 +483,12 @@ def _cells_series(cells: Cells, window: Window) -> dict[str, Any]:
             {
                 "name": tip,
                 "value": [lon, lat, value, _CELL_FADED if faded else _CELL_OPACITY],
-                **({"label": f"{value:.0f}%"} if cells.label and not faded else {}),
+                **({"label": f"{value:.0f}"} if cells.label and not faded else {}),
             }
             for lon, lat, value, faded, tip in cells.items
         ],
         "tooltip": {"formatter": "{b}"},
-        "z": _Z_LAYER,
+        "z": _Z_TOP if cells.over else _Z_LAYER,
     }
 
 

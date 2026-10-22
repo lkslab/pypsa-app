@@ -364,7 +364,6 @@ def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_regio
     assert series["type"] == "custom"
     assert series["coordinateSystem"] == "geo"
     assert series["cellSize"] == pytest.approx(0.3)
-    assert series["z"] == 3
     assert series["cellWindow"][0] == pytest.approx(SH["bbox"][0], abs=0.3)
     assert series["cellBorder"] == pytest.approx(0.8)  # region scale
     item = series["data"][0]
@@ -375,7 +374,9 @@ def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_regio
     )
     labelled = [d for d in series["data"] if "label" in d]
     assert labelled
-    assert all(d["label"].endswith("%") and d["label"][:-1].isdigit() for d in labelled)
+    assert all(d["label"].isdigit() for d in labelled)
+    # a region's cells draw over its borders (4) and towns (5)
+    assert series["z"] == 6
     faded = [d for d in series["data"] if d["value"][3] < 0.5]
     assert faded  # the shut column
     assert all("label" not in d for d in faded)
@@ -391,7 +392,7 @@ def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_regio
     assert labels[0].startswith("under ")
     assert labels[-1].endswith("% and over")
     assert "legend" not in option
-    assert option["frame"]["bottom"] == 36
+    assert option["frame"]["bottom"] == 48  # a gap between the map and its key
     assert spec.data is not None
     assert spec.data.columns[2] == "capacity_factor"
     assert any("weather cells of 0.3°" in n for n in spec.notes)
@@ -400,6 +401,7 @@ def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_regio
     series = next(s for s in wide.option["series"] if s.get("customKind") == "cells")
     assert not any("label" in d for d in series["data"])
     assert series["cellBorder"] < 0.8  # a continent's cells are a few px wide
+    assert series["z"] == 3  # under the borders, which orient a continent
     assert wide.option["visualMap"]["colorKey"]["value"] == "ramp:solar"
     assert any("print on the cells at region scale" in n for n in wide.notes)
     assert (
