@@ -144,15 +144,19 @@ GALLERY_CASES = (*GALLERY_CASES, *_DISPATCH_CASES)
 
 class InputCase(NamedTuple):
     """One input chart to draw: its source and form, and the query over the
-    input fixture (`tests/fixtures/inputs/demo`, a Schleswig-Holstein slice)."""
+    input fixture (`tests/fixtures/inputs/demo`, a Schleswig-Holstein slice).
+    A map draws its context from the synthetic tile store unless `bare`."""
 
     name: str
     source: str
     form: str
     query: dict[str, Any]
+    bare: bool = False
 
 
 _SH = {"bbox": [7.5, 53.2, 11.6, 55.3]}
+# wide enough for the continent zoom (over 15 degrees)
+_WIDE = {"bbox": [-2.0, 47.0, 18.0, 58.0]}
 
 INPUT_CASES: tuple[InputCase, ...] = (
     InputCase(
@@ -168,10 +172,73 @@ INPUT_CASES: tuple[InputCase, ...] = (
         {"layer": "co2_storage", "run": "demo", "window": _SH, "regions": True},
     ),
     InputCase(
+        "resource-map-co2-bare",
+        "resource_map",
+        "map",
+        {"layer": "co2_storage", "run": "demo", "window": _SH},
+        bare=True,
+    ),
+    InputCase(
         "resource-map-salt-caverns",
         "resource_map",
         "map",
         {"layer": "salt_caverns", "run": "demo", "window": _SH, "regions": True},
+    ),
+    # the weather-cell, plant and grid layers at region scale (the SH window)
+    # and at continent scale (a wide window around it)
+    InputCase(
+        "resource-map-cf-region",
+        "resource_map",
+        "map",
+        {"layer": "capacity_factor", "run": "demo", "window": _SH},
+    ),
+    InputCase(
+        "resource-map-cf-continent",
+        "resource_map",
+        "map",
+        {"layer": "capacity_factor", "run": "demo", "tech": "solar", "window": _WIDE},
+    ),
+    InputCase(
+        "resource-map-land-region",
+        "resource_map",
+        "map",
+        {"layer": "land_availability", "run": "demo", "window": _SH},
+    ),
+    InputCase(
+        "resource-map-land-continent",
+        "resource_map",
+        "map",
+        {"layer": "land_availability", "run": "demo", "window": _WIDE},
+    ),
+    InputCase(
+        "resource-map-plants-region",
+        "resource_map",
+        "map",
+        {"layer": "power_plants", "run": "demo", "window": _SH},
+    ),
+    InputCase(
+        "resource-map-plants-continent",
+        "resource_map",
+        "map",
+        {"layer": "power_plants", "run": "demo", "window": _WIDE},
+    ),
+    InputCase(
+        "resource-map-grid-region",
+        "resource_map",
+        "map",
+        {"layer": "grid", "run": "demo", "window": _SH, "regions": True},
+    ),
+    InputCase(
+        "resource-map-grid-continent",
+        "resource_map",
+        "map",
+        {"layer": "grid", "run": "demo", "window": _WIDE},
+    ),
+    InputCase(
+        "resource-map-plants-on-grid",
+        "resource_map",
+        "map",
+        {"layer": "plants_on_grid", "run": "demo", "window": _SH},
     ),
 )
 

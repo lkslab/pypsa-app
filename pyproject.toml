@@ -74,6 +74,16 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.44,<2",
     # runner/percall/cell_driver.py's execution shell for report cells.
     "ipython>=9,<10",
+    # services/charts/inputs/osm.py decodes the OpenMapTiles vector tiles the
+    # resource maps draw their coast, water, roads and towns from.
+    "mapbox-vector-tile>=2.2,<3",
+    # Already installed transitively via pypsa, declared directly since the
+    # input maps read weather-cell rasters (xarray/netCDF4), reproject the
+    # eligibility grid (pyproj) and paint it into a PNG (pillow).
+    "xarray>=2025.1",
+    "netcdf4>=1.7,<2",
+    "pyproj>=3.7,<4",
+    "pillow>=11,<13",
 ]
 
 [project.optional-dependencies]

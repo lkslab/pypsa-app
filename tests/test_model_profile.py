@@ -32,11 +32,12 @@ def test_load_profile_names_the_network_heads() -> None:
     assert "{planning_horizons}" in profile.verify["solved"]
 
 
-def test_load_profile_seeds_the_solver_only() -> None:
+def test_load_profile_seeds_the_solver_and_the_eligibility_grid() -> None:
     profile = load_profile(MODEL)
 
     assert profile.base_config == {
-        "solving": {"solver": {"name": "highs", "options": "highs-default"}}
+        "solving": {"solver": {"name": "highs", "options": "highs-default"}},
+        "atlite": {"save_availability_grid": True},
     }
 
 

@@ -29,6 +29,8 @@ run:
       solver:
         name: highs
         options: highs-default
+    atlite:
+      save_availability_grid: true
   run_dir:
   - run.prefix
   - run.name

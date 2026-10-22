@@ -102,10 +102,15 @@ def cached_file_spec(
     definition_dump: Mapping[str, Any],
     files: Sequence[Path],
     compute: Callable[[], ChartSpec],
+    *,
+    keep: Callable[[ChartSpec], bool] | None = None,
 ) -> ChartSpec:
     """`cached_spec` for an input source: keyed on the files it reads, by
-    `file_version`, instead of on records."""
-    return _cached(definition_dump, files, [file_version(p) for p in files], compute)
+    `file_version`, instead of on records. A computed spec `keep` refuses is
+    returned but not stored: one drawn while a resource was unreachable."""
+    return _cached(
+        definition_dump, files, [file_version(p) for p in files], compute, keep=keep
+    )
 
 
 def _cached(
@@ -113,6 +118,8 @@ def _cached(
     paths: Sequence[Path],
     versions: Sequence[str],
     compute: Callable[[], ChartSpec],
+    *,
+    keep: Callable[[ChartSpec], bool] | None = None,
 ) -> ChartSpec:
     key = cache_key(definition_dump, paths, versions)
     lru = _get_lru()
@@ -128,6 +135,8 @@ def _cached(
         return spec
 
     spec = compute()
+    if keep is not None and not keep(spec):
+        return spec
     lru.set(key, spec)
     get_cache_service().set(
         key, spec.model_dump(mode="json"), ttl=settings.chart_cache_ttl

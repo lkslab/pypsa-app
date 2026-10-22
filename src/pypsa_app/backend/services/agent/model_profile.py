@@ -205,7 +205,10 @@ PROFILES: dict[str, ModelProfile] = {
         # The default solver is gurobi, which needs a license this
         # deployment does not assume.
         base_config={
-            "solving": {"solver": {"name": "highs", "options": "highs-default"}}
+            "solving": {"solver": {"name": "highs", "options": "highs-default"}},
+            # the eligibility raster the land-availability map reads at
+            # region scale (`availability_grid_{tech}.nc`), cheap per country
+            "atlite": {"save_availability_grid": True},
         },
         # Local execution refuses to start without a core count. One core
         # runs the jobs in sequence: pypsa-eur's build jobs are memory-heavy
