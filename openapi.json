@@ -1492,6 +1492,7 @@
        "capacity_map",
        "conversion_graph",
        "conversion_sankey",
+       "dispatch",
        "emissions",
        "resource_map"
       ],

@@ -10,7 +10,9 @@
  * the headless gallery alike. Values the style does not own (formatters,
  * widths, positions) are kept. Plain module, no React or DOM.
  */
+import { mix } from "@/lib/registry/colour"
 import type { ChartTheme } from "./figure-spec"
+import { isSlider } from "./legend-layout"
 import { tinted } from "./sankey-returns"
 
 // Single quotes on purpose: the SSR renderer writes the family into a double-quoted SVG attribute.
@@ -26,6 +28,8 @@ export const OUTLINE = 1.4
 export const MARK = 1.15
 /** Seams between stacked segments, and grid lines. */
 export const SEAM = 0.86
+/** The fill of a stacked area band: near opaque, the bands read as one stack. */
+export const STACK_FILL = 0.88
 const TICK_LENGTH = 3.6
 const SWATCH = 10
 /** The ground strip under a bar chart's baseline: an ink band with a steel core on top. */
@@ -145,6 +149,120 @@ function styleTooltip(tooltip: Obj, theme: ChartTheme): void {
   set(tooltip, "textStyle", text(theme))
 }
 
+/**
+ * A mark line the compiler drew (a mean, a capacity, a threshold): thin, in
+ * the series' own colour and the line type the compiler chose, its label
+ * small and muted at the inside end over a page-ground halo so it reads on
+ * the curve it crosses. The binding sets the label's text.
+ */
+function styleMarkLine(series: Obj, theme: ChartTheme): void {
+  const marks = series.markLine
+  if (!marks || typeof marks !== "object") return
+  const box = marks as Obj
+  box.symbol = "none"
+  box.silent = true
+  box.animation = false
+  set(box, "lineStyle", { width: MARK })
+  set(box, "label", {
+    ...text(theme, { fontSize: AMOUNT_SIZE, color: theme.muted }),
+    position: "insideEndTop",
+    textBorderColor: theme.surface,
+    textBorderWidth: HALO,
+  })
+}
+
+/**
+ * A stacked area band: a near-opaque fill edged by a page-ground seam, as
+ * stacked bar segments are. A coloured outline would trace the band below
+ * wherever this one is zero. A band that sets its own fill opacity (the
+ * dispatch envelope) keeps its look.
+ */
+function styleStackedArea(series: Obj, theme: ChartTheme): void {
+  const area = series.areaStyle as Obj | undefined
+  if (!area || area.opacity !== undefined || series.stack === undefined) return
+  set(series, "areaStyle", { opacity: STACK_FILL })
+  set(series, "lineStyle", { color: theme.surface, width: SEAM })
+}
+
+/** How much page ground a treemap group's frame and header take over its sector colour. */
+export const GROUP_WASH = 0.8
+const TREEMAP_LABEL_PADDING = [5, 7]
+const TREEMAP_LEAF_RADIUS = 3
+const TREEMAP_GROUP_RADIUS = 5
+
+/**
+ * A treemap: rounded cells on the page ground, each group a soft card in a
+ * wash of its colour (header band and frame), its name in ink with its share
+ * muted beside it. A cell letters its name in medium weight top left and,
+ * under it, its amount and share a step smaller (`{amount|…}`, lettered by
+ * the binding); the ink was chosen per cell to read on its fill.
+ */
+function styleTreemap(series: Obj, theme: ChartTheme): void {
+  set(
+    series,
+    "label",
+    text(theme, {
+      fontWeight: EMPHASIS,
+      position: "insideTopLeft",
+      padding: TREEMAP_LABEL_PADDING,
+      overflow: "truncate",
+      lineHeight: 15,
+      rich: { amount: { fontFamily: CHART_FONT, fontSize: AMOUNT_SIZE, fontWeight: 400, lineHeight: 14, opacity: 0.85 } },
+    }),
+  )
+  set(
+    series,
+    "upperLabel",
+    text(theme, {
+      fontWeight: EMPHASIS,
+      padding: [0, TREEMAP_LABEL_PADDING[1]],
+      verticalAlign: "middle",
+      lineHeight: 16,
+      overflow: "truncate",
+      rich: { share: { fontFamily: CHART_FONT, fontSize: AMOUNT_SIZE, color: theme.muted } },
+    }),
+  )
+  const wash = (items: unknown) => {
+    for (const item of asList<Obj>(items)) {
+      if (!item || typeof item !== "object") continue
+      const style = (item.itemStyle ?? {}) as Obj
+      if (item.children === undefined) {
+        item.itemStyle = { ...style, borderRadius: TREEMAP_LEAF_RADIUS }
+        continue
+      }
+      const color = typeof style.color === "string" ? mix(style.color, theme.surface, GROUP_WASH) : theme.surface
+      item.itemStyle = { ...style, color, borderColor: color, borderRadius: TREEMAP_GROUP_RADIUS }
+      wash(item.children)
+    }
+  }
+  wash(series.data)
+}
+
+/**
+ * A slider dataZoom in the house greys: a steel-light track, the selected
+ * window a tinted steel fill with the data's shadow in steel, handles on the
+ * page ground edged in ink. Every key ECharts' dark theme touches is set, so
+ * neither mode leaks the registered theme's blue.
+ */
+function styleSlider(zoom: Obj, theme: ChartTheme): void {
+  zoom.borderColor = theme.steelLight
+  zoom.backgroundColor = "transparent"
+  zoom.fillerColor = tinted(theme.steel, theme.surface)
+  set(zoom, "dataBackground", {
+    lineStyle: { color: theme.steel, width: SEAM },
+    areaStyle: { color: theme.steelLight, opacity: 0.4 },
+  })
+  set(zoom, "selectedDataBackground", {
+    lineStyle: { color: theme.steel, width: SEAM },
+    areaStyle: { color: theme.steel, opacity: 0.4 },
+  })
+  set(zoom, "handleStyle", { color: theme.surface, borderColor: theme.ink, borderWidth: MARK })
+  set(zoom, "moveHandleStyle", { color: theme.steel, opacity: 0.6 })
+  set(zoom, "brushStyle", { color: theme.steelLight, opacity: 0.3 })
+  set(zoom, "textStyle", text(theme, { color: theme.muted, fontSize: AMOUNT_SIZE }))
+  set(zoom, "emphasis", { handleStyle: { borderColor: theme.ink } })
+}
+
 /** How a bar series sits in its chart: which way it grows and what it shares its grid with. */
 interface BarPlace {
   /** Bars grow along x (the category axis is y). */
@@ -173,17 +291,21 @@ function styleBar(series: Obj, theme: ChartTheme, place: BarPlace): void {
   })
   if (place.grounded) {
     const at = place.horizontal ? "xAxis" : "yAxis"
-    series.markLine = {
-      silent: true,
-      symbol: "none",
-      animation: false,
-      label: { show: false },
-      lineStyle: { type: "solid" },
-      data: [
-        { [at]: 0, lineStyle: { color: theme.ink, width: GROUND_INK } },
-        { [at]: 0, lineStyle: { color: theme.steelLight, width: GROUND_STEEL } },
-      ],
-    }
+    const ground = [
+      { [at]: 0, lineStyle: { color: theme.ink, width: GROUND_INK } },
+      { [at]: 0, lineStyle: { color: theme.steelLight, width: GROUND_STEEL } },
+    ]
+    const own = series.markLine && typeof series.markLine === "object" ? (series.markLine as Obj) : undefined
+    // the strip joins any mark line the compiler drew; there each strip item carries its own look
+    series.markLine = own
+      ? {
+          ...own,
+          data: [
+            ...ground.map((item) => ({ ...item, label: { show: false }, lineStyle: { ...item.lineStyle, type: "solid" } })),
+            ...asList<unknown>(own.data),
+          ],
+        }
+      : { silent: true, symbol: "none", animation: false, label: { show: false }, lineStyle: { type: "solid" }, data: ground }
   }
   if (!place.labelled) return
   const outward = place.horizontal ? "right" : "top"
@@ -315,11 +437,15 @@ export function applyHouseStyle(option: Obj, theme: ChartTheme): void {
   for (const legend of asList<Obj>(option.legend)) styleLegend(legend, theme)
   for (const title of asList<Obj>(option.title)) styleTitle(title, theme)
   if (option.tooltip && typeof option.tooltip === "object") styleTooltip(option.tooltip as Obj, theme)
+  for (const zoom of asList<Obj>(option.dataZoom)) if (isSlider(zoom)) styleSlider(zoom, theme)
   const places = placeBars(option)
   for (const series of asList<Obj>(option.series)) {
+    styleMarkLine(series, theme)
     if (series.type === "bar") styleBar(series, theme, places.get(series) ?? { horizontal: false, labelled: false, grounded: false })
     else if (series.type === "sankey") styleSankey(series, theme)
     else if (series.type === "graph") styleGraph(series, theme)
+    else if (series.type === "line") styleStackedArea(series, theme)
+    else if (series.type === "treemap") styleTreemap(series, theme)
   }
   // the ground strip stands in for the category axis' spine
   for (const [series, place] of places) {

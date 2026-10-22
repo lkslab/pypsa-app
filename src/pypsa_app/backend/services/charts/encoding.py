@@ -6,15 +6,16 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from pypsa_app.backend.schemas.charts import Encoding
+from pypsa_app.backend.schemas.charts import MAX_SERIES, Encoding
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
     from recordstats.query import StatisticsFrame, StatisticsQuery
 
-__all__ = ["MAX_SERIES", "assign_encoding"]
+__all__ = ["FOLDED", "MAX_SERIES", "assign_encoding"]
 
-MAX_SERIES = 24
+# The series the smaller ones fold into; coloured as the Other sector.
+FOLDED = "Other"
 
 TIME_COLUMNS = ("snapshot", "step")
 _STRUCTURAL = ("network", "period", "scenario")
@@ -24,14 +25,19 @@ VALUE = "value"
 
 
 def assign_encoding(
-    frame: StatisticsFrame, query: StatisticsQuery, *, facet: str | None = None
+    frame: StatisticsFrame,
+    query: StatisticsQuery,
+    *,
+    facet: str | None = None,
+    fold: int | None = None,
 ) -> tuple[pd.DataFrame, Encoding, list[str]]:
     """The frame to draw, its encoding and a `<column>: <value>` note per dropped
     column.
 
     Single-valued categorical and structural columns are dropped, then x is the
     time column or the first candidate and the series the next. A `facet`
-    column is set aside first, so the rule applies per panel.
+    column is set aside first, so the rule applies per panel. With `fold`, the
+    series beyond the `fold` largest are summed into one `FOLDED` series.
     """
     data = frame.frame
     if data.empty:
@@ -80,6 +86,10 @@ def assign_encoding(
             + ("" if facet else "; or facet by one of them")
         )
         raise ChartRenderError(msg)
+    if series is not None and fold is not None:
+        data, folded = _fold(data, series, fold)
+        if folded:
+            notes.append(f"{series}: {folded} smaller series summed as {FOLDED}")
     if series is not None:
         count = len(data[series].unique())
         if count > MAX_SERIES:
@@ -90,6 +100,33 @@ def assign_encoding(
             raise ChartRenderError(msg)
     enc = Encoding(x=x, series=series, time=x in TIME_COLUMNS, facet=facet)
     return data, enc, notes
+
+
+def _fold(data: pd.DataFrame, series: str, keep: int) -> tuple[pd.DataFrame, int]:
+    """`data` with every series beyond the `keep` largest (by the sum of its
+    magnitudes over the whole frame, so facet panels agree) summed into one
+    `FOLDED` series appended last; and how many were folded."""
+    size = data.groupby(series, sort=False, observed=True)[VALUE].apply(
+        lambda v: float(v.abs().sum())
+    )
+    if len(size) <= keep:
+        return data, 0
+    kept = set(size.sort_values(ascending=False).index[:keep])
+    names = data[series].astype(object)
+    top = data[names.isin(kept)].copy()
+    rest = data[~names.isin(kept)]
+    keys = [c for c in data.columns if c not in (series, VALUE)]
+    others = (
+        rest.groupby(keys, sort=False, as_index=False, observed=True)[VALUE].sum(
+            min_count=1
+        )
+        if keys
+        else pd.DataFrame({VALUE: [rest[VALUE].sum(min_count=1)]})
+    )
+    others[series] = FOLDED
+    top[series] = top[series].astype(object)
+    folded = pd.concat([top, others[list(data.columns)]], ignore_index=True)
+    return folded, len(size) - keep
 
 
 def _collapse_component(data: pd.DataFrame, query: StatisticsQuery) -> pd.DataFrame:

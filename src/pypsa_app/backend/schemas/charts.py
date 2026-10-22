@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from recordstats.vocabulary import SnapshotWindow
+from recordstats.vocabulary import SnapshotWindow, StatisticsParams
 
 __all__ = [
     "AttributeQuery",
@@ -24,12 +24,15 @@ __all__ = [
     "ConversionGraphQuery",
     "ConversionSankeyQuery",
     "CostTreemapQuery",
+    "DispatchQuery",
+    "DurationMarks",
     "EmissionsQuery",
     "Encoding",
     "ResourceLayer",
     "ResourceMapQuery",
     "SankeyQuery",
     "Source",
+    "StatisticsChartQuery",
     "WindowBox",
     "WindowRegion",
 ]
@@ -42,9 +45,47 @@ Source = Literal[
     "capacity_map",
     "conversion_graph",
     "conversion_sankey",
+    "dispatch",
     "emissions",
     "resource_map",
 ]
+
+
+# The series a chart draws at most; a fold keeps fewer.
+MAX_SERIES = 24
+
+
+class DurationMarks(BaseModel):
+    """What a duration curve marks: its mean, and the share of snapshots at or
+    above / at or below each threshold, in the metric's unit."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mean: bool = False
+    above: list[float] = Field(default_factory=list, max_length=4)
+    below: list[float] = Field(default_factory=list, max_length=4)
+
+
+class StatisticsChartQuery(StatisticsParams):
+    """The statistics source's query: the statistics params plus the chart's
+    own knobs, which the engine never sees."""
+
+    marks: DurationMarks | None = Field(
+        default=None,
+        description=(
+            "duration_curve only: mark the mean and the share of snapshots at or "
+            "above / at or below thresholds given in the metric's unit."
+        ),
+    )
+    fold: int | None = Field(
+        default=None,
+        ge=2,
+        le=MAX_SERIES - 1,
+        description=(
+            "Keep the N largest series (by summed magnitude) and sum the rest "
+            "as Other, for a statistic with more series than a chart draws."
+        ),
+    )
 
 
 class ChartDefinition(BaseModel):
@@ -207,6 +248,27 @@ class SankeyQuery(BaseModel):
             "Multi-period networks: draw this investment period alone; by "
             "default every period is drawn, one panel each."
         ),
+    )
+
+
+class DispatchQuery(BaseModel):
+    """Which carrier's operation to draw."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    carrier: str | None = Field(
+        default=None,
+        description=(
+            "The storage or generator carrier to draw; unset picks the one that "
+            "supplied the most energy."
+        ),
+    )
+    window: SnapshotWindow | None = Field(
+        default=None, description="Restrict the dispatch to a snapshot range."
+    )
+    period: int | None = Field(
+        default=None,
+        description="Multi-period networks: the period to draw; unset draws the last.",
     )
 
 

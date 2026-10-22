@@ -114,6 +114,19 @@ def test_area_panels_share_time_bounds() -> None:
     assert out.option["yAxis"][0]["min"] == 0
 
 
+def test_period_panels_keep_their_own_time_range() -> None:
+    rows = [
+        {"period": p, "snapshot": f"{p}-01-01T0{h}:00:00", "g": "x", "value": 1.0}
+        for p in (2030, 2040)
+        for h in (0, 1)
+    ]
+    frame = pd.DataFrame(rows)
+    frame["snapshot"] = pd.to_datetime(frame["snapshot"])
+    enc = Encoding(x="snapshot", series="g", time=True, facet="period")
+    out = facet_panels(frame, enc, "MW", "area")
+    assert all("min" not in a for a in out.option["xAxis"])
+
+
 def test_duration_curve_draws_one_line_per_series_per_panel() -> None:
     rows = [
         {"panel": p, "g": g, "value": float(v)}

@@ -3,7 +3,9 @@
 With `CHART_GALLERY_DIR` set every spec is also written as `<case>.json`, the
 input of the frontend gallery renderer (`make chart-gallery`). The sweep draws
 every `SweepCase` over every corpus record into `<case>--<slug>.json`, where a
-refusal is the doc's `error` rather than a failure (`make chart-sweep`).
+refusal is the doc's `error` rather than a failure (`make chart-sweep`); the
+catalogue sweep does the same for every #412 plot, with the definition chosen
+from the record's profile and a plot that does not apply as `skipped`.
 """
 
 from __future__ import annotations
@@ -17,13 +19,15 @@ from typing import TYPE_CHECKING, Any, get_args
 import pytest
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.services.charts.catalogue import PLOTS, Plot
 from pypsa_app.backend.services.charts.definition import (
     FORMS,
     AttributeForm,
     StatisticsForm,
     parse_definition,
 )
-from pypsa_app.backend.services.charts.registry import render_input
+from pypsa_app.backend.services.charts.profile import record_profile
+from pypsa_app.backend.services.charts.registry import render_definition, render_input
 from recordstats.errors import RecordStatsError
 from tests.charts.gallery_cases import (
     GALLERY_CASES,
@@ -33,7 +37,7 @@ from tests.charts.gallery_cases import (
     InputCase,
     SweepCase,
 )
-from tests.charts.helpers import interim_profile, render_spec
+from tests.charts.helpers import render_spec
 from tests.corpus.manifest import load_manifest
 
 if TYPE_CHECKING:
@@ -188,11 +192,56 @@ def test_sweep_case_renders(
             "form": case.form,
             "networks": [{"id": slug, "name": rec.entry.title}],
             "slug": slug,
-            "profile": interim_profile(rec.path),
+            "profile": record_profile(rec.path).model_dump(mode="json"),
             "error": error,
             "spec": spec,
         }
         _write_doc(out, f"{case.name}--{slug}", doc)
+
+
+# The catalogue sweep: every #412 plot over every corpus record, the definition
+# chosen from the record's profile; a plot that does not apply is a skipped row.
+_CATALOGUE = list(itertools.product(PLOTS, load_manifest().slugs))
+
+
+@pytest.mark.parametrize(
+    ("plot", "slug"), _CATALOGUE, ids=[f"{p.slug}--{s}" for p, s in _CATALOGUE]
+)
+def test_sweep_catalogue_renders(
+    plot: Plot, slug: str, corpus_store: CorpusStore
+) -> None:
+    rec = corpus_store.get(slug)
+    profile = record_profile(rec.path)
+    skipped = plot.applies(profile)
+    definition = plot.definition(profile, slug) if skipped is None else None
+    spec: dict[str, Any] | None = None
+    error: dict[str, str] | None = None
+    if definition is not None:
+        try:
+            spec = render_definition(definition, [rec.path], [slug]).model_dump()
+        except DomainError as exc:
+            error = {"type": exc.__class__.__name__, "message": str(exc.detail or exc)}
+        except RecordStatsError as exc:
+            error = {"type": exc.__class__.__name__, "message": str(exc)}
+    if spec is not None:
+        spec = json.loads(_check_spec(spec))
+
+    out = os.environ.get("CHART_GALLERY_DIR")
+    if out:
+        doc = {
+            "case": plot.slug,
+            "plot": {"number": plot.number, "name": plot.name},
+            "source": plot.source,
+            "form": plot.form,
+            "networks": [{"id": slug, "name": rec.entry.title}],
+            "slug": slug,
+            "profile": profile.model_dump(mode="json"),
+            "definition": definition.model_dump(mode="json") if definition else None,
+            "skipped": skipped,
+            "error": error,
+            "spec": spec,
+        }
+        _write_doc(out, f"{plot.slug}--{slug}", doc)
 
 
 def test_every_source_and_form_has_a_case() -> None:
@@ -217,6 +266,6 @@ def test_case_names_are_unique() -> None:
 
 def test_sweep_names_split_cleanly() -> None:
     """`<case>--<slug>` is the sweep's file stem, so neither side carries `--`."""
-    names = [c.name for c in SWEEP_CASES]
+    names = [c.name for c in SWEEP_CASES] + [p.slug for p in PLOTS]
     assert len(names) == len(set(names))
     assert not [n for n in [*names, *load_manifest().slugs] if "--" in n]

@@ -211,7 +211,7 @@ _DATA_COLUMNS = {
     ("attribute", "line"): ["step", "value"],
     ("attribute", "heatmap"): ["step", "member", "value"],
     ("sankey", "sankey"): ["source", "target", "value"],
-    ("cost_treemap", "cost_treemap"): ["bus_carrier", "carrier", "value"],
+    ("cost_treemap", "cost_treemap"): ["sector", "carrier", "value"],
     ("capacity_map", "capacity_map"): ["bus", "carrier", "value"],
     ("conversion_graph", "conversion_graph"): [
         "source",

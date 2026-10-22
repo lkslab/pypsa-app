@@ -135,6 +135,13 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
 )
 
 
+_DISPATCH_CASES: tuple[GalleryCase, ...] = (
+    GalleryCase("dispatch-storage", "dispatch", "storage", "model_energy", {}),
+    GalleryCase("dispatch-generator", "dispatch", "generator", "ac_dc_meshed", {}),
+)
+GALLERY_CASES = (*GALLERY_CASES, *_DISPATCH_CASES)
+
+
 class InputCase(NamedTuple):
     """One input chart to draw: its source and form, and the query over the
     input fixture (`tests/fixtures/inputs/demo`, a Schleswig-Holstein slice)."""

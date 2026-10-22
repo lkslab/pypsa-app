@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pandas as pd
 
 from pypsa_app.backend.schemas.charts import ColorKey
 from pypsa_app.backend.services.charts.compilers.axes import TOTAL
+from pypsa_app.backend.services.charts.encoding import FOLDED
 
 if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import Encoding
@@ -29,7 +30,9 @@ def number(value: object) -> float | None:
 
 
 def color_key(dimension: str, value: str) -> dict[str, str]:
-    """A `colorKey` payload."""
+    """A `colorKey` payload; the folded series takes the Other sector's grey."""
+    if value == FOLDED:
+        return ColorKey(dimension="sector", value=FOLDED).model_dump()
     return ColorKey(dimension=dimension, value=value).model_dump()
 
 
@@ -65,11 +68,3 @@ def align(
         label(x): number(v) for x, v in zip(part[enc.x], part["value"], strict=True)
     }
     return [by_x.get(c) for c in categories]
-
-
-def pairs(part: pd.DataFrame, enc: Encoding) -> list[list[Any]]:
-    """`part` as `[x, value]` pairs in frame order."""
-    assert enc.x is not None  # noqa: S101
-    return [
-        [label(x), number(v)] for x, v in zip(part[enc.x], part["value"], strict=True)
-    ]

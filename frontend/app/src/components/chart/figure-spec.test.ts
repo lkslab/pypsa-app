@@ -342,7 +342,7 @@ describe("bindFigure display names, item colours and maps", () => {
   it("installs name formatters on the legend, category axes and labels without renaming anything", () => {
     const input = spec({
       option: {
-        legend: { data: ["onwind"] },
+        legend: { data: ["onwind", "solar"] },
         xAxis: { type: "category", data: ["onwind", "solar"] },
         yAxis: { type: "value", name: "GW" },
         tooltip: { trigger: "axis" },
@@ -352,7 +352,7 @@ describe("bindFigure display names, item colours and maps", () => {
     })
     const out = bindFigure(input, style).option as Record<string, unknown>
     const legend = out.legend as { data: string[]; formatter: (n: string) => string; type: string }
-    expect(legend.data).toEqual(["onwind"])
+    expect(legend.data).toEqual(["onwind", "solar"])
     expect(legend.formatter("onwind")).toBe("Onshore Wind")
     expect(legend.type).toBe("plain")
     const axis = out.xAxis as { data: string[]; axisLabel: { formatter: (v: unknown) => string } }
@@ -527,6 +527,38 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(out.series[0].label.formatter({ name: "wind" })).toBe("Wind")
     expect(out.series[0].upperLabel?.formatter({ name: "wind" })).toBe("Wind")
     expect(out.series[1].label.formatter({ name: "wind" })).toBe("Wind")
+  })
+
+  it("letters a treemap cell's amount and share, its group's share, and the share in the tooltip", () => {
+    const input = spec({
+      unit: "EUR",
+      option: {
+        tooltip: { trigger: "item" },
+        series: [
+          {
+            type: "treemap",
+            name: "System cost",
+            label: { formatter: "{b}" },
+            upperLabel: { formatter: "{b}" },
+            data: [{ name: "Power", share: 0.7, children: [{ name: "wind", value: 2.5e9, share: 0.6 }] }],
+          },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, plain).option as {
+      tooltip: { formatter: (p: unknown) => string }
+      series: Array<{
+        label: { formatter: (p: unknown) => string }
+        upperLabel: { formatter: (p: unknown) => string }
+      }>
+    }
+    const leaf = { name: "wind", value: 2.5e9, data: { share: 0.6 } }
+    expect(out.series[0].label.formatter(leaf)).toBe("wind\n{amount|2.5 bn EUR · 60 %}")
+    expect(out.series[0].upperLabel.formatter({ name: "Power", data: { share: 0.7 } })).toBe("Power  {share|70 %}")
+    const tip = out.tooltip.formatter({ ...leaf, seriesName: "System cost", seriesType: "treemap", seriesIndex: 0 })
+    expect(tip).toContain("2,500,000,000</b> EUR")
+    expect(tip).toContain("(60 %)")
   })
 
   it("inks a treemap leaf against its dark-adapted fill", () => {
@@ -1018,5 +1050,124 @@ describe("figure colourings", () => {
   it("ignores a colouring the option does not offer", () => {
     const bound = bindFigure(flowSpec(), style, { coloring: "network" }).option as unknown as Bound
     expect(bound.series[0].data[0].itemStyle?.color).toBe("#0000aa")
+  })
+})
+
+describe("mark lines and lonely legends", () => {
+  const theme = {
+    categorical: ["#111111"],
+    sequential: ["#000000", "#ffffff"],
+    diverging: ["#000000", "#ffffff"],
+    ink: "#123456",
+    muted: "#888888",
+    grid: "#dddddd",
+    axis: "#cccccc",
+    land: "#eeeeee",
+    landBorder: "#bbbbbb",
+    surface: "#fafafa",
+    steel: "#9a9a9a",
+    steelLight: "#c9c9c9",
+    pale: "#e8e8e8",
+    accents: ["#111111"],
+    sectors: { Power: "#2563a6", Other: "#c9c9c9" },
+  }
+  type Mark = { name?: string; label: { formatter: () => string } }
+
+  it("labels a mark line with its name and its level in the axis' raw unit, keeping an own formatter", () => {
+    const input = spec({
+      option: {
+        xAxis: { type: "time" },
+        yAxis: { type: "value", name: "MW" },
+        series: [
+          {
+            type: "line",
+            name: "battery",
+            data: [["2013-01-01", 1200]],
+            markLine: {
+              data: [
+                { yAxis: 1500, name: "capacity" },
+                { yAxis: 100, name: "≥ 100: 12 % of snapshots", label: { formatter: "{b}" } },
+                { yAxis: 0 },
+              ],
+            },
+          },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, { ...styled("#102030"), theme }).option as {
+      series: Array<{ markLine: { symbol: string; silent: boolean; lineStyle: { width: number }; label: { color: string }; data: Mark[] } }>
+    }
+    const marks = out.series[0].markLine
+    expect(marks.data[0].label.formatter()).toBe("capacity 1.5 GW")
+    expect(marks.data[1].label.formatter).toBe("{b}")
+    expect(marks.data[2].label).toBeUndefined()
+    // the house style: no symbols, inert, thin, a muted small label
+    expect(marks.symbol).toBe("none")
+    expect(marks.silent).toBe(true)
+    expect(marks.lineStyle.width).toBeCloseTo(1.15)
+    expect(marks.label.color).toBe("#888888")
+  })
+
+  it("colours a band series through its translucent area and keeps the opacity", () => {
+    const input = spec({
+      option: {
+        series: [{ type: "line", name: "battery", data: [1], lineStyle: { width: 0 }, areaStyle: { opacity: 0.25 }, colorKey: { dimension: "carrier", value: "battery" } }],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, { ...styled("#102030", "battery"), theme }).option as {
+      series: Array<{ areaStyle: { opacity: number; color: string } }>
+    }
+    expect(out.series[0].areaStyle).toEqual({ opacity: 0.25, color: "#102030" })
+  })
+
+  it("drops a legend with one name and keeps one with two", () => {
+    const lonely = spec({
+      option: { legend: { bottom: 0, data: ["solar"] }, xAxis: { type: "time" }, yAxis: { type: "value" }, series: [{ type: "line", name: "solar", data: [1] }] },
+      datasets: {},
+    })
+    const alone = bindFigure(lonely, plain)
+    expect((alone.option as { legend?: unknown }).legend).toBeUndefined()
+    expect(alone.legendHeight).toBe(0)
+    const pair = spec({
+      option: {
+        legend: { bottom: 0 },
+        xAxis: { type: "time" },
+        yAxis: { type: "value" },
+        series: [
+          { type: "line", name: "solar", data: [1] },
+          { type: "line", name: "wind", data: [2] },
+        ],
+      },
+      datasets: {},
+    })
+    const both = bindFigure(pair, plain)
+    expect((both.option as { legend?: { bottom: number } }).legend?.bottom).toBe(0)
+    expect(both.legendHeight).toBeGreaterThan(0)
+  })
+
+  it("scales each panel's value axis on its own under one slider over both time axes", () => {
+    const input = spec({
+      option: {
+        grid: [{ top: 20, height: 100 }, { top: 160, height: 100 }],
+        xAxis: [{ type: "time", gridIndex: 0 }, { type: "time", gridIndex: 1 }],
+        yAxis: [{ type: "value", name: "MW", gridIndex: 0 }, { type: "value", name: "MWh", gridIndex: 1 }],
+        dataZoom: [{ type: "slider", xAxisIndex: [0, 1], bottom: 4, height: 24 }, { type: "inside", xAxisIndex: [0, 1] }],
+        series: [
+          { type: "line", name: "battery", data: [["2013-01-01", 2000]], xAxisIndex: 0, yAxisIndex: 0 },
+          { type: "line", name: "battery", data: [["2013-01-01", 8000]], xAxisIndex: 1, yAxisIndex: 1 },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, { ...styled("#102030"), theme }).option as {
+      yAxis: Array<{ name: string }>
+      dataZoom: Array<{ xAxisIndex: number[]; fillerColor?: string; type: string }>
+    }
+    expect(out.yAxis.map((a) => a.name)).toEqual(["GW", "GWh"])
+    expect(out.dataZoom[0].xAxisIndex).toEqual([0, 1])
+    expect(out.dataZoom[0].fillerColor).toBeDefined()
+    expect(out.dataZoom[1].fillerColor).toBeUndefined()
   })
 })

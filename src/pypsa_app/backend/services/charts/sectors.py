@@ -90,6 +90,8 @@ _SECTOR_RULES: list[tuple[tuple[str, ...], str]] = [
     (("heat100-200 industry", "heat200-500 industry", "heat500+ industry"), "Industry"),
     (("heat for industry", "cement heat"), "Industry"),
     (("heat", "water tank", "water pits"), "Heat"),
+    # a converter belongs to its product: a gas boiler makes heat, not fuel
+    (("boiler", "heat pump", "resistive heater", "solar thermal"), "Heat"),
     (
         ("ev", "li ion", "land transport", "shipping", "aviation", "kerosene"),
         "Transport",
@@ -120,10 +122,11 @@ _SECTOR_RULES: list[tuple[tuple[str, ...], str]] = [
             "uranium",
             "solid",
             "waste",
+            "bioliquid",
         ),
         "Fuels",
     ),
-    (("battery",), "Power"),
+    (("battery", "electricity"), "Power"),
 ]
 
 

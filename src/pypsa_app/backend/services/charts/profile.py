@@ -75,6 +75,8 @@ class BusCarrierProfile(BaseModel, frozen=True):
     bus_count: int
     carriers: tuple[str, ...]
     load: float | None
+    """The energy its buses' loads draw over the horizon in the bus unit
+    (`p_set` weighted by the generators weighting), None without a load."""
 
 
 class RecordProfile(BaseModel, frozen=True):
@@ -97,6 +99,7 @@ class RecordProfile(BaseModel, frozen=True):
     components: dict[str, int]
     carriers: tuple[str, ...]
     storage_carriers: tuple[str, ...]
+    generator_carriers: tuple[str, ...]
     bus_carriers: tuple[BusCarrierProfile, ...]
     sectors: tuple[str, ...]
     atmosphere: str | None
@@ -129,6 +132,26 @@ class RecordProfile(BaseModel, frozen=True):
     def energy_only(self) -> bool:
         """Whether every bus carrier is energy, none mass."""
         return not any(b.mass for b in self.bus_carriers)
+
+    def bus_sector(self, bus_carrier: str) -> str:
+        """A bus carrier's sector: the profile's (classified or by name), the
+        name rules for one the profile lacks, else `Other`."""
+        for b in self.bus_carriers:
+            if b.name == bus_carrier:
+                return b.sector or OTHER
+        return sector_of(bus_carrier) or OTHER
+
+    def carrier_sector(self, carrier: str, bus_carrier: str | None = None) -> str:
+        """A component carrier's sector: its classified sector, else the name
+        rules on it, else the sector of the bus carrier it sits on, else `Other`.
+        """
+        classified = self.carrier_sectors.get(carrier)
+        if classified is not None:
+            return classified
+        by_name = sector_of(carrier)
+        if by_name is not None:
+            return by_name
+        return self.bus_sector(bus_carrier) if bus_carrier is not None else OTHER
 
 
 def record_profile(path: Path) -> RecordProfile:
@@ -200,7 +223,7 @@ def _profile(sql: RecordSQL, classification: Classification | None) -> RecordPro
     carriers = _carriers(sql)
     start, end, step = _snapshots(sql)
     classified = classification.sectors if classification else {}
-    bus_carriers = _bus_carriers(sql, buses, classified)
+    bus_carriers = _bus_carriers(sql, buses, classified, _loads(sql))
     seen = {b.sector for b in bus_carriers}
     atmosphere = _atmosphere(bus_carriers, buses)
     return RecordProfile(
@@ -222,6 +245,7 @@ def _profile(sql: RecordSQL, classification: Classification | None) -> RecordPro
         storage_carriers=tuple(
             sorted(set().union(*(carriers.get(c, set()) for c in _STORAGE)))
         ),
+        generator_carriers=tuple(sorted(carriers.get("Generator", set()))),
         bus_carriers=bus_carriers,
         sectors=tuple(s for s in SECTORS if s in seen),
         atmosphere=atmosphere,
@@ -261,10 +285,14 @@ def _carriers(sql: RecordSQL) -> dict[str, set[str]]:
 
 
 def _bus_carriers(
-    sql: RecordSQL, buses: pd.DataFrame, classified: Mapping[str, str]
+    sql: RecordSQL,
+    buses: pd.DataFrame,
+    classified: Mapping[str, str],
+    loads: Mapping[str, float],
 ) -> tuple[BusCarrierProfile, ...]:
     """One profile per bus carrier; its sector is the classified one when there
-    is one (`Other` reads as none), else what the name rules say."""
+    is one (`Other` reads as none), else what the name rules say; `loads` is
+    the energy drawn per bus carrier."""
     if buses.empty:
         return ()
     users: dict[str, set[str]] = {}
@@ -307,10 +335,45 @@ def _bus_carriers(
                 sector=sector,
                 bus_count=len(group),
                 carriers=tuple(sorted(users.get(str(name), set()))),
-                load=None,
+                load=loads.get(str(name)),
             )
         )
     return tuple(profiles)
+
+
+def _loads(sql: RecordSQL) -> dict[str, float]:
+    """The energy the loads draw per bus carrier over the horizon: each load's
+    `p_set` series weighted by the generators weighting, a static `p_set`
+    standing for every snapshot. A stochastic record's scenarios are averaged."""
+    if "Load" not in sql.components or "Load" not in sql.connections:
+        return {}
+    p_set = sql.attribute("p_set")
+    weightings = sql.snapshot_weightings
+    # view names are internal, never caller input
+    frame = sql.query(
+        "WITH series AS ("  # noqa: S608
+        "SELECT l.name, l.scenario, SUM(l.value * w.generators) AS energy "
+        f"FROM {p_set} l JOIN {weightings} w ON w.snapshot = l.snapshot "
+        "AND w.period IS NOT DISTINCT FROM l.period "
+        "WHERE l.snapshot IS NOT NULL GROUP BY l.name, l.scenario), "
+        "statics AS (SELECT l.name, l.scenario, "
+        f"l.value * (SELECT SUM(generators) FROM {weightings}) AS energy "
+        f"FROM {p_set} l WHERE l.snapshot IS NULL), "
+        "loads AS (SELECT name, scenario, energy FROM series UNION ALL "
+        "SELECT st.name, st.scenario, st.energy FROM statics st "
+        "WHERE NOT EXISTS (SELECT 1 FROM series s WHERE s.name = st.name "
+        "AND s.scenario IS NOT DISTINCT FROM st.scenario)) "
+        "SELECT b.carrier AS bus_carrier, "
+        "SUM(ld.energy) / GREATEST(COUNT(DISTINCT ld.scenario), 1) AS energy "
+        f"FROM loads ld JOIN {sql.connections_of('Load')} c ON c.name = ld.name "
+        f"JOIN {sql.static('Bus')} b ON b.name = c.bus "
+        "GROUP BY b.carrier"
+    )
+    return {
+        str(carrier): float(energy)
+        for carrier, energy in zip(frame["bus_carrier"], frame["energy"], strict=True)
+        if isinstance(carrier, str) and carrier and not pd.isna(energy)
+    }
 
 
 def _atmosphere(

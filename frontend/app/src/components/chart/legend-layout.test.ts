@@ -102,3 +102,19 @@ describe("layoutBottomLegends", () => {
     expect((option.grid as { bottom: number }).bottom).toBe(8)
   })
 })
+
+describe("isSlider", () => {
+  it("lifts a type-less dataZoom entry like a slider, ECharts' own default", () => {
+    const option: Record<string, unknown> = {
+      legend: { ...HOUSE, data: names(46) },
+      grid: { top: 24, bottom: 64 },
+      dataZoom: [{ bottom: 12 }, { type: "inside" }],
+      series: [],
+    }
+    const extra = layoutBottomLegends(option, (n) => n, 360)
+    expect(extra).toBeGreaterThan(0)
+    const [untyped, inside] = option.dataZoom as { bottom?: number }[]
+    expect(untyped.bottom).toBe(12 + extra)
+    expect(inside.bottom).toBeUndefined()
+  })
+})

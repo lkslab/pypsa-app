@@ -19,6 +19,7 @@
  * contains its labels there.
  */
 import type { EChartsOption } from "./EChart"
+import { isSlider } from "./legend-layout"
 
 const LEGEND_BAND = 32
 const SLIDER_BAND = 40
@@ -50,12 +51,6 @@ function layoutLegend(legend: Obj): Obj {
     top: 0,
     left: "center",
   }
-}
-
-/** ECharts defaults an entry with no `type` to a slider (see
- *  `installCommon.js`'s own default), so a type-less entry needs the same band. */
-function isSlider(entry: Obj): boolean {
-  return entry.type === "slider" || entry.type === undefined
 }
 
 function layoutSlider(slider: Obj): Obj {

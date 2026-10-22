@@ -14,12 +14,20 @@ The sources are statistics (forms bar, stacked_bar, line, area,
 duration_curve, heatmap), attribute (a raw component attribute the
 statistics engine does not cover, one network), sankey, cost_treemap,
 capacity_map, conversion_graph, conversion_sankey (the conversion graph's
-structure as a sankey, every flow one width, coloured by carrier or sector)
-and emissions (carbon emissions by source, one network), the last six each
-drawing their own single form.
+structure as a sankey, every flow one width, coloured by carrier or sector),
+dispatch (one carrier's operation over a zoomable time axis, one network;
+form storage draws discharging up, charging down and the state of charge on
+a second panel, form generator one carrier's output against its capacity;
+leave carrier unset for the one that supplied the most energy) and emissions
+(carbon emissions by source, one network); all but statistics, attribute and
+dispatch draw their own single form.
 
 A statistics chart's query is the statistics source's query_schema, as
-`list_chart_sources` returns it: the metric and its options. Nothing else
+`list_chart_sources` returns it: the metric and its options, plus `fold`,
+which keeps the N largest series and sums the rest as Other when a statistic
+has more series than a chart draws (24), and `marks` (duration_curve only:
+`mean`, `above`, `below` thresholds in the metric's unit), which marks the
+mean and the share of snapshots past each threshold. Nothing else
 shapes the chart: there is no x, y, colour or stacked option; the one layout choice is facet, below. The encoding
 is a deterministic rule on the frame the query returns. x is the time column (snapshot or step) when the frame has one,
 else the first groupby column, else a structural level (network, period,

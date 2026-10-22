@@ -5,11 +5,14 @@ from __future__ import annotations
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, get_args
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from pypsa_app.backend.schemas.charts import Encoding
+from pypsa_app.backend.schemas.charts import DurationMarks, Encoding
+from pypsa_app.backend.services.charts.compilers.duration import _mark_line
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
+from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.definition import FORMS, StatisticsForm
 from pypsa_app.backend.services.charts.encoding import (
     MAX_SERIES,
@@ -93,7 +96,7 @@ def test_two_network_comparison_gives_network_series(
     assert {s["colorKey"]["dimension"] for s in spec["option"]["series"]} == {"network"}
 
 
-def test_energy_balance_area_stacks_withdrawal_samesign(
+def test_energy_balance_area_stacks_withdrawal_below_supply(
     stats_fixtures: FixtureStore,
 ) -> None:
     spec = render(
@@ -108,11 +111,77 @@ def test_energy_balance_area_stacks_withdrawal_samesign(
         },
     )
     series = spec["option"]["series"]
-    assert all(
-        s["stack"] == "total" and s["stackStrategy"] == "samesign" for s in series
-    )
+    assert all(s["stackStrategy"] == "all" for s in series)
     load = next(s for s in series if s["name"] == "load")
+    assert load["stack"] == "withdrawal"
+    assert {s["stack"] for s in series} == {"supply", "withdrawal"}
     assert any(v is not None and v < 0 for _, v in load["data"])
+
+
+def test_a_sign_changing_series_is_drawn_as_its_two_parts() -> None:
+    frame = pd.DataFrame(
+        {
+            "snapshot": pd.to_datetime(["2013-01-01", "2013-01-02", "2013-01-03"] * 2),
+            "carrier": ["battery"] * 3 + ["solar"] * 3,
+            "value": [5.0, -4.0, 0.0, 3.0, 3.0, 3.0],
+        }
+    )
+    enc = Encoding(x="snapshot", series="carrier", time=True)
+    option = lines(frame, enc, "MW", area=True).option
+    battery = [s for s in option["series"] if s["name"] == "battery"]
+    solar = [s for s in option["series"] if s["name"] == "solar"]
+    assert len(solar) == 1
+    assert [v for _, v in battery[0]["data"]] == [5.0, 0.0, 0.0]
+    assert [v for _, v in battery[1]["data"]] == [0.0, -4.0, 0.0]
+    assert [b["stack"] for b in battery] == ["supply", "withdrawal"]
+    assert option["legend"]["data"] == ["battery", "solar"]
+    # a plain line keeps one series whatever its signs
+    assert len(lines(frame, enc, "MW", area=False).option["series"]) == 2
+
+
+def test_stacked_areas_run_over_one_time_index() -> None:
+    # the engine dropped solar's night and gas's idle hours: ECharts stacks a
+    # time axis by array index, so every series must hold every stamp
+    frame = pd.DataFrame(
+        {
+            "snapshot": pd.to_datetime(
+                [
+                    "2013-01-01 02:00",
+                    "2013-01-01 03:00",
+                    "2013-01-01 00:00",
+                    "2013-01-01 01:00",
+                    "2013-01-01 02:00",
+                ]
+            ),
+            "carrier": ["solar"] * 2 + ["gas"] * 3,
+            "value": [4.0, 6.0, 1.0, 2.0, 3.0],
+        }
+    )
+    enc = Encoding(x="snapshot", series="carrier", time=True)
+    series = lines(frame, enc, "MW", area=True).option["series"]
+    stamps = [[x for x, _ in s["data"]] for s in series]
+    assert stamps[0] == stamps[1]
+    assert stamps[0][0] == "2013-01-01T00:00:00"
+    assert len(stamps[0]) == 4
+    by_name = {s["name"]: [v for _, v in s["data"]] for s in series}
+    assert by_name["solar"] == [0.0, 0.0, 4.0, 6.0]
+    assert by_name["gas"] == [1.0, 2.0, 3.0, 0.0]
+    # a line leaves the missing stamp a gap
+    plain = lines(frame, enc, "MW", area=False).option["series"]
+    assert [v for _, v in plain[0]["data"]] == [None, None, 4.0, 6.0]
+
+
+def test_float_noise_does_not_split_a_series() -> None:
+    frame = pd.DataFrame(
+        {
+            "snapshot": pd.to_datetime(["2013-01-01", "2013-01-02"]),
+            "carrier": ["ccgt", "ccgt"],
+            "value": [50.0, -7e-15],
+        }
+    )
+    enc = Encoding(x="snapshot", series="carrier", time=True)
+    [series] = lines(frame, enc, "MW", area=True).option["series"]
+    assert [v for _, v in series["data"]] == [50.0, 0.0]
 
 
 def test_snapshot_time_on_x(stats_fixtures: FixtureStore) -> None:
@@ -247,6 +316,122 @@ def test_empty_frame_refused() -> None:
         assign_encoding(*synthetic(frame, groupby=["carrier"]))
 
 
+def test_a_fold_keeps_the_largest_series_and_sums_the_rest_as_other() -> None:
+    frame = pd.DataFrame(
+        {
+            "snapshot": pd.to_datetime(["2013-01-01", "2013-01-02"] * 4),
+            "carrier": ["wind"] * 2 + ["gas"] * 2 + ["oil"] * 2 + ["load"] * 2,
+            "value": [5.0, 5.0, 3.0, 3.0, 1.0, 1.0, -8.0, -8.0],
+        }
+    )
+    query: dict[str, Any] = {"metric": "supply", "groupby": ["carrier"]}
+    data, enc, notes = assign_encoding(
+        *synthetic(frame, **query, groupby_time="none"), fold=2
+    )
+    assert enc.series == "carrier"
+    # the load's magnitude ranks it first; gas and oil fold, appended last
+    assert list(data["carrier"].unique()) == ["wind", "load", "Other"]
+    assert data.loc[data["carrier"] == "Other", "value"].tolist() == [4.0, 4.0]
+    assert notes == ["carrier: 2 smaller series summed as Other"]
+    # a fold wider than the series changes nothing
+    same, _, notes = assign_encoding(
+        *synthetic(frame, **query, groupby_time="none"), fold=4
+    )
+    assert same is not None
+    assert len(same) == len(frame)
+    assert notes == []
+
+
+PRICES: dict[str, Any] = {
+    "metric": "prices",
+    "groupby": ["bus_carrier"],
+    "filters": {"bus_carrier": "AC"},
+    "groupby_time": "mean",
+    "step": "snapshot",
+}
+
+
+def test_duration_marks_the_mean_and_the_threshold_shares(
+    stats_fixtures: FixtureStore,
+) -> None:
+    marks = {"mean": True, "above": [100.0], "below": [10.0]}
+    spec = render(
+        stats_fixtures,
+        "ac_dc_meshed",
+        {**PRICES, "marks": marks, "kind": "duration_curve"},
+    )
+    [series] = spec["option"]["series"]
+    values = [point[1] for point in series["data"]]
+    line = series["markLine"]
+    assert line["label"] == {"show": True}
+    mean, above, below = line["data"]
+    assert mean["name"] == "mean"
+    assert mean["yAxis"] == pytest.approx(sum(values) / len(values), rel=1e-3)
+    assert above["yAxis"] == 100.0
+    assert above["name"].startswith("≥ 100: ")
+    assert above["name"].endswith("% of snapshots")
+    assert above["label"]["formatter"] == "{b}"
+    assert below["name"].startswith("≤ 10: ")
+    # a threshold's share is printed on its line, or in the notes when the
+    # lines sit too close for their labels, never both
+    printed = above["label"]["show"]
+    assert printed == below["label"]["show"]
+    assert printed != any("≥ 100: " in note for note in spec["notes"])
+
+
+def test_crowded_mark_lines_send_their_shares_to_the_notes() -> None:
+    marks = DurationMarks(mean=True, above=[100.0], below=[10.0])
+    spread = np.linspace(0.0, 400.0, 100)
+    line, unprinted = _mark_line(spread, marks, labelled=True)
+    assert unprinted == []
+    assert all(item["label"]["show"] for item in line["data"][1:])
+    spiky = np.concatenate([np.linspace(0.0, 150.0, 99), [3000.0]])
+    line, unprinted = _mark_line(spiky, marks, labelled=True)
+    assert [t[:6] for t in unprinted] == ["≥ 100:", "≤ 10: "]
+    assert not any(item["label"]["show"] for item in line["data"][1:])
+    assert line["label"] == {"show": True}
+
+
+def test_marks_on_two_curves_go_unlabelled_into_the_notes(
+    stats_fixtures: FixtureStore,
+) -> None:
+    f = stats_fixtures.get("comparison")
+    spec = render_spec(
+        "statistics",
+        {**PRICES, "marks": {"above": [100.0]}},
+        f.records,
+        f.networks,
+        "duration_curve",
+    ).model_dump()
+    assert len(spec["option"]["series"]) == 2
+    for series in spec["option"]["series"]:
+        assert series["markLine"]["label"] == {"show": False}
+    shares = [note for note in spec["notes"] if "≥ 100: " in note]
+    assert len(shares) == 2
+    assert all("% of snapshots" in note for note in shares)
+
+
+def test_marks_are_refused_off_the_duration_curve(stats_fixtures: FixtureStore) -> None:
+    with pytest.raises(ChartRenderError, match="marks: the bar form draws no marks"):
+        render(stats_fixtures, "ac_dc_meshed", {**PRICES, "marks": {"mean": True}})
+
+
+def test_the_folded_series_is_coloured_as_the_other_sector(
+    stats_fixtures: FixtureStore,
+) -> None:
+    spec = render(
+        stats_fixtures, "ac_dc_meshed", {**BALANCE, "fold": 2, "kind": "area"}
+    )
+    other = [s for s in spec["option"]["series"] if s["name"] == "Other"]
+    # one series, or its positive and negative parts, all in the Other grey
+    assert other
+    assert {str(s["colorKey"]) for s in other} == {
+        str({"dimension": "sector", "value": "Other"})
+    }
+    carrier = spec["data"]["columns"].index("carrier")
+    assert "Other" in {row[carrier] for row in spec["data"]["rows"]}
+
+
 def test_too_many_series_refused_naming_dimension() -> None:
     n = MAX_SERIES + 1
     frame = pd.DataFrame(
@@ -266,7 +451,7 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "11"
+    assert ENGINE_SALT == "16"
 
 
 def test_registry_lists_statistics_with_its_six_forms() -> None:

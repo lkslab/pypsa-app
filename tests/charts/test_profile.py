@@ -26,6 +26,10 @@ if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore
 
 
+# What ac_dc_meshed's loads draw over its ten hours, from `n.loads_t.p_set`.
+AC_DC_LOAD = 32547.628084
+
+
 def profile_of(store: FixtureStore, fixture: str) -> RecordProfile:
     return record_profile(store.get(fixture).records[0])
 
@@ -58,6 +62,7 @@ def test_solved_hourly_power_network(stats_fixtures: FixtureStore) -> None:
     assert profile.components["Generator"] == 6
     assert {"wind", "gas", "load"} <= set(profile.carriers)
     assert profile.storage_carriers == ()
+    assert profile.generator_carriers == ("gas", "wind")
     assert [b.name for b in profile.bus_carriers] == ["AC", "DC"]
     assert profile.sectors == ("Power",)
     assert profile.energy_only
@@ -71,7 +76,9 @@ def test_solved_hourly_power_network(stats_fixtures: FixtureStore) -> None:
     assert ac.bus_count == 6
     assert ac.unit is None
     assert not ac.mass
-    assert ac.load is None
+    # the loads' p_set series weighted by the generators weighting, in MWh
+    assert ac.load == pytest.approx(AC_DC_LOAD)
+    assert bus_carrier(profile, "DC").load is None
     assert {"gas", "wind", "load", "DC"} <= set(ac.carriers)
     assert ac.carriers == tuple(sorted(ac.carriers))
 

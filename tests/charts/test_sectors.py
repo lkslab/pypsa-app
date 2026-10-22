@@ -73,3 +73,11 @@ def test_the_options_are_the_sectors_then_other_each_with_a_rubric() -> None:
     assert set(SECTOR_RUBRIC) == set(SECTOR_OPTIONS)
     assert all(line.strip() for line in SECTOR_RUBRIC.values())
     assert "main product" in PLACEMENT_RULES
+
+
+def test_a_heat_converter_is_heat_whatever_fuel_it_burns() -> None:
+    assert sector_of("urban decentral gas boiler") == "Heat"
+    assert sector_of("rural biomass boiler") == "Heat"
+    assert sector_of("urban central air heat pump") == "Heat"
+    assert sector_of("unsustainable bioliquids") == "Fuels"
+    assert sector_of("gas") == "Fuels"

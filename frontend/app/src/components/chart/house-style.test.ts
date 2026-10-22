@@ -8,6 +8,7 @@ import {
   EDGE,
   EMPHASIS,
   FONT_SIZE,
+  GROUP_WASH,
   GROUND_INK,
   GROUND_STEEL,
   HALO,
@@ -18,6 +19,7 @@ import {
   SEAM,
   SECTOR_FILL,
   SECTOR_STROKE,
+  STACK_FILL,
   textWidth,
 } from "./house-style"
 import { tinted } from "./sankey-returns"
@@ -253,5 +255,87 @@ describe("applyHouseStyle", () => {
     // mixed case lands a little over Plex Sans' measured 0.47 em average (139 px here)
     const name = "Urban central air heat pump"
     expect(textWidth(name, 11)).toBe(142)
+  })
+})
+
+describe("stacked areas", () => {
+  it("fills a stacked band near opaque with a page-ground seam, and leaves an own fill alone", () => {
+    const option: Obj = {
+      series: [
+        { type: "line", name: "solar", stack: "total", areaStyle: {}, lineStyle: { color: "#ffcc00" } },
+        { type: "line", name: "band", stack: "power", areaStyle: { opacity: 0.15 }, lineStyle: { width: 0 } },
+        { type: "line", name: "price", lineStyle: { color: "#123456" } },
+      ],
+    }
+    applyHouseStyle(option, theme)
+    const [solar, band, price] = option.series as Obj[]
+    expect(solar.areaStyle).toEqual({ opacity: STACK_FILL })
+    expect(solar.lineStyle).toEqual({ color: theme.surface, width: SEAM })
+    expect(band.areaStyle).toEqual({ opacity: 0.15 })
+    expect(band.lineStyle).toEqual({ width: 0 })
+    expect(price.lineStyle).toEqual({ color: "#123456" })
+  })
+})
+
+describe("treemaps", () => {
+  it("rounds the cells, washes a group in its colour and letters the cells top left", () => {
+    const option: Obj = {
+      series: [
+        {
+          type: "treemap",
+          data: [{ name: "Power", itemStyle: { color: "#2563a6" }, children: [{ name: "wind", itemStyle: { color: "#235ebc" } }] }],
+        },
+      ],
+    }
+    applyHouseStyle(option, theme)
+    const [series] = option.series as Obj[]
+    const [group] = series.data as Obj[]
+    const [leaf] = group.children as Obj[]
+    const wash = (group.itemStyle as Obj).color
+    expect(wash).not.toBe("#2563a6")
+    expect(group.itemStyle).toMatchObject({ borderColor: wash, borderRadius: 5 })
+    expect(leaf.itemStyle).toEqual({ color: "#235ebc", borderRadius: 3 })
+    expect(series.label).toMatchObject({ position: "insideTopLeft", fontWeight: EMPHASIS })
+    expect((series.upperLabel as { rich: { share: Obj } }).rich.share).toMatchObject({ color: theme.muted })
+    expect(GROUP_WASH).toBeGreaterThan(0.5)
+  })
+})
+
+describe("mark lines and sliders", () => {
+  it("dashes a carried mark line thin with a muted inside-end label and keeps its line type", () => {
+    const option: Obj = {
+      series: [{ type: "line", name: "AC", markLine: { data: [{ yAxis: 54, name: "mean", lineStyle: { type: "dashed" } }] } }],
+    }
+    applyHouseStyle(option, theme)
+    const marks = (option.series as Obj[])[0].markLine as Obj
+    expect(marks).toMatchObject({ symbol: "none", silent: true, animation: false, lineStyle: { width: MARK } })
+    expect(marks.label).toMatchObject({ position: "insideEndTop", color: theme.muted, fontSize: AMOUNT_SIZE, textBorderColor: theme.surface, textBorderWidth: HALO })
+    expect((marks.data as Obj[])[0].lineStyle).toEqual({ type: "dashed" })
+  })
+
+  it("merges the ground strip into a bar's own mark line instead of replacing it", () => {
+    const option: Obj = {
+      xAxis: { type: "category", data: ["a"] },
+      yAxis: { type: "value" },
+      series: [{ type: "bar", name: "cost", data: [1], markLine: { data: [{ yAxis: 0.5, name: "cap" }] } }],
+    }
+    applyHouseStyle(option, theme)
+    const marks = (option.series as Obj[])[0].markLine as { data: Obj[] }
+    expect(marks.data).toHaveLength(3)
+    expect(marks.data[0].lineStyle).toMatchObject({ color: theme.ink, width: GROUND_INK })
+    expect(marks.data[2]).toMatchObject({ yAxis: 0.5, name: "cap" })
+  })
+
+  it("themes a slider from the tokens, a type-less entry too, and leaves an inside zoom alone", () => {
+    const option: Obj = { dataZoom: [{ type: "slider" }, { start: 0, end: 50 }, { type: "inside" }], series: [] }
+    applyHouseStyle(option, theme)
+    const [slider, untyped, inside] = option.dataZoom as Obj[]
+    for (const zoom of [slider, untyped]) {
+      expect(zoom.fillerColor).toBe(tinted(theme.steel, theme.surface))
+      expect(zoom.borderColor).toBe(theme.steelLight)
+      expect(zoom.handleStyle).toEqual({ color: theme.surface, borderColor: theme.ink, borderWidth: MARK })
+      expect(zoom.dataBackground).toMatchObject({ lineStyle: { color: theme.steel } })
+    }
+    expect(inside.fillerColor).toBeUndefined()
   })
 })

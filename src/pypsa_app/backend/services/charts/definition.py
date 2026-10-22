@@ -19,14 +19,16 @@ from pypsa_app.backend.schemas.charts import (
     ConversionGraphQuery,
     ConversionSankeyQuery,
     CostTreemapQuery,
+    DispatchQuery,
     EmissionsQuery,
     ResourceMapQuery,
     SankeyQuery,
     Source,
+    StatisticsChartQuery,
 )
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, VALUE
 from pypsa_app.backend.services.charts.spec import ChartRenderError
-from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
+from recordstats.vocabulary import MAX_NETWORKS
 
 __all__ = [
     "FORMS",
@@ -132,6 +134,20 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             1,
         )
     },
+    "dispatch": {
+        "storage": FormRule(
+            "One storage carrier's discharging (up) and charging (down) over a "
+            "zoomable time axis, its state of charge on a panel below.",
+            1,
+            needs_time=True,
+        ),
+        "generator": FormRule(
+            "One generator carrier's output over a zoomable time axis against "
+            "its capacity line.",
+            1,
+            needs_time=True,
+        ),
+    },
     "emissions": {
         "emissions": FormRule(
             "Carbon emissions of one network by source: sources as bars largest "
@@ -151,13 +167,14 @@ FORMS: dict[Source, dict[str, FormRule]] = {
 }
 
 _QUERY_MODELS: dict[Source, type[BaseModel]] = {
-    "statistics": StatisticsParams,
+    "statistics": StatisticsChartQuery,
     "attribute": AttributeQuery,
     "sankey": SankeyQuery,
     "cost_treemap": CostTreemapQuery,
     "capacity_map": CapacityMapQuery,
     "conversion_graph": ConversionGraphQuery,
     "conversion_sankey": ConversionSankeyQuery,
+    "dispatch": DispatchQuery,
     "emissions": EmissionsQuery,
     "resource_map": ResourceMapQuery,
 }

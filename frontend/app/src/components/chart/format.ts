@@ -49,15 +49,29 @@ export function axisScale(magnitude: number, unit: string | null | undefined): {
   return { divisor: 10 ** (step * 3 - EXPONENT[prefix]), unit: displayUnit(`${PREFIXES[step]}${base}${rest}`) }
 }
 
+/** Word steps for a number whose unit takes no SI prefix (money, counts): 2.5e9 EUR reads 2.5 bn EUR. */
+const WORD_STEPS: [number, string][] = [
+  [1e12, "tn"],
+  [1e9, "bn"],
+  [1e6, "M"],
+  [1e3, "k"],
+]
+
+/** `value` in word steps (`2.5 bn`), plain under a thousand. */
+export function formatWords(value: number): string {
+  const step = WORD_STEPS.find(([size]) => Math.abs(value) >= size * (1 - 5e-4))
+  return step ? `${formatCompact(value / step[0])} ${step[1]}` : formatCompact(value)
+}
+
 /**
  * `value unit`, the unit's SI prefix moved so the number reads between 1 and
- * 1000 where the unit allows it (`1234 MWh` -> `1.23 GWh`); other units keep
- * their number compact.
+ * 1000 where the unit allows it (`1234 MWh` -> `1.23 GWh`); another unit
+ * (money) takes a word step instead (`2.5 bn EUR`).
  */
 export function formatQuantity(value: number, unit: string | null | undefined): string {
   if (!Number.isFinite(value)) return ""
   const match = unit ? SCALABLE.exec(unit.trim()) : null
-  if (!match || value === 0) return unit ? `${formatCompact(value)} ${displayUnit(unit)}` : formatCompact(value)
+  if (!match || value === 0) return unit ? `${formatWords(value)} ${displayUnit(unit)}` : formatWords(value)
   const [, prefix, base, rest = ""] = match
   const step = prefixStep(Math.abs(value), prefix)
   const scaled = value / 10 ** (step * 3 - EXPONENT[prefix])

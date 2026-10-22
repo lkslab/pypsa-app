@@ -63,8 +63,14 @@ export function isBottomLegend(legend: LegendBox): boolean {
   return legend.top === undefined || legend.top === null
 }
 
+/** ECharts defaults a dataZoom entry with no `type` to a slider (see
+ *  `installCommon.js`'s own default), so a type-less entry is banded and lifted like one. */
+export function isSlider(entry: { type?: unknown }): boolean {
+  return entry.type === "slider" || entry.type === undefined
+}
+
 /** The names a legend shows: its own `data`, else every named series. */
-function legendNames(legend: LegendBox, series: BoxedSeries[]): string[] {
+export function legendNames(legend: LegendBox, series: BoxedSeries[]): string[] {
   const own = asList<string | { name?: string }>(legend.data)
   if (own.length > 0) {
     return own.map((entry) => (typeof entry === "string" ? entry : (entry.name ?? ""))).filter(Boolean)
@@ -136,7 +142,7 @@ export function layoutBottomLegends(
   for (const grid of asList<Boxed>(option.grid)) lift(grid)
   for (const geo of asList<Boxed>(option.geo)) lift(geo)
   for (const zoom of asList<Boxed & { type?: string }>(option.dataZoom)) {
-    if (zoom.type === "slider") lift(zoom)
+    if (isSlider(zoom)) lift(zoom)
   }
   for (const entry of series) {
     // a map series frames its own box exactly like a geo, so it moves with it

@@ -7,7 +7,7 @@ import type { ECharts, EChartsOption } from "echarts"
 import { inkOn } from "@/lib/registry/colour"
 import { axisScale, displayUnit, formatCompact, formatQuantity, isScalable } from "./format"
 import { AMOUNT_SIZE, applyHouseStyle, FONT_SIZE, SANKEY_NODE_WIDTH, textWidth } from "./house-style"
-import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout"
+import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, legendNames, type LegendBox } from "./legend-layout"
 
 export interface FigureSpec {
   version?: 1
@@ -586,6 +586,15 @@ function itemDetail(p: TooltipParams): string {
   return data && typeof data === "object" && typeof data.detail === "string" ? data.detail : ""
 }
 
+/** An item's `share` of its whole as a percentage between `before` and `after`, "" without one. */
+export function shareText(data: unknown, before = "", after = ""): string {
+  const share = data && typeof data === "object" ? (data as { share?: unknown }).share : undefined
+  if (typeof share !== "number" || !Number.isFinite(share)) return ""
+  const percent = share * 100
+  const digits = percent >= 10 ? 0 : percent >= 1 ? 1 : 2
+  return `${before}${percent.toFixed(digits)} %${after}`
+}
+
 /** A tooltip with display names and the value axis unit beside each number; a figure-carried template keeps its own unit. */
 function tooltipFormatter(
   template: string | undefined,
@@ -628,8 +637,9 @@ function tooltipFormatter(
     const detail = itemDetail(p)
     const tail = detail ? `<br/>${muted(detail)}` : ""
     if (p.percent != null) return `${p.marker ?? ""}${name} ${amount} (${formatNumber(p.percent)}%)${tail}`
+    const share = shareText(p.data, " (", ")")
     const label = !axisTriggered && series && name && series !== name ? `${series} · ${name}` : series || name
-    return `${p.marker ?? ""}${label ? `${label} ` : ""}${amount}${tail}`
+    return `${p.marker ?? ""}${label ? `${label} ` : ""}${amount}${share}${tail}`
   }
   return (params: TooltipParams | TooltipParams[]) => {
     if (!Array.isArray(params)) return fill(params)
@@ -860,15 +870,22 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     if (named && rawTemplate(entry.label?.formatter)) {
       // A sankey node carries its amount on a second row in the house style's `amount` rich
       // style (smaller, muted); its return arcs letter name and amount on one line.
+      // A treemap cell carries its amount and its share of the panel the same way.
       const amount =
         entry.type === "sankey" && entry.amounts !== false
           ? (value: unknown) => (typeof value === "number" ? `\n{amount|${formatQuantity(value, spec.unit)}}` : "")
-          : () => ""
+          : entry.type === "treemap"
+            ? (value: unknown, data?: unknown) =>
+                typeof value === "number"
+                  ? `\n{amount|${formatQuantity(value, spec.unit)}${shareText(data, " · ")}}`
+                  : ""
+            : () => ""
       // a graph's nodes are carriers whatever hue they take, so they read by their carrier name
       const nodeName = entry.type === "graph" ? (name: string) => style.nameFor(name, "carrier") : nameFor
       entry.label = {
         ...entry.label,
-        formatter: (p: { name?: string; value?: unknown }) => `${nodeName(p.name ?? "")}${amount(p.value)}`,
+        formatter: (p: { name?: string; value?: unknown; data?: unknown }) =>
+          `${nodeName(p.name ?? "")}${amount(p.value, p.data)}`,
       }
     }
     if (entry.type === "sankey") {
@@ -879,7 +896,10 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       }
     }
     if (entry.type === "treemap" && rawTemplate(entry.upperLabel?.formatter)) {
-      entry.upperLabel = { ...entry.upperLabel, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
+      entry.upperLabel = {
+        ...entry.upperLabel,
+        formatter: (p: { name?: string; data?: unknown }) => `${nameFor(p.name ?? "")}${shareText(p.data, "  {share|", "}")}`,
+      }
     }
   }
 
@@ -887,6 +907,10 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     if (title?.labelKey) title.text = nameFor(title.labelKey.value)
   }
 
+  // A legend says what the colours mean; with one series the title does, so it goes.
+  const kept = asList<LegendBox>(option.legend).filter((legend) => legendNames(legend, series).length >= 2)
+  if (kept.length === 0) delete option.legend
+  else option.legend = Array.isArray(option.legend) ? kept : kept[0]
   const legends = asList<LegendBox & { formatter?: unknown }>(option.legend)
   for (const legend of legends) {
     if (legend.formatter === undefined) legend.formatter = (name: string) => nameFor(name)
@@ -951,6 +975,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     return units.get(String(raw ?? ""))
   }
   const unitFor = (p: TooltipParams) => {
+    if (p.seriesType === "treemap") return spec.unit ?? ""
     if (p.seriesType === "pie" || p.seriesType === "sankey") return ""
     const entry = p.seriesIndex === undefined ? undefined : series[p.seriesIndex]
     if (entry) {
@@ -987,6 +1012,21 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
         const v = itemNumber(p.value)
         return v === undefined ? "" : formatCompact(v / divisor)
       },
+    }
+  }
+
+  // A mark line's label: its name, and on a value y axis its level in the axis' raw unit
+  // (`mean 54 EUR/MWh`, `capacity 1.5 GW`); a name set as the whole label keeps its own formatter.
+  for (const entry of series) {
+    const marks = entry.markLine as { data?: unknown } | undefined
+    if (!marks || typeof marks !== "object") continue
+    const y = yAxes[axisIndex(entry.yAxisIndex)]
+    const unit = isValue(y) ? (rawUnits.get(y) ?? y.name ?? "") : ""
+    for (const item of asList<{ name?: unknown; yAxis?: unknown; label?: Record<string, unknown> }>(marks.data)) {
+      if (typeof item.name !== "string" || item.label?.formatter !== undefined) continue
+      const level = typeof item.yAxis === "number" && isValue(y) ? formatQuantity(item.yAxis, unit) : ""
+      const label = [item.name, level].filter(Boolean).join(" ")
+      item.label = { ...item.label, formatter: () => label }
     }
   }
 

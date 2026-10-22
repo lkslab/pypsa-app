@@ -122,6 +122,14 @@ across the corpus. `test_sweep_case_renders` in `tests/charts/test_gallery.py` i
 record that is not built fails instead of skipping. In a plain `pytest` run (CI included) the
 sweep rows skip when the corpus is absent; collection reads only `tests/corpus/manifest.yaml`.
 
+The same target draws the **catalogue sweep**: every plot of `services/charts/catalogue.py` (the
+thirteen result plots of #412, numbered sections ahead of the generic cases) over every corpus
+record, with the definition chosen from the record's profile. `test_sweep_catalogue_renders`
+writes `<plot slug>--<slug>.json` carrying `plot` (`number`, `name`), the record's full
+`profile`, the `definition`, and exactly one of `spec` (drawn), `skipped` (the reason the plot
+does not apply to that record, a grey row) or `error` (a refusal of the source, a red row). A red
+row is a bug to look at; a grey one is the catalogue's decision.
+
 ## Stack suites
 
 In CI the two stack suites share one stack boot: e2e runs first, then the integration suite, each

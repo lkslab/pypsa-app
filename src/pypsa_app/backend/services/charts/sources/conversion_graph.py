@@ -22,7 +22,6 @@ from pypsa_app.backend.services.charts.compilers.graph import (
     conversion_graph,
 )
 from pypsa_app.backend.services.charts.profile import RecordProfile, record_profile
-from pypsa_app.backend.services.charts.sectors import OTHER, sector_of
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.views import record_sql
 
@@ -206,7 +205,6 @@ def node_sectors(found: Topology, profile: RecordProfile) -> dict[Key, str]:
     its carrier, else the sector of the bus it sits on (a link: its first
     output bus), else `Other`.
     """
-    of_bus = {b.name: b.sector or OTHER for b in profile.bus_carriers}
     sectors: dict[Key, str] = {}
     hubs = {
         *found.buses,
@@ -216,16 +214,8 @@ def node_sectors(found: Topology, profile: RecordProfile) -> dict[Key, str]:
         *(b for link in found.links for b in (*link.inputs, *link.outputs)),
     }
     for bus in hubs:
-        sectors[("bus", bus)] = of_bus.get(bus) or sector_of(bus) or OTHER
-
-    def pick(carrier: str, bus: str | None) -> str:
-        classified = profile.carrier_sectors.get(carrier)
-        if classified is not None:
-            return classified
-        by_name = sector_of(carrier)
-        if by_name is not None:
-            return by_name
-        return sectors[("bus", bus)] if bus is not None else OTHER
+        sectors[("bus", bus)] = profile.bus_sector(bus)
+    pick = profile.carrier_sector
 
     for carrier, bus in found.generators:
         sectors[("generator", carrier)] = pick(carrier, bus)

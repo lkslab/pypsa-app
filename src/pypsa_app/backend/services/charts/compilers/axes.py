@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pypsa_app.backend.schemas.charts import MAX_HEIGHT, MIN_HEIGHT
@@ -38,10 +38,12 @@ LINE_TOOLTIP: dict[str, Any] = {
 
 @dataclass(frozen=True)
 class Drawn:
-    """A compiled chart: its option and its height in pixels."""
+    """A compiled chart: its option, its height in pixels and what the compiler
+    has to say about it (what it marked but could not label)."""
 
     option: dict[str, Any]
     height: int
+    notes: list[str] = field(default_factory=list)
 
 
 def clamp_height(px: float) -> int:

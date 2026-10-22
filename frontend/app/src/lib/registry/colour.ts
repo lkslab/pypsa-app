@@ -84,6 +84,14 @@ export function parseColor(color: string): Rgb | null {
 
 const toHex = (rgb: Rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`
 
+/** `color` with `share` (0 to 1) of `ground` mixed in; an unparseable colour passes through. */
+export function mix(color: string, ground: string, share: number): string {
+  const rgb = parseColor(color)
+  const base = parseColor(ground)
+  if (!rgb || !base) return color
+  return toHex(rgb.map((v, i) => Math.round(v * (1 - share) + base[i] * share)) as Rgb)
+}
+
 /** WCAG relative luminance, 0 (black) to 1 (white). */
 export function luminance(rgb: Rgb): number {
   const [r, g, b] = rgb.map((v) => {

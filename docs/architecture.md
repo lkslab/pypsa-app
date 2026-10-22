@@ -395,6 +395,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `aggregate.py`: One statistics query over one network, collapsed onto two grouping columns.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
+- `catalogue.py`: The plot catalogue: the thirteen result plots of #412 as data over the profile.
 - `definition.py`: A chart definition: which source draws which form of what query on which networks.
 - `directive.py`: The inline `::chart{...}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
@@ -413,7 +414,8 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 
 - `axes.py`: Axes, grid, legend and tooltip shared by the cartesian compilers.
 - `bars.py`: Bar charts: one bar per x category, one series per series value.
-- `duration.py`: Duration curves: each series sorted descending over the share of snapshots.
+- `dispatch.py`: Dispatch panels: one carrier's operation over a shared, zoomable time axis.
+- `duration.py`: Duration curves: each series sorted descending over the share of snapshots, with the mean and threshold shares marked on request.
 - `facets.py`: Facets: one frame fanned out into panels on ECharts grids with shared axes.
 - `frames.py`: Frame to series plumbing shared by the compilers.
 - `geo.py`: Pies on a map: one pie of capacity by carrier at every located bus.
@@ -439,7 +441,8 @@ Sources: one module per chart source, each exposing a `SOURCE` instance.
 - `capacity_map.py`: The `capacity_map` source: capacity by carrier as a pie at every bus.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
 - `conversion_sankey.py`: The `conversion_sankey` source: what converts into what, as a flow diagram.
-- `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
+- `cost_treemap.py`: The `cost_treemap` source: system cost by sector, then carrier.
+- `dispatch.py`: The `dispatch` source: one carrier's operation over time, zoomable.
 - `emissions.py`: The `emissions` source: carbon emissions of one network by source.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
 - `statistics.py`: The `statistics` source: any statistics query, drawn as one of six forms.

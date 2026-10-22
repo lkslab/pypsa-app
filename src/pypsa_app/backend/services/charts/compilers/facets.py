@@ -26,6 +26,8 @@ from pypsa_app.backend.services.charts.spec import ChartRenderError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from pypsa_app.backend.schemas.charts import DurationMarks
+
 MAX_PANELS = 9
 
 TITLE_PX = 24
@@ -54,11 +56,13 @@ def facet_panels(
     form: str,
     *,
     order: Sequence[str] | None = None,
+    marks: DurationMarks | None = None,
 ) -> Drawn:
     """`frame` split on `enc.facet` into one panel per value, on one chart.
 
     Panels run in `order` when given, else first-seen. Value axes share one
     rounded extent and categories come from the whole frame, so panels compare.
+    `marks` go to every duration-curve panel.
     """
     facet = enc.facet
     if facet is None or facet not in frame.columns:
@@ -85,6 +89,7 @@ def facet_panels(
             inner,
             unit,
             form,
+            marks,
         )
         for value in values
     ]
@@ -156,7 +161,16 @@ def facet_panels(
     }
     if enc.series is not None:
         out["legend"] = legend([name for name, _ in series_groups(frame, inner)])
-    return Drawn(out, clamp_height(rows * _CELL_PX + _MARGIN_PX))
+    return Drawn(out, clamp_height(rows * _CELL_PX + _MARGIN_PX), _notes(values, drawn))
+
+
+def _notes(values: list[str], drawn: list[Drawn]) -> list[str]:
+    """Every panel's notes, each prefixed with the panel it is about."""
+    return [
+        f"{value}: {note}"
+        for value, d in zip(values, drawn, strict=True)
+        for note in d.notes
+    ]
 
 
 def _panel_values(
@@ -176,6 +190,7 @@ def _draw_panel(
     inner: Encoding,
     unit: str | None,
     form: str,
+    marks: DurationMarks | None,
 ) -> Drawn:
     if form in _BAR_FORMS:
         order, _ = bar_layout(whole, enc)
@@ -183,7 +198,7 @@ def _draw_panel(
     if form in ("line", "area"):
         names = None if enc.time else x_labels(whole, enc)
         return lines(part, inner, unit, area=form == "area", categories=names)
-    return duration(part, inner, unit)
+    return duration(part, inner, unit, marks=marks)
 
 
 def _panel_label(cols: int) -> dict[str, Any]:
@@ -267,18 +282,24 @@ def _share_value_axes(options: list[dict[str, Any]], key: str, form: str) -> Non
 
 
 def _share_time_axes(options: list[dict[str, Any]]) -> None:
+    """One time range on every panel, when the panels' ranges overlap.
+
+    Panels over disjoint times (one per period) each keep their own axis: a
+    shared one would squeeze every panel's days into the whole decade.
+    """
     if options[0]["xAxis"].get("type") != "time":
         return
-    stamps = [
-        key
-        for option in options
-        for item in option["series"]
-        for key, _ in _points(item)
-    ]
-    if not stamps:
+    spans = []
+    for option in options:
+        stamps = [
+            pd.Timestamp(key) for item in option["series"] for key, _ in _points(item)
+        ]
+        if stamps:
+            spans.append((min(stamps), max(stamps)))
+    if not spans or max(s for s, _ in spans) > min(e for _, e in spans):
         return
-    first = min(stamps, key=pd.Timestamp)
-    last = max(stamps, key=pd.Timestamp)
+    first = min(s for s, _ in spans).isoformat()
+    last = max(e for _, e in spans).isoformat()
     for option in options:
         option["xAxis"]["min"] = first
         option["xAxis"]["max"] = last
