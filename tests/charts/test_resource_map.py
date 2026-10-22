@@ -277,7 +277,9 @@ def test_the_map_context_draws_under_the_sites_and_the_towns_over_them() -> None
             over = entry["mapRole"] in {"coast", "stateBorder", "countryBorder"}
             assert entry["z"] == (4 if over else 2)
             if entry["mapRole"] == "countryBorder":
-                assert entry["lineStyle"]["width"] == pytest.approx(1.1 * 1.6)  # z9
+                assert entry["lineStyle"]["width"] == pytest.approx(0.9 * 1.6)  # z9
+            if entry["mapRole"] == "coast":  # a hairline at every zoom
+                assert entry["lineStyle"]["width"] == pytest.approx(0.6)
         elif entry["type"] == "map":
             assert entry["map"] == f"osm:{entry['mapRole']}"
             assert entry["boundingCoords"] == option["geo"][0]["boundingCoords"]
@@ -363,6 +365,8 @@ def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_regio
     assert series["coordinateSystem"] == "geo"
     assert series["cellSize"] == pytest.approx(0.3)
     assert series["z"] == 3
+    assert series["cellWindow"][0] == pytest.approx(SH["bbox"][0], abs=0.3)
+    assert series["cellBorder"] == pytest.approx(0.8)  # region scale
     item = series["data"][0]
     assert len(item["value"]) == 4
     assert (
@@ -371,7 +375,7 @@ def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_regio
     )
     labelled = [d for d in series["data"] if "label" in d]
     assert labelled
-    assert all(d["label"].isdigit() for d in labelled)
+    assert all(d["label"].endswith("%") and d["label"][:-1].isdigit() for d in labelled)
     faded = [d for d in series["data"] if d["value"][3] < 0.5]
     assert faded  # the shut column
     assert all("label" not in d for d in faded)
@@ -380,7 +384,8 @@ def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_regio
     assert visual["seriesIndex"] == [option["series"].index(series)]
     assert visual["colorKey"] == {"dimension": "value", "value": "ramp:onwind"}
     assert visual["showLabel"] is True
-    assert visual["text"] == ["", "faded: no land open to onshore wind"]
+    # the title before the bands, the fade after them
+    assert visual["text"] == ["faded: no land open to onshore wind", "Capacity factor"]
     labels = [p["label"] for p in visual["pieces"]]
     assert len(labels) == 5
     assert labels[0].startswith("under ")
@@ -394,6 +399,7 @@ def test_capacity_factor_draws_cells_under_five_bands_and_prints_values_at_regio
     wide = _layer(demo_run, layer="capacity_factor", tech="solar", window=WIDE)
     series = next(s for s in wide.option["series"] if s.get("customKind") == "cells")
     assert not any("label" in d for d in series["data"])
+    assert series["cellBorder"] < 0.8  # a continent's cells are a few px wide
     assert wide.option["visualMap"]["colorKey"]["value"] == "ramp:solar"
     assert any("print on the cells at region scale" in n for n in wide.notes)
     assert (
@@ -423,7 +429,20 @@ def test_land_availability_is_an_image_at_region_scale_and_cells_beyond(
     assert north > south
     assert east > west
     assert "visualMap" not in region.option
-    assert "legend" not in region.option
+    # the image's key: empty stand-in series in the open and Natura colours
+    legend = region.option["legend"]
+    assert legend["selectedMode"] is False
+    assert legend["data"][0] == {"name": "Open to onshore wind"}
+    assert legend["data"][1]["name"] == "Natura 2000, excluded"
+    assert legend["data"][1]["icon"].startswith("path://")
+    keys = [
+        s for s in region.option["series"] if s["type"] == "scatter" and s["data"] == []
+    ]
+    assert [(s["name"], s["mapRole"]) for s in keys] == [
+        ("Open to onshore wind", "open"),
+        ("Natura 2000, excluded", "natura"),
+    ]
+    assert region.carriers["Natura 2000, excluded"].nice_name == "Natura 2000, excluded"
     assert any("Natura 2000 (hatched)" in n for n in region.notes)
     continent = _layer(demo_run, layer="land_availability", window=WIDE)
     cells = next(
@@ -476,6 +495,8 @@ def test_power_plants_are_legend_groups_of_sized_dots(demo_run: Path) -> None:
     assert nuclear["data"][0]["symbolSize"] > solar["data"][0]["symbolSize"]
     assert nuclear["itemStyle"] == {"opacity": 0.9, "borderWidth": 0.8}
     assert nuclear["tooltip"] == {"formatter": "{b}"}
+    # the plants draw over everything, the towns (z 5) included
+    assert all(g["z"] == 6 for g in groups)
     assert spec.carriers["PHS"].nice_name == "Pumped hydro"
     assert spec.carriers["other"].color == "#8e7cc3"
     assert any("summed per 2 km" in n for n in spec.notes)
@@ -523,6 +544,9 @@ def test_the_grid_strokes_by_voltage_with_substations_at_region_scale(
     assert all(s["z"] == 4 for s in substations)
     assert option["legend"]["data"] == ["DE0 0AC", "DE0 8AC", "substation"]
     assert spec.carriers["DE0 0AC"].nice_name == "Substations folding into DE0 0AC"
+    # each model bus its own colour, the unnamed substations grey
+    colours = [spec.carriers[k].color for k in ("DE0 0AC", "DE0 8AC", "substation")]
+    assert len(set(colours)) == 3
     assert [g["map"] for g in option["geo"]] == ["land", "regions"]
     assert any("fold into 2 model buses" in n for n in spec.notes)
     continent = _layer(demo_run, layer="grid", window=WIDE)

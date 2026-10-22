@@ -82,10 +82,10 @@ _LINE_SERIES: tuple[tuple[str, str, dict[str, Any]], ...] = (
     ("motorway", "motorway", {"width": 1.1}),
     ("rail", "rail", {"width": 0.6, "type": [3, 2]}),
     # borders run solid: a dash reads as a railway or a planned road; the
-    # coast is drawn as one, since the borders stop at the shore
-    ("coast", "coast", {"width": 0.8}),
-    ("stateBorder", "stateBorder", {"width": 0.7}),
-    ("countryBorder", "countryBorder", {"width": 1.1}),
+    # coast is a hairline a step darker than the water, the borders stop at it
+    ("coast", "coast", {"width": 0.6}),
+    ("stateBorder", "stateBorder", {"width": 0.6}),
+    ("countryBorder", "countryBorder", {"width": 0.9}),
 )
 _Z_AREA = 1
 _Z_LINE = 2
@@ -93,17 +93,20 @@ _Z_LAYER = 3
 # the coast and the borders stay legible over the data, under the towns
 _Z_BORDER = 4
 _Z_PLACE = 5
+# plants sit over everything, the towns included: they are the map's story
+_Z_TOP = 6
 _OVER_LAYERS = frozenset({"coast", "stateBorder", "countryBorder"})
-# How much heavier the coast and borders run per context zoom: a region's
-# borders are its story, a continent's a hairline between many.
-_BORDER_WEIGHT_AT: dict[int, float] = {5: 1.0, 7: 1.25, 9: 1.6}
+# How much heavier the borders run per context zoom: a region's borders are
+# its story, a continent's a hairline between many.
+_WEIGHTED = frozenset({"stateBorder", "countryBorder"})
+_BORDER_WEIGHT_AT: dict[int, float] = {5: 0.9, 7: 1.2, 9: 1.6}
 # The data polygons let the context show through, so a map of sites stays a map;
 # a hollow one is only its outline, so that is drawn a full pixel wide.
 _LAYER_OPACITY = 0.72
 _HOLLOW_BORDER = 1.0
-# A weather cell lets the land cover through; one with no open land fades.
-_CELL_OPACITY = 0.74
-_CELL_FADED = 0.28
+# A weather cell lets a little land cover through; one with no open land fades.
+_CELL_OPACITY = 0.86
+_CELL_FADED = 0.3
 _CELL_BORDER = 0.8
 # A grid line's casing in the page colour, around its own width.
 _STROKE_CASING = 1.4
@@ -234,31 +237,36 @@ class Bands:
     """A piecewise colour scale: the inner `edges` of its equal bands, the
     client ramp that colours them (`ramp:<name>`), the unit the labels carry,
     an `excluded` band below zero drawn in the `excluded` token when named,
-    and what a faded cell means when some are."""
+    what a faded cell means when some are, and the `title` the key opens with."""
 
     edges: list[float]
     ramp: str
     unit: str = "%"
     excluded: str | None = None
     faded: str | None = None
+    title: str | None = None
 
 
 @dataclass(frozen=True)
 class Cells:
     """Weather cells on a regular lon/lat grid: `size` degrees a side, each
     item `(lon, lat, value, faded, tip)`; `label` prints the value in the
-    cell. One custom series under the bands' visualMap."""
+    cell, `border` is the hairline between cells in px. One custom series
+    under the bands' visualMap."""
 
     name: str
     size: float
     items: list[tuple[float, float, float, bool, str]]
     bands: Bands
     label: bool = False
+    border: float = _CELL_BORDER
 
 
 @dataclass(frozen=True)
 class Raster:
-    """An image pinned to a lon/lat box, one data URL per theme."""
+    """An image pinned to a lon/lat box, one data URL per theme, and the
+    legend of what it paints: `(label, map role, icon)` each, the icon an
+    ECharts legend icon (`None` for the plain swatch)."""
 
     light: str
     dark: str
@@ -266,6 +274,7 @@ class Raster:
     south: float
     east: float
     north: float
+    legend: tuple[tuple[str, str, str | None], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -281,6 +290,7 @@ class Points:
     opacity: float = 0.9
     border: float = 0.5
     over: bool = False  # drawn with the borders, above the data
+    top: bool = False  # drawn over everything, the towns included
 
 
 @dataclass(frozen=True)
@@ -374,7 +384,7 @@ def _context_series(
         coords = context.lines.get(line)
         if not coords:
             continue
-        width = stroke["width"] * (weight if role in _OVER_LAYERS else 1.0)
+        width = stroke["width"] * (weight if role in _WEIGHTED else 1.0)
         under.append(
             {
                 "type": "lines",
@@ -457,19 +467,21 @@ def _pieces(bands: Bands) -> list[dict[str, Any]]:
     return pieces
 
 
-def _cells_series(cells: Cells) -> dict[str, Any]:
+def _cells_series(cells: Cells, window: Window) -> dict[str, Any]:
     return {
         "type": "custom",
         "coordinateSystem": "geo",
         "customKind": "cells",
         "cellSize": cells.size,
-        "cellBorder": _CELL_BORDER,
+        "cellBorder": cells.border,
+        # the cells stop at the window's edge: a custom series is not clipped
+        "cellWindow": [window.west, window.north, window.east, window.south],
         "name": cells.name,
         "data": [
             {
                 "name": tip,
                 "value": [lon, lat, value, _CELL_FADED if faded else _CELL_OPACITY],
-                **({"label": f"{value:.0f}"} if cells.label and not faded else {}),
+                **({"label": f"{value:.0f}%"} if cells.label and not faded else {}),
             }
             for lon, lat, value, faded, tip in cells.items
         ],
@@ -486,18 +498,19 @@ def _bands_visual_map(bands: Bands, series_index: int) -> dict[str, Any]:
         "orient": "horizontal",
         "left": _PAD,
         "bottom": _PAD,
-        "itemWidth": 18,
-        "itemHeight": 10,
-        "itemGap": 8,
-        "textGap": 4,
-        "textStyle": {"fontSize": 11},
+        "itemWidth": 26,
+        "itemHeight": 14,
+        "itemGap": 10,
+        "textGap": 5,
+        "textStyle": {"fontSize": 12},
         "showLabel": True,
         "selectedMode": False,
         "seriesIndex": [series_index],
         "colorKey": {"dimension": "value", "value": f"ramp:{bands.ramp}"},
     }
-    if bands.faded:
-        visual["text"] = ["", bands.faded]
+    if bands.faded or bands.title:
+        # ECharts puts the second text before the pieces, the first after them
+        visual["text"] = [bands.faded or "", bands.title or ""]
     return visual
 
 
@@ -531,7 +544,7 @@ def _points_series(points: Points) -> dict[str, Any]:
             for lon, lat, size, tip in points.items
         ],
         "tooltip": {"formatter": "{b}"},
-        "z": _Z_BORDER if points.over else _Z_LAYER,
+        "z": _Z_TOP if points.top else _Z_BORDER if points.over else _Z_LAYER,
     }
     if points.map_role is not None:
         entry.update(_silent(points.map_role))
@@ -539,6 +552,21 @@ def _points_series(points: Points) -> dict[str, Any]:
     elif points.color_key is not None:
         entry["colorKey"] = points.color_key
     return entry
+
+
+def _key_series(name: str, role: str) -> dict[str, Any]:
+    """An empty series that only stands in the legend, in its role's colour."""
+    return {
+        "type": "scatter",
+        "coordinateSystem": "geo",
+        "data": [],
+        **_silent(role),
+        "name": name,
+    }
+
+
+def _key_entry(name: str, icon: str | None) -> dict[str, Any]:
+    return {"name": name, **({"icon": icon} if icon else {})}
 
 
 def _strokes_series(strokes: Strokes) -> list[dict[str, Any]]:
@@ -697,14 +725,18 @@ def polygons(
         under, over = _context_series(context, frame, maps)
     series = [_layer_series(layer, frame, maps) for layer in layers]
     suffix = f" {unit}" if unit else ""
-    legend_names = [layer.name for layer in layers]
+    legend_names: list[str | dict[str, Any]] = [layer.name for layer in layers]
     cells_index: int | None = None
     for overlay in overlays:
         if isinstance(overlay, Cells):
             cells_index = len(under) + len(series)
-            series.append(_cells_series(overlay))
+            series.append(_cells_series(overlay, window))
         elif isinstance(overlay, Raster):
             series.append(_raster_series(overlay))
+            series.extend(_key_series(name, role) for name, role, _ in overlay.legend)
+            legend_names.extend(
+                _key_entry(name, icon) for name, _, icon in overlay.legend
+            )
         elif isinstance(overlay, Points):
             if overlay.color_key is not None:
                 legend_names.append(overlay.name)
@@ -750,4 +782,7 @@ def polygons(
         option["visualMap"] = _bands_visual_map(cells[0].bands, cells_index)
     elif legend_names:
         option["legend"] = {**LEGEND, "data": legend_names}
+        # a legend of stand-ins has nothing to toggle
+        if any(isinstance(o, Raster) and o.legend for o in overlays):
+            option["legend"]["selectedMode"] = False
     return Drawn(option, window.height(bottom - _PAD)), maps

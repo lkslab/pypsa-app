@@ -119,6 +119,19 @@ _AVAILABILITY_EDGES = [20.0, 40.0, 60.0, 80.0]
 # The window zoom from which a map shows its region-scale detail: printed
 # cell values, the 100 m eligibility image, substations.
 _REGION_ZOOM = 9
+# The hairline between weather cells by zoom (px): a continent's cells are a
+# few px wide, so their seams stay faint.
+_CELL_BORDER_AT: Final[dict[int, float]] = {5: 0.3, 7: 0.5, 9: 0.8}
+# The legend's Natura 2000 swatch: diagonal stripes, as the image hatches it.
+_HATCH_ICON = (
+    "path://M12 9.74 L12 12 L9.74 12 Z M7.5 12 L5.24 12 L12 5.24 L12 7.5 Z "
+    "M3 12 L0.74 12 L12 0.74 L12 3 Z M0 10.5 L0 8.24 L8.24 0 L10.5 0 Z "
+    "M0 6 L0 3.74 L3.74 0 L6 0 Z M0 1.5 L0 0 L1.5 0 Z"
+)
+# Substations take their model bus's colour, the fullest bus first.
+_BUS_COLOURS = ("#1f4e79", "#b4632a", "#3f7d4e", "#7a4f9a", "#2a8a8f", "#a13d5a")
+_UNNAMED_BUS = "#7d7d7d"
+_NATURA_LABEL = "Natura 2000, excluded"
 
 
 @dataclass(frozen=True)
@@ -503,6 +516,10 @@ def _pct(value: float) -> str:
     return f"{value:.0f}%"
 
 
+def _cell_border(zoom: int) -> float:
+    return _CELL_BORDER_AT[max((z for z in _CELL_BORDER_AT if z <= zoom), default=5)]
+
+
 def _capacity_factor(files: LayerFiles, tech: str, window: Window, zoom: int) -> _Drawn:
     regions_path = (
         files.offshore_regions if cells.offshore(tech) else files.onshore_regions
@@ -532,6 +549,7 @@ def _capacity_factor(files: LayerFiles, tech: str, window: Window, zoom: int) ->
         edges=cells.bands(open_values or values),
         ramp=_RAMPS[tech],
         faded=f"faded: no land open to {name}" if faded else None,
+        title="Capacity factor",
     )
     overlay = Cells(
         name=f"capacity factor, {name}",
@@ -539,6 +557,7 @@ def _capacity_factor(files: LayerFiles, tech: str, window: Window, zoom: int) ->
         items=items,
         bands=bands,
         label=zoom >= _REGION_ZOOM,
+        border=_cell_border(zoom),
     )
     span = f"{min(values):.0f}-{max(values):.0f}% capacity factor"
     scope = f" over the {len(open_values)} cells with open land" if faded else ""
@@ -574,8 +593,18 @@ def _land_availability(
     )
     if zoom >= _REGION_ZOOM and eligibility is not None:
         image = availability_image(eligibility, window)
+        open_label = f"Open to {name}"
         raster = Raster(
-            image.light, image.dark, image.west, image.south, image.east, image.north
+            image.light,
+            image.dark,
+            image.west,
+            image.south,
+            image.east,
+            image.north,
+            legend=(
+                (open_label, "open", None),
+                (_NATURA_LABEL, "natura", _HATCH_ICON),
+            ),
         )
         notes = [
             (
@@ -585,10 +614,15 @@ def _land_availability(
             ),
             f"image {image.columns} by {image.rows} px",
         ]
+        # the legend names as written, not title-cased as unknown names are
+        keyed = {
+            open_label: CarrierStyle(color="#7fa0d6", nice_name=open_label),
+            _NATURA_LABEL: CarrierStyle(color="#2e6e40", nice_name=_NATURA_LABEL),
+        }
         return _Drawn(
             (raster,),
             notes,
-            {},
+            keyed,
             ChartData(
                 columns=["open_share", "natura_share"],
                 rows=[[image.open_share, image.natura_share]],
@@ -604,10 +638,17 @@ def _land_availability(
         for lon, lat, value, _ in grid_cells.items
     ]
     bands = Bands(
-        edges=list(_AVAILABILITY_EDGES), ramp=_RAMPS[tech], excluded="Excluded"
+        edges=list(_AVAILABILITY_EDGES),
+        ramp=_RAMPS[tech],
+        excluded="Excluded",
+        title="Share of the cell open",
     )
     overlay = Cells(
-        name=f"land open to {name}", size=grid_cells.size, items=items, bands=bands
+        name=f"land open to {name}",
+        size=grid_cells.size,
+        items=items,
+        bands=bands,
+        border=_cell_border(zoom),
     )
     values = [v for _, _, v, _ in grid_cells.items]
     mean = sum(values) / len(values)
@@ -647,6 +688,7 @@ def _plant_overlays(path: Path, window: Window, zoom: int) -> _Drawn:
             symbol="rect" if g.square else "circle",
             opacity=g.opacity,
             border=0.8 if zoom >= _REGION_ZOOM else 0.5,
+            top=True,
         )
         for g in groups
     )
@@ -709,7 +751,8 @@ def _grid_overlays(files: LayerFiles, window: Window, zoom: int) -> _Drawn:
     if substations is not None:
         counts = {bus: len(items) for bus, items in substations.by_bus.items()}
         # the fullest bus first, the unnamed substations last
-        for bus in sorted(counts, key=lambda b: (-counts[b], b == "", b)):
+        ordered = sorted(counts, key=lambda b: (-counts[b], b == "", b))
+        for i, bus in enumerate(ordered):
             key = bus or _SUBSTATION
             overlays.append(
                 Points(
@@ -725,7 +768,7 @@ def _grid_overlays(files: LayerFiles, window: Window, zoom: int) -> _Drawn:
                 )
             )
             carriers[key] = CarrierStyle(
-                color="#1f4e79",
+                color=_BUS_COLOURS[i % len(_BUS_COLOURS)] if bus else _UNNAMED_BUS,
                 nice_name=f"Substations folding into {bus}" if bus else "Substations",
             )
         total = sum(counts.values())

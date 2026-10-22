@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { bindFigure, breakAtHyphens, LABELS_AT_REST, probeTooltip, type FigureSpec, type FigureStyle, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
+import { bindFigure, breakAtHyphens, LABELS_AT_REST, probeTooltip, type FigureSpec, type FigureStyle, fitBandKeys, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
 import { formatQuantity } from "./format"
 import { AMOUNT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
@@ -1146,7 +1146,7 @@ describe("bindFigure resource map overlays", () => {
     expect(out.visualMap.pieces.map((p) => p.color)).toEqual(["#e4e4e0", "#dbe6f6", "#a9c3ea", "#6f97d6", "#3b6cc0", "#173f86"])
     expect(out.visualMap.pieces.map((p) => p.label)[1]).toBe("0–20%")
     expect(out.visualMap.formatter).toBeUndefined() // the pieces keep their own labels
-    expect(out.visualMap.textStyle.color).toBe("#888888")
+    expect(out.visualMap.textStyle.color).toBe("#123456") // the key reads in ink
     // an unknown ramp falls back to the sequential one
     const other = structuredClone(input)
     ;(other.option.visualMap as { colorKey: { value: string } }).colorKey.value = "ramp:nowhere"
@@ -1155,7 +1155,7 @@ describe("bindFigure resource map overlays", () => {
     expect(fallback.visualMap.pieces[5].color).toBe("#ffffff")
   })
 
-  it("draws a weather cell as a rectangle through the geo, printing its label on a halo", () => {
+  it("draws a weather cell as a rectangle through the geo, its label in the middle in a colour that reads on the band", () => {
     const input = spec({
       option: {
         geo: [{ map: "land", mapRole: "land" }],
@@ -1166,9 +1166,10 @@ describe("bindFigure resource map overlays", () => {
             customKind: "cells",
             cellSize: 0.3,
             cellBorder: 0.8,
+            cellWindow: [9.8, 60, 20, 50],
             name: "cells",
             data: [
-              { name: "a", value: [10, 54, 32.4, 0.74], label: "32" },
+              { name: "a", value: [10, 54, 32.4, 0.74], label: "32%" },
               { name: "b", value: [10.3, 54, 12.0, 0.28] },
             ],
           },
@@ -1177,21 +1178,41 @@ describe("bindFigure resource map overlays", () => {
       datasets: {},
       maps,
     })
+    // a geo of 100 px per degree, so a 0.3° cell is 30 px a side
+    const wide = (values: number[], fill: string) => ({
+      value: (d: number) => values[d],
+      coord: ([lon, lat]: number[]) => [lon * 100, (60 - lat) * 100],
+      visual: () => fill,
+    })
     const out = bindFigure(input, { colorFor, nameFor: (n) => n, theme }).option as { series: Array<{ renderItem: Renderer }> }
     const render = out.series[0].renderItem
     expect(typeof render).toBe("function")
-    const labelled = render({ dataIndex: 0 }, api([10, 54, 32.4, 0.74]))
+    const labelled = render({ dataIndex: 0 }, wide([10, 54, 32.4, 0.74], "#3b6cc0"))
     expect(labelled.type).toBe("group")
     const [rect, text] = labelled.children ?? []
     expect(rect.type).toBe("rect")
-    near(rect.shape, { x: 98.5, y: 58.5, width: 3, height: 3 })
+    near(rect.shape, { x: 985, y: 585, width: 30, height: 30 })
     expect(rect.style).toMatchObject({ fill: "#3b6cc0", stroke: "#fafafa", lineWidth: 0.8, opacity: 0.74 })
     expect(text.type).toBe("text")
-    expect(text.style).toMatchObject({ text: "32", fill: "#123456", stroke: "#fafafa" })
-    near(text.style, { x: 101.5, y: 61.5 })
-    const faded = render({ dataIndex: 1 }, api([10.3, 54, 12.0, 0.28]))
+    expect(text.style).toMatchObject({ text: "32%", fill: "#ffffff", align: "center", verticalAlign: "middle" })
+    near(text.style, { x: 1000, y: 600 })
+    // on a light band the number is ink; on the dark theme, where the ramps run light at the top, the card ground
+    const [, onLight] = render({ dataIndex: 0 }, wide([10, 54, 32.4, 0.74], "#dbe6f6")).children ?? []
+    expect(onLight.style?.fill).toBe("#123456")
+    const night = bindFigure(input, { colorFor, nameFor: (n) => n, theme: dark }).option as { series: Array<{ renderItem: Renderer }> }
+    const [, onPale] = night.series[0].renderItem({ dataIndex: 0 }, wide([10, 54, 32.4, 0.74], "#a9c8f5")).children ?? []
+    expect(onPale.style?.fill).toBe("#18181b")
+    const [, onDeep] = night.series[0].renderItem({ dataIndex: 0 }, wide([10, 54, 32.4, 0.74], "#1f3350")).children ?? []
+    expect(onDeep.style?.fill).toBe("#123456")
+    const faded = render({ dataIndex: 1 }, wide([10.3, 54, 12.0, 0.28], "#3b6cc0"))
     expect(faded.type).toBe("rect")
     expect(faded.style?.opacity).toBe(0.28)
+    // a cell the window's west edge (9.8°) cuts to a sliver keeps no number; one wholly outside draws nothing
+    const sliver = render({ dataIndex: 0 }, wide([9.75, 54, 32.4, 0.74], "#3b6cc0"))
+    expect(sliver.type).toBe("rect")
+    near(sliver.shape, { x: 980, width: 10 })
+    const outside = render({ dataIndex: 0 }, wide([9.5, 54, 32.4, 0.74], "#3b6cc0"))
+    expect(outside).toEqual({ type: "group", children: [] })
   })
 
   it("pins an image to its box and picks the dark one on a dark theme", () => {
@@ -1243,5 +1264,45 @@ describe("bindFigure resource map overlays", () => {
     expect(out.series[2].lineStyle).toEqual({ opacity: 1, color: "#fafafa" })
     expect(out.series[3].lineStyle).toEqual({ opacity: 1, color: "#c62828" })
     expect(out.series[3].data?.[0].lineStyle).toEqual({ width: 2.2 }) // the width per line stays
+  })
+})
+
+describe("fitBandKeys", () => {
+  const key = () => ({
+    type: "piecewise",
+    orient: "horizontal",
+    left: 8,
+    itemWidth: 26,
+    itemHeight: 14,
+    itemGap: 10,
+    textGap: 5,
+    textStyle: { fontSize: 12 },
+    text: ["faded: no land open to onshore wind", "Capacity factor"],
+    pieces: [
+      { label: "under 24%" },
+      { label: "24–30%" },
+      { label: "30–36%" },
+      { label: "36–42%" },
+      { label: "42% and over" },
+    ],
+  })
+
+  it("leaves a key that fits the card alone", () => {
+    const option = { visualMap: [key()] }
+    fitBandKeys(option, 1400)
+    expect(option.visualMap[0]).toEqual(key())
+  })
+
+  it("sheds the title, then the end bands' words, then size, then the note on a narrow card", () => {
+    const narrow = { visualMap: [key()] }
+    fitBandKeys(narrow, 560)
+    expect(narrow.visualMap[0].text).toEqual(["faded: no land open to onshore wind", ""])
+    const narrower = { visualMap: [key()] }
+    fitBandKeys(narrower, 380)
+    const fitted = narrower.visualMap[0]
+    expect(fitted.text).toEqual(["", ""])
+    expect(fitted.pieces.map((p) => p.label)).toEqual(["< 24%", "24–30%", "30–36%", "36–42%", "42%+"])
+    expect(fitted.itemWidth).toBe(16)
+    expect(fitted.textStyle.fontSize).toBe(11)
   })
 })

@@ -138,6 +138,8 @@ interface SeriesEntry extends StyledItem {
   customKind?: string
   cellSize?: number
   cellBorder?: number
+  /** The window the cells stop at: west, north, east, south. */
+  cellWindow?: number[]
   color?: unknown
   colorBy?: string
   lineStyle?: { color?: unknown; [key: string]: unknown }
@@ -434,6 +436,67 @@ export function fitMapHeight(option: Record<string, unknown>, width: number, hei
   const plotWidth = Math.max(1, width - (frame.left ?? 0) - (frame.right ?? 0))
   const grown = plotWidth * aspect + (frame.top ?? 0) + (frame.bottom ?? 0)
   return Math.round(Math.min(MAP_MAX_HEIGHT, grown))
+}
+
+type BandKey = {
+  type?: string
+  orient?: string
+  left?: unknown
+  text?: string[]
+  pieces?: Array<{ label?: string }>
+  itemWidth?: number
+  itemHeight?: number
+  itemGap?: number
+  textGap?: number
+  textStyle?: { fontSize?: number }
+}
+
+/** The px a one-row piecewise key takes: each swatch with its label, the end texts, the gaps. */
+function bandKeyWidth(key: BandKey): number {
+  const font = key.textStyle?.fontSize ?? FONT_SIZE
+  const item = key.itemWidth ?? 20
+  const gap = key.itemGap ?? 10
+  const textGap = key.textGap ?? 5
+  const labels = asList<{ label?: string }>(key.pieces).map((piece) => piece.label ?? "")
+  const ends = (key.text ?? []).filter(Boolean)
+  const parts = [...labels.map((label) => item + textGap + textWidth(label, font)), ...ends.map((end) => textWidth(end, font))]
+  return parts.reduce((sum, part) => sum + part, 0) + gap * Math.max(0, parts.length - 1)
+}
+
+/** "under 24%" and "42% and over" in fewer words, for a key short of room. */
+function compactBand(label: string): string {
+  return label.replace(/^under (.+)$/, "< $1").replace(/^(.+) and over$/, "$1+")
+}
+
+/**
+ * A weather-cell map's key is one row of bands under the map, and ECharts
+ * does not wrap it: on a card too narrow for it, it sheds its title first,
+ * then the words of its end bands, then size, then the note after the bands.
+ */
+export function fitBandKeys(option: Record<string, unknown>, width: number) {
+  for (const key of asList<BandKey>(option.visualMap)) {
+    if (key.type !== "piecewise" || key.orient !== "horizontal") continue
+    const room = width - 2 * (typeof key.left === "number" ? key.left : 0)
+    const steps: Array<() => void> = [
+      () => {
+        if (key.text) key.text = [key.text[0] ?? "", ""]
+      },
+      () => {
+        for (const piece of asList<{ label?: string }>(key.pieces)) if (piece.label) piece.label = compactBand(piece.label)
+      },
+      () => {
+        Object.assign(key, { itemWidth: 16, itemHeight: 10, itemGap: 6, textGap: 3 })
+        key.textStyle = { ...key.textStyle, fontSize: 11 }
+      },
+      () => {
+        if (key.text) key.text = ["", ""]
+      },
+    ]
+    for (const step of steps) {
+      if (bandKeyWidth(key) <= room) break
+      step()
+    }
+  }
 }
 
 /** A graph past this many nodes shows only its hubs' and sectors' names at rest. */
@@ -803,8 +866,9 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
   }
   for (const map of asList<Styled & { colorKey?: ColorKey }>(option.visualMap)) {
     if (map.type === "piecewise") {
+      // the bands are the map's key: their labels read in ink
       themeBands(map, theme)
-      tint(map, "textStyle", theme.muted)
+      tint(map, "textStyle", theme.ink)
       continue
     }
     const ramp = map.colorKey?.value === "diverging" ? theme.diverging : theme.sequential
@@ -842,13 +906,17 @@ function themeBands(map: Styled & { colorKey?: ColorKey }, theme: ChartTheme) {
   }
 }
 
-/** Whether a theme is the dark one: its card ground is darker than mid-grey. */
-function isDarkTheme(theme: ChartTheme | undefined): boolean {
-  const hex = theme?.surface ?? "#ffffff"
+/** Whether a `#rrggbb` colour is darker than mid-grey; any other notation counts as light. */
+function isDarkColour(hex: string): boolean {
   const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
   if (!match) return false
   const [r, g, b] = match.slice(1).map((v) => parseInt(v, 16))
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128
+}
+
+/** Whether a theme is the dark one: its card ground is darker than mid-grey. */
+function isDarkTheme(theme: ChartTheme | undefined): boolean {
+  return isDarkColour(theme?.surface ?? "#ffffff")
 }
 
 /** How a custom series' item is drawn: the ECharts `renderItem` signature, kept loose. */
@@ -860,16 +928,18 @@ type RenderApi = {
 type RenderParams = { dataIndex: number }
 type RenderItem = (params: RenderParams, api: RenderApi) => Record<string, unknown>
 
-/** The value label printed in a weather cell: small, bold ink on a halo of the card ground. */
-const CELL_LABEL_FONT = "600 9.5px system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
-const CELL_LABEL_INSET = 3
-const CELL_LABEL_HALO = 2.6
+/** The value label printed in a weather cell: small and bold, white on a dark band, ink on a light one. */
+const CELL_LABEL_FONT = "600 10.5px system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+const CELL_LABEL_ON_DARK = "#ffffff"
+/** The width and height in px a cut cell needs to keep its number. */
+const CELL_LABEL_ROOM = [30, 16]
 
 /**
  * One rectangle per weather cell (`customKind: "cells"`): the cell's corners
  * through the geo, the fill from the visualMap's bands, its opacity from the
  * item (a faded cell has no open land), a hairline of the card ground, and
- * the value printed at the top-left when the item carries a label.
+ * the value printed in the middle when the item carries a label, in white
+ * on a dark band and in ink on a light one.
  */
 export function cellsRenderer(entry: SeriesEntry, theme: ChartTheme | undefined): RenderItem {
   const items = asList<{ label?: unknown }>(entry.data)
@@ -877,32 +947,44 @@ export function cellsRenderer(entry: SeriesEntry, theme: ChartTheme | undefined)
   const border = typeof entry.cellBorder === "number" ? entry.cellBorder : 0.8
   const ground = theme?.surface ?? "#ffffff"
   const ink = theme?.ink ?? "#1f1f1f"
+  const dark = isDarkTheme(theme)
+  const frame = asList<number>(entry.cellWindow)
   return (params, api) => {
     const lon = api.value(0)
     const lat = api.value(1)
     const opacity = api.value(3)
-    const [x0, y0] = api.coord([lon - half, lat + half])
-    const [x1, y1] = api.coord([lon + half, lat - half])
+    let [x0, y0] = api.coord([lon - half, lat + half])
+    let [x1, y1] = api.coord([lon + half, lat - half])
+    // a custom series is not clipped to its geo: the cells stop at the window's edge
+    if (frame.length === 4) {
+      const [left, top] = api.coord([frame[0], frame[1]])
+      const [right, bottom] = api.coord([frame[2], frame[3]])
+      ;[x0, x1] = [Math.max(x0, left), Math.min(x1, right)]
+      ;[y0, y1] = [Math.max(y0, top), Math.min(y1, bottom)]
+      if (x1 <= x0 || y1 <= y0) return { type: "group", children: [] }
+    }
+    const fill = api.visual("color")
     const rect = {
       type: "rect",
       shape: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
-      style: { fill: api.visual("color"), stroke: ground, lineWidth: border, opacity: Number.isFinite(opacity) ? opacity : 1 },
+      style: { fill, stroke: ground, lineWidth: border, opacity: Number.isFinite(opacity) ? opacity : 1 },
     }
     const label = items[params.dataIndex]?.label
-    if (typeof label !== "string" || label === "") return rect
+    // a cell cut down to a sliver by the window's edge keeps no number
+    const roomy = x1 - x0 >= CELL_LABEL_ROOM[0] && y1 - y0 >= CELL_LABEL_ROOM[1]
+    if (typeof label !== "string" || label === "" || !roomy) return rect
     const text = {
       type: "text",
       silent: true,
       style: {
         text: label,
-        x: x0 + CELL_LABEL_INSET,
-        y: y0 + CELL_LABEL_INSET,
+        x: (x0 + x1) / 2,
+        y: (y0 + y1) / 2,
         font: CELL_LABEL_FONT,
-        fill: ink,
-        stroke: ground,
-        lineWidth: CELL_LABEL_HALO,
-        align: "left",
-        verticalAlign: "top",
+        // the dark theme's ramps run light at the top, so its ink is light already
+        fill: !dark && isDarkColour(fill) ? CELL_LABEL_ON_DARK : dark && !isDarkColour(fill) ? ground : ink,
+        align: "center",
+        verticalAlign: "middle",
       },
     }
     return { type: "group", children: [rect, text] }
@@ -1196,6 +1278,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   const width = layout.width ?? DEFAULT_FIGURE_WIDTH
   fitFewBars(option, width)
   fitSankeyLabels(option, width, spec.unit ?? undefined, nameFor)
+  fitBandKeys(option, width)
   const legendExtra = layoutBottomLegends(option, nameFor, width)
 
   return {
