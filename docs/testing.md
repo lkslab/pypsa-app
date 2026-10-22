@@ -130,6 +130,11 @@ writes `<plot slug>--<slug>.json` carrying `plot` (`number`, `name`), the record
 does not apply to that record, a grey row) or `error` (a refusal of the source, a red row). A red
 row is a bug to look at; a grey one is the catalogue's decision.
 
+Maps (the capacity map) take their OSM context from the app's pinned tile build, cached under
+`CHART_SWEEP_TILES` (the target's default is the app's own tile cache,
+`~/.local/share/pypsa-app/cache/osm-tiles/<build>`); a tile missing there is fetched once.
+Without the variable the sweep's maps stand on bare land, as every other test's do.
+
 ## Stack suites
 
 In CI the two stack suites share one stack boot: e2e runs first, then the integration suite, each

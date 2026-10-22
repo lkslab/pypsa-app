@@ -46,6 +46,9 @@ export interface MapTokens {
   ac380?: string
   ac220?: string
   dc?: string
+  /** A network map's lines and the links that join its sites. */
+  gridLine?: string
+  gridLink?: string
 }
 
 /** The theme's chrome and ramps, one block of `chart-tokens.json`. */
@@ -872,8 +875,8 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
       }
       entry.itemStyle = item
     }
-    // Plants and substations on a map: a hairline of the card ground around each dot.
-    if (entry.type === "scatter") {
+    // Plants and substations on a map, and a network map's pies: a hairline of the card ground around each.
+    if (entry.type === "scatter" || (entry.type === "pie" && entry.coordinateSystem === "geo")) {
       const item = (entry.itemStyle ?? {}) as Styled
       if (item.borderColor === undefined && typeof item.borderWidth === "number" && item.borderWidth > 0) {
         item.borderColor = theme.surface

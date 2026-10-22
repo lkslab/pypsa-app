@@ -77,19 +77,22 @@ def cached_spec(
     definition_dump: Mapping[str, Any],
     record_paths: Sequence[Path],
     compute: Callable[[], ChartSpec],
+    *,
+    keep: Callable[[ChartSpec], bool] | None = None,
 ) -> ChartSpec:
     """`compute()`'s spec, cached by `cache_key`.
 
     Checks the LRU, then the shared Redis cache (a no-op in local mode), and
     calls `compute` only on a miss in both. A Redis hit warms the LRU. Reads
     only each record's manifest for its version before the lookup, so a hit
-    never opens a record's SQL door; a record gone by then is a 404.
+    never opens a record's SQL door; a record gone by then is a 404. A
+    computed spec `keep` refuses is returned but not stored.
     """
     try:
         versions = [record_state(p) for p in record_paths]
     except OSError as exc:
         raise NetworkNotFoundError from exc
-    return _cached(definition_dump, record_paths, versions, compute)
+    return _cached(definition_dump, record_paths, versions, compute, keep=keep)
 
 
 def file_version(path: Path) -> str:

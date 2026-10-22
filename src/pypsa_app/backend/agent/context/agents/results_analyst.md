@@ -50,7 +50,8 @@ order:
    networks in scenario order so the panels read left to right; with one
    scenario, the chart that answers the question on it.
 2. fig-capacity-map: source capacity_map on the primary scenario's
-   network, its optimised fleet as one pie per bus.
+   network, its optimised power fleet as one pie per site (buses at one
+   location merged), its lines and links between the sites.
 3. fig-energy-flows: source sankey on the primary scenario's network, the
    energy balance as flows between carriers; a sector study passes the
    bus_carrier the question is about (heat: the heat bus carriers;

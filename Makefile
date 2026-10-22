@@ -126,10 +126,13 @@ chart-corpus:
 # (tests/corpus/manifest.yaml, built by `make chart-corpus` under
 # CHART_CORPUS_DIR) into one contact sheet per case under data/chart-sweep/
 # (gitignored). A refusal is a row of the sheet; a missing record fails it.
+# The maps take their OSM context from the pinned tile build, cached in
+# CHART_SWEEP_TILES (empty draws them on bare land, offline).
 CHART_CORPUS_DIR ?= $(CURDIR)/data/chart-corpus
+CHART_SWEEP_TILES ?= $(HOME)/.local/share/pypsa-app/cache/osm-tiles/20261004_113936_pt
 chart-sweep:
 	rm -rf data/chart-sweep
-	CHART_CORPUS_DIR=$(CHART_CORPUS_DIR) CHART_CORPUS_REQUIRED=1 CHART_GALLERY_DIR=$(CURDIR)/data/chart-sweep/specs uv run pytest tests/charts/test_gallery.py -q -k sweep
+	CHART_CORPUS_DIR=$(CHART_CORPUS_DIR) CHART_CORPUS_REQUIRED=1 CHART_SWEEP_TILES=$(CHART_SWEEP_TILES) CHART_GALLERY_DIR=$(CURDIR)/data/chart-sweep/specs uv run pytest tests/charts/test_gallery.py -q -k sweep
 	cd frontend/app && GALLERY_IN=$(CURDIR)/data/chart-sweep/specs GALLERY_OUT=$(CURDIR)/data/chart-sweep npm run gallery
 	@echo "open data/chart-sweep/index.html"
 

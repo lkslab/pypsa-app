@@ -22,7 +22,7 @@ from pypsa_app.backend.services.charts.definition import (
     query_model,
 )
 from pypsa_app.backend.services.charts.directive import chart_directive
-from pypsa_app.backend.services.charts.inputs.resource_map import OFFLINE_NOTE
+from pypsa_app.backend.services.charts.inputs.osm import OFFLINE_NOTE
 from pypsa_app.backend.services.charts.registry import (
     input_files,
     render_definition,
@@ -139,6 +139,10 @@ def resolve_records(
     return paths, records
 
 
+def _online(spec: ChartSpec) -> bool:
+    return OFFLINE_NOTE not in spec.notes
+
+
 def render_cached(
     definition: ChartDefinition, records: Sequence[Path], network_ids: Sequence[str]
 ) -> ChartSpec:
@@ -147,6 +151,8 @@ def render_cached(
         cache_dump(definition),
         records,
         lambda: render_definition(definition, records, network_ids),
+        # a map drawn while the tile server was down is served, not kept
+        keep=_online,
     )
 
 
@@ -157,8 +163,7 @@ def render_input_cached(definition: ChartDefinition, workdir: Path) -> ChartSpec
         cache_dump(definition),
         files,
         lambda: render_input(definition, workdir),
-        # a map drawn while the tile server was down is served, not kept
-        keep=lambda spec: OFFLINE_NOTE not in spec.notes,
+        keep=_online,
     )
 
 

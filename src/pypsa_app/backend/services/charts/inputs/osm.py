@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
+    "OFFLINE_NOTE",
     "USER_AGENT",
     "DiskTileStore",
     "MemoryTileStore",
@@ -50,6 +51,9 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 USER_AGENT = "pypsa-app resource maps (https://github.com/lkslab/pypsa-app)"
+# The note a spec carries when the tile server could not be reached; such a
+# spec is drawn bare and never cached.
+OFFLINE_NOTE = "drawn without map context: the tile server was not reachable"
 _TIMEOUT = 10.0
 _WORKERS = 8
 # More tiles than this and the window steps one zoom out.
@@ -341,12 +345,16 @@ class _Tile:
         found: list[Any] = []
         b = self._box
         for _, geometry in self._picked(layer, pick):
-            valid = (
-                shapely.make_valid(geometry)
-                if geometry.geom_type in ("Polygon", "MultiPolygon")
-                else geometry
-            )
-            clipped = shapely.clip_by_rect(valid, b.west, b.south, b.east, b.north)
+            try:
+                valid = (
+                    shapely.make_valid(geometry)
+                    if geometry.geom_type in ("Polygon", "MultiPolygon")
+                    else geometry
+                )
+                clipped = shapely.clip_by_rect(valid, b.west, b.south, b.east, b.north)
+            except shapely.errors.GEOSException:
+                # a degenerate ring in the tile (three points): nothing to draw
+                continue
             if clipped.is_empty:
                 continue
             # simplified now, feature by feature: merging a window's thousand

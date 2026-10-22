@@ -1,4 +1,4 @@
-"""The capacity map source: a pie per bus, sized by the engine's capacity."""
+"""The capacity map source: a pie per site, the lines and links between them."""
 
 from __future__ import annotations
 
@@ -10,9 +10,14 @@ import pypsa
 import pytest
 
 from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, basemap
+from pypsa_app.backend.services.charts.compilers.network_map import (
+    Branch,
+    float_layout,
+    map_window,
+)
 from pypsa_app.backend.services.charts.definition import FORMS
-from pypsa_app.backend.services.charts.sources.capacity_map import _coordinates
+from pypsa_app.backend.services.charts.inputs import osm
+from pypsa_app.backend.services.charts.sources.capacity_map import _buses, sites_of
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
@@ -20,6 +25,7 @@ from recordstats.views import record_sql
 from recordstats.vocabulary import StatisticsFilters
 from tests.charts.helpers import render_spec
 from tests.helpers.networks import sited_network
+from tests.helpers.tiles import SyntheticTileStore
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -36,16 +42,40 @@ def sited_record(tmp_path: Path, coordinates: dict[str, tuple[float, float]]) ->
     n = sited_network()
     for bus, (x, y) in coordinates.items():
         n.buses.loc[bus, ["x", "y"]] = (x, y)
+    return write(n, tmp_path)
+
+
+def write(n: pypsa.Network, tmp_path: Path) -> Path:
     record = tmp_path / str(uuid.uuid4())
     write_network_record(n, record)
     return record
+
+
+def draw(record: Path, **params: Any) -> dict[str, Any]:
+    return render_spec("capacity_map", params, [record], ["n"]).model_dump()
 
 
 def pies(spec: dict[str, Any]) -> dict[str, dict[str, float]]:
     return {
         s["name"]: {d["name"]: d["value"] for d in s["data"]}
         for s in spec["option"]["series"]
+        if s["type"] == "pie"
     }
+
+
+def strokes(spec: dict[str, Any], role: str) -> list[dict[str, Any]]:
+    return [
+        item
+        for s in spec["option"]["series"]
+        if s.get("mapRole") == role and s["type"] == "lines"
+        for item in s["data"]
+    ]
+
+
+def site_map(record: Path) -> tuple[dict[str, str], dict[str, Any]]:
+    with record_sql(record) as sql:
+        site_of, position, _ = sites_of(_buses(sql))
+    return site_of, position
 
 
 def test_registered_with_one_network() -> None:
@@ -54,7 +84,7 @@ def test_registered_with_one_network() -> None:
 
 @pytest.mark.parametrize("metric", ["optimal_capacity", "installed_capacity"])
 @pytest.mark.parametrize("fixture", ["ac_dc_meshed", "scigrid_de"])
-def test_pie_sums_equal_engine_per_bus_capacity(
+def test_pie_sums_equal_engine_capacity_per_site(
     stats_fixtures: FixtureStore, fixture: str, metric: str
 ) -> None:
     f = stats_fixtures.get(fixture)
@@ -67,37 +97,20 @@ def test_pie_sums_equal_engine_per_bus_capacity(
         ),
         f.records,
     ).frame
-    expected = frame.groupby("bus")["value"].sum()
+    site_of, position = site_map(f.records[0])
+    frame = frame[frame["value"] > 0]
+    expected = frame.groupby(frame["bus"].map(site_of))["value"].sum()
+    placed = {s for s, p in position.items() if p is not None}
     spec = render(stats_fixtures, fixture, metric=metric)
-    drawn = {bus: sum(p.values()) for bus, p in pies(spec).items()}
-    positive = expected[expected > 0]
-    located = set(sited_buses(f.records[0]))
-    assert set(drawn) == set(positive.index) & located
-    for bus, total in drawn.items():
-        assert total == pytest.approx(positive[bus], rel=1e-9)
+    drawn = {site: sum(p.values()) for site, p in pies(spec).items()}
+    assert set(drawn) == set(expected.index) & placed
+    for site, total in drawn.items():
+        assert total == pytest.approx(expected[site], rel=1e-9)
     assert spec["unit"]
-
-
-def sited_buses(record: Path) -> dict[str, tuple[float, float]]:
-    return _coordinates(record)
 
 
 def test_pies_carry_no_line_capacity(stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get("ac_dc_meshed")
-    with record_sql(f.records[0]) as sql:
-        assert "Line" in sql.components
-    line_carriers = set(
-        compute_statistics(
-            StatisticsQuery(
-                metric="installed_capacity",
-                networks=f.networks,
-                groupby=["carrier"],
-                filters=StatisticsFilters(components=["Line"]),
-            ),
-            f.records,
-        ).frame["carrier"]
-    )
-    assert line_carriers
     gen_carriers = set(
         compute_statistics(
             StatisticsQuery(
@@ -112,18 +125,24 @@ def test_pies_carry_no_line_capacity(stats_fixtures: FixtureStore) -> None:
     spec = render(stats_fixtures, "ac_dc_meshed", metric="installed_capacity")
     slices = {c for p in pies(spec).values() for c in p}
     assert slices <= gen_carriers
-    assert not (slices & (line_carriers - gen_carriers))
+    # the lines are strokes between the sites instead
+    assert strokes(spec, "gridLine")
 
 
-def test_color_keys_and_basemap(stats_fixtures: FixtureStore) -> None:
+def test_color_keys_on_a_bare_land_window(stats_fixtures: FixtureStore) -> None:
     spec = render(stats_fixtures, "ac_dc_meshed")
     for series in spec["option"]["series"]:
+        if series["type"] != "pie":
+            continue
         assert series["coordinateSystem"] == "geo"
         for item in series["data"]:
-            assert item["colorKey"] == {"dimension": "carrier", "value": item["name"]}
-    assert spec["option"]["geo"]["map"] == BASEMAP
-    assert spec["maps"][BASEMAP] == basemap()
-    assert spec["maps"][BASEMAP]["features"]
+            assert item["colorKey"]["value"] == item["name"]
+    # no tile server in the suite: the window is plain land, nothing noted
+    [ground] = spec["option"]["geo"]
+    assert ground["map"] == "outline"
+    assert spec["maps"]["outline"]["features"]
+    assert osm.OFFLINE_NOTE not in spec["notes"]
+    assert spec["option"]["windowAspect"] > 0
 
 
 def test_carrier_param_filters_slices(stats_fixtures: FixtureStore) -> None:
@@ -134,20 +153,31 @@ def test_carrier_param_filters_slices(stats_fixtures: FixtureStore) -> None:
     assert all(set(p) == {carrier} for p in only.values())
 
 
-def test_buses_without_coordinates_are_noted(tmp_path: Path) -> None:
-    record = sited_record(tmp_path, {"a0": (10.0, 50.0)})
-    spec = render_spec(
-        "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
-    ).model_dump()
-    drawn = pies(spec)
-    assert set(drawn) == {"a0"}  # a2 holds a storage unit but sits nowhere
-    assert any("without coordinates" in n for n in spec["notes"])
+def test_sites_without_coordinates_are_noted(tmp_path: Path) -> None:
+    spec = draw(
+        sited_record(tmp_path, {"a0": (10.0, 50.0)}), metric="installed_capacity"
+    )
+    assert set(pies(spec)) == {"a0"}  # a2 holds a storage unit but sits nowhere
+    assert any("have no coordinates" in n for n in spec["notes"])
 
 
-def test_no_coordinates_at_all_is_refused(tmp_path: Path) -> None:
-    record = sited_record(tmp_path, {})
-    with pytest.raises(ChartRenderError, match="coordinates"):
-        render_spec("capacity_map", {"metric": "installed_capacity"}, [record], ["n"])
+def test_a_network_without_coordinates_floats(tmp_path: Path) -> None:
+    spec = draw(sited_record(tmp_path, {}), metric="installed_capacity")
+    assert set(pies(spec)) == {"a0", "a2"}
+    [ground] = spec["option"]["geo"]
+    assert ground["itemStyle"]["areaColor"] == "rgba(0,0,0,0)"
+    labels = next(s for s in spec["option"]["series"] if s.get("mapRole") == "place")
+    assert {d["name"] for d in labels["data"]} == {"a0", "a1", "a2", "h0", "h1"}
+    assert any("laid out by their connections" in n for n in spec["notes"])
+    # every bus is a node; the converters join the AC and H2 sites
+    assert strokes(spec, "gridLink")
+
+
+def test_unplaced_buses_at_the_origin_float(stats_fixtures: FixtureStore) -> None:
+    # storage_hvdc leaves every bus at pypsa's default 0, 0
+    spec = render(stats_fixtures, "storage_hvdc")
+    assert pies(spec)
+    assert any("no coordinates" in n for n in spec["notes"])
 
 
 def test_unknown_param_is_refused(stats_fixtures: FixtureStore) -> None:
@@ -155,70 +185,159 @@ def test_unknown_param_is_refused(stats_fixtures: FixtureStore) -> None:
         render(stats_fixtures, "ac_dc_meshed", metric="nope")
 
 
-def test_unplaced_buses_at_the_origin_are_not_drawn(
-    stats_fixtures: FixtureStore,
-) -> None:
-    # storage_hvdc leaves every bus at pypsa's default 0, 0
-    with pytest.raises(ChartRenderError, match="coordinates"):
-        render(stats_fixtures, "storage_hvdc")
-
-
 def test_stores_are_not_sliced_and_are_noted(tmp_path: Path) -> None:
     record = sited_record(
         tmp_path, {"a0": (10.0, 50.0), "a2": (11.0, 51.0), "h0": (12.0, 52.0)}
     )
-    spec = render_spec(
-        "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
-    ).model_dump()
+    spec = draw(record, metric="installed_capacity")
     slices = {c for p in pies(spec).values() for c in p}
     assert "hydrogen storage" not in slices
     assert "h0" not in pies(spec)
     assert any("store" in n and "left out" in n for n in spec["notes"])
 
 
-def test_link_only_network_gets_the_link_refusal(tmp_path: Path) -> None:
+def test_an_unsolved_network_draws_its_installed_capacity(tmp_path: Path) -> None:
+    spec = draw(sited_record(tmp_path, {"a0": (10.0, 50.0), "a2": (11.0, 51.0)}))
+    assert pies(spec)["a0"] == {"wind": 10.0}
+    assert any("not solved" in n for n in spec["notes"])
+
+
+def _colocated() -> pypsa.Network:
+    """Two places; at the first an AC, a gas and a heat bus, the heat bus a
+    hair off; a gas boiler within the place and a line between the places."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "gas", "heat", "wind", "gas boiler", "OCGT", "AC line"])
+    n.add("Bus", "DE0", carrier="AC", x=10.0, y=50.0, location="DE0")
+    n.add("Bus", "DE0 gas", carrier="gas", x=10.0, y=50.0, location="DE0")
+    n.add("Bus", "DE0 heat", carrier="heat", x=10.1, y=50.1, location="DE0")
+    n.add("Bus", "DE1", carrier="AC", x=12.0, y=52.0)
+    n.add("Bus", "DE1 gas", carrier="gas", x=12.0, y=52.0)
+    n.add("Generator", "wind0", bus="DE0", carrier="wind", p_nom=10.0)
+    n.add("Generator", "gas0", bus="DE0 gas", carrier="gas", p_nom=4.0)
+    n.add("Generator", "wind1", bus="DE1", carrier="wind", p_nom=3.0)
+    n.add(
+        "Link",
+        "boiler",
+        bus0="DE0 gas",
+        bus1="DE0 heat",
+        carrier="gas boiler",
+        p_nom=2.0,
+    )
+    n.add("Link", "ocgt", bus0="DE1 gas", bus1="DE1", carrier="OCGT", p_nom=2.0)
+    n.add("Line", "l", bus0="DE0", bus1="DE1", carrier="AC line", s_nom=50.0, x=0.1)
+    return n
+
+
+def test_buses_at_one_place_are_one_pie(tmp_path: Path) -> None:
+    spec = draw(write(_colocated(), tmp_path), metric="installed_capacity")
+    # DE0 by its location, DE1 by its coordinates (named after its first
+    # bus); the gas bus's supply is fuel, not a power plant
+    assert pies(spec) == {"DE0": {"wind": 10.0}, "DE1": {"wind": 3.0}}
+    assert any("power sector" in note for note in spec["notes"])
+    [line] = strokes(spec, "gridLine")
+    assert line["coords"] == [[10.0, 50.0], [12.0, 52.0]]
+    # the boiler and the OCGT convert within a place: no link is drawn
+    assert not strokes(spec, "gridLink")
+
+
+def test_a_hub_without_a_power_bus_is_no_place(tmp_path: Path) -> None:
+    n = _colocated()
+    n.add("Carrier", ["co2", "gas pipeline"])
+    n.add("Bus", "EU gas", carrier="gas", x=-5.5, y=46.0, location="EU")
+    n.add(
+        "Link", "pipe", bus0="EU gas", bus1="DE0 gas", carrier="gas pipeline", p_nom=9.0
+    )
+    spec = draw(write(n, tmp_path), metric="installed_capacity")
+    assert "EU" not in pies(spec)
+    assert not strokes(spec, "gridLink")
+    assert any("without a power bus" in note for note in spec["notes"])
+
+
+def test_two_locations_at_one_point_are_one_site(tmp_path: Path) -> None:
+    n = _colocated()
+    n.buses.loc["DE0 heat", ["x", "y", "location"]] = (10.0, 50.0, "DE0 heat site")
+    with record_sql(write(n, tmp_path)) as sql:
+        site_of, _, _ = sites_of(_buses(sql))
+    assert site_of["DE0 heat"] == site_of["DE0"]
+
+
+def test_load_shedding_is_no_capacity(tmp_path: Path) -> None:
+    n = _colocated()
+    n.add("Carrier", "load shedding")
+    n.add("Generator", "shed", bus="DE1", carrier="load shedding", p_nom=1e6)
+    n.add("Carrier", "load")
+    n.add("Generator", "slack", bus="DE0", carrier="load", p_nom=1e6)
+    spec = draw(write(n, tmp_path), metric="installed_capacity")
+    assert pies(spec) == {"DE0": {"wind": 10.0}, "DE1": {"wind": 3.0}}
+    assert any("load shedding" in note for note in spec["notes"])
+
+
+def test_an_unbuilt_branch_is_not_drawn(tmp_path: Path) -> None:
+    n = _colocated()
+    n.add("Carrier", "DC")
+    n.add("Link", "dc", bus0="DE0", bus1="DE1", carrier="DC", p_nom=0.0)
+    spec = draw(write(n, tmp_path), metric="installed_capacity")
+    assert len(strokes(spec, "gridLine")) == 1
+    assert not strokes(spec, "gridLink")
+    n.links.loc["dc", "p_nom"] = 5.0
+    spec = draw(write(n, tmp_path), metric="installed_capacity")
+    # beside the line between the same two sites the link bows out
+    [link] = strokes(spec, "gridLink")
+    assert len(link["coords"]) == 3
+
+
+def test_projected_coordinates_are_not_placed(tmp_path: Path) -> None:
+    n = _colocated()
+    n.add("Bus", "export", carrier="AC", x=1.1556e7, y=150081.0)
+    spec = draw(write(n, tmp_path), metric="installed_capacity")
+    assert any("no longitude and latitude" in note for note in spec["notes"])
+    west, north = spec["option"]["geo"][0]["boundingCoords"][0]
+    assert -10 < west < 10
+    assert 50 < north < 60
+
+
+def test_a_link_only_network_draws_its_sites_and_links(tmp_path: Path) -> None:
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
     n.add("Carrier", ["AC", "DC"])
     n.add("Bus", ["a0", "a1"], carrier="AC", x=[10.0, 11.0], y=[50.0, 51.0])
     n.add("Link", "dc1", bus0="a0", bus1="a1", carrier="DC", p_nom=20.0)
-    record = tmp_path / "links"
-    write_network_record(n, record)
-    with pytest.raises(
-        ChartRenderError, match="only generators and storage units"
-    ) as e:
-        render_spec("capacity_map", {}, [record], ["n"])
-    assert "unsolved" not in str(e.value)
+    spec = draw(write(n, tmp_path))
+    assert not pies(spec)
+    assert len(strokes(spec, "gridLink")) == 1
+    dots = next(s for s in spec["option"]["series"] if s["name"] == "sites")
+    assert len(dots["data"]) == 2
+    assert any("drawn alone" in note for note in spec["notes"])
 
 
-def _store_network(*, stores: int, generator: bool) -> pypsa.Network:
-    n = pypsa.Network()
-    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
-    n.add("Carrier", ["AC", "wind", "hydrogen storage"])
-    n.add("Bus", ["a0"], carrier="AC", x=10.0, y=50.0)
-    if generator:
-        n.add("Generator", "g1", bus="a0", carrier="wind", p_nom=5.0)
-    for i in range(stores):
-        n.add("Store", f"s{i}", bus="a0", carrier="hydrogen storage", e_nom=7.0 + i)
-    return n
-
-
-def test_stores_are_counted_by_store_not_by_bus_carrier_group(
-    tmp_path: Path,
+def test_the_context_comes_from_the_tile_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    record = tmp_path / "stores"
-    write_network_record(_store_network(stores=2, generator=True), record)
-    spec = render_spec(
-        "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
-    ).model_dump()
-    assert any(n.startswith("2 store(s) left out") for n in spec["notes"]), spec[
-        "notes"
-    ]
+    record = write(_colocated(), tmp_path)
+    monkeypatch.setattr(osm, "default_store", SyntheticTileStore)
+    spec = draw(record, metric="installed_capacity")
+    roles = {s.get("mapRole") for s in spec["option"]["series"]}
+    assert "water" in roles
+    assert spec["option"]["geo"][0]["map"] == "land"
+    broken = frozenset(
+        {(z, x, y) for z in range(3, 10) for x in range(600) for y in range(400)}
+    )
+    monkeypatch.setattr(osm, "default_store", lambda: SyntheticTileStore(broken=broken))
+    assert osm.OFFLINE_NOTE in draw(record, metric="installed_capacity")["notes"]
 
 
-def test_store_only_network_refusal_names_the_stores(tmp_path: Path) -> None:
-    record = tmp_path / "store-only"
-    write_network_record(_store_network(stores=2, generator=False), record)
-    with pytest.raises(ChartRenderError, match=r"2 store\(s\).*MWh") as e:
-        render_spec("capacity_map", {"metric": "installed_capacity"}, [record], ["n"])
-    assert "only generators and storage units" in str(e.value)
+def test_a_long_window_is_widened_to_a_readable_shape() -> None:
+    window = map_window([(0.0, 30.0), (60.0, 30.5)])
+    assert 0.5 <= window.aspect <= 1.21
+    tall = map_window([(10.0, -50.0), (10.5, 0.0)])
+    assert 0.49 <= tall.aspect <= 1.21
+
+
+def test_a_floating_layout_is_deterministic_and_centres_one_site() -> None:
+    names = ["a", "b", "c", "d"]
+    branches = [Branch("link", "a", "b", 1.0), Branch("line", "b", "c", 1.0)]
+    first = float_layout(names, branches)
+    assert first == float_layout(list(reversed(names)), branches)
+    assert set(first) == set(names)
+    assert float_layout(["only"], []) == {"only": (0.0, 0.0)}

@@ -67,9 +67,7 @@ if TYPE_CHECKING:
 
 __all__ = ["OFFLINE_NOTE", "SOURCE", "ResourceMapSource"]
 
-# The note a spec carries when the tile server could not be reached; such a
-# spec is drawn bare and never cached.
-OFFLINE_NOTE = "drawn without map context: the tile server was not reachable"
+OFFLINE_NOTE = osm.OFFLINE_NOTE
 
 # Simplification: half a pixel at the card width, in the window's degrees.
 _PIXELS = 704 * 2

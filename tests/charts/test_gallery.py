@@ -6,6 +6,8 @@ every `SweepCase` over every corpus record into `<case>--<slug>.json`, where a
 refusal is the doc's `error` rather than a failure (`make chart-sweep`); the
 catalogue sweep does the same for every #412 plot, with the definition chosen
 from the record's profile and a plot that does not apply as `skipped`.
+`CHART_SWEEP_TILES` (a tile cache folder) gives the sweep's maps their OSM
+context from the app's pinned tile build; without it they stand on bare land.
 """
 
 from __future__ import annotations
@@ -26,11 +28,13 @@ from pypsa_app.backend.services.charts.definition import (
     StatisticsForm,
     parse_definition,
 )
+from pypsa_app.backend.services.charts.inputs import osm
 from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.registry import (
     INPUTS,
     render_definition,
 )
+from pypsa_app.backend.settings import Settings
 from recordstats.errors import RecordStatsError
 from tests.charts.gallery_cases import (
     GALLERY_CASES,
@@ -170,9 +174,22 @@ def test_input_case_renders(case: InputCase, demo_run: Path) -> None:
 _SWEEP = list(itertools.product(SWEEP_CASES, load_manifest().slugs))
 
 
+@pytest.fixture
+def sweep_tiles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pinned tile build cached under `CHART_SWEEP_TILES`, when set: the
+    suite otherwise never asks the tile server."""
+    folder = os.environ.get("CHART_SWEEP_TILES")
+    if not folder:
+        return
+    url = str(Settings.model_fields["osm_tiles_url"].default)
+    store = osm.DiskTileStore(Path(folder), url)
+    monkeypatch.setattr(osm, "default_store", lambda: store)
+
+
 @pytest.mark.parametrize(
     ("case", "slug"), _SWEEP, ids=[f"{c.name}--{s}" for c, s in _SWEEP]
 )
+@pytest.mark.usefixtures("sweep_tiles")
 def test_sweep_case_renders(
     case: SweepCase, slug: str, corpus_store: CorpusStore
 ) -> None:
@@ -215,6 +232,7 @@ _CATALOGUE = list(itertools.product(PLOTS, load_manifest().slugs))
 @pytest.mark.parametrize(
     ("plot", "slug"), _CATALOGUE, ids=[f"{p.slug}--{s}" for p, s in _CATALOGUE]
 )
+@pytest.mark.usefixtures("sweep_tiles")
 def test_sweep_catalogue_renders(
     plot: Plot, slug: str, corpus_store: CorpusStore
 ) -> None:

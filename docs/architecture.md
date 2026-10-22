@@ -418,10 +418,11 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 - `duration.py`: Duration curves: each series sorted descending over the share of snapshots, with the mean and threshold shares marked on request.
 - `facets.py`: Facets: one frame fanned out into panels on ECharts grids with shared axes.
 - `frames.py`: Frame to series plumbing shared by the compilers.
-- `geo.py`: Pies on a map: one pie of capacity by carrier at every located bus.
+- `geo.py`: The bundled Europe outline a resource map stands on without its context.
 - `graph.py`: The conversion graph: bus carriers as hubs, components drawn between them, each sector laid out on its own and encircled by an ellipse.
 - `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
 - `lines.py`: Line and area charts over a time or category x.
+- `network_map.py`: A network on a map: a capacity pie per site, its lines and links between.
 - `polygons.py`: Polygons of an input layer on a land outline, at any window.
 - `sankey.py`: Sankeys: weighted edges between named nodes, loops drawn as return arcs.
 - `treemap.py`: Treemaps: an outer group, its members inside, sized by value.
@@ -443,7 +444,7 @@ Input sources: charts of the files a run reads, not of the networks it writes.
 Sources: one module per chart source, each exposing a `SOURCE` instance.
 
 - `attribute.py`: The `attribute` source: any component attribute, over its members or over time.
-- `capacity_map.py`: The `capacity_map` source: capacity by carrier as a pie at every bus.
+- `capacity_map.py`: The `capacity_map` source: the network on a map, a capacity pie per site.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
 - `conversion_sankey.py`: The `conversion_sankey` source: what converts into what, as a flow diagram.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by sector, then carrier.

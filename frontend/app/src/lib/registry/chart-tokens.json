@@ -1678,7 +1678,9 @@
    "excluded": "#ebebe8",
    "ac380": "#c62828",
    "ac220": "#2e7d32",
-   "dc": "#6a1b9a"
+   "dc": "#6a1b9a",
+   "gridLine": "#4d5865",
+   "gridLink": "#8e6bbf"
   },
   "ramps": {
    "onwind": ["#dbe6f6", "#a9c3ea", "#6f97d6", "#3b6cc0", "#173f86"],
@@ -1766,7 +1768,9 @@
    "excluded": "#36363b",
    "ac380": "#e05a5a",
    "ac220": "#5fb366",
-   "dc": "#b07ad0"
+   "dc": "#b07ad0",
+   "gridLine": "#a9b5c1",
+   "gridLink": "#b79be0"
   },
   "ramps": {
    "onwind": ["#1f3350", "#2a4f7f", "#3f73b3", "#6b9fe0", "#a9c8f5"],

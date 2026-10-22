@@ -33,6 +33,7 @@ from pypsa_app.backend.services.charts.compilers.axes import (
     Drawn,
     clamp_height,
 )
+from pypsa_app.backend.services.charts.compilers.frames import color_key
 
 __all__ = [
     "AREA_ROLES",
@@ -42,12 +43,15 @@ __all__ = [
     "Ground",
     "Layer",
     "MapContext",
+    "Pie",
+    "Pies",
     "Place",
     "Points",
     "Raster",
     "Strokes",
     "Window",
     "polygons",
+    "window_ground",
 ]
 
 # The chat card's plot width in px; the height follows the window's aspect,
@@ -184,11 +188,19 @@ class Ground:
     """What the layers stand on without a map context: the run's `outline`
     (its country shapes), its model `regions` drawn as borders only when
     given, and the `backdrop` of land beyond the run's shapes (the bundled
-    Europe outline) drawn without borders beneath the outline."""
+    Europe outline) drawn without borders beneath the outline. A `bare`
+    ground draws nothing: a network without coordinates floats on the card."""
 
     outline: list[dict[str, Any]]
     regions: list[dict[str, Any]] | None = None
     backdrop: list[dict[str, Any]] | None = None
+    bare: bool = False
+
+
+def window_ground(window: Window, *, bare: bool = False) -> Ground:
+    """The window itself as the ground: land when no context could be had,
+    nothing at all when `bare`."""
+    return Ground(outline=_land(window), bare=bare)
 
 
 @dataclass(frozen=True)
@@ -291,6 +303,29 @@ class Points:
     border: float = 0.5
     over: bool = False  # drawn with the borders, above the data
     top: bool = False  # drawn over everything, the towns included
+
+
+@dataclass(frozen=True)
+class Pie:
+    """One pie at a site: its name, position, radius in px and its slices,
+    `(carrier, value)` each, coloured by the carrier."""
+
+    name: str
+    lon: float
+    lat: float
+    radius: float
+    slices: list[tuple[str, float]]
+
+
+@dataclass(frozen=True)
+class Pies:
+    """Pies over everything; the slice names stand in the legend in
+    `legend` order. `label` names each site under its pie (a map without
+    geography has no other way to say which is which)."""
+
+    items: list[Pie]
+    legend: list[str]
+    label: bool = False
 
 
 @dataclass(frozen=True)
@@ -569,6 +604,55 @@ def _key_entry(name: str, icon: str | None) -> dict[str, Any]:
     return {"name": name, **({"icon": icon} if icon else {})}
 
 
+def _pies_series(pies: Pies) -> list[dict[str, Any]]:
+    series: list[dict[str, Any]] = [
+        {
+            "type": "pie",
+            "name": pie.name,
+            "coordinateSystem": "geo",
+            "center": [round(pie.lon, 4), round(pie.lat, 4)],
+            "radius": round(pie.radius, 1),
+            "label": {"show": False},
+            "labelLine": {"show": False},
+            "emphasis": {"scale": False},
+            "itemStyle": {"borderWidth": 0.6},
+            "z": _Z_TOP,
+            "data": [
+                {"name": c, "value": v, "colorKey": color_key("carrier", c)}
+                for c, v in pie.slices
+            ],
+        }
+        for pie in pies.items
+        if pie.slices
+    ]
+    if pies.label:
+        series.append(
+            {
+                "type": "scatter",
+                "coordinateSystem": "geo",
+                "symbolSize": 0,
+                "label": {
+                    "show": True,
+                    "position": "bottom",
+                    "textBorderWidth": 2.5,
+                    "formatter": "{b}",
+                },
+                "labelLayout": {"hideOverlap": True},
+                "data": [
+                    {
+                        "name": pie.name,
+                        "value": [round(pie.lon, 4), round(pie.lat, 4)],
+                        "label": {"distance": round(pie.radius + 3, 1)},
+                    }
+                    for pie in pies.items
+                ],
+                "z": _Z_TOP,
+                **_silent("place"),
+            }
+        )
+    return series
+
+
 def _strokes_series(strokes: Strokes) -> list[dict[str, Any]]:
     base: dict[str, Any] = {
         "type": "lines",
@@ -613,7 +697,17 @@ def _ground_geo(
     """The geo components the layers stand on: the window as land with a
     context, else the run's outline over its backdrop; the regions on top."""
     geo: list[dict[str, Any]] = []
-    if with_context:
+    if ground.bare:
+        maps["outline"] = _collection(ground.outline)
+        geo.append(
+            {
+                "map": "outline",
+                "silent": True,
+                "itemStyle": {"areaColor": "rgba(0,0,0,0)", "borderWidth": 0},
+                **frame,
+            }
+        )
+    elif with_context:
         maps["land"] = _collection(_land(window))
         geo.append(
             {
@@ -688,10 +782,10 @@ def _layer_series(
     return entry
 
 
-Overlay = Cells | Raster | Points | Strokes
+Overlay = Cells | Raster | Points | Strokes | Pies
 
 
-def polygons(
+def polygons(  # noqa: PLR0912 one branch per overlay kind
     layers: list[Layer],
     ground: Ground,
     window: Window,
@@ -741,6 +835,9 @@ def polygons(
             if overlay.color_key is not None:
                 legend_names.append(overlay.name)
             series.append(_points_series(overlay))
+        elif isinstance(overlay, Pies):
+            legend_names.extend(overlay.legend)
+            over.extend(_pies_series(overlay))
         else:
             series.extend(_strokes_series(overlay))
     option: dict[str, Any] = {

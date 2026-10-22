@@ -1235,6 +1235,34 @@ describe("bindFigure map context", () => {
     expect(out.series[4].label).toEqual({ show: true, color: "#123456", textBorderColor: "#fafafa" })
   })
 
+  it("rings a network map's pies in the card ground, colours their slices, and keeps a bare ground clear", () => {
+    const network = spec({
+      option: {
+        geo: [{ map: "outline", silent: true, itemStyle: { areaColor: "rgba(0,0,0,0)", borderWidth: 0 } }],
+        series: [
+          {
+            type: "pie",
+            name: "DE0",
+            coordinateSystem: "geo",
+            center: [10, 50],
+            radius: 12,
+            itemStyle: { borderWidth: 0.6 },
+            data: [{ name: "gas field", value: 3, colorKey: { dimension: "carrier", value: "gas field" } }],
+          },
+        ],
+      },
+      datasets: {},
+      maps: { outline: { type: "FeatureCollection", features: [] } },
+    })
+    const out = bindFigure(network, { colorFor, nameFor: (n) => n, theme }).option as {
+      geo: Array<{ itemStyle: Record<string, unknown> }>
+      series: Array<{ itemStyle: Record<string, unknown>; data: Array<{ itemStyle?: Record<string, unknown> }> }>
+    }
+    expect(out.series[0].itemStyle).toEqual({ borderWidth: 0.6, borderColor: "#fafafa" })
+    expect(out.series[0].data[0].itemStyle?.color).toBe("#e0577a")
+    expect(out.geo[0].itemStyle.areaColor).toBe("rgba(0,0,0,0)")
+  })
+
   it("edges a shaded map series with translucent ink, darker than any ramp step", () => {
     const shaded = spec({
       option: {
