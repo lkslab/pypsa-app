@@ -279,6 +279,17 @@ class Report(Base):
     """
 
     __tablename__ = "reports"
+    __table_args__ = (
+        # At most one Project report per project, the document the user curates
+        # (lkslab/pypsa-app#495); created lazily, a deleted one is made afresh.
+        Index(
+            "uq_reports_one_project_report",
+            "project_id",
+            unique=True,
+            sqlite_where=text("project_report"),
+            postgresql_where=text("project_report"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
 
@@ -290,6 +301,9 @@ class Report(Base):
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255))
+    project_report: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -300,6 +314,90 @@ class Report(Base):
         onupdate=utcnow,
         server_default=func.now(),
         nullable=False,
+    )
+
+
+class NetworkChart(Base):
+    """One chart on a network's Results board (lkslab/pypsa-app#495).
+
+    The board is per project and network record path, ordered by `position`.
+    `fingerprint` hashes the canonical chart definition, so the same chart is
+    never on a board twice; an adjusted chart is a new row at the old row's
+    position. `record_version_drawn` is the record version the chart was last
+    rendered against, so a re-converted network re-draws in place.
+    """
+
+    __tablename__ = "network_charts"
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "network_path",
+            "fingerprint",
+            name="uq_network_charts_fingerprint",
+        ),
+        Index("ix_network_charts_board", "project_id", "network_path"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    network_path: Mapped[str] = mapped_column(Text, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    definition: Mapped[Any] = mapped_column(JSON, nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    gist: Mapped[str] = mapped_column(Text, nullable=False)
+    # seeded | asked | ranked | adjusted; plain string like the agent statuses.
+    origin: Mapped[str] = mapped_column(String(16), nullable=False)
+    # The assistant message whose turn put the chart here, None when seeded
+    # outside a turn; the row outlives the message.
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_messages.id", ondelete="SET NULL"), index=True, default=None
+    )
+    record_version_drawn: Mapped[str] = mapped_column(String(64), nullable=False)
+    sent_to_report_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+
+
+class FigureDecision(Base):
+    """One decision of the figure ranker: what it could have shown, what the
+    decision provider answered, how the gate scored it, what it put on a board,
+    and later what the user did with that (lkslab/pypsa-app#495).
+
+    Every decision writes a row, fired or not, so the gate's constants can be
+    fitted against outcomes. Sessionless when seeded on a network's arrival.
+    """
+
+    __tablename__ = "figure_decisions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_sessions.id", ondelete="SET NULL"), index=True, default=None
+    )
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_messages.id", ondelete="SET NULL"), index=True, default=None
+    )
+    # seed | event | turn
+    mode: Mapped[str] = mapped_column(String(5), nullable=False)
+    # none | jev | emulation
+    provider: Mapped[str] = mapped_column(String(16), nullable=False)
+    # Per candidate: the ledger row, its features and the provider's answer.
+    candidates: Mapped[Any] = mapped_column(JSON, nullable=False)
+    # The gate's terms, the constants it ran with, and why it skipped, if it did.
+    gate: Mapped[Any] = mapped_column(JSON, nullable=False)
+    # The board entries it fired, each with its tier and value.
+    fired: Mapped[Any] = mapped_column(JSON, nullable=False)
+    cost: Mapped[float | None] = mapped_column(Float, default=None)
+    # What the user did with each fired entry, keyed by entry id, filled later.
+    outcome: Mapped[Any | None] = mapped_column(JSON, default=None)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
 
 
