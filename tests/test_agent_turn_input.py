@@ -535,3 +535,58 @@ def test_jev_timeout_leaves_headroom_inside_the_title_budget() -> None:
     from pypsa_app.backend.agent.turn_job import TITLE_TIMEOUT
 
     assert JEV_TIMEOUT_SECONDS < TITLE_TIMEOUT / 2
+
+
+def test_build_turn_input_flags_figures_and_reads_an_events_runs(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A project with a solved record makes figures possible; an event prompt
+    row's run-ref parts name the finished runs and the networks they made."""
+    from tests.helpers.networks import (
+        add_record_network,
+        dispatch_network,
+        solved,
+        stamp_record,
+    )
+
+    project = Project(name="p")
+    db.add(project)
+    db.commit()
+    _ready_model(db, monkeypatch)
+    plain = build_turn_input(db, seed_turn(db, project=project))
+    assert plain.figures_possible is False
+    assert plain.event_run_ids == ()
+
+    run_id = uuid.uuid4()
+    rel = add_record_network(project, "networks/opt.record", solved(dispatch_network()))
+    stamp_record(project, rel, name="opt", run_id=run_id)
+    user = admin_user(db)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.flush()
+    event_row = AgentMessage(
+        session_id=session.id,
+        role="event",
+        parts={
+            "version": 1,
+            "parts": [
+                {
+                    "type": "text",
+                    "text": f"Run {run_id} finished with status COMPLETED",
+                },
+                {"type": "run-ref", "run_id": str(run_id), "name": "r"},
+            ],
+        },
+    )
+    db.add(event_row)
+    db.flush()
+    reply = AgentMessage(
+        session_id=session.id, prompt_id=event_row.id, role="assistant", parts={}
+    )
+    db.add(reply)
+    db.commit()
+
+    event = build_turn_input(db, reply)
+    assert event.figures_possible is True
+    assert event.event_run_ids == (str(run_id),)
+    assert event.event_networks == (rel,)

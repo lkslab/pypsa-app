@@ -1,9 +1,11 @@
-"""The five short task bodies: clone, upload, upload from URL, convert, annotate.
+"""The six short task bodies: clone, upload, upload from URL, convert,
+annotate, seed_figures.
 
 Each body takes the task's payload and returns the JSON-safe data
 ``execute_task`` stores in the result envelope. A body raises to fail its task.
 """
 
+import asyncio
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -13,6 +15,8 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import drop_staged_upload
 from pypsa_app.backend.models import Project, TaskKind
 from pypsa_app.backend.schemas.turn import ModelConfig
+from pypsa_app.backend.services.agent.figures.provider import Decider, jev_decider
+from pypsa_app.backend.services.agent.figures.rank import RankRequest, rank_and_commit
 from pypsa_app.backend.services.agent.llm import (
     decision_model,
     resolve_decision_connection,
@@ -103,10 +107,46 @@ def _annotate(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _seed_decider() -> tuple[Decider | None, str]:
+    """The decision provider a seed asks, or none when no decision model is
+    configured: the prior alone seeds then."""
+    try:
+        return jev_decider(_decision_config()), "jev"
+    except DomainError:
+        return None, "none"
+
+
+def _seed_figures(payload: dict[str, Any]) -> dict[str, Any]:
+    """Seed one solved record's Results board with the figure ranker."""
+    path = payload["path"]
+    project = _load_project(payload["project_id"])
+    require_network(project, path)
+    decider, provider = _seed_decider()
+    committed = asyncio.run(
+        rank_and_commit(
+            RankRequest(
+                project_id=project.id,
+                mode="seed",
+                networks=(path,),
+                decider=decider,
+                provider=provider,
+                trigger=f"network {path} arrived",
+            )
+        )
+    )
+    return {
+        "path": path,
+        "provider": provider,
+        "entries": [str(entry.id) for entry in committed.entries],
+        "decision_id": str(committed.decision_id),
+    }
+
+
 TASK_BODIES: dict[TaskKind, TaskBody] = {
     "clone": _clone,
     "upload": _upload,
     "upload_url": _upload_url,
     "convert": _convert,
     "annotate": _annotate,
+    "seed_figures": _seed_figures,
 }

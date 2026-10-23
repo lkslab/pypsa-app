@@ -24,6 +24,8 @@ from pypsa_app.backend.services.networks.store import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pypsa_app.backend.models import Project
     from pypsa_app.backend.schemas.network import NetworkEntry
 
@@ -33,6 +35,7 @@ __all__ = [
     "network_ledger",
     "plot_by_slug",
     "project_ledger",
+    "record_rows",
     "resolve_row",
     "row_id",
     "split_row_id",
@@ -97,6 +100,38 @@ def network_ledger(project: Project, entry: NetworkEntry) -> list[LedgerRow]:
             )
         )
     return rows
+
+
+def record_rows(record_dir: Path, path: str, name: str) -> list[LedgerRow]:
+    """The ledger rows of a record directory alone, outside any project: what
+    the replay harness and the corpus sweep read."""
+    profile = record_profile(record_dir)
+    version = record_version(record_dir)
+    network = LedgerNetwork(
+        path=path,
+        name=name,
+        run_id=None,
+        origin="upload",
+        solved=profile.solved,
+        horizon=profile.horizon,
+    )
+    return [
+        LedgerRow(
+            row_id=row_id(path, item.plot.slug),
+            network=network,
+            plot=LedgerPlot(
+                slug=item.plot.slug,
+                number=item.plot.number,
+                name=item.plot.name,
+                role=item.plot.role,
+            ),
+            available=item.definition is not None,
+            reason=item.skipped,
+            definition=item.definition,
+            record_version=version,
+        )
+        for item in catalogue(profile, path)
+    ]
 
 
 def _ready_entries(project: Project) -> list[NetworkEntry]:

@@ -411,3 +411,94 @@ async def test_a_drain_past_the_grace_interrupts_the_turn_and_propagates(
     assert row.status == MessageStatus.INTERRUPTED
     assert _text(row) == "he"
     assert _job_done(reply.id)
+
+
+# the figure ranker beside the turn
+
+
+def _fake_ranker(
+    monkeypatch: pytest.MonkeyPatch, *, delay: float = 0.0, ref: bool = True
+) -> dict[str, Any]:
+    """A figure plan that resolves after `delay` and commits one ref entry."""
+    import uuid as _uuid
+
+    from pypsa_app.backend.services.agent.figures.rank import Committed, RankRequest
+
+    seen: dict[str, Any] = {"entry_id": _uuid.uuid4(), "committed": 0}
+
+    def fake_request(turn: Any) -> RankRequest:
+        return RankRequest(
+            project_id=turn.project_id, mode="turn", session_id=turn.session_id
+        )
+
+    async def fake_plan(request: RankRequest) -> Any:
+        await asyncio.sleep(delay)
+        return SimpleNamespace(request=request)
+
+    def fake_commit(plan: Any, *, suppress_ref: bool = False) -> Committed:
+        seen["committed"] += 1
+        seen["suppress_ref"] = suppress_ref
+        entry = SimpleNamespace(
+            id=seen["entry_id"],
+            network_path="networks/opt.record",
+            title="Annual energy flows — opt",
+            gist="How much energy each carrier supplies over the year.",
+        )
+        return Committed(
+            entries=[entry],  # type: ignore[list-item]
+            ref=None if not ref else entry,  # type: ignore[arg-type]
+            decision_id=_uuid.uuid4(),
+        )
+
+    monkeypatch.setattr(turn_job, "turn_request", fake_request)
+    monkeypatch.setattr(turn_job, "plan_figures", fake_plan)
+    monkeypatch.setattr(turn_job, "commit_plan", fake_commit)
+    return seen
+
+
+async def test_a_fired_figure_lands_as_a_chart_ref_part_before_finish(
+    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _fake_ranker(monkeypatch)
+    reply = _enqueue(ready, "How much does it cost?")
+
+    async with _worker(log):
+        row = await _settled(reply.id)
+
+    assert row.status == MessageStatus.COMPLETE
+    cards = [p for p in row.parts["parts"] if p["type"] == "chart-ref"]
+    assert len(cards) == 1
+    assert cards[0]["entry_id"] == str(seen["entry_id"])
+    assert cards[0]["title"] == "Annual energy flows — opt"
+    assert seen["committed"] == 1
+    assert seen["suppress_ref"] is False
+    events = [e.event for e in await log.read_after(reply.id, 0)]
+    assert events.index("part") < events.index("done")
+
+
+async def test_a_late_figure_plan_is_skipped_and_the_turn_stays_complete(
+    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _fake_ranker(monkeypatch, delay=30.0)
+    monkeypatch.setattr(turn_job, "FIGURES_TIMEOUT", 0.2)
+    reply = _enqueue(ready, "How much does it cost?")
+
+    async with _worker(log):
+        row = await _settled(reply.id)
+
+    assert row.status == MessageStatus.COMPLETE
+    assert [p for p in row.parts["parts"] if p["type"] == "chart-ref"] == []
+    assert seen["committed"] == 0
+
+
+async def test_a_board_only_decision_adds_no_card(
+    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _fake_ranker(monkeypatch, ref=False)
+    reply = _enqueue(ready, "How much does it cost?")
+
+    async with _worker(log):
+        row = await _settled(reply.id)
+
+    assert seen["committed"] == 1
+    assert [p for p in row.parts["parts"] if p["type"] == "chart-ref"] == []

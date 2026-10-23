@@ -111,14 +111,17 @@ def queue_annotations(project: Project, entries: list[NetworkEntry]) -> int:
 
 
 def queue_record_followups(project: Project, path: str) -> None:
-    """Queue what a freshly converted record at `path` is due: today its
-    sector classification. Called by the store at the end of a conversion, so
-    nothing here may fail it: a failure to queue is logged and the listing
-    queues the record later.
+    """Queue what a freshly converted record at `path` is due: its sector
+    classification, then its Results board's seeding. Called by the store at
+    the end of a conversion, so nothing here may fail it: a failure to queue
+    is logged and the listing queues the record later.
     """
     try:
         from pypsa_app.backend.services.networks.store import (  # noqa: PLC0415
             scan_project_networks,
+        )
+        from pypsa_app.backend.tasks.figure_seed import (  # noqa: PLC0415
+            queue_seeds,
         )
 
         entries = [
@@ -127,6 +130,7 @@ def queue_record_followups(project: Project, path: str) -> None:
             if entry.path == path
         ]
         queue_annotations(project, entries)
+        queue_seeds(project, entries)
     except Exception:
         logger.warning(
             "Queueing follow-ups for a converted network failed",

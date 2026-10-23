@@ -290,6 +290,8 @@ def instruction_blocks(deps: TurnDeps) -> list[str]:
     blocks.append(study_type_text(deps.study_type))
     blocks.append(deps.instructions or "")
     blocks.append(monitor_notice(deps))
+    if deps.figures_possible:
+        blocks.append(TREE.render("figure-notice"))
     return [block for block in blocks if block.strip()]
 
 
