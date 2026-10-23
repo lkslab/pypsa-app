@@ -9,7 +9,7 @@ import pytest
 
 from pypsa_app.backend.agent.network_tools import show_plots_impl
 from pypsa_app.backend.models import ProjectRole
-from pypsa_app.backend.schemas.boards import ShowPlotItem
+from pypsa_app.backend.schemas.boards import BoardScope, ShowPlotItem
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.charts.board import list_board
 from pypsa_app.backend.services.charts.catalogue import UNSOLVED
@@ -87,8 +87,8 @@ async def test_asked_plots_land_on_the_board_in_order(
     assert result["project_id"] == str(project.id)
     titles = [e["title"] for e in result["entries"]]
     assert titles == ["Annual energy flows — opt", "System cost treemap — opt"]
-    assert all(e["network_path"] == path for e in result["entries"])
-    board = list_board(engine_db, project, path)
+    assert all(e["scope_id"] == path for e in result["entries"])
+    board = list_board(engine_db, project, BoardScope(kind="network", id=path))
     assert [e.slug for e in board] == [SANKEY, TREEMAP]
     assert {e.origin for e in board} == {"asked"}
     assert {e.message_id for e in board} == {deps.message_id}
@@ -115,7 +115,7 @@ async def test_an_override_adjusts_the_entry_in_place(
     )
     assert "error" not in second, second
     assert second["entries"][0]["title"].endswith(", adjusted")
-    board = list_board(engine_db, project, path)
+    board = list_board(engine_db, project, BoardScope(kind="network", id=path))
     assert [e.position for e in board] == [0, 1]
     assert board[0].origin == "adjusted"
     assert str(board[0].id) == second["entries"][0]["entry_id"]
@@ -128,7 +128,7 @@ async def test_an_unknown_row_is_an_error_naming_it(
     deps = _deps(engine_db, owner, project)
     result = await show_plots_impl(deps, [_item(path, "99-no-such-plot")])
     assert "99-no-such-plot" in result["error"]
-    assert list_board(engine_db, project, path) == []
+    assert list_board(engine_db, project, BoardScope(kind="network", id=path)) == []
 
 
 async def test_an_undrawable_plot_names_the_reason(
@@ -138,7 +138,7 @@ async def test_an_undrawable_plot_names_the_reason(
     deps = _deps(engine_db, owner, project)
     result = await show_plots_impl(deps, [_item(rel, SANKEY)])
     assert UNSOLVED in result["error"]
-    assert list_board(engine_db, project, rel) == []
+    assert list_board(engine_db, project, BoardScope(kind="network", id=rel)) == []
 
 
 async def test_a_viewer_is_refused(
@@ -149,4 +149,4 @@ async def test_a_viewer_is_refused(
     deps = _deps(engine_db, viewer, project)
     result = await show_plots_impl(deps, [_item(path, SANKEY)])
     assert "error" in result
-    assert list_board(engine_db, project, path) == []
+    assert list_board(engine_db, project, BoardScope(kind="network", id=path)) == []

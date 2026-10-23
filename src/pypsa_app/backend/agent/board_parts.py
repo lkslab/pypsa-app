@@ -1,6 +1,6 @@
 """The chat parts a board change adds to the assistant message: one
 `chart-ref` card per entry, for the `show_plots` tool and the figure ranker
-alike (lkslab/pypsa-app#495)."""
+alike (lkslab/pypsa-app#495, #496)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,8 @@ def chart_ref_parts(content: dict[str, Any]) -> list[NewPart]:
                 {
                     "type": "chart-ref",
                     "project_id": project_id,
-                    "network_path": entry["network_path"],
+                    "scope_kind": entry["scope_kind"],
+                    "scope_id": entry["scope_id"],
                     "entry_id": entry["entry_id"],
                     "title": entry["title"],
                     "gist": entry["gist"],

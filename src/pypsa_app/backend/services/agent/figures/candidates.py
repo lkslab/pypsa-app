@@ -1,8 +1,9 @@
 """Layer 0: the deterministic prior over the figures a decision can show. Pure.
 
-A `Candidate` is one ledger row (a catalogue plot on one network) with the
-features the ranker reads: a prior from the study's topic card and the #412
-first-look set, its novelty against the Results board, how well the stage
+A `Candidate` is one ledger row (a results plot on one network, or an input
+plot on a study's planned run or run) with the features the ranker reads: a
+prior from the study's topic card and the first-look sets, its novelty
+against the board, how well the stage
 fits, whether its inputs are still being negotiated in the specs, and
 whether its chart is already rendered. `build_candidates` filters, orders
 and aliases the rows (`f1..fN`); with no decision provider the prior alone
@@ -20,10 +21,12 @@ from typing import TYPE_CHECKING, Final
 
 from pypsa_app.backend.referee.specs import settled_entries
 from pypsa_app.backend.services.charts.catalogue import PLOTS
+from pypsa_app.backend.services.charts.inputs.catalogue import INPUT_PLOTS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
+    from pypsa_app.backend.schemas.boards import PlotFamily, ScopeKind
     from pypsa_app.backend.schemas.turn import Stage
     from pypsa_app.backend.services.agent.figures.gate import Mode
 
@@ -47,6 +50,18 @@ STAGE_FIT: Final[Mapping[str, float]] = {
     "scoping": 0.5,
 }
 STAGE_FIT_BROUGHT: Final = 0.8
+# An input plot fits the other way round: it helps most while the study is
+# chosen and least once its results are in (lkslab/pypsa-app#496).
+STAGE_FIT_INPUTS: Final[Mapping[str, float]] = {
+    "scoping": 1.0,
+    "pre-bundle": 0.8,
+    "post-oracle": 0.4,
+}
+# The input plots a modeller looks at first: the grid and the wind resource.
+PRIOR_INPUT_FIRST: Final = 0.60
+INPUT_FIRST_LOOK: Final[frozenset[str]] = frozenset(
+    {"i06-transmission-grid", "i02-wind-capacity-factor-cells"}
+)
 
 # #412's first-look set: the sankey, the horizon balance, the cost treemap
 # and the generator dispatch.
@@ -71,7 +86,8 @@ TOPIC_PLOT_SLUGS: Final[Mapping[str, tuple[str, ...]]] = {
     "price_heatmap": ("09-price-duration-curve",),
     "marginal_prices": ("07-commodity-prices", "10-price-by-region"),
     "region_map": ("10-price-by-region",),
-    "network_map": (),
+    # Before a network exists the grid it starts from stands in for its map.
+    "network_map": ("i06-transmission-grid",),
     "flow_map": (),
 }
 
@@ -93,25 +109,36 @@ PLOT_SPEC_KEYS: Final[Mapping[str, tuple[str, ...]]] = {
     "11-technology-assumptions": ("assumptions",),
     "12-storage-dispatch": _TIME_AXIS_KEYS,
     "13-generator-dispatch": _TIME_AXIS_KEYS,
+    # every input map frames the study's countries
+    **{plot.slug: ("countries",) for plot in INPUT_PLOTS},
 }
 
-_CATALOGUE_ORDER: Final[Mapping[str, int]] = {p.slug: p.number for p in PLOTS}
+# Results plots in catalogue order, then the input plots in theirs.
+_CATALOGUE_ORDER: Final[Mapping[str, int]] = {
+    **{p.slug: p.number for p in PLOTS},
+    **{p.slug: 100 + p.number for p in INPUT_PLOTS},
+}
 
 
 @dataclass(frozen=True)
 class CandidateInput:
-    """One available ledger row, flattened: what `build_candidates` reads."""
+    """One available ledger row, flattened: what `build_candidates` reads.
+    `scope_id` is the network path of a results plot, the run or session id
+    of an input plot; `solved` means drawable (a solved record, a stored
+    dataset)."""
 
     row_id: str
     slug: str
     name: str
-    network_path: str
-    network_name: str
+    scope_id: str
+    scope_name: str
     run_id: str | None
     solved: bool
     role: str
     fingerprint: str | None
-    record_version: str
+    version: str
+    family: PlotFamily = "results"
+    scope_kind: ScopeKind = "network"
     cached: bool = False
     """The chart cache holds the row's definition for this record version;
     the caller reads the cache key, this module only carries the flag."""
@@ -124,8 +151,8 @@ class Candidate:
     row_id: str
     slug: str
     name: str
-    network_path: str
-    network_name: str
+    scope_id: str
+    scope_name: str
     role: str
     fingerprint: str | None
     alias: str
@@ -134,6 +161,8 @@ class Candidate:
     stage_fit: float
     inputs_open: float
     cached: bool
+    family: PlotFamily = "results"
+    scope_kind: ScopeKind = "network"
 
 
 def topic_slugs(topic_plot_ids: Iterable[str]) -> list[str]:
@@ -152,10 +181,14 @@ def prior(slug: str, topic_order: Mapping[str, int]) -> float:
         return PRIOR_TOPIC
     if slug in FIRST_LOOK_SLUGS:
         return PRIOR_FIRST_LOOK
+    if slug in INPUT_FIRST_LOOK:
+        return PRIOR_INPUT_FIRST
     return PRIOR_REST
 
 
-def stage_fit(stage: Stage, *, brought: bool) -> float:
+def stage_fit(stage: Stage, *, brought: bool, family: PlotFamily = "results") -> float:
+    if family == "inputs":
+        return STAGE_FIT_INPUTS[stage]
     if stage == "scoping" and brought:
         return STAGE_FIT_BROUGHT
     return STAGE_FIT[stage]
@@ -176,8 +209,10 @@ def _turn_networks(inputs: Sequence[CandidateInput]) -> list[str]:
     caller lists records newest first)."""
     paths: list[str] = []
     for entry in inputs:
-        if entry.solved and entry.network_path not in paths:
-            paths.append(entry.network_path)
+        if entry.family != "results":
+            continue
+        if entry.solved and entry.scope_id not in paths:
+            paths.append(entry.scope_id)
         if len(paths) == TURN_NETWORKS:
             break
     return paths
@@ -194,6 +229,7 @@ def build_candidates(  # noqa: PLR0913
     stage: Stage,
     specs_text: str | None,
     networks: Sequence[str] | None,
+    with_inputs: bool = True,
     cap: int = MAX_CANDIDATES,
 ) -> list[Candidate]:
     """The candidates of one decision, highest prior first, aliased `f1..`.
@@ -202,10 +238,12 @@ def build_candidates(  # noqa: PLR0913
     `board_slugs_older` halves the novelty of a plot the board holds for an
     older record version. `networks` keeps only those paths (seed: the
     record; event: the run's networks); in turn mode None means the first
-    `TURN_NETWORKS` solved networks of `inputs`, newest first. The topic
-    card's plots (`topic_plot_ids`, ignored without a `topic`) lead in card
-    order, then the first-look set, then the rest in catalogue order; the
-    networks keep their input order within a plot. `cap` keeps the highest.
+    `TURN_NETWORKS` solved networks of `inputs`, newest first. `networks`
+    narrows the results plots only; `with_inputs` keeps the input plots
+    (drawable ones only). The topic card's plots (`topic_plot_ids`, ignored
+    without a `topic`) lead in card order, then the first-look sets, then the
+    rest in catalogue order (results before inputs); the scopes keep their
+    input order within a plot. `cap` keeps the highest.
     """
     if networks is None and mode == "turn":
         networks = _turn_networks(inputs)
@@ -214,20 +252,26 @@ def build_candidates(  # noqa: PLR0913
         {slug: i for i, slug in enumerate(topic_slugs(topic_plot_ids))} if topic else {}
     )
     settled = settled_entries(specs_text) if specs_text else None
-    network_order = {e.network_path: i for i, e in reversed(list(enumerate(inputs)))}
+    scope_order = {e.scope_id: i for i, e in reversed(list(enumerate(inputs)))}
+
+    def wanted(entry: CandidateInput) -> bool:
+        if entry.family == "inputs":
+            return with_inputs
+        return kept is None or entry.scope_id in kept
+
     rows: list[CandidateInput] = [
         entry
         for entry in inputs
         if entry.solved
-        and (kept is None or entry.network_path in kept)
+        and wanted(entry)
         and not (entry.fingerprint and entry.fingerprint in board_fingerprints)
     ]
     rows.sort(
         key=lambda e: (
             -prior(e.slug, topic_order),
             topic_order.get(e.slug, len(topic_order)),
-            _CATALOGUE_ORDER.get(e.slug, len(_CATALOGUE_ORDER) + 1),
-            network_order[e.network_path],
+            _CATALOGUE_ORDER.get(e.slug, 1000),
+            scope_order[e.scope_id],
         )
     )
     return [
@@ -235,16 +279,20 @@ def build_candidates(  # noqa: PLR0913
             row_id=entry.row_id,
             slug=entry.slug,
             name=entry.name,
-            network_path=entry.network_path,
-            network_name=entry.network_name,
+            scope_id=entry.scope_id,
+            scope_name=entry.scope_name,
             role=entry.role,
             fingerprint=entry.fingerprint,
             alias=f"f{i}",
             prior=prior(entry.slug, topic_order),
             novelty=NOVELTY_OLDER if entry.slug in board_slugs_older else 1.0,
-            stage_fit=stage_fit(stage, brought=entry.run_id is None),
+            stage_fit=stage_fit(
+                stage, brought=entry.run_id is None, family=entry.family
+            ),
             inputs_open=inputs_open(entry.slug, settled),
             cached=entry.cached,
+            family=entry.family,
+            scope_kind=entry.scope_kind,
         )
         for i, entry in enumerate(rows[:cap], start=1)
     ]
@@ -252,14 +300,17 @@ def build_candidates(  # noqa: PLR0913
 
 __all__ = [
     "FIRST_LOOK_SLUGS",
+    "INPUT_FIRST_LOOK",
     "MAX_CANDIDATES",
     "NOVELTY_OLDER",
     "PLOT_SPEC_KEYS",
     "PRIOR_FIRST_LOOK",
+    "PRIOR_INPUT_FIRST",
     "PRIOR_REST",
     "PRIOR_TOPIC",
     "STAGE_FIT",
     "STAGE_FIT_BROUGHT",
+    "STAGE_FIT_INPUTS",
     "TOPIC_PLOT_SLUGS",
     "TURN_NETWORKS",
     "Candidate",

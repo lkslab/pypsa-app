@@ -13,9 +13,11 @@ from pypsa_app.backend.services.agent.figures.candidates import (
     NOVELTY_OLDER,
     PLOT_SPEC_KEYS,
     PRIOR_FIRST_LOOK,
+    PRIOR_INPUT_FIRST,
     PRIOR_REST,
     PRIOR_TOPIC,
     STAGE_FIT_BROUGHT,
+    STAGE_FIT_INPUTS,
     TOPIC_PLOT_SLUGS,
     TURN_NETWORKS,
     Candidate,
@@ -25,6 +27,7 @@ from pypsa_app.backend.services.agent.figures.candidates import (
     topic_slugs,
 )
 from pypsa_app.backend.services.charts.catalogue import PLOTS
+from pypsa_app.backend.services.charts.inputs.catalogue import INPUT_PLOTS
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -33,6 +36,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.agent.figures.gate import Mode
 
 SLUGS = [p.slug for p in PLOTS]
+INPUT_SLUGS = [p.slug for p in INPUT_PLOTS]
 
 
 def _row(
@@ -49,13 +53,13 @@ def _row(
         row_id=f"{network}#{slug}",
         slug=slug,
         name=plot.name,
-        network_path=network,
-        network_name=network.rsplit("/", 1)[-1],
+        scope_id=network,
+        scope_name=network.rsplit("/", 1)[-1],
         run_id=run_id,
         solved=solved,
         role=plot.role,
         fingerprint=fingerprint or f"fp:{network}:{slug}",
-        record_version="v1",
+        version="v1",
         cached=cached,
     )
 
@@ -71,6 +75,7 @@ def _build(
     stage: Stage = "post-oracle",
     specs_text: str | None = None,
     networks: Sequence[str] | None = None,
+    with_inputs: bool = True,
     cap: int = MAX_CANDIDATES,
 ) -> list[Candidate]:
     return build_candidates(
@@ -83,6 +88,7 @@ def _build(
         stage=stage,
         specs_text=specs_text,
         networks=networks,
+        with_inputs=with_inputs,
         cap=cap,
     )
 
@@ -133,8 +139,9 @@ def test_topic_plots_count_only_with_a_topic() -> None:
 def test_topic_slugs_resolve_card_ids_once_and_skip_unknown_ones() -> None:
     assert topic_slugs(
         ("price_duration", "price_heatmap", "unknown", "network_map")
-    ) == ["09-price-duration-curve"]
-    assert all(s in SLUGS for slugs in TOPIC_PLOT_SLUGS.values() for s in slugs)
+    ) == ["09-price-duration-curve", "i06-transmission-grid"]
+    every = {*SLUGS, *INPUT_SLUGS}
+    assert all(s in every for slugs in TOPIC_PLOT_SLUGS.values() for s in slugs)
 
 
 def test_board_fingerprints_drop_duplicates_and_older_slugs_halve_novelty() -> None:
@@ -170,7 +177,7 @@ def test_open_specs_keys_mark_inputs_open() -> None:
         )
         == 0.0
     )
-    assert set(PLOT_SPEC_KEYS) == set(SLUGS)
+    assert set(PLOT_SPEC_KEYS) == {*SLUGS, *INPUT_SLUGS}
 
 
 def test_without_specs_nothing_is_open_and_unparsable_specs_leave_all_open() -> None:
@@ -200,9 +207,9 @@ def test_event_mode_keeps_the_runs_networks() -> None:
         _row("06-cost-treemap", "runs/b/h2.nc", run_id="run-b"),
     ]
     candidates = _build(rows, mode="event", networks=["runs/b/elec.nc", "runs/b/h2.nc"])
-    assert {c.network_path for c in candidates} == {"runs/b/elec.nc", "runs/b/h2.nc"}
+    assert {c.scope_id for c in candidates} == {"runs/b/elec.nc", "runs/b/h2.nc"}
     seeded = _build(rows, mode="seed", networks=["runs/a/elec.nc"])
-    assert [c.network_path for c in seeded] == ["runs/a/elec.nc"]
+    assert [c.scope_id for c in seeded] == ["runs/a/elec.nc"]
 
 
 def test_turn_mode_keeps_the_newest_three_solved_networks() -> None:
@@ -211,14 +218,14 @@ def test_turn_mode_keeps_the_newest_three_solved_networks() -> None:
         for i in range(5)
     ]
     candidates = _build(rows, mode="turn")
-    assert [c.network_path for c in candidates] == [
+    assert [c.scope_id for c in candidates] == [
         "runs/0/elec.nc",
         "runs/2/elec.nc",
         "runs/3/elec.nc",
     ]
     assert len(candidates) == TURN_NETWORKS
     explicit = _build(rows, mode="turn", networks=["runs/4/elec.nc"])
-    assert [c.network_path for c in explicit] == ["runs/4/elec.nc"]
+    assert [c.scope_id for c in explicit] == ["runs/4/elec.nc"]
 
 
 def test_the_cap_keeps_the_highest_priors() -> None:
@@ -227,7 +234,7 @@ def test_the_cap_keeps_the_highest_priors() -> None:
     candidates = _build(rows, topic="t", topic_plot_ids=("compare_system_cost",))
     assert len(candidates) == MAX_CANDIDATES
     assert [c.slug for c in candidates[:3]] == ["06-cost-treemap"] * 3
-    assert [c.network_path for c in candidates[:3]] == [
+    assert [c.scope_id for c in candidates[:3]] == [
         f"runs/{i}/elec.nc" for i in range(3)
     ]
     assert min(c.prior for c in candidates) >= min(
@@ -250,3 +257,68 @@ def test_candidates_carry_the_rows_identity_and_cache_flag() -> None:
     assert candidate.fingerprint == row.fingerprint
     assert candidate.cached is True
     assert replace(candidate, cached=False).cached is False
+
+
+def _input(
+    slug: str, scope: str = "planned-1", *, solved: bool = True
+) -> CandidateInput:
+    plot = next(p for p in INPUT_PLOTS if p.slug == slug)
+    return CandidateInput(
+        row_id=f"inputs/planned/{scope}#{slug}",
+        slug=slug,
+        name=plot.name,
+        scope_id=scope,
+        scope_name="Planned run",
+        run_id=None,
+        solved=solved,
+        role=plot.role,
+        fingerprint=f"fp:{scope}:{slug}",
+        version=f"{plot.dataset}:1",
+        family="inputs",
+        scope_kind="planned",
+    )
+
+
+def test_input_plots_join_a_turn_and_fit_scoping_best() -> None:
+    rows = [
+        _row("02-annual-energy-flows"),
+        _input("i06-transmission-grid"),
+        _input("i01-built-up-areas"),
+    ]
+    candidates = {c.slug: c for c in _build(rows, stage="scoping")}
+    grid = candidates["i06-transmission-grid"]
+    assert grid.family == "inputs"
+    assert grid.scope_kind == "planned"
+    assert grid.stage_fit == STAGE_FIT_INPUTS["scoping"] == 1.0
+    assert grid.prior == PRIOR_INPUT_FIRST
+    assert candidates["i01-built-up-areas"].prior == PRIOR_REST
+    assert candidates["02-annual-energy-flows"].stage_fit < grid.stage_fit
+    late = {c.slug: c for c in _build(rows, stage="post-oracle")}
+    assert late["i06-transmission-grid"].stage_fit == STAGE_FIT_INPUTS["post-oracle"]
+
+
+def test_input_plots_stay_out_unless_wanted_and_drawable() -> None:
+    rows = [
+        _row("02-annual-energy-flows"),
+        _input("i06-transmission-grid"),
+        _input("i02-wind-capacity-factor-cells", solved=False),
+    ]
+    assert [c.slug for c in _build(rows, networks=[], with_inputs=True)] == [
+        "i06-transmission-grid"
+    ]
+    assert [c.slug for c in _build(rows, with_inputs=False)] == [
+        "02-annual-energy-flows"
+    ]
+
+
+def test_an_input_plots_inputs_are_the_countries() -> None:
+    open_ = _build(
+        [_input("i05-existing-power-plants")],
+        specs_text="schema_version: 1\nkeys:\n  topic_card: {value: x}\n",
+    )
+    assert open_[0].inputs_open == 1.0
+    settled = _build(
+        [_input("i05-existing-power-plants")],
+        specs_text="schema_version: 1\nkeys:\n  countries: {value: [ES, PT]}\n",
+    )
+    assert settled[0].inputs_open == 0.0

@@ -287,6 +287,6 @@ async def test_every_bob_tool_mention_is_one_bob_can_call() -> None:
 
 
 async def test_the_figure_notice_shows_only_when_figures_are_possible() -> None:
-    notice = "The app may attach one results figure beneath your reply"
+    notice = "The app may attach one figure beneath your reply"
     assert notice in await _instructions(bare_deps(figures_possible=True))
     assert notice not in await _instructions(bare_deps())

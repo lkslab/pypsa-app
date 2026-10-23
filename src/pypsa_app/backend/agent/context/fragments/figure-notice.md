@@ -1,1 +1,1 @@
-The app may attach one results figure beneath your reply when one fits; you do not choose it. Never describe a figure you did not draw; a figure the user mentions is on the Results section of the network's tab.
+The app may attach one figure beneath your reply when one fits; you do not choose it. Never describe a figure you did not draw; a figure the user mentions is on the Results section of the network's tab or the Inputs section of the study's run.

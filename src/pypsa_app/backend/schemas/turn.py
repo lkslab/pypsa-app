@@ -99,6 +99,24 @@ class ProjectNetwork(BaseModel):
     board: list[str] = Field(default_factory=list)
 
 
+class StudyInputs(BaseModel):
+    """The input plots of a study's Inputs scope as Bob reads them
+    (lkslab/pypsa-app#496): the scope, the countries its maps frame, the
+    plots the store can draw, those on the board, and the ones waiting."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scope_kind: Literal["planned", "run"]
+    row_head: str
+    """The `show_plots` row id before `#<slug>`."""
+    name: str
+    countries: list[str] | None = None
+    plots: list[str] = Field(default_factory=list)
+    board: list[str] = Field(default_factory=list)
+    waiting: list[str] = Field(default_factory=list)
+    """`<slug>: <reason>` for each plot the store cannot draw yet."""
+
+
 class ProjectDirInfo(ExecProject):
     workflow_url: str | None = None
     # Where the project's workflow clone stands at turn start, the backend's
@@ -120,6 +138,8 @@ class ProjectDirInfo(ExecProject):
     # percall seam's contract (every path readable) by filtering the missing.
     networks: list[ProjectNetwork] = Field(default_factory=list)  # type: ignore[assignment]
     specs: str | None = None
+    # A study session's input plots, None outside a study.
+    inputs: StudyInputs | None = None
 
     def record_paths(self) -> list[Path]:
         """The project's network records, as host paths for a VM's

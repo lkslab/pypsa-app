@@ -10,12 +10,14 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, NamedTuple
 
+from sqlalchemy import delete
+
 from pypsa_app.backend import jobs
 from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.models import ProjectRole, Run, RunStatus
+from pypsa_app.backend.models import BoardChart, ProjectRole, Run, RunStatus
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services.runs import backend_registry
@@ -154,6 +156,12 @@ def delete_run(db: Session, run: Run, registry: BackendRegistry) -> MessageRespo
     _best_effort_backend_delete(run, registry)
     delete_run_storage(run.id)
 
+    # The run's Inputs board goes with it (lkslab/pypsa-app#496).
+    db.execute(
+        delete(BoardChart).where(
+            BoardChart.scope_kind == "run", BoardChart.scope_id == str(run.id)
+        )
+    )
     db.delete(run)
     db.commit()
     return MessageResponse(message="Run removed")

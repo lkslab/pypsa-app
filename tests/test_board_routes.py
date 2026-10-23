@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.boards import router
 from pypsa_app.backend.kernel.workdir import read_report_file
 from pypsa_app.backend.models import ProjectRole
+from pypsa_app.backend.schemas.boards import BoardScope
 from pypsa_app.backend.services.charts.board import (
     BoardEntryNotFoundError,
     add_entries,
@@ -86,7 +87,7 @@ def test_the_ledger_route_lists_every_plot(
     app: FastAPI, owner: User, project: Project, path: str
 ) -> None:
     r = _client(app, owner).get(
-        f"/projects/{project.id}/networks/ledger", params={"path": path}
+        f"/projects/{project.id}/ledger", params={"kind": "network", "id": path}
     )
     assert r.status_code == 200, r.text
     rows = r.json()
@@ -103,7 +104,8 @@ def test_the_ledger_route_404s_an_unknown_network(
     app: FastAPI, owner: User, project: Project
 ) -> None:
     r = _client(app, owner).get(
-        f"/projects/{project.id}/networks/ledger", params={"path": "networks/no.record"}
+        f"/projects/{project.id}/ledger",
+        params={"kind": "network", "id": "networks/no.record"},
     )
     assert r.status_code == 404
 
@@ -117,7 +119,7 @@ def test_an_unavailable_row_refuses_before_any_write(
     rel = add_record_network(project, "networks/raw.record", dispatch_network())
     with pytest.raises(ChartRenderError, match=UNSOLVED):
         _item(project, rel, SANKEY)
-    assert list_board(db, project, rel) == []
+    assert list_board(db, project, BoardScope(kind="network", id=rel)) == []
 
 
 def test_entries_land_in_order_and_never_twice(
@@ -133,7 +135,7 @@ def test_entries_land_in_order_and_never_twice(
         origin="ranked",
         message_id=None,
     )
-    board = list_board(db, project, path)
+    board = list_board(db, project, BoardScope(kind="network", id=path))
     assert [e.slug for e in board] == [SANKEY, TREEMAP]
     assert [e.position for e in board] == [0, 1]
     assert second[1].id == first[0].id
@@ -141,7 +143,9 @@ def test_entries_land_in_order_and_never_twice(
     assert board[0].title == "Annual energy flows — opt"
     assert board[0].gist.endswith(".")
     assert board[0].fingerprint == fingerprint(_item(project, path, SANKEY).definition)
-    current, older = board_slugs(db, project, path, board[0].record_version_drawn)
+    current, older = board_slugs(
+        db, project, BoardScope(kind="network", id=path), board[0].version_drawn
+    )
     assert current == {SANKEY, TREEMAP}
     assert older == set()
 
@@ -163,7 +167,7 @@ def test_an_adjusted_chart_replaces_its_entry_in_place(
     assert adjusted.definition.query["threshold"] == 0.05
 
     (new,) = add_entries(db, project, [adjusted], origin="adjusted", message_id=None)
-    board = list_board(db, project, path)
+    board = list_board(db, project, BoardScope(kind="network", id=path))
     assert [e.id for e in board] == [new.id, treemap.id]
     assert new.position == 0
     assert new.fingerprint != sankey.fingerprint
@@ -172,7 +176,7 @@ def test_an_adjusted_chart_replaces_its_entry_in_place(
 def test_a_bad_override_refuses(db: Session, project: Project, path: str) -> None:
     with pytest.raises(ChartRenderError):
         _item(project, path, PRICES, query={"metric": "no-such-metric"})
-    assert list_board(db, project, path) == []
+    assert list_board(db, project, BoardScope(kind="network", id=path)) == []
 
 
 # the board routes
@@ -182,7 +186,9 @@ def test_the_board_route_reads_in_order(
     app: FastAPI, db: Session, owner: User, project: Project, path: str
 ) -> None:
     client = _client(app, owner)
-    empty = client.get(f"/projects/{project.id}/networks/board", params={"path": path})
+    empty = client.get(
+        f"/projects/{project.id}/board", params={"kind": "network", "id": path}
+    )
     assert empty.status_code == 200, empty.text
     assert empty.json() == []
 
@@ -193,7 +199,9 @@ def test_the_board_route_reads_in_order(
         origin="seeded",
         message_id=None,
     )
-    r = client.get(f"/projects/{project.id}/networks/board", params={"path": path})
+    r = client.get(
+        f"/projects/{project.id}/board", params={"kind": "network", "id": path}
+    )
     body = r.json()
     assert [e["slug"] for e in body] == [TREEMAP, SANKEY]
     assert body[0]["directive"].startswith("::chart{source=")
@@ -222,7 +230,9 @@ def test_send_to_report_appends_once_and_stamps(
     assert again.status_code == 200
     assert uuid.UUID(again.json()["report_id"]) == report_id
     assert read_report_file(project, report_id).count("::chart{") == 1
-    shown = client.get(f"/projects/{project.id}/networks/board", params={"path": path})
+    shown = client.get(
+        f"/projects/{project.id}/board", params={"kind": "network", "id": path}
+    )
     assert shown.json()[0]["sent_to_report_at"] is not None
 
 
@@ -237,7 +247,7 @@ def test_delete_takes_the_entry_off_the_board(
     assert r.status_code == 200, r.text
     assert (
         client.get(
-            f"/projects/{project.id}/networks/board", params={"path": path}
+            f"/projects/{project.id}/board", params={"kind": "network", "id": path}
         ).json()
         == []
     )
@@ -255,7 +265,7 @@ def test_a_viewer_reads_but_never_writes(
     client = _client(app, viewer)
     assert (
         client.get(
-            f"/projects/{project.id}/networks/board", params={"path": path}
+            f"/projects/{project.id}/board", params={"kind": "network", "id": path}
         ).status_code
         == 200
     )

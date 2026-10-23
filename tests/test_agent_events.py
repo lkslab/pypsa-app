@@ -163,14 +163,16 @@ def test_ref_parts_draw_one_card_per_shown_plot() -> None:
         "entries": [
             {
                 "entry_id": str(one),
-                "network_path": "networks/a.record",
+                "scope_kind": "network",
+                "scope_id": "networks/a.record",
                 "slug": "02-annual-energy-flows",
                 "title": "Annual energy flows — a",
                 "gist": "Where the energy goes.",
             },
             {
                 "entry_id": str(two),
-                "network_path": "networks/a.record",
+                "scope_kind": "network",
+                "scope_id": "networks/a.record",
                 "slug": None,
                 "title": "System cost treemap — a",
                 "gist": "Where the cost goes.",
@@ -182,7 +184,8 @@ def test_ref_parts_draw_one_card_per_shown_plot() -> None:
         ChartRefPart(
             type="chart-ref",
             project_id=project_id,
-            network_path="networks/a.record",
+            scope_kind="network",
+            scope_id="networks/a.record",
             entry_id=one,
             title="Annual energy flows — a",
             gist="Where the energy goes.",
@@ -190,7 +193,8 @@ def test_ref_parts_draw_one_card_per_shown_plot() -> None:
         ChartRefPart(
             type="chart-ref",
             project_id=project_id,
-            network_path="networks/a.record",
+            scope_kind="network",
+            scope_id="networks/a.record",
             entry_id=two,
             title="System cost treemap — a",
             gist="Where the cost goes.",

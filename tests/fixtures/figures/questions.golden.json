@@ -2,7 +2,7 @@
   {
     "pick": {
       "type": "choice",
-      "instructions": "Which single figure, if any, would the user most want to see beside the next reply? The candidates are listed in the state by alias with the network they draw and the question they answer. Choose `none` when no figure belongs beside this reply, or when it is better to wait.",
+      "instructions": "Which single figure, if any, would the user most want to see beside the next reply? The candidates are listed in the state by alias with what they draw on (a network, or the study's planned run or run) and the question they answer. Choose `none` when no figure belongs beside this reply, or when it is better to wait.",
       "options": [
         "f1",
         "f2",

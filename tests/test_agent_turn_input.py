@@ -186,6 +186,7 @@ def test_build_turn_input_project_maps_fields(
         "workflow_error": None,
         "networks": [],
         "specs": None,
+        "inputs": None,
         "live_run_id": None,
     }
 
@@ -477,6 +478,7 @@ def test_build_turn_input_passes_the_session_project(
         "workflow_error": None,
         "networks": [],
         "specs": None,
+        "inputs": None,
         "live_run_id": None,
     }
 

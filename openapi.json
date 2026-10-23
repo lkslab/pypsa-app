@@ -1256,7 +1256,7 @@
     "type": "object"
    },
    "BoardEntry": {
-    "description": "One chart on a network's Results board.",
+    "description": "One chart on a board.",
     "properties": {
      "created_at": {
       "format": "date-time",
@@ -1295,10 +1295,6 @@
       ],
       "title": "Message Id"
      },
-     "network_path": {
-      "title": "Network Path",
-      "type": "string"
-     },
      "origin": {
       "enum": [
        "seeded",
@@ -1318,8 +1314,17 @@
       "title": "Project Id",
       "type": "string"
      },
-     "record_version_drawn": {
-      "title": "Record Version Drawn",
+     "scope_id": {
+      "title": "Scope Id",
+      "type": "string"
+     },
+     "scope_kind": {
+      "enum": [
+       "network",
+       "run",
+       "planned"
+      ],
+      "title": "Scope Kind",
       "type": "string"
      },
      "sent_to_report_at": {
@@ -1348,19 +1353,24 @@
      "title": {
       "title": "Title",
       "type": "string"
+     },
+     "version_drawn": {
+      "title": "Version Drawn",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "project_id",
-     "network_path",
+     "scope_kind",
+     "scope_id",
      "position",
      "definition",
      "fingerprint",
      "title",
      "gist",
      "origin",
-     "record_version_drawn",
+     "version_drawn",
      "created_at",
      "directive"
     ],
@@ -1797,7 +1807,7 @@
     "type": "object"
    },
    "ChartRefPart": {
-    "description": "A chart a turn put on a network's Results board: the chat shows a\ncompact card that opens the network tab on Results and scrolls to it\n(lkslab/pypsa-app#495).",
+    "description": "A chart a turn put on a board: the chat shows a compact card that\nopens the board's tab (a network's Results, a run's or planned run's\nInputs) and scrolls to it (lkslab/pypsa-app#495, #496).",
     "properties": {
      "entry_id": {
       "format": "uuid",
@@ -1808,13 +1818,22 @@
       "title": "Gist",
       "type": "string"
      },
-     "network_path": {
-      "title": "Network Path",
-      "type": "string"
-     },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
+      "type": "string"
+     },
+     "scope_id": {
+      "title": "Scope Id",
+      "type": "string"
+     },
+     "scope_kind": {
+      "enum": [
+       "network",
+       "run",
+       "planned"
+      ],
+      "title": "Scope Kind",
       "type": "string"
      },
      "title": {
@@ -1830,7 +1849,8 @@
     "required": [
      "type",
      "project_id",
-     "network_path",
+     "scope_kind",
+     "scope_id",
      "entry_id",
      "title",
      "gist"
@@ -2888,6 +2908,15 @@
    "LedgerPlot": {
     "description": "The catalogue plot a ledger row stands for.",
     "properties": {
+     "family": {
+      "default": "results",
+      "enum": [
+       "results",
+       "inputs"
+      ],
+      "title": "Family",
+      "type": "string"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -2915,7 +2944,7 @@
     "type": "object"
    },
    "LedgerRow": {
-    "description": "One (network, catalogue plot) pair: drawable with `definition`, or not,\nwith the catalogue's reason. `row_id` is `<network path>#<plot slug>`.",
+    "description": "One (scope, catalogue plot) pair: drawable with `definition`, or not,\nwith the reason. `row_id` is `<network path>#<plot slug>` for a results\nplot and `inputs/<scope kind>/<scope id>#<plot slug>` for an input plot.\n`version` is what the chart draws from: the record version, or the\ndataset version of an input plot.",
     "properties": {
      "available": {
       "title": "Available",
@@ -2932,7 +2961,14 @@
       ]
      },
      "network": {
-      "$ref": "#/components/schemas/LedgerNetwork"
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LedgerNetwork"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "plot": {
       "$ref": "#/components/schemas/LedgerPlot"
@@ -2948,23 +2984,80 @@
       ],
       "title": "Reason"
      },
-     "record_version": {
-      "title": "Record Version",
-      "type": "string"
-     },
      "row_id": {
       "title": "Row Id",
+      "type": "string"
+     },
+     "scope": {
+      "$ref": "#/components/schemas/LedgerScope"
+     },
+     "version": {
+      "title": "Version",
       "type": "string"
      }
     },
     "required": [
      "row_id",
-     "network",
+     "scope",
      "plot",
      "available",
-     "record_version"
+     "version"
     ],
     "title": "LedgerRow",
+    "type": "object"
+   },
+   "LedgerScope": {
+    "description": "A ledger row's scope, named for the reader; an input row also carries\nthe countries its map frames and the weather cutout it reads.",
+    "properties": {
+     "countries": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Countries"
+     },
+     "cutout": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cutout"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "network",
+       "run",
+       "planned"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "id",
+     "name"
+    ],
+    "title": "LedgerScope",
     "type": "object"
    },
    "ListMeta": {
@@ -4450,6 +4543,56 @@
      "role_permissions"
     ],
     "title": "PermissionsResponse",
+    "type": "object"
+   },
+   "PlannedRun": {
+    "description": "A study session's run before it is submitted: what the Runs list shows\nwhile the study scopes, with the countries its maps frame.",
+    "properties": {
+     "countries": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Countries"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+     },
+     "stage": {
+      "enum": [
+       "scoping",
+       "pre-bundle",
+       "post-oracle"
+      ],
+      "title": "Stage",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id",
+     "name",
+     "stage",
+     "created_at"
+    ],
+    "title": "PlannedRun",
     "type": "object"
    },
    "ProjectContentsResponse": {
@@ -11581,6 +11724,85 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/board": {
+   "get": {
+    "description": "The scope's board, top first.",
+    "operationId": "get_board_api_v1_projects__project_id__board_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "What the board belongs to: network, run or planned",
+      "in": "query",
+      "name": "kind",
+      "required": true,
+      "schema": {
+       "description": "What the board belongs to: network, run or planned",
+       "enum": [
+        "network",
+        "run",
+        "planned"
+       ],
+       "title": "Kind",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network's record path, the run id or the session id",
+      "in": "query",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "description": "The network's record path, the run id or the session id",
+       "maxLength": 1024,
+       "minLength": 1,
+       "title": "Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/BoardEntry"
+         },
+         "title": "Response Get Board Api V1 Projects  Project Id  Board Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Board",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/boards/{entry_id}": {
    "delete": {
     "description": "Take the entry off its board.",
@@ -11855,6 +12077,85 @@
      }
     },
     "summary": "Get Project Contents",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/ledger": {
+   "get": {
+    "description": "Every plot the scope can show, drawable or why not. An input plot\nwhose dataset the store lacks queues its fetch.",
+    "operationId": "get_ledger_api_v1_projects__project_id__ledger_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "What the board belongs to: network, run or planned",
+      "in": "query",
+      "name": "kind",
+      "required": true,
+      "schema": {
+       "description": "What the board belongs to: network, run or planned",
+       "enum": [
+        "network",
+        "run",
+        "planned"
+       ],
+       "title": "Kind",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network's record path, the run id or the session id",
+      "in": "query",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "description": "The network's record path, the run id or the session id",
+       "maxLength": 1024,
+       "minLength": 1,
+       "title": "Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/LedgerRow"
+         },
+         "title": "Response Get Ledger Api V1 Projects  Project Id  Ledger Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Ledger",
     "tags": [
      "projects"
     ]
@@ -12230,67 +12531,6 @@
     ]
    }
   },
-  "/api/v1/projects/{project_id}/networks/board": {
-   "get": {
-    "description": "The network's Results board, top first.",
-    "operationId": "get_network_board_api_v1_projects__project_id__networks_board_get",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "The network record's path inside the project's workdir",
-      "in": "query",
-      "name": "path",
-      "required": true,
-      "schema": {
-       "description": "The network record's path inside the project's workdir",
-       "title": "Path",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/BoardEntry"
-         },
-         "title": "Response Get Network Board Api V1 Projects  Project Id  Networks Board Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network Board",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
   "/api/v1/projects/{project_id}/networks/components/{component_name}": {
    "get": {
     "description": "One page of a component's static table, read straight from the record.\n\nNo network is built for this. The record answers the page out of parquet.",
@@ -12555,67 +12795,6 @@
      }
     },
     "summary": "Export Network",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
-  "/api/v1/projects/{project_id}/networks/ledger": {
-   "get": {
-    "description": "Every catalogue plot over the network at `path`, drawable or why not.",
-    "operationId": "get_network_ledger_api_v1_projects__project_id__networks_ledger_get",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "The network record's path inside the project's workdir",
-      "in": "query",
-      "name": "path",
-      "required": true,
-      "schema": {
-       "description": "The network record's path inside the project's workdir",
-       "title": "Path",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/LedgerRow"
-         },
-         "title": "Response Get Network Ledger Api V1 Projects  Project Id  Networks Ledger Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network Ledger",
     "tags": [
      "projects"
     ]
@@ -13250,6 +13429,60 @@
      }
     },
     "summary": "Upload Network From Url",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/planned-run": {
+   "get": {
+    "description": "The run the project's open study is planning, before it is submitted;\nnull when no study is open or its run is out.",
+    "operationId": "get_planned_run_api_v1_projects__project_id__planned_run_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/PlannedRun"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Response Get Planned Run Api V1 Projects  Project Id  Planned Run Get"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Planned Run",
     "tags": [
      "projects"
     ]

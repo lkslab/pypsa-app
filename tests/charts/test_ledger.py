@@ -73,7 +73,7 @@ def test_an_unsolved_record_lists_every_plot_with_its_reason(project: Project) -
     assert sankey.reason == UNSOLVED
     assert sankey.definition is None
     assert all(r.plot.role.endswith(".") for r in rows)
-    assert all(r.record_version for r in rows)
+    assert all(r.version for r in rows)
 
 
 def test_a_solved_record_offers_definitions(project: Project) -> None:

@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0062
+Revision ID: 0063
 Revises:
-Create Date: 2026-10-23 17:48:46.698023
+Create Date: 2026-10-23 22:29:57.376893
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0062"
+revision: str = "0063"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -601,6 +601,50 @@ def upgrade() -> None:
         op.f("ix_agent_runs_session_id"), "agent_runs", ["session_id"], unique=False
     )
     op.create_table(
+        "board_charts",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("scope_kind", sa.String(length=16), nullable=False),
+        sa.Column("scope_id", sa.Text(), nullable=False),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.Column("definition", sa.JSON(), nullable=False),
+        sa.Column("fingerprint", sa.String(length=64), nullable=False),
+        sa.Column("slug", sa.String(length=64), nullable=True),
+        sa.Column("title", sa.String(length=255), nullable=False),
+        sa.Column("gist", sa.Text(), nullable=False),
+        sa.Column("origin", sa.String(length=16), nullable=False),
+        sa.Column("message_id", sa.Uuid(), nullable=True),
+        sa.Column("version_drawn", sa.String(length=255), nullable=False),
+        sa.Column("sent_to_report_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["message_id"], ["agent_messages.id"], ondelete="SET NULL"
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint(
+            "project_id",
+            "scope_kind",
+            "scope_id",
+            "fingerprint",
+            name="uq_board_charts_fingerprint",
+        ),
+    )
+    op.create_index(
+        "ix_board_charts_board",
+        "board_charts",
+        ["project_id", "scope_kind", "scope_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_board_charts_message_id"), "board_charts", ["message_id"], unique=False
+    )
+    op.create_table(
         "feedback",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
@@ -675,51 +719,6 @@ def upgrade() -> None:
         op.f("ix_figure_decisions_session_id"),
         "figure_decisions",
         ["session_id"],
-        unique=False,
-    )
-    op.create_table(
-        "network_charts",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("project_id", sa.Uuid(), nullable=False),
-        sa.Column("network_path", sa.Text(), nullable=False),
-        sa.Column("position", sa.Integer(), nullable=False),
-        sa.Column("definition", sa.JSON(), nullable=False),
-        sa.Column("fingerprint", sa.String(length=64), nullable=False),
-        sa.Column("slug", sa.String(length=64), nullable=True),
-        sa.Column("title", sa.String(length=255), nullable=False),
-        sa.Column("gist", sa.Text(), nullable=False),
-        sa.Column("origin", sa.String(length=16), nullable=False),
-        sa.Column("message_id", sa.Uuid(), nullable=True),
-        sa.Column("record_version_drawn", sa.String(length=64), nullable=False),
-        sa.Column("sent_to_report_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(
-            ["message_id"], ["agent_messages.id"], ondelete="SET NULL"
-        ),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint(
-            "project_id",
-            "network_path",
-            "fingerprint",
-            name="uq_network_charts_fingerprint",
-        ),
-    )
-    op.create_index(
-        "ix_network_charts_board",
-        "network_charts",
-        ["project_id", "network_path"],
-        unique=False,
-    )
-    op.create_index(
-        op.f("ix_network_charts_message_id"),
-        "network_charts",
-        ["message_id"],
         unique=False,
     )
     op.create_table(

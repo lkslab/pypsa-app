@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import NetworkChart
+    from pypsa_app.backend.models import BoardChart
     from pypsa_app.backend.schemas.boards import ChartOrigin
     from pypsa_app.backend.schemas.decision import DecisionAnswer
     from pypsa_app.backend.services.agent.figures.candidates import Candidate
@@ -93,6 +93,9 @@ class RankRequest:
     constants: GateConstants = DEFAULT_CONSTANTS
     user_asked: bool = False
     new_network: bool = False
+    with_inputs: bool = True
+    """Whether the study's input plots compete (a turn, the countries
+    settling); a network's seed and a finished run are about results."""
 
 
 @dataclass(frozen=True)
@@ -121,8 +124,8 @@ class Plan:
 class Committed:
     """What a decision put on the boards."""
 
-    entries: list[NetworkChart]
-    ref: NetworkChart | None
+    entries: list[BoardChart]
+    ref: BoardChart | None
     decision_id: UUID
 
 
@@ -220,6 +223,7 @@ async def plan_figures(request: RankRequest) -> Plan:
         stage=inputs.stage,
         specs_text=inputs.specs_text,
         networks=list(request.networks) if request.networks is not None else None,
+        with_inputs=request.with_inputs,
     )
     if not candidates:
         return _empty_plan(request, inputs, "no_candidates")
@@ -304,9 +308,9 @@ def commit_figures(
         _note_mention(db, project, plan)
         mark_ignored(db, request.session_id)
     origin: ChartOrigin = "seeded" if request.mode == "seed" else "ranked"
-    entries: list[NetworkChart] = []
+    entries: list[BoardChart] = []
     fired_log: list[FiredEntry] = []
-    ref: NetworkChart | None = None
+    ref: BoardChart | None = None
     for fired in plan.fired:
         item = plan.items.get(fired.row_id)
         if item is None:
@@ -341,8 +345,19 @@ def commit_figures(
         fired=fired_log,
         cost=plan.cost,
         skipped=plan.skipped,
+        window=_window(plan),
     )
     return Committed(entries=entries, ref=ref, decision_id=decision.id)
+
+
+def _window(plan: Plan) -> list[str] | None:
+    """The countries the plan's input plots framed, empty for the default
+    countries, None when the decision weighed no input plot."""
+    if plan.inputs is None or plan.inputs.study_scope is None:
+        return None
+    if not plan.request.with_inputs:
+        return None
+    return list(plan.inputs.study_scope.countries or [])
 
 
 def commit_plan(plan: Plan, *, suppress_ref: bool = False) -> Committed:

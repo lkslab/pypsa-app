@@ -19,13 +19,13 @@ from pypsa_app.backend.services.reports.report import append_report
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import NetworkChart, Project
+    from pypsa_app.backend.models import BoardChart, Project
 
 __all__ = ["send_to_report"]
 
 
 def send_to_report(
-    db: Session, project: Project, entry: NetworkChart
+    db: Session, project: Project, entry: BoardChart
 ) -> BoardSentResponse:
     """Append the entry's chart to the Project report, once.
 

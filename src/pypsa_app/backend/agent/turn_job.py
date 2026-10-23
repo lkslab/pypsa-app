@@ -196,7 +196,8 @@ async def _figures(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
             "entries": [
                 {
                     "entry_id": str(ref.id),
-                    "network_path": ref.network_path,
+                    "scope_kind": ref.scope_kind,
+                    "scope_id": ref.scope_id,
                     "title": ref.title,
                     "gist": ref.gist,
                 }

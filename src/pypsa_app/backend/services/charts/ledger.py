@@ -1,11 +1,14 @@
-"""The chart ledger: every catalogue plot over every ready network of a
-project, each row drawable or not with the catalogue's reason.
+"""The chart ledger: every plot a scope can show, each row drawable or not
+with the reason.
 
-Rows are computed, never stored: the record profile is cached per record
-state and the catalogue is pure over it, so a ledger is a cheap function of
-the project's records. The agent names a row by its id,
-`<network path>#<plot slug>`, when it asks for a plot; the ranker scores rows;
-the Results board keeps the ones that were drawn (lkslab/pypsa-app#495).
+A network's rows are the results catalogue over its record
+(lkslab/pypsa-app#495): computed, never stored, since the record profile is
+cached per record state and the catalogue is pure over it. A run's or a
+planned run's rows are the input catalogue (#496), drawable when the app's
+dataset store holds the dataset at the version the pinned workflow asks for.
+The agent names a row by its id when it asks for a plot (`<network path>#
+<plot slug>`, `inputs/<run|planned>/<id>#<plot slug>`); the ranker scores
+rows; the boards keep the ones that were drawn.
 """
 
 from __future__ import annotations
@@ -15,24 +18,47 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.kernel.record import record_version
 from pypsa_app.backend.kernel.workdir import NetworkNotFoundError
-from pypsa_app.backend.schemas.boards import LedgerNetwork, LedgerPlot, LedgerRow
+from pypsa_app.backend.schemas.boards import (
+    LedgerNetwork,
+    LedgerPlot,
+    LedgerRow,
+    LedgerScope,
+)
 from pypsa_app.backend.services.charts.catalogue import PLOTS, Plot, catalogue
+from pypsa_app.backend.services.charts.inputs.catalogue import (
+    INPUT_PLOTS,
+    input_definition,
+)
 from pypsa_app.backend.services.charts.profile import record_profile
+from pypsa_app.backend.services.datasets.errors import DatasetError
+from pypsa_app.backend.services.datasets.registry import dataset_spec
+from pypsa_app.backend.services.datasets.store import dataset_state
+from pypsa_app.backend.services.datasets.versions import (
+    PinnedDefaults,
+    pinned_defaults,
+    resolve_version,
+)
 from pypsa_app.backend.services.networks.store import (
     require_network,
     scan_project_networks,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
     from pathlib import Path
 
     from pypsa_app.backend.models import Project
     from pypsa_app.backend.schemas.network import NetworkEntry
 
 __all__ = [
+    "INPUT_ROW_PREFIX",
     "LedgerRowNotFoundError",
+    "input_ledger",
+    "input_row_prefix",
+    "is_input_row",
     "ledger_for_path",
     "network_ledger",
+    "network_scope",
     "plot_by_slug",
     "project_ledger",
     "record_rows",
@@ -42,6 +68,7 @@ __all__ = [
 ]
 
 _SEPARATOR = "#"
+INPUT_ROW_PREFIX = "inputs/"
 
 
 class LedgerRowNotFoundError(NotFoundError):
@@ -65,6 +92,21 @@ def split_row_id(value: str) -> tuple[str, str]:
     return path, slug
 
 
+def input_row_prefix(scope: LedgerScope) -> str:
+    """The row id head of a run's or planned run's input plots."""
+    return f"{INPUT_ROW_PREFIX}{scope.kind}/{scope.id}"
+
+
+def is_input_row(value: str) -> bool:
+    """Whether a row id names an input plot."""
+    return value.startswith(INPUT_ROW_PREFIX)
+
+
+def network_scope(path: str, name: str) -> LedgerScope:
+    """The scope of a network's Results board."""
+    return LedgerScope(kind="network", id=path, name=name)
+
+
 def plot_by_slug(slug: str) -> Plot | None:
     """The catalogue plot with `slug`, or None."""
     return next((p for p in PLOTS if p.slug == slug), None)
@@ -83,12 +125,14 @@ def network_ledger(project: Project, entry: NetworkEntry) -> list[LedgerRow]:
         solved=profile.solved,
         horizon=profile.horizon,
     )
+    scope = network_scope(entry.path, entry.name)
     rows: list[LedgerRow] = []
     for item in catalogue(profile, entry.path):
         plot = item.plot
         rows.append(
             LedgerRow(
                 row_id=row_id(entry.path, plot.slug),
+                scope=scope,
                 network=network,
                 plot=LedgerPlot(
                     slug=plot.slug, number=plot.number, name=plot.name, role=plot.role
@@ -96,7 +140,7 @@ def network_ledger(project: Project, entry: NetworkEntry) -> list[LedgerRow]:
                 available=item.definition is not None,
                 reason=item.skipped,
                 definition=item.definition,
-                record_version=version,
+                version=version,
             )
         )
     return rows
@@ -118,6 +162,7 @@ def record_rows(record_dir: Path, path: str, name: str) -> list[LedgerRow]:
     return [
         LedgerRow(
             row_id=row_id(path, item.plot.slug),
+            scope=network_scope(path, name),
             network=network,
             plot=LedgerPlot(
                 slug=item.plot.slug,
@@ -128,7 +173,7 @@ def record_rows(record_dir: Path, path: str, name: str) -> list[LedgerRow]:
             available=item.definition is not None,
             reason=item.skipped,
             definition=item.definition,
-            record_version=version,
+            version=version,
         )
         for item in catalogue(profile, path)
     ]
@@ -168,3 +213,62 @@ def resolve_row(project: Project, value: str) -> LedgerRow:
         if row.plot.slug == slug:
             return row
     raise LedgerRowNotFoundError(value)  # pragma: no cover - every slug has a row
+
+
+def _pinned() -> tuple[PinnedDefaults | None, str | None]:
+    try:
+        return pinned_defaults(), None
+    except DatasetError as exc:
+        return None, exc.detail
+
+
+def input_ledger(
+    scope: LedgerScope, *, fetching: Collection[tuple[str, str]] = ()
+) -> list[LedgerRow]:
+    """Every input plot for a run's or planned run's `scope`, in catalogue
+    order: drawable when the store holds its dataset at the pinned version
+    (the scope's cutout for a weather-cell plot), else with the reason.
+    `fetching` names the (dataset, version) pairs a fetch holds."""
+    defaults, unreadable = _pinned()
+    prefix = input_row_prefix(scope)
+    rows: list[LedgerRow] = []
+    for plot in INPUT_PLOTS:
+        spec = dataset_spec(plot.dataset)
+        assert spec is not None  # noqa: S101 - every input plot names a kept dataset
+        version: str | None = None
+        reason = unreadable
+        if defaults is not None:
+            try:
+                version = resolve_version(
+                    spec, scope.cutout if spec.synthetic else None, defaults
+                )
+            except DatasetError as exc:
+                reason = exc.detail
+        available = False
+        if version is not None:
+            state = dataset_state(
+                plot.dataset, version, fetching=(plot.dataset, version) in fetching
+            )
+            available, reason = state.present, state.reason
+        rows.append(
+            LedgerRow(
+                row_id=f"{prefix}{_SEPARATOR}{plot.slug}",
+                scope=scope,
+                plot=LedgerPlot(
+                    slug=plot.slug,
+                    number=plot.number,
+                    name=plot.name,
+                    role=plot.role,
+                    family="inputs",
+                ),
+                available=available,
+                reason=None if available else reason,
+                definition=(
+                    input_definition(plot, scope.countries, scope.cutout)
+                    if available
+                    else None
+                ),
+                version=f"{plot.dataset}:{version or 'unknown'}",
+            )
+        )
+    return rows

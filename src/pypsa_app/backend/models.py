@@ -331,32 +331,38 @@ class ProjectMember(Base):
     user: Mapped["User"] = relationship(foreign_keys=[user_id])
 
 
-class NetworkChart(Base):
-    """One chart on a network's Results board (lkslab/pypsa-app#495).
+class BoardChart(Base):
+    """One chart on a board (lkslab/pypsa-app#495, #496).
 
-    The board is per project and network record path, ordered by `position`.
-    `fingerprint` hashes the canonical chart definition, so the same chart is
-    never on a board twice; an adjusted chart is a new row at the old row's
-    position. `record_version_drawn` is the record version the chart was last
-    rendered against, so a re-converted network re-draws in place.
+    A board belongs to a scope: a network record (`scope_kind` network, the
+    record path; its Results section), a run (the run id) or a study
+    session's planned run (the session id; their Inputs section). It is
+    ordered by `position`. `fingerprint` hashes the canonical chart
+    definition, so the same chart is never on a board twice; an adjusted
+    chart is a new row at the old row's position. `version_drawn` is what the
+    chart was last rendered against (the record version, or an input plot's
+    dataset version), so a re-converted network re-draws in place.
     """
 
-    __tablename__ = "network_charts"
+    __tablename__ = "board_charts"
     __table_args__ = (
         UniqueConstraint(
             "project_id",
-            "network_path",
+            "scope_kind",
+            "scope_id",
             "fingerprint",
-            name="uq_network_charts_fingerprint",
+            name="uq_board_charts_fingerprint",
         ),
-        Index("ix_network_charts_board", "project_id", "network_path"),
+        Index("ix_board_charts_board", "project_id", "scope_kind", "scope_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
-    network_path: Mapped[str] = mapped_column(Text, nullable=False)
+    # network | run | planned; plain string like the agent statuses.
+    scope_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    scope_id: Mapped[str] = mapped_column(Text, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     definition: Mapped[Any] = mapped_column(JSON, nullable=False)
     fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -371,7 +377,7 @@ class NetworkChart(Base):
     message_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_messages.id", ondelete="SET NULL"), index=True, default=None
     )
-    record_version_drawn: Mapped[str] = mapped_column(String(64), nullable=False)
+    version_drawn: Mapped[str] = mapped_column(String(255), nullable=False)
     sent_to_report_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False

@@ -132,6 +132,7 @@ def _seed_figures(payload: dict[str, Any]) -> dict[str, Any]:
                 decider=decider,
                 provider=provider,
                 trigger=f"network {path} arrived",
+                with_inputs=False,
             )
         )
     )

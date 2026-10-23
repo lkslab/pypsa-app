@@ -38,6 +38,7 @@ from pypsa_app.backend.services.agent.figures.gate import (
     score,
 )
 from pypsa_app.backend.services.agent.figures.questions import build_questions
+from pypsa_app.backend.services.agent.figures.rows import candidate_input
 from pypsa_app.backend.services.charts.board import fingerprint
 from pypsa_app.backend.services.charts.ledger import record_rows
 
@@ -142,21 +143,7 @@ class ReplayResult:
 
 
 def _inputs(rows: Iterable[LedgerRow]) -> list[CandidateInput]:
-    return [
-        CandidateInput(
-            row_id=row.row_id,
-            slug=row.plot.slug,
-            name=row.plot.name,
-            network_path=row.network.path,
-            network_name=row.network.name,
-            run_id=str(row.network.run_id) if row.network.run_id else None,
-            solved=row.available and row.network.solved,
-            role=row.plot.role,
-            fingerprint=fingerprint(row.definition) if row.definition else None,
-            record_version=row.record_version,
-        )
-        for row in rows
-    ]
+    return [candidate_input(row) for row in rows]
 
 
 def _history_before(messages: Sequence[Turn], turn: int) -> list[Turn]:
@@ -220,7 +207,7 @@ async def replay(
             topic_plot_ids=spec.topic_plot_ids,
             stage=spec.stage,
             specs_text=None,
-            networks=None if mode == "turn" else [r.network.path for r in spec.rows],
+            networks=None if mode == "turn" else [r.scope.id for r in spec.rows],
         )
         if not candidates:
             result.decisions.append({"turn": turn, "mode": mode, "skipped": "none"})
@@ -259,8 +246,8 @@ async def replay(
                 on_board.add(fingerprint(row.definition))
             board_lines.append(
                 BoardLine(
-                    title=f"{row.plot.name} — {row.network.name}",
-                    network_name=row.network.name,
+                    title=f"{row.plot.name} — {row.scope.name}",
+                    scope_name=row.scope.name,
                     origin="seeded" if mode == "seed" else "ranked",
                     turn_added=turn,
                 )

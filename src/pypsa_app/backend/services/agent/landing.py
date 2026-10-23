@@ -26,6 +26,7 @@ from sqlalchemy import func, select
 
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.models import AgentMessage, MessageStatus
+from pypsa_app.backend.schemas.boards import BoardScope
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
 from pypsa_app.backend.services.charts.board import board_slugs
 from pypsa_app.backend.services.charts.ledger import network_ledger
@@ -179,7 +180,8 @@ def project_networks(
             continue
         on_board: set[str] = set()
         if db is not None and entry.version is not None:
-            on_board, _ = board_slugs(db, project, entry.path, entry.version)
+            scope = BoardScope(kind="network", id=entry.path)
+            on_board, _ = board_slugs(db, project, scope, entry.version)
         infos.append(network_info(project, entry, since=since, board=sorted(on_board)))
     return infos
 

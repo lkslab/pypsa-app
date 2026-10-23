@@ -820,9 +820,27 @@ async def dispatch_staged(
 
     manifest["run_id"] = str(run.id)
     _write_manifest(project, session.id, submission, manifest)
+    _carry_over(db, project, session, run)
     return SubmittedBundle(
         run=run, submission=folded, manifest_path=staged.manifest_path
     )
+
+
+def _carry_over(db: Session, project: Project, session: AgentSession, run: Run) -> None:
+    """The planned run's Inputs board moves under the run; a failure there
+    never fails the dispatch (lkslab/pypsa-app#496)."""
+    # planned_run reads this module's bundle runs: imported here, not above.
+    from pypsa_app.backend.services.agent.planned_run import (  # noqa: PLC0415
+        carry_over,
+    )
+
+    try:
+        carry_over(db, project, session.id, run)
+    except Exception:
+        db.rollback()
+        logger.warning(
+            "the planned run's board did not move to run %s", run.id, exc_info=True
+        )
 
 
 async def submit_bundle(
@@ -876,7 +894,8 @@ def manifest_relpath(submission: int) -> str:
 # ── submissions in the database ──────────────────────────────────────────────
 
 
-def _session_bundle_runs(db: Session, session_id: uuid.UUID) -> list[Run]:
+def session_bundle_runs(db: Session, session_id: uuid.UUID) -> list[Run]:
+    """Every bundle run a session dispatched, oldest first."""
     return list(
         db.scalars(
             select(Run)
@@ -891,7 +910,7 @@ def submission_runs(db: Session, session_id: uuid.UUID, submission: int) -> list
     unless a submission was dispatched twice."""
     return [
         run
-        for run in _session_bundle_runs(db, session_id)
+        for run in session_bundle_runs(db, session_id)
         if (key := bundle_run_key(run.configfile or "")) is not None
         and key.submission == submission
     ]
@@ -905,7 +924,7 @@ def latest_settled_submission(db: Session, session_id: uuid.UUID) -> int | None:
     earlier settled one: the study's oracle is the newest complete set.
     """
     by_submission: dict[int, list[Run]] = {}
-    for run in _session_bundle_runs(db, session_id):
+    for run in session_bundle_runs(db, session_id):
         key = bundle_run_key(run.configfile or "")
         if key is not None:
             by_submission.setdefault(key.submission, []).append(run)
@@ -1458,6 +1477,7 @@ __all__ = [
     "oracle_run_ids",
     "preview_submission",
     "read_manifest",
+    "session_bundle_runs",
     "settle_bundle_run",
     "stage_for",
     "submission_runs",

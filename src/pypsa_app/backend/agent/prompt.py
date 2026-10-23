@@ -40,9 +40,11 @@ from pypsa_app.backend.schemas.turn import (
     ProjectDirInfo,
     ProjectNetwork,
     Stage,
+    StudyInputs,
     WorkflowStatus,
 )
 from pypsa_app.backend.services.charts.catalogue import PLOTS
+from pypsa_app.backend.services.charts.inputs.catalogue import INPUT_PLOTS
 
 _STAGE_FRAGMENTS: dict[Stage, str] = {
     "scoping": "stage-scoping",
@@ -154,6 +156,10 @@ PLOTS_HEADING = (
     "cannot be drawn for it:"
 )
 LEGEND_HEADING = "The catalogue, number, slug and what the plot answers:"
+INPUTS_HEADING = (
+    "Input plots of the study's {name} (row id `{head}#<slug>`), framed on "
+    "{countries}; they show on its Inputs section:"
+)
 
 
 def _number(slug: str) -> str:
@@ -187,12 +193,39 @@ def plots_text(networks: Sequence[ProjectNetwork]) -> list[str]:
     ]
 
 
+def input_roles_text() -> str:
+    """The input catalogue legend, one line per plot, off `INPUT_PLOTS`."""
+    return "\n".join(f"{p.slug}: {p.role}" for p in INPUT_PLOTS)
+
+
+def inputs_text(inputs: StudyInputs | None) -> list[str]:
+    """The input plots block of the landing text, empty outside a study."""
+    if inputs is None:
+        return []
+    countries = (
+        ", ".join(inputs.countries) if inputs.countries else "the default countries"
+    )
+    lines = [
+        INPUTS_HEADING.format(
+            name=inputs.name.lower(), head=inputs.row_head, countries=countries
+        ),
+        "- drawable: " + (" ".join(inputs.plots) or "none"),
+    ]
+    if inputs.board:
+        lines.append("- on the board: " + " ".join(inputs.board))
+    if inputs.waiting:
+        lines.append("- not drawable yet: " + "; ".join(inputs.waiting))
+    lines.append(input_roles_text())
+    return lines
+
+
 def landing_text(project: ProjectDirInfo) -> str:
     """The project as Bob finds it: its networks, the plots they can draw,
     the specs' settled keys and a State line saying how they got there."""
     lines = [TREE.render("landing-heading")]
     lines += [_network_line(n) for n in project.networks] or ["- none yet"]
     lines += plots_text(project.networks)
+    lines += inputs_text(project.inputs)
     lines.append(SPECS_HEADING)
     lines.append(
         render_specs(project.specs)

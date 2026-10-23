@@ -46,9 +46,9 @@ def test_the_digest_names_every_section() -> None:
     assert lines.index("Recent turns:") < lines.index("user: show me the costs")
     assert "assistant: Here." in lines
     assert lines[-4] == "Candidates:"
-    assert lines[-3] == f"f1: {SANKEY.name} ({SANKEY.network_name}): {SANKEY.role}"
+    assert lines[-3] == f"f1: {SANKEY.name} ({SANKEY.scope_name}): {SANKEY.role}"
     assert lines[-1] == (
-        f"f3: {DURATION.name} ({DURATION.network_name}): {DURATION.role} "
+        f"f3: {DURATION.name} ({DURATION.scope_name}): {DURATION.role} "
         "[an older version is on the board; its inputs are still open in the specs]"
     )
 
@@ -61,7 +61,7 @@ def test_an_empty_board_and_no_turns_still_read() -> None:
     assert "Recent turns:" not in text
     assert "Specs settled" not in text
     assert text.endswith(
-        f"Candidates:\nf1: {SANKEY.name} ({SANKEY.network_name}): {SANKEY.role}"
+        f"Candidates:\nf1: {SANKEY.name} ({SANKEY.scope_name}): {SANKEY.role}"
     )
 
 

@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from pypsa_app.backend.models import FigureDecision, NetworkChart, Report, User
+from pypsa_app.backend.models import BoardChart, FigureDecision, Report, User
 from tests.helpers.users import add_project
 
 if TYPE_CHECKING:
@@ -29,24 +29,25 @@ def project(engine_db: Session) -> Project:
     return add_project(engine_db, owner)
 
 
-def _chart(project: Project, *, fingerprint: str, position: int = 0) -> NetworkChart:
-    return NetworkChart(
+def _chart(project: Project, *, fingerprint: str, position: int = 0) -> BoardChart:
+    return BoardChart(
         project_id=project.id,
-        network_path="networks/one.record",
+        scope_kind="network",
+        scope_id="networks/one.record",
         position=position,
         definition={"source": "sankey", "form": "sankey", "query": {}},
         fingerprint=fingerprint,
         title="Annual energy flows — one",
         gist="How much energy each carrier supplies over the year.",
         origin="asked",
-        record_version_drawn="1",
+        version_drawn="1",
     )
 
 
 def test_a_board_chart_round_trips(engine_db: Session, project: Project) -> None:
     engine_db.add(_chart(project, fingerprint="a" * 64))
     engine_db.commit()
-    row = engine_db.scalar(select(NetworkChart))
+    row = engine_db.scalar(select(BoardChart))
     assert row is not None
     assert row.message_id is None
     assert row.sent_to_report_at is None
@@ -65,7 +66,7 @@ def test_the_same_chart_is_never_on_a_board_twice(
     engine_db.rollback()
     # another network's board may hold the same chart
     other = _chart(project, fingerprint="b" * 64)
-    other.network_path = "networks/two.record"
+    other.scope_id = "networks/two.record"
     engine_db.add(other)
     engine_db.commit()
 

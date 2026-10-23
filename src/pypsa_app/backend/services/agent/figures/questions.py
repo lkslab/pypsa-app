@@ -70,9 +70,10 @@ NONE: Final = "none"
 
 _PICK_TURN = (
     "Which single figure, if any, would the user most want to see beside the "
-    "next reply? The candidates are listed in the state by alias with the "
-    "network they draw and the question they answer. Choose `none` when no "
-    "figure belongs beside this reply, or when it is better to wait."
+    "next reply? The candidates are listed in the state by alias with what "
+    "they draw on (a network, or the study's planned run or run) and the "
+    "question they answer. Choose `none` when no figure belongs beside this "
+    "reply, or when it is better to wait."
 )
 _PICK_SEED = (
     "The user is about to open this network for the first time and nothing "
@@ -126,7 +127,7 @@ def score_question(candidate: Candidate, mode: Mode) -> ScoreQuestion:
         instructions=template.format(
             alias=candidate.alias,
             name=candidate.name,
-            network=candidate.network_name,
+            network=candidate.scope_name,
         ),
         scale=list(SCALE),
     )

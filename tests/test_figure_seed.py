@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import FigureDecision, Task, TaskStatus, User
+from pypsa_app.backend.schemas.boards import BoardScope
 from pypsa_app.backend.schemas.decision import (
     ChoiceAnswer,
     DecisionResponse,
@@ -102,7 +103,7 @@ def test_the_task_body_seeds_from_the_prior_without_a_decision_model(
     result = short_tasks._seed_figures({"project_id": str(project.id), "path": rel})
 
     assert result["provider"] == "none"
-    board = list_board(db, project, rel)
+    board = list_board(db, project, BoardScope(kind="network", id=rel))
     assert board, "the prior alone seeds the board"
     assert {e.origin for e in board} == {"seeded"}
     assert result["entries"] == [str(e.id) for e in board]
@@ -151,4 +152,4 @@ def test_the_task_body_seeds_through_the_decision_model(
     assert asked[0]["model"] == "jev-1"
     assert "pick" in asked[0]["keys"]
     assert "act" not in asked[0]["keys"], "seed mode asks no dialogue questions"
-    assert list_board(db, project, rel)
+    assert list_board(db, project, BoardScope(kind="network", id=rel))

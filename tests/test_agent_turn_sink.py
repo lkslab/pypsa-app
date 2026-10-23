@@ -840,7 +840,8 @@ def test_a_chart_ref_with_the_same_entry_replaces_in_place() -> None:
         return ChartRefPart(
             type="chart-ref",
             project_id=project_id,
-            network_path="networks/a.record",
+            scope_kind="network",
+            scope_id="networks/a.record",
             entry_id=entry_id,
             title=title,
             gist="g",

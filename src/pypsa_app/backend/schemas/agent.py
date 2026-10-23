@@ -157,13 +157,14 @@ class ChartPart(BaseModel):
 
 
 class ChartRefPart(BaseModel):
-    """A chart a turn put on a network's Results board: the chat shows a
-    compact card that opens the network tab on Results and scrolls to it
-    (lkslab/pypsa-app#495)."""
+    """A chart a turn put on a board: the chat shows a compact card that
+    opens the board's tab (a network's Results, a run's or planned run's
+    Inputs) and scrolls to it (lkslab/pypsa-app#495, #496)."""
 
     type: Literal["chart-ref"]
     project_id: UUID
-    network_path: str
+    scope_kind: Literal["network", "run", "planned"]
+    scope_id: str
     entry_id: UUID
     title: str
     gist: str

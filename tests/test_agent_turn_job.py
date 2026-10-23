@@ -440,7 +440,8 @@ def _fake_ranker(
         seen["suppress_ref"] = suppress_ref
         entry = SimpleNamespace(
             id=seen["entry_id"],
-            network_path="networks/opt.record",
+            scope_kind="network",
+            scope_id="networks/opt.record",
             title="Annual energy flows — opt",
             gist="How much energy each carrier supplies over the year.",
         )

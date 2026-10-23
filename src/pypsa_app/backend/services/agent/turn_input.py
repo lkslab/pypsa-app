@@ -22,9 +22,11 @@ from pypsa_app.backend.schemas.turn import (
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
+    StudyInputs,
     TitlePlan,
 )
 from pypsa_app.backend.services.agent.errors import AgentServiceError
+from pypsa_app.backend.services.agent.figures.log import session_history
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.llm import (
     allowed_models,
@@ -33,6 +35,7 @@ from pypsa_app.backend.services.agent.llm import (
     resolve_decision_connection,
 )
 from pypsa_app.backend.services.agent.monitors import monitor_context
+from pypsa_app.backend.services.agent.planned_run import study_inputs
 from pypsa_app.backend.services.agent.retitle import title_plan
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.networks.store import (
@@ -88,9 +91,14 @@ class TurnInput:
     title: TitlePlan | None
     # The parts already on the row (resume and skill chips), seeding the sink.
     parts: tuple[MessagePart, ...]
-    # The project holds a solved network: the figure ranker runs this turn
-    # (lkslab/pypsa-app#495).
+    # The project holds a solved network, or the session is a study whose
+    # input plots the store can draw: the figure ranker runs this turn
+    # (lkslab/pypsa-app#495, #496).
     figures_possible: bool = False
+    # "countries" when the study's settled countries differ from those its
+    # last decision over input plots framed: the ranker's event over them.
+    figures_trigger: str | None = None
+    figures_countries: tuple[str, ...] = ()
     # An event turn's finished runs (the prompt row's run-ref parts) and the
     # networks those runs produced, the ranker's event mode.
     event_run_ids: tuple[str, ...] = ()
@@ -230,8 +238,22 @@ def _project_block(
         "workflow_error": error,
         "networks": landing.networks,
         "specs": landing.specs,
+        "inputs": _study_inputs(db, project, session),
         "live_run_id": live_run_id(db, session.project_id),
     }
+
+
+def _study_inputs(
+    db: Session, project: Project, session: AgentSession
+) -> dict[str, Any] | None:
+    """The study's input plots for the landing, None outside a study or when
+    they cannot be read (a turn never fails on them)."""
+    try:
+        inputs = study_inputs(db, project, session.id)
+    except Exception:
+        logger.warning("input plots unreadable for the landing", exc_info=True)
+        return None
+    return inputs.model_dump() if inputs is not None else None
 
 
 def live_run_id(db: Session, project_id: uuid.UUID) -> str | None:
@@ -284,6 +306,9 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
         }
     )
     event_run_ids = _event_run_ids(prompt_row)
+    inputs_possible, trigger, countries = _input_figures(
+        db, session, project_info.inputs
+    )
     return TurnInput(
         session_id=session.id,
         message_id=message.id,
@@ -314,10 +339,28 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
         timeout=float(settings.agent_turn_timeout),
         title=title_plan(db, session),
         parts=tuple(AgentMessageParts.model_validate(message.parts or {}).parts),
-        figures_possible=any(n.solved for n in project_info.networks),
+        figures_possible=inputs_possible
+        or any(n.solved for n in project_info.networks),
+        figures_trigger=trigger,
+        figures_countries=countries,
         event_run_ids=event_run_ids,
         event_networks=_event_networks(project, event_run_ids),
     )
+
+
+def _input_figures(
+    db: Session, session: AgentSession, inputs: StudyInputs | None
+) -> tuple[bool, str | None, tuple[str, ...]]:
+    """Whether the study's input plots are drawable, and the `countries`
+    trigger when the planned run's settled countries moved since the last
+    decision that framed them."""
+    if inputs is None or not inputs.plots:
+        return False, None, ()
+    countries = tuple(inputs.countries or ())
+    if not countries or inputs.scope_kind != "planned":
+        return True, None, countries
+    last = session_history(db, session.id).last_window
+    return True, ("countries" if last != countries else None), countries
 
 
 def _event_run_ids(prompt_row: AgentMessage | None) -> tuple[str, ...]:

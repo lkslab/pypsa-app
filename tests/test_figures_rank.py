@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from pypsa_app.backend.models import AgentSession, FigureDecision, User
+from pypsa_app.backend.schemas.boards import BoardScope
 from pypsa_app.backend.schemas.decision import (
     ChoiceAnswer,
     DecisionResponse,
@@ -119,7 +120,7 @@ async def test_a_seed_without_a_provider_seeds_from_the_prior(
         RankRequest(project_id=project.id, mode="seed", networks=(path,))
     )
 
-    board = list_board(engine_db, project, path)
+    board = list_board(engine_db, project, BoardScope(kind="network", id=path))
     assert board, "the prior alone seeds a board"
     assert {e.origin for e in board} == {"seeded"}
     assert committed.ref is None
@@ -161,7 +162,7 @@ async def test_an_asked_level_answer_fires_a_chart_ref(
     assert "pick" in decider.calls[0]["keys"]
     assert committed.ref is not None
     assert committed.ref.origin == "ranked"
-    board = list_board(engine_db, project, path)
+    board = list_board(engine_db, project, BoardScope(kind="network", id=path))
     assert board[0].id == committed.ref.id
     decision = engine_db.get(FigureDecision, committed.decision_id)
     assert decision is not None
@@ -184,7 +185,7 @@ async def test_a_distracting_answer_fires_nothing(
         )
     )
     assert committed.entries == []
-    assert list_board(engine_db, project, path) == []
+    assert list_board(engine_db, project, BoardScope(kind="network", id=path)) == []
     decision = engine_db.get(FigureDecision, committed.decision_id)
     assert decision is not None
     assert decision.fired == []
@@ -217,7 +218,10 @@ async def test_a_chart_on_the_board_is_not_offered_again(
     first = await rank_and_commit(
         RankRequest(project_id=project.id, mode="seed", networks=(path,))
     )
-    before = {e.fingerprint for e in list_board(engine_db, project, path)}
+    before = {
+        e.fingerprint
+        for e in list_board(engine_db, project, BoardScope(kind="network", id=path))
+    }
     plan = await plan_figures(
         RankRequest(
             project_id=project.id,

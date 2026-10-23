@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend import jobs
@@ -22,6 +22,7 @@ from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
+    BoardChart,
     MessageStatus,
     Project,
     TitleSource,
@@ -183,7 +184,14 @@ def request_cancel(
 
 
 def delete_agent_session(session: AgentSession, db: Session) -> None:
-    """Delete a session, leaving the project directory."""
+    """Delete a session and its planned run's Inputs board, leaving the
+    project directory."""
+    db.execute(
+        delete(BoardChart).where(
+            BoardChart.scope_kind == "planned",
+            BoardChart.scope_id == str(session.id),
+        )
+    )
     db.delete(session)
     db.commit()
 
@@ -330,6 +338,19 @@ def validated_model(db: Session, model: str | None) -> str | None:
         msg = "Model is not in the allowed list"
         raise DomainError(msg, status_code=422)
     return model
+
+
+def study_topic(session: AgentSession) -> str | None:
+    """The topic card of the tile a session was opened from, None for no tile
+    and for the tiles that are not a study (import, playground)."""
+    if not session.study_type:
+        return None
+    from pypsa_app.backend.agent.study_types import (  # noqa: PLC0415 see validate_study_type
+        STUDY_TYPES,
+    )
+
+    tile = STUDY_TYPES.get(session.study_type)
+    return tile.topic if tile is not None else None
 
 
 def create_session(

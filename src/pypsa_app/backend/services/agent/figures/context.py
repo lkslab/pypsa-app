@@ -1,9 +1,11 @@
 """The database reader of the ranker: everything a decision needs, read once
 into plain values for the pure core (lkslab/pypsa-app#495).
 
-`read_plan_inputs` gathers the project's ledger rows as candidate inputs,
-the boards' fingerprints and slugs, the session's stage, specs and topic
-card, the landing lines, the recent turns and the session's decision history.
+`read_plan_inputs` gathers the project's ledger rows as candidate inputs
+(every ready network's results plots, and the input plots of the session's
+study scope, lkslab/pypsa-app#496), the boards' fingerprints and slugs, the
+session's stage, specs and topic card, the landing lines, the recent turns
+and the session's decision history.
 """
 
 from __future__ import annotations
@@ -17,7 +19,6 @@ from sqlalchemy import select
 from pypsa_app.backend.models import AgentMessage
 from pypsa_app.backend.referee.specs import settled_entries
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
-from pypsa_app.backend.services.agent.figures.candidates import CandidateInput
 from pypsa_app.backend.services.agent.figures.digest import (
     MESSAGE_BUDGET,
     TURNS_KEPT,
@@ -25,15 +26,20 @@ from pypsa_app.backend.services.agent.figures.digest import (
     Turn,
 )
 from pypsa_app.backend.services.agent.figures.log import History, session_history
+from pypsa_app.backend.services.agent.figures.rows import candidate_input
 from pypsa_app.backend.services.agent.landing import project_networks
+from pypsa_app.backend.services.agent.planned_run import (
+    queue_missing_inputs,
+    session_scope,
+)
 from pypsa_app.backend.services.agent.session import parts_text
 from pypsa_app.backend.services.agent.stage import study_stage
 from pypsa_app.backend.services.charts.board import (
     board_slugs,
-    fingerprint,
     list_board,
 )
-from pypsa_app.backend.services.charts.ledger import project_ledger
+from pypsa_app.backend.services.charts.ledger import input_ledger, project_ledger
+from pypsa_app.backend.services.datasets.queue import fetching_versions
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -43,8 +49,9 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
-    from pypsa_app.backend.schemas.boards import LedgerRow
+    from pypsa_app.backend.schemas.boards import BoardScope, LedgerRow, LedgerScope
     from pypsa_app.backend.schemas.turn import Stage
+    from pypsa_app.backend.services.agent.figures.candidates import CandidateInput
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +71,8 @@ class PlanInputs:
     specs_text: str | None
     topic: str | None
     topic_plot_ids: list[str]
+    study_scope: LedgerScope | None = None
+    """The session's Inputs scope (planned run or run), None outside a study."""
     landing: list[str] = field(default_factory=list)
     board: list[BoardLine] = field(default_factory=list)
     turns: list[Turn] = field(default_factory=list)
@@ -95,21 +104,6 @@ def _section_plot_ids(card: Any, model: str) -> list[str]:
     except Exception:  # noqa: BLE001 - no section for that model
         return []
     return [str(p["id"]) for p in plots if isinstance(p, dict) and "id" in p]
-
-
-def _candidate_input(row: LedgerRow) -> CandidateInput:
-    return CandidateInput(
-        row_id=row.row_id,
-        slug=row.plot.slug,
-        name=row.plot.name,
-        network_path=row.network.path,
-        network_name=row.network.name,
-        run_id=str(row.network.run_id) if row.network.run_id else None,
-        solved=row.available and row.network.solved,
-        role=row.plot.role,
-        fingerprint=fingerprint(row.definition) if row.definition else None,
-        record_version=row.record_version,
-    )
 
 
 def _landing_lines(db: Session, project: Project) -> list[str]:
@@ -148,6 +142,27 @@ def _turns(db: Session, session_id: UUID) -> list[Turn]:
     return turns[-TURNS_KEPT:]
 
 
+def _boards(
+    db: Session,
+    project: Project,
+    scopes: dict[str, tuple[BoardScope, str, str]],
+) -> tuple[set[str], set[str], list[BoardLine]]:
+    """The fingerprints, older slugs and lines of the boards of `scopes`
+    (key: scope, its version, its name)."""
+    fingerprints: set[str] = set()
+    older: set[str] = set()
+    lines: list[BoardLine] = []
+    for scope, version, name in scopes.values():
+        for entry in list_board(db, project, scope):
+            fingerprints.add(entry.fingerprint)
+            lines.append(
+                BoardLine(title=entry.title, scope_name=name, origin=entry.origin)
+            )
+        _, old = board_slugs(db, project, scope, version)
+        older |= old
+    return fingerprints, older, lines
+
+
 def read_plan_inputs(
     db: Session,
     project: Project,
@@ -155,30 +170,31 @@ def read_plan_inputs(
     session_id: UUID | None,
     networks: Sequence[str] | None,
 ) -> PlanInputs:
-    """Read what a decision needs. `networks` narrows the boards read to
-    those paths; None reads every ready network's."""
+    """Read what a decision needs. `networks` narrows the results boards read
+    to those paths; None reads every ready network's. A study session's
+    Inputs scope adds its input plots and board."""
     rows = project_ledger(project)
+    study_scope = (
+        session_scope(db, project, session_id) if session_id is not None else None
+    )
+    if study_scope is not None:
+        input_rows = input_ledger(study_scope, fetching=fetching_versions(db))
+        queue_missing_inputs(db, input_rows)
+        rows = [*rows, *input_rows]
     by_id = {row.row_id: row for row in rows}
-    paths = sorted({row.network.path for row in rows})
-    if networks is not None:
-        paths = [p for p in paths if p in set(networks)]
-    fingerprints: set[str] = set()
-    older: set[str] = set()
-    board_lines: list[BoardLine] = []
-    version_of = {row.network.path: row.record_version for row in rows}
-    names = {row.network.path: row.network.name for row in rows}
-    for path in paths:
-        for entry in list_board(db, project, path):
-            fingerprints.add(entry.fingerprint)
-            board_lines.append(
-                BoardLine(
-                    title=entry.title,
-                    network_name=names.get(path, path),
-                    origin=entry.origin,
-                )
-            )
-        _, old = board_slugs(db, project, path, version_of[path])
-        older |= old
+    scopes: dict[str, tuple[BoardScope, str, str]] = {}
+    wanted = set(networks) if networks is not None else None
+    for row in rows:
+        if (
+            row.scope.kind == "network"
+            and wanted is not None
+            and row.scope.id not in wanted
+        ):
+            continue
+        key = f"{row.scope.kind}:{row.scope.id}"
+        if key not in scopes:
+            scopes[key] = (row.scope, row.version, row.scope.name)
+    fingerprints, older, board_lines = _boards(db, project, scopes)
     specs_text: str | None = None
     stage: Stage = "scoping"
     history = History(0, None, 0, ())
@@ -188,20 +204,24 @@ def read_plan_inputs(
         stage = study_stage(db, project, session_id)
         history = session_history(db, session_id)
         turns = _turns(db, session_id)
-    elif any(row.network.run_id for row in rows if row.network.path in set(paths)):
+    elif any(
+        row.network and row.network.run_id and f"network:{row.scope.id}" in scopes
+        for row in rows
+    ):
         stage = "post-oracle"
     settled: dict[str, Any] = settled_entries(specs_text) if specs_text else {}
     topic = settled.get("topic_card")
     topic = str(topic) if isinstance(topic, str) and topic else None
     return PlanInputs(
         rows=by_id,
-        inputs=[_candidate_input(row) for row in rows],
+        inputs=[candidate_input(row) for row in rows],
         board_fingerprints=fingerprints,
         board_slugs_older=older,
         stage=stage,
         specs_text=specs_text,
         topic=topic,
         topic_plot_ids=topic_plot_ids(topic),
+        study_scope=study_scope,
         landing=_landing_lines(db, project),
         board=board_lines,
         turns=turns,

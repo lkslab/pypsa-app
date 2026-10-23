@@ -45,10 +45,10 @@ class Turn:
 
 @dataclass(frozen=True)
 class BoardLine:
-    """One figure already on a network's Results board."""
+    """One figure already on a board: a network's Results or a study's Inputs."""
 
     title: str
-    network_name: str
+    scope_name: str
     origin: str
     turn_added: int | None = None
     """The answered turn the entry was added on, None when seeded."""
@@ -71,7 +71,7 @@ class DigestInputs:
 
 def _board_line(entry: BoardLine) -> str:
     when = "seeded" if entry.turn_added is None else f"added turn {entry.turn_added}"
-    return f"- {entry.title} ({entry.network_name}): {when}, {entry.origin}"
+    return f"- {entry.title} ({entry.scope_name}): {when}, {entry.origin}"
 
 
 def _candidate_line(candidate: Candidate) -> str:
@@ -82,7 +82,7 @@ def _candidate_line(candidate: Candidate) -> str:
         notes.append("its inputs are still open in the specs")
     suffix = f" [{'; '.join(notes)}]" if notes else ""
     return (
-        f"{candidate.alias}: {candidate.name} ({candidate.network_name}): "
+        f"{candidate.alias}: {candidate.name} ({candidate.scope_name}): "
         f"{candidate.role}{suffix}"
     )
 
