@@ -938,17 +938,41 @@ describe("ChatPane stream teardown", () => {
     expect(messageGets()).toBe(2)
   })
 
-  it("refreshes the bound report when a tool result touches reports", async () => {
+  it("refreshes every open report when a tool result touches reports", async () => {
     ScriptedEventSource.script = [
-      { event: "part", index: 0, part: { type: "report-ref", report_id: "r9", name: "Findings" } },
+      { event: "part", index: 0, part: { type: "report-ref", report_id: "r9", name: "Project report" } },
       { event: "tool-result", id: "t1", summary: "saved", touched: ["reports"] },
       { event: "done", outcome: "complete" },
     ]
-    const { client } = setup({ sessions: [session({ report_id: "r9" })], messages: [streamingMessage] })
+    const { client } = setup({ messages: [streamingMessage] })
 
     const invalidated = recordInvalidations(client)
     await waitFor(() => {
-      expect(invalidated.some((k) => k[0] === "report" && k[1] === "r9")).toBe(true)
+      expect(invalidated.some((k) => k.length === 1 && k[0] === "report")).toBe(true)
+    })
+  })
+
+  it("refreshes the network's board the moment a chart-ref part lands", async () => {
+    ScriptedEventSource.script = [
+      {
+        event: "part",
+        index: 0,
+        part: {
+          type: "chart-ref",
+          project_id: "p1",
+          network_path: "results/networks/base.record",
+          entry_id: "e1",
+          title: "Energy balance",
+          gist: "Wind carries the winter.",
+        },
+      },
+      { event: "done", outcome: "complete" },
+    ]
+    const { client } = setup({ messages: [streamingMessage] })
+
+    const invalidated = recordInvalidations(client)
+    await waitFor(() => {
+      expect(invalidated.some((k) => k[0] === "boards" && k[2] === "board")).toBe(true)
     })
   })
 

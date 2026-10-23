@@ -62,16 +62,12 @@ export function ChatPane({
   // the instance default.
   const sessionModel = agentSession?.model ?? agentModels[0]
   const studyType = agentSession?.study_type ?? null
-  const boundReportId = agentSession?.report_id
   // Memoized so the drop-detection effect below only reruns on an actual new
   // monitors array from the query, not the `?? []` fallback's fresh identity
   // on every render while agentSession is still undefined.
   const monitors = useMemo(() => agentSession?.monitors ?? [], [agentSession?.monitors])
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
-  const toolEffectCtx: ToolEffectContext = useMemo(
-    () => ({ sessionId, projectId, boundReportId }),
-    [sessionId, projectId, boundReportId],
-  )
+  const toolEffectCtx: ToolEffectContext = useMemo(() => ({ sessionId, projectId }), [sessionId, projectId])
   const turn = useAgentTurn(sessionId, liveMessageId, toolEffectCtx)
   const draftKey = sessionDraftKey(sessionId)
   const [input, setInput] = useState(() => peekChatDraft(draftKey) ?? "")

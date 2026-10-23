@@ -3,6 +3,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import type { MessagePart, TokenUsage, TurnOutcome, WireEvent } from "./client"
 import { applyGeneratedTitles } from "./queries/agent"
+import { partEffects } from "./part-effects"
 import { effectKeys, type ToolEffectContext } from "./tool-effects"
 
 const MAX_RECONNECTS = 5
@@ -84,6 +85,7 @@ export function useAgentTurn(
         if (index >= next.length) next.push(part)
         else next[index] = part
         partsRef.current = next
+        partEffects(part, qcRef.current)
         dirty = true
       },
       "tool-result": (data) => {

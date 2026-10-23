@@ -77,9 +77,23 @@ const assistant = (id: string, parts: Part[]): AgentMessage => ({
   created_at: "2026-09-08T10:00:00Z",
 })
 
+const PROJECT: components["schemas"]["ProjectResponse"] = {
+  id: PROJECT_ID,
+  name: "Project",
+  effective_role: "owner",
+  instance_visible: false,
+  via_admin: false,
+  path_missing: false,
+  name_is_default: false,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+}
+
 const setup = (messages: AgentMessage[], reportId: string | null = null) => {
   http.route(MESSAGES_PATH, messages)
-  http.route(SESSION_PATH, { ...SESSION, report_id: reportId })
+  http.route(SESSION_PATH, SESSION)
+  // The report is the project's, not the session's (lkslab/pypsa-app#495).
+  http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, report_id: reportId })
   http.route(TOOLS_PATH, TOOLS)
   http.route(SUBAGENTS_PATH, SUBAGENTS)
   // The Findings report is one of the project's own, so it opens as a tab.

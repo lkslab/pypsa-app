@@ -39,9 +39,9 @@ import { errorMessage } from "@/lib/api/client"
 import {
   useAgentCall,
   useAgentMessages,
-  useAgentSession,
   useAgentSubagents,
   useAgentTools,
+  useProject,
 } from "@/lib/api/queries"
 import { copyToClipboard } from "@/lib/clipboard"
 import { useOpenInProject } from "@/lib/open"
@@ -377,8 +377,9 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
   const { data: messages, isLoading, error, refetch } = useAgentMessages(sessionId)
   const tools = useAgentTools(sessionId)
   const subagents = useAgentSubagents(sessionId)
-  const session = useAgentSession(sessionId)
-  const reportId = session.data?.report_id ?? null
+  const { data: project } = useProject(projectId)
+  // The project's one report (lkslab/pypsa-app#495); a session binds none.
+  const reportId = project?.report_id ?? null
   const open = useOpenInProject(projectId)
   const context = useMemo(() => sessionContext(messages ?? []), [messages])
   const findingCalls = context.calls.filter((call) => isFindingCall(call.name))

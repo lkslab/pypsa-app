@@ -1,11 +1,10 @@
-/** The query keys each touched resource stales, given the turn's session, project and bound report. */
+/** The query keys each touched resource stales, given the turn's session and project. */
 import type { Resource } from "./client"
 import { keys } from "./queries/keys"
 
 export interface ToolEffectContext {
   sessionId: string
   projectId?: string
-  boundReportId?: string | null
 }
 
 export type QueryKeys = readonly (readonly unknown[])[]
@@ -17,7 +16,9 @@ export const resourceKeys = {
   workflow: (ctx) => (ctx.projectId ? [keys.workflowStatus(ctx.projectId)] : []),
   workdir: (ctx) => (ctx.projectId ? [keys.projectWorkdirRoot(ctx.projectId)] : []),
   networks: (ctx) => (ctx.projectId ? [keys.projectNetworks(ctx.projectId)] : []),
-  reports: (ctx) => [ctx.boundReportId ? keys.report(ctx.boundReportId) : keys.reportRoot(), keys.reports()],
+  // A session binds no report, so a report write stales every open report.
+  reports: () => [keys.reportRoot(), keys.reports()],
+  boards: (ctx) => (ctx.projectId ? [keys.projectBoards(ctx.projectId)] : []),
 } satisfies Record<Resource, (ctx: ToolEffectContext) => QueryKeys>
 
 /** The union of each touched resource's keys, deduplicated by key identity. */

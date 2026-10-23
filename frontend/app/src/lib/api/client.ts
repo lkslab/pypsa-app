@@ -104,6 +104,12 @@ export type TaskRefPart = Extract<MessagePart, { type: "task-ref" }>
 export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
 export type ChartPart = Extract<MessagePart, { type: "chart" }>
+export type ChartRefPart = Extract<MessagePart, { type: "chart-ref" }>
+export type BoardEntry = Schemas["BoardEntry"]
+export type BoardSentResponse = Schemas["BoardSentResponse"]
+export type ChartOrigin = BoardEntry["origin"]
+export type LedgerRow = Schemas["LedgerRow"]
+export type SeenKind = Schemas["SeenRequest"]["kind"]
 
 export class ApiError extends Error {
   status: number
