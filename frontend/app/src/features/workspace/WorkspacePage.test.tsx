@@ -23,6 +23,10 @@ vi.mock("@/features/tables/TablesView", () => ({
   default: ({ path }: { path: string }) => <div data-testid="tables-view">tables:{path}</div>,
 }))
 
+vi.mock("@/features/networks/results/ResultsView", () => ({
+  default: ({ path }: { path: string }) => <div data-testid="results-view">results:{path}</div>,
+}))
+
 // MapView uses real maplibre/deck.gl and is untested on its own, this file
 // only covers the frame's wiring.
 vi.mock("@/features/map/MapView", () => ({
@@ -68,12 +72,30 @@ beforeEach(() => {
 })
 
 describe("WorkspacePage", () => {
-  it("lists Map and Tables in the section bar, Map selected by default", async () => {
+  it("lists Map, Tables and Results in the section bar, Map selected by default", async () => {
     setup()
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Map", "Tables", "Results"])
     expect(screen.getByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByRole("tab", { name: "Tables" })).toHaveAttribute("aria-selected", "false")
+    expect(screen.getByRole("tab", { name: "Results" })).toHaveAttribute("aria-selected", "false")
     expect(await screen.findByTestId("map-view")).toHaveTextContent(`map:${NETWORK_ID}`)
     expect(screen.queryByTestId("tables-view")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("results-view")).not.toBeInTheDocument()
+  })
+
+  it("writes section: results into the tab state and renders ResultsView on click", async () => {
+    setup()
+    await userEvent.click(screen.getByRole("tab", { name: "Results" }))
+
+    await waitFor(() => expect(entryOf()?.state.section).toBe("results"))
+    expect(await screen.findByTestId("results-view")).toHaveTextContent(`results:${NETWORK_ID}`)
+    expect(screen.getByRole("tab", { name: "Results" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("selects Results on mount when the tab arrives with section=results", async () => {
+    setup({ section: "results" })
+    expect(await screen.findByTestId("results-view")).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Results" })).toHaveAttribute("aria-selected", "true")
   })
 
   it("writes section: tables into the tab state and renders TablesView on click", async () => {
