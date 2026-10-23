@@ -222,20 +222,191 @@ async def test_jev_unparseable_answer_falls_back() -> None:
     assert set(response.answers) == {"stale", "topic", "size"}
 
 
-async def test_emulation_maps_each_question_type() -> None:
+def _batch_request() -> DecisionRequest:
+    """One choice, two scores and one noul on a chat model: the batched path."""
+    return DecisionRequest(
+        model=_config("chat"),
+        state="The user asked about storage.",
+        questions={
+            "topic": ChoiceQuestion(
+                type="choice", instructions="Which topic?", options=["grid", "storage"]
+            ),
+            "size": ScoreQuestion(
+                type="score",
+                instructions="How big?",
+                scale=["small", "medium", "large"],
+            ),
+            "fit": ScoreQuestion(
+                type="score", instructions="How well?", scale=["poor", "fair", "good"]
+            ),
+            "stale": NoulQuestion(type="noul", instructions="Is the title stale?"),
+        },
+        subject_id="session-1",
+    )
+
+
+def _first_option(schema: dict[str, Any]) -> Any:
+    """The first allowed value of one property's schema, True for a bool."""
+    if schema.get("type") == "boolean":
+        return True
+    if "enum" in schema:
+        return schema["enum"][0]
+    return schema.get("const", "x")
+
+
+def _answer_every_property(messages: list[ModelMessage], info: AgentInfo) -> Any:
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+
+    tool = info.output_tools[0]
+    properties = tool.parameters_json_schema["properties"]
+    args = {key: _first_option(schema) for key, schema in properties.items()}
+    return ModelResponse(parts=[ToolCallPart(tool.name, args)])
+
+
+async def test_emulation_answers_every_question_in_one_call() -> None:
+    schemas: list[dict[str, Any]] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        schemas.append(info.output_tools[0].parameters_json_schema)
+        return _answer_every_property(messages, info)
+
+    with decision_agent.override(model=FunctionModel(respond)):
+        response = await decide(_batch_request())
+
+    assert len(schemas) == 1
+    properties = schemas[0]["properties"]
+    assert set(properties) == {"topic", "size", "fit", "stale"}
+    assert set(schemas[0]["required"]) == {"topic", "size", "fit", "stale"}
+    assert properties["topic"]["enum"] == ["grid", "storage"]
+    assert properties["size"]["enum"] == ["small", "medium", "large"]
+    assert properties["fit"]["enum"] == ["poor", "fair", "good"]
+    assert properties["stale"]["type"] == "boolean"
+    assert properties["stale"]["description"] == "Is the title stale?"
+
+    assert response.cost is None
+    assert set(response.answers) == {"topic", "size", "fit", "stale"}
+    assert response.answers["topic"] == ChoiceAnswer(
+        type="choice",
+        choice="grid",
+        probabilities={"grid": 1.0, "storage": 0.0},
+        confidence=1.0,
+    )
+    assert response.answers["size"] == ScoreAnswer(
+        type="score",
+        position="small",
+        probabilities={"small": 1.0, "medium": 0.0, "large": 0.0},
+        confidence=1.0,
+    )
+    assert response.answers["fit"] == ScoreAnswer(
+        type="score",
+        position="poor",
+        probabilities={"poor": 1.0, "fair": 0.0, "good": 0.0},
+        confidence=1.0,
+    )
+    assert response.answers["stale"] == NoulAnswer(
+        type="noul", p_yes=1.0, confidence=1.0
+    )
+
+
+async def test_emulation_maps_a_no_to_p_yes_zero() -> None:
     def respond(messages: list[ModelMessage], info: AgentInfo) -> Any:
         from pydantic_ai.messages import ModelResponse, ToolCallPart
 
         tool = info.output_tools[0]
-        schema = tool.parameters_json_schema["properties"]["answer"]
-        value = (
-            (schema.get("enum") or [schema["const"]])[0]
-            if "enum" in schema or "const" in schema
-            else "x"
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool.name,
+                    {
+                        "topic": "storage",
+                        "size": "large",
+                        "fit": "good",
+                        "stale": False,
+                    },
+                )
+            ]
         )
-        return ModelResponse(parts=[ToolCallPart(tool.name, {"answer": value})])
 
     with decision_agent.override(model=FunctionModel(respond)):
+        response = await decide(_batch_request())
+
+    assert response.answers["stale"] == NoulAnswer(
+        type="noul", p_yes=0.0, confidence=1.0
+    )
+    assert response.answers["topic"] == ChoiceAnswer(
+        type="choice",
+        choice="storage",
+        probabilities={"grid": 0.0, "storage": 1.0},
+        confidence=1.0,
+    )
+    assert isinstance(response.answers["size"], ScoreAnswer)
+    assert response.answers["size"].position == "large"
+
+
+async def test_batched_emulation_failure_falls_back_to_one_call_per_question(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A batch the model cannot answer (here: it raises on any multi-field
+    output) does not lose the response: every question is asked on its own."""
+    calls: list[set[str]] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        properties = info.output_tools[0].parameters_json_schema["properties"]
+        calls.append(set(properties))
+        if len(properties) > 1:
+            msg = "too many fields"
+            raise RuntimeError(msg)
+        return _answer_every_property(messages, info)
+
+    caplog.set_level(logging.WARNING)
+    with decision_agent.override(model=FunctionModel(respond)):
+        response = await decide(_batch_request())
+
+    assert calls == [{"topic", "size", "fit", "stale"}] + [{"answer"}] * 4
+    assert set(response.answers) == {"topic", "size", "fit", "stale"}
+    assert response.answers["stale"] == NoulAnswer(
+        type="noul", p_yes=1.0, confidence=1.0
+    )
+    assert response.answers["topic"] == ChoiceAnswer(
+        type="choice",
+        choice="grid",
+        probabilities={"grid": 1.0, "storage": 0.0},
+        confidence=1.0,
+    )
+    assert isinstance(response.answers["fit"], ScoreAnswer)
+    assert response.answers["fit"].position == "poor"
+    record = next(r for r in caplog.records if r.levelno == logging.WARNING)
+    assert "batched" in record.getMessage()
+    assert record.exc_info is not None
+    assert record.subject_id == "session-1"  # type: ignore[attr-defined]
+
+
+async def test_batched_output_off_the_schema_falls_back_per_question() -> None:
+    """A batch answer that fails validation (an option off the list) is retried
+    per question rather than failing the decision."""
+    calls: list[set[str]] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        from pydantic_ai.messages import ModelResponse, ToolCallPart
+
+        tool = info.output_tools[0]
+        properties = tool.parameters_json_schema["properties"]
+        calls.append(set(properties))
+        if len(properties) > 1:
+            args = dict.fromkeys(properties, "nonsense")
+            return ModelResponse(parts=[ToolCallPart(tool.name, args)])
+        return _answer_every_property(messages, info)
+
+    with decision_agent.override(model=FunctionModel(respond)):
+        response = await decide(_batch_request())
+
+    assert calls[0] == {"topic", "size", "fit", "stale"}
+    assert calls[-4:] == [{"answer"}] * 4
+    assert set(response.answers) == {"topic", "size", "fit", "stale"}
+
+
+async def test_emulation_maps_each_question_type() -> None:
+    with decision_agent.override(model=FunctionModel(_answer_every_property)):
         response = await decide(_request("chat"))
 
     assert response.cost is None

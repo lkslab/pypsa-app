@@ -78,7 +78,8 @@ def parse_answer(question: DecisionQuestion, raw: dict[str, Any]) -> Any:
     with a noul; `probabilities` may be left off. A score comes back as a
     number on the scale's index with a `legend` from index to entry, and its
     probabilities keyed by index; both are mapped back onto the scale's
-    entries (a score sent as an entry's name is taken as is).
+    entries, through the legend when there is one and else by index (a score
+    sent as an entry's name is taken as is).
     """
     if raw["type"] != question.type:
         msg = "answer type does not match the question"
@@ -111,12 +112,19 @@ def parse_answer(question: DecisionQuestion, raw: dict[str, Any]) -> Any:
     if position not in question.scale:
         msg = "answer score is not on the scale"
         raise ValueError(msg)
+
+    def entry(key: Any) -> str:
+        text = str(key)
+        if text in legend:
+            return legend[text]
+        if text.isdigit() and int(text) < len(question.scale):
+            return question.scale[int(text)]
+        return text
+
     return ScoreAnswer(
         type="score",
         position=position,
-        probabilities={
-            legend.get(str(k), str(k)): float(v) for k, v in raw_probabilities.items()
-        },
+        probabilities={entry(k): float(v) for k, v in raw_probabilities.items()},
         confidence=confidence,
     )
 

@@ -184,6 +184,29 @@ async def test_a_score_without_a_legend_indexes_the_scale() -> None:
     )
 
 
+async def test_a_score_without_a_legend_maps_probability_keys_onto_the_scale() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        answers = {
+            "size": {
+                "type": "score",
+                "score": 1,
+                "probabilities": {"0": 0.1, "1": 0.8, "2": 0.1},
+            }
+        }
+        return httpx.Response(200, json={"answers": answers})
+
+    questions = {"size": _LIVE_QUESTIONS["size"]}
+    async with _client(handler) as http:
+        response = await ask_jev(_CONFIG, "s", questions, http=http)
+
+    assert response.answers["size"] == ScoreAnswer(
+        type="score",
+        position="medium",
+        probabilities={"small": 0.1, "medium": 0.8, "large": 0.1},
+        confidence=None,
+    )
+
+
 async def test_http_error_names_the_status() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(503, text="down")

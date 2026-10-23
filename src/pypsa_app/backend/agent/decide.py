@@ -5,15 +5,17 @@ options) or `score` (a position on an ordered scale) question set. A
 `"decision"`-kind model is OpenRouter's Jev, asked over HTTP by
 `services.agent.jev`; any failure there, and every `"chat"`-kind model, goes
 through emulation instead: one structured-output run of the module-level
-`decision_agent` per question, its answers carrying confidence 1.0 and a
-degenerate probability distribution. Only an emulation failure is an error,
-`DecisionError`.
+`decision_agent` answering every question of the request at once, its
+answers carrying confidence 1.0 and a degenerate probability distribution.
+When that batched run fails (a bad output, an exception) emulation retries
+one question per run before giving up. Only an emulation failure is an
+error, `DecisionError`.
 """
 
 import logging
 from typing import Any, Literal
 
-from pydantic import BaseModel, create_model, field_validator
+from pydantic import BaseModel, Field, create_model, field_validator
 from pydantic_ai import Agent
 
 from pypsa_app.backend.agent import telemetry
@@ -92,8 +94,55 @@ def _options(question: DecisionQuestion) -> tuple[str, ...]:
     return tuple(question.scale)
 
 
-async def _emulate(request: DecisionRequest) -> DecisionResponse:
-    model = build_model(request.fallback or request.model)
+def _batch_output(questions: dict[str, DecisionQuestion]) -> type[BaseModel]:
+    """One output model with a field per question, aliased to the question's
+    key (so any key works, whatever its spelling): a noul is a bool, a choice
+    one of its options, a score one entry of its scale."""
+    fields: dict[str, Any] = {}
+    for index, (key, question) in enumerate(questions.items()):
+        annotation: Any = (
+            bool if isinstance(question, NoulQuestion) else Literal[_options(question)]
+        )
+        fields[f"q{index}"] = (
+            annotation,
+            Field(alias=key, description=question.instructions),
+        )
+    return create_model("DecisionBatch", **fields)
+
+
+def _batch_prompt(request: DecisionRequest) -> str:
+    lines = [f"<state>\n{request.state}\n</state>", "<questions>"]
+    for key, question in request.questions.items():
+        if isinstance(question, NoulQuestion):
+            hint = "Answer true for yes, false for no."
+        else:
+            hint = f"Answer with one of: {', '.join(_options(question))}."
+        lines.append(
+            f'<question key="{key}">\n{question.instructions}\n{hint}\n</question>'
+        )
+    lines.append("</questions>")
+    lines.append("Answer every question, each by its key.")
+    return "\n".join(lines)
+
+
+async def _emulate_batched(request: DecisionRequest, model: Any) -> DecisionResponse:
+    """Every question in one structured-output run."""
+    output = _batch_output(request.questions)
+    result = await decision_agent.run(
+        _batch_prompt(request), model=model, output_type=output
+    )
+    picked = result.output.model_dump(by_alias=True)
+    answers: dict[str, Any] = {}
+    for key, question in request.questions.items():
+        value = picked[key]
+        if isinstance(question, NoulQuestion):
+            value = "yes" if value else "no"
+        answers[key] = _emulated_answer(question, value)
+    return DecisionResponse(answers=answers, cost=None)
+
+
+async def _emulate_each(request: DecisionRequest, model: Any) -> DecisionResponse:
+    """One structured-output run per question; the fallback of the batch."""
     answers: dict[str, Any] = {}
     for name, question in request.questions.items():
         options = _options(question)
@@ -110,6 +159,21 @@ async def _emulate(request: DecisionRequest) -> DecisionResponse:
         picked: str = result.output.answer  # type: ignore[attr-defined]
         answers[name] = _emulated_answer(question, picked)
     return DecisionResponse(answers=answers, cost=None)
+
+
+async def _emulate(request: DecisionRequest) -> DecisionResponse:
+    model = build_model(request.fallback or request.model)
+    if not request.questions:
+        return DecisionResponse(answers={}, cost=None)
+    try:
+        return await _emulate_batched(request, model)
+    except Exception:
+        logger.warning(
+            "batched decision emulation failed, retrying one question at a time",
+            extra={"subject_id": request.subject_id},
+            exc_info=True,
+        )
+    return await _emulate_each(request, model)
 
 
 async def decide(request: DecisionRequest, *, http: Any = None) -> DecisionResponse:
