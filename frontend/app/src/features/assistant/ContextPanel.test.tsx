@@ -2,7 +2,7 @@
  * The context view lists what the session's agent read and wrote, from the tool
  * calls in its messages, and opens each as a file tab of the active project.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
@@ -96,14 +96,14 @@ const setup = (messages: AgentMessage[], reportId: string | null = null) => {
   http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, report_id: reportId })
   http.route(TOOLS_PATH, TOOLS)
   http.route(SUBAGENTS_PATH, SUBAGENTS)
-  // The Findings report is one of the project's own, so it opens as a tab.
+  // The Project report is one of the project's own, so it opens as a tab.
   http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
     ...EMPTY_CONTENTS,
     reports: reportId
       ? [
           {
             id: reportId,
-            name: "Findings",
+            name: "Project report",
             created_at: "2026-09-01T00:00:00Z",
             updated_at: "2026-09-01T00:00:00Z",
             network_paths: [],
@@ -143,7 +143,7 @@ describe("ContextPanel", () => {
     expect(screen.getAllByText("specs.yaml").length).toBeGreaterThan(0)
   })
 
-  it("lists the session's findings once they exist and opens the report tab", async () => {
+  it("lists the project report once a turn wrote to it and opens its tab", async () => {
     setup(
       [
         assistant("m1", [
@@ -154,17 +154,37 @@ describe("ContextPanel", () => {
       ],
       "r9",
     )
-    expect(await screen.findByTitle("Open the findings")).toBeTruthy()
+    expect(await screen.findByTitle("Open the project report")).toBeTruthy()
     expect(screen.getByText("2 updates")).toBeTruthy()
     const user = userEvent.setup()
-    await user.click(screen.getByTitle("Open the findings"))
+    await user.click(screen.getByTitle("Open the project report"))
     expect(openTabs()).toEqual([{ kind: "report", reportId: "r9" }])
   })
 
-  it("shows no findings row before the first finding", async () => {
+  it("shows no project report row before the project holds one or a turn writes to it", async () => {
     setup([assistant("m1", [call("read_file", { path: "Snakefile" })])])
     expect((await screen.findAllByTitle("Open Snakefile")).length).toBeGreaterThan(0)
-    expect(screen.queryByTitle("Open the findings")).toBeNull()
+    expect(screen.queryByTitle("Open the project report")).toBeNull()
+  })
+
+  it("offers the project report row after a write even before the project holds one, making it on click", async () => {
+    setup([assistant("m1", [call("save_report", { content: "# Findings" })])])
+    http.route(`/api/v1/projects/${PROJECT_ID}/report`, {
+      id: "pr1",
+      name: "Project report",
+      markdown: "",
+      project_id: PROJECT_ID,
+      effective_role: "editor",
+      created_at: "2026-09-01T00:00:00Z",
+      updated_at: "2026-09-01T00:00:00Z",
+    })
+
+    expect(await screen.findByTitle("Open the project report")).toBeTruthy()
+    expect(screen.getByText("1 update")).toBeTruthy()
+    await userEvent.setup().click(screen.getByTitle("Open the project report"))
+
+    await waitFor(() => expect(openTabs()).toEqual([{ kind: "report", reportId: "pr1" }]))
+    expect(http.requests.some((r) => r.path === `/api/v1/projects/${PROJECT_ID}/report`)).toBe(true)
   })
 
   it("opens a workdir file as a file tab, and an artifact with its session", async () => {

@@ -9,8 +9,8 @@
  * definitions the model is handed, and last the subagents it can dispatch,
  * each folded to its name until clicked open on its own instructions and tools. A call a subagent made sits
  * indented under the call that dispatched it, badged with the subagent's
- * name. Findings, the session's report, has its own row once the
- * first report write created it, opening the report tab. Calls and files share one colour per tool family, next to the
+ * name. The Project report has its own row once the project holds one or
+ * a turn wrote to it, opening the report tab. Calls and files share one colour per tool family, next to the
  * tool's name. Every call unfolds to its arguments and the whole return the
  * model read, fetched on demand since the message list carries a preview
  * only: a dispatch's row is where the brief a subagent handed back can be
@@ -41,6 +41,7 @@ import {
   useAgentMessages,
   useAgentSubagents,
   useAgentTools,
+  openProjectReport,
   useProject,
 } from "@/lib/api/queries"
 import { copyToClipboard } from "@/lib/clipboard"
@@ -51,7 +52,7 @@ import {
   INSTRUCTIONS_PATH,
   SUBAGENTS_PATH,
   TOOLS_PATH,
-  isFindingCall,
+  isReportWrite,
   knowledgeTitle,
   resultText,
   sessionContext,
@@ -382,7 +383,7 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
   const reportId = project?.report_id ?? null
   const open = useOpenInProject(projectId)
   const context = useMemo(() => sessionContext(messages ?? []), [messages])
-  const findingCalls = context.calls.filter((call) => isFindingCall(call.name))
+  const reportWrites = context.calls.filter((call) => isReportWrite(call.name))
   const knowledge = context.files.filter((f) => f.kind === "knowledge")
   const workdir = context.files.filter((f) => f.kind === "workdir")
   const artifacts = context.files.filter((f) => f.kind === "artifact")
@@ -410,18 +411,18 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
                 onClick={() => open({ kind: "knowledge", sessionId, path: INSTRUCTIONS_PATH })}
               />
             </div>
-            {reportId && (
+            {(reportId || reportWrites.length > 0) && (
               <div className="flex flex-col">
-                <SectionTitle>Findings</SectionTitle>
+                <SectionTitle>Project report</SectionTitle>
                 <Row
                   icon={<NotebookText className="size-3.5 shrink-0 text-muted-foreground" />}
-                  label={<span className="text-xs">Findings</span>}
-                  subtitle={`${findingCalls.length} update${findingCalls.length === 1 ? "" : "s"}`}
-                  title="Open the findings"
-                  onClick={() => open({ kind: "report", reportId })}
+                  label={<span className="text-xs">Project report</span>}
+                  subtitle={`${reportWrites.length} update${reportWrites.length === 1 ? "" : "s"}`}
+                  title="Open the project report"
+                  onClick={() => (reportId ? open({ kind: "report", reportId }) : void openProjectReport(projectId))}
                   trailing={
                     <span className="flex flex-wrap justify-end gap-1">
-                      {findingCalls.map((call) => (
+                      {reportWrites.map((call) => (
                         <CallChip key={call.ordinal} ordinal={call.ordinal} name={call.name} withName={false} />
                       ))}
                     </span>

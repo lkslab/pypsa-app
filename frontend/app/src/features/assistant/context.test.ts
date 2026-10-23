@@ -3,7 +3,7 @@ import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   callSummary,
   dispatchedAgent,
-  isFindingCall,
+  isReportWrite,
   knowledgeTitle,
   resultText,
   sessionContext,
@@ -229,11 +229,11 @@ describe("sessionContext with subagents", () => {
     expect(dispatchedAgent("edit_report")).toBeUndefined()
   })
 
-  it("files the report tools with the document writes and counts only the writes as findings", () => {
+  it("files the report tools with the document writes and counts only the writes as report writes", () => {
     for (const name of ["read_report", "edit_report", "save_report"]) expect(toolTone(name)).toBe("chart-2")
-    expect(isFindingCall("edit_report")).toBe(true)
-    expect(isFindingCall("save_report")).toBe(true)
-    expect(isFindingCall("read_report")).toBe(false)
+    expect(isReportWrite("edit_report")).toBe(true)
+    expect(isReportWrite("save_report")).toBe(true)
+    expect(isReportWrite("read_report")).toBe(false)
   })
 
   it("leaves a nested call unparented when its parent is not in the session", () => {

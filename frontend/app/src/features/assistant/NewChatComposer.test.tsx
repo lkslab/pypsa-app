@@ -8,9 +8,9 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createAgentSession, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
+import { createAgentSession, showApiError, useCreateProject } from "@/lib/api/queries"
 import { useDialogStore } from "@/stores/dialogs"
-import { useTabStore, type TabEntry } from "@/stores/tabs"
+import { useTabStore } from "@/stores/tabs"
 import { NewChatComposer } from "./NewChatComposer"
 import { STUDY_TYPES } from "./study-types"
 
@@ -33,31 +33,17 @@ const renderComposer = (props: React.ComponentProps<typeof NewChatComposer>) =>
 vi.mock("@/lib/api/queries", () => ({
   createAgentSession: vi.fn(),
   showApiError: vi.fn(),
-  useReport: vi.fn(),
   useCreateProject: vi.fn(),
 }))
 
 const created = vi.mocked(createAgentSession)
 const errored = vi.mocked(showApiError)
-const reportQuery = vi.mocked(useReport)
 const createProjectQuery = vi.mocked(useCreateProject)
 
 const PROJECT = "p1"
 const NEW_PROJECT = "p9"
-const REPORT_ID = "r1"
 
 const session = { id: "s9", name: "New session", model: null, project_id: PROJECT }
-
-/** Seeds a focused report tab, the same shape `ReportTab.test.tsx` seeds. */
-function focusReportTab(reportId: string) {
-  const entry: TabEntry = { key: `report:${reportId}`, desc: { kind: "report", reportId }, state: {} }
-  useTabStore.setState({
-    activeProjectId: PROJECT,
-    projects: {
-      [PROJECT]: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" },
-    },
-  })
-}
 
 /** No composer test drives the project-create mutation's own pending/error
  *  state through anything but `mutateAsync`, so only that is stubbed. */
@@ -70,7 +56,6 @@ beforeEach(() => {
   deploymentMode = "server"
   agent = "ready"
   created.mockResolvedValue(session as never)
-  reportQuery.mockReturnValue({ data: undefined } as never)
   createProjectMutateAsync.mockReset().mockResolvedValue({ id: NEW_PROJECT })
   createProjectQuery.mockReturnValue({ mutateAsync: createProjectMutateAsync } as never)
 })
@@ -139,7 +124,7 @@ describe("NewChatComposer", () => {
     await userEvent.type(box, "First question")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, null, undefined))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, null))
     expect(onStarted).toHaveBeenCalledWith("s9", { content: "First question", skill: null }, PROJECT)
     expect(createProjectMutateAsync).not.toHaveBeenCalled()
   })
@@ -154,7 +139,7 @@ describe("NewChatComposer", () => {
     await userEvent.type(box, "Hello")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, "model-b", null, undefined))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, "model-b", null))
   })
 
   it("hands an armed skill back with the first message, even with no text", async () => {
@@ -197,7 +182,7 @@ describe("NewChatComposer", () => {
     await userEvent.type(screen.getByPlaceholderText(/ask/i), "Plan the mix")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, "capacity-expansion", undefined))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, "capacity-expansion"))
   })
 
   it("clicking the selected tile again deselects it", async () => {
@@ -221,41 +206,6 @@ describe("NewChatComposer", () => {
     expect(document.querySelector('[data-slot="study-type-chip"]')).toBeNull()
     expect(screen.getByRole("button", { name: "Import own network", pressed: false })).toBeTruthy()
     expect(box).toHaveValue("Keep me")
-  })
-
-  it("shows a chip naming the focused report and sends its id on create", async () => {
-    focusReportTab(REPORT_ID)
-    reportQuery.mockReturnValue({ data: { name: "Q3 Overview" } } as never)
-    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
-
-    expect(screen.getByText("Q3 Overview")).toBeTruthy()
-
-    const box = screen.getByPlaceholderText(/ask/i)
-    await userEvent.type(box, "Hello")
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, null, REPORT_ID))
-  })
-
-  it("dismissing the chip creates the session without a report id", async () => {
-    focusReportTab(REPORT_ID)
-    reportQuery.mockReturnValue({ data: { name: "Q3 Overview" } } as never)
-    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
-
-    await userEvent.click(screen.getByRole("button", { name: /unbind report/i }))
-    expect(screen.queryByText("Q3 Overview")).toBeNull()
-
-    const box = screen.getByPlaceholderText(/ask/i)
-    await userEvent.type(box, "Hello")
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, null, undefined))
-  })
-
-  it("shows no chip and sends no report id when no report tab is focused", () => {
-    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
-
-    expect(screen.queryByRole("button", { name: /unbind report/i })).toBeNull()
   })
 
   it("shows the Manage models… footer only when canConfigureModels", async () => {
@@ -327,7 +277,7 @@ describe("NewChatComposer with no project yet", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() => expect(createProjectMutateAsync).toHaveBeenCalledWith({}))
-    await waitFor(() => expect(created).toHaveBeenCalledWith(NEW_PROJECT, null, null, undefined))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(NEW_PROJECT, null, null))
     expect(onStarted).toHaveBeenCalledWith("s9", { content: "First question", skill: null }, NEW_PROJECT)
   })
 
@@ -378,6 +328,6 @@ describe("NewChatComposer with no project yet", () => {
 
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith("s9", { content: "Kept text", skill: null }, NEW_PROJECT))
     expect(createProjectMutateAsync).toHaveBeenCalledTimes(1)
-    expect(created).toHaveBeenNthCalledWith(2, NEW_PROJECT, null, null, undefined)
+    expect(created).toHaveBeenNthCalledWith(2, NEW_PROJECT, null, null)
   })
 })

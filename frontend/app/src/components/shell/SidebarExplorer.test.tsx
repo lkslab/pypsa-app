@@ -596,14 +596,56 @@ describe("SidebarExplorer row menus", () => {
     })
   })
 
-  it("raises the report delete confirm from a report row's menu", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, reports: [report("rep1", "Findings")] })
+  it("shows the Project report as a fixed first row, with no pin or menu, and opens it on click", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, reports: [report("rep1", "Overview")] })
+    fetchStub.route("/api/v1/projects/A/report", {
+      id: "pr1",
+      name: "Project report",
+      markdown: "",
+      project_id: "A",
+      effective_role: "editor",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    })
     renderExplorer()
 
-    await openRowMenu(/findings/i)
+    await screen.findByText("Overview")
+    const row = screen.getByRole("button", { name: /project report/i })
+    const reports = screen.getByRole("group", { name: "Reports" })
+    const rows = within(reports).getAllByRole("button").filter((b) => b.getAttribute("title"))
+    expect(rows.map((r) => r.getAttribute("title"))).toEqual(["Open the project report", "Overview"])
+    expect(within(row).queryByRole("button", { name: /pin/i })).not.toBeInTheDocument()
+    expect(within(row).queryByRole("button", { name: "Row actions" })).not.toBeInTheDocument()
+
+    await userEvent.click(row)
+
+    await waitFor(() => expect(fetchStub.requests.some((r) => r.path === "/api/v1/projects/A/report")).toBe(true))
+    await waitFor(() =>
+      expect(groupsOf(useTabStore.getState())[0]?.entries.map((e) => e.desc)).toEqual([{ kind: "report", reportId: "pr1" }]),
+    )
+  })
+
+  it("lists the project's own report only as the fixed row, never twice", async () => {
+    fetchStub.route("/api/v1/projects/A", { ...projectSummary("A", "Alpha"), report_id: "pr1" })
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      reports: [report("pr1", "Project report"), report("rep1", "Overview")],
+    })
+    renderExplorer()
+
+    await screen.findByText("Overview")
+    expect(screen.getAllByRole("button", { name: /project report/i })).toHaveLength(1)
+    expect(within(screen.getByRole("group", { name: "Reports" })).getByText("1")).toBeInTheDocument()
+  })
+
+  it("raises the report delete confirm from a report row's menu", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, reports: [report("rep1", "Overview")] })
+    renderExplorer()
+
+    await openRowMenu(/overview/i)
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
 
-    expect(useDialogStore.getState().open).toEqual({ kind: "deleteReport", id: "rep1", label: "Findings" })
+    expect(useDialogStore.getState().open).toEqual({ kind: "deleteReport", id: "rep1", label: "Overview" })
   })
 
   it("offers Cancel and Delete on a live run, Cancel raising the cancel confirm", async () => {
@@ -641,7 +683,7 @@ describe("SidebarExplorer row menus", () => {
   it("gives a viewer no row actions", async () => {
     fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "viewer"))
     routeNetworks([network("n1", "Base case", { origin: "upload" })])
-    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, reports: [report("rep1", "Findings")] })
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, reports: [report("rep1", "Overview")] })
     renderWithRuns([runRow("r1", "config/a.yaml")])
 
     await screen.findByText("a.yaml")
