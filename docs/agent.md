@@ -79,16 +79,18 @@ after a handover already lists the promoted networks; the same summary backs the
 `list_networks` (`services/agent/workdir_actions.py`), `solved` read per call off the record's output frames since pypsa's
 `objective` never survives the record round trip), and `prompt.landing_text` renders it with a
 State line (a study's results / the user's own network / no network yet). His own toolsets are the
-scoper's dispatches, `analyse`, the network analyst's `plot_network`, the report tools (the `core`
-toolset in `src/pypsa_app/backend/agent/tools.py`, see Findings below) and `src/pypsa_app/backend/agent/project_tools.py`'s floor
+scoper's dispatches, `analyse`, `show_plots` (`src/pypsa_app/backend/agent/network_tools.py`: puts catalogue
+plots on a network's Results board by ledger row id, see the Project report below), the report tools (the `core`
+toolset in `src/pypsa_app/backend/agent/tools.py`) and `src/pypsa_app/backend/agent/project_tools.py`'s floor
 (`list_networks`, the clone tools, `read_file`). On the handover resume he dispatches
 `analyse_results` on the run unasked (it needs the exec config, which a completed study implies);
-in a session the user brought a network to he offers the basic network plots unless the first
-message asks for them. The study skill brings the run tools, the artifact, check, bundle and
+in a session the user brought a network to he offers a plot from the network's plots line (the
+landing block lists each network's drawable catalogue plots and the board's) unless the first
+message asks for one. The study skill brings the run tools, the artifact, check, bundle and
 runner toolsets, upstream's dispatch toolset and its own `study` toolset; its
 text is `skills/study/SKILL.md` (a short orientation) and the `study-manner`, `study-core`, `chat`
 and `stage-*` fragments: the core is the specs contract of a project session, `chat` the block of
-a session without a project (no Findings there), and one block per referee stage (post-oracle is
+a session without a project (no Project report there), and one block per referee stage (post-oracle is
 the failure path only: a passed submission closes the study before the next turn), so a turn reads
 only the block for its stage. The backend computes the stage (`services/agent/stage.py`:
 post-oracle once a bundle run completed, pre-bundle once the specs' pre-bundle keys are settled,
@@ -138,15 +140,7 @@ the tab can also show its instructions (its `agents/<name>.md`, `mode: nested`) 
   report page draws from), reads the numbers behind them with `network_statistics`
   (`workdir_actions.network_statistics`, `n.statistics` by name with an app-side `resample`, capped),
   and returns each chart's `::chart{...}` directive with a `headline`/`gist` pair the dispatching
-  agent files in Findings as they are.
-- `network_analyst.py` (`plot_network`, Bob's): charts one project network, or a set, by record
-  path without the sandbox; it reads the networks' summaries over `list_networks`, renders
-  the basic set from the chart sources through `create_chart` (`net-structure` the conversion
-  graph, `net-capacity` capacity bars faceted by network across a set, and for a solved network
-  `net-energy-flows` the sankey and `net-dispatch` the energy balance over time;
-  `net-capacity-map` only on request, since the workspace opens the map lens on import), and
-  answers a request with the source that fits or a statistics chart, the numbers from
-  `network_statistics`. Neither analyst needs an exec config.
+  agent offers for the Project report.
 - `runner.py` (`compile_bundle`): the only writer of `bundle.yaml`, iteration 1 at pre-bundle and
   every later iteration, a diagnostician fix or a user's refinement or sensitivity; it reads
   `specs.yaml`, the topic, carrier and method cards the specs names, writes through the artifact
@@ -156,27 +150,29 @@ the tab can also show its instructions (its `agents/<name>.md`, `mode: nested`) 
 
 The consultant's own artifact writes are `specs.yaml` only (its free-form `notes` key carries
 confirmed facts the runs must respect that no typed key holds), its self-check is `check_specs`,
-and `submit_bundle` gates on the specs and bundle checks, never on Findings.
+and `submit_bundle` gates on the specs and bundle checks, never on the Project report.
 
-## Findings and submissions
+## The Project report and submissions
 
-Findings is the session's report (`AgentSession.report_id`, a `Report` row named "Findings",
-created by the first write, `services/agent/session_report.py`): a charts-only best-of of the
-charts the chat produced, kept by whichever agent is active through the `core` toolset
+The Project report is the one document per project the user curates (a `Report` row flagged
+`project_report`, one per project by a partial unique index, made on first use by
+`services/reports/project_report.py`; `GET /projects/{id}/report` hands it out and
+`ProjectResponse.report_id` names it once it exists). Charts reach it two ways: the user's
+"Send to project report" on a Results board entry (`services/reports/board_send.py` appends the
+entry's `### title`, gist and `::chart{...}` block once), and the agent's `core` toolset
 (`read_report`, `edit_report`, `save_report`, always visible, listed in `bob.md`'s `tools:`) over
-the report services (`services/agent/turn_actions.py`). The model owns the markdown: the
-document's shape (`### <headline>`, a gist, one chart directive) is taught in `SYSTEM.md` and
-nowhere else, `edit_report` replaces one quoted snippet without an `updated_at` token, and
-`save_report` rewrites the whole document against the latest token (a stale one returns a 409 with
-the current copy). The first write locks the session row so two concurrent first writes create one
-report. The rule `bob.md` and the tool docstrings carry: a significant new chart (an analyst's
-`::chart{...}` directive, pasted as is) goes in the same turn unasked,
-said in one line; a nicer version of a chart already in Findings is offered as a swap and replaces
-that finding on yes, never beside the old one. `agent/events.py` turns an `edit_report` or
-`save_report` tool event directly into a `report-ref` event, which the turn stores as one part per
-report (`turns._take_ref_part` dedupes by report id) and the frontend uses to refresh an open
-report tab. There is no referee for Findings and no report artifact: `ARTIFACT_NAMES` is
-`specs.yaml` and `bundle.yaml`.
+`services/agent/turn_actions.py`. The rule `bob.md`, `SYSTEM.md` and the fragments carry: the agent
+offers a chart for the report in one line and files it only on an explicit yes, never unasked; a
+nicer version of a chart already there is offered as a swap. The document's shape
+(`### <headline>`, a gist, one chart directive) is taught in `SYSTEM.md` and nowhere else;
+`edit_report` replaces one quoted snippet without an `updated_at` token, a save over an empty
+report needs no token, and `save_report` over content checks the latest token (a stale one returns
+a 409 with the current copy). `agent/events.py` turns an `edit_report` or `save_report` tool event
+into a `report-ref` part (deduped by report id) the frontend uses to refresh an open report tab,
+and a `show_plots` result into one `chart-ref` part per board entry, the compact card the chat
+draws instead of the chart. There is no referee for the report and no report artifact:
+`ARTIFACT_NAMES` is `specs.yaml` and `bundle.yaml`. Old per-session "Findings" rows stay as
+plain reports (greenfield, lkslab/pypsa-app#495).
 
 A submission executes as one run in upstream pypsa-eur's `run.scenarios` form
 (`services/agent/bundle.py`): one folded base config, one scenarios file of per-scenario partial

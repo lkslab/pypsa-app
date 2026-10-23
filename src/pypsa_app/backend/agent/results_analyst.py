@@ -7,7 +7,7 @@ sources read), renders each results chart from a chart source
 (`create_chart`: the app extracts the numbers and lays the chart out),
 reads the numbers behind them with `network_statistics`, and returns the
 charts, each with a headline and a gist, and the headline numbers. The
-consultant relays the numbers and files the charts in Findings.
+consultant relays the numbers and offers the charts for the Project report.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
 tool call forwarded to the outer stream tagged "results_analyst". Each
@@ -62,7 +62,7 @@ class ResultFigure(BaseModel):
     directive: str
     title: str = ""
     caption: str = ""
-    # What Findings shows above the chart: the finding in plain words, and
+    # What the Project report shows above the chart: the finding in plain words, and
     # the clause with the number behind it.
     headline: str = ""
     gist: str = ""

@@ -363,7 +363,6 @@ def test_subagents_index_names_each_with_its_tools() -> None:
         "policy_researcher",
         "diagnostician",
         "results_analyst",
-        "network_analyst",
         "runner",
     ]
     assert rows[3] == {
@@ -434,7 +433,6 @@ def test_session_subagents_list_the_analyst_with_its_tools() -> None:
         "policy_researcher",
         "diagnostician",
         "results_analyst",
-        "network_analyst",
         "runner",
     ]
     assert (

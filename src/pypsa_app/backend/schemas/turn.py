@@ -93,6 +93,10 @@ class ProjectNetwork(BaseModel):
     # Added to the project after the session's last completed reply, so the
     # landing block can mark it; False on a session's first turn.
     new_since_reply: bool = False
+    # The catalogue plots the record can draw, by slug, and those on its
+    # Results board at the current record version (lkslab/pypsa-app#495).
+    plots: list[str] = Field(default_factory=list)
+    board: list[str] = Field(default_factory=list)
 
 
 class ProjectDirInfo(ExecProject):

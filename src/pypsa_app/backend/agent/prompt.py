@@ -25,6 +25,7 @@ Instructions are re-read on every model request, so a skill loaded mid-turn
 adds its blocks to the very next request.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from pypsa_app.backend.agent.artifact_tools import SPECS_HEADING, render_specs
@@ -41,6 +42,7 @@ from pypsa_app.backend.schemas.turn import (
     Stage,
     WorkflowStatus,
 )
+from pypsa_app.backend.services.charts.catalogue import PLOTS
 
 _STAGE_FRAGMENTS: dict[Stage, str] = {
     "scoping": "stage-scoping",
@@ -146,11 +148,51 @@ def _network_line(network: ProjectNetwork) -> str:
     return f"- {name} ({network.path}): " + "; ".join(parts)
 
 
+PLOTS_HEADING = (
+    "Plots each network can draw, by catalogue number (the row id for "
+    "`show_plots` is `<path>#<slug>`); a number missing from a network's line "
+    "cannot be drawn for it:"
+)
+LEGEND_HEADING = "The catalogue, number, slug and what the plot answers:"
+
+
+def _number(slug: str) -> str:
+    return slug.split("-", 1)[0]
+
+
+def _plots_line(network: ProjectNetwork) -> str:
+    name = network.name or "unnamed"
+    numbers = " ".join(_number(s) for s in network.plots) or "none"
+    line = f"- {name} ({network.path}): {numbers}"
+    if network.board:
+        line += "; on the board: " + " ".join(_number(s) for s in network.board)
+    return line
+
+
+def plot_roles_text() -> str:
+    """The catalogue legend, one line per plot, generated off `PLOTS` so it
+    never drifts from the code."""
+    return "\n".join(f"{p.number:02d} {p.slug}: {p.role}" for p in PLOTS)
+
+
+def plots_text(networks: Sequence[ProjectNetwork]) -> list[str]:
+    """The plots block of the landing text, empty without a drawable plot."""
+    if not any(n.plots for n in networks):
+        return []
+    return [
+        PLOTS_HEADING,
+        *(_plots_line(n) for n in networks),
+        LEGEND_HEADING,
+        plot_roles_text(),
+    ]
+
+
 def landing_text(project: ProjectDirInfo) -> str:
-    """The project as Bob finds it: its networks, the specs' settled keys
-    and a State line saying how they got there."""
+    """The project as Bob finds it: its networks, the plots they can draw,
+    the specs' settled keys and a State line saying how they got there."""
     lines = [TREE.render("landing-heading")]
     lines += [_network_line(n) for n in project.networks] or ["- none yet"]
+    lines += plots_text(project.networks)
     lines.append(SPECS_HEADING)
     lines.append(
         render_specs(project.specs)

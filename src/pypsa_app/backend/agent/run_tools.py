@@ -47,8 +47,8 @@ async def analyse_results(
     Returns the figures, each with its id, caption, headline and gist ready
     for `edit_report`, headline_numbers, gaps, and a plain_summary. The
     charts show in the chat as they attach; tell the user the headline
-    numbers plainly, scenario against scenario, and file each figure in
-    Findings in the same turn.
+    numbers plainly, scenario against scenario, and offer the figures for
+    the Project report.
 
     Args:
         run_id: The settled submission's run id, from the resume message.

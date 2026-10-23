@@ -61,7 +61,7 @@ BOB_PROJECT_TOOLS = {
     "monitor",
     "query_network",
     "statistics",
-    "plot_network",
+    "show_plots",
 }
 NEVER_BOBS = STUDY_TOOLS | {
     # The chart tools: a chart Bob would render himself, past the analysts.

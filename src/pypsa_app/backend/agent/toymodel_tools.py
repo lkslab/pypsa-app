@@ -5,8 +5,8 @@ networks with a card, the code and the solved numbers. These tools are the
 playground skill's (`skills/playground/SKILL.md`): once Bob has loaded it
 they let him read them: `list_toy_models` and `open_toy_model` read the
 index and a card, `read_toy_code` the model's code. A number that carries a
-point is filed in Findings through the report tools (the `core` toolset in
-`agent.tools`).
+point is offered for the Project report, written through the report tools
+(the `core` toolset in `agent.tools`) on the user's yes.
 
 The index is also rendered as instruction text (`toy_index_text`) so the
 agent picks a model without a tool call.

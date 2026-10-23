@@ -1979,7 +1979,7 @@ def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
         "list_workflow_configs",
         "clone_workflow",
         "workflow_status",
-        "plot_network",
+        "show_plots",
         "read_report",
         "save_report",
         "edit_report",
@@ -2081,7 +2081,6 @@ def test_a_session_lists_its_subagents_with_their_tools(
         "policy_researcher",
         "diagnostician",
         "results_analyst",
-        "network_analyst",
         "runner",
     ]
     assert [t["name"] for t in r.json()[3]["tools"]] == [

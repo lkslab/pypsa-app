@@ -15,11 +15,6 @@ from pydantic_ai import Agent
 
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.diagnostician import DIAGNOSTICIAN
-from pypsa_app.backend.agent.network_analyst import (
-    NETWORK_INSTRUCTIONS,
-    NetworkDeps,
-    network_agent,
-)
 from pypsa_app.backend.agent.policy_researcher import (
     POLICY_INSTRUCTIONS,
     PolicyDeps,
@@ -84,14 +79,6 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         source="src/pypsa_app/backend/agent/context/agents/results_analyst.md",
         tools_source="src/pypsa_app/backend/agent/results_analyst.py",
         stub_deps=lambda deps: ResultsDeps(turn=deps, run_id="", primary=None),
-    ),
-    "network_analyst": SubagentSpec(
-        name="network_analyst",
-        agent=network_agent,
-        instructions=NETWORK_INSTRUCTIONS,
-        source="src/pypsa_app/backend/agent/context/agents/network_analyst.md",
-        tools_source="src/pypsa_app/backend/agent/network_analyst.py",
-        stub_deps=lambda deps: NetworkDeps(turn=deps, network_paths=[], request=None),
     ),
     "runner": SubagentSpec(
         name="runner",

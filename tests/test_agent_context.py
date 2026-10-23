@@ -204,9 +204,8 @@ def test_packaged_tree_has_only_the_diagnostician_subagent() -> None:
     assert [s.name for s in TREE.subagents()] == ["diagnostician"]
 
 
-def test_packaged_tree_carries_the_six_nested_agents() -> None:
+def test_packaged_tree_carries_the_five_nested_agents() -> None:
     assert [spec.name for spec in TREE.nested_agents()] == [
-        "network_analyst",
         "policy_researcher",
         "results_analyst",
         "runner",

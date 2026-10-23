@@ -11,7 +11,12 @@ from pypsa_app.backend.agent import tools
 from pypsa_app.backend.agent.artifact_tools import SPECS_HEADING
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.agent.prompt import landing_text, project_instructions_text
+from pypsa_app.backend.agent.prompt import (
+    LEGEND_HEADING,
+    PLOTS_HEADING,
+    landing_text,
+    project_instructions_text,
+)
 from pypsa_app.backend.referee.specs import specs_scaffold
 from pypsa_app.backend.schemas.turn import (
     KnowledgeConfig,
@@ -116,19 +121,20 @@ def test_landing_text_marks_a_network_added_since_the_last_reply() -> None:
 def test_bob_offers_network_plots_instead_of_drawing_them_unasked() -> None:
     method = " ".join(BOB_METHOD.split())
     assert "right away" not in method
-    assert "offering the basic set of network plots" in method
-    assert "`plot_network` runs only when the user asks" in method
+    assert "offering a plot from its line" in method
+    assert "runs only when the user asks for a chart or plots" in method
     assert "never charted" in method
+    assert "never describe the figure" in method
 
 
-def test_bob_sends_a_networks_numbers_through_the_analyst() -> None:
-    """Cost, energy by carrier and a sanity check are `plot_network` requests;
+def test_bob_answers_a_networks_numbers_with_statistics() -> None:
+    """Cost, energy by carrier and a sanity check are `statistics` answers;
     a stored network has no objective to hunt for and SQL is the exception."""
     method = " ".join(BOB_METHOD.split())
-    assert "every ask for a network's numbers goes through it too" in method
+    assert "`statistics` answers a network's numbers" in method
     assert "the total is capex plus opex" in method
     assert "stored network holds no objective" in method
-    assert "`query_network` is for one number no brief carries" in method
+    assert "`query_network` is for one number no statistic carries" in method
     assert "never a schema search" in method
     system = " ".join(KNOWLEDGE_RULES.split())
     assert "A network in the project is no model question" in system
@@ -138,11 +144,45 @@ def test_bob_sends_a_networks_numbers_through_the_analyst() -> None:
 def test_bob_treats_the_users_networks_as_one_set_to_compare() -> None:
     method = " ".join(BOB_METHOD.split())
     assert "name them and ask which" not in method
-    assert (
-        "gets `plot_network` on all of them, the first listed as the reference"
-        in method
-    )
+    assert "gets the same plot on each of them, the first listed first" in method
     assert "a message naming one gets that one alone" in method
+
+
+def test_bob_files_the_project_report_only_on_a_yes() -> None:
+    method = " ".join(BOB_METHOD.split())
+    assert "Findings" not in method
+    assert "only on an explicit yes, never unasked" in method
+    assert "offer to send it there in one line" in method
+
+
+def test_landing_text_lists_each_networks_plots_and_the_legend() -> None:
+    project = _project(
+        networks=[
+            _network(
+                plots=["02-annual-energy-flows", "06-cost-treemap"],
+                board=["02-annual-energy-flows"],
+            ),
+            _network(
+                path="n2", name="raw", solved=False, plots=["01-energy-flow-graph"]
+            ),
+        ],
+        specs=specs_scaffold(None),
+    )
+
+    text = landing_text(project)
+
+    assert PLOTS_HEADING in text
+    assert "- study (n1): 02 06; on the board: 02" in text
+    assert "- raw (n2): 01" in text
+    assert LEGEND_HEADING in text
+    assert "02 02-annual-energy-flows: How much energy each carrier" in text
+    assert text.index(PLOTS_HEADING) < text.index(SPECS_HEADING)
+
+
+def test_landing_text_has_no_plots_block_without_drawable_plots() -> None:
+    text = landing_text(_project(networks=[_network()], specs=specs_scaffold(None)))
+
+    assert PLOTS_HEADING not in text
 
 
 def test_landing_text_without_networks_or_specs() -> None:

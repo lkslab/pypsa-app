@@ -167,7 +167,7 @@ async def test_a_toolset_shows_only_while_bob_or_a_skill_names_it() -> None:
     study = await tool_names(_widest("post-oracle", "study"))
     playground = await tool_names(_widest("post-oracle", "playground"))
 
-    assert "plot_network" in plain & study & playground
+    assert "show_plots" in plain & study & playground
     assert "submit_bundle" not in plain | playground
     assert "submit_bundle" in study
     assert "open_toy_model" in playground
