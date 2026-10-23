@@ -11,7 +11,8 @@ network probe.
 
 Three groups: `repo` (the pins, the knowledge tree, the toy results, the
 dependencies, the working tree), `instance` (the data dir a test will boot:
-revision, provider, backends, snakemake locks, a running process) and `sim`
+revision, provider, backends, the dataset store, snakemake locks, a running
+process) and `sim`
 (the scada harness environment). The instance group needs `--data-dir` or
 `--launch <name>` (an entry of `.claude/launch.json`).
 
@@ -862,6 +863,46 @@ def check_provider(ctx: Ctx, data_dir: Path, from_data_dir: Path) -> None:
     )
 
 
+def check_datasets(ctx: Ctx, data_dir: Path) -> None:
+    """The dataset store the input maps read: every kept dataset at the
+    version the pinned fork asks for, read from the fork submodule, nothing
+    fetched or written."""
+    fix = f"uv run python scripts/sync_datasets.py --data-dir {data_dir} --fetch"
+    try:
+        proc = subprocess.run(  # noqa: S603 fixed argv
+            [
+                sys.executable,
+                "-B",
+                str(REPO / "scripts" / "sync_datasets.py"),
+                "--data-dir",
+                str(data_dir),
+                "--from-checkout",
+                str(REPO / FORK_REL),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=TOOL_TIMEOUT_S,
+        )
+        rows = json.loads(proc.stdout)["rows"] if proc.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        rows = None
+    if rows is None:
+        ctx.add("instance", "datasets", WARN, "store readable", "unreadable", fix)
+        return
+    for row in rows:
+        present = row["status"] == "present"
+        ctx.add(
+            "instance",
+            f"dataset {row['dataset']}",
+            OK if present else WARN,
+            f"{row.get('version') or 'a version'} in the store",
+            row["status"],
+            "" if present else fix,
+        )
+
+
 def check_backends(ctx: Ctx, data_dir: Path) -> None:
     from pypsa_app.backend.services.runs.backends_file import (  # noqa: PLC0415 heavy import, only with a data dir
         BackendsFileError,
@@ -1152,6 +1193,7 @@ def run(args: argparse.Namespace) -> list[Check]:
         check_revision(ctx, data_dir)
         check_provider(ctx, data_dir, Path(args.from_data_dir).expanduser())
         check_backends(ctx, data_dir)
+        check_datasets(ctx, data_dir)
         check_locks(ctx, data_dir)
         check_running(ctx, data_dir, port, instances)
     if args.sim:
