@@ -208,14 +208,15 @@ async def test_a_fresh_join_mid_turn_gets_the_snapshot_then_the_tail(
 async def test_the_first_event_arrives_without_waiting_for_the_poll(
     api: FastAPI,
 ) -> None:
-    """With a 60 s poll only the enqueue nudge can start the turn within a second."""
+    """With a 60 s poll only the enqueue nudge can start the turn within seconds."""
     session_id = new_chat_session()
+    poll = 60.0
     worker = serving_worker(
         kinds=frozenset({"turn"}),
         log=api.state.turn_log,
         runtime=DisabledRuntime(),
         registry=BackendRegistry(),
-        claim_interval=60.0,
+        claim_interval=poll,
     )
     async with worker, viewer(api) as client:
         await asyncio.sleep(0.2)  # the worker's first pass is over, it waits
@@ -236,7 +237,8 @@ async def test_the_first_event_arrives_without_waiting_for_the_poll(
             interval=0.01,
             message="the turn never streamed",
         )
-        assert loop.time() - posted < 1.0
+        # A loaded CI runner takes seconds to stream, still far short of the poll.
+        assert loop.time() - posted < poll / 6
         await tail.finished()
 
 

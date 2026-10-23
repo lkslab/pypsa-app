@@ -15,6 +15,7 @@ from runner.wrapper import (
     REASON_PIXI_INSTALL_FAILED,
     build_wrapper_script,
 )
+from tests.helpers.procs import group_alive, pid_alive
 from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
@@ -615,9 +616,7 @@ class TestBuildWrapperScriptWithHeartbeat:
             deadline = time.time() + 5
             group_empty = False
             while time.time() < deadline:
-                try:
-                    os.killpg(pgid, 0)
-                except ProcessLookupError:
+                if not group_alive(pgid):
                     group_empty = True
                     break
                 time.sleep(0.1)
@@ -707,11 +706,8 @@ class TestSetupScript:
         deadline = time.time() + 2
         alive = True
         while alive and time.time() < deadline:
-            try:
-                os.kill(hb_pid, 0)
-            except ProcessLookupError:
-                alive = False
-            else:
+            alive = pid_alive(hb_pid)
+            if alive:
                 time.sleep(0.05)
         assert not alive, "heartbeat subshell outlived the failed setup"
 

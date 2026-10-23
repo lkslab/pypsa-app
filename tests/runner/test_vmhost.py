@@ -1,5 +1,6 @@
 """Pure KVM device, kernel version and host resource checks."""
 
+import os
 import stat
 from pathlib import Path
 
@@ -19,14 +20,29 @@ def test_kvm_unavailable_for_missing_device(tmp_path: Path) -> None:
     assert kvm_available(tmp_path / "no-such-device") is False
 
 
+def test_kvm_unavailable_for_a_read_only_device(tmp_path: Path) -> None:
+    device = tmp_path / "kvm"
+    device.write_text("")
+    device.chmod(stat.S_IRUSR)
+    if os.access(device, os.R_OK | os.W_OK):
+        pytest.skip("root reads and writes past file modes")
+
+    assert kvm_available(device) is False
+
+
 def test_kvm_unavailable_for_a_path_that_cannot_be_opened_read_write(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`os.access` can pass where a real open() is refused, so `kvm_available`
     must also attempt a real read-write open, not stop at `os.access`."""
     device = tmp_path / "kvm"
     device.write_text("")
-    device.chmod(stat.S_IRUSR)  # read-only, os.access(R_OK|W_OK) already fails
+    device.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    def refuse(path: object, flags: int, *args: object) -> int:
+        raise PermissionError(path)
+
+    monkeypatch.setattr("runner.vmhost.os.open", refuse)
 
     assert kvm_available(device) is False
 

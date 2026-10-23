@@ -24,6 +24,7 @@ from runner.percall.executor import (
     workdir_lock,
 )
 from runner.percall.policy import MountPolicy
+from tests.helpers.procs import pid_alive
 from tests.helpers.waiting import async_wait_for, wait_for
 
 
@@ -155,15 +156,8 @@ async def test_timeout_kills_process_group_including_grandchild(
 
     grandchild_pid = int(pid_file.read_text())
 
-    def _grandchild_gone() -> bool | None:
-        try:
-            os.kill(grandchild_pid, 0)
-        except ProcessLookupError:
-            return True
-        return None
-
     await async_wait_for(
-        _grandchild_gone,
+        lambda: not pid_alive(grandchild_pid) or None,
         timeout=3,
         message="grandchild still alive after process-group kill",
     )
@@ -518,10 +512,10 @@ async def test_stream_chatty_grandchild_is_bounded_and_killed(tmp_path: Path) ->
 
     def is_dead() -> bool | None:
         try:
-            os.kill(int(pid_file.read_text()), 0)
-        except (ProcessLookupError, ValueError, FileNotFoundError):
+            pid = int(pid_file.read_text())
+        except (ValueError, FileNotFoundError):
             return True
-        return None
+        return not pid_alive(pid) or None
 
     wait_for(is_dead, timeout=5, message="grandchild still alive after drain cutoff")
 
