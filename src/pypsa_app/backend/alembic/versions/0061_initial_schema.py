@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0060
+Revision ID: 0061
 Revises:
-Create Date: 2026-10-23 17:32:51.423485
+Create Date: 2026-10-23 17:40:26.663404
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0060"
+revision: str = "0061"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -187,6 +187,50 @@ def upgrade() -> None:
     op.create_index(op.f("ix_users_role"), "users", ["role"], unique=False)
     op.create_index(op.f("ix_users_status"), "users", ["status"], unique=False)
     op.create_table(
+        "agent_sessions",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column(
+            "title_source",
+            sa.Enum("derived", "generated", "user", name="title_source"),
+            server_default="derived",
+            nullable=False,
+        ),
+        sa.Column("title_set_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column("model", sa.String(length=255), nullable=True),
+        sa.Column("instructions", sa.Text(), nullable=True),
+        sa.Column("study_type", sa.String(length=64), nullable=True),
+        sa.Column("skills", sa.JSON(), nullable=False),
+        sa.Column("invoked_skills", sa.JSON(), nullable=False),
+        sa.Column("study_closed_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_project_id"),
+        "agent_sessions",
+        ["project_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
+    )
+    op.create_table(
         "backend_allowlist",
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("backend_id", sa.Uuid(), nullable=False),
@@ -313,101 +357,6 @@ def upgrade() -> None:
     op.create_index(op.f("ix_tasks_project_id"), "tasks", ["project_id"], unique=False)
     op.create_index(op.f("ix_tasks_user_id"), "tasks", ["user_id"], unique=False)
     op.create_table(
-        "agent_sessions",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("project_id", sa.Uuid(), nullable=False),
-        sa.Column("name", sa.String(length=255), nullable=False),
-        sa.Column(
-            "title_source",
-            sa.Enum("derived", "generated", "user", name="title_source"),
-            server_default="derived",
-            nullable=False,
-        ),
-        sa.Column("title_set_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("model", sa.String(length=255), nullable=True),
-        sa.Column("instructions", sa.Text(), nullable=True),
-        sa.Column("study_type", sa.String(length=64), nullable=True),
-        sa.Column("skills", sa.JSON(), nullable=False),
-        sa.Column("invoked_skills", sa.JSON(), nullable=False),
-        sa.Column("study_closed_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("report_id", sa.Uuid(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        op.f("ix_agent_sessions_project_id"),
-        "agent_sessions",
-        ["project_id"],
-        unique=False,
-    )
-    op.create_index(
-        op.f("ix_agent_sessions_report_id"),
-        "agent_sessions",
-        ["report_id"],
-        unique=False,
-    )
-    op.create_index(
-        op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
-    )
-    op.create_table(
-        "report_runs",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("report_id", sa.Uuid(), nullable=False),
-        sa.Column(
-            "status",
-            sa.Enum(
-                "running",
-                "done",
-                "error",
-                "timeout",
-                "stopped",
-                "superseded",
-                name="report_run_status",
-            ),
-            nullable=False,
-        ),
-        sa.Column("reason", sa.String(length=500), nullable=True),
-        sa.Column("total", sa.Integer(), nullable=False),
-        sa.Column("cell_index", sa.Integer(), nullable=False),
-        sa.Column("current", sa.Integer(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.Column("finished_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("cells", sa.JSON(), nullable=True),
-        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        op.f("ix_report_runs_report_id"), "report_runs", ["report_id"], unique=False
-    )
-    op.create_index(
-        "uq_report_runs_one_running",
-        "report_runs",
-        ["report_id"],
-        unique=True,
-        sqlite_where=sa.text("status = 'running'"),
-        postgresql_where=sa.text("status = 'running'"),
-    )
-    op.create_table(
         "agent_messages",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("session_id", sa.Uuid(), nullable=False),
@@ -514,6 +463,49 @@ def upgrade() -> None:
         "agent_monitors",
         ["subject_id"],
         unique=False,
+    )
+    op.create_table(
+        "report_runs",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("report_id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "running",
+                "done",
+                "error",
+                "timeout",
+                "stopped",
+                "superseded",
+                name="report_run_status",
+            ),
+            nullable=False,
+        ),
+        sa.Column("reason", sa.String(length=500), nullable=True),
+        sa.Column("total", sa.Integer(), nullable=False),
+        sa.Column("cell_index", sa.Integer(), nullable=False),
+        sa.Column("current", sa.Integer(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column("finished_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column("cells", sa.JSON(), nullable=True),
+        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_report_runs_report_id"), "report_runs", ["report_id"], unique=False
+    )
+    op.create_index(
+        "uq_report_runs_one_running",
+        "report_runs",
+        ["report_id"],
+        unique=True,
+        sqlite_where=sa.text("status = 'running'"),
+        postgresql_where=sa.text("status = 'running'"),
     )
     op.create_table(
         "runs",

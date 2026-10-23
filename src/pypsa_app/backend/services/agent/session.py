@@ -337,7 +337,6 @@ def create_session(
     user: User,
     project: Project,
     body: AgentSessionCreate,
-    report_id: uuid.UUID | None,
 ) -> AgentSession:
     """Persist a new session in ``project``, create its session dir and
     scaffold its specs.yaml."""
@@ -360,7 +359,6 @@ def create_session(
         study_type=study_type,
         # The playground tile puts its skill in effect from the first turn.
         skills=[PLAYGROUND_SKILL] if study_type == PLAYGROUND_TILE else [],
-        report_id=report_id,
     )
     db.add(session)
     db.commit()

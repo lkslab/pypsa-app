@@ -60,7 +60,6 @@ from pypsa_app.backend.services.agent.session import (
 from pypsa_app.backend.services.agent.session import (
     update_session as update_session_row,
 )
-from pypsa_app.backend.services.agent.session_report import bound_report_id
 from pypsa_app.backend.services.agent.session_view import (
     artifact_check,
     message_responses,
@@ -113,23 +112,12 @@ def create_session(
 ) -> AgentSessionResponse:
     """Create a session in ``body.project_id``, which requires EDITOR there.
 
-    A viewer of it gets 403, a stranger's project id gets 404, both before
-    ``body.report_id`` is looked at, so a viewer never learns whether a
-    report id is valid.
-
-    A set ``report_id`` is validated against the resolved project and bound
-    to the new session. A report from another project or an unknown id both
-    get the same 404.
+    A viewer of it gets 403, a stranger's project id gets 404.
     """
     project = resolve_body_project(
         db, user, body.project_id, ProjectRole.EDITOR, request=request
     )
-    report_id = (
-        bound_report_id(db, project, body.report_id)
-        if body.report_id is not None
-        else None
-    )
-    session = create_session_row(db, user, project, body, report_id)
+    session = create_session_row(db, user, project, body)
     return session_response(db, session)
 
 

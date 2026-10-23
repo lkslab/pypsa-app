@@ -126,7 +126,6 @@ def source(
             user_id=owner.id,
             project_id=project.id,
             name="chat",
-            report_id=report.id,
         )
         db.add(session)
         db.flush()
@@ -268,7 +267,6 @@ def test_a_restore_into_another_data_dir_reads_back_through_the_app(
         session = db.get(AgentSession, source["session_id"])
         assert session is not None
         assert session.user_id == local_user.id
-        assert session.report_id == report.id
         assert [m.status for m in session.messages] == [
             "complete",
             "complete",

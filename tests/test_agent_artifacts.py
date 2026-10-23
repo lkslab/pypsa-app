@@ -37,6 +37,7 @@ from pypsa_app.backend.services.agent.artifacts import (
 )
 from pypsa_app.backend.services.agent.session_view import artifact_check
 from pypsa_app.backend.services.agent.stage import study_stage
+from pypsa_app.backend.services.reports.project_report import project_report
 from tests.helpers.agent import mint_turn
 from tests.helpers.git import mark_checkout
 from tests.test_referee_specs import GOOD_SPECS
@@ -586,13 +587,12 @@ def test_report_md_is_an_unknown_artifact_name(db: Session) -> None:
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
-    turn, session = _turn(db, user, project)
+    turn, _session = _turn(db, user, project)
 
     assert _get(turn, "report.md").status_code == 422
     assert _put(turn, "report.md", "x\n").status_code == 422
     assert _edit(turn, "report.md", "a", "b").status_code == 422
-    db.refresh(session)
-    assert session.report_id is None
+    assert project_report(db, project) is None
 
 
 def test_check_returns_only_the_specs_verdict(db: Session) -> None:

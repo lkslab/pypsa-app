@@ -34,6 +34,9 @@ class ProjectResponse(BaseModel):
     instance_visible: bool = False
     # Whether ``name`` is still the app-assigned placeholder.
     name_is_default: bool = False
+    # The project's Project report, the one document the user curates, once
+    # anything made it (a read, a send from a Results board, an agent write).
+    report_id: UUID | None = None
     # The caller's own role on this project, and whether it came from the
     # admin capability rather than an explicit membership row.
     effective_role: ProjectRole

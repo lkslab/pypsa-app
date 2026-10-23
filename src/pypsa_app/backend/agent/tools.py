@@ -117,25 +117,19 @@ def _parse_timestamp(value: str | None) -> datetime | None:
 
 @effects.tool(core_toolset, touches=frozenset())
 async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
-    """Read the session's bound report, its markdown and the `updated_at`
-    token save_report needs to save over it, or {"error": "No report yet"}
-    before the session's first save.
+    """Read the Project report (one per project, the document the user
+    curates), its markdown and the `updated_at` token save_report needs to
+    save over it. An empty markdown means nothing was filed yet.
     """
     deps = ctx.deps
     try:
         report = await calls.call(
             deps,
-            lambda db, access: turn_actions.read_report_action(
-                db, access, calls.session_of(db, deps)
-            ),
+            turn_actions.read_report_action,
             action="read_report",
             write=False,
         )
-    except CallRefusal as e:
-        if e.status == HTTPStatus.NOT_FOUND:
-            return {"error": "No report yet"}
-        return await calls.error_result(deps, e)
-    except CallError as e:
+    except (CallRefusal, CallError) as e:
         return await calls.error_result(deps, e)
     return report.model_dump(mode="json")
 
@@ -146,10 +140,10 @@ async def save_report(
     markdown: str,
     updated_at: str | None = None,
 ) -> dict[str, Any]:
-    """Save the session's whole report, replacing its markdown.
+    """Save the whole Project report, replacing its markdown.
 
     Pass the `updated_at` token `read_report` or the previous save returned.
-    A stale or missing token, once the report already exists, returns
+    A stale or missing token, once the report has content, returns
     {"error": ..., "current": {...}} instead of overwriting it -- merge your
     change into `current["markdown"]` and retry with `current["updated_at"]`.
 
@@ -164,11 +158,7 @@ async def save_report(
         saved = await calls.call(
             deps,
             lambda db, access: turn_actions.save_report_action(
-                db,
-                access,
-                calls.session_of(db, deps),
-                expected=expected,
-                markdown=markdown,
+                db, access, expected=expected, markdown=markdown
             ),
             action="save_report",
         )
@@ -185,15 +175,14 @@ async def save_report(
 async def edit_report(
     ctx: RunContext[TurnDeps], old_string: str, new_string: str
 ) -> dict[str, Any]:
-    """Replace one snippet of the session's report with another.
+    """Replace one snippet of the Project report with another.
 
     Quote `old_string` exactly from `read_report`'s markdown. It needs no
     `updated_at` token and applies to the report as it is now, so the user's
     saved edits survive. The snippet must be unique: a missing or repeated one
     returns {"error": ...}, so add surrounding context and retry. An empty
-    `old_string` starts an empty report (or a session's first one) with
-    `new_string`. A ```{python} cell loads a network as
-    `pypsa.Network(networks["<path>"])`, never by path.
+    `old_string` starts an empty report with `new_string`. A ```{python} cell
+    loads a network as `pypsa.Network(networks["<path>"])`, never by path.
     """
     deps = ctx.deps
     return await calls.result(
@@ -201,7 +190,7 @@ async def edit_report(
         calls.call(
             deps,
             lambda db, access: turn_actions.edit_report_action(
-                db, access, calls.session_of(db, deps), old_string, new_string
+                db, access, old_string, new_string
             ),
             action="edit_report",
         ),

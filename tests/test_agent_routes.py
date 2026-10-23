@@ -53,11 +53,9 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
-from pypsa_app.backend.services.agent.session_report import save_session_report
 from pypsa_app.backend.services.agent.session_view import session_responses
 from pypsa_app.backend.services.agent.turn_input import build_turn_input
 from pypsa_app.backend.services.agent.turn_log import LogEntry
-from pypsa_app.backend.services.reports.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import capture_opened_turns
@@ -157,29 +155,26 @@ def test_concurrent_edits_on_different_snippets_both_persist(
         pytest.skip("row lock only exercised on Postgres")
     from concurrent.futures import ThreadPoolExecutor
 
-    from pypsa_app.backend.services.agent.session_report import edit_session_report
+    from pypsa_app.backend.services.agent.turn_actions import edit_report_action
+    from pypsa_app.backend.services.reports.project_report import project_report
 
     user = add_user(engine_db)
     project = _add_project(engine_db, user)
-    session = AgentSession(user_id=user.id, project_id=project.id)
-    engine_db.add(session)
-    engine_db.flush()
-    create_session_dir(project, session.id)
-    engine_db.commit()
-    edit_session_report(engine_db, editor_access(project, user), session, "", "one two")
+    edit_report_action(engine_db, editor_access(project, user), "", "one two")
 
     def work(old: str, new: str) -> None:
         with new_session() as db2:
-            s2 = db2.get(AgentSession, session.id)
-            edit_session_report(db2, editor_access(s2.project, user), s2, old, new)
+            p2 = db2.get(Project, project.id)
+            edit_report_action(db2, editor_access(p2, user), old, new)
 
     with ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(work, "one", "1"), pool.submit(work, "two", "2")]
         for f in futures:
             f.result()
 
-    engine_db.refresh(session)
-    assert read_report_file(project, session.report_id) == "1 2"
+    report = project_report(engine_db, project)
+    assert report is not None
+    assert read_report_file(project, report.id) == "1 2"
 
 
 def _new_project_id(db: Session) -> str:
@@ -307,7 +302,7 @@ def test_create_session_creates_its_dir_eagerly(
 ) -> None:
     """A session with a project gets its `sessions/{id}/` dir at create time,
     with no clone gate, and an empty specs.yaml scaffold, the context a
-    session outside the study carries; no Findings row yet."""
+    session outside the study carries; no Project report yet."""
     project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
@@ -319,7 +314,7 @@ def test_create_session_creates_its_dir_eagerly(
     sdir = session_dir(project, session_id)
     assert sdir.is_dir()
     assert (sdir / "specs.yaml").is_file()
-    assert r.json()["report_id"] is None
+    assert "report_id" not in r.json()
     specs = agent_client.get(
         f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml"
     )
@@ -338,20 +333,21 @@ def test_session_crud(agent_client, db: Session) -> None:
     assert agent_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
 
 
-def test_deleting_a_session_keeps_its_report(
+def test_deleting_a_session_keeps_the_project_report(
     agent_client: TestClient, db: Session
 ) -> None:
-    """A report is a project deliverable, not scratch space that dies with
-    its chat: the FK is SET NULL, so the row survives its session's delete."""
+    """The Project report is the project's, not the chat's: a session's delete
+    never touches it."""
+    from pypsa_app.backend.services.agent.turn_actions import save_report_action
+
     admin = db.scalars(select(User).where(User.username == "system")).one()
     project = _add_project(db, admin)
     session = AgentSession(user_id=admin.id, project_id=project.id)
     db.add(session)
     db.commit()
-    report = save_session_report(
-        db, editor_access(project, admin), session, expected=None, markdown="x"
+    saved = save_report_action(
+        db, editor_access(project, admin), expected=None, markdown="x"
     )
-    report_id = report.id
     session_id = session.id
 
     r = agent_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}")
@@ -362,9 +358,10 @@ def test_deleting_a_session_keeps_its_report(
         select(AgentSession).where(AgentSession.id == session_id)
     ).first()
     assert remaining is None
-    report = db.get(Report, report_id)
+    report = db.get(Report, saved.report_id)
     assert report is not None
     assert report.project_id == project.id
+    assert report.project_report
 
 
 def test_get_session_returns_own_session(agent_client, db: Session) -> None:
@@ -1360,98 +1357,6 @@ def test_editor_creating_a_session_succeeds(
 
     assert res.status_code == 201
     assert res.json()["project_id"] == str(project.id)
-
-
-def test_creating_a_session_with_a_report_binds_it(
-    app: FastAPI, agent_client, db: Session
-) -> None:
-    project = _add_project(db, _caller(db))
-    report = create_report(db, project, "Overview", "")
-
-    res = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "c",
-            "project_id": str(project.id),
-            "report_id": str(report.id),
-        },
-    )
-
-    assert res.status_code == 201, res.text
-    assert res.json()["report_id"] == str(report.id)
-    session = db.get(AgentSession, uuid.UUID(res.json()["id"]))
-    assert session is not None
-    assert session.report_id == report.id
-
-
-def test_creating_a_session_with_a_report_in_another_project_is_404(
-    app: FastAPI, agent_client, db: Session
-) -> None:
-    """A report id never leaks across projects: a report the caller can edit
-    in a different project is refused the same as an unknown one."""
-    project = _add_project(db, _caller(db))
-    other_project = _add_project(db, _caller(db))
-    report = create_report(db, other_project, "Elsewhere", "")
-
-    res = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "c",
-            "project_id": str(project.id),
-            "report_id": str(report.id),
-        },
-    )
-
-    assert res.status_code == 404
-
-
-def test_creating_a_session_with_an_unknown_report_id_is_404(
-    app: FastAPI, agent_client, db: Session
-) -> None:
-    project = _add_project(db, _caller(db))
-
-    res = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "c",
-            "project_id": str(project.id),
-            "report_id": str(uuid.uuid4()),
-        },
-    )
-
-    assert res.status_code == 404
-
-
-def test_viewer_with_a_report_id_is_403_before_the_report_is_looked_at(
-    app: FastAPI, agent_client, db: Session
-) -> None:
-    project = _add_project(db, add_user(db))
-    report = create_report(db, project, "Overview", "")
-    viewer = add_user(db)
-    add_member(db, project, viewer, ProjectRole.VIEWER)
-    authenticate_as(app, viewer)
-
-    res = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "c",
-            "project_id": str(project.id),
-            "report_id": str(report.id),
-        },
-    )
-
-    assert res.status_code == 403
-
-
-def test_creating_a_session_without_a_report_id_leaves_it_null(
-    agent_client, db: Session
-) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
-
-    assert r.json()["report_id"] is None
 
 
 def test_session_list_filters_by_project(agent_client, db: Session) -> None:

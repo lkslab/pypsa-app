@@ -20,7 +20,7 @@ from pypsa_app.backend.models import MonitorKind, ProjectRole
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.services.agent.errors import (
     InvalidTurnArgumentError,
-    NoSessionReportError,
+    ReportConflictError,
 )
 from pypsa_app.backend.services.agent.monitors import (
     arm_by_subject,
@@ -38,12 +38,11 @@ from pypsa_app.backend.services.agent.results import (
     AgentWorkflowClonedResponse,
 )
 from pypsa_app.backend.services.agent.run_view import build_run_view, get_project_run
-from pypsa_app.backend.services.agent.session_report import (
-    edit_session_report,
-    save_session_report,
-    session_report,
-)
 from pypsa_app.backend.services.projects.workflow import clone_project_workflow
+from pypsa_app.backend.services.reports.project_report import (
+    ensure_project_report,
+)
+from pypsa_app.backend.services.reports.report import edit_report, save_report
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.dispatch import (
@@ -86,36 +85,40 @@ def _report_response(report: Report) -> AgentReportResponse:
     )
 
 
-def read_report_action(
-    db: Session, access: Access, session: AgentSession
-) -> AgentReportResponse:
-    """The session's bound report, markdown plus the ``updated_at`` token a save
-    must echo back. ``NoSessionReportError`` before the session's first save.
-    """
+def read_report_action(db: Session, access: Access) -> AgentReportResponse:
+    """The Project report, markdown plus the ``updated_at`` token a save must
+    echo back; made on first read, so it always answers."""
     require(access, ProjectRole.EDITOR)
-    report = session_report(db, session)
-    if report is None:
-        raise NoSessionReportError
+    report, _ = ensure_project_report(db, access.project)
     return _report_response(report)
 
 
 def save_report_action(
     db: Session,
     access: Access,
-    session: AgentSession,
     *,
     expected: datetime | None,
     markdown: str,
 ) -> AgentReportSaved:
-    """Save the whole document as the session's own report ("Findings").
+    """Save the whole Project report, replacing its markdown.
 
-    Once the session has a report, ``expected`` must match its ``updated_at``, else
-    the conflict carries the current report.
+    A save over an empty report needs no token, there is nothing to clobber;
+    every save over content must match its ``updated_at``, else the conflict
+    carries the current report.
     """
     require(access, ProjectRole.EDITOR)
     _check_text("markdown", markdown, longest=REPORT_TEXT_MAX)
-    report = save_session_report(
-        db, access, session, expected=expected, markdown=markdown
+    report, created = ensure_project_report(db, access.project)
+    blank = created or read_report_file(access.project, report.id) == ""
+    report = save_report(
+        db,
+        report,
+        expected=report.updated_at if blank else expected,
+        name=None,
+        markdown=markdown,
+        conflict=lambda current: ReportConflictError(
+            _report_response(current).model_dump(mode="json")
+        ),
     )
     logger.info(
         "Agent report saved",
@@ -127,13 +130,17 @@ def save_report_action(
 
 
 def edit_report_action(
-    db: Session, access: Access, session: AgentSession, old: str, new: str
+    db: Session, access: Access, old: str, new: str
 ) -> AgentReportResponse:
-    """Replace one unique snippet of the session's report, no token needed."""
+    """Replace one unique snippet of the Project report, no token needed.
+
+    A project without a report reads as "", so only an empty ``old`` applies.
+    """
     require(access, ProjectRole.EDITOR)
     _check_text("old_string", old, longest=REPORT_TEXT_MAX)
     _check_text("new_string", new, longest=REPORT_TEXT_MAX)
-    report = edit_session_report(db, access, session, old, new)
+    report, _ = ensure_project_report(db, access.project)
+    report = edit_report(db, report, old, new)
     logger.info(
         "Agent report edited",
         extra={"report_id": str(report.id), "created_by": access.user.username},

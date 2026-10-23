@@ -531,6 +531,7 @@ def project_response(project: Project, access: Access) -> ProjectResponse:
         workflow_sha=project.workflow_sha,
         instance_visible=instance_visible_enabled and project.instance_visible,
         name_is_default=project.name_is_default,
+        report_id=project.report_id,
         effective_role=role,
         via_admin=access.via_admin,
         created_at=project.created_at,

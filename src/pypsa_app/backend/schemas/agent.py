@@ -227,9 +227,6 @@ class AgentSessionResponse(BaseModel):
             return names
         return [name for name in names if name in SKILL_NAMES]
 
-    # The report this session's saves land in: bound at creation, or set
-    # lazily on the session's first write.
-    report_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
     # Set by the route, not the ORM, every currently armed or pending monitor
@@ -262,7 +259,6 @@ class AgentSessionCreate(BaseModel):
     project_id: UUID
     instructions: str | None = Field(default=None, max_length=64_000)
     study_type: str | None = Field(default=None, max_length=64)
-    report_id: UUID | None = None
 
 
 class AgentSessionUpdate(BaseModel):

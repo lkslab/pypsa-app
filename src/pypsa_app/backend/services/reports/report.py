@@ -295,6 +295,19 @@ def edit_report(db: Session, report: Report, old: str, new: str) -> Report:
     return _write_locked(db, locked, name=None, markdown=text.replace(old, new, 1))
 
 
+def append_report(db: Session, report: Report, text: str) -> Report:
+    """Append ``text`` as a new block at the end of the document, under the row lock.
+
+    No token: like ``edit_report`` it composes with whatever was saved in
+    between. A blank line separates the block from what is there; an empty
+    document gets the text alone.
+    """
+    locked = lock_report(db, report.id)
+    current = read_report_file(locked.project, locked.id)
+    body = text if current == "" else f"{current.rstrip()}\n\n{text}"
+    return _write_locked(db, locked, name=None, markdown=body)
+
+
 def delete_report(db: Session, report: Report) -> MessageResponse:
     """Delete a report's row and run rows, commit, then its file and sidecar.
 

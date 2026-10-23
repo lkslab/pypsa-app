@@ -30,7 +30,6 @@ from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.agent import bundle_actions, turn_actions
 from pypsa_app.backend.services.agent.errors import (
     InvalidTurnArgumentError,
-    NoSessionReportError,
     ReportConflictError,
 )
 from pypsa_app.backend.services.agent.run_view import RunNotFoundError
@@ -450,22 +449,21 @@ async def test_submit_bundle_refuses_a_viewer(engine_db: Session, turn: _Turn) -
 # report read, save and edit
 
 
-def test_report_actions_save_read_and_edit_the_sessions_report(
+def test_report_actions_save_read_and_edit_the_project_report(
     engine_db: Session, turn: _Turn, data_dir: None
 ) -> None:
-    with pytest.raises(NoSessionReportError):
-        turn_actions.read_report_action(engine_db, turn.access, turn.session)
+    fresh = turn_actions.read_report_action(engine_db, turn.access)
+    assert fresh.markdown == ""
 
     saved = turn_actions.save_report_action(
-        engine_db, turn.access, turn.session, expected=None, markdown="# A\nbody"
+        engine_db, turn.access, expected=None, markdown="# A\nbody"
     )
-    read = turn_actions.read_report_action(engine_db, turn.access, turn.session)
+    assert saved.report_id == fresh.report_id
+    read = turn_actions.read_report_action(engine_db, turn.access)
     assert (read.report_id, read.markdown) == (saved.report_id, "# A\nbody")
     assert read.updated_at == saved.updated_at
 
-    edited = turn_actions.edit_report_action(
-        engine_db, turn.access, turn.session, "body", "changed"
-    )
+    edited = turn_actions.edit_report_action(engine_db, turn.access, "body", "changed")
     assert edited.markdown == "# A\nchanged"
 
 
@@ -473,12 +471,12 @@ def test_a_stale_report_save_conflicts_with_the_current_report(
     engine_db: Session, turn: _Turn, data_dir: None
 ) -> None:
     turn_actions.save_report_action(
-        engine_db, turn.access, turn.session, expected=None, markdown="one"
+        engine_db, turn.access, expected=None, markdown="one"
     )
 
     with pytest.raises(ReportConflictError) as conflict:
         turn_actions.save_report_action(
-            engine_db, turn.access, turn.session, expected=None, markdown="two"
+            engine_db, turn.access, expected=None, markdown="two"
         )
 
     assert conflict.value.body()["current"]["markdown"] == "one"
@@ -486,13 +484,13 @@ def test_a_stale_report_save_conflicts_with_the_current_report(
 
 def test_report_actions_refuse_a_viewer(engine_db: Session, turn: _Turn) -> None:
     with pytest.raises(RoleRequiredError):
-        turn_actions.read_report_action(engine_db, turn.viewer, turn.session)
+        turn_actions.read_report_action(engine_db, turn.viewer)
     with pytest.raises(RoleRequiredError):
         turn_actions.save_report_action(
-            engine_db, turn.viewer, turn.session, expected=None, markdown="x"
+            engine_db, turn.viewer, expected=None, markdown="x"
         )
     with pytest.raises(RoleRequiredError):
-        turn_actions.edit_report_action(engine_db, turn.viewer, turn.session, "", "x")
+        turn_actions.edit_report_action(engine_db, turn.viewer, "", "x")
 
 
 # argument limits
@@ -539,7 +537,7 @@ def test_report_actions_refuse_text_past_the_limit(
 
     with pytest.raises(InvalidTurnArgumentError, match="markdown"):
         turn_actions.save_report_action(
-            engine_db, turn.access, turn.session, expected=None, markdown=long
+            engine_db, turn.access, expected=None, markdown=long
         )
     with pytest.raises(InvalidTurnArgumentError, match="new_string"):
-        turn_actions.edit_report_action(engine_db, turn.access, turn.session, "", long)
+        turn_actions.edit_report_action(engine_db, turn.access, "", long)

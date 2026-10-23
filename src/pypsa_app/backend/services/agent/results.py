@@ -18,7 +18,7 @@ from pypsa_app.backend.utils.refs import network_ref, report_ref, run_ref
 
 
 class AgentReportResponse(BaseModel):
-    """The session's bound report, ``updated_at`` being the ``save_report`` token."""
+    """The Project report, ``updated_at`` being the ``save_report`` token."""
 
     report_id: UUID
     name: str

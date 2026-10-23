@@ -39,13 +39,13 @@ from pypsa_app.backend.services.agent.backends import (
     add_backend,
 )
 from pypsa_app.backend.services.agent.bundle import submit_bundle
-from pypsa_app.backend.services.agent.session_report import (
-    edit_session_report,
-    save_session_report,
-)
 from pypsa_app.backend.services.agent.skills import (
     RunNotInProjectError,
     close_study_for_run,
+)
+from pypsa_app.backend.services.agent.turn_actions import (
+    edit_report_action,
+    save_report_action,
 )
 from pypsa_app.backend.services.projects.workflow import (
     WorkflowRequestError,
@@ -143,11 +143,11 @@ def _close_study(s: Setup, access: Access) -> None:
 
 
 def _save_report(s: Setup, access: Access) -> None:
-    save_session_report(s.db, access, s.session, expected=None, markdown="x")
+    save_report_action(s.db, access, expected=None, markdown="x")
 
 
 def _edit_report(s: Setup, access: Access) -> None:
-    edit_session_report(s.db, access, s.session, "", "x")
+    edit_report_action(s.db, access, "", "x")
 
 
 def _write_artifact(s: Setup, access: Access) -> None:
@@ -173,8 +173,8 @@ SYNC_CASES = {
     "cancel_and_follow_up": (_cancel_follow_up,),
     "cancel_session_run": (_cancel_session,),
     "close_study_for_run": (_close_study,),
-    "save_session_report": (_save_report,),
-    "edit_session_report": (_edit_report,),
+    "save_report_action": (_save_report,),
+    "edit_report_action": (_edit_report,),
     "write_artifact": (_write_artifact,),
     "edit_artifact": (_edit_artifact,),
     "arm_by_subject": (_arm,),
