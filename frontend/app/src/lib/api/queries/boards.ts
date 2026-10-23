@@ -5,8 +5,10 @@
  * as a query parameter, since paths hold slashes.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect } from "react"
 import { toast } from "sonner"
-import { openTab } from "@/stores/tabs"
+import { isTabVisible, openTab, tabKey } from "@/stores/tabs"
+import { noteBoard } from "@/stores/unseen"
 import { queryClient } from "../query-client"
 import { api, unwrap, unwrapVoid, type ReportResponse, type SeenKind } from "../client"
 import { keys } from "./keys"
@@ -25,6 +27,41 @@ export function useBoard(projectId: string | undefined, path: string | undefined
     enabled: !!projectId && !!path,
     staleTime: 30_000,
   })
+}
+
+const BOARD_WATCH_MS = 30_000
+
+/**
+ * Watch a network's board for the tab strip's "new" badge: the same board
+ * query, refetched every half minute while a tab for the network is mounted,
+ * each fetch noted to the unseen store with whether the tab is on screen.
+ * Seeded and event boards have no push outside a turn, so this poll (and the
+ * networks listing's) is how they reach the badge.
+ */
+export function useBoardWatch(projectId: string | undefined, path: string): void {
+  const { data, dataUpdatedAt } = useQuery({
+    queryKey: keys.board(projectId, path),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/networks/board", {
+          params: { path: { project_id: projectId! }, query: { path } },
+        }),
+      ),
+    enabled: !!projectId,
+    staleTime: BOARD_WATCH_MS,
+    refetchInterval: BOARD_WATCH_MS,
+  })
+  useEffect(() => {
+    // A body that is not the board (a stubbed or mis-served route) notes nothing.
+    if (!Array.isArray(data)) return
+    const key = tabKey({ kind: "network", path })
+    noteBoard(
+      key,
+      data.map((e) => e.id),
+      isTabVisible(key),
+    )
+    // Keyed on the fetch time: an unchanged refetch keeps the array's identity.
+  }, [data, dataUpdatedAt, path])
 }
 
 /** Every catalogue plot over the network, drawable or with the reason it is not. */
