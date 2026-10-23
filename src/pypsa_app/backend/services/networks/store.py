@@ -368,6 +368,17 @@ def convert_project_source(
         )
         return
     set_source_verdict(project, source_rel, None)
+    _queue_followups(project, workdir.record_rel_for(source_rel))
+
+
+def _queue_followups(project: Project, path: str) -> None:
+    """Queue the tasks a record that just finished converting is due."""
+    # Imported here: the annotations task module imports this store.
+    from pypsa_app.backend.tasks.annotations import (  # noqa: PLC0415
+        queue_record_followups,
+    )
+
+    queue_record_followups(project, path)
 
 
 def convert_due(project: Project, *, run: Run | None = None) -> None:
@@ -599,6 +610,7 @@ def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
                 workdir.publish_upload_source(project, placed, source_rel, rel)
             except FileExistsError:
                 continue
+            _queue_followups(project, rel)
             return {"path": rel, "rename_note": stamp.rename_note}
     finally:
         workdir.drop_staged_upload(project, upload_id)

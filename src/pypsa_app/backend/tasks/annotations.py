@@ -1,10 +1,12 @@
 """Queueing sector classifications: one `annotate` task per record that lacks one.
 
-The network listing queues a classification for every ready record whose
-`sectors` annotation is missing or was written for an earlier version of the
-record, when a decision model is configured. The key carries the record's
-version, so a record is classified once; a failed classification (the decision
-model unreachable) is queued again after `RETRY_AFTER`.
+A record's classification is queued the moment its conversion finishes
+(`queue_record_followups`, called by the store) and again by the network
+listing, which catches up every ready record whose `sectors` annotation is
+missing or was written for an earlier version of the record, when a decision
+model is configured. The key carries the record's version, so a record is
+classified once; a failed classification (the decision model unreachable) is
+queued again after `RETRY_AFTER`.
 """
 
 from __future__ import annotations
@@ -108,4 +110,35 @@ def queue_annotations(project: Project, entries: list[NetworkEntry]) -> int:
         return queue_due_annotations(db, project, entries)
 
 
-__all__ = ["RETRY_AFTER", "annotate_key", "queue_annotations", "queue_due_annotations"]
+def queue_record_followups(project: Project, path: str) -> None:
+    """Queue what a freshly converted record at `path` is due: today its
+    sector classification. Called by the store at the end of a conversion, so
+    nothing here may fail it: a failure to queue is logged and the listing
+    queues the record later.
+    """
+    try:
+        from pypsa_app.backend.services.networks.store import (  # noqa: PLC0415
+            scan_project_networks,
+        )
+
+        entries = [
+            entry
+            for entry in scan_project_networks(project, live=False).entries
+            if entry.path == path
+        ]
+        queue_annotations(project, entries)
+    except Exception:
+        logger.warning(
+            "Queueing follow-ups for a converted network failed",
+            extra={"project_id": str(project.id), "path": path},
+            exc_info=True,
+        )
+
+
+__all__ = [
+    "RETRY_AFTER",
+    "annotate_key",
+    "queue_annotations",
+    "queue_due_annotations",
+    "queue_record_followups",
+]

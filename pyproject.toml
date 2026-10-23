@@ -417,9 +417,11 @@ type = "layers"
 containers = ["pypsa_app.backend.services"]
 layers = ["projects | map", "charts", "runs | networks | statistics"]
 # A run's finalize converts the networks it produced, which `runs.dispatch`
-# reaches through the run flow.
+# reaches through the run flow. The store's conversion-end hook queues the
+# record's sector annotation, a task over the charts domain.
 ignore_imports = [
     "pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store",
+    "pypsa_app.backend.services.networks.store -> pypsa_app.backend.tasks.annotations",
 ]
 
 [tool.ruff]
