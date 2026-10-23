@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.kernel.record import record_version
+from pypsa_app.backend.kernel.workdir import NetworkNotFoundError
 from pypsa_app.backend.schemas.boards import LedgerNetwork, LedgerPlot, LedgerRow
 from pypsa_app.backend.services.charts.catalogue import PLOTS, Plot, catalogue
 from pypsa_app.backend.services.charts.profile import record_profile
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "LedgerRowNotFoundError",
+    "ledger_for_path",
     "network_ledger",
     "plot_by_slug",
     "project_ledger",
@@ -109,6 +111,14 @@ def project_ledger(project: Project) -> list[LedgerRow]:
     for entry in _ready_entries(project):
         rows.extend(network_ledger(project, entry))
     return rows
+
+
+def ledger_for_path(project: Project, path: str) -> list[LedgerRow]:
+    """The ledger of the ready network at `path`, or `NetworkNotFoundError`."""
+    entry = next((e for e in _ready_entries(project) if e.path == path), None)
+    if entry is None:
+        raise NetworkNotFoundError
+    return network_ledger(project, entry)
 
 
 def resolve_row(project: Project, value: str) -> LedgerRow:

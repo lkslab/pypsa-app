@@ -360,6 +360,8 @@ class NetworkChart(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     definition: Mapped[Any] = mapped_column(JSON, nullable=False)
     fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    # The catalogue plot the chart came from, None for a chart outside it.
+    slug: Mapped[str | None] = mapped_column(String(64), default=None)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     gist: Mapped[str] = mapped_column(Text, nullable=False)
     # seeded | asked | ranked | adjusted; plain string like the agent statuses.

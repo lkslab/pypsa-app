@@ -14,6 +14,7 @@ from pypsa_app.backend.schemas.charts import ChartDefinition  # noqa: TC001
 
 __all__ = [
     "BoardEntry",
+    "BoardSentResponse",
     "ChartOrigin",
     "LedgerNetwork",
     "LedgerPlot",
@@ -72,6 +73,7 @@ class BoardEntry(BaseModel):
     position: int
     definition: ChartDefinition
     fingerprint: str
+    slug: str | None = None
     title: str
     gist: str
     origin: ChartOrigin
@@ -99,3 +101,10 @@ class ShowPlotItem(BaseModel):
         description="The board entry this plot replaces, for an adjusted "
         "version of a chart already shown.",
     )
+
+
+class BoardSentResponse(BaseModel):
+    """A "Send to project report" receipt: the report and the stamp."""
+
+    report_id: UUID
+    sent_to_report_at: datetime
