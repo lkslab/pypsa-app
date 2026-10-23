@@ -1,0 +1,252 @@
+"""Layer 0: which ledger rows become candidates, in what order, with which
+features."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+import pytest
+
+from pypsa_app.backend.services.agent.figures.candidates import (
+    MAX_CANDIDATES,
+    NOVELTY_OLDER,
+    PLOT_SPEC_KEYS,
+    PRIOR_FIRST_LOOK,
+    PRIOR_REST,
+    PRIOR_TOPIC,
+    STAGE_FIT_BROUGHT,
+    TOPIC_PLOT_SLUGS,
+    TURN_NETWORKS,
+    Candidate,
+    CandidateInput,
+    build_candidates,
+    inputs_open,
+    topic_slugs,
+)
+from pypsa_app.backend.services.charts.catalogue import PLOTS
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from pypsa_app.backend.schemas.turn import Stage
+    from pypsa_app.backend.services.agent.figures.gate import Mode
+
+SLUGS = [p.slug for p in PLOTS]
+
+
+def _row(
+    slug: str,
+    network: str = "runs/a/elec.nc",
+    *,
+    run_id: str | None = "run-a",
+    solved: bool = True,
+    fingerprint: str | None = None,
+    cached: bool = False,
+) -> CandidateInput:
+    plot = next(p for p in PLOTS if p.slug == slug)
+    return CandidateInput(
+        row_id=f"{network}#{slug}",
+        slug=slug,
+        name=plot.name,
+        network_path=network,
+        network_name=network.rsplit("/", 1)[-1],
+        run_id=run_id,
+        solved=solved,
+        role=plot.role,
+        fingerprint=fingerprint or f"fp:{network}:{slug}",
+        record_version="v1",
+        cached=cached,
+    )
+
+
+def _build(
+    inputs: Sequence[CandidateInput],
+    *,
+    mode: Mode = "turn",
+    board_fingerprints: set[str] | None = None,
+    board_slugs_older: set[str] | None = None,
+    topic: str | None = None,
+    topic_plot_ids: Sequence[str] = (),
+    stage: Stage = "post-oracle",
+    specs_text: str | None = None,
+    networks: Sequence[str] | None = None,
+    cap: int = MAX_CANDIDATES,
+) -> list[Candidate]:
+    return build_candidates(
+        inputs,
+        mode=mode,
+        board_fingerprints=board_fingerprints or set(),
+        board_slugs_older=board_slugs_older or set(),
+        topic=topic,
+        topic_plot_ids=topic_plot_ids,
+        stage=stage,
+        specs_text=specs_text,
+        networks=networks,
+        cap=cap,
+    )
+
+
+ALL = [_row(slug) for slug in SLUGS]
+
+SPECS = """
+schema_version: 1
+keys:
+  planning_horizons: {value: [2030]}
+  scenarios: {value: null}
+  temporal_resolution: {value: 3h}
+"""
+
+
+def test_topic_card_plots_lead_then_first_look_then_catalogue_order() -> None:
+    candidates = _build(
+        ALL,
+        topic="storage-dispatch",
+        topic_plot_ids=("dispatch_weeks", "price_duration"),
+    )
+    slugs = [c.slug for c in candidates]
+    assert slugs[:3] == [
+        "04-energy-balance-week",
+        "12-storage-dispatch",
+        "09-price-duration-curve",
+    ]
+    assert [c.prior for c in candidates[:3]] == [PRIOR_TOPIC] * 3
+    assert slugs[3:7] == [
+        "02-annual-energy-flows",
+        "05-energy-balance-horizon",
+        "06-cost-treemap",
+        "13-generator-dispatch",
+    ]
+    assert {c.prior for c in candidates[3:7]} == {PRIOR_FIRST_LOOK}
+    rest = candidates[7:]
+    assert [c.slug for c in rest] == [s for s in SLUGS if s not in slugs[:7]]
+    assert {c.prior for c in rest} == {PRIOR_REST}
+    assert [c.alias for c in candidates] == [f"f{i}" for i in range(1, len(SLUGS) + 1)]
+
+
+def test_topic_plots_count_only_with_a_topic() -> None:
+    candidates = _build(ALL, topic=None, topic_plot_ids=("dispatch_weeks",))
+    assert candidates[0].slug == "02-annual-energy-flows"
+    assert all(c.prior < PRIOR_TOPIC for c in candidates)
+
+
+def test_topic_slugs_resolve_card_ids_once_and_skip_unknown_ones() -> None:
+    assert topic_slugs(
+        ("price_duration", "price_heatmap", "unknown", "network_map")
+    ) == ["09-price-duration-curve"]
+    assert all(s in SLUGS for slugs in TOPIC_PLOT_SLUGS.values() for s in slugs)
+
+
+def test_board_fingerprints_drop_duplicates_and_older_slugs_halve_novelty() -> None:
+    sankey = _row("02-annual-energy-flows", fingerprint="fp-sankey")
+    treemap = _row("06-cost-treemap")
+    candidates = _build(
+        [sankey, treemap],
+        board_fingerprints={"fp-sankey"},
+        board_slugs_older={"06-cost-treemap"},
+    )
+    assert [c.slug for c in candidates] == ["06-cost-treemap"]
+    assert candidates[0].novelty == NOVELTY_OLDER
+    assert candidates[0].alias == "f1"
+    fresh = _build([treemap])
+    assert fresh[0].novelty == 1.0
+
+
+def test_unsolved_rows_never_become_candidates() -> None:
+    assert _build([_row("02-annual-energy-flows", solved=False)]) == []
+
+
+def test_open_specs_keys_mark_inputs_open() -> None:
+    candidates = {c.slug: c for c in _build(ALL, specs_text=SPECS)}
+    # horizons settled, scenarios null (open), resolution settled
+    assert candidates["02-annual-energy-flows"].inputs_open == pytest.approx(0.5)
+    assert candidates["04-energy-balance-week"].inputs_open == pytest.approx(1 / 3)
+    assert candidates["03-emissions-by-source"].inputs_open == pytest.approx(2 / 3)
+    assert candidates["11-technology-assumptions"].inputs_open == 1.0
+    assert inputs_open("02-annual-energy-flows", None) == 0.0
+    assert (
+        inputs_open(
+            "02-annual-energy-flows", {"planning_horizons": [2030], "scenarios": []}
+        )
+        == 0.0
+    )
+    assert set(PLOT_SPEC_KEYS) == set(SLUGS)
+
+
+def test_without_specs_nothing_is_open_and_unparsable_specs_leave_all_open() -> None:
+    assert all(c.inputs_open == 0.0 for c in _build(ALL, specs_text=None))
+    # a specs file that settles nothing (or does not parse) is still a
+    # negotiation in progress: every key is open
+    assert all(c.inputs_open == 1.0 for c in _build(ALL, specs_text=": not yaml: ["))
+    assert all(c.inputs_open == 1.0 for c in _build(ALL, specs_text="keys: {}"))
+
+
+def test_stage_fit_follows_the_stage_and_a_brought_network_while_scoping() -> None:
+    run = _row("02-annual-energy-flows")
+    brought = _row("02-annual-energy-flows", "imported/elec.nc", run_id=None)
+    by_stage = {
+        stage: _build([run, brought], stage=stage)
+        for stage in ("scoping", "pre-bundle", "post-oracle")
+    }
+    assert [c.stage_fit for c in by_stage["post-oracle"]] == [1.0, 1.0]
+    assert [c.stage_fit for c in by_stage["pre-bundle"]] == [0.7, 0.7]
+    assert [c.stage_fit for c in by_stage["scoping"]] == [0.5, STAGE_FIT_BROUGHT]
+
+
+def test_event_mode_keeps_the_runs_networks() -> None:
+    rows = [
+        _row("02-annual-energy-flows", "runs/b/elec.nc", run_id="run-b"),
+        _row("02-annual-energy-flows", "runs/a/elec.nc"),
+        _row("06-cost-treemap", "runs/b/h2.nc", run_id="run-b"),
+    ]
+    candidates = _build(rows, mode="event", networks=["runs/b/elec.nc", "runs/b/h2.nc"])
+    assert {c.network_path for c in candidates} == {"runs/b/elec.nc", "runs/b/h2.nc"}
+    seeded = _build(rows, mode="seed", networks=["runs/a/elec.nc"])
+    assert [c.network_path for c in seeded] == ["runs/a/elec.nc"]
+
+
+def test_turn_mode_keeps_the_newest_three_solved_networks() -> None:
+    rows = [
+        _row("02-annual-energy-flows", f"runs/{i}/elec.nc", solved=i != 1)
+        for i in range(5)
+    ]
+    candidates = _build(rows, mode="turn")
+    assert [c.network_path for c in candidates] == [
+        "runs/0/elec.nc",
+        "runs/2/elec.nc",
+        "runs/3/elec.nc",
+    ]
+    assert len(candidates) == TURN_NETWORKS
+    explicit = _build(rows, mode="turn", networks=["runs/4/elec.nc"])
+    assert [c.network_path for c in explicit] == ["runs/4/elec.nc"]
+
+
+def test_the_cap_keeps_the_highest_priors() -> None:
+    rows = [_row(slug, f"runs/{i}/elec.nc") for i in range(3) for slug in SLUGS]
+    assert len(rows) > MAX_CANDIDATES
+    candidates = _build(rows, topic="t", topic_plot_ids=("compare_system_cost",))
+    assert len(candidates) == MAX_CANDIDATES
+    assert [c.slug for c in candidates[:3]] == ["06-cost-treemap"] * 3
+    assert [c.network_path for c in candidates[:3]] == [
+        f"runs/{i}/elec.nc" for i in range(3)
+    ]
+    assert min(c.prior for c in candidates) >= min(
+        c.prior
+        for c in _build(
+            rows, cap=len(rows), topic="t", topic_plot_ids=("compare_system_cost",)
+        )
+    )
+    assert [c.alias for c in candidates] == [
+        f"f{i}" for i in range(1, MAX_CANDIDATES + 1)
+    ]
+
+
+def test_candidates_carry_the_rows_identity_and_cache_flag() -> None:
+    row = _row("13-generator-dispatch", cached=True)
+    (candidate,) = _build([row])
+    assert candidate.row_id == row.row_id
+    assert candidate.name == "Generator dispatch"
+    assert candidate.role == row.role
+    assert candidate.fingerprint == row.fingerprint
+    assert candidate.cached is True
+    assert replace(candidate, cached=False).cached is False
