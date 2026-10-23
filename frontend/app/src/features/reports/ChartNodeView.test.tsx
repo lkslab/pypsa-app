@@ -12,7 +12,7 @@ import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { newReportEditor } from "./doc/editor"
 
 const setOption = vi.fn()
-const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
+const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn(), on: vi.fn(), off: vi.fn() }))
 vi.mock("echarts", () => ({ init, registerMap: vi.fn() }))
 vi.mock("echarts/theme/dark", () => ({}))
 

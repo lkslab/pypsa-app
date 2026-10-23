@@ -177,7 +177,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
               <Alert variant="destructive" className="max-w-md">
                 <AlertDescription className="flex flex-col items-start gap-3">
                   <span>{map.failure}</span>
-                  <Button variant="outline" size="sm" onClick={() => setTabState({ view: "tables" })}>
+                  <Button variant="outline" size="sm" onClick={() => setTabState({ section: "tables" })}>
                     Show tables
                   </Button>
                 </AlertDescription>

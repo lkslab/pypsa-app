@@ -36,7 +36,7 @@ const AUTH: AuthState = {
 // EChart. Stand in for the real module the same way EChart.test.tsx does,
 // since jsdom cannot render one.
 vi.mock("echarts", () => ({
-  init: vi.fn(() => ({ setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), dispatchAction: vi.fn() })),
+  init: vi.fn(() => ({ setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), dispatchAction: vi.fn(), on: vi.fn(), off: vi.fn() })),
 }))
 vi.mock("echarts/theme/dark", () => ({}))
 
