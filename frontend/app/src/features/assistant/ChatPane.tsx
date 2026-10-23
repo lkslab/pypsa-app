@@ -32,7 +32,10 @@ import { openTab } from "@/stores/tabs"
  * A project id scopes the caches a streamed tool result's `touched` resources refresh, while this pane's own session and
  * message queries key off `sessionId` alone. An `initialMessage` is the first
  * message of a just-created session, sent once on mount then cleared by the
- * parent through `onInitialSent`.
+ * parent through `onInitialSent`. A `queuedMessage` is one handed in from
+ * outside the chat (a Results board's Adjust prompt) into a session that
+ * already runs: sent as a turn the moment it arrives, reported through
+ * `onQueuedSent`, and unlike the initial message it opens no tab.
  */
 export function ChatPane({
   sessionId,
@@ -40,12 +43,16 @@ export function ChatPane({
   fill,
   initialMessage,
   onInitialSent,
+  queuedMessage,
+  onQueuedSent,
 }: {
   sessionId: string
   projectId?: string
   fill?: boolean
   initialMessage?: OutgoingMessage
   onInitialSent?: () => void
+  queuedMessage?: OutgoingMessage
+  onQueuedSent?: () => void
 }) {
   const qc = useQueryClient()
   const { data: messages, refetch } = useAgentMessages(sessionId)
@@ -206,6 +213,20 @@ export function ChatPane({
     if (projectId) openTab({ kind: "context", sessionId })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once for the handed-in message; the ref guards a resend
   }, [initialMessage])
+
+  // A queued message fires once per object handed in. `startTurn` is remade
+  // every render, so it is read through a ref rather than listed as a dep.
+  const startTurnRef = useRef(startTurn)
+  startTurnRef.current = startTurn
+  const onQueuedSentRef = useRef(onQueuedSent)
+  onQueuedSentRef.current = onQueuedSent
+  const queuedRef = useRef<OutgoingMessage | null>(null)
+  useEffect(() => {
+    if (!queuedMessage || queuedRef.current === queuedMessage) return
+    queuedRef.current = queuedMessage
+    startTurnRef.current(queuedMessage)
+    onQueuedSentRef.current?.()
+  }, [queuedMessage])
 
   // Retry and Regenerate share one callback, cached by id so the memoized ChatMessage
   // keeps its identity, which is also why the in-flight guard reads a ref.

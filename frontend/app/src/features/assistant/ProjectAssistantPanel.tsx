@@ -39,11 +39,14 @@ import { RenameInput } from "@/components/rename-input"
 import { ChatHistoryPopover } from "./ChatHistoryPopover"
 import { ChatPane } from "./ChatPane"
 import { NewChatComposer } from "./NewChatComposer"
+import { useChatMessageIntent } from "./chat-intents"
 import { useNewChatIntent } from "./new-chat"
 import { useOpenInProject } from "@/lib/open"
 import { RunStatusDot } from "@/components/run-status"
 import {
+  createAgentSession,
   projectFilterQ,
+  showApiError,
   useAgentSession,
   useAgentSessions,
   useProject,
@@ -139,6 +142,29 @@ export default function ProjectAssistantPanel({
       if (canStartSession) startNewChat()
     }
   }, [intentProjectId, projectId, canStartSession, clearNewChatIntent, startNewChat])
+
+  // A message handed in from outside the chat (a Results board's Adjust
+  // prompt). Into the open session it goes as a queued turn; a project with
+  // no session yet gets one made first, and the message then rides the same
+  // pending-message path a composer send uses. Waits for the session list,
+  // so a session that exists is never shadowed by a fresh one.
+  const chatIntent = useChatMessageIntent((s) => s.intent)
+  const clearChatIntent = useChatMessageIntent((s) => s.clear)
+  const [queuedMessage, setQueuedMessage] = useState<OutgoingMessage | null>(null)
+  useEffect(() => {
+    if (chatIntent?.projectId !== projectId || !sessions) return
+    clearChatIntent()
+    if (!canStartSession) return
+    const message: OutgoingMessage = { content: chatIntent.message, skill: null }
+    if (active) {
+      setQueuedMessage(message)
+      return
+    }
+    void createAgentSession(projectId).then((created) => {
+      setActiveSession(projectId, created.id)
+      setPendingMessage(message)
+    }, showApiError)
+  }, [chatIntent, projectId, sessions, canStartSession, active, clearChatIntent, setActiveSession])
 
   // The zero-projects landing composer already created this project's first
   // session before this panel existed to hold it. Pick it up once, matched by
@@ -281,6 +307,8 @@ export default function ProjectAssistantPanel({
             fill={fill}
             initialMessage={pendingMessage ?? undefined}
             onInitialSent={() => setPendingMessage(null)}
+            queuedMessage={queuedMessage ?? undefined}
+            onQueuedSent={() => setQueuedMessage(null)}
           />
         </div>
       ) : (

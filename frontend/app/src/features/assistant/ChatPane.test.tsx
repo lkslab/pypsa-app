@@ -100,6 +100,8 @@ interface SetupOptions {
   projectId?: string
   initialMessage?: { content: string; skill: "study" | null }
   onInitialSent?: () => void
+  queuedMessage?: { content: string; skill: "study" | null }
+  onQueuedSent?: () => void
   permissions?: string[]
   /** A query client to share with an earlier render, as the app's one pane remount does. */
   client?: QueryClient
@@ -129,6 +131,8 @@ const setup = ({
   projectId = "p1",
   initialMessage,
   onInitialSent,
+  queuedMessage,
+  onQueuedSent,
   permissions,
   client: shared,
   agent = "ready",
@@ -160,6 +164,8 @@ const setup = ({
           fill={fill}
           initialMessage={initialMessage}
           onInitialSent={onInitialSent}
+          queuedMessage={queuedMessage}
+          onQueuedSent={onQueuedSent}
         />
       </AuthProvider>
     </Wrapper>,
@@ -1586,6 +1592,30 @@ describe("ChatPane initial message", () => {
     await screen.findByPlaceholderText(/ask/i)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(http.requests.some(isSend)).toBe(false)
+  })
+})
+
+describe("ChatPane queued message", () => {
+  const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+
+  it("sends a queued message as a turn, reports it, and opens no tab", async () => {
+    useTabStore.setState({
+      activeProjectId: PROJECT_ID,
+      projects: { [PROJECT_ID]: { groups: [{ id: "g1", entries: [], activeKey: null }], focusedGroupId: "g1" } },
+    })
+    const onQueuedSent = vi.fn()
+    const queued = { content: 'Adjust the figure "Energy balance"', skill: null }
+    setup({ projectId: PROJECT_ID, messages: [], queuedMessage: queued, onQueuedSent })
+
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    expect(http.requests.find(isSend)?.body).toEqual(queued)
+    expect(onQueuedSent).toHaveBeenCalledTimes(1)
+    expect(useTabStore.getState().projects[PROJECT_ID].groups[0].entries).toEqual([])
+
+    // A re-render with the same object sends nothing more.
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "more")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(http.requests.filter(isSend)).toHaveLength(1)
   })
 })
 
