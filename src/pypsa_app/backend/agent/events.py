@@ -23,6 +23,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.usage import RunUsage
 
+from pypsa_app.backend.agent.board_parts import chart_ref_parts
 from pypsa_app.backend.agent.effects import TOUCHES, touched
 from pypsa_app.backend.schemas.agent import ChartPart, ReportRefPart, ToolCallPart
 from pypsa_app.backend.schemas.turn_events import (
@@ -143,6 +144,14 @@ def ref_part(name: str | None, content: object) -> NewPart | None:
     return None
 
 
+def ref_parts(name: str | None, content: object) -> list[NewPart]:
+    """Every chip or card part a tool result adds to the message."""
+    if name == "show_plots" and isinstance(content, dict):
+        return chart_ref_parts(content)
+    ref = ref_part(name, content)
+    return [] if ref is None else [ref]
+
+
 def tool_events(event: object, tag: Tag | None = None) -> list[TurnEvent]:
     """What one call-tools stream event adds to the turn: a call's part, or
     a result with its whole return and the chip it draws, if any."""
@@ -155,9 +164,7 @@ def tool_events(event: object, tag: Tag | None = None) -> list[TurnEvent]:
         tool_result(result),
         ToolReturn(id=result.tool_call_id, result=full_result(result.content)),
     ]
-    ref = ref_part(result.tool_name, result.content)
-    if ref is not None:
-        items.append(ref)
+    items.extend(ref_parts(result.tool_name, result.content))
     return items
 
 

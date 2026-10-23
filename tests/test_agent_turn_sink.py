@@ -827,3 +827,25 @@ async def test_fail_turn_stores_its_message_as_the_error_line(
     row = turn.row(engine_db)
     assert row.status == MessageStatus.ERROR
     assert row.parts["error"] == "No agent is configured"
+
+
+def test_a_chart_ref_with_the_same_entry_replaces_in_place() -> None:
+    from uuid import uuid4
+
+    from pypsa_app.backend.schemas.agent import ChartRefPart
+
+    project_id, entry = uuid4(), uuid4()
+
+    def card(title: str, entry_id=entry) -> ChartRefPart:
+        return ChartRefPart(
+            type="chart-ref",
+            project_id=project_id,
+            network_path="networks/a.record",
+            entry_id=entry_id,
+            title=title,
+            gist="g",
+        )
+
+    parts = [_chart("::chart{a}"), card("First")]
+    assert place(parts, card("Again")) == 1
+    assert place(parts, card("Other", uuid4())) == 2

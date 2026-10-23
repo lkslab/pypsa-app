@@ -156,6 +156,19 @@ class ChartPart(BaseModel):
     directive: str
 
 
+class ChartRefPart(BaseModel):
+    """A chart a turn put on a network's Results board: the chat shows a
+    compact card that opens the network tab on Results and scrolls to it
+    (lkslab/pypsa-app#495)."""
+
+    type: Literal["chart-ref"]
+    project_id: UUID
+    network_path: str
+    entry_id: UUID
+    title: str
+    gist: str
+
+
 class CompactionPart(BaseModel):
     """Marks the turn that compacted the history. The summary stays on the row."""
 
@@ -171,6 +184,7 @@ MessagePart = Annotated[
     | TaskRefPart
     | ChangeCardPart
     | ChartPart
+    | ChartRefPart
     | CompactionPart,
     Field(discriminator="type"),
 ]

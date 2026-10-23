@@ -149,3 +149,54 @@ def test_ref_part_for_reports_and_refusals() -> None:
         )
         assert ref_part(tool, {"error": "conflict", "status": 409}) is None
         assert ref_part(tool, {"error": "invalid", "status": 422}) is None
+
+
+def test_ref_parts_draw_one_card_per_shown_plot() -> None:
+    from uuid import uuid4
+
+    from pypsa_app.backend.agent.events import ref_parts
+    from pypsa_app.backend.schemas.agent import ChartRefPart
+
+    project_id, one, two = uuid4(), uuid4(), uuid4()
+    content = {
+        "project_id": str(project_id),
+        "entries": [
+            {
+                "entry_id": str(one),
+                "network_path": "networks/a.record",
+                "slug": "02-annual-energy-flows",
+                "title": "Annual energy flows — a",
+                "gist": "Where the energy goes.",
+            },
+            {
+                "entry_id": str(two),
+                "network_path": "networks/a.record",
+                "slug": None,
+                "title": "System cost treemap — a",
+                "gist": "Where the cost goes.",
+            },
+        ],
+    }
+    parts = ref_parts("show_plots", content)
+    assert [p.part for p in parts] == [
+        ChartRefPart(
+            type="chart-ref",
+            project_id=project_id,
+            network_path="networks/a.record",
+            entry_id=one,
+            title="Annual energy flows — a",
+            gist="Where the energy goes.",
+        ),
+        ChartRefPart(
+            type="chart-ref",
+            project_id=project_id,
+            network_path="networks/a.record",
+            entry_id=two,
+            title="System cost treemap — a",
+            gist="Where the cost goes.",
+        ),
+    ]
+    assert (
+        ref_parts("show_plots", {"error": "No plot 'x' in this project's ledger"}) == []
+    )
+    assert ref_parts("edit_report", {"error": "conflict"}) == []

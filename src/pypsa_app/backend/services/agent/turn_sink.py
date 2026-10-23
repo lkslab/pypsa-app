@@ -25,6 +25,7 @@ from pypsa_app.backend.schemas.agent import (
     ChangeCardPart,
     ChangedFileEntry,
     ChartPart,
+    ChartRefPart,
     CompactionPart,
     MessagePart,
     ReportRefPart,
@@ -141,13 +142,21 @@ def place(parts: Sequence[MessagePart], part: MessagePart) -> int:
     """The index ``part`` takes, its identity twin's or else the end."""
     for i, existing in enumerate(parts):
         if (
-            isinstance(part, ChartPart)
-            and isinstance(existing, ChartPart)
-            and existing.directive == part.directive
-        ) or (
-            isinstance(part, ReportRefPart)
-            and isinstance(existing, ReportRefPart)
-            and existing.report_id == part.report_id
+            (
+                isinstance(part, ChartPart)
+                and isinstance(existing, ChartPart)
+                and existing.directive == part.directive
+            )
+            or (
+                isinstance(part, ReportRefPart)
+                and isinstance(existing, ReportRefPart)
+                and existing.report_id == part.report_id
+            )
+            or (
+                isinstance(part, ChartRefPart)
+                and isinstance(existing, ChartRefPart)
+                and existing.entry_id == part.entry_id
+            )
         ):
             return i
     return len(parts)

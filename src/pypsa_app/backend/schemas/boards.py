@@ -20,6 +20,8 @@ __all__ = [
     "LedgerPlot",
     "LedgerRow",
     "ShowPlotItem",
+    "ShowPlotsResult",
+    "ShownEntry",
 ]
 
 ChartOrigin = Literal["seeded", "asked", "ranked", "adjusted"]
@@ -108,3 +110,20 @@ class BoardSentResponse(BaseModel):
 
     report_id: UUID
     sent_to_report_at: datetime
+
+
+class ShownEntry(BaseModel):
+    """One board entry the agent's `show_plots` put up, as the chat card needs it."""
+
+    entry_id: UUID
+    network_path: str
+    slug: str | None = None
+    title: str
+    gist: str
+
+
+class ShowPlotsResult(BaseModel):
+    """What `show_plots` answers the model with."""
+
+    project_id: UUID
+    entries: list[ShownEntry]

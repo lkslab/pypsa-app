@@ -15,6 +15,7 @@ type Resource = Literal[
     "workdir",
     "networks",
     "reports",
+    "boards",
 ]
 type Outcome = Literal["complete", "error", "cancelled", "interrupted"]
 type FailureKind = Literal["budget", "provider", "timeout", "refused"]
