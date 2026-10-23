@@ -42,6 +42,7 @@ export const SPECIAL_SOURCES: readonly string[] = [
   "conversion_sankey",
   "emissions",
   "resource_map",
+  "price_map",
 ]
 
 /** JSON with every object's keys sorted, so equal definitions share a cache key. */

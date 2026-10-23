@@ -67,6 +67,8 @@ _PAD = 8
 # for the one-row band legend of a cell raster.
 _BAR_ROOM = 40
 _BANDS_ROOM = 48
+# The credit line sits this far inside the map's lower-right corner.
+_CREDIT_INSET = 4
 _FEATURES = "FeatureCollection"
 
 # Drawing order, bottom to top: the areas, the lines, then the data layers.
@@ -252,7 +254,8 @@ class MapContext:
 
     `areas` holds one GeoJSON geometry per `AREA_ROLES` entry present, `lines`
     the polylines (lon/lat pairs) per `LINE_ROLES` entry present, `places` the
-    towns to label. `zoom` and `tiles` say what it was read from.
+    towns to label. `zoom` and `tiles` say what it was read from, `credits`
+    whom the map credits for it (their licences ask it).
     """
 
     zoom: int
@@ -260,6 +263,7 @@ class MapContext:
     areas: dict[str, dict[str, Any]]
     lines: dict[str, list[list[list[float]]]]
     places: list[Place]
+    credits: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -317,6 +321,10 @@ class Choropleth:
     regions: list[Region]
     bands: Bands
     seam: float = 0.7
+    # how much of the land cover shows through, and the least place tier
+    # (0 capitals, 1 major cities, ...) that keeps its name over the fills
+    opacity: float = _REGION_OPACITY
+    place_tier: int = _CHOROPLETH_PLACE_TIER
 
 
 @dataclass(frozen=True)
@@ -402,6 +410,21 @@ def _frame(window: Window, bottom: int = _PAD) -> dict[str, Any]:
         "bottom": bottom,
         "emphasis": {"disabled": True},
         "select": {"disabled": True},
+    }
+
+
+def _credit(sources: tuple[str, ...], bottom: int) -> dict[str, Any]:
+    """The map's credit line in its lower-right corner, inside the frame and
+    clear of the legend under it; the client letters it (`role`)."""
+    return {
+        "type": "text",
+        "id": "credit",
+        "role": "credit",
+        "right": _PAD + _CREDIT_INSET,
+        "bottom": bottom + _CREDIT_INSET,
+        "silent": True,
+        "z": 100,
+        "style": {"text": " · ".join(sources)},
     }
 
 
@@ -661,7 +684,7 @@ def _choropleth_series(
         "nameProperty": "name",
         **frame,
         "label": {"show": False, "fontSize": _LABEL_SIZE, "fontWeight": 600},
-        "itemStyle": {"borderWidth": choropleth.seam, "opacity": _REGION_OPACITY},
+        "itemStyle": {"borderWidth": choropleth.seam, "opacity": choropleth.opacity},
         # the seams take the page colour (the client's `surface`)
         "regionEdge": "surface",
         "emphasis": {
@@ -1011,17 +1034,17 @@ def polygons(
     if len(banded) > 1:
         msg = "a map draws one banded overlay: a cell raster or a choropleth"
         raise ValueError(msg)
-    choropleth = any(isinstance(o, Choropleth) for o in banded)
+    choropleth = next((o for o in banded if isinstance(o, Choropleth)), None)
     bottom = _BAR_ROOM if shaded else _BANDS_ROOM if banded else _PAD
     frame = _frame(window, bottom)
-    if choropleth:
+    if choropleth is not None:
         ground = replace(ground, regions=None)
     geo = _ground_geo(ground, window, frame, maps, with_context=context is not None)
     under: list[dict[str, Any]] = []
     over: list[dict[str, Any]] = []
     if context is not None:
-        if choropleth:
-            places = [p for p in context.places if p.tier <= _CHOROPLETH_PLACE_TIER]
+        if choropleth is not None:
+            places = [p for p in context.places if p.tier <= choropleth.place_tier]
             context = replace(context, places=places)
             under, over = _context_series(
                 context, frame, maps, _OVER_LAYERS - _UNDER_CHOROPLETH
@@ -1050,6 +1073,8 @@ def polygons(
         "windowAspect": window.aspect,
         "frame": {"top": _PAD, "bottom": bottom, "left": _PAD, "right": _PAD},
     }
+    if context is not None and context.credits:
+        option["graphic"] = [_credit(context.credits, bottom)]
     if shaded:
         option["visualMap"] = _shaded_visual_map(layers, unit, len(under))
     elif banded_index is not None:

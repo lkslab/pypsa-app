@@ -63,6 +63,12 @@ export function formatWords(value: number): string {
   return step ? `${formatCompact(value / step[0])} ${step[1]}` : formatCompact(value)
 }
 
+/** A tick in word steps, for an axis whose unit no SI prefix moves: 20000 reads 20k, 2.5e9 reads 2.5bn. */
+export function formatTickWords(value: number): string {
+  const step = WORD_STEPS.find(([size]) => Math.abs(value) >= size * (1 - 5e-4))
+  return step ? `${formatCompact(value / step[0])}${step[1]}` : formatCompact(value)
+}
+
 /**
  * `value unit`, the unit's SI prefix moved so the number reads between 1 and
  * 1000 where the unit allows it (`1234 MWh` -> `1.23 GWh`); another unit

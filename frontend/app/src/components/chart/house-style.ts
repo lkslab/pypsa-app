@@ -49,6 +49,8 @@ export const CORNER_RADIUS = 2
 export const HALO = 2.5
 /** The amount under a sankey node's name, or on a bar, a step smaller than the name. */
 export const AMOUNT_SIZE = 9.5
+/** A map's credit line (its data sources' licences ask it): a step under the amounts. */
+export const CREDIT_SIZE = 8.5
 
 // The conversion graph: the page-ground ring around a hub, its arrow heads,
 // the edges' translucency, and the fill and stroke of a sector's region.
@@ -430,12 +432,25 @@ function placeBars(option: Obj): Map<Obj, BarPlace> {
   return places
 }
 
+/** A map's credit line: small muted type haloed in the card ground, legible over land and sea. */
+function styleCredit(item: Obj, theme: ChartTheme): void {
+  set(item, "style", {
+    fill: theme.muted,
+    fontFamily: CHART_FONT,
+    fontSize: CREDIT_SIZE,
+    fontWeight: 400,
+    stroke: theme.surface,
+    lineWidth: 2.5,
+  })
+}
+
 /** Sets the house chrome on `option` for `theme`, in place. */
 export function applyHouseStyle(option: Obj, theme: ChartTheme): void {
   set(option, "textStyle", text(theme))
   for (const axis of [...asList<Obj>(option.xAxis), ...asList<Obj>(option.yAxis)]) styleAxis(axis, theme)
   for (const legend of asList<Obj>(option.legend)) styleLegend(legend, theme)
   for (const title of asList<Obj>(option.title)) styleTitle(title, theme)
+  for (const item of asList<Obj>(option.graphic)) if (item?.role === "credit") styleCredit(item, theme)
   if (option.tooltip && typeof option.tooltip === "object") styleTooltip(option.tooltip as Obj, theme)
   for (const zoom of asList<Obj>(option.dataZoom)) if (isSlider(zoom)) styleSlider(zoom, theme)
   const places = placeBars(option)

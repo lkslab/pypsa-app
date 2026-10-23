@@ -30,6 +30,13 @@ _MIN_GRID = 2
 # Mark lines closer than this share of the value range would print their
 # labels over each other, so the threshold shares go to the notes instead.
 LABEL_GAP = 0.08
+# A curve's detail is its distinct levels at this share of the largest value;
+# the plot takes `_PLOT_BASE` px plus `_PLOT_PER_LEVEL` per level, so a flat
+# or few-step curve sits in a narrow plot (the client centres it when the card
+# is wider; past the card it fills it).
+LEVEL_SHARE = 0.02
+_PLOT_BASE = 300
+_PLOT_PER_LEVEL = 20
 
 
 def duration(
@@ -103,7 +110,19 @@ def duration(
     }
     if enc.series is not None:
         option["legend"] = legend([name for name, _ in curves])
+    option["plotWidth"] = _PLOT_BASE + _PLOT_PER_LEVEL * detail([v for _, v in curves])
     return Drawn(option, DEFAULT_HEIGHT, notes)
+
+
+def detail(curves: list[np.ndarray]) -> int:
+    """The most distinct levels any curve steps through, each level
+    `LEVEL_SHARE` of the largest magnitude wide: 1 for a flat curve, 2 for
+    one step, many for a smooth or spiky one."""
+    top = max((float(np.max(np.abs(v))) for v in curves), default=0.0)
+    if top == 0:
+        return 1
+    size = LEVEL_SHARE * top
+    return max(len(np.unique(np.round(v / size))) for v in curves)
 
 
 def _share_texts(values: np.ndarray, marks: DurationMarks) -> list[str]:

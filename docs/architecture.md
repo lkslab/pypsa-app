@@ -418,12 +418,13 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 - `duration.py`: Duration curves: each series sorted descending over the share of snapshots, with the mean and threshold shares marked on request.
 - `facets.py`: Facets: one frame fanned out into panels on ECharts grids with shared axes.
 - `frames.py`: Frame to series plumbing shared by the compilers.
-- `geo.py`: The bundled Europe outline a resource map stands on without its context.
+- `geo.py`: The bundled outlines: Europe for a resource map without its context, the world's countries for a price map's regions.
 - `graph.py`: The conversion graph: bus carriers as hubs, components drawn between them, each sector laid out on its own and encircled by an ellipse.
 - `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
 - `lines.py`: Line and area charts over a time or category x.
 - `network_map.py`: A network on a map: a capacity pie per site, its lines and links between.
 - `polygons.py`: Polygons of an input layer on a land outline, at any window.
+- `price_map.py`: A network's prices on a map: one region per site, filled by its price.
 - `sankey.py`: Sankeys: weighted edges between named nodes, loops drawn as return arcs.
 - `treemap.py`: Treemaps: an outer group, its members inside, sized by value.
 
@@ -433,6 +434,7 @@ Input sources: charts of the files a run reads, not of the networks it writes.
 
 - `cells.py`: Weather-cell rasters of a run: the capacity factor and the land open to a technology, one value per 0.3° cutout cell inside a window.
 - `files.py`: Which run files each input layer reads, resolved inside the project workdir.
+- `forest.py`: The bundled forest mask: forests for a map context whose tiles have none.
 - `grid.py`: The grid a run starts from: the lines, DC links and substations of its base network, and the model bus each substation folds into.
 - `netcdf.py`: One reader at a time for a run's netCDF files.
 - `osm.py`: The map context of a window from OpenStreetMap: coast and water, forest, built-up land, rivers, roads, rail, borders and towns.
@@ -453,6 +455,7 @@ Sources: one module per chart source, each exposing a `SOURCE` instance.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by sector, then carrier.
 - `dispatch.py`: The `dispatch` source: one carrier's operation over time, zoomable.
 - `emissions.py`: The `emissions` source: carbon emissions of one network by source.
+- `price_map.py`: The `price_map` source: a network's electricity price per site on a map.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
 - `statistics.py`: The `statistics` source: any statistics query, drawn as one of six forms.
 

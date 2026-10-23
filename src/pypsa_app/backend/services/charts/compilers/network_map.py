@@ -78,14 +78,20 @@ class Branch:
     capacity: float
 
 
-def map_window(points: list[tuple[float, float]]) -> Window:
-    """The window around `points`: padded, and widened along its short side
-    until its aspect sits within `_ASPECT`, so a long country is no sliver."""
+def map_window(
+    points: list[tuple[float, float]],
+    *,
+    pad_share: float = _PAD_SHARE,
+    pad_min: tuple[float, float] = _PAD_MIN,
+) -> Window:
+    """The window around `points`: padded (`pad_share` of the extent, at least
+    `pad_min` degrees), and widened along its short side until its aspect sits
+    within `_ASPECT`, so a long country is no sliver."""
     lons = [p[0] for p in points]
     lats = [p[1] for p in points]
     west, east, south, north = min(lons), max(lons), min(lats), max(lats)
-    pad_lon = max(_PAD_MIN[0], (east - west) * _PAD_SHARE)
-    pad_lat = max(_PAD_MIN[1], (north - south) * _PAD_SHARE)
+    pad_lon = max(pad_min[0], (east - west) * pad_share)
+    pad_lat = max(pad_min[1], (north - south) * pad_share)
     west, east = west - pad_lon, east + pad_lon
     south, north = max(-_MAX_LAT, south - pad_lat), min(_MAX_LAT, north + pad_lat)
     window = Window(west, south, east, north)

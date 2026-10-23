@@ -41,6 +41,14 @@ _RIGHT_PCT = 3.0
 
 # Label width of a full-width category axis; a panel gets its share per column.
 _LABEL_PX = 150
+# The first column keeps this inset from the canvas edge, as a lone grid does.
+_INSET_PX = 8
+# The card width panels are fitted to, and what a panel's value labels take.
+_CARD_PX = 688
+_VALUE_LABELS_PX = 40
+# A category slot at least this wide letters its label flat, wrapped to the
+# slot; a narrower one tilts and truncates it.
+_FLAT_SLOT_PX = 56
 
 _BAR_FORMS = ("bar", "stacked_bar")
 _ZERO_FORMS = ("bar", "stacked_bar", "area")
@@ -107,7 +115,7 @@ def facet_panels(
     series: list[dict[str, Any]] = []
     for i, (value, option) in enumerate(zip(values, options, strict=True)):
         row, col = divmod(i, cols)
-        left = f"{_pct(100.0 * col / cols)}%"
+        left: str | int = f"{_pct(100.0 * col / cols)}%" if col else _INSET_PX
         top = row * _CELL_PX
         grids.append(
             {
@@ -129,7 +137,9 @@ def facet_panels(
         for axis in (option["xAxis"], option["yAxis"]):
             axis["gridIndex"] = i
         if cols > 1 and not horizontal and option["xAxis"]["type"] == "category":
-            option["xAxis"]["axisLabel"] = _panel_label(cols)
+            option["xAxis"]["axisLabel"] = _panel_label(
+                cols, len(option["xAxis"]["data"])
+            )
         if cols > 1 and horizontal and option["yAxis"]["type"] == "category":
             option["yAxis"]["axisLabel"] = {
                 **option["yAxis"].get("axisLabel", {}),
@@ -201,8 +211,18 @@ def _draw_panel(
     return duration(part, inner, unit, marks=marks)
 
 
-def _panel_label(cols: int) -> dict[str, Any]:
-    """Category labels that fit a 1/cols-wide panel, tilted and truncated to a slot."""
+def _panel_label(cols: int, categories: int) -> dict[str, Any]:
+    """Category labels that fit a 1/cols-wide panel: flat and wrapped to their
+    slot when it has room, else tilted and truncated."""
+    panel = _CARD_PX * (1 / cols - _RIGHT_PCT / 100) - _VALUE_LABELS_PX
+    slot = int(panel / max(1, categories))
+    if slot >= _FLAT_SLOT_PX:
+        return {
+            "interval": 0,
+            "width": slot - _INSET_PX,
+            "overflow": "break",
+            "lineHeight": 14,
+        }
     return {
         "interval": 0,
         "width": _LABEL_PX // cols,

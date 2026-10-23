@@ -88,8 +88,11 @@ export function renderSvg(doc: GalleryDoc, spec: FigureSpec, mode: Mode): string
 
 export const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")
 
+/** This build's stamp on every image link: a rebuilt sheet reloads its drawings, not the browser's copies. */
+const BUILD = Date.now().toString(36)
+
 const pairHtml = (doc: GalleryDoc) =>
-  `<div class="pair">${MODES.map((mode) => `<img src="${fileStem(doc)}-${mode}.svg" alt="${escape(fileStem(doc))} ${mode}">`).join("")}</div>`
+  `<div class="pair">${MODES.map((mode) => `<img src="${fileStem(doc)}-${mode}.svg?v=${BUILD}" alt="${escape(fileStem(doc))} ${mode}">`).join("")}</div>`
 
 const STYLE = `body{font:14px system-ui,sans-serif;margin:1.5rem;background:#f4f4f5;color:#18181b}
 h2{font-size:1rem;margin:1.5rem 0 .5rem}small{color:#71717a;font-weight:400}

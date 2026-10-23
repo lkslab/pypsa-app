@@ -1494,7 +1494,8 @@
        "conversion_sankey",
        "dispatch",
        "emissions",
-       "resource_map"
+       "resource_map",
+       "price_map"
       ],
       "title": "Source",
       "type": "string"

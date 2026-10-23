@@ -121,6 +121,7 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
     GalleryCase(
         "capacity-map-scigrid", "capacity_map", "capacity_map", "scigrid_de", {}
     ),
+    GalleryCase("price-map", "price_map", "price_map", "ac_dc_meshed", {}),
     GalleryCase(
         "conversion-graph", "conversion_graph", "conversion_graph", "model_energy", {}
     ),
@@ -279,6 +280,7 @@ SWEEP_CASES: tuple[SweepCase, ...] = (
     SweepCase("sankey", "sankey", "sankey", {}),
     SweepCase("cost-treemap", "cost_treemap", "cost_treemap", {}),
     SweepCase("capacity-map", "capacity_map", "capacity_map", {}),
+    SweepCase("price-map", "price_map", "price_map", {}),
     SweepCase("conversion-graph", "conversion_graph", "conversion_graph", {}),
     SweepCase("conversion-sankey", "conversion_sankey", "conversion_sankey", {}),
     SweepCase("emissions", "emissions", "emissions", {}),

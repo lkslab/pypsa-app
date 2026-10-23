@@ -148,7 +148,7 @@ where = ["src"]
 "pypsa_app.backend" = ["static/**/*"]
 "pypsa_app.backend.services.figures" = ["echarts_function_keys.json"]
 "pypsa_app.backend.services.agent" = ["basemaps/*.json"]
-"pypsa_app.backend.services.charts" = ["basemaps/*.json"]
+"pypsa_app.backend.services.charts" = ["basemaps/*.json", "basemaps/*.npz"]
 "pypsa_app.backend.agent" = ["context/**/*"]
 
 [tool.setuptools_scm]

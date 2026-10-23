@@ -10,7 +10,11 @@ import pandas as pd
 import pytest
 
 from pypsa_app.backend.schemas.charts import DurationMarks, Encoding
-from pypsa_app.backend.services.charts.compilers.duration import _mark_line
+from pypsa_app.backend.services.charts.compilers.duration import (
+    _mark_line,
+    detail,
+    duration,
+)
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.definition import FORMS, StatisticsForm
@@ -19,6 +23,13 @@ from pypsa_app.backend.services.charts.encoding import (
     assign_encoding,
 )
 from pypsa_app.backend.services.charts.registry import SOURCES, source_infos
+from pypsa_app.backend.services.charts.sources.statistics import (
+    ASSUMED_NOTE,
+    ASSUMED_UNIT,
+    _unit_text,
+    _wanted,
+    flow_unit,
+)
 from pypsa_app.backend.services.charts.spec import ENGINE_SALT, ChartRenderError
 from recordstats.query import StatisticsFrame, StatisticsQuery
 from tests.charts.helpers import render_spec
@@ -451,7 +462,7 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "20"
+    assert ENGINE_SALT == "24"
 
 
 def test_registry_lists_statistics_with_its_six_forms() -> None:
@@ -804,3 +815,47 @@ def test_facet_form_table_marks_the_five_cartesian_forms() -> None:
         "area",
         "duration_curve",
     }
+
+
+def test_flows_on_buses_without_a_unit_read_in_mwh(
+    stats_fixtures: FixtureStore,
+) -> None:
+    for metric in ("energy_balance", "supply"):
+        spec = render(
+            stats_fixtures,
+            "ac_dc_meshed",
+            {
+                "metric": metric,
+                "groupby": ["carrier"],
+                "filters": {"bus_carrier": "AC"},
+                "kind": "bar",
+            },
+        )
+        assert spec["unit"] == ASSUMED_UNIT
+        assert ASSUMED_NOTE in spec["notes"]
+
+
+def test_a_unit_is_read_off_the_buses_or_left_out() -> None:
+    assert _unit_text(" MWh_el ") == "MWh_el"
+    assert _unit_text("None") == ""
+    assert _unit_text(float("nan")) == ""
+    carriers = {"AC", "AC battery", "gas"}
+    assert _wanted(carriers, None) == carriers
+    assert _wanted(carriers, "AC") == {"AC"}
+    assert _wanted(carriers, "^AC") == {"AC", "AC battery"}
+    assert _wanted(carriers, ["gas", "H2"]) == {"gas"}
+    assert flow_unit("capacity_factor", None, []) is None
+
+
+def test_a_duration_curve_asks_for_a_plot_as_wide_as_its_detail() -> None:
+    assert detail([np.full(48, 50.0)]) == 1
+    assert detail([np.array([60.0] * 25 + [0.0] * 23)]) == 2
+    smooth = np.linspace(3000.0, 0.0, 2920)
+    assert detail([smooth]) == 51
+
+    def width(values: list[float]) -> int:
+        frame = pd.DataFrame({"snapshot": range(len(values)), "value": values})
+        enc = Encoding(x="snapshot", time=True)
+        return duration(frame, enc, "EUR/MWh").option["plotWidth"]
+
+    assert width([50.0] * 48) < width([60.0] * 25 + [0.0] * 23) < width(list(smooth))

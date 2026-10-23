@@ -5,8 +5,8 @@
  */
 import type { ECharts, EChartsOption } from "echarts"
 import { inkOn, shade, withAlpha } from "@/lib/registry/colour"
-import { axisScale, displayUnit, formatCompact, formatQuantity, isScalable } from "./format"
-import { AMOUNT_SIZE, applyHouseStyle, FONT_SIZE, SANKEY_NODE_WIDTH, textWidth } from "./house-style"
+import { axisScale, displayUnit, formatCompact, formatQuantity, formatTickWords, isScalable } from "./format"
+import { AMOUNT_SIZE, applyHouseStyle, CREDIT_SIZE, FONT_SIZE, SANKEY_NODE_WIDTH, textWidth } from "./house-style"
 import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, legendNames, type LegendBox } from "./legend-layout"
 
 export interface FigureSpec {
@@ -249,6 +249,9 @@ function colourItems(items: unknown, colorFor: FigureStyle["colorFor"], inkOnFil
   }
 }
 
+/** From this magnitude an axis without a scalable unit letters its ticks in word steps (20k). */
+const WORD_TICKS = 1e4
+
 /** A readable tick for any magnitude: exponent form where decimals would print noise or run long. */
 export function formatTick(value: number): string {
   if (value === 0) return "0"
@@ -332,6 +335,33 @@ function fitFewBars(option: Record<string, unknown>, width: number): void {
   if (wanted >= width - CHART_SIDES) return
   Object.assign(grid, { left: "center", width: wanted })
   delete (grid as { right?: unknown }).right
+}
+
+/**
+ * A chart that says how wide its plot needs to be (`plotWidth`, px: a duration
+ * curve with a few levels) takes that much, centred, when the card is wider;
+ * on a narrower card it fills the card. The hint never reaches ECharts.
+ */
+function fitPlotWidth(option: Record<string, unknown>, width: number): void {
+  const wanted = option.plotWidth
+  delete option.plotWidth
+  const grid = option.grid
+  if (typeof wanted !== "number" || !grid || typeof grid !== "object" || Array.isArray(grid)) return
+  if (wanted >= width - CHART_SIDES) return
+  Object.assign(grid, { left: "center", width: wanted })
+  delete (grid as { right?: unknown }).right
+}
+
+/** The room either side of a map's credit line: the map's frame and the line's inset. */
+const CREDIT_SIDES = 2 * (8 + 4)
+
+/** A map's credit line wraps onto a second line when the card is too narrow for it. */
+function fitCredit(option: Record<string, unknown>, width: number): void {
+  for (const item of asList<{ role?: unknown; style?: Record<string, unknown> }>(option.graphic)) {
+    if (item?.role !== "credit" || typeof item.style?.text !== "string") continue
+    const room = width - CREDIT_SIDES
+    if (textWidth(item.style.text, CREDIT_SIZE) > room) item.style = { ...item.style, width: room, overflow: "break" }
+  }
 }
 
 /** Between a sankey node and the column after it, the label's gap to that column's nodes. */
@@ -1315,12 +1345,20 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   const scales = new Map<AxisEntry, { divisor: number; unit: string }>()
   for (const axis of axes) {
     if (axis.type === "value" || axis.type === "log") {
-      const scale = axisScale(magnitudes.get(axis) ?? 0, axis.name)
-      rawUnits.set(axis, axis.name ?? "")
+      // a panel past the first hides its name ("") but reads in the chart's unit
+      const unit = axis.name === "" ? (spec.unit ?? "") : axis.name
+      const magnitude = magnitudes.get(axis) ?? 0
+      const scale = axisScale(magnitude, unit)
+      rawUnits.set(axis, unit ?? "")
       scales.set(axis, scale)
-      if (axis.name !== undefined) axis.name = scale.unit
+      if (axis.name) axis.name = scale.unit
       if (axis.axisLabel?.formatter === undefined) {
-        axis.axisLabel = { ...axis.axisLabel, formatter: (value: number) => formatTick(value / scale.divisor) }
+        // a unit no prefix moves (money, none) letters its large ticks in words
+        const words = !(unit && isScalable(unit)) && magnitude >= WORD_TICKS
+        axis.axisLabel = {
+          ...axis.axisLabel,
+          formatter: words ? formatTickWords : (value: number) => formatTick(value / scale.divisor),
+        }
       }
     }
     if (axis.type === "category" && axis.axisLabel?.formatter === undefined) {
@@ -1418,6 +1456,8 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   }
   const width = layout.width ?? DEFAULT_FIGURE_WIDTH
   fitFewBars(option, width)
+  fitPlotWidth(option, width)
+  fitCredit(option, width)
   fitSankeyLabels(option, width, spec.unit ?? undefined, nameFor)
   fitBandKeys(option, width)
   const legendExtra = layoutBottomLegends(option, nameFor, width)

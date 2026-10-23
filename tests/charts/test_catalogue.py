@@ -82,7 +82,7 @@ def test_the_thirteen_in_order_with_clean_slugs() -> None:
     assert all(
         "--" not in p.slug and p.slug.startswith(f"{p.number:02d}-") for p in PLOTS
     )
-    assert {p.number for p in PLOTS if p.applies(profile()) == NOT_BUILT} == {8, 10, 11}
+    assert {p.number for p in PLOTS if p.applies(profile()) == NOT_BUILT} == {8, 11}
 
 
 def test_a_solved_hourly_year_gets_every_built_plot() -> None:

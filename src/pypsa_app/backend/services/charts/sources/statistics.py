@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Final, cast
 
 from pypsa_app.backend.schemas.charts import (
@@ -18,6 +19,7 @@ from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, assign_encoding
+from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.spec import ChartRenderError, chart_data
 from pypsa_app.backend.services.statistics.service import (
     MAX_ROWS,
@@ -25,6 +27,7 @@ from pypsa_app.backend.services.statistics.service import (
 )
 from recordstats.engine import compute_statistics
 from recordstats.query import STATIC_METRICS, StatisticsFrame, StatisticsQuery
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -38,6 +41,13 @@ if TYPE_CHECKING:
 NO_TIME_AXIS = 'needs a time axis: set groupby_time="none" or a step'
 # The query's chart knobs: read here, never handed to the engine.
 _CHART_KNOBS: Final[set[str]] = {"fold", "marks"}
+# Metrics in the buses' energy unit. pypsa names it for the energy balance
+# alone, and only when the buses carry one; the chart names it for all four.
+_FLOWS: Final = frozenset({"energy_balance", "supply", "withdrawal", "transmission"})
+# What a bus without a unit carries by PyPSA's convention (pypsa-earth leaves
+# `Bus.unit` blank): the axis can then step it to GWh or TWh.
+ASSUMED_UNIT: Final = "MWh"
+ASSUMED_NOTE: Final = "the buses carry no unit: MWh assumed, as PyPSA does"
 
 
 def compute_encoded(
@@ -64,6 +74,57 @@ def compute_encoded(
         raise ChartRenderError(NO_TIME_AXIS)
     frame, enc, notes = assign_encoding(result, query, facet=facet, fold=params.fold)
     return result, frame, enc, notes
+
+
+def _wanted(carriers: set[str], bus_carrier: str | list[str] | None) -> set[str]:
+    """The bus carriers a `bus_carrier` filter selects, as the engine reads it:
+    every one for none, a name or else a pattern, or a list of names."""
+    if bus_carrier is None:
+        return carriers
+    if isinstance(bus_carrier, str):
+        if bus_carrier in carriers:
+            return {bus_carrier}
+        return {c for c in carriers if re.search(bus_carrier, c)}
+    return set(bus_carrier) & carriers
+
+
+def _unit_text(unit: object) -> str:
+    """A bus' unit, "" for none (pypsa's default reads "None")."""
+    text = unit.strip() if isinstance(unit, str) else ""
+    return "" if text == "None" else text
+
+
+def flow_unit(
+    metric: str,
+    bus_carrier: str | list[str] | None,
+    records: Sequence[Path],
+) -> str | None:
+    """The unit of a flow `metric` over the buses `bus_carrier` selects: their
+    one unit when they share it, `ASSUMED_UNIT` when none carries a unit and
+    none is a carbon bus (tonnes, not energy), else None."""
+    if metric not in _FLOWS:
+        return None
+    units: set[str] = set()
+    for record in records:
+        with record_sql(record) as sql:
+            columns = sql.static_columns("Bus")
+            unit = "unit" if "unit" in columns else "NULL"
+            buses = sql.query(
+                f"SELECT DISTINCT carrier, {unit} AS unit FROM {sql.static('Bus')}"  # noqa: S608 our own view
+            )
+        carriers = {str(c) for c in buses["carrier"].dropna()}
+        wanted = _wanted(carriers, bus_carrier)
+        if not wanted:
+            return None
+        profile = record_profile(record)
+        if any(profile.bus_sector(c) == "Carbon" for c in wanted):
+            return None
+        picked = buses[buses["carrier"].astype(str).isin(wanted)]["unit"]
+        units |= {_unit_text(u) for u in picked}
+    if len(units) != 1:
+        return None
+    (one,) = units
+    return one or ASSUMED_UNIT
 
 
 def _draw(
@@ -129,7 +190,13 @@ class StatisticsSource:
         result, frame, enc, notes = compute_encoded(
             params, records, network_ids, require_time=needs_time, facet=facet
         )
-        drawn = _draw(form, frame, enc, result.unit, network_ids, params.marks)
+        # the engine reads a blank bus unit as "": no unit either
+        unit = result.unit or None
+        if unit is None:
+            unit = flow_unit(params.metric, params.filters.bus_carrier, records)
+            if unit == ASSUMED_UNIT:
+                notes = [*notes, ASSUMED_NOTE]
+        drawn = _draw(form, frame, enc, unit, network_ids, params.marks)
         notes = [*notes, *drawn.notes]
         used = {
             str(v)
@@ -142,7 +209,7 @@ class StatisticsSource:
             form=form,
             option=drawn.option,
             height=drawn.height,
-            unit=result.unit,
+            unit=unit,
             carriers=carrier_styles(records, used),
             notes=notes,
             encoding=enc,

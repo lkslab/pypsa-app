@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
 import { bindFigure, breakAtHyphens, figureColorings, LABELS_AT_REST, pieceFor, probeTooltip, type FigureSpec, type FigureStyle, fitBandKeys, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
 import { formatQuantity } from "./format"
-import { AMOUNT_SIZE, FONT_SIZE, textWidth } from "./house-style"
+import { AMOUNT_SIZE, CREDIT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
 const plain: FigureStyle = { colorFor: () => undefined, nameFor: (name) => name }
 const styled = (color: string | undefined, name?: string): FigureStyle => ({
@@ -870,6 +870,27 @@ describe("bindFigure colorKey and layout", () => {
     expect((bindFigure(horizontal, plain, { width: 900 }).option as { grid: { left: unknown } }).grid.left).toBe(8)
   })
 
+  it("narrows a plot to the width it asks for, centred, and fills a card narrower than that", () => {
+    const chart = (plotWidth: number) =>
+      ({
+        version: 1,
+        option: {
+          grid: { left: 8, right: 24, top: 24, bottom: 44, containLabel: true },
+          xAxis: { type: "value", min: 0, max: 100 },
+          yAxis: { type: "value", name: "EUR/MWh" },
+          series: [{ type: "line", name: "AC", data: [[0, 50], [100, 50]] }],
+          plotWidth,
+        },
+        datasets: {},
+      }) satisfies FigureSpec
+    const flat = bindFigure(chart(320), plain, { width: 900 }).option as Record<string, unknown>
+    expect(flat.grid).toEqual({ left: "center", width: 320, top: 24, bottom: 44, containLabel: true })
+    expect(flat.plotWidth).toBeUndefined()
+    const phone = bindFigure(chart(320), plain, { width: 340 }).option as Record<string, unknown>
+    expect(phone.grid).toEqual({ left: 8, right: 24, top: 24, bottom: 44, containLabel: true })
+    expect(phone.plotWidth).toBeUndefined()
+  })
+
   it("cuts a sankey's labels to its column pitch and sizes each node's hover card to its whole name", () => {
     const chart = (links: Array<{ source: string; target: string }>) =>
       ({
@@ -905,7 +926,7 @@ describe("bindFigure colorKey and layout", () => {
     expect((bindFigure(chart(loop), plain, { width: 300 }).option as Out).series[0].label.width).toBe(150)
   })
 
-  it("leaves a value axis in a unit the prefix cannot move as it is", () => {
+  it("keeps a unit the prefix cannot move and letters its ticks in words", () => {
     const input: FigureSpec = {
       version: 1,
       option: {
@@ -917,7 +938,7 @@ describe("bindFigure colorKey and layout", () => {
     }
     const out = bindFigure(input, plain).option as { yAxis: { name: string; axisLabel: { formatter: (v: number) => string } } }
     expect(out.yAxis.name).toBe("EUR/MWh")
-    expect(out.yAxis.axisLabel.formatter(2.5e6)).toBe("2.5e6")
+    expect(out.yAxis.axisLabel.formatter(2.5e6)).toBe("2.5M")
   })
 
   it("hides a dense graph's component labels at rest, keeping the hubs', and leaves a small graph alone", () => {
@@ -1233,6 +1254,26 @@ describe("bindFigure map context", () => {
     expect(out.series[3].itemStyle).toEqual({ color: "#e0577a", areaColor: "#e0577a", borderColor: "#9d3d55" })
     expect(out.series[4].itemStyle).toEqual({ borderWidth: 1, color: "#0b1f45", borderColor: "#fafafa" })
     expect(out.series[4].label).toEqual({ show: true, color: "#123456", textBorderColor: "#fafafa" })
+  })
+
+  it("letters a map's credit line small and muted, haloed, and wraps it on a narrow card", () => {
+    const text = "OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · forests © Copernicus Global Land Service, CC BY 4.0"
+    const credited = () =>
+      spec({
+        option: {
+          geo: [{ map: "land", mapRole: "land" }],
+          series: [],
+          graphic: [{ type: "text", id: "credit", role: "credit", right: 12, bottom: 12, style: { text } }],
+        },
+        datasets: {},
+        maps: { land: { type: "FeatureCollection", features: [] } },
+      })
+    type Credit = { graphic: Array<{ style: Record<string, unknown> }> }
+    const wide = bindFigure(credited(), { colorFor, nameFor: (n) => n, theme }, { width: 900 }).option as Credit
+    expect(wide.graphic[0].style).toMatchObject({ text, fill: "#888888", stroke: "#fafafa", fontSize: CREDIT_SIZE, fontWeight: 400 })
+    expect(wide.graphic[0].style.width).toBeUndefined()
+    const phone = bindFigure(credited(), { colorFor, nameFor: (n) => n, theme }, { width: 340 }).option as Credit
+    expect(phone.graphic[0].style).toMatchObject({ width: 340 - 24, overflow: "break" })
   })
 
   it("rings a network map's pies in the card ground, colours their slices, and keeps a bare ground clear", () => {
@@ -1632,5 +1673,40 @@ describe("fitBandKeys", () => {
     expect(fitted.pieces.map((p) => p.label)).toEqual(["< 24%", "24–30%", "30–36%", "36–42%", "42%+"])
     expect(fitted.itemWidth).toBe(16)
     expect(fitted.textStyle.fontSize).toBe(11)
+  })
+})
+
+describe("bindFigure value axis units", () => {
+  const bind = (yAxis: Record<string, unknown>[], unit: string | null, values: number[]) =>
+    bindFigure(
+      {
+        version: 1,
+        unit,
+        option: {
+          grid: yAxis.map(() => ({})),
+          xAxis: yAxis.map((_, i) => ({ type: "category", data: ["a"], gridIndex: i })),
+          yAxis: yAxis.map((axis, i) => ({ type: "value", gridIndex: i, ...axis })),
+          series: values.map((v, i) => ({ type: "bar", name: `s${i}`, xAxisIndex: i, yAxisIndex: i, data: [v] })),
+        },
+        datasets: {},
+      } as FigureSpec,
+      { colorFor: () => "#123456" } as unknown as FigureStyle,
+    ).option as { yAxis: Array<{ name: string; axisLabel: { formatter: (v: number) => string } }> }
+
+  it("scales a panel whose name is hidden in the chart's unit, as the named one", () => {
+    const out = bind([{ name: "MW" }, { name: "" }], "MW", [40000, 30000])
+    expect(out.yAxis[0].name).toBe("GW")
+    expect(out.yAxis[1].name).toBe("")
+    expect(out.yAxis[1].axisLabel.formatter(30000)).toBe("30")
+  })
+
+  it("letters large ticks in words when no prefix can move the unit", () => {
+    const out = bind([{ name: "" }], null, [40000])
+    expect(out.yAxis[0].axisLabel.formatter(40000)).toBe("40k")
+    const money = bind([{ name: "EUR" }], "EUR", [2.5e9])
+    expect(money.yAxis[0].name).toBe("EUR")
+    expect(money.yAxis[0].axisLabel.formatter(2e9)).toBe("2bn")
+    const small = bind([{ name: "" }], null, [900])
+    expect(small.yAxis[0].axisLabel.formatter(900)).toBe("900")
   })
 })

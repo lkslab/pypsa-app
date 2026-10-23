@@ -29,6 +29,8 @@ from pypsa_app.backend.services.charts.compilers.polygons import (
     Place,
     Window,
 )
+from pypsa_app.backend.services.charts.inputs.forest import CREDIT as FOREST_CREDIT
+from pypsa_app.backend.services.charts.inputs.forest import forest
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -36,6 +38,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
+    "CREDIT",
     "OFFLINE_NOTE",
     "USER_AGENT",
     "DiskTileStore",
@@ -54,6 +57,9 @@ USER_AGENT = "pypsa-app resource maps (https://github.com/lkslab/pypsa-app)"
 # The note a spec carries when the tile server could not be reached; such a
 # spec is drawn bare and never cached.
 OFFLINE_NOTE = "drawn without map context: the tile server was not reachable"
+# The tiles are OpenMapTiles' schema over OpenStreetMap data, served by
+# OpenFreeMap: the ODbL and OpenFreeMap ask all three credited on the map.
+CREDIT = "OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"
 _TIMEOUT = 10.0
 _WORKERS = 8
 # More tiles than this and the window steps one zoom out.
@@ -152,7 +158,16 @@ _PLACES: dict[int, tuple[tuple[str, int], ...]] = {
 # No map labels more towns than this; the weightiest stay, and none closer
 # than this many card pixels to a weightier one.
 _MAX_PLACES_AT: dict[int, int] = {5: 0, 7: 28, 9: 32}
+# The tiles carry land cover from this zoom; below it the forests come from
+# the bundled mask (`inputs/forest.py`).
+_LANDCOVER_ZOOM = 7
 _PLACE_SPACING = 44.0
+# A labelled context (a map whose data is translucent regions, not marks) is a
+# place at every scale: the continent too names its capitals and major
+# cities, at most this many. Its motorways stay off: across a continent they
+# are a mesh, not a landmark.
+_LABELLED_PLACES: tuple[tuple[str, int], ...] = (("city", 4),)
+_LABELLED_MAX_PLACES = 16
 _COUNTRY_CAPITAL = 2
 
 
@@ -406,9 +421,15 @@ class _Found:
 class _Collector:
     """Gathers one window's features over its tiles, then merges per role."""
 
-    def __init__(self, window: Window, zoom: int, pixels: int) -> None:
+    def __init__(
+        self, window: Window, zoom: int, pixels: int, *, labelled: bool = False
+    ) -> None:
         self._window = window
         self._zoom = zoom
+        self._kept = _at_scale(_PLACES, zoom) or (_LABELLED_PLACES if labelled else ())
+        self._limit = max(
+            _at_scale(_MAX_PLACES_AT, zoom), _LABELLED_MAX_PLACES if labelled else 0
+        )
         pixel = window.width / pixels
         self._pixel = pixel
         self._tolerance = pixel / 2
@@ -447,8 +468,7 @@ class _Collector:
         for role in self._line_roles:
             layer, pick = _LINES[role]
             found.lines[role] = tile.geometries(layer, pick, self._tolerance)
-        kept = _at_scale(_PLACES, self._zoom)
-        found.places = list(tile.places(kept)) if kept else []
+        found.places = list(tile.places(self._kept)) if self._kept else []
         return found
 
     def add(self, found: _Found) -> None:
@@ -515,7 +535,7 @@ class _Collector:
     def _spread(self, ordered: list[Place]) -> list[Place]:
         """The weightiest places, each clear of the ones kept before it, up
         to the scale's count."""
-        limit = _at_scale(_MAX_PLACES_AT, self._zoom)
+        limit = self._limit
         # a degree of latitude is a degree of longitude over the window's aspect
         lon_px, lat_px = self._pixel, self._pixel * self._window.aspect_scale
         kept: list[Place] = []
@@ -548,6 +568,10 @@ class _Collector:
         return [edge] if not edge.is_empty else []
 
     def context(self, tiles: int) -> MapContext:
+        sources = [CREDIT]
+        if self._zoom < _LANDCOVER_ZOOM and (bundled := forest(self._window)):
+            self._areas["forest"].append(bundled)
+            sources.append(FOREST_CREDIT)
         areas = {
             role: geometry
             for role, found in self._areas.items()
@@ -562,19 +586,25 @@ class _Collector:
             lines["coast"] = coast
         places = self._spread(sorted(self._places.values(), key=Place.order))
         return MapContext(
-            zoom=self._zoom, tiles=tiles, areas=areas, lines=lines, places=places
+            zoom=self._zoom,
+            tiles=tiles,
+            areas=areas,
+            lines=lines,
+            places=places,
+            credits=tuple(sources),
         )
 
 
 def context_for(
-    window: Window, store: TileStore, *, pixels: int = 704
+    window: Window, store: TileStore, *, pixels: int = 704, labelled: bool = False
 ) -> MapContext | None:
-    """The context of `window` from `store`, fitted to a card `pixels` wide;
-    None when any tile could not be had."""
+    """The context of `window` from `store`, fitted to a card `pixels` wide,
+    `labelled` naming cities at every scale; None when any tile could not be
+    had."""
     zoom = zoom_for(window)
     coords = tiles_for(window, zoom)
     workers = max(1, min(_WORKERS, len(coords)))
-    collector = _Collector(window, zoom, pixels)
+    collector = _Collector(window, zoom, pixels, labelled=labelled)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         blobs = list(pool.map(lambda c: store.tile(zoom, c[0], c[1]), coords))
         if any(blob is None for blob in blobs):

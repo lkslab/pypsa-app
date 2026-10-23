@@ -21,6 +21,7 @@ from pypsa_app.backend.schemas.charts import (
     CostTreemapQuery,
     DispatchQuery,
     EmissionsQuery,
+    PriceMapQuery,
     ResourceMapQuery,
     SankeyQuery,
     Source,
@@ -155,6 +156,13 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             1,
         )
     },
+    "price_map": {
+        "price_map": FormRule(
+            "Electricity price of one network on a map: a region around each "
+            "site filled by its load-weighted mean price.",
+            1,
+        )
+    },
     "resource_map": {
         "map": FormRule(
             "One input layer of a run on a map: CO2 storage sites by kind, salt "
@@ -180,6 +188,7 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "dispatch": DispatchQuery,
     "emissions": EmissionsQuery,
     "resource_map": ResourceMapQuery,
+    "price_map": PriceMapQuery,
 }
 
 

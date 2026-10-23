@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { axisScale, displayUnit, formatCompact, formatQuantity, isScalable } from "./format"
+import { axisScale, displayUnit, formatCompact, formatQuantity, formatTickWords, isScalable } from "./format"
 
 describe("formatCompact", () => {
   it("prints three significant digits with separators", () => {
@@ -12,6 +12,17 @@ describe("formatCompact", () => {
   it("falls back to exponent form far out", () => {
     expect(formatCompact(2.5e16)).toBe("2.5e16")
     expect(formatCompact(1e-5)).toBe("1e-5")
+  })
+})
+
+describe("formatTickWords", () => {
+  it("letters large ticks in word steps and leaves small ones plain", () => {
+    expect(formatTickWords(20000)).toBe("20k")
+    expect(formatTickWords(1.5e6)).toBe("1.5M")
+    expect(formatTickWords(2.5e9)).toBe("2.5bn")
+    expect(formatTickWords(-40000)).toBe("-40k")
+    expect(formatTickWords(500)).toBe("500")
+    expect(formatTickWords(0)).toBe("0")
   })
 })
 

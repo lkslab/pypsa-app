@@ -57,7 +57,7 @@ describe("sweepHtml", () => {
   it("heads a numbered section with its counts and shows the three row states", () => {
     expect(html).toContain('<h2 id="plot-12">12 · Storage dispatch and state of charge <small>12-storage-dispatch · sankey / sankey</small> <span class="counts">1 drawn · 1 not applicable · 1 refused</span></h2>')
     expect(html).toContain('<div class="row" id="12-storage-dispatch--gb">')
-    expect(html).toContain('<img src="12-storage-dispatch--gb-light.svg"')
+    expect(html).toMatch(/<img src="12-storage-dispatch--gb-light\.svg\?v=[0-9a-z]+"/)
     expect(html).toContain('<p class="skip">not applicable: no storage carrier</p>')
     expect(html).toContain("<b>ChartRenderError</b> never operates")
     expect(html).toContain('<h2 id="case-statistics-bar">statistics-bar <small>statistics / bar</small>')

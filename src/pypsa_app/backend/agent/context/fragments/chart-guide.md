@@ -13,7 +13,9 @@ needs time takes a time-resolved metric with groupby_time="none" or a step.
 The sources are statistics (forms bar, stacked_bar, line, area,
 duration_curve, heatmap), attribute (a raw component attribute the
 statistics engine does not cover, one network), sankey, cost_treemap,
-capacity_map, conversion_graph, conversion_sankey (the conversion graph's
+capacity_map, price_map (the electricity price per place as regions on a
+map: one solved network with coordinates and two priced places or more),
+conversion_graph, conversion_sankey (the conversion graph's
 structure as a sankey, every flow one width, coloured by carrier or sector),
 dispatch (one carrier's operation over a zoomable time axis, one network;
 form storage draws discharging up, charging down and the state of charge on

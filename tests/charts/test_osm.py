@@ -12,7 +12,9 @@ from pypsa_app.backend.services.charts.compilers.polygons import (
     LINE_ROLES,
     Window,
 )
+from pypsa_app.backend.services.charts.inputs.forest import CREDIT as FOREST_CREDIT
 from pypsa_app.backend.services.charts.inputs.osm import (
+    CREDIT,
     DiskTileStore,
     MemoryTileStore,
     context_for,
@@ -93,6 +95,18 @@ def test_the_continent_keeps_rivers_and_country_borders_and_names_no_town() -> N
     assert context.zoom == 5
     assert set(context.lines) == {"river", "coast", "countryBorder"}
     assert context.places == []  # the continent names no town
+
+
+def test_a_labelled_continent_names_its_capitals_and_cities() -> None:
+    context = context_for(EUROPE, SyntheticTileStore(), labelled=True)
+    assert context is not None
+    assert context.zoom == 5
+    # the same lines: only the names are added
+    assert set(context.lines) == {"river", "coast", "countryBorder"}
+    assert context.places
+    assert {p.tier for p in context.places} <= {0, 1}
+    # the bundled forest is drawn below zoom 7: the map credits it with the tiles
+    assert context.credits == (CREDIT, FOREST_CREDIT)
 
 
 def test_a_missing_tile_is_sea_and_an_unreachable_one_is_no_context() -> None:

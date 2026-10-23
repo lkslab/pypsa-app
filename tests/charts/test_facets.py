@@ -214,22 +214,43 @@ def test_titles_carry_label_keys() -> None:
     assert first == {
         "text": "a",
         "labelKey": {"dimension": "panel", "value": "a"},
-        "left": "0%",
+        "left": 8,
         "top": first["top"],
     }
     assert first["top"] == 0
 
 
 def test_panel_category_labels_fit_the_panel() -> None:
-    for panels, width in ((["a", "b"], 75), (["a", "b", "c"], 50)):
+    frame = pd.DataFrame(
+        [
+            {"panel": p, "carrier": f"carrier-{i}", "value": float(i + 1)}
+            for p in ("a", "b", "c")
+            for i in range(5)
+        ]
+    )
+    out = facet_panels(frame, _enc(x="carrier"), "MW", "bar")
+    for axis in out.option["xAxis"]:
+        assert axis["axisLabel"] == {
+            "interval": 0,
+            "width": 50,
+            "overflow": "truncate",
+            "rotate": 30,
+        }
+
+
+def test_few_panel_categories_stay_flat() -> None:
+    for panels in (["a", "b"], ["a", "b", "c"]):
         out = facet_panels(_bar_frame(panels), _enc(x="carrier"), "MW", "bar")
         for axis in out.option["xAxis"]:
-            assert axis["axisLabel"] == {
-                "interval": 0,
-                "width": width,
-                "overflow": "truncate",
-                "rotate": 30,
-            }
+            label = axis["axisLabel"]
+            assert "rotate" not in label
+            assert label["overflow"] == "break"
+            assert label["width"] >= 48
+
+
+def test_first_column_keeps_an_inset() -> None:
+    out = facet_panels(_bar_frame(["a", "b", "c"]), _enc(x="carrier"), "MW", "bar")
+    assert [g["left"] for g in out.option["grid"]] == [8, "33.3333%", "66.6667%"]
 
 
 def test_horizontal_panel_labels_are_capped() -> None:

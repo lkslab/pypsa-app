@@ -28,6 +28,7 @@ __all__ = [
     "DurationMarks",
     "EmissionsQuery",
     "Encoding",
+    "PriceMapQuery",
     "ResourceLayer",
     "ResourceMapQuery",
     "SankeyQuery",
@@ -48,6 +49,7 @@ Source = Literal[
     "dispatch",
     "emissions",
     "resource_map",
+    "price_map",
 ]
 
 
@@ -137,6 +139,17 @@ class CapacityMapQuery(BaseModel):
     )
     carrier: list[str] | None = Field(
         default=None, description="Keep only these carriers; unset keeps all."
+    )
+
+
+class PriceMapQuery(BaseModel):
+    """Which bus carrier to price."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bus_carrier: str | None = Field(
+        default=None,
+        description="The bus carrier priced; unset prices the electricity one.",
     )
 
 

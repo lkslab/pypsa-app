@@ -34,6 +34,7 @@ NO_ELECTRICITY: Final = "no electricity bus carrier"
 NO_STORAGE: Final = "no storage carrier"
 NO_GENERATOR: Final = "no generator carrier"
 NO_LOAD: Final = "no bus carrier with a load"
+ONE_PLACE: Final = "one electricity bus: a price map compares nothing"
 NO_WEEK: Final = "snapshots stand for {hours:.0f} h each; no week to draw, see plot 5"
 NO_CONVERTER: Final = "no generator, storage or link to draw between the bus carriers"
 NO_EMISSIONS: Final = "no CO2 bus and no carrier with an emission factor"
@@ -260,6 +261,16 @@ def _generator_applies(profile: RecordProfile) -> str | None:
     )
 
 
+def _price_map_applies(profile: RecordProfile) -> str | None:
+    elec = electricity_bus_carrier(profile)
+    return _first(
+        _solved(profile),
+        ONE_TOTAL if profile.multi_period else None,
+        NO_ELECTRICITY if elec is None else None,
+        ONE_PLACE if elec is not None and elec.bus_count < 2 else None,  # noqa: PLR2004
+    )
+
+
 def _not_built(_: RecordProfile) -> str | None:
     return NOT_BUILT
 
@@ -436,10 +447,10 @@ PLOTS: Final[tuple[Plot, ...]] = (
         "Electricity price by region",
         "Where electricity is expensive and where it is cheap across the model "
         "regions.",
-        "capacity_map",
-        "capacity_map",
-        _not_built,
-        _unbuilt,
+        "price_map",
+        "price_map",
+        _price_map_applies,
+        _plain("price_map", "price_map"),
     ),
     Plot(
         11,
