@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,7 @@ from pypsa_app.backend.services.agent.retitle import title_plan
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.networks.store import (
     optional_network,
+    run_networks,
     scan_project_networks,
 )
 from pypsa_app.backend.services.projects.workflow import (
@@ -49,8 +51,6 @@ from pypsa_app.backend.workflows.profile import resolve_workflow
 from runner.percall.models import ExecConfig
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -88,6 +88,13 @@ class TurnInput:
     title: TitlePlan | None
     # The parts already on the row (resume and skill chips), seeding the sink.
     parts: tuple[MessagePart, ...]
+    # The project holds a solved network: the figure ranker runs this turn
+    # (lkslab/pypsa-app#495).
+    figures_possible: bool = False
+    # An event turn's finished runs (the prompt row's run-ref parts) and the
+    # networks those runs produced, the ranker's event mode.
+    event_run_ids: tuple[str, ...] = ()
+    event_networks: tuple[str, ...] = ()
 
 
 def _model_block(model: str | None, db: Session) -> dict[str, Any]:
@@ -269,6 +276,14 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
     profile = workflow.profile
     knowledge_model = profile.knowledge_model if profile is not None else None
     exec_config = exec_payload()
+    project_info = ProjectDirInfo.model_validate(
+        _project_block(db, session, project)
+        | {
+            "workflow_model": (workflow.model_id if workflow_url else None),
+            "profiled": workflow_url is not None and profile is not None,
+        }
+    )
+    event_run_ids = _event_run_ids(prompt_row)
     return TurnInput(
         session_id=session.id,
         message_id=message.id,
@@ -288,13 +303,7 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
             for name, config in _roles_block(session.model, db).items()
         },
         exec=ExecConfig.model_validate(exec_config) if exec_config else None,
-        project=ProjectDirInfo.model_validate(
-            _project_block(db, session, project)
-            | {
-                "workflow_model": (workflow.model_id if workflow_url else None),
-                "profiled": workflow_url is not None and profile is not None,
-            }
-        ),
+        project=project_info,
         knowledge=KnowledgeConfig(
             root=str(settings.knowledge_path), model=knowledge_model
         ),
@@ -305,7 +314,39 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
         timeout=float(settings.agent_turn_timeout),
         title=title_plan(db, session),
         parts=tuple(AgentMessageParts.model_validate(message.parts or {}).parts),
+        figures_possible=any(n.solved for n in project_info.networks),
+        event_run_ids=event_run_ids,
+        event_networks=_event_networks(project, event_run_ids),
     )
+
+
+def _event_run_ids(prompt_row: AgentMessage | None) -> tuple[str, ...]:
+    """The runs an event prompt row names through its run-ref parts."""
+    if prompt_row is None or prompt_row.role != "event":
+        return ()
+    parts = (prompt_row.parts or {}).get("parts", [])
+    return tuple(
+        str(part["run_id"])
+        for part in parts
+        if isinstance(part, dict)
+        and part.get("type") == "run-ref"
+        and part.get("run_id")
+    )
+
+
+def _event_networks(
+    project: Project | None, run_ids: tuple[str, ...]
+) -> tuple[str, ...]:
+    """The ready networks the event's runs produced, by record path."""
+    if project is None or not run_ids:
+        return ()
+    paths: list[str] = []
+    for run_id in run_ids:
+        try:
+            paths += [e.path for e in run_networks(project, uuid.UUID(run_id))]
+        except ValueError:
+            continue
+    return tuple(dict.fromkeys(paths))
 
 
 __all__ = [

@@ -13,22 +13,31 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
+from pypsa_app.backend.agent.board_parts import chart_ref_parts
 from pypsa_app.backend.agent.compaction import (
     COMPACT_AT_TOKENS,
     context_tokens,
     summarize,
 )
 from pypsa_app.backend.agent.deps import JobRef, JobSignals, wait_for
+from pypsa_app.backend.agent.figures import turn_request
 from pypsa_app.backend.agent.loop import to_history, turn_deps, turn_events
 from pypsa_app.backend.agent.title import title_turn
+from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn import SummaryEntry
 from pypsa_app.backend.schemas.turn_events import FailureEvent, TextDeltaEvent
+from pypsa_app.backend.services.agent.figures.rank import (
+    Plan,
+    commit_plan,
+    plan_figures,
+)
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.agent.turn_sink import (
     Compacted,
     History,
+    NewPart,
     TurnSink,
     fail_turn,
 )
@@ -44,6 +53,8 @@ logger = logging.getLogger(__name__)
 TITLE_TIMEOUT = 15.0
 # Bounds the summarising.
 COMPACTION_TIMEOUT = 60.0
+# How long the extras wait for the figure plan that began at turn start.
+FIGURES_TIMEOUT = 4.0
 
 
 class _Run:
@@ -54,6 +65,10 @@ class _Run:
         self.text: list[str] = []
         # The turn's new messages, from its `history` event.
         self.messages: list[dict[str, Any]] | None = None
+        # The figure ranker's plan, started beside the model (lkslab/pypsa-app#495).
+        self.figures: asyncio.Task[Plan] | None = None
+        # The tools the turn called, so a reply that drew figures gets no card.
+        self.tool_names: set[str] = set()
 
 
 async def _forward(
@@ -76,6 +91,8 @@ async def _forward(
                             run.outcome = "error"
                         case TextDeltaEvent():
                             run.text.append(event.delta)
+                        case NewPart(part=ToolCallPart(name=name)):
+                            run.tool_names.add(name)
                         case _:
                             pass
                     sink.put(event)
@@ -139,8 +156,60 @@ async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
         sink.put(Compacted(text))
 
 
+async def _figures(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
+    """Commit the figure plan that began at turn start and put the chart-ref
+    part it fired, before the sink finishes. A late plan is dropped; nothing
+    here fails the turn."""
+    if run.figures is None:
+        return
+    try:
+        plan = await asyncio.wait_for(run.figures, FIGURES_TIMEOUT)
+    except TimeoutError:
+        logger.warning(
+            "Figure plan late, skipped", extra={"session_id": str(turn.session_id)}
+        )
+        return
+    except Exception:
+        logger.warning(
+            "Figure plan failed, skipped",
+            extra={"session_id": str(turn.session_id)},
+            exc_info=True,
+        )
+        return
+    try:
+        committed = await asyncio.to_thread(
+            commit_plan, plan, suppress_ref="show_plots" in run.tool_names
+        )
+    except Exception:
+        logger.warning(
+            "Figure commit failed, skipped",
+            extra={"session_id": str(turn.session_id)},
+            exc_info=True,
+        )
+        return
+    if committed.ref is None:
+        return
+    ref = committed.ref
+    for part in chart_ref_parts(
+        {
+            "project_id": str(turn.project_id),
+            "entries": [
+                {
+                    "entry_id": str(ref.id),
+                    "network_path": ref.network_path,
+                    "title": ref.title,
+                    "gist": ref.gist,
+                }
+            ],
+        }
+    ):
+        sink.put(part)
+
+
 async def _extras(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
-    await asyncio.gather(_title(turn, run, sink), _compact(turn, run, sink))
+    await asyncio.gather(
+        _title(turn, run, sink), _compact(turn, run, sink), _figures(turn, run, sink)
+    )
 
 
 async def _extras_until_stop(
@@ -157,7 +226,7 @@ async def _extras_until_stop(
         results = await asyncio.gather(extras, stopped, return_exceptions=True)
     if isinstance(results[0], Exception):
         logger.error(
-            "Title or compaction failed",
+            "Title, compaction or figures failed",
             extra={"session_id": str(turn.session_id)},
             exc_info=results[0],
         )
@@ -172,6 +241,9 @@ async def _drive(
 ) -> None:
     """Run the turn, then its title and compaction, and settle the row."""
     run = _Run()
+    request = turn_request(turn)
+    if request is not None:
+        run.figures = asyncio.create_task(plan_figures(request))
     forward = asyncio.create_task(_forward(turn, runtime, registry, sink, run))
     waited = await wait_for(forward, signals, sink.gone)
     if waited == "finished" and (forward.cancelled() or forward.exception()):
@@ -192,6 +264,8 @@ async def _drive(
         # The answer is complete, so a cancel only ends the extras.
         if waited == "cancelled":
             waited = "finished"
+    if run.figures is not None and not run.figures.done():
+        run.figures.cancel()
     if waited == "gone":
         return
     if waited == "cancelled":

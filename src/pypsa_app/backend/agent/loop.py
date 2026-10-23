@@ -143,6 +143,7 @@ def turn_deps(
         local_mode=turn.local_mode,
         executor=executor,
         roles=turn.roles,
+        figures_possible=turn.figures_possible,
     )
 
 

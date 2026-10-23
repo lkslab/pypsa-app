@@ -284,3 +284,9 @@ async def test_every_bob_tool_mention_is_one_bob_can_call() -> None:
     # The root names skill tools too, checked in test_agent_composition.py.
     own = backticked_tool_mentions(INSTRUCTIONS) - backticked_tool_mentions(TREE.system)
     assert own <= visible, own - visible
+
+
+async def test_the_figure_notice_shows_only_when_figures_are_possible() -> None:
+    notice = "The app may attach one results figure beneath your reply"
+    assert notice in await _instructions(bare_deps(figures_possible=True))
+    assert notice not in await _instructions(bare_deps())

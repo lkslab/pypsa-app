@@ -95,6 +95,9 @@ class TurnDeps:
     monitors: MonitorContext | None = None
     backends: list[BackendInfo] = field(default_factory=list)
     local_mode: bool = False
+    # The project holds a solved network, so the figure ranker may attach a
+    # chart-ref beneath the reply (the notice `prompt.instruction_blocks` adds).
+    figures_possible: bool = False
     halt: str | None = None
     run_reads: set[str] = field(default_factory=set)
     events: asyncio.Queue[TurnEvent | StreamEnd] = field(default_factory=asyncio.Queue)
