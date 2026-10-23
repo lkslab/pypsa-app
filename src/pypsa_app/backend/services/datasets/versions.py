@@ -1,0 +1,236 @@
+"""The pinned fork's dataset table and defaults, read once per pin.
+
+`data/versions.csv` lists every dataset version pypsa-eur knows (dataset,
+version, source, space-separated tags, url); the default config's `data:`
+block picks one per dataset by source and version, `latest` meaning the row
+tagged `latest`, always among the rows tagged `supported` (the rule of
+`dataset_version` in the fork's `rules/common.smk`). Both files are fetched
+from GitHub raw at the workflow profile's `pinned_ref` and kept under the
+store's `versions/<pin>/`: a pin is a commit, so the copy never goes stale,
+and an offline hub keeps reading it.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import logging
+import re
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+import httpx
+import yaml
+
+from pypsa_app.backend.services.datasets.errors import DatasetError
+from pypsa_app.backend.services.datasets.registry import DATASETS
+from pypsa_app.backend.services.datasets.store import store_root
+from pypsa_app.backend.workflows.profile import WorkflowProfile, get_profile
+
+__all__ = [
+    "CONFIG_FILE",
+    "PROFILE_ID",
+    "VERSIONS_FILE",
+    "PinnedDefaults",
+    "VersionRow",
+    "archive_url",
+    "parse_defaults",
+    "parse_versions",
+    "pinned_defaults",
+    "select_version",
+]
+
+logger = logging.getLogger(__name__)
+
+PROFILE_ID: Final = "pypsa-eur"
+VERSIONS_FILE: Final = "data/versions.csv"
+CONFIG_FILE: Final = "config/config.default.yaml"
+_TIMEOUT: Final = 10.0
+_PIN = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+@dataclass(frozen=True)
+class VersionRow:
+    """One row of the fork's `data/versions.csv`."""
+
+    dataset: str
+    version: str
+    source: str
+    url: str
+    tags: frozenset[str]
+
+    @property
+    def supported(self) -> bool:
+        return "supported" in self.tags
+
+    @property
+    def latest(self) -> bool:
+        return "latest" in self.tags
+
+
+@dataclass(frozen=True)
+class PinnedDefaults:
+    """What the pinned fork decides for the datasets the store keeps."""
+
+    pin: str
+    versions: Mapping[str, VersionRow]
+    """The selected row per kept, non-synthetic dataset; a dataset whose
+    configured source and version match no row is absent."""
+    countries: tuple[str, ...]
+    """The default config's country list."""
+    default_cutout: str
+
+
+def parse_versions(text: str) -> list[VersionRow]:
+    """The rows of a versions table, the last of duplicate (dataset, version,
+    source) keys winning, as the fork's loader does."""
+    rows: dict[tuple[str, str, str], VersionRow] = {}
+    for raw in csv.DictReader(io.StringIO(text)):
+        dataset = (raw.get("dataset") or "").strip()
+        version = (raw.get("version") or "").strip()
+        source = (raw.get("source") or "").strip()
+        if not dataset or not version or not source:
+            continue
+        rows[(dataset, version, source)] = VersionRow(
+            dataset=dataset,
+            version=version,
+            source=source,
+            url=(raw.get("url") or "").strip(),
+            tags=frozenset((raw.get("tags") or "").split()),
+        )
+    return list(rows.values())
+
+
+def select_version(
+    rows: list[VersionRow], name: str, *, source: str, version: str
+) -> VersionRow | None:
+    """The row `dataset_version` picks for `name`, or None."""
+    for row in rows:
+        if row.dataset != name or row.source != source or not row.supported:
+            continue
+        if version == "latest" and row.latest:
+            return row
+        if version != "latest" and row.version == version:
+            return row
+    return None
+
+
+def parse_defaults(pin: str, versions_text: str, config_text: str) -> PinnedDefaults:
+    """The defaults the two pinned files decide, for the kept datasets."""
+    rows = parse_versions(versions_text)
+    try:
+        config: Any = yaml.safe_load(config_text) or {}
+    except yaml.YAMLError as exc:
+        msg = f"the pinned fork's {CONFIG_FILE} does not parse: {exc}"
+        raise DatasetError(msg) from exc
+    data = config.get("data") or {}
+    selected: dict[str, VersionRow] = {}
+    for spec in DATASETS.values():
+        if spec.synthetic:
+            continue
+        chosen = data.get(spec.name) or {}
+        row = select_version(
+            rows,
+            spec.name,
+            source=str(chosen.get("source", "archive")),
+            version=str(chosen.get("version", "latest")),
+        )
+        if row is not None:
+            selected[spec.name] = row
+    countries = tuple(str(c) for c in config.get("countries") or ())
+    cutout = str((config.get("atlite") or {}).get("default_cutout") or "")
+    return PinnedDefaults(
+        pin=pin, versions=selected, countries=countries, default_cutout=cutout
+    )
+
+
+def archive_url(row: VersionRow, file_name: str, archive_files: tuple[str, ...]) -> str:
+    """Where the archive serves `file_name` of `row`'s version: a row's url is
+    either one of the version's files or the folder holding them."""
+    base = row.url.rstrip("/")
+    last = base.rsplit("/", 1)[-1]
+    if last in archive_files:
+        base = base.rsplit("/", 1)[0]
+    return f"{base}/{file_name}"
+
+
+Fetch = Callable[[str], str]
+
+
+def _fetch_raw(url: str) -> str:
+    response = httpx.get(url, timeout=_TIMEOUT, follow_redirects=True)
+    response.raise_for_status()
+    return response.text
+
+
+# The fetcher tests swap for one that never reaches the network.
+_fetcher: Fetch = _fetch_raw
+
+
+def set_fetcher(fetch: Fetch) -> Fetch:
+    """Install `fetch` for the pinned files and return the previous one."""
+    global _fetcher  # noqa: PLW0603 - one process-wide seam, swapped by tests
+    previous = _fetcher
+    _fetcher = fetch
+    return previous
+
+
+def _raw_url(profile: WorkflowProfile, pin: str, path: str) -> str:
+    owner, repo = profile.repo_url.rstrip("/").removesuffix(".git").split("/")[-2:]
+    return f"https://raw.githubusercontent.com/{owner}/{repo}/{pin}/{path}"
+
+
+def _pinned_file(profile: WorkflowProfile, pin: str, path: str) -> str:
+    cached = store_root() / "versions" / pin / Path(path).name
+    if cached.is_file():
+        return cached.read_text()
+    url = _raw_url(profile, pin, path)
+    try:
+        text = _fetcher(url)
+    except httpx.HTTPError as exc:
+        msg = f"the pinned fork's {path} could not be read from {url}: {exc}"
+        raise DatasetError(msg) from exc
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    part = cached.with_name(f".{cached.name}.part")
+    part.write_text(text)
+    part.replace(cached)
+    return text
+
+
+_memo: dict[str, PinnedDefaults] = {}
+_memo_lock = threading.Lock()
+
+
+def pinned_defaults(pin: str | None = None) -> PinnedDefaults:
+    """The pinned fork's defaults for the kept datasets, `pin` defaulting to
+    the pypsa-eur profile's `pinned_ref`. Raises `DatasetError` when neither
+    the store's copy nor GitHub raw has the files."""
+    profile = get_profile(PROFILE_ID)
+    if profile is None:  # pragma: no cover - the profile ships with the app
+        msg = f"no {PROFILE_ID} workflow profile"
+        raise DatasetError(msg)
+    ref = pin or profile.pinned_ref
+    if not _PIN.match(ref):
+        msg = f"the pin {ref!r} is not a commit"
+        raise DatasetError(msg)
+    key = f"{store_root()}:{ref}"
+    with _memo_lock:
+        if key in _memo:
+            return _memo[key]
+    defaults = parse_defaults(
+        ref,
+        _pinned_file(profile, ref, VERSIONS_FILE),
+        _pinned_file(profile, ref, CONFIG_FILE),
+    )
+    with _memo_lock:
+        _memo[key] = defaults
+    return defaults
+
+
+def clear_memo() -> None:
+    """Forget the parsed defaults (tests, and a store wiped under a process)."""
+    with _memo_lock:
+        _memo.clear()

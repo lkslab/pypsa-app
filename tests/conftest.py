@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import httpx
 import pandas as pd
 import pypsa
 import pytest
@@ -203,6 +204,22 @@ def _no_tile_server(_restore_installed_settings: None) -> None:
     """Resource maps draw bare unless a test hands in a tile store: the suite
     never asks the tile server."""
     settings_override(osm_tiles_url="")
+
+
+@pytest.fixture(autouse=True)
+def _no_fork_fetch() -> Iterator[None]:
+    """The dataset store never fetches the pinned fork's files: a test that
+    needs them seeds them (`tests/helpers/datasets.py seed_pinned`)."""
+    from pypsa_app.backend.services.datasets import versions
+
+    def refuse(url: str) -> str:
+        raise httpx.ConnectError(f"the suite fetches nothing: {url}")
+
+    previous = versions.set_fetcher(refuse)
+    versions.clear_memo()
+    yield
+    versions.set_fetcher(previous)
+    versions.clear_memo()
 
 
 @pytest.fixture(autouse=True)

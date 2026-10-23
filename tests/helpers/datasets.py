@@ -1,0 +1,101 @@
+"""A dataset store for tests: the pinned fork's two files and dataset versions
+written under the test's data dir, never fetched."""
+
+from __future__ import annotations
+
+import hashlib
+from typing import TYPE_CHECKING
+
+from pypsa_app.backend.services.datasets import versions
+from pypsa_app.backend.services.datasets.registry import dataset_spec
+from pypsa_app.backend.services.datasets.store import (
+    Manifest,
+    ManifestFile,
+    now,
+    store_root,
+    write_manifest,
+)
+from pypsa_app.backend.workflows.profile import get_profile
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+PIN = get_profile("pypsa-eur").pinned_ref  # type: ignore[union-attr]
+
+VERSIONS_CSV = """\
+dataset,version,source,tags,added,note,url
+osm,0.7,archive,latest supported,2026-02-12,,https://data.pypsa.org/workflows/eur/osm/0.7
+osm,0.6,archive,supported,2026-01-13,,https://data.pypsa.org/workflows/eur/osm/0.6
+osm,0.7,primary,latest supported,2026-02-12,,https://zenodo.org/records/18619025/files
+powerplants,0.8.1,archive,latest supported,2026-02-12,,https://data.pypsa.org/workflows/eur/powerplants/0.8.1/powerplants.csv
+powerplants,0.7.0,archive,deprecated not-supported,2026-01-20,,https://data.pypsa.org/workflows/eur/powerplants/0.7.0
+corine,v18_5,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/corine/v18_5/corine.zip
+population_count,2018-11-01,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/population_count/2018-11-01/ppp_2019_1km_Aggregated.tif
+"""
+
+CONFIG_YAML = """\
+countries: ['AL', 'AT', 'DE', 'DK', 'ES', 'FR', 'NO', 'PT']
+atlite:
+  default_cutout: europe-2013-sarah3-era5
+data:
+  osm:
+    source: archive
+    version: latest
+  powerplants:
+    source: archive
+    version: latest
+  corine:
+    source: archive
+    version: latest
+  population_count:
+    source: archive
+    version: latest
+"""
+
+
+def seed_pinned(
+    pin: str = PIN, versions_csv: str = VERSIONS_CSV, config: str = CONFIG_YAML
+) -> Path:
+    """Write the pinned fork's two files where `pinned_defaults` reads them."""
+    folder = store_root() / "versions" / pin
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "versions.csv").write_text(versions_csv)
+    (folder / "config.default.yaml").write_text(config)
+    versions.clear_memo()
+    return folder
+
+
+def write_dataset(
+    name: str,
+    version: str,
+    files: dict[str, bytes] | None = None,
+    *,
+    origin: str = "archive",
+) -> Path:
+    """Write one complete dataset version: `files` (default: a placeholder per
+    registry file) and its manifest."""
+    spec = dataset_spec(name)
+    assert spec is not None
+    contents = files if files is not None else dict.fromkeys(spec.files, b"x")
+    folder = store_root() / name / version
+    folder.mkdir(parents=True, exist_ok=True)
+    entries = []
+    for file_name, data in contents.items():
+        (folder / file_name).write_bytes(data)
+        entries.append(
+            ManifestFile(
+                name=file_name, size=len(data), sha256=hashlib.sha256(data).hexdigest()
+            )
+        )
+    write_manifest(
+        Manifest(
+            dataset=name,
+            version=version,
+            source="archive",
+            url="https://data.pypsa.org/test",
+            origin=origin,
+            fetched_at=now(),
+            files=entries,
+        )
+    )
+    return folder

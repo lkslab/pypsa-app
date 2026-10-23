@@ -84,6 +84,9 @@ dependencies = [
     "netcdf4>=1.7,<2",
     "pyproj>=3.7,<4",
     "pillow>=11,<13",
+    # The input maps read GeoTIFF rasters from the dataset store (CORINE land
+    # cover); windowed reads keep a 71 MB raster to the map's window.
+    "rasterio>=1.4,<2",
 ]
 
 [project.optional-dependencies]
@@ -415,7 +418,9 @@ ignore_imports = [
 name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
-layers = ["projects | map", "charts", "runs | networks | statistics"]
+layers = ["projects | map", "charts", "datasets", "runs | networks | statistics"]
+# `datasets` (the raw-dataset store the input maps read) sits between: charts
+# reads it, and it fetches over the runs domain's ssh transport.
 # A run's finalize converts the networks it produced, which `runs.dispatch`
 # reaches through the run flow. The store's conversion-end hook queues the
 # record's sector annotation, a task over the charts domain.
