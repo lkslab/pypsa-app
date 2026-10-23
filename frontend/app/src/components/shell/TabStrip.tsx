@@ -14,7 +14,9 @@ import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element"
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
-import { useProjectNetwork, useReport, useRun } from "@/lib/api/queries"
+import { Badge } from "@/components/ui/badge"
+import { useBoardWatch, useProjectNetwork, useReport, useRun } from "@/lib/api/queries"
+import { useUnseenStore } from "@/stores/unseen"
 import { basename } from "@/lib/format"
 import { runLabel } from "@/lib/run-label"
 import { runStatusLabel } from "@/lib/run-status"
@@ -23,6 +25,7 @@ import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   focusedGroupIdOf,
   groupsOf,
+  tabKey,
   useTabStore,
   type TabDescriptor,
   type TabEntry,
@@ -38,6 +41,24 @@ function NetworkName({ path }: { path: string }) {
   // tab never flashes a placeholder.
   const network = useProjectNetwork(projectId, path)
   return <>{network?.name || networkFileName(path)}</>
+}
+
+/**
+ * The "new" badge of a network tab whose Results board gained a figure while
+ * the tab was off screen (lkslab/pypsa-app#495). Mounting the tab watches its
+ * board; the Results section clears the flag when it is looked at.
+ */
+function NetworkNews({ path }: { path: string }) {
+  const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
+  const key = tabKey({ kind: "network", path })
+  const unseen = useUnseenStore((s) => !!s.keys[key])
+  useBoardWatch(projectId, path)
+  if (!unseen) return null
+  return (
+    <Badge role="status" size="sm" variant="info" aria-label="New results">
+      new
+    </Badge>
+  )
 }
 
 function ReportName({ reportId }: { reportId: string }) {
@@ -68,6 +89,7 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
         <span className="truncate">
           <NetworkName path={desc.path} />
         </span>
+        <NetworkNews path={desc.path} />
       </>
     )
   if (desc.kind === "run")

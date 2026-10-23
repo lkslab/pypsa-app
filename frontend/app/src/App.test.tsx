@@ -529,7 +529,7 @@ const POPULATED_CONTENTS = {
   reports: [
     {
       id: "r1",
-      name: "Findings",
+      name: "Overview",
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
       network_paths: [],
@@ -650,7 +650,7 @@ describe("AppRoutes mis-filed artifacts", () => {
       h.route("/api/v1/projects/p2/contents", EMPTY_CONTENTS)
       h.route("/api/v1/reports/r1", {
         id: "r1",
-        name: "Findings",
+        name: "Overview",
         project_id: "p1",
         markdown: "",
         effective_role: "editor",
@@ -662,7 +662,7 @@ describe("AppRoutes mis-filed artifacts", () => {
     await waitFor(
       () =>
         expect(
-          within(editorTabStrip()).getByRole("tab", { name: /Findings/ }),
+          within(editorTabStrip()).getByRole("tab", { name: /Overview/ }),
         ).toBeInTheDocument(),
       { timeout: 5000 },
     )

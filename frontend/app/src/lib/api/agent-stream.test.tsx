@@ -175,7 +175,7 @@ describe("useAgentTurn", () => {
   })
 
   describe("tool effects", () => {
-    const ctx: ToolEffectContext = { sessionId: "s1", projectId: "p1", boundReportId: "r1" }
+    const ctx: ToolEffectContext = { sessionId: "s1", projectId: "p1" }
 
     it("invalidates the touched resources' keys when a tool-result lands", () => {
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
@@ -235,6 +235,27 @@ describe("useAgentTurn", () => {
       const { source } = setup(ctx)
       act(() => source.emit({ event: "snapshot", parts: [call("t1", "write_file", { summary: "ok" })] }))
       expect(invalidateSpy).not.toHaveBeenCalled()
+    })
+
+    it("stales the board and ledger of the network a chart-ref part names, even without a ctx", () => {
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      const { source } = setup()
+      act(() =>
+        source.emit(
+          part(0, {
+            type: "chart-ref",
+            project_id: "p1",
+            network_path: "results/networks/base.record",
+            entry_id: "e1",
+            title: "Energy balance",
+            gist: "Wind carries the winter.",
+          }),
+        ),
+      )
+      expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([
+        keys.board("p1", "results/networks/base.record"),
+        keys.ledger("p1", "results/networks/base.record"),
+      ])
     })
   })
 

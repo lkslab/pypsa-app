@@ -206,16 +206,14 @@ export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessi
  * chosen before the first message is passed at create time. A null (the default)
  * is left off, so the session follows a later change of the instance default.
  * The study-type tile picked under the composer travels the same way, left off
- * when none was. A report id, when the composer was started with a report tab
- * focused, binds the session so its Findings land in that document; left off
- * the same way when unset. Errors reach the caller, which decides what to do
- * with a project it cannot fill.
+ * when none was. A session binds no report: the assistant's report writes go
+ * to the project's one Project report (lkslab/pypsa-app#495). Errors reach
+ * the caller, which decides what to do with a project it cannot fill.
  */
 export async function createAgentSession(
   projectId: string,
   model?: string | null,
   studyType?: string | null,
-  reportId?: string | null,
 ): Promise<AgentSessionResponse> {
   const session = unwrap(
     await api.POST("/api/v1/agent/sessions/", {
@@ -223,7 +221,6 @@ export async function createAgentSession(
         project_id: projectId,
         ...(model ? { model } : {}),
         ...(studyType ? { study_type: studyType } : {}),
-        ...(reportId ? { report_id: reportId } : {}),
       } as AgentSessionCreate,
     }),
   )

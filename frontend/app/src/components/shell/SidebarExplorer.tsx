@@ -6,7 +6,7 @@
  * sidebar is collapsed.
  */
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react"
-import { Ban, ChevronDown, ChevronRight, CircleAlert, FileText, Plus, Trash2 } from "lucide-react"
+import { Ban, ChevronDown, ChevronRight, CircleAlert, FileText, NotebookText, Plus, Trash2 } from "lucide-react"
 import { matchPath, useLocation } from "react-router"
 import { EmptyList } from "@/components/list-rows"
 import { DateTime } from "@/components/date-time"
@@ -18,6 +18,7 @@ import { Spinner } from "@/components/ui/spinner"
 import {
   createProjectReport,
   isTerminalRun,
+  openProjectReport,
   useActiveRunCount,
   useProject,
   useProjectContents,
@@ -192,7 +193,9 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   if (!expanded || !projectId) return null
 
   const networks = orderNetworks(networksQuery.data?.data ?? [])
-  const reports = data?.reports ?? []
+  // The Project report has its own fixed row, so the list leaves it out.
+  const projectReportId = project?.report_id ?? null
+  const reports = (data?.reports ?? []).filter((r) => r.id !== projectReportId)
   const runs = (runsQuery.data?.data ?? []).map((r) => ({ run: r, label: runLabel(r.configfile, r.workflow) }))
 
   // Pointer wins over keyboard focus, which wins over the active tab.
@@ -264,6 +267,16 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           )
         }
       >
+        {/* The project's one report (lkslab/pypsa-app#495): a fixed first row, made on first open, never pinned or deleted here. */}
+        <ExplorerRow
+          key="project-report"
+          {...(projectReportId ? linkProps({ kind: "report", id: projectReportId }) : {})}
+          active={!!projectReportId && tabKey({ kind: "report", reportId: projectReportId }) === activeKey}
+          onClick={() => void openProjectReport(projectId)}
+          icon={<NotebookText className="size-3.5 shrink-0 text-muted-foreground" />}
+          label="Project report"
+          title="Open the project report"
+        />
         {section("report", reports, (r) => r.id, (r, pin) => {
           const desc: TabDescriptor = { kind: "report", reportId: r.id }
           const key = tabKey(desc)

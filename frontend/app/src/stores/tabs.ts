@@ -802,6 +802,10 @@ export function useFocusedNetworkPath(): string | undefined {
   return useTabStore((s) => networkPathOf(activeEntry(focusedGroup(s))?.desc))
 }
 
+/** Whether the tab with `key` is on screen: the active entry of some group of the active project. */
+export const isTabVisible = (key: string): boolean =>
+  groupsOf(useTabStore.getState()).some((g) => g.activeKey === key)
+
 /** Narrow a descriptor to its record path. The one place that knows the payload shape. */
 export const networkPathOf = (d: TabDescriptor | undefined): string | undefined =>
   d?.kind === "network" ? d.path : undefined

@@ -2,11 +2,14 @@
  * How a single turn renders each part kind. The chip's own status logic lives
  * in RunChip.test; here we only assert the parts reach the right renderer.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useLocation } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart, ReportResponse } from "@/lib/api/client"
+import { resetSeen } from "@/lib/api/queries"
 import { AuthContext, type AuthState } from "@/stores/auth"
+import { useBoardFocus } from "@/stores/board-focus"
 import { useTabStore } from "@/stores/tabs"
 import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { ChatMessage } from "./ChatMessage"
@@ -494,6 +497,79 @@ describe("inline reference chips in text", () => {
 
     expect(await screen.findByText("Overview")).toBeInTheDocument()
     expect(screen.getAllByText("Overview")).toHaveLength(1)
+  })
+
+  describe("chart-ref", () => {
+    const NET = "results/networks/base.record"
+    const REF: MessagePart = {
+      type: "chart-ref",
+      project_id: "p1",
+      network_path: NET,
+      entry_id: "e1",
+      title: "Energy balance",
+      gist: "Wind carries the winter, gas the dark weeks.",
+    }
+    const HREF = `/projects/p1/networks/${NET}?section=results`
+
+    beforeEach(() => {
+      useBoardFocus.setState({ target: null })
+      resetSeen()
+    })
+
+    it("renders a compact card linking to the network's Results, title and gist, no chart", () => {
+      stubFetch()
+      renderTurn(assistantTurn([REF]))
+
+      const link = screen.getByRole("link", { name: /Energy balance/ })
+      expect(link).toHaveAttribute("href", HREF)
+      expect(link).toHaveTextContent("Wind carries the winter, gas the dark weeks.")
+      expect(link).toHaveTextContent("Open in Results")
+      expect(document.querySelector('[data-slot="card"]')).not.toBeInTheDocument()
+      expect(document.querySelector("canvas")).not.toBeInTheDocument()
+    })
+
+    it("opens the network tab on Results, asks it to scroll to the entry, and notes the open", async () => {
+      const http = stubFetch()
+      useTabStore.setState({
+        activeProjectId: "p1",
+        projects: { p1: { groups: [{ id: "g1", entries: [], activeKey: null }], focusedGroupId: "g1" } },
+      })
+      renderTurn(assistantTurn([REF]))
+
+      await userEvent.click(screen.getByRole("link", { name: /Energy balance/ }))
+
+      const [entry] = useTabStore.getState().projects.p1.groups[0].entries
+      expect(entry.desc).toEqual({ kind: "network", path: NET })
+      expect(entry.state.section).toBe("results")
+      expect(useBoardFocus.getState().target).toEqual({ path: NET, entryId: "e1" })
+      await waitFor(() =>
+        expect(http.requests.find((r) => r.path === "/api/v1/projects/p1/boards/e1/seen")?.body).toEqual({
+          kind: "opened_from_chat",
+        }),
+      )
+    })
+
+    it("navigates to the address when the chart's project is not the active one", async () => {
+      stubFetch()
+      useTabStore.setState({ projects: {}, activeProjectId: "p2" })
+      function Probe() {
+        const { pathname, search } = useLocation()
+        return <output data-testid="location">{pathname + search}</output>
+      }
+      render(
+        <>
+          <ChatMessage view={assistantTurn([REF])} />
+          <Probe />
+        </>,
+        { wrapper: wrapper(testQueryClient()) },
+      )
+
+      await userEvent.click(screen.getByRole("link", { name: /Energy balance/ }))
+
+      expect(screen.getByTestId("location")).toHaveTextContent(HREF)
+      expect(useTabStore.getState().projects.p2).toBeUndefined()
+      expect(useBoardFocus.getState().target).toEqual({ path: NET, entryId: "e1" })
+    })
   })
 
   it("leaves an unknown-kind directive and an id-less run directive as literal text", () => {

@@ -471,6 +471,7 @@
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
          "chart": "#/components/schemas/ChartPart",
+         "chart-ref": "#/components/schemas/ChartRefPart",
          "compaction": "#/components/schemas/CompactionPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
@@ -505,6 +506,9 @@
         },
         {
          "$ref": "#/components/schemas/ChartPart"
+        },
+        {
+         "$ref": "#/components/schemas/ChartRefPart"
         },
         {
          "$ref": "#/components/schemas/CompactionPart"
@@ -893,18 +897,6 @@
       "title": "Project Id",
       "type": "string"
      },
-     "report_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Report Id"
-     },
      "study_type": {
       "anyOf": [
        {
@@ -1016,18 +1008,6 @@
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
-     },
-     "report_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Report Id"
      },
      "skills": {
       "items": {
@@ -1273,6 +1253,139 @@
      "allowlist_user_ids"
     ],
     "title": "BackendResponse",
+    "type": "object"
+   },
+   "BoardEntry": {
+    "description": "One chart on a network's Results board.",
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "definition": {
+      "$ref": "#/components/schemas/ChartDefinition"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "fingerprint": {
+      "title": "Fingerprint",
+      "type": "string"
+     },
+     "gist": {
+      "title": "Gist",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message Id"
+     },
+     "network_path": {
+      "title": "Network Path",
+      "type": "string"
+     },
+     "origin": {
+      "enum": [
+       "seeded",
+       "asked",
+       "ranked",
+       "adjusted"
+      ],
+      "title": "Origin",
+      "type": "string"
+     },
+     "position": {
+      "title": "Position",
+      "type": "integer"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "record_version_drawn": {
+      "title": "Record Version Drawn",
+      "type": "string"
+     },
+     "sent_to_report_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sent To Report At"
+     },
+     "slug": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Slug"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "network_path",
+     "position",
+     "definition",
+     "fingerprint",
+     "title",
+     "gist",
+     "origin",
+     "record_version_drawn",
+     "created_at",
+     "directive"
+    ],
+    "title": "BoardEntry",
+    "type": "object"
+   },
+   "BoardSentResponse": {
+    "description": "A \"Send to project report\" receipt: the report and the stamp.",
+    "properties": {
+     "report_id": {
+      "format": "uuid",
+      "title": "Report Id",
+      "type": "string"
+     },
+     "sent_to_report_at": {
+      "format": "date-time",
+      "title": "Sent To Report At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "report_id",
+     "sent_to_report_at"
+    ],
+    "title": "BoardSentResponse",
     "type": "object"
    },
    "Body_upload_network_api_v1_projects__project_id__networks_upload_post": {
@@ -1681,6 +1794,48 @@
      "directive"
     ],
     "title": "ChartPart",
+    "type": "object"
+   },
+   "ChartRefPart": {
+    "description": "A chart a turn put on a network's Results board: the chat shows a\ncompact card that opens the network tab on Results and scrolls to it\n(lkslab/pypsa-app#495).",
+    "properties": {
+     "entry_id": {
+      "format": "uuid",
+      "title": "Entry Id",
+      "type": "string"
+     },
+     "gist": {
+      "title": "Gist",
+      "type": "string"
+     },
+     "network_path": {
+      "title": "Network Path",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "type": {
+      "const": "chart-ref",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "project_id",
+     "network_path",
+     "entry_id",
+     "title",
+     "gist"
+    ],
+    "title": "ChartRefPart",
     "type": "object"
    },
    "ChartRenderRequest": {
@@ -2671,6 +2826,145 @@
      "source"
     ],
     "title": "KnowledgeDocument",
+    "type": "object"
+   },
+   "LedgerNetwork": {
+    "description": "The network a ledger row draws: the listing's identity for it.",
+    "properties": {
+     "horizon": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Horizon"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "origin": {
+      "enum": [
+       "converted",
+       "upload",
+       "workflow"
+      ],
+      "title": "Origin",
+      "type": "string"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "solved": {
+      "title": "Solved",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "path",
+     "name",
+     "origin",
+     "solved"
+    ],
+    "title": "LedgerNetwork",
+    "type": "object"
+   },
+   "LedgerPlot": {
+    "description": "The catalogue plot a ledger row stands for.",
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "number": {
+      "title": "Number",
+      "type": "integer"
+     },
+     "role": {
+      "title": "Role",
+      "type": "string"
+     },
+     "slug": {
+      "title": "Slug",
+      "type": "string"
+     }
+    },
+    "required": [
+     "slug",
+     "number",
+     "name",
+     "role"
+    ],
+    "title": "LedgerPlot",
+    "type": "object"
+   },
+   "LedgerRow": {
+    "description": "One (network, catalogue plot) pair: drawable with `definition`, or not,\nwith the catalogue's reason. `row_id` is `<network path>#<plot slug>`.",
+    "properties": {
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "definition": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartDefinition"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "network": {
+      "$ref": "#/components/schemas/LedgerNetwork"
+     },
+     "plot": {
+      "$ref": "#/components/schemas/LedgerPlot"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "record_version": {
+      "title": "Record Version",
+      "type": "string"
+     },
+     "row_id": {
+      "title": "Row Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "row_id",
+     "network",
+     "plot",
+     "available",
+     "record_version"
+    ],
+    "title": "LedgerRow",
     "type": "object"
    },
    "ListMeta": {
@@ -4038,6 +4332,7 @@
        "mapping": {
         "change-card": "#/components/schemas/ChangeCardPart",
         "chart": "#/components/schemas/ChartPart",
+        "chart-ref": "#/components/schemas/ChartRefPart",
         "compaction": "#/components/schemas/CompactionPart",
         "report-ref": "#/components/schemas/ReportRefPart",
         "run-ref": "#/components/schemas/RunRefPart",
@@ -4072,6 +4367,9 @@
        },
        {
         "$ref": "#/components/schemas/ChartPart"
+       },
+       {
+        "$ref": "#/components/schemas/ChartRefPart"
        },
        {
         "$ref": "#/components/schemas/CompactionPart"
@@ -4479,6 +4777,18 @@
       "default": false,
       "title": "Path Missing",
       "type": "boolean"
+     },
+     "report_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Report Id"
      },
      "updated_at": {
       "format": "date-time",
@@ -5080,7 +5390,8 @@
      "workflow",
      "workdir",
      "networks",
-     "reports"
+     "reports",
+     "boards"
     ],
     "type": "string"
    },
@@ -6277,6 +6588,26 @@
     "title": "RunSummary",
     "type": "object"
    },
+   "SeenRequest": {
+    "description": "What the user did with a board entry the ranker fired.",
+    "properties": {
+     "kind": {
+      "enum": [
+       "viewed",
+       "opened_from_chat",
+       "sent",
+       "adjusted"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "SeenRequest",
+    "type": "object"
+   },
    "SetupRequest": {
     "description": "Body for the first-run admin bootstrap.",
     "properties": {
@@ -6364,6 +6695,7 @@
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
          "chart": "#/components/schemas/ChartPart",
+         "chart-ref": "#/components/schemas/ChartRefPart",
          "compaction": "#/components/schemas/CompactionPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
@@ -6398,6 +6730,9 @@
         },
         {
          "$ref": "#/components/schemas/ChartPart"
+        },
+        {
+         "$ref": "#/components/schemas/ChartRefPart"
         },
         {
          "$ref": "#/components/schemas/CompactionPart"
@@ -9417,7 +9752,7 @@
     ]
    },
    "post": {
-    "description": "Create a session in ``body.project_id``, which requires EDITOR there.\n\nA viewer of it gets 403, a stranger's project id gets 404, both before\n``body.report_id`` is looked at, so a viewer never learns whether a\nreport id is valid.\n\nA set ``report_id`` is validated against the resolved project and bound\nto the new session. A report from another project or an unknown id both\nget the same 404.",
+    "description": "Create a session in ``body.project_id``, which requires EDITOR there.\n\nA viewer of it gets 403, a stranger's project id gets 404.",
     "operationId": "create_session_api_v1_agent_sessions__post",
     "requestBody": {
      "content": {
@@ -11246,6 +11581,190 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/boards/{entry_id}": {
+   "delete": {
+    "description": "Take the entry off its board.",
+    "operationId": "delete_board_entry_api_v1_projects__project_id__boards__entry_id__delete",
+    "parameters": [
+     {
+      "description": "Board entry UUID",
+      "in": "path",
+      "name": "entry_id",
+      "required": true,
+      "schema": {
+       "description": "Board entry UUID",
+       "format": "uuid",
+       "title": "Entry Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MessageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Board Entry",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/boards/{entry_id}/report": {
+   "post": {
+    "description": "Append the entry's chart to the Project report, once.",
+    "operationId": "send_board_entry_to_report_api_v1_projects__project_id__boards__entry_id__report_post",
+    "parameters": [
+     {
+      "description": "Board entry UUID",
+      "in": "path",
+      "name": "entry_id",
+      "required": true,
+      "schema": {
+       "description": "Board entry UUID",
+       "format": "uuid",
+       "title": "Entry Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BoardSentResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Send Board Entry To Report",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/boards/{entry_id}/seen": {
+   "post": {
+    "description": "Note what the viewer did with a chart the ranker put up; a chart no\nrecent decision fired is noted as nothing.",
+    "operationId": "note_board_entry_seen_api_v1_projects__project_id__boards__entry_id__seen_post",
+    "parameters": [
+     {
+      "description": "Board entry UUID",
+      "in": "path",
+      "name": "entry_id",
+      "required": true,
+      "schema": {
+       "description": "Board entry UUID",
+       "format": "uuid",
+       "title": "Entry Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SeenRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MessageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Note Board Entry Seen",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/close-study": {
    "post": {
     "description": "End a completed bundle run's study once its specs settle `solved_network`.\n\nNeeds the EDITOR role, a viewer is refused.",
@@ -11711,6 +12230,67 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/networks/board": {
+   "get": {
+    "description": "The network's Results board, top first.",
+    "operationId": "get_network_board_api_v1_projects__project_id__networks_board_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/BoardEntry"
+         },
+         "title": "Response Get Network Board Api V1 Projects  Project Id  Networks Board Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Board",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/networks/components/{component_name}": {
    "get": {
     "description": "One page of a component's static table, read straight from the record.\n\nNo network is built for this. The record answers the page out of parquet.",
@@ -11975,6 +12555,67 @@
      }
     },
     "summary": "Export Network",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/ledger": {
+   "get": {
+    "description": "Every catalogue plot over the network at `path`, drawable or why not.",
+    "operationId": "get_network_ledger_api_v1_projects__project_id__networks_ledger_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/LedgerRow"
+         },
+         "title": "Response Get Network Ledger Api V1 Projects  Project Id  Networks Ledger Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Ledger",
     "tags": [
      "projects"
     ]
@@ -12609,6 +13250,52 @@
      }
     },
     "summary": "Upload Network From Url",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/report": {
+   "get": {
+    "description": "The project's Project report, made on the first call.",
+    "operationId": "get_project_report_api_v1_projects__project_id__report_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Project Report",
     "tags": [
      "projects"
     ]

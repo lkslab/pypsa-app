@@ -23,7 +23,7 @@
  * resurfacing in one browser and nowhere else was worse than not saving.
  *
  * The server's copy also flows into the live editor outside a conflict: the
- * assistant writes Findings while the tab is open, and the stream invalidates
+ * assistant writes the Project report while the tab is open, and the stream invalidates
  * the report query. A fresher fetch is adopted only when nothing here is
  * unsaved (no debounce armed, no save in flight, no failed save waiting), so
  * the user's own words are never overwritten from under them; with unsaved

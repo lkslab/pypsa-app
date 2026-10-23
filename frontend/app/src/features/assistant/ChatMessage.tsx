@@ -32,6 +32,7 @@ import { TurnFeedback } from "@/features/feedback"
 import { useAuth } from "@/stores/auth"
 import { RunChip } from "@/features/runs"
 import { ChatChart } from "./ChatChart"
+import { ChartRefCard } from "./ChartRefCard"
 import { dispatchedAgent, subagentLabel } from "./context"
 import { CompactionMarker } from "./CompactionMarker"
 import { TaskChip } from "./TaskChip"
@@ -427,6 +428,8 @@ function PartView({
       )
     case "chart":
       return <ChatChart part={part} />
+    case "chart-ref":
+      return <ChartRefCard part={part} />
     case "compaction":
       // Rendered once after all other parts, see ChatMessage.
       return null

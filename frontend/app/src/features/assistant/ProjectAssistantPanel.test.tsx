@@ -18,6 +18,7 @@ import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
+import { requestChatMessage, useChatMessageIntent } from "./chat-intents"
 import { requestNewChat, useNewChatIntent } from "./new-chat"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
 
@@ -60,6 +61,7 @@ beforeEach(() => {
   useWorkspaceLayout.setState({ activeSessions: {}, chat: true, sidebar: true, sizes: {} })
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useNewChatIntent.setState({ projectId: null })
+  useChatMessageIntent.setState({ intent: null })
   useFirstChatHandoff.setState({ handoff: null })
   useDialogStore.setState({ open: null })
   http = stubFetch()
@@ -581,6 +583,71 @@ describe("ProjectAssistantPanel", () => {
       ).toEqual({ content: "Kick things off", skill: null }),
     )
     expect(useFirstChatHandoff.getState().handoff).toBeNull()
+  })
+
+  it("sends a requested chat message into the open session, without opening a tab", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    act(() => requestChatMessage(ALPHA, 'Adjust the figure "Energy balance": only winter'))
+
+    await waitFor(() =>
+      expect(
+        http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/messages")?.body,
+      ).toEqual({ content: 'Adjust the figure "Energy balance": only winter', skill: null }),
+    )
+    expect(useChatMessageIntent.getState().intent).toBeNull()
+    expect(http.requests.some((r) => r.method === "POST" && r.path === SESSIONS_PATH)).toBe(false)
+    expect(useTabStore.getState().projects[ALPHA]?.groups[0].entries ?? []).toEqual([])
+  })
+
+  it("makes a session for a requested chat message when the project has none", async () => {
+    routes({ sessions: [] })
+    // A client under the test's control: createAgentSession refetches the list
+    // through the app's module-level singleton, stood in for below.
+    const client = testQueryClient()
+    const Wrapper = wrapper(client, ["/"])
+    render(
+      <Wrapper>
+        <AuthProvider>
+          <ProjectAssistantPanel projectId={ALPHA} />
+        </AuthProvider>
+      </Wrapper>,
+    )
+    await screen.findByPlaceholderText(/ask/i)
+
+    http.reply(session("s1", "New session", ALPHA))
+    act(() => requestChatMessage(ALPHA, "Adjust the figure"))
+
+    await waitFor(() =>
+      expect(http.requests.find((r) => r.method === "POST" && r.path === SESSIONS_PATH)?.body).toEqual({
+        project_id: ALPHA,
+      }),
+    )
+    // Once the created session lists, it opens and takes the message.
+    http.route(SESSIONS_PATH, [session("s1", "New session", ALPHA)])
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["agent-sessions"] })
+    })
+    await waitFor(() => expect(openSessionName()).toBe("New session"))
+    await waitFor(() =>
+      expect(
+        http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/messages")?.body,
+      ).toEqual({ content: "Adjust the figure", skill: null }),
+    )
+  })
+
+  it("ignores a chat message request meant for a different project", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    act(() => requestChatMessage(BETA, "Adjust the figure"))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(http.requests.some((r) => r.method === "POST" && r.path.endsWith("/messages"))).toBe(false)
+    expect(useChatMessageIntent.getState().intent).toEqual({ projectId: BETA, message: "Adjust the figure" })
   })
 
   it("ignores a first-chat handoff meant for a different project", async () => {

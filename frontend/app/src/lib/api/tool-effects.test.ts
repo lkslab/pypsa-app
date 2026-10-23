@@ -3,11 +3,11 @@ import type { Resource } from "./client"
 import { keys } from "./queries/keys"
 import { effectKeys, resourceKeys, type ToolEffectContext } from "./tool-effects"
 
-const full: ToolEffectContext = { sessionId: "s1", projectId: "p1", boundReportId: "r1" }
+const full: ToolEffectContext = { sessionId: "s1", projectId: "p1" }
 const bare: ToolEffectContext = { sessionId: "s1" }
 
 describe("effectKeys", () => {
-  it("maps each resource to its keys with a project and a bound report", () => {
+  it("maps each resource to its keys with a project", () => {
     const expected: Record<Resource, (readonly unknown[])[]> = {
       runs: [keys.runs(), keys.adminRuns()],
       session: [keys.agentSession("s1")],
@@ -15,16 +15,17 @@ describe("effectKeys", () => {
       workflow: [keys.workflowStatus("p1")],
       workdir: [keys.projectWorkdirRoot("p1")],
       networks: [keys.projectNetworks("p1")],
-      reports: [keys.report("r1"), keys.reports()],
+      reports: [keys.reportRoot(), keys.reports()],
+      boards: [keys.projectBoards("p1")],
     }
     for (const resource of Object.keys(resourceKeys) as Resource[])
       expect(effectKeys([resource], full), resource).toEqual(expected[resource])
   })
 
-  it("drops the project-scoped resources without a project and falls back to the report root", () => {
-    expect(effectKeys(["project-contents", "workflow", "workdir", "networks"], bare)).toEqual([])
+  it("drops the project-scoped resources without a project and keeps the report root", () => {
+    expect(effectKeys(["project-contents", "workflow", "workdir", "networks", "boards"], bare)).toEqual([])
     expect(effectKeys(["runs", "session"], bare)).toEqual([keys.runs(), keys.adminRuns(), keys.agentSession("s1")])
-    expect(effectKeys(["reports"], { ...full, boundReportId: null })).toEqual([keys.reportRoot(), keys.reports()])
+    expect(effectKeys(["reports"], bare)).toEqual([keys.reportRoot(), keys.reports()])
   })
 
   it("invalidates nothing for an empty touched list", () => {
@@ -33,6 +34,12 @@ describe("effectKeys", () => {
 
   it("unions the resources' keys, deduplicated by key identity", () => {
     const union = effectKeys(["runs", "session", "runs", "reports", "reports"], full)
-    expect(union).toEqual([keys.runs(), keys.adminRuns(), keys.agentSession("s1"), keys.report("r1"), keys.reports()])
+    expect(union).toEqual([keys.runs(), keys.adminRuns(), keys.agentSession("s1"), keys.reportRoot(), keys.reports()])
+  })
+
+  it("stales every board and ledger of the project on a boards effect", () => {
+    const [key] = effectKeys(["boards"], full)
+    expect(keys.board("p1", "results/networks/base.record").slice(0, key.length)).toEqual(key)
+    expect(keys.ledger("p1", "results/networks/base.record").slice(0, key.length)).toEqual(key)
   })
 })

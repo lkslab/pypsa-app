@@ -426,13 +426,7 @@ export interface paths {
          * Create Session
          * @description Create a session in ``body.project_id``, which requires EDITOR there.
          *
-         *     A viewer of it gets 403, a stranger's project id gets 404, both before
-         *     ``body.report_id`` is looked at, so a viewer never learns whether a
-         *     report id is valid.
-         *
-         *     A set ``report_id`` is validated against the resolved project and bound
-         *     to the new session. A report from another project or an unknown id both
-         *     get the same 404.
+         *     A viewer of it gets 403, a stranger's project id gets 404.
          */
         post: operations["create_session_api_v1_agent_sessions__post"];
         delete?: never;
@@ -1068,6 +1062,67 @@ export interface paths {
         patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/boards/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Board Entry
+         * @description Take the entry off its board.
+         */
+        delete: operations["delete_board_entry_api_v1_projects__project_id__boards__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/boards/{entry_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Board Entry To Report
+         * @description Append the entry's chart to the Project report, once.
+         */
+        post: operations["send_board_entry_to_report_api_v1_projects__project_id__boards__entry_id__report_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/boards/{entry_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Note Board Entry Seen
+         * @description Note what the viewer did with a chart the ranker put up; a chart no
+         *     recent decision fired is noted as nothing.
+         */
+        post: operations["note_board_entry_seen_api_v1_projects__project_id__boards__entry_id__seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/close-study": {
         parameters: {
             query?: never;
@@ -1207,6 +1262,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/networks/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Board
+         * @description The network's Results board, top first.
+         */
+        get: operations["get_network_board_api_v1_projects__project_id__networks_board_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/networks/components/{component_name}": {
         parameters: {
             query?: never;
@@ -1266,6 +1341,26 @@ export interface paths {
          *     stored.
          */
         get: operations["export_network_api_v1_projects__project_id__networks_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Ledger
+         * @description Every catalogue plot over the network at `path`, drawable or why not.
+         */
+        get: operations["get_network_ledger_api_v1_projects__project_id__networks_ledger_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1436,6 +1531,26 @@ export interface paths {
          *     project's `networks/` folder in the background.
          */
         post: operations["upload_network_from_url_api_v1_projects__project_id__networks_upload_url_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Report
+         * @description The project's Project report, made on the first call.
+         */
+        get: operations["get_project_report_api_v1_projects__project_id__report_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2229,7 +2344,7 @@ export interface components {
             /** Error */
             error?: string | null;
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["CompactionPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"])[];
             /**
              * Version
              * @default 1
@@ -2368,8 +2483,6 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            /** Report Id */
-            report_id?: string | null;
             /** Study Type */
             study_type?: string | null;
         };
@@ -2408,8 +2521,6 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            /** Report Id */
-            report_id?: string | null;
             /** Skills */
             skills?: ("study" | "playground")[];
             /** Study Type */
@@ -2509,6 +2620,69 @@ export interface components {
             name: string;
             /** Updated At */
             updated_at?: string | null;
+        };
+        /**
+         * BoardEntry
+         * @description One chart on a network's Results board.
+         */
+        BoardEntry: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            definition: components["schemas"]["ChartDefinition"];
+            /** Directive */
+            directive: string;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Gist */
+            gist: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Message Id */
+            message_id?: string | null;
+            /** Network Path */
+            network_path: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "seeded" | "asked" | "ranked" | "adjusted";
+            /** Position */
+            position: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Record Version Drawn */
+            record_version_drawn: string;
+            /** Sent To Report At */
+            sent_to_report_at?: string | null;
+            /** Slug */
+            slug?: string | null;
+            /** Title */
+            title: string;
+        };
+        /**
+         * BoardSentResponse
+         * @description A "Send to project report" receipt: the report and the stamp.
+         */
+        BoardSentResponse: {
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /**
+             * Sent To Report At
+             * Format: date-time
+             */
+            sent_to_report_at: string;
         };
         /** Body_upload_network_api_v1_projects__project_id__networks_upload_post */
         Body_upload_network_api_v1_projects__project_id__networks_upload_post: {
@@ -2674,6 +2848,35 @@ export interface components {
              * @enum {string}
              */
             type: "chart";
+        };
+        /**
+         * ChartRefPart
+         * @description A chart a turn put on a network's Results board: the chat shows a
+         *     compact card that opens the network tab on Results and scrolls to it
+         *     (lkslab/pypsa-app#495).
+         */
+        ChartRefPart: {
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /** Gist */
+            gist: string;
+            /** Network Path */
+            network_path: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Title */
+            title: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "chart-ref";
         };
         /**
          * ChartRenderRequest
@@ -3093,6 +3296,59 @@ export interface components {
             source: string;
             /** Title */
             title: string;
+        };
+        /**
+         * LedgerNetwork
+         * @description The network a ledger row draws: the listing's identity for it.
+         */
+        LedgerNetwork: {
+            /** Horizon */
+            horizon?: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "converted" | "upload" | "workflow";
+            /** Path */
+            path: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Solved */
+            solved: boolean;
+        };
+        /**
+         * LedgerPlot
+         * @description The catalogue plot a ledger row stands for.
+         */
+        LedgerPlot: {
+            /** Name */
+            name: string;
+            /** Number */
+            number: number;
+            /** Role */
+            role: string;
+            /** Slug */
+            slug: string;
+        };
+        /**
+         * LedgerRow
+         * @description One (network, catalogue plot) pair: drawable with `definition`, or not,
+         *     with the catalogue's reason. `row_id` is `<network path>#<plot slug>`.
+         */
+        LedgerRow: {
+            /** Available */
+            available: boolean;
+            definition?: components["schemas"]["ChartDefinition"] | null;
+            network: components["schemas"]["LedgerNetwork"];
+            plot: components["schemas"]["LedgerPlot"];
+            /** Reason */
+            reason?: string | null;
+            /** Record Version */
+            record_version: string;
+            /** Row Id */
+            row_id: string;
         };
         /**
          * ListMeta
@@ -3515,7 +3771,7 @@ export interface components {
             /** Index */
             index: number;
             /** Part */
-            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["CompactionPart"];
+            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"];
         };
         /**
          * PasswordChangeRequest
@@ -3713,6 +3969,8 @@ export interface components {
              * @default false
              */
             path_missing: boolean;
+            /** Report Id */
+            report_id?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -3993,7 +4251,7 @@ export interface components {
             updated_at: string;
         };
         /** @enum {string} */
-        Resource: "runs" | "session" | "project-contents" | "workflow" | "workdir" | "networks" | "reports";
+        Resource: "runs" | "session" | "project-contents" | "workflow" | "workdir" | "networks" | "reports" | "boards";
         /**
          * RuleAggregate
          * @description Per-rule roll-up of a run's job rows.
@@ -4374,6 +4632,17 @@ export interface components {
             workflow: string;
         };
         /**
+         * SeenRequest
+         * @description What the user did with a board entry the ranker fired.
+         */
+        SeenRequest: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "viewed" | "opened_from_chat" | "sent" | "adjusted";
+        };
+        /**
          * SetupRequest
          * @description Body for the first-run admin bootstrap.
          */
@@ -4428,7 +4697,7 @@ export interface components {
              */
             event: "snapshot";
             /** Parts */
-            parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["CompactionPart"])[];
+            parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"])[];
         };
         /**
          * SnapshotWindow
@@ -6974,6 +7243,112 @@ export interface operations {
             };
         };
     };
+    delete_board_entry_api_v1_projects__project_id__boards__entry_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Board entry UUID */
+                entry_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_board_entry_to_report_api_v1_projects__project_id__boards__entry_id__report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Board entry UUID */
+                entry_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardSentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    note_board_entry_seen_api_v1_projects__project_id__boards__entry_id__seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Board entry UUID */
+                entry_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     close_project_study_api_v1_projects__project_id__close_study_post: {
         parameters: {
             query?: never;
@@ -7277,6 +7652,41 @@ export interface operations {
             };
         };
     };
+    get_network_board_api_v1_projects__project_id__networks_board_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_component_data_api_v1_projects__project_id__networks_components__component_name__get: {
         parameters: {
             query: {
@@ -7376,6 +7786,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_ledger_api_v1_projects__project_id__networks_ledger_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerRow"][];
                 };
             };
             /** @description Validation Error */
@@ -7669,6 +8114,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskQueuedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_report_api_v1_projects__project_id__report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportResponse"];
                 };
             };
             /** @description Validation Error */

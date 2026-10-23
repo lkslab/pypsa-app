@@ -16,8 +16,13 @@ import {
 } from "@/test/query-harness"
 import { ApiError } from "./client"
 import {
+  openProjectReport,
+  postSeen,
+  resetSeen,
   showApiError,
   useAdminDeleteSession,
+  useDeleteBoardEntry,
+  useSendToReport,
   useAdminSessions,
   useCancelRun,
   useDeleteNetwork,
@@ -312,5 +317,83 @@ describe("showApiError", () => {
   it("stringifies a thrown non-Error", () => {
     showApiError("plain string")
     expect(toast.error).toHaveBeenCalledWith("plain string")
+  })
+})
+
+const PATH = "results/networks/base.record"
+const openTabKeys = () => groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
+
+describe("useSendToReport", () => {
+  it("POSTs the entry, refreshes the board, the report and the project, and toasts with an Open action", async () => {
+    http.reply({ report_id: "r1", sent_to_report_at: "2026-10-23T10:00:00Z" })
+    const { result, invalidated } = setup(() => useSendToReport("p1", PATH))
+    result.current.mutate("e1")
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()?.method).toBe("POST")
+    expect(http.last()?.path).toBe("/api/v1/projects/p1/boards/e1/report")
+    expect(keys(invalidated)).toEqual(
+      expect.arrayContaining([
+        `["boards","p1","board","${PATH}"]`,
+        `["report","r1"]`,
+        `["reports"]`,
+        `["project","p1","report"]`,
+        `["project","p1","contents"]`,
+        `["project","p1"]`,
+      ]),
+    )
+    expect(toast.success).toHaveBeenCalledWith("Sent to project report", expect.objectContaining({ action: expect.anything() }))
+    const action = vi.mocked(toast.success).mock.calls.at(-1)?.[1]?.action as { label: string; onClick: () => void }
+    expect(action.label).toBe("Open")
+    action.onClick()
+    expect(openTabKeys()).toEqual(["report:r1"])
+  })
+})
+
+describe("useDeleteBoardEntry", () => {
+  it("DELETEs the entry and refreshes only its board", async () => {
+    const { result, invalidated } = setup(() => useDeleteBoardEntry("p1", PATH))
+    result.current.mutate("e1")
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.last()?.method).toBe("DELETE")
+    expect(http.last()?.path).toBe("/api/v1/projects/p1/boards/e1")
+    expect(keys(invalidated)).toEqual([`["boards","p1","board","${PATH}"]`])
+  })
+})
+
+describe("postSeen", () => {
+  beforeEach(() => resetSeen())
+
+  it("POSTs the kind once per entry and kind for the page's life", async () => {
+    postSeen("p1", "e1", "viewed")
+    postSeen("p1", "e1", "viewed")
+    postSeen("p1", "e1", "sent")
+    await waitFor(() => expect(http.requests.filter((r) => r.path.endsWith("/seen")).length).toBe(2))
+    expect(http.requests.map((r) => r.body)).toEqual([{ kind: "viewed" }, { kind: "sent" }])
+    expect(http.last()?.path).toBe("/api/v1/projects/p1/boards/e1/seen")
+  })
+
+  it("swallows a failure", async () => {
+    http.reply({ detail: "no" }, 500)
+    postSeen("p1", "e2", "viewed")
+    await waitFor(() => expect(http.requests.length).toBe(1))
+    expect(toast.error).not.toHaveBeenCalledWith("no")
+  })
+})
+
+describe("openProjectReport", () => {
+  it("fetches the report, caches it under its own key, and opens its tab", async () => {
+    http.reply({
+      id: "r7",
+      name: "Project report",
+      markdown: "",
+      project_id: "p1",
+      effective_role: "owner",
+      created_at: "2026-10-23T10:00:00Z",
+      updated_at: "2026-10-23T10:00:00Z",
+    })
+    const report = await openProjectReport("p1")
+    expect(report.id).toBe("r7")
+    expect(http.last()?.path).toBe("/api/v1/projects/p1/report")
+    expect(openTabKeys()).toEqual(["report:r7"])
   })
 })

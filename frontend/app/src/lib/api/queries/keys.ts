@@ -113,7 +113,15 @@ export const keys = {
    * to a report cannot say which one its save_report or edit_report wrote. */
   reportRoot: () => ["report"],
   reportOutputs: (reportId: string | undefined) => ["report", reportId, "outputs"],
+  /** The project's one Project report, read through `GET /projects/{id}/report`. */
+  projectReport: (projectId: string | undefined) => ["project", projectId, "report"],
 
+  /** Every Results board and chart ledger of one project, the `boards` tool effect's blast radius. */
+  projectBoards: (projectId: string | undefined) => ["boards", projectId],
+  /** One network's Results board. */
+  board: (projectId: string | undefined, path: string | undefined) => ["boards", projectId, "board", path],
+  /** One network's chart ledger: every catalogue plot, drawable or why not. */
+  ledger: (projectId: string | undefined, path: string | undefined) => ["boards", projectId, "ledger", path],
 
   runs: () => ["runs"],
   runsList: (params: RunListParams) => ["runs", params],

@@ -172,11 +172,11 @@ const TONES: Record<string, Tone> = {
 
 export const toolTone = (name: string): Tone => TONES[name] ?? "chart-4"
 
-/** The tools that write the session's report (Findings); `read_report` only reads. */
-const FINDING_TOOLS = new Set(["edit_report", "save_report"])
+/** The tools that write the Project report; `read_report` only reads. */
+const REPORT_WRITE_TOOLS = new Set(["edit_report", "save_report"])
 
-/** Whether a call wrote the session's report. */
-export const isFindingCall = (name: string): boolean => FINDING_TOOLS.has(name)
+/** Whether a call wrote the Project report. */
+export const isReportWrite = (name: string): boolean => REPORT_WRITE_TOOLS.has(name)
 
 type Access = {
   kind: "workdir" | "artifact"
