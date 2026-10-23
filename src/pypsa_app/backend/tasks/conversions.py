@@ -33,6 +33,7 @@ from pypsa_app.backend.services.tasks.queue import (
     tasks_by_ids,
 )
 from pypsa_app.backend.tasks.annotations import queue_annotations
+from pypsa_app.backend.tasks.figure_seed import queue_seeds
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -109,8 +110,10 @@ async def list_networks(db: Session, project: Project) -> ProjectNetworkListResp
 
     entries, to_queue = await run_in_threadpool(_scan)
     await _queue(project, to_queue)
-    # the ready records' sector classification, once per record version
+    # the ready records' sector classification, once per record version,
+    # then the solved ones' Results board seeding
     await run_in_threadpool(queue_annotations, project, entries)
+    await run_in_threadpool(queue_seeds, project, entries)
     uploading = await _uploading(project)
     return ProjectNetworkListResponse(
         data=sorted([*entries, *uploading], key=lambda entry: entry.path)
