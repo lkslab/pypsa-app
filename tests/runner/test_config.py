@@ -104,3 +104,17 @@ class TestMicrovmRuntimeRequirements:
         config = RunnerConfig(local_runtime="unsafe-process")
 
         assert config.vm is None
+
+
+class TestHeartbeatInterval:
+    def test_defaults_to_five_seconds(self):
+        assert RunnerConfig().heartbeat_interval == 5
+
+    def test_zero_fails_validation(self):
+        with pytest.raises(ValidationError):
+            RunnerConfig(heartbeat_interval=0)
+
+    def test_above_the_staleness_window_margin_fails_validation(self):
+        assert RunnerConfig(heartbeat_interval=30).heartbeat_interval == 30
+        with pytest.raises(ValidationError):
+            RunnerConfig(heartbeat_interval=31)

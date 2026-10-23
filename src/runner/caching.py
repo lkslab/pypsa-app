@@ -1,4 +1,6 @@
-"""Snakemake's between-workflow cache layout, shared with the app's local flow.
+"""Snakemake's between-workflow cache layout, built into the wrapper script.
+
+The app imports only `SNAKEMAKE_CACHE_DIRNAME`.
 
 `cache_args` pairs `--cache` with `--local-storage-prefix <dir>`, which callers insert
 as a unit.

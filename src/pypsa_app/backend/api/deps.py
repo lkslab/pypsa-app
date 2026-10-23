@@ -28,7 +28,6 @@ from pypsa_app.backend.policy import Access, effective_role, require
 from pypsa_app.backend.services.accounts.auth import require_active
 from pypsa_app.backend.services.agent.session import get_own_session
 from pypsa_app.backend.services.agent.turn_log import TurnLog
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 
 
@@ -39,12 +38,6 @@ def get_db() -> Generator[Session]:
         yield db
     finally:
         db.close()
-
-
-def get_backend_registry(request: Request) -> BackendRegistry:
-    """The process-wide backend registry, set on ``app.state`` by ``create_app``."""
-    registry: BackendRegistry = request.app.state.backend_registry
-    return registry
 
 
 def get_turn_log(request: Request) -> TurnLog:
@@ -371,7 +364,6 @@ __all__ = [
     "audit_admin_override",
     "get_active_user",
     "get_backend",
-    "get_backend_registry",
     "get_current_user_optional",
     "get_db",
     "get_user",

@@ -1,15 +1,12 @@
-"""Startup backend-sync: the DB half (`sync_backends`) and the registry it
-feeds (`BackendRegistry.load`), plus dispatch by type (`compute_backend_for`).
+"""Startup backend-sync (`sync_backends`, `load_configured_backends`), plus
+dispatch by type (`compute_backend_for`).
 
 Boot does not probe any compute backend. `/health`'s `checks["exec_host"]`
 (`tests/test_health.py`) asks the exec host itself, outside this module.
 
-The lifespan assertion (a real `create_app` run populating
-`app.state.backend_registry`) lives in `test_run_reconcile.py`, extending its
-existing lifespan test.
+The lifespan assertion (a real `create_app` run syncing the rows) lives in
+`test_run_reconcile.py`, extending its existing lifespan test.
 """
-
-import uuid
 
 import pytest
 from fastapi import FastAPI
@@ -19,9 +16,8 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs.access import default_backend
-from pypsa_app.backend.services.runs.backend_registry import (
+from pypsa_app.backend.services.runs.backend_sync import (
     LOCAL_BACKEND_NAME,
-    BackendRegistry,
     is_local_backend,
     load_configured_backends,
     sync_backends,
@@ -174,9 +170,18 @@ def test_is_local_backend_true_only_for_the_local_type(
 
 
 def test_compute_backend_for_local_returns_the_local_adapter() -> None:
-    row = ComputeBackendRow(name="local", type=BackendType.LOCAL)
+    row = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=True)
 
     assert isinstance(compute_backend_for(row), LocalComputeBackend)
+
+
+def test_compute_backend_for_refuses_an_inactive_row_with_503() -> None:
+    row = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=False)
+
+    with pytest.raises(UnavailableError, match="inactive") as exc_info:
+        compute_backend_for(row)
+
+    assert exc_info.value.status_code == 503
 
 
 def test_compute_backend_for_slurm_ssh_raises_unavailable_when_not_declared(
@@ -186,7 +191,7 @@ def test_compute_backend_for_slurm_ssh_raises_unavailable_when_not_declared(
     `tmp_path`, so no `backends.yaml` exists and the row's name matches
     nothing.
     """
-    row = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH)
+    row = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH, is_active=True)
 
     with pytest.raises(UnavailableError) as exc_info:
         compute_backend_for(row)
@@ -207,7 +212,7 @@ backends:
     known_hosts: /keys/known_hosts
     remote_root: /scratch/pypsa-app
 """)
-    row = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH)
+    row = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH, is_active=True)
 
     backend = compute_backend_for(row)
 
@@ -224,17 +229,14 @@ def test_load_configured_backends_syncs_the_sentinel_and_the_file_in_local_mode(
 ) -> None:
     monkeypatch.setattr(settings, "mode", "local")
     settings.backends_file_path.write_text("backends:\n" + _CLUSTER_ENTRY)
-    registry = BackendRegistry()
 
-    rows = load_configured_backends(db, registry)
+    rows = load_configured_backends(db)
 
     by_name = {r.name: r for r in rows}
     assert set(by_name) == {LOCAL_BACKEND_NAME, "cluster"}
     assert all(r.is_active for r in rows)
-    assert isinstance(
-        registry.get_backend(by_name["cluster"].id), SlurmSshComputeBackend
-    )
-    assert registry.get_backend(by_name[LOCAL_BACKEND_NAME].id) is not None
+    assert by_name["cluster"].type == BackendType.SLURM_SSH
+    assert by_name[LOCAL_BACKEND_NAME].type == BackendType.LOCAL
 
 
 def test_load_configured_backends_retires_an_entry_removed_from_the_file(
@@ -242,15 +244,15 @@ def test_load_configured_backends_retires_an_entry_removed_from_the_file(
 ) -> None:
     monkeypatch.setattr(settings, "mode", "local")
     settings.backends_file_path.write_text("backends:\n" + _CLUSTER_ENTRY)
-    registry = BackendRegistry()
-    load_configured_backends(db, registry)
+    load_configured_backends(db)
 
     settings.backends_file_path.write_text("backends: []\n")
-    rows = load_configured_backends(db, registry)
+    rows = load_configured_backends(db)
 
     cluster = next(r for r in rows if r.name == "cluster")
     assert cluster.is_active is False
-    assert registry.get_backend(cluster.id) is None
+    with pytest.raises(UnavailableError, match="inactive"):
+        compute_backend_for(cluster)
 
 
 def test_load_configured_backends_has_no_sentinel_without_an_exec_runtime(
@@ -259,7 +261,7 @@ def test_load_configured_backends_has_no_sentinel_without_an_exec_runtime(
     monkeypatch.setattr(settings, "mode", "server")
     monkeypatch.setattr(settings, "exec_runtime", "disabled")
 
-    rows = load_configured_backends(db, BackendRegistry())
+    rows = load_configured_backends(db)
 
     assert rows == []
 
@@ -271,79 +273,4 @@ def test_load_configured_backends_fails_on_an_explicit_missing_file(
     monkeypatch.setattr(settings, "backends_file", "/nowhere/backends.yaml")
 
     with pytest.raises(UnavailableError, match="does not exist"):
-        load_configured_backends(db, BackendRegistry())
-
-
-# --- BackendRegistry.load -------------------------------------------------------
-
-
-def test_load_registers_only_active_rows(app: FastAPI, db: Session) -> None:
-    active = add_backend(db, "active")
-    inactive = add_backend(db, "inactive", is_active=False)
-    registry = BackendRegistry()
-
-    registry.load([active, inactive])
-
-    assert registry.get_backend(active.id) is not None
-    assert registry.get_name(active.id) == "active"
-    assert registry.get_backend(inactive.id) is None
-    assert registry.get_name(inactive.id) is None
-
-
-def test_load_skips_a_slurm_ssh_row_not_declared_in_the_backends_file(
-    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A mismatch here means the file changed since the last sync. The row is
-    skipped with a warning like any other row the registry cannot build.
-    """
-    slurm = add_backend(db, "cluster", type_=BackendType.SLURM_SSH)
-    registry = BackendRegistry()
-
-    with caplog.at_level("WARNING"):
-        registry.load([slurm])
-
-    assert "not declared in the backends file" in caplog.text
-    assert registry.get_backend(slurm.id) is None
-
-
-def test_load_registers_a_slurm_ssh_row_declared_in_the_backends_file(
-    app: FastAPI, db: Session
-) -> None:
-    settings.backends_file_path.write_text("""\
-backends:
-  - name: cluster
-    type: slurm-ssh
-    host: cluster.invalid
-    user: runner
-    key_path: /keys/id_ed25519
-    known_hosts: /keys/known_hosts
-    remote_root: /scratch/pypsa-app
-""")
-    slurm = add_backend(db, "cluster", type_=BackendType.SLURM_SSH)
-    registry = BackendRegistry()
-
-    registry.load([slurm])
-
-    assert isinstance(registry.get_backend(slurm.id), SlurmSshComputeBackend)
-
-
-def test_load_drops_previous_entries(app: FastAPI, db: Session) -> None:
-    first = add_backend(db, "first")
-    second = add_backend(db, "second")
-    registry = BackendRegistry()
-    registry.load([first])
-    assert registry.get_backend(first.id) is not None
-
-    registry.load([second])
-
-    assert registry.get_backend(first.id) is None
-    assert registry.get_name(first.id) is None
-    assert registry.get_backend(second.id) is not None
-
-
-def test_load_on_an_unrelated_backend_id_is_a_noop() -> None:
-    registry = BackendRegistry()
-
-    registry.load([])
-
-    assert registry.get_backend(uuid.uuid4()) is None
+        load_configured_backends(db)

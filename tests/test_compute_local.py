@@ -9,13 +9,18 @@ underlying shell's `start()` runs, and the exact mapping from `Settings` to
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import httpx
 import pytest
 
-from pypsa_app.backend.errors import UnavailableError
-from pypsa_app.backend.services.runs.compute import BackendBusyError
+from pypsa_app.backend.errors import NotFoundError, UnavailableError
+from pypsa_app.backend.models import BackendType, ComputeBackendRow
+from pypsa_app.backend.services.runs.compute import (
+    BackendBusyError,
+    compute_backend_for,
+)
 from pypsa_app.backend.services.runs.compute import local as local_module
 from pypsa_app.backend.services.runs.compute.local import (
     LocalComputeBackend,
@@ -28,7 +33,7 @@ from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.exechost.client import ExecHostClient
 from runner.exechost.wire import ErrorBody
 from runner.models import JobCreate
-from runner.transport import CommandResult
+from runner.transport import CommandResult, TransportError
 from runner.vmhost import VmHostError, VmImageError
 from tests.runner.fakes import FakeTransport
 
@@ -48,11 +53,15 @@ class _RecordingTransport(FakeTransport):
     def __init__(self) -> None:
         super().__init__()
         self.start_calls = 0
+        self.stop_calls = 0
         self.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         self.responses["status --porcelain"] = CommandResult(0, "", "")
 
     async def start(self) -> None:
         self.start_calls += 1
+
+    async def stop(self) -> None:
+        self.stop_calls += 1
 
     async def spawn_detached(
         self,
@@ -68,6 +77,16 @@ class _RecordingTransport(FakeTransport):
         pid_path = script.rsplit("/", 1)[0] + f"/{control.PID_FILE}"
         self.files[pid_path] = b"4242"
         self.alive_jobs.add(job_id)
+
+
+class _FlakyStartTransport(_RecordingTransport):
+    """The first `start()` fails the way an unreachable host does."""
+
+    async def start(self) -> None:
+        await super().start()
+        if self.start_calls == 1:
+            msg = "host unreachable"
+            raise TransportError(msg)
 
 
 class _AlwaysBusyTransport(FakeTransport):
@@ -105,18 +124,108 @@ def _backend(
     return LocalComputeBackend(ShellBackend(transport, config))
 
 
-def test_first_create_starts_shell_once_later_calls_never_restart() -> None:
+async def test_first_create_starts_shell_once_later_calls_never_restart() -> None:
     transport = _RecordingTransport()
     backend = _backend(transport)
 
-    backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+    await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
     assert transport.start_calls == 1
 
-    backend.status(JOB_ID, WORKDIR)
-    backend.tail(JOB_ID, WORKDIR, "console", 0)
-    backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])  # idempotent create
+    await backend.status(JOB_ID, WORKDIR)
+    await backend.tail(JOB_ID, WORKDIR, "console", 0)
+    await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))  # idempotent create
 
     assert transport.start_calls == 1
+
+
+async def test_first_status_starts_shell_once() -> None:
+    transport = _RecordingTransport()
+    backend = _backend(transport)
+
+    with pytest.raises(NotFoundError):
+        await backend.status(JOB_ID, WORKDIR)
+    with pytest.raises(NotFoundError):
+        await backend.status(JOB_ID, WORKDIR)
+
+    assert transport.start_calls == 1
+
+
+async def test_concurrent_first_calls_start_the_shell_once() -> None:
+    transport = _RecordingTransport()
+    backend = _backend(transport)
+
+    results = await asyncio.gather(
+        *[backend.status(JOB_ID, WORKDIR) for _ in range(5)],
+        return_exceptions=True,
+    )
+
+    assert all(isinstance(r, NotFoundError) for r in results)
+    assert transport.start_calls == 1
+
+
+async def test_stop_after_a_failed_start_closes_the_shell() -> None:
+    transport = _FlakyStartTransport()
+    backend = _backend(transport)
+    with pytest.raises(UnavailableError):
+        await backend.status(JOB_ID, WORKDIR)
+
+    await backend.stop()
+
+    assert transport.stop_calls == 1
+
+
+async def test_stop_during_an_in_flight_start_leaves_the_shell_stopped() -> None:
+    gate = asyncio.Event()
+
+    class _SlowStart(_RecordingTransport):
+        async def start(self) -> None:
+            await gate.wait()
+            await super().start()
+
+    transport = _SlowStart()
+    backend = _backend(transport)
+    call = asyncio.ensure_future(backend.status(JOB_ID, WORKDIR))
+    await asyncio.sleep(0)
+
+    await backend.stop()
+    gate.set()
+    await asyncio.gather(call, return_exceptions=True)
+
+    assert transport.stop_calls == 1
+    assert transport.start_calls == 0
+
+
+async def test_stop_after_a_verb_stops_the_shell_once() -> None:
+    transport = _RecordingTransport()
+    backend = _backend(transport)
+    with pytest.raises(NotFoundError):
+        await backend.status(JOB_ID, WORKDIR)
+
+    await backend.stop()
+
+    assert transport.stop_calls == 1
+
+
+async def test_a_failed_start_is_retried_by_the_next_call() -> None:
+    transport = _FlakyStartTransport()
+    backend = _backend(transport)
+
+    with pytest.raises(UnavailableError):
+        await backend.status(JOB_ID, WORKDIR)
+    with pytest.raises(NotFoundError):
+        await backend.status(JOB_ID, WORKDIR)
+
+    assert transport.start_calls == 2
+
+
+def test_compute_backend_for_refuses_an_inactive_local_row() -> None:
+    row = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=False)
+
+    with pytest.raises(UnavailableError) as exc:
+        compute_backend_for(row)
+
+    assert exc.value.status_code == 503
+    assert exc.value.detail == "backend local is inactive"
 
 
 def test_runner_config_from_settings_maps_the_local_fields() -> None:
@@ -155,7 +264,9 @@ def test_from_settings_picks_the_client_when_the_exec_host_url_is_set(
     assert isinstance(backend._shell, ExecHostClient)
 
 
-def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error() -> None:
+async def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error() -> (
+    None
+):
     """A full exec host answers 503 `RunnerBusyError`, giving `BackendBusyError`."""
 
     def _busy(_request: httpx.Request) -> httpx.Response:
@@ -171,12 +282,12 @@ def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error() -> No
     backend._started = True  # skip the /health probe
 
     with pytest.raises(BackendBusyError) as exc:
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
     assert exc.value.detail
 
 
-def test_path_outside_root_surfaces_as_unavailable() -> None:
+async def test_path_outside_root_surfaces_as_unavailable() -> None:
     def _refused(_request: httpx.Request) -> httpx.Response:
         body = ErrorBody(error="PathOutsideRootError", detail="outside the root")
         return httpx.Response(403, content=body.model_dump_json())
@@ -188,10 +299,10 @@ def test_path_outside_root_surfaces_as_unavailable() -> None:
     backend._started = True
 
     with pytest.raises(UnavailableError):
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
 
-def test_unreachable_exec_host_surfaces_as_a_503_and_health_as_none() -> None:
+async def test_unreachable_exec_host_surfaces_as_a_503_and_health_as_degraded() -> None:
     def _down(_request: httpx.Request) -> httpx.Response:
         msg = "refused"
         raise httpx.ConnectError(msg)
@@ -202,55 +313,58 @@ def test_unreachable_exec_host_surfaces_as_a_503_and_health_as_none() -> None:
     backend = LocalComputeBackend(client)
 
     with pytest.raises(UnavailableError) as exc:
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
     assert not isinstance(exc.value, BackendBusyError)
-    assert backend.health() is None
+    health = await backend.health()
+    assert health.status == "degraded"
+    assert health.transport is False
+    assert health.detail
 
 
-def test_runner_busy_error_surfaces_as_backend_busy() -> None:
+async def test_runner_busy_error_surfaces_as_backend_busy() -> None:
     transport = _AlwaysBusyTransport()
     transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
     transport.responses["status --porcelain"] = CommandResult(0, "", "")
     backend = _backend(transport)
 
     with pytest.raises(BackendBusyError) as exc:
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
     assert exc.value.detail
 
 
-def test_local_runs_disabled_error_surfaces_as_unavailable() -> None:
+async def test_local_runs_disabled_error_surfaces_as_unavailable() -> None:
     backend = _backend(FakeTransport(), local_runtime="disabled")
 
     with pytest.raises(UnavailableError):
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
 
-def test_vm_host_error_on_lazy_start_surfaces_as_a_fixed_unavailable() -> None:
+async def test_vm_host_error_on_lazy_start_surfaces_as_a_fixed_unavailable() -> None:
     """The host's own preflight failure (no `/dev/kvm`, say) is a config
     refusal, not something a retry fixes, and its message names the failing
     check rather than anything client-facing."""
     backend = _backend(_HostBrokenTransport())
 
     with pytest.raises(UnavailableError) as exc:
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
     assert exc.value.detail == "the worker host cannot run microVMs"
 
 
-def test_vm_image_error_on_lazy_start_surfaces_as_unavailable() -> None:
+async def test_vm_image_error_on_lazy_start_surfaces_as_unavailable() -> None:
     """Unlike `VmHostError`, a guest image reference can be a registry pull
     that fails transiently, so this keeps its own fixed detail."""
     backend = _backend(_ImageBrokenTransport())
 
     with pytest.raises(UnavailableError) as exc:
-        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
     assert exc.value.detail == "the run VM guest image failed to load"
 
 
-def test_read_workdir_tail_surfaces_a_permission_error(
+async def test_read_workdir_tail_surfaces_a_permission_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     backend = _backend(_RecordingTransport())
@@ -262,4 +376,4 @@ def test_read_workdir_tail_surfaces_a_permission_error(
     monkeypatch.setattr(Path, "open", _denied)
 
     with pytest.raises(PermissionError):
-        backend.read_workdir_tail(str(tmp_path), "a.log", 10)
+        await backend.read_workdir_tail(str(tmp_path), "a.log", 10)

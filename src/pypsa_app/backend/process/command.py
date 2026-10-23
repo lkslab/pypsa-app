@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import UnavailableError, UnprocessableError
+from runner.git import hardened_env
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -31,15 +32,6 @@ CLONE_TIMEOUT = 1800.0
 
 # The identity a handful of git commands insist on, harmless for the rest.
 _GIT_IDENTITY = ("-c", "user.email=pypsa-app@localhost", "-c", "user.name=pypsa-app")
-# Forced off so a workdir's own `.git/` config never runs code on the host,
-# mirrored by `_GIT_ENV` in runner/backend.py.
-# The empty credential.helper resets the helper list, so a 401 fails with
-# git's own message instead of hanging in a host helper.
-_GIT_HARDENING = (
-    ("core.fsmonitor", "false"),
-    ("core.hooksPath", "/dev/null"),
-    ("credential.helper", ""),
-)
 
 
 @dataclass(frozen=True)
@@ -122,14 +114,7 @@ def run_git(
     and fsmonitor and hooks are always off, whatever `env` says. Raises
     `UnprocessableError` or `UnavailableError`, as `run_command` does.
     """
-    full_env = {"GIT_TERMINAL_PROMPT": "0", **(env or {})}
-    # Appended after the caller's own GIT_CONFIG_* entries, so those survive
-    # and the hardening, coming last, wins.
-    count = int(full_env.get("GIT_CONFIG_COUNT", "0"))
-    for offset, (key, value) in enumerate(_GIT_HARDENING):
-        full_env[f"GIT_CONFIG_KEY_{count + offset}"] = key
-        full_env[f"GIT_CONFIG_VALUE_{count + offset}"] = value
-    full_env["GIT_CONFIG_COUNT"] = str(count + len(_GIT_HARDENING))
+    full_env = hardened_env({"GIT_TERMINAL_PROMPT": "0", **(env or {})})
     return run_command(
         ["git", *_GIT_IDENTITY, *args],
         cwd=cwd,

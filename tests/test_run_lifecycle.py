@@ -2,11 +2,11 @@
 
 Create validation (503/403/400) and cancel/delete short-circuit before any
 backend call, so they run against a bare app. The submit and cancel happy
-paths need a client, so the registry is mocked rather than reaching a backend.
+paths need a client, so the backend is mocked rather than reaching a backend.
 """
 
 import uuid
-from unittest.mock import Mock
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -24,7 +24,7 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
-from pypsa_app.backend.services.runs import backend_registry
+from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.workdir.paths import project_dir
 from runner.models import JobStatusResponse
@@ -124,7 +124,6 @@ def test_create_submits_through_the_mocked_client(
     once a worker executes the job.
     """
     backend = add_backend(db, type_=BackendType.LOCAL)
-    app.state.backend_registry.register(backend)
     project = add_pinned_project(db, "https://github.com/PyPSA/pypsa-eur")
     client = FakeComputeBackend(
         [JobStatusResponse(job_id="ignored", state="exited", exit_code=0)]
@@ -170,9 +169,9 @@ def test_cancel_marks_cancelled_when_backend_reports_conflict(
     """A 404/409 from the backend still leaves the record cancelled."""
     project = add_project(db, admin_user(db))
     run = add_run(db, project, status=RunStatus.RUNNING)
-    client = Mock()
+    client = AsyncMock()
     client.cancel.side_effect = ConflictError("already gone")
-    monkeypatch.setattr(backend_registry, "compute_backend_for", lambda _row: client)
+    monkeypatch.setattr(control, "compute_backend_for", lambda _row: client)
 
     res = TestClient(app).post(f"/runs/{run.id}/cancel")
 
@@ -188,8 +187,8 @@ def test_cancel_of_an_already_failed_run_keeps_it_failed_and_stops_nothing(
     run = add_run(db, project, status=RunStatus.FAILED)
     run.status_reason = "boom"
     db.commit()
-    client = Mock()
-    monkeypatch.setattr(backend_registry, "compute_backend_for", lambda _row: client)
+    client = AsyncMock()
+    monkeypatch.setattr(control, "compute_backend_for", lambda _row: client)
 
     res = TestClient(app).post(f"/runs/{run.id}/cancel")
 

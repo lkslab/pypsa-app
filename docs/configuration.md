@@ -167,6 +167,6 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `EXEC_HOST_MAX_VMS` | Cap on concurrently live run and call VMs together. | `4` | exec-host |
 | `EXEC_HOST_BUSY_WAIT` | Seconds a tool call waits for a free VM slot before a 503. | `30.0` | exec-host |
 | `EXEC_HOST_PIXI_PATH` | Path to the `pixi` binary. | `pixi` | exec-host |
-| `EXEC_HOST_LAUNCH_TIMEOUT` | Seconds to wait for a launched run's pid file to appear. | `10.0` | exec-host |
+| `EXEC_HOST_LAUNCH_TIMEOUT` | Seconds a launched run counts as queued while its pid file may still appear. | `10.0` | exec-host |
 | `EXEC_HOST_HOST` | Interface the exec host binds. | `0.0.0.0` | exec-host |
 | `EXEC_HOST_PORT` | Port the exec host binds. | `8000` | exec-host |

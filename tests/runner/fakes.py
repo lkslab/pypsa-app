@@ -12,6 +12,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from runner.models import JobCreate
+
 
 class FakeTransport(Transport):
     """Records every call instead of touching the outside world.
@@ -19,6 +21,10 @@ class FakeTransport(Transport):
     `responses` maps a substring of a command to the `CommandResult` `run`
     should return for it. The first match wins. Unmatched commands get a
     successful, empty result.
+
+    `now` is the fake's clock, set by tests. `write_file` and `touch` stamp
+    `mtimes` with it and `age` reads the difference. `probe_detail` is what
+    `probe` reports, `None` for healthy, and `staged` records every `stage`.
     """
 
     def __init__(self) -> None:
@@ -29,6 +35,10 @@ class FakeTransport(Transport):
         self.terminated: list[tuple[str, bool]] = []
         self.released: list[str] = []
         self.spawned: list[tuple[str, str, str, float | None]] = []
+        self.now = 0.0
+        self.mtimes: dict[str, float] = {}
+        self.probe_detail: str | None = None
+        self.staged: list[tuple[str, str, JobCreate]] = []
 
     async def run(
         self,
@@ -57,6 +67,20 @@ class FakeTransport(Transport):
         self, path: str, content: str, *, executable: bool = False
     ) -> None:
         self.files[path] = content.encode()
+        self.mtimes[path] = self.now
+
+    def touch(self, path: str) -> None:
+        """Create `path` empty when missing and stamp it with `now`."""
+        self.files.setdefault(path, b"")
+        self.mtimes[path] = self.now
+
+    async def age(self, path: str) -> float | None:
+        if path not in self.files:
+            return None
+        return self.now - self.mtimes.get(path, self.now)
+
+    async def stage(self, job_id: str, workdir: str, spec: JobCreate) -> None:
+        self.staged.append((job_id, workdir, spec))
 
     async def read_range(self, path: str, offset: int, limit: int) -> bytes:
         data = self.files.get(path)
@@ -102,8 +126,8 @@ class FakeTransport(Transport):
         for key in [k for k in self.files if k == path or k.startswith(prefix)]:
             del self.files[key]
 
-    async def probe(self) -> bool:
-        return True
+    async def probe(self) -> str | None:
+        return self.probe_detail
 
 
 def write_fake_pixi(

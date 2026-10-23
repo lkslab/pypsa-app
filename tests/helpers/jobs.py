@@ -1,5 +1,6 @@
 """Run claimed jobs in-process, the test stand-in for the worker loop."""
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Callable, Sequence
@@ -22,7 +23,7 @@ def _execute_run_job(run_id: uuid.UUID) -> object:
         run = db.get(Run, run_id)
         adoption = run is not None and run.status is RunStatus.RUNNING
     try:
-        return execute_run(run_id, adoption=adoption)
+        return asyncio.run(execute_run(run_id, adoption=adoption))
     except Exception:
         logger.warning("Run %s failed", run_id, exc_info=True)
         return None

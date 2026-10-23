@@ -18,7 +18,12 @@ from typing import TYPE_CHECKING
 import pytest
 
 from runner import control
-from runner.backend import LaunchError, ShellBackend, WorkdirBusyError
+from runner.backend import (
+    REASON_NEVER_STARTED,
+    LaunchError,
+    ShellBackend,
+    WorkdirBusyError,
+)
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
 from runner.events import JobStarted, WorkflowStarted, parse_events
@@ -53,7 +58,7 @@ def _control_dir(workdir: Path) -> Path:
 def _backend(pixi_path: Path, **overrides: object) -> ShellBackend:
     overrides.setdefault("local_runtime", "unsafe-process")
     config = RunnerConfig(pixi_path=str(pixi_path), launch_timeout=5.0, **overrides)  # type: ignore[arg-type]
-    return ShellBackend(ProcessTransport(), config)
+    return ShellBackend(ProcessTransport(10.0), config)
 
 
 async def _wait_for_exit(
@@ -66,6 +71,24 @@ async def _wait_for_exit(
         elapsed += 0.1
         status = await backend.status(job_id, workdir)
     assert status.state == "exited", f"job never exited in time: {status}"
+    return status
+
+
+async def _wait_for_state(
+    backend: ShellBackend,
+    job_id: str,
+    workdir: str,
+    state: str,
+    *,
+    timeout_s: float = 5.0,
+) -> JobStatusResponse:
+    status = await backend.status(job_id, workdir)
+    elapsed = 0.0
+    while status.state != state and elapsed < timeout_s:
+        await asyncio.sleep(0.1)
+        elapsed += 0.1
+        status = await backend.status(job_id, workdir)
+    assert status.state == state, f"job never reached {state} in time: {status}"
     return status
 
 
@@ -258,6 +281,32 @@ class TestCreate:
             await backend.create(JOB_ID, JobCreate(workdir_path=str(non_git)))
 
 
+class TestNeverStarted:
+    async def test_wrapper_that_never_starts_is_queued_then_never_started(
+        self,
+        workdir: Path,
+        pixi_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        async def _no_spawn(*_args: object, **_kwargs: object) -> None:
+            return None
+
+        monkeypatch.setattr(ProcessTransport, "spawn_detached", _no_spawn)
+        backend = _backend(write_fake_pixi(pixi_dir))
+        status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        assert status.state == "queued"
+        assert (await backend.status(JOB_ID, str(workdir))).state == "queued"
+
+        run_sh = _control_dir(workdir) / control.RUN_SCRIPT
+        old = run_sh.stat().st_mtime - 60.0
+        os.utime(run_sh, (old, old))
+        final = await backend.status(JOB_ID, str(workdir))
+
+        assert final.state == "exited"
+        assert final.exit_code is None
+        assert final.reason == REASON_NEVER_STARTED
+
+
 class TestStatusAndTail:
     async def test_walks_running_to_exited_with_console_lines(
         self, workdir: Path, pixi_dir: Path
@@ -266,7 +315,8 @@ class TestStatusAndTail:
         backend = _backend(pixi)
 
         status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        assert status.state == "running"
+        assert status.state == "queued"
+        await _wait_for_state(backend, JOB_ID, str(workdir), "running")
 
         final = await _wait_for_exit(backend, JOB_ID, str(workdir))
 
@@ -393,7 +443,7 @@ class TestStatusAndTail:
         cdir = _control_dir(workdir)
         cdir.mkdir(parents=True)
         (cdir / control.RUN_SCRIPT).write_text("#!/bin/bash\n")
-        (cdir / control.PID_FILE).write_text(str(os.getpid()))
+        (cdir / control.HEARTBEAT_FILE).touch()
         (cdir / control.CONSOLE_LOG).write_bytes(
             b"line one\nline two\npartial no newline"
         )
@@ -431,13 +481,32 @@ class TestCancelAndDelete:
         pixi = write_fake_pixi(pixi_dir, sleep=30.0)
         backend = _backend(pixi)
         status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        assert status.state == "running"
+        assert status.state == "queued"
+        await _wait_for_state(backend, JOB_ID, str(workdir), "running")
         pid = int((_control_dir(workdir) / control.PID_FILE).read_text().strip())
 
         result = await backend.cancel(JOB_ID, str(workdir))
 
         assert result.state == "exited"
         assert result.exit_code is None
+        with pytest.raises(ProcessLookupError):
+            os.killpg(os.getpgid(pid), 0)
+
+    async def test_cancel_right_after_create_leaves_no_live_process_group(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir, sleep=30.0)
+        backend = _backend(pixi)
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+        result = await backend.cancel(JOB_ID, str(workdir))
+
+        assert result.state == "exited"
+        pid_file = _control_dir(workdir) / control.PID_FILE
+        # The wrapper may write its pid before or after the cancel, nothing may survive.
+        await asyncio.sleep(1.0)
+        assert pid_file.exists()
+        pid = int(pid_file.read_text().strip())
         with pytest.raises(ProcessLookupError):
             os.killpg(os.getpgid(pid), 0)
 
@@ -567,7 +636,7 @@ def _store_backend(pixi: Path, tmp_path: Path) -> tuple[ShellBackend, PixiLayout
         pixi_path=str(pixi), launch_timeout=5.0, local_runtime="unsafe-process"
     )
     store = EnvStore(layout, LocalExecutor(), str(pixi))
-    return ShellBackend(ProcessTransport(), config, store), layout
+    return ShellBackend(ProcessTransport(10.0), config, store), layout
 
 
 class TestCreateWithEnvStore:

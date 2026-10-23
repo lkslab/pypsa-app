@@ -30,7 +30,7 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.runs import reconcile
-from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_NAME
+from pypsa_app.backend.services.runs.backend_sync import LOCAL_BACKEND_NAME
 from pypsa_app.backend.services.runs.exec_host import ExecHostMismatchError
 from pypsa_app.backend.services.runs.status import REASON_NO_WORKER, REASON_TIMED_OUT
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
@@ -109,7 +109,11 @@ async def test_an_unclaimed_queued_run_past_the_cap_fails_without_a_worker(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stopped: list[uuid.UUID] = []
-    monkeypatch.setattr(reconcile, "stop_job", stopped.append)
+
+    async def _stop(run_id: uuid.UUID) -> None:
+        stopped.append(run_id)
+
+    monkeypatch.setattr(reconcile, "stop_job", _stop)
     run_id = _run(engine_db, status=RunStatus.QUEUED, created_age=3600)
 
     callbacks = await reconcile.sweep_stuck_runs()
@@ -225,7 +229,11 @@ async def test_a_running_run_past_the_cap_fails_and_its_job_is_stopped(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stopped: list[uuid.UUID] = []
-    monkeypatch.setattr(reconcile, "stop_job", stopped.append)
+
+    async def _stop(run_id: uuid.UUID) -> None:
+        stopped.append(run_id)
+
+    monkeypatch.setattr(reconcile, "stop_job", _stop)
     run_id = _run(engine_db, status=RunStatus.RUNNING, started_age=3600, claimed=True)
     _worker(engine_db)
 
@@ -258,7 +266,7 @@ async def test_a_stop_failure_for_one_run_does_not_drop_the_others(
     id_b = _run(engine_db, status=RunStatus.RUNNING, started_age=3600)
     stopped: list[uuid.UUID] = []
 
-    def _flaky_stop(run_id: uuid.UUID) -> None:
+    async def _flaky_stop(run_id: uuid.UUID) -> None:
         stopped.append(run_id)
         if run_id == id_a:
             msg = "backend unreachable"
@@ -277,7 +285,10 @@ async def test_a_stop_failure_for_one_run_does_not_drop_the_others(
 async def test_a_settled_run_is_not_swept_twice(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(reconcile, "stop_job", lambda _run_id: None)
+    async def _stop(_run_id: uuid.UUID) -> None:
+        return None
+
+    monkeypatch.setattr(reconcile, "stop_job", _stop)
     _run(engine_db, status=RunStatus.RUNNING, started_age=3600)
 
     assert len(await reconcile.sweep_stuck_runs()) == 1
@@ -307,14 +318,23 @@ def test_lifespan_refuses_to_boot_on_an_exec_host_mismatch(
         pass
 
 
-def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backend(
+def _active_backend_names() -> set[str]:
+    with new_session() as db:
+        return set(
+            db.scalars(
+                select(ComputeBackendRow.name).where(ComputeBackendRow.is_active)
+            )
+        )
+
+
+def test_lifespan_server_boot_with_a_backends_file_syncs_the_slurm_ssh_backend(
     app_factory,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
     tmp_path: Path,
 ) -> None:
     """A one-entry BACKENDS_FILE syncs into a single slurm-ssh row, and the
-    registry the lifespan builds carries exactly that row."""
+    boot syncs exactly that row."""
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
         "backends:\n"
@@ -341,10 +361,7 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backe
 
     app = create_app()
     with TestClient(app):
-        backends = app.state.backend_registry.all_backends()
-        assert len(backends) == 1
-        [backend_id] = backends
-        assert app.state.backend_registry.get_name(backend_id) == "cluster"
+        assert _active_backend_names() == {"cluster"}
 
     with new_session() as db:
         row = db.scalars(
@@ -362,7 +379,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
 ) -> None:
     """No BACKENDS_FILE on disk still calls `sync_backends(db, [])`, so a row
     from a previous boot's file deactivates instead of lingering active, and
-    the registry ends up empty."""
+    no backend stays active."""
     app_factory(
         mode="server",
         redis_url="redis://localhost:6379/0",
@@ -380,7 +397,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
 
     app = create_app()
     with caplog.at_level(logging.INFO, logger=boot.__name__), TestClient(app):
-        assert app.state.backend_registry.all_backends() == {}
+        assert _active_backend_names() == set()
     assert "No compute backends configured" in caplog.text
 
     with new_session() as db:
@@ -390,12 +407,12 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
         assert row.is_active is False
 
 
-def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_slurm_ssh(
+def test_lifespan_local_boot_with_a_backends_file_syncs_sentinel_and_slurm_ssh(
     app_factory,
     tmp_path: Path,
 ) -> None:
     """Local mode's sentinel and a file-configured slurm-ssh backend are not
-    mutually exclusive, both land in the registry."""
+    mutually exclusive, both sync as active rows."""
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
         "backends:\n"
@@ -411,19 +428,15 @@ def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_slurm_s
 
     app = create_app()
     with TestClient(app):
-        names = {
-            app.state.backend_registry.get_name(backend_id)
-            for backend_id in app.state.backend_registry.all_backends()
-        }
-    assert names == {"local", "cluster"}
+        assert _active_backend_names() == {"local", "cluster"}
 
 
-def test_lifespan_server_boot_with_exec_runtime_registers_the_local_sentinel(
+def test_lifespan_server_boot_with_exec_runtime_syncs_the_local_sentinel(
     app_factory,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
 ) -> None:
-    """A configured EXEC_RUNTIME alone registers the `local` sentinel in server mode."""
+    """A configured EXEC_RUNTIME alone syncs the `local` backend row in server mode."""
     app_factory(
         mode="server",
         redis_url="redis://localhost:6379/0",
@@ -438,11 +451,7 @@ def test_lifespan_server_boot_with_exec_runtime_registers_the_local_sentinel(
 
     app = create_app()
     with TestClient(app):
-        names = {
-            app.state.backend_registry.get_name(backend_id)
-            for backend_id in app.state.backend_registry.all_backends()
-        }
-    assert names == {LOCAL_BACKEND_NAME}
+        assert _active_backend_names() == {LOCAL_BACKEND_NAME}
 
     with new_session() as db:
         row = db.scalars(

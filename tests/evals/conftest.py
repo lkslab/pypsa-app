@@ -44,7 +44,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX
 from runner.percall.runtime import ProcessRuntime
 from tests.evals.exec_cases import seed_exec_project
@@ -109,7 +108,6 @@ async def eval_worker(app: "FastAPI") -> AsyncIterator[None]:
         kinds=frozenset({"turn"}),
         log=app.state.turn_log,
         runtime=ProcessRuntime(),
-        registry=BackendRegistry(),
     ):
         yield
 

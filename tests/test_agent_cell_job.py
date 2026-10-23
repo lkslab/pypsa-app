@@ -22,7 +22,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.reports import cell_runs
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.workdir.paths import project_dir, write_report_outputs
 from pypsa_app.worker import loop
 from runner.percall.errors import ExecutorError
@@ -129,7 +128,6 @@ def _worker() -> Any:
         kinds=frozenset({"cell_run"}),
         log=MemoryTurnLog(),
         runtime=ProcessRuntime(),
-        registry=BackendRegistry(),
     )
 
 

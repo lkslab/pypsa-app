@@ -42,8 +42,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
-from pypsa_app.backend.services.runs import logs, storage
+from pypsa_app.backend.services.runs import control, dispatch, logs, storage
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import run_job
@@ -474,12 +473,12 @@ def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_cl
     db.add(run)
     db.commit()
 
-    def _boom(_bid: uuid.UUID) -> None:
+    def _boom(_row: ComputeBackendRow) -> None:
         msg = "get_run must not touch the backend for an HPC run"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(app.state.backend_registry, "get_backend", _boom)
-    monkeypatch.setattr(app.state.backend_registry, "require_backend", _boom)
+    monkeypatch.setattr(control, "compute_backend_for", _boom)
+    monkeypatch.setattr(dispatch, "compute_backend_for", _boom)
 
     res = TestClient(app).get(f"/runs/{run.id}")
 
@@ -619,7 +618,6 @@ def add_local_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
     b = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(b)
     db.commit()
-    app.state.backend_registry.register(b)
     return b
 
 
@@ -1062,17 +1060,12 @@ def test_local_run_creation_returns_queued_and_a_worker_settles_it(
     assert row.status == RunStatus.FAILED
 
 
-# --- a backend with no registered adapter refuses at request time --------
+# --- a backend that cannot be built refuses at request time --------
 
 
 def add_slurm_ssh_backend(db: Session) -> ComputeBackendRow:
-    """An active row added straight to the DB, bypassing ``sync_backends`` and
-    the lifespan's ``BackendRegistry.load``: the app's registry, built once at
-    startup, never sees it. A row synced from a declared backends-file entry
-    registers a real ``SlurmSshComputeBackend`` and works; one whose name is
-    undeclared is skipped with a warning at register time. This helper
-    exercises neither path, only the simpler "never registered at all" gap a
-    run request against an unknown backend id hits either way.
+    """An active row added straight to the DB, bypassing ``sync_backends``: no
+    backends file declares it, so ``compute_backend_for`` cannot build it.
     """
     b = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH, is_active=True)
     db.add(b)
@@ -1080,7 +1073,7 @@ def add_slurm_ssh_backend(db: Session) -> ComputeBackendRow:
     return b
 
 
-def test_create_on_a_backend_with_no_registered_adapter_is_503(
+def test_create_on_a_backend_it_cannot_build_is_503(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     owner = admin_user(db)
@@ -1094,7 +1087,9 @@ def test_create_on_a_backend_with_no_registered_adapter_is_503(
     )
 
     assert res.status_code == 503
-    assert res.json()["detail"] == "Run backend is not available"
+    assert (
+        res.json()["detail"] == "backend 'cluster' is not declared in the backends file"
+    )
     with new_session() as session:
         row = session.scalar(select(Run).where(Run.backend_id == backend.id))
         assert row is None
@@ -1104,13 +1099,11 @@ def test_create_on_a_backend_with_no_registered_adapter_is_503(
 
 
 def add_hpc_backend(app: FastAPI, db: Session, name: str = "hpc") -> ComputeBackendRow:
-    """Registers through the live registry, so `compute_backend_for` must
-    already be patched (`backend_registry_module`, not just `run_flow`'s own
-    import of it) by the time a caller reaches this."""
+    """Inserts the row only: `dispatch.compute_backend_for` must already be
+    patched, since no backends file declares it."""
     b = ComputeBackendRow(name=name, type=BackendType.SLURM_SSH, is_active=True)
     db.add(b)
     db.commit()
-    app.state.backend_registry.register(b)
     return b
 
 
@@ -1130,10 +1123,8 @@ def test_hpc_run_creation_returns_queued_and_a_worker_launches_it(
         health_response=None,
     )
     monkeypatch.setattr(run_job, "compute_backend_for", lambda _b: fake)
-    # This row is not the local sentinel, so register() resolves it through
-    # `backend_registry_module`'s own import, and that is patched too, ahead
-    # of `add_hpc_backend`'s own registration call below.
-    monkeypatch.setattr(backend_registry_module, "compute_backend_for", lambda _b: fake)
+    # Not the local sentinel, so creation resolves it through the patched `dispatch`.
+    monkeypatch.setattr(dispatch, "compute_backend_for", lambda _b: fake)
     backend = add_hpc_backend(app, db)
 
     res = TestClient(app).post(
@@ -1411,7 +1402,6 @@ def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
         monkeypatch,
         FakeComputeBackend(statuses=[JobStatusResponse(job_id="x", state="running")]),
     )
-    app.state.backend_registry.register(b)
     run = Run(
         id=uuid.uuid4(),
         backend_id=b.id,
@@ -1445,7 +1435,6 @@ def test_delete_calls_the_backend_removes_job_rows_and_storage(
             statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)]
         ),
     )
-    app.state.backend_registry.register(b)
     run = Run(
         id=uuid.uuid4(),
         backend_id=b.id,
@@ -1496,13 +1485,12 @@ def registered_project(db: Session, owner: User, path: Path) -> Project:
 
 
 def remote_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
-    """Registers through the live registry, so a caller must already have
-    patched `backend_registry_module.compute_backend_for` (this row is not
-    the local sentinel, and no backends file declares it)."""
+    """Inserts the row only: a caller must already have patched
+    `dispatch.compute_backend_for` (this row is not the local sentinel, and no
+    backends file declares it)."""
     b = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
-    app.state.backend_registry.register(b)
     return b
 
 
@@ -1584,7 +1572,7 @@ def test_registered_project_runs_on_a_remote_backend(
 ) -> None:
     """The checkout is pushed to the cluster and results pulled back into it."""
     monkeypatch.setattr(
-        backend_registry_module,
+        dispatch,
         "compute_backend_for",
         lambda _row: FakeComputeBackend(),
     )
@@ -1609,7 +1597,7 @@ def test_registered_project_still_honours_the_backend_allowlist(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        backend_registry_module,
+        dispatch,
         "compute_backend_for",
         lambda _row: FakeComputeBackend(),
     )

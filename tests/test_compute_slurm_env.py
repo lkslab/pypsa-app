@@ -32,6 +32,7 @@ from pypsa_app.backend.services.runs.compute.slurm_env import (
     parse_profile_resources,
     pixi_binary_path,
 )
+from pypsa_app.backend.services.runs.compute.slurm_ssh import HEARTBEAT_INTERVAL
 from runner.control import EXIT_FILE
 from runner.pixi import lock_hash
 from runner.wrapper import build_wrapper_script
@@ -114,6 +115,7 @@ class Env:
             snakemake_args=[],
             job_id="job",
             setup_script=setup,
+            heartbeat_interval=HEARTBEAT_INTERVAL,
         )
         return subprocess.run(
             ["/bin/bash", "-c", script],

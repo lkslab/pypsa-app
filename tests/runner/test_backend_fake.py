@@ -12,6 +12,8 @@ import pytest
 
 from runner import control
 from runner.backend import (
+    HEARTBEAT_STALE,
+    REASON_NEVER_STARTED,
     JobNotFoundError,
     LaunchError,
     LocalRunsDisabledError,
@@ -52,6 +54,14 @@ def _pid_path(job_id: str = JOB_ID) -> str:
 
 def _exit_path(job_id: str = JOB_ID) -> str:
     return str(control.control_file(WORKDIR, job_id, control.EXIT_FILE))
+
+
+def _heartbeat_path(job_id: str = JOB_ID) -> str:
+    return str(control.control_file(WORKDIR, job_id, control.HEARTBEAT_FILE))
+
+
+def _cancelled_path(job_id: str = JOB_ID) -> str:
+    return str(control.control_file(WORKDIR, job_id, control.CANCELLED_FILE))
 
 
 def _console_path() -> str:
@@ -137,16 +147,6 @@ class _SlowToDieTransport(FakeTransport):
         return True
 
 
-class _ExitsDuringLivenessProbeTransport(FakeTransport):
-    """Simulates the wrapper writing the exit file and dying in the window
-    between `status`'s first exit-file read and its liveness probe.
-    """
-
-    async def is_alive(self, job_id: str, workdir: str) -> bool:
-        self.files[_exit_path(job_id)] = b"0"
-        return await super().is_alive(job_id, workdir)
-
-
 class _FixedEnvs:
     async def ensure_env(self, workdir: str) -> EnvRef:
         return EnvRef(hash="h", manifest_path="/store/h/pixi.toml")
@@ -173,6 +173,18 @@ class TestCreate:
         await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
         assert transport.run_cwds == [WORKDIR, WORKDIR, WORKDIR]
+
+    async def test_git_probes_carry_the_hardening(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        probes = [c for c in transport.commands if " git " in f" {c}"]
+        assert len(probes) == 3
+        assert all("credential.helper" in c for c in probes)
 
     async def test_writes_the_three_control_files(self) -> None:
         transport = _RecordingTransport()
@@ -320,8 +332,80 @@ class TestCreate:
         status, created = await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
         assert created is True
-        assert status.state == "running"
+        assert status.state == "queued"
         assert transport.spawn_attempts == 2
+
+
+class TestCreateQueued:
+    async def test_does_not_look_at_the_pid_path_after_the_spawn(self) -> None:
+        sized: list[str] = []
+
+        class _Recording(FakeTransport):
+            async def file_size(self, path: str) -> int | None:
+                sized.append(path)
+                return await super().file_size(path)
+
+        transport = _Recording()
+        backend = ShellBackend(transport, _config())
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert _pid_path() not in sized
+
+    async def test_returns_queued_without_waiting_for_a_pid(self) -> None:
+        transport = FakeTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, " M x\n", "")
+        backend = ShellBackend(transport, _config())
+
+        status, created = await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert created is True
+        assert (status.state, status.git_sha, status.git_dirty) == (
+            "queued",
+            "deadbeef",
+            True,
+        )
+        assert transport.released == []
+
+    async def test_stage_runs_after_the_sibling_check_before_any_write(self) -> None:
+        events: list[str] = []
+
+        class _Order(FakeTransport):
+            async def list_dir(self, path: str) -> list[str]:
+                events.append("list_dir")
+                return await super().list_dir(path)
+
+            async def stage(self, job_id: str, workdir: str, spec: JobCreate) -> None:
+                events.append("stage")
+                await super().stage(job_id, workdir, spec)
+
+            async def write_file(
+                self, path: str, content: str, *, executable: bool = False
+            ) -> None:
+                events.append("write_file")
+                await super().write_file(path, content, executable=executable)
+
+        transport = _Order()
+        backend = ShellBackend(transport, _config())
+        spec = JobCreate(workdir_path=WORKDIR)
+
+        await backend.create(JOB_ID, spec)
+
+        assert events.index("list_dir") < events.index("stage")
+        assert events.index("stage") < events.index("write_file")
+        assert transport.staged == [(JOB_ID, WORKDIR, spec)]
+
+    async def test_stage_is_skipped_for_an_existing_marker(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.alive_jobs.add(JOB_ID)
+        backend = ShellBackend(transport, _config())
+
+        _, created = await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert created is False
+        assert transport.staged == []
 
 
 class TestCreateWorkdirBusyGuard:
@@ -330,8 +414,7 @@ class TestCreateWorkdirBusyGuard:
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         transport.files[_marker(SIBLING_ID)] = b"#!/bin/bash\n"
-        transport.files[_pid_path(SIBLING_ID)] = b"111"
-        transport.alive_jobs.add(SIBLING_ID)
+        transport.touch(_heartbeat_path(SIBLING_ID))
         backend = ShellBackend(transport, _config())
 
         with pytest.raises(WorkdirBusyError):
@@ -340,6 +423,15 @@ class TestCreateWorkdirBusyGuard:
         # Refused before ever touching git or writing this job's own files.
         assert transport.run_cwds == []
         assert _marker() not in transport.files
+
+    async def test_raises_when_a_sibling_job_is_queued(self) -> None:
+        transport = _RecordingTransport()
+        transport.files[_marker(SIBLING_ID)] = b"#!/bin/bash\n"
+        transport.alive_jobs.add(SIBLING_ID)
+        backend = ShellBackend(transport, _config())
+
+        with pytest.raises(WorkdirBusyError):
+            await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
     async def test_proceeds_when_the_sibling_has_already_exited(self) -> None:
         transport = _RecordingTransport()
@@ -368,11 +460,10 @@ class TestStatus:
         assert status.exit_code == 3
         assert transport.released == [JOB_ID]
 
-    async def test_maps_live_job_to_running(self) -> None:
+    async def test_fresh_heartbeat_is_running(self) -> None:
         transport = FakeTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
-        transport.files[_pid_path()] = b"555"
-        transport.alive_jobs.add(JOB_ID)
+        transport.touch(_heartbeat_path())
         backend = ShellBackend(transport, _config())
 
         status = await backend.status(JOB_ID, WORKDIR)
@@ -381,10 +472,71 @@ class TestStatus:
         assert status.exit_code is None
         assert transport.released == []
 
-    async def test_maps_absent_job_to_exited_without_exit_code(self) -> None:
+    async def test_stale_heartbeat_is_exited_without_code_or_reason(self) -> None:
         transport = FakeTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
-        transport.files[_pid_path()] = b"556"
+        transport.touch(_heartbeat_path())
+        transport.now += HEARTBEAT_STALE + 1
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "exited"
+        assert status.exit_code is None
+        assert status.reason is None
+        assert transport.released == [JOB_ID]
+
+    async def test_no_heartbeat_and_not_alive_is_never_started(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "exited"
+        assert status.exit_code is None
+        assert status.reason == REASON_NEVER_STARTED
+        assert transport.released == [JOB_ID]
+
+    async def test_no_heartbeat_but_alive_is_queued(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.alive_jobs.add(JOB_ID)
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "queued"
+        assert transport.released == []
+
+    async def test_stale_heartbeat_but_alive_is_queued(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.touch(_heartbeat_path())
+        transport.now += HEARTBEAT_STALE + 1
+        transport.alive_jobs.add(JOB_ID)
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "queued"
+
+    async def test_exit_code_wins_over_a_fresh_heartbeat(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.touch(_heartbeat_path())
+        transport.files[_exit_path()] = b"2"
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert (status.state, status.exit_code) == ("exited", 2)
+
+    async def test_cancelled_marker_is_exited_whatever_the_heartbeat(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.touch(_heartbeat_path())
+        transport.touch(_cancelled_path())
         backend = ShellBackend(transport, _config())
 
         status = await backend.status(JOB_ID, WORKDIR)
@@ -393,39 +545,11 @@ class TestStatus:
         assert status.exit_code is None
         assert transport.released == [JOB_ID]
 
-    async def test_no_pid_or_exitcode_is_queued(self) -> None:
-        transport = FakeTransport()
-        transport.files[_marker()] = b"#!/bin/bash\n"
-        backend = ShellBackend(transport, _config())
-
-        status = await backend.status(JOB_ID, WORKDIR)
-
-        assert status.state == "queued"
-        assert transport.released == []
-
     async def test_missing_job_raises_not_found(self) -> None:
         backend = ShellBackend(FakeTransport(), _config())
 
         with pytest.raises(JobNotFoundError):
             await backend.status(JOB_ID, WORKDIR)
-
-    async def test_exit_file_appearing_during_liveness_probe_is_not_missed(
-        self,
-    ) -> None:
-        """The wrapper can write the exit file and die between the initial
-        exit-file read and the liveness probe; `status` must re-read it
-        rather than report `exited` with no exit code (read as a crash)."""
-        transport = _ExitsDuringLivenessProbeTransport()
-        transport.files[_marker()] = b"#!/bin/bash\n"
-        transport.files[_pid_path()] = b"777"
-        # Not in alive_jobs. The liveness probe reports the job gone, racing
-        # with the exit file that appears in that same call.
-        backend = ShellBackend(transport, _config())
-
-        status = await backend.status(JOB_ID, WORKDIR)
-
-        assert status.state == "exited"
-        assert status.exit_code == 0
 
 
 class TestTail:
@@ -458,6 +582,55 @@ class TestCancel:
         assert (JOB_ID, False) in transport.terminated
         assert (JOB_ID, True) in transport.terminated
         assert result.state == "exited"
+
+    async def test_writes_the_cancelled_marker_and_reads_exited(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.touch(_heartbeat_path())
+        transport.alive_jobs.add(JOB_ID)
+        backend = ShellBackend(transport, _config())
+
+        result = await backend.cancel(JOB_ID, WORKDIR)
+
+        assert _cancelled_path() in transport.files
+        assert result.state == "exited"
+        # A heartbeat the dying wrapper touched after the cancel changes nothing.
+        transport.touch(_heartbeat_path())
+        assert (await backend.status(JOB_ID, WORKDIR)).state == "exited"
+
+    async def test_pid_appearing_mid_wait_is_signalled(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A wrapper spawned just before the cancel writes its pid late, so
+        `terminate` is retried on each poll until it signals something."""
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.alive_jobs.add(JOB_ID)
+        polls = 0
+
+        async def _sleep(delay: float) -> None:
+            nonlocal polls
+            polls += 1
+            if polls == 2:
+                transport.files[_pid_path()] = b"999"
+
+        async def terminate(job_id: str, workdir: str, *, force: bool = False) -> bool:
+            transport.terminated.append((job_id, force))
+            if _pid_path() not in transport.files:
+                return False
+            transport.alive_jobs.discard(job_id)
+            return True
+
+        monkeypatch.setattr("runner.backend.asyncio.sleep", _sleep)
+        transport.terminate = terminate  # type: ignore[method-assign]
+        backend = ShellBackend(transport, _config())
+
+        result = await backend.cancel(JOB_ID, WORKDIR)
+
+        assert result.state == "exited"
+        assert transport.terminated.count((JOB_ID, False)) >= 2
+        assert (JOB_ID, True) not in transport.terminated
+        assert not transport.alive_jobs
 
     async def test_is_a_no_op_once_already_exited(self) -> None:
         transport = FakeTransport()
@@ -570,6 +743,26 @@ class TestHealth:
         assert result.runtime == "unsafe-process"
         assert result.image_digest is None
         assert result.kvm_available is None
+
+    async def test_probe_detail_degrades_health_and_is_reported(self) -> None:
+        transport = FakeTransport()
+        transport.probe_detail = "KVM is not available on this host"
+        backend = ShellBackend(transport, RunnerConfig(local_runtime="unsafe-process"))
+
+        result = await backend.health()
+
+        assert result.status == "degraded"
+        assert result.transport is False
+        assert result.detail == "KVM is not available on this host"
+
+    async def test_healthy_probe_leaves_detail_unset(self) -> None:
+        backend = ShellBackend(
+            FakeTransport(), RunnerConfig(local_runtime="unsafe-process")
+        )
+
+        result = await backend.health()
+
+        assert result.detail is None
 
     async def test_reports_disabled_runtime(self) -> None:
         transport = FakeTransport()

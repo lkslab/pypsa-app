@@ -105,7 +105,6 @@ def add_local_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
     backend = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(backend)
     db.commit()
-    app.state.backend_registry.register(backend)
     return backend
 
 
@@ -173,10 +172,12 @@ def test_local_run_completes_end_to_end_through_the_api(
     seen_at_collect: list[RunStatus] = []
     real_collect = LocalComputeBackend.collect
 
-    def _spy_collect(self: LocalComputeBackend, job_id: str, *args: object) -> object:
+    async def _spy_collect(
+        self: LocalComputeBackend, job_id: str, *args: object
+    ) -> object:
         with new_session() as peek:
             seen_at_collect.append(peek.get(Run, uuid.UUID(job_id)).status)
-        return real_collect(self, job_id, *args)  # type: ignore[arg-type]
+        return await real_collect(self, job_id, *args)  # type: ignore[arg-type]
 
     monkeypatch.setattr(LocalComputeBackend, "collect", _spy_collect)
     write_fake_pixi(

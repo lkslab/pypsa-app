@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping
 
     from pypsa_app.backend.services.agent.turn_log import TurnLog
-    from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
     from pypsa_app.backend.settings import JobKind
     from runner.percall.runtime import ExecRuntime
 
@@ -30,7 +29,6 @@ async def serving_worker(
     kinds: frozenset[JobKind],
     log: TurnLog,
     runtime: ExecRuntime,
-    registry: BackendRegistry,
     caps: Mapping[JobKind, int] | None = None,
     claim_interval: float = CLAIM_INTERVAL,
 ) -> AsyncIterator[Worker]:
@@ -44,7 +42,7 @@ async def serving_worker(
         caps=caps or dict.fromkeys(kinds, 2),
         tick_interval=1000.0,
         reconcile=False,
-        runners=agent_runners(log=log, runtime=runtime, registry=registry),
+        runners=agent_runners(log=log, runtime=runtime),
         claim_interval=claim_interval,
     )
     with mock.patch.object(loop, "INLOOP_HEARTBEAT_INTERVAL", INLOOP_HEARTBEAT):

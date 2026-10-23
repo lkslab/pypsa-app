@@ -33,7 +33,6 @@ from pypsa_app.backend.observability.correlation import RequestIdMiddleware
 from pypsa_app.backend.observability.health import check_health
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings, current, install
 
 
@@ -149,9 +148,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.rate_limiter = (
         build_rate_limiter(settings) if settings.ratelimit_active else None
     )
-    # Empty until the lifespan runs, so an app built but never started (a
-    # schema-only build, or a route test with its own lifespan) still has one.
-    app.state.backend_registry = BackendRegistry()
     app.state.turn_log = build_turn_log(settings)
     # The lifespan builds and starts the worker, local mode only.
     app.state.worker = None

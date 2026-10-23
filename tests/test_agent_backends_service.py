@@ -1,7 +1,7 @@
 """`add_backend`, the chat registration of a slurm-ssh backend from an ssh alias.
 
 Driven over the slurm shim on `PATH`, a temporary data dir and the test
-database: it asserts on the backends file, the rows, the registry and the
+database: it asserts on the backends file, the rows and the
 returned result, never on ssh flag order.
 """
 
@@ -18,8 +18,8 @@ from pypsa_app.backend.models import ComputeBackendRow, Project
 from pypsa_app.backend.services.agent.backends import (
     add_backend,
 )
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.backends_file import load_backends_file
+from pypsa_app.backend.services.runs.compute import compute_backend_for
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.settings import settings
 from tests.helpers.slurm_shim import write_slurm_profile, write_slurm_shims
@@ -56,12 +56,10 @@ def _rows(db: Session) -> dict[str, ComputeBackendRow]:
     return {r.name: r for r in db.scalars(select(ComputeBackendRow)).all()}
 
 
-def test_add_backend_writes_syncs_and_registers(
+async def test_add_backend_writes_and_syncs(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
-    registry = BackendRegistry()
-
-    result = add_backend(db, ACCESS, registry, alias="z3")
+    result = await add_backend(db, ACCESS, alias="z3")
 
     assert result.name == "z3"
     assert result.entry == "- {name: z3, type: slurm-ssh, host: z3}"
@@ -75,10 +73,10 @@ def test_add_backend_writes_syncs_and_registers(
     assert spec.host == "z3"
     row = _rows(db)["z3"]
     assert row.is_active is True
-    assert isinstance(registry.get_backend(row.id), SlurmSshComputeBackend)
+    assert isinstance(compute_backend_for(row), SlurmSshComputeBackend)
 
 
-def test_add_backend_keeps_comments_and_existing_entries(
+async def test_add_backend_keeps_comments_and_existing_entries(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
     before = (
@@ -87,9 +85,7 @@ def test_add_backend_keeps_comments_and_existing_entries(
     )
     settings.backends_file_path.write_text(before)
 
-    add_backend(
-        db, ACCESS, BackendRegistry(), alias="z3", remote_root="/scratch/me/pypsa-app"
-    )
+    await add_backend(db, ACCESS, alias="z3", remote_root="/scratch/me/pypsa-app")
 
     text = settings.backends_file_path.read_text()
     assert text.startswith(before)
@@ -103,7 +99,7 @@ def test_add_backend_keeps_comments_and_existing_entries(
     ]
 
 
-def test_add_backend_refuses_with_the_ssh_error_and_writes_nothing(
+async def test_add_backend_refuses_with_the_ssh_error_and_writes_nothing(
     app: FastAPI,
     db: Session,
     shim_dir: Path,
@@ -118,14 +114,14 @@ def test_add_backend_refuses_with_the_ssh_error_and_writes_nothing(
     )
 
     with pytest.raises(UnprocessableError) as exc:
-        add_backend(db, ACCESS, BackendRegistry(), alias="z3")
+        await add_backend(db, ACCESS, alias="z3")
 
     assert "ssh z3 failed: Host key verification failed." == exc.value.detail
     assert not settings.backends_file_path.exists()
     assert _rows(db) == {}
 
 
-def test_add_backend_refuses_when_sinfo_fails(
+async def test_add_backend_refuses_when_sinfo_fails(
     app: FastAPI,
     db: Session,
     shim_dir: Path,
@@ -140,39 +136,39 @@ def test_add_backend_refuses_when_sinfo_fails(
     )
 
     with pytest.raises(UnprocessableError) as exc:
-        add_backend(db, ACCESS, BackendRegistry(), alias="z3")
+        await add_backend(db, ACCESS, alias="z3")
 
     assert exc.value.detail == "sinfo on z3 failed: Unable to contact slurm controller"
     assert not settings.backends_file_path.exists()
 
 
 @pytest.mark.parametrize("name", ["z3", "local"])
-def test_add_backend_refuses_an_existing_name(
+async def test_add_backend_refuses_an_existing_name(
     app: FastAPI, db: Session, shim_dir: Path, name: str
 ) -> None:
     before = "backends:\n- {name: z3, type: slurm-ssh, host: z3}\n"
     settings.backends_file_path.write_text(before)
 
     with pytest.raises(ConflictError) as exc:
-        add_backend(db, ACCESS, BackendRegistry(), alias="other", name=name)
+        await add_backend(db, ACCESS, alias="other", name=name)
 
     assert repr(name) in exc.value.detail
     assert settings.backends_file_path.read_text() == before
 
 
-def test_add_backend_refuses_in_server_mode(
+async def test_add_backend_refuses_in_server_mode(
     app: FastAPI, db: Session, shim_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "mode", "server")
 
     with pytest.raises(ForbiddenError):
-        add_backend(db, ACCESS, BackendRegistry(), alias="z3")
+        await add_backend(db, ACCESS, alias="z3")
 
     assert not (shim_dir / "calls.log").exists()
     assert not settings.backends_file_path.exists()
 
 
-def test_add_backend_reports_a_missing_profile_and_still_writes(
+async def test_add_backend_reports_a_missing_profile_and_still_writes(
     app: FastAPI,
     db: Session,
     shim_dir: Path,
@@ -181,7 +177,7 @@ def test_add_backend_reports_a_missing_profile_and_still_writes(
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "empty-xdg"))
 
-    result = add_backend(db, ACCESS, BackendRegistry(), alias="z3")
+    result = await add_backend(db, ACCESS, alias="z3")
 
     assert result.profile_found is False
     assert result.profile_hint is not None
@@ -190,58 +186,56 @@ def test_add_backend_reports_a_missing_profile_and_still_writes(
     assert settings.backends_file_path.exists()
 
 
-def test_add_backend_name_defaults_to_the_alias_and_another_name_is_taken(
+async def test_add_backend_name_defaults_to_the_alias_and_another_name_is_taken(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
-    result = add_backend(db, ACCESS, BackendRegistry(), alias="z3", name="zib")
+    result = await add_backend(db, ACCESS, alias="z3", name="zib")
 
     assert result.name == "zib"
     assert result.entry == "- {name: zib, type: slurm-ssh, host: z3}"
 
 
-def test_add_backend_rejects_a_relative_remote_root(
+async def test_add_backend_rejects_a_relative_remote_root(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
     with pytest.raises(UnprocessableError) as exc:
-        add_backend(
-            db, ACCESS, BackendRegistry(), alias="z3", remote_root="scratch/pypsa-app"
-        )
+        await add_backend(db, ACCESS, alias="z3", remote_root="scratch/pypsa-app")
 
     assert "remote_root" in exc.value.detail
     assert not settings.backends_file_path.exists()
 
 
-def test_add_backend_refuses_a_file_it_cannot_append_to(
+async def test_add_backend_refuses_a_file_it_cannot_append_to(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
     before = "backends: []\n"
     settings.backends_file_path.write_text(before)
 
     with pytest.raises(ConflictError) as exc:
-        add_backend(db, ACCESS, BackendRegistry(), alias="z3")
+        await add_backend(db, ACCESS, alias="z3")
 
     assert "backends.yaml could not take the new entry" in exc.value.detail
     assert settings.backends_file_path.read_text() == before
     assert list(settings.backends_file_path.parent.glob("*.tmp*")) == []
 
 
-def test_add_backend_refuses_a_malformed_file_without_its_path(
+async def test_add_backend_refuses_a_malformed_file_without_its_path(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
     before = "backends:\n- {name: broken, type: nope}\n"
     settings.backends_file_path.write_text(before)
 
     with pytest.raises(ConflictError) as exc:
-        add_backend(db, ACCESS, BackendRegistry(), alias="z3")
+        await add_backend(db, ACCESS, alias="z3")
 
     assert str(settings.backends_file_path) not in exc.value.detail
     assert exc.value.detail.startswith("backends.yaml: ")
     assert settings.backends_file_path.read_text() == before
 
 
-def test_add_backend_treats_an_empty_remote_root_as_unset(
+async def test_add_backend_treats_an_empty_remote_root_as_unset(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
-    result = add_backend(db, ACCESS, BackendRegistry(), alias="z3", remote_root="")
+    result = await add_backend(db, ACCESS, alias="z3", remote_root="")
 
     assert result.entry == "- {name: z3, type: slurm-ssh, host: z3}"

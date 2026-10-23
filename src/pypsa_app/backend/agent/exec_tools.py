@@ -81,7 +81,6 @@ async def _dispatch_run(
                 db,
                 access,
                 calls.session_of(db, deps),
-                deps.registry,
                 configfile=configfile or "",
                 targets=targets,
                 snakemake_args=extra_args,
@@ -155,7 +154,7 @@ TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"
 async def cancel_run_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
     """Cancel a run this session dispatched. Never halts the turn."""
     try:
-        cancelled = await calls.call(
+        cancelled = await calls.acall(
             deps,
             lambda db, access: turn_actions.cancel_session_run_action(
                 db,

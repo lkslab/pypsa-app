@@ -34,11 +34,10 @@ async def add_backend_impl(
 ) -> dict[str, Any]:
     """Register `alias` as a backend of the app."""
 
-    def register(db: Session, access: Access) -> AgentBackendCreatedResponse:
-        added = register_backend(
+    async def register(db: Session, access: Access) -> AgentBackendCreatedResponse:
+        added = await register_backend(
             db,
             access,
-            deps.registry,
             alias=alias,
             name=name,
             remote_root=remote_root,
@@ -50,7 +49,7 @@ async def add_backend_impl(
             profile_hint=added.profile_hint,
         )
 
-    return await calls.result(deps, calls.call(deps, register, action="add_backend"))
+    return await calls.result(deps, calls.acall(deps, register, action="add_backend"))
 
 
 @effects.tool(runs_toolset, touches=frozenset(), prepare=_local_mode_only)

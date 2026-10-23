@@ -23,8 +23,10 @@ from __future__ import annotations
 
 import builtins
 import logging
+import os
 import shlex
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -645,6 +647,65 @@ class TestIsAlive:
         del fake_sandbox
         transport = _started_transport()
         assert await transport.is_alive(JOB_ID, WORKDIR) is False
+
+    async def test_no_handle_is_alive_inside_the_launch_window(
+        self, fake_sandbox: FakeSandboxSDK, tmp_path: Path
+    ) -> None:
+        del fake_sandbox
+        transport = _started_transport()
+        workdir = str(tmp_path)
+        script = Path(control.control_file(workdir, JOB_ID, control.RUN_SCRIPT))
+        script.parent.mkdir(parents=True)
+        script.write_text("#!/bin/bash\n")
+
+        assert await transport.is_alive(JOB_ID, workdir) is True
+
+    async def test_no_handle_is_dead_outside_the_launch_window(
+        self, fake_sandbox: FakeSandboxSDK, tmp_path: Path
+    ) -> None:
+        del fake_sandbox
+        transport = _started_transport()
+        workdir = str(tmp_path)
+        script = Path(control.control_file(workdir, JOB_ID, control.RUN_SCRIPT))
+        script.parent.mkdir(parents=True)
+        script.write_text("#!/bin/bash\n")
+        past = time.time() - 3600
+        os.utime(script, (past, past))
+
+        assert await transport.is_alive(JOB_ID, workdir) is False
+
+    async def test_launch_timeout_comes_from_the_config(
+        self, fake_sandbox: FakeSandboxSDK, tmp_path: Path
+    ) -> None:
+        del fake_sandbox
+        transport = _started_transport(_config(launch_timeout=1000.0))
+        workdir = str(tmp_path)
+        script = Path(control.control_file(workdir, JOB_ID, control.RUN_SCRIPT))
+        script.parent.mkdir(parents=True)
+        script.write_text("#!/bin/bash\n")
+        past = time.time() - 500
+        os.utime(script, (past, past))
+
+        assert await transport.is_alive(JOB_ID, workdir) is True
+
+
+class TestProbe:
+    async def test_none_when_kvm_is_available(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(microvm, "kvm_available", lambda: True)
+
+        assert await _new_transport(_config()).probe() is None
+
+    async def test_names_the_missing_kvm_otherwise(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(microvm, "kvm_available", lambda: False)
+
+        assert (
+            await _new_transport(_config()).probe()
+            == "KVM is not available on this host"
+        )
 
 
 class TestTerminate:

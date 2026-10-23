@@ -30,7 +30,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.errors import ReportConflictError
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.users import add_project, add_user, editor_access
 
@@ -156,12 +155,15 @@ def test_run_view_of_another_project_is_not_found(
 def followups(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The inline stop and callback the action runs, recorded."""
     calls: list[str] = []
-    monkeypatch.setattr(
-        turn_actions.control, "stop_job", lambda run_id: calls.append(f"stop {run_id}")
-    )
-    monkeypatch.setattr(
-        turn_actions, "send_pending", lambda pending: calls.append("callback")
-    )
+
+    async def _stop(run_id: uuid.UUID) -> None:
+        calls.append(f"stop {run_id}")
+
+    async def _send(pending: object) -> None:
+        calls.append("callback")
+
+    monkeypatch.setattr(turn_actions.control, "stop_job", _stop)
+    monkeypatch.setattr(turn_actions, "send_async", _send)
     return calls
 
 
@@ -172,12 +174,14 @@ def _own_run(db: Session, turn: _Turn, status: RunStatus = RunStatus.QUEUED) -> 
     return run
 
 
-def test_cancel_settles_an_unheld_run_and_runs_the_followup_inline(
+async def test_cancel_settles_an_unheld_run_and_runs_the_followup_inline(
     engine_db: Session, turn: _Turn, followups: list[str]
 ) -> None:
     run = _own_run(engine_db, turn)
+    run.callback_url = "https://example.invalid/hook"
+    engine_db.commit()
 
-    result = turn_actions.cancel_session_run_action(
+    result = await turn_actions.cancel_session_run_action(
         engine_db, turn.access, turn.session, run.id
     )
 
@@ -186,7 +190,7 @@ def test_cancel_settles_an_unheld_run_and_runs_the_followup_inline(
     assert followups == [f"stop {run.id}", "callback"]
 
 
-def test_cancel_only_flags_a_run_a_worker_holds(
+async def test_cancel_only_flags_a_run_a_worker_holds(
     engine_db: Session, turn: _Turn, followups: list[str]
 ) -> None:
     run = _own_run(engine_db, turn, RunStatus.RUNNING)
@@ -197,7 +201,7 @@ def test_cancel_only_flags_a_run_a_worker_holds(
     )
     engine_db.commit()
 
-    result = turn_actions.cancel_session_run_action(
+    result = await turn_actions.cancel_session_run_action(
         engine_db, turn.access, turn.session, run.id
     )
 
@@ -206,12 +210,12 @@ def test_cancel_only_flags_a_run_a_worker_holds(
     assert followups == []
 
 
-def test_cancel_of_a_settled_run_reports_not_cancelled(
+async def test_cancel_of_a_settled_run_reports_not_cancelled(
     engine_db: Session, turn: _Turn, followups: list[str]
 ) -> None:
     run = _own_run(engine_db, turn, RunStatus.COMPLETED)
 
-    result = turn_actions.cancel_session_run_action(
+    result = await turn_actions.cancel_session_run_action(
         engine_db, turn.access, turn.session, run.id
     )
 
@@ -219,22 +223,22 @@ def test_cancel_of_a_settled_run_reports_not_cancelled(
     assert followups == []
 
 
-def test_cancel_refuses_a_run_the_session_did_not_dispatch(
+async def test_cancel_refuses_a_run_the_session_did_not_dispatch(
     engine_db: Session, turn: _Turn
 ) -> None:
     run = add_run(engine_db, project=turn.project, status=RunStatus.RUNNING)
 
     with pytest.raises(ForbiddenError):
-        turn_actions.cancel_session_run_action(
+        await turn_actions.cancel_session_run_action(
             engine_db, turn.access, turn.session, run.id
         )
 
 
-def test_cancel_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
+async def test_cancel_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
     run = _own_run(engine_db, turn)
 
     with pytest.raises(ForbiddenError):
-        turn_actions.cancel_session_run_action(
+        await turn_actions.cancel_session_run_action(
             engine_db, turn.viewer, turn.session, run.id
         )
 
@@ -340,7 +344,7 @@ async def test_start_run_dispatches_in_the_project_and_arms_its_monitor(
     run_id = uuid.uuid4()
     targets: list[Any] = []
 
-    def fake_resolve(db, *, user, project, registry, backend_name):
+    def fake_resolve(db, *, user, project, backend_name):
         targets.append((user, project, backend_name))
         return "backend-row", "workflow-url"
 
@@ -357,7 +361,6 @@ async def test_start_run_dispatches_in_the_project_and_arms_its_monitor(
         engine_db,
         turn.access,
         turn.session,
-        object(),  # type: ignore[arg-type]
         configfile="config/a.yaml",
         targets=["results/n.nc"],
         snakemake_args=["--cores", "4"],
@@ -399,7 +402,6 @@ async def test_start_run_without_targets_or_args_passes_none(
         engine_db,
         turn.access,
         turn.session,
-        object(),  # type: ignore[arg-type]
         configfile="a.yaml",
         targets=None,
         snakemake_args=None,
@@ -416,7 +418,6 @@ async def test_start_run_refuses_a_viewer(engine_db: Session, turn: _Turn) -> No
             engine_db,
             turn.viewer,
             turn.session,
-            object(),  # type: ignore[arg-type]
             configfile="a.yaml",
             targets=None,
             snakemake_args=None,
@@ -560,7 +561,6 @@ async def test_start_run_refuses_a_configfile_out_of_range(
             engine_db,
             turn.access,
             turn.session,
-            BackendRegistry(),
             configfile=configfile,
             targets=None,
             snakemake_args=None,

@@ -28,7 +28,6 @@ from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.record import write_network_record
 from pypsa_app.worker.loop import Worker
@@ -507,9 +506,6 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
         app = FastAPI()
         install_exception_handlers(app)
-        # Empty by default: a test that needs a backend registers it on this
-        # same instance (app.state.backend_registry), mirroring create_app.
-        app.state.backend_registry = BackendRegistry()
         app.state.turn_log = MemoryTurnLog()
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)

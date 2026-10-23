@@ -118,7 +118,7 @@ async def sweep_stuck_runs() -> list[PendingCallback]:
         return []
     for run_id in swept.to_stop:
         try:
-            await asyncio.to_thread(stop_job, run_id)
+            await stop_job(run_id)
         except Exception:
             logger.warning(
                 "Failed to stop job for forced-terminal run %s",

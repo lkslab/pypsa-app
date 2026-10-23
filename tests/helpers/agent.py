@@ -42,7 +42,6 @@ from pypsa_app.backend.services.agent.turn_open import (
 )
 from pypsa_app.backend.services.agent.turn_sink import NewPart
 from pypsa_app.backend.services.agent.versions import prompt_text
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.workdir.paths import create_session_dir
 from runner.envstore import EnvRef
 from runner.percall.executor import Executor, LocalExecutor
@@ -93,14 +92,12 @@ async def collect_events(
     turn: TurnInput,
     *,
     executor: Executor | None = None,
-    registry: BackendRegistry | None = None,
     envs: EnvSurface | None = None,
 ) -> list[TurnEvent]:
     """Every wire event and signal the turn yields, run over a local executor."""
     deps = turn_deps(
         turn,
         executor=executor or LocalExecutor(),
-        registry=registry or BackendRegistry(),
         envs=envs,
     )
     return [event async for event in turn_events(turn, deps)]
@@ -123,7 +120,6 @@ def bare_deps(**fields: Any) -> TurnDeps:
         project_id=uuid.uuid4(),
         session_id=uuid.uuid4(),
         message_id=uuid.uuid4(),
-        registry=fields.pop("registry", BackendRegistry()),
         **fields,
     )
 
@@ -146,7 +142,6 @@ def deps_for(
         project_id=project_row.id,
         session_id=session.id,
         message_id=uuid.uuid4(),
-        registry=fields.pop("registry", BackendRegistry()),
         **fields,
     )
 

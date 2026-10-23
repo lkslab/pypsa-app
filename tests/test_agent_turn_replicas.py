@@ -13,7 +13,6 @@ from pypsa_app.backend.models import MessageStatus
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.runtime import DisabledRuntime
 from tests.helpers.fakellm_server import make_fakellm_ready
 from tests.helpers.turn_api import (
@@ -46,7 +45,6 @@ def replicas(
     install_exception_handlers(b)
     b.include_router(agent_router, prefix=AGENT_PREFIX)
     # The same state the factory gives A; only the turn log is shared.
-    b.state.backend_registry = BackendRegistry()
     b.state.turn_log = a.state.turn_log
     with new_session() as db:
         user = admin_user(db)
@@ -65,7 +63,6 @@ async def test_a_turn_started_on_one_replica_is_served_and_cancelled_from_the_ot
             kinds=frozenset({"turn"}),
             log=a.state.turn_log,
             runtime=DisabledRuntime(),
-            registry=BackendRegistry(),
         ),
         viewer(a) as client_a,
         viewer(b) as client_b,

@@ -22,6 +22,7 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
+from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -119,20 +120,12 @@ def test_admin_delete_of_an_hpc_run_calls_delete_job_once(
 ) -> None:
     project = add_project(db, add_user(db))
     run = add_run(db, project, git_sha="a" * 40)
-    calls: list[str] = []
-
-    class _StubClient:
-        def delete(self, jid: str, workdir: str) -> None:
-            calls.append(jid)
-
-    monkeypatch.setattr(
-        app.state.backend_registry, "get_backend", lambda _backend_id: _StubClient()
-    )
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
 
     res = TestClient(app).delete(f"/admin/runs/{run.id}")
 
     assert res.status_code == 200
-    assert calls == [str(run.id)]
+    assert fake.deleted == [str(run.id)]
 
 
 def test_admin_delete_removes_the_row_even_when_delete_job_raises(
@@ -142,14 +135,13 @@ def test_admin_delete_removes_the_row_even_when_delete_job_raises(
     run = add_run(db, project, git_sha="a" * 40)
     run_id = run.id
 
-    class _RaisingClient:
-        def delete(self, jid: str, workdir: str) -> None:
-            msg = "backend unreachable"
-            raise RuntimeError(msg)
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
 
-    monkeypatch.setattr(
-        app.state.backend_registry, "get_backend", lambda _backend_id: _RaisingClient()
-    )
+    async def _boom(jid: str, workdir: str) -> None:
+        msg = "backend unreachable"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(fake, "delete", _boom)
 
     res = TestClient(app).delete(f"/admin/runs/{run_id}")
 

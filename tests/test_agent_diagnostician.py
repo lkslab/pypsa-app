@@ -39,7 +39,6 @@ from pypsa_app.backend.services.agent.results import (
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import ExecResult
 from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
@@ -295,9 +294,7 @@ def _serve_run(
 
 
 async def _events(turn: TurnInput, executor: RecordingExecutor) -> list[TurnEvent]:
-    deps = turn_deps(
-        turn, executor=executor, registry=BackendRegistry(), envs=FakeEnvs()
-    )
+    deps = turn_deps(turn, executor=executor, envs=FakeEnvs())
     return [e async for e in turn_events(turn, deps)]
 
 

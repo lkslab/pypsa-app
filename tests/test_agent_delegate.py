@@ -38,7 +38,6 @@ from pypsa_app.backend.schemas.turn_events import (
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import DelegationEnd, History, NewPart
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import LocalExecutor
 from tests.helpers.agent import make_turn, of, tool_calls
 
@@ -199,7 +198,7 @@ def _request(roles: dict[str, ModelConfig] | None = None) -> TurnInput:
 
 
 def _events(turn: TurnInput) -> Any:
-    deps = turn_deps(turn, executor=LocalExecutor(), registry=BackendRegistry())
+    deps = turn_deps(turn, executor=LocalExecutor())
     return turn_events(turn, deps)
 
 

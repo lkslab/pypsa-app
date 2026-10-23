@@ -23,10 +23,7 @@ from pypsa_app.backend.errors import (
 )
 from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.policy import Access, require
-from pypsa_app.backend.services.runs.backend_registry import (
-    BackendRegistry,
-    load_configured_backends,
-)
+from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.services.runs.backends_file import (
     DEFAULT_REMOTE_ROOT,
     RESERVED_LOCAL_NAME,
@@ -51,10 +48,9 @@ class AddBackendResult:
     profile_hint: str | None
 
 
-def add_backend(
+async def add_backend(
     db: Session,
     access: Access,
-    registry: BackendRegistry,
     *,
     alias: str,
     name: str | None = None,
@@ -100,7 +96,7 @@ def add_backend(
         raise ConflictError(msg)
 
     backend = SlurmSshComputeBackend.from_spec(spec)
-    health = backend.health()
+    health = await backend.health()
     if health.status != "ok":
         step = f"ssh {alias}" if not health.transport else f"sinfo on {alias}"
         msg = f"{step} failed: {health.detail}"
@@ -108,7 +104,7 @@ def add_backend(
 
     profile_hint: str | None = None
     try:
-        backend.resolve_profile()
+        await backend.resolve_profile()
     except UnprocessableError as exc:
         profile_hint = exc.detail
 
@@ -123,7 +119,7 @@ def add_backend(
     )
     _append_entry(path, line)
 
-    load_configured_backends(db, registry)
+    load_configured_backends(db)
     logger.info("Registered backend %s from chat", name, extra={"backend": name})
     return AddBackendResult(
         name=name,

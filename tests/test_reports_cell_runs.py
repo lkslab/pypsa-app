@@ -35,7 +35,6 @@ from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.reports import cell_runs as report_runs
 from pypsa_app.backend.services.reports import report as report_service
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import reaper
 from pypsa_app.backend.workdir.paths import (
@@ -215,7 +214,6 @@ def _second_replica() -> FastAPI:
     """Another api process on the same database and data dir."""
     other = FastAPI()
     install_exception_handlers(other)
-    other.state.backend_registry = BackendRegistry()
     other.include_router(reports_router, prefix=REPORTS)
     with new_session() as s:
         authenticate_as(other, admin_user(s))
@@ -241,7 +239,6 @@ async def worker(app: FastAPI) -> AsyncIterator[None]:
         kinds=frozenset({"cell_run"}),
         log=MemoryTurnLog(),
         runtime=ProcessRuntime(),
-        registry=BackendRegistry(),
     ):
         yield
 
@@ -652,7 +649,7 @@ async def test_deleting_the_project_mid_run_ends_the_job_and_recreates_no_workdi
     await _running_cell(report_id)
     (run,) = _rows(report_id)
 
-    await delete_project_cascade(project, db, BackendRegistry())
+    await delete_project_cascade(project, db)
 
     await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert not workdir.exists()
