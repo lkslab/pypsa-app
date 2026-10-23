@@ -68,7 +68,15 @@ _WEIGHT_SQL = {
     "unit": "1.0",
 }
 
-_SAFE_SUM = "COALESCE(SUM(CASE WHEN isnan(p.value) THEN NULL ELSE p.value END), 0.0)"
+# Threads hand DuckDB's SUM its rows in no fixed order, and a float sum depends
+# on the order. Kahan summation (fsum) makes the result stable across runs at
+# the cost of a plain SUM, where an ordered SUM sorts every group. fsum turns
+# an infinite value into NaN, so groups holding one keep the plain SUM.
+_CLEAN = "CASE WHEN isnan(p.value) THEN NULL ELSE p.value END"
+_SAFE_SUM = (
+    f"COALESCE(CASE WHEN bool_or(isinf({_CLEAN})) THEN SUM({_CLEAN}) "
+    f"ELSE fsum({_CLEAN}) END, 0.0)"
+)
 
 
 def dimension_columns(ctx: Computation, time_col: str | None = None) -> list[str]:

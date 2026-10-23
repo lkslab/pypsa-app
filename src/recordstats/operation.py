@@ -125,10 +125,7 @@ def grouped(
         _time_mode(ctx, default),
         weighting,
     )
-    # Every piece joins `stat_ports`, and the view would rerun its union and
-    # `pid` numbering per piece. The CTE shadows it with one materialized copy.
-    ports = f"WITH {ctx.ports} AS MATERIALIZED (SELECT * FROM {ctx.ports}) "  # noqa: S608
-    return ctx.sql.query(ports + group_sql(ctx, relation, time_col))
+    return ctx.sql.query(group_sql(ctx, relation, time_col))
 
 
 def dispatch_variable(c: str, port: int) -> str:

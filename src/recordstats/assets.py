@@ -1,9 +1,12 @@
 """The asset-port layer: one row per (component, scenario, name, port).
 
-`prepare` builds the `stat_ports` view on a record's DuckDB connection for one
-query. Every statistic starts from these rows, so the filters pypsa applies
-before it computes (the active-asset mask, `at_port`, `bus_carrier`, `carrier`)
-live here once, and a metric only adds the values it multiplies in.
+`prepare` builds the `stat_ports` table on a record's DuckDB connection for one
+query. A view's window over a union of joins leaves the planner guessing its
+size, so it hashed every metric join on the time-series side; the table gives
+it the exact row count. Every statistic starts from these rows, so the filters
+pypsa applies before it computes (the active-asset mask, `at_port`,
+`bus_carrier`, `carrier`) live here once, and a metric only adds the values it
+multiplies in.
 
 `stat_ports` carries `pid` (a number unique to the row, which a metric joins
 and groups by in place of the string columns), `component`, `scenario` (NULL on
@@ -159,7 +162,7 @@ class Computation:
 
     @property
     def ports(self) -> str:
-        """The `stat_ports` view name."""
+        """The `stat_ports` table name."""
         return STAT_PORTS
 
     @property
@@ -219,7 +222,7 @@ def prepare(
             f"FROM ({final})) WHERE {carrier_filter[1]}"
         )
     sql.query(
-        f"CREATE OR REPLACE VIEW {STAT_PORTS} AS "  # noqa: S608
+        f"CREATE OR REPLACE TABLE {STAT_PORTS} AS "  # noqa: S608
         "SELECT * FROM (SELECT (row_number() OVER (ORDER BY component, scenario, "
         f"name, port_index))::BIGINT AS pid, * FROM ({final})) ORDER BY pid"
     )

@@ -5,6 +5,7 @@ shim in `tests/helpers/slurm_shim.py` rather than a real cluster.
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -170,6 +171,7 @@ def test_read_range_missing_file_returns_empty_bytes(
     assert session.read_range(str(tmp_path / "nope.txt"), 0, 10) == b""
 
 
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="needs rsync")
 def test_rsync_copies_directory_keeping_mtimes(
     session: SshSession, tmp_path: Path
 ) -> None:
