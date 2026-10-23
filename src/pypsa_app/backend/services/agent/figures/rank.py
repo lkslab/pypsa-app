@@ -1,0 +1,340 @@
+"""The ranker's orchestration: plan a decision (read, ask, score, gate),
+then commit what fired to the boards and the log (lkslab/pypsa-app#495).
+
+`plan_figures` is read-only and async, started at turn begin beside the
+chat model; it ends with the fired charts rendered (cache warm) but writes
+nothing. `commit_figures` puts the fired entries on their boards, logs the
+decision and says which entry, if any, gets a chart-ref card in the reply.
+`rank_and_commit` is the one-call form the seed task and the event mode use.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.models import Project
+from pypsa_app.backend.referee.specs import settled_entries
+from pypsa_app.backend.services.agent.figures.candidates import build_candidates
+from pypsa_app.backend.services.agent.figures.context import read_plan_inputs
+from pypsa_app.backend.services.agent.figures.digest import DigestInputs, build_digest
+from pypsa_app.backend.services.agent.figures.gate import (
+    DEFAULT_CONSTANTS,
+    GateConstants,
+    GateContext,
+    GateOutcome,
+    gate,
+    score,
+)
+from pypsa_app.backend.services.agent.figures.log import (
+    FiredEntry,
+    mark_ignored,
+    write_decision,
+)
+from pypsa_app.backend.services.agent.figures.questions import build_questions
+from pypsa_app.backend.services.charts.board import (
+    BoardItem,
+    add_entries,
+    item_from_row,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from uuid import UUID
+
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.models import NetworkChart
+    from pypsa_app.backend.schemas.boards import ChartOrigin
+    from pypsa_app.backend.schemas.decision import DecisionAnswer
+    from pypsa_app.backend.services.agent.figures.candidates import Candidate
+    from pypsa_app.backend.services.agent.figures.context import PlanInputs
+    from pypsa_app.backend.services.agent.figures.gate import Mode, Scored
+    from pypsa_app.backend.services.agent.figures.provider import Decider
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "Committed",
+    "Plan",
+    "RankRequest",
+    "commit_figures",
+    "plan_figures",
+    "rank_and_commit",
+]
+
+
+@dataclass(frozen=True)
+class RankRequest:
+    """One decision to make."""
+
+    project_id: UUID
+    mode: Mode
+    session_id: UUID | None = None
+    message_id: UUID | None = None
+    trigger: str | None = None
+    networks: tuple[str, ...] | None = None
+    """The record paths the decision is about (seed: one; event: the run's);
+    None lets turn mode pick the newest solved networks."""
+    decider: Decider | None = None
+    provider: str = "none"
+    """`jev`, `emulation` or `none`, for the log."""
+    constants: GateConstants = DEFAULT_CONSTANTS
+    user_asked: bool = False
+    new_network: bool = False
+
+
+@dataclass(frozen=True)
+class Plan:
+    """Layers 0 to 2 over one request; nothing written yet."""
+
+    request: RankRequest
+    inputs: PlanInputs | None
+    candidates: Sequence[Candidate]
+    digest: str
+    answers: dict[str, DecisionAnswer] | None
+    scored: Sequence[Scored]
+    context: GateContext | None
+    outcome: GateOutcome | None
+    cost: float | None = None
+    skipped: str | None = None
+    items: dict[str, BoardItem] = field(default_factory=dict)
+    """The fired candidates' rendered board items by row id."""
+
+    @property
+    def fired(self) -> tuple[Any, ...]:
+        return self.outcome.fired if self.outcome is not None else ()
+
+
+@dataclass(frozen=True)
+class Committed:
+    """What a decision put on the boards."""
+
+    entries: list[NetworkChart]
+    ref: NetworkChart | None
+    decision_id: UUID
+
+
+def _empty_plan(request: RankRequest, inputs: PlanInputs | None, why: str) -> Plan:
+    return Plan(
+        request=request,
+        inputs=inputs,
+        candidates=(),
+        digest="",
+        answers=None,
+        scored=(),
+        context=None,
+        outcome=None,
+        skipped=why,
+    )
+
+
+def _project(db: Session, project_id: UUID) -> Project:
+    project = db.get(Project, project_id)
+    if project is None:
+        msg = "Project not found"
+        raise DomainError(msg, status_code=404)
+    return project
+
+
+def _read(request: RankRequest) -> tuple[Project, PlanInputs]:
+    with new_session() as db:
+        project = _project(db, request.project_id)
+        inputs = read_plan_inputs(
+            db, project, session_id=request.session_id, networks=request.networks
+        )
+        db.expunge(project)
+        return project, inputs
+
+
+async def _ask(
+    request: RankRequest,
+    candidates: Sequence[Candidate],
+    digest: str,
+    inputs: PlanInputs,
+) -> tuple[dict[str, DecisionAnswer] | None, float | None, str | None]:
+    """The provider's answers over every batch, or why there are none."""
+    if request.decider is None:
+        return None, None, "no_provider"
+    answers: dict[str, DecisionAnswer] = {}
+    cost: float | None = None
+    try:
+        for batch in build_questions(
+            candidates, mode=request.mode, previous_fired=inputs.history.previous_fired
+        ):
+            response = await request.decider(digest, batch)
+            answers.update(response.answers)
+            if response.cost is not None:
+                cost = (cost or 0.0) + response.cost
+    except Exception:
+        logger.warning(
+            "figure ranker: the decision provider failed",
+            extra={"project_id": str(request.project_id), "mode": request.mode},
+            exc_info=True,
+        )
+        return None, cost, "provider_failed"
+    return answers, cost, None
+
+
+def _render_fired(
+    project: Project, inputs: PlanInputs, outcome: GateOutcome
+) -> dict[str, BoardItem]:
+    """The fired candidates' board items, each rendered once (cache warm);
+    a candidate that refuses to render is dropped with a warning."""
+    items: dict[str, BoardItem] = {}
+    for fired in outcome.fired:
+        row = inputs.rows.get(fired.row_id)
+        if row is None:
+            continue
+        try:
+            items[fired.row_id] = item_from_row(project, row)
+        except DomainError:
+            logger.warning(
+                "figure ranker: %s does not render", fired.row_id, exc_info=True
+            )
+    return items
+
+
+async def plan_figures(request: RankRequest) -> Plan:
+    """Layers 0 to 2: read, ask the provider, score, gate, render the fired
+    charts. Never writes; never raises for a provider or render failure."""
+    project, inputs = await asyncio.to_thread(_read, request)
+    candidates = build_candidates(
+        inputs.inputs,
+        mode=request.mode,
+        board_fingerprints=inputs.board_fingerprints,
+        board_slugs_older=inputs.board_slugs_older,
+        topic=inputs.topic,
+        topic_plot_ids=inputs.topic_plot_ids,
+        stage=inputs.stage,
+        specs_text=inputs.specs_text,
+        networks=list(request.networks) if request.networks is not None else None,
+    )
+    if not candidates:
+        return _empty_plan(request, inputs, "no_candidates")
+    settled = sorted(settled_entries(inputs.specs_text)) if inputs.specs_text else []
+    digest = build_digest(
+        DigestInputs(
+            mode=request.mode,
+            stage=inputs.stage,
+            candidates=candidates,
+            trigger=request.trigger,
+            settled_keys=settled,
+            landing=inputs.landing,
+            board=inputs.board,
+            turns=inputs.turns,
+        )
+    )
+    answers, cost, why = await _ask(request, candidates, digest, inputs)
+    if answers is None and request.mode == "turn":
+        # A plain turn has no breakpoint: the prior alone is no reason to interrupt.
+        return Plan(
+            request=request,
+            inputs=inputs,
+            candidates=candidates,
+            digest=digest,
+            answers=None,
+            scored=(),
+            context=None,
+            outcome=None,
+            cost=cost,
+            skipped=why,
+        )
+    scored = score(candidates, answers, request.constants)
+    context = GateContext(
+        mode=request.mode,
+        stage=inputs.stage,
+        turn_index=inputs.history.turn_index,
+        turns_since_figure=inputs.history.turns_since_figure,
+        ignored=inputs.history.ignored,
+        new_network=request.new_network,
+        user_asked=request.user_asked,
+    )
+    outcome = gate(scored, context, request.constants, answers)
+    items = await asyncio.to_thread(_render_fired, project, inputs, outcome)
+    return Plan(
+        request=request,
+        inputs=inputs,
+        candidates=candidates,
+        digest=digest,
+        answers=answers,
+        scored=scored,
+        context=context,
+        outcome=outcome,
+        cost=cost,
+        skipped=why,
+        items=items,
+    )
+
+
+def commit_figures(
+    db: Session, project: Project, plan: Plan, *, suppress_ref: bool = False
+) -> Committed:
+    """Put the plan's fired charts on their boards, log the decision, and
+    name the entry that gets a chart-ref card (none when `suppress_ref`, when
+    the reply already drew figures itself)."""
+    request = plan.request
+    if request.session_id is not None:
+        mark_ignored(db, request.session_id)
+    origin: ChartOrigin = "seeded" if request.mode == "seed" else "ranked"
+    entries: list[NetworkChart] = []
+    fired_log: list[FiredEntry] = []
+    ref: NetworkChart | None = None
+    for fired in plan.fired:
+        item = plan.items.get(fired.row_id)
+        if item is None:
+            continue
+        (entry,) = add_entries(
+            db, project, [item], origin=origin, message_id=request.message_id
+        )
+        entries.append(entry)
+        fired_log.append(
+            FiredEntry(
+                entry_id=entry.id,
+                row_id=fired.row_id,
+                alias=fired.alias,
+                tier=fired.tier,
+                value=fired.value,
+                title=entry.title,
+            )
+        )
+        if fired.tier == "ref" and ref is None and not suppress_ref:
+            ref = entry
+    decision = write_decision(
+        db,
+        project_id=project.id,
+        session_id=request.session_id,
+        message_id=request.message_id,
+        mode=request.mode,
+        provider=request.provider if plan.answers is not None else "none",
+        scored=plan.scored,
+        answers=plan.answers,
+        outcome=plan.outcome,
+        constants=request.constants,
+        fired=fired_log,
+        cost=plan.cost,
+        skipped=plan.skipped,
+    )
+    return Committed(entries=entries, ref=ref, decision_id=decision.id)
+
+
+def _commit(plan: Plan, *, suppress_ref: bool) -> Committed:
+    with new_session() as db:
+        project = _project(db, plan.request.project_id)
+        committed = commit_figures(db, project, plan, suppress_ref=suppress_ref)
+        for entry in committed.entries:
+            db.refresh(entry)
+            db.expunge(entry)
+        return committed
+
+
+async def rank_and_commit(
+    request: RankRequest, *, suppress_ref: bool = False
+) -> Committed:
+    """`plan_figures` then `commit_figures` on a session of its own."""
+    plan = await plan_figures(request)
+    return await asyncio.to_thread(_commit, plan, suppress_ref=suppress_ref)
