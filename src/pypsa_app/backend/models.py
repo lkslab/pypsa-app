@@ -1073,7 +1073,13 @@ class Run(Base):
 
 
 TaskKind = Literal[
-    "clone", "upload", "upload_url", "convert", "annotate", "seed_figures"
+    "clone",
+    "upload",
+    "upload_url",
+    "convert",
+    "annotate",
+    "seed_figures",
+    "sync_datasets",
 ]
 
 

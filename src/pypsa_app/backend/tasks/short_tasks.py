@@ -1,5 +1,5 @@
-"""The six short task bodies: clone, upload, upload from URL, convert,
-annotate, seed_figures.
+"""The seven short task bodies: clone, upload, upload from URL, convert,
+annotate, seed_figures, sync_datasets.
 
 Each body takes the task's payload and returns the JSON-safe data
 ``execute_task`` stores in the result envelope. A body raises to fail its task.
@@ -22,6 +22,7 @@ from pypsa_app.backend.services.agent.llm import (
     resolve_decision_connection,
 )
 from pypsa_app.backend.services.charts.sector_annotation import annotate_sectors
+from pypsa_app.backend.services.datasets.fetch import fetch_dataset
 from pypsa_app.backend.services.networks.store import (
     convert_project_source,
     convert_upload,
@@ -142,6 +143,19 @@ def _seed_figures(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _sync_datasets(payload: dict[str, Any]) -> dict[str, Any]:
+    """Fetch each named dataset version into the store."""
+    fetched: dict[str, Any] = {}
+    for entry in payload["datasets"]:
+        manifest = fetch_dataset(entry["name"], entry.get("version"))
+        fetched[manifest.dataset] = {
+            "version": manifest.version,
+            "origin": manifest.origin,
+            "bytes": sum(f.size for f in manifest.files),
+        }
+    return fetched
+
+
 TASK_BODIES: dict[TaskKind, TaskBody] = {
     "clone": _clone,
     "upload": _upload,
@@ -149,4 +163,5 @@ TASK_BODIES: dict[TaskKind, TaskBody] = {
     "convert": _convert,
     "annotate": _annotate,
     "seed_figures": _seed_figures,
+    "sync_datasets": _sync_datasets,
 }

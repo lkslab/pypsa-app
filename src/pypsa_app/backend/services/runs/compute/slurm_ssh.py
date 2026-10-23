@@ -267,6 +267,11 @@ class SlurmSshComputeBackend:
         return f"{self._home}{path[1:]}"
 
     @property
+    def session(self) -> SshSession:
+        """The ssh session this backend runs its commands and transfers over."""
+        return self._session
+
+    @property
     def study_config(self) -> dict[str, Any]:
         """The spec's `config`, the cluster's facts a study's config starts from."""
         return self._spec.config
