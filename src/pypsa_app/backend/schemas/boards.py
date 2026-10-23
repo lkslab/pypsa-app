@@ -19,6 +19,7 @@ __all__ = [
     "LedgerNetwork",
     "LedgerPlot",
     "LedgerRow",
+    "SeenRequest",
     "ShowPlotItem",
     "ShowPlotsResult",
     "ShownEntry",
@@ -127,3 +128,12 @@ class ShowPlotsResult(BaseModel):
 
     project_id: UUID
     entries: list[ShownEntry]
+
+
+OutcomeKind = Literal["viewed", "opened_from_chat", "sent", "adjusted"]
+
+
+class SeenRequest(BaseModel):
+    """What the user did with a board entry the ranker fired."""
+
+    kind: OutcomeKind

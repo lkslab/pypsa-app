@@ -17,9 +17,11 @@ from pypsa_app.backend.schemas.boards import (
     BoardEntry,
     BoardSentResponse,
     LedgerRow,
+    SeenRequest,
 )
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import ReportResponse
+from pypsa_app.backend.services.agent.figures.log import record_outcome
 from pypsa_app.backend.services.charts.board import (
     board_response,
     get_entry,
@@ -87,3 +89,16 @@ def delete_board_entry(
     """Take the entry off its board."""
     remove_entry(db, get_entry(db, auth.model, entry_id))
     return MessageResponse(message="Removed from the board")
+
+
+@router.post("/{project_id}/boards/{entry_id}/seen")
+def note_board_entry_seen(
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+    db: Annotated[Session, Depends(get_db)],
+    entry_id: EntryId,
+    body: SeenRequest,
+) -> MessageResponse:
+    """Note what the viewer did with a chart the ranker put up; a chart no
+    recent decision fired is noted as nothing."""
+    noted = record_outcome(db, auth.model.id, entry_id, body.kind)
+    return MessageResponse(message="noted" if noted else "not a ranked chart")

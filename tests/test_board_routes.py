@@ -286,3 +286,41 @@ def test_another_projects_entry_is_not_found(
             origin="adjusted",
             message_id=None,
         )
+
+
+async def test_seen_notes_an_outcome_only_for_a_ranked_chart(
+    app: FastAPI, db: Session, owner: User, project: Project, path: str
+) -> None:
+    from pypsa_app.backend.models import FigureDecision
+    from pypsa_app.backend.services.agent.figures.rank import (
+        RankRequest,
+        rank_and_commit,
+    )
+
+    (asked,) = add_entries(
+        db, project, [_item(project, path, PRICES)], origin="asked", message_id=None
+    )
+    committed = await rank_and_commit(
+        RankRequest(project_id=project.id, mode="seed", networks=(path,))
+    )
+    ranked = next(e for e in committed.entries if e.id != asked.id)
+    client = _client(app, owner)
+
+    plain = client.post(
+        f"/projects/{project.id}/boards/{asked.id}/seen", json={"kind": "viewed"}
+    )
+    assert plain.status_code == 200, plain.text
+    assert plain.json()["message"] == "not a ranked chart"
+
+    noted = client.post(
+        f"/projects/{project.id}/boards/{ranked.id}/seen",
+        json={"kind": "opened_from_chat"},
+    )
+    assert noted.json()["message"] == "noted"
+    decision = db.get(FigureDecision, committed.decision_id)
+    assert decision is not None
+    assert "opened_from_chat" in decision.outcome[str(ranked.id)]
+    bad = client.post(
+        f"/projects/{project.id}/boards/{ranked.id}/seen", json={"kind": "liked"}
+    )
+    assert bad.status_code == 422
