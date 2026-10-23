@@ -77,11 +77,13 @@ def _row(name: str, asked: str | None, defaults: Any, *, fetch: bool) -> dict[st
     )
     from pypsa_app.backend.services.datasets.fetch import (  # noqa: PLC0415
         fetch_dataset,
-        resolve_version,
     )
     from pypsa_app.backend.services.datasets.registry import DATASETS  # noqa: PLC0415
     from pypsa_app.backend.services.datasets.store import (  # noqa: PLC0415
         dataset_state,
+    )
+    from pypsa_app.backend.services.datasets.versions import (  # noqa: PLC0415
+        resolve_version,
     )
 
     try:

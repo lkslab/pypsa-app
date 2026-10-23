@@ -27,6 +27,9 @@ from pypsa_app.backend.services.charts.inputs.netcdf import NETCDF_LOCK
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
     from pypsa_app.backend.services.charts.compilers.polygons import Window
     from pypsa_app.backend.services.charts.inputs.files import LayerFiles
 
@@ -36,6 +39,7 @@ __all__ = [
     "bands",
     "capacity_cells",
     "open_share",
+    "plain_cells",
     "quantile_bands",
 ]
 
@@ -153,6 +157,41 @@ def capacity_cells(
             )
     if not items:
         msg = "no weather cell of the run lies inside the window"
+        raise ChartRenderError(msg)
+    return CellGrid(size, items)
+
+
+def plain_cells(
+    path: Path, window: Window, keep: Callable[[Any, Any], Any]
+) -> CellGrid:
+    """The capacity factor per cell of a precomputed file inside `window`, in
+    percent, for the cells whose centre `keep(lons, lats)` accepts; every cell
+    counts as open, since the store's file knows no exclusions."""
+    with NETCDF_LOCK, xr.open_dataarray(path) as raw:
+        grid = _grid(raw).load()
+    size = _size(grid)
+    part = _inside(grid, window, size)
+    xs = part["x"].to_numpy()
+    ys = part["y"].to_numpy()
+    values = part.to_numpy()
+    lon_grid, lat_grid = np.meshgrid(xs, ys)
+    kept = np.asarray(keep(lon_grid.ravel(), lat_grid.ravel())).reshape(lat_grid.shape)
+    items: list[tuple[float, float, float, float]] = []
+    for j in range(len(ys)):
+        for i in range(len(xs)):
+            value = float(values[j, i])
+            if not math.isfinite(value) or not kept[j, i]:
+                continue
+            items.append(
+                (
+                    round(float(xs[i]), 3),
+                    round(float(ys[j]), 3),
+                    round(value * 100, 1),
+                    1.0,
+                )
+            )
+    if not items:
+        msg = "no weather cell of the focus lies inside the window"
         raise ChartRenderError(msg)
     return CellGrid(size, items)
 

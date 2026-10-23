@@ -17,12 +17,12 @@ from sqlalchemy import select
 
 from pypsa_app.backend.models import Task, TaskStatus
 from pypsa_app.backend.services.datasets.errors import DatasetError
-from pypsa_app.backend.services.datasets.fetch import resolve_version
 from pypsa_app.backend.services.datasets.registry import DATASETS, dataset_spec
 from pypsa_app.backend.services.datasets.store import present_files
 from pypsa_app.backend.services.datasets.versions import (
     PinnedDefaults,
     pinned_defaults,
+    resolve_version,
 )
 from pypsa_app.backend.services.runs.backends_file import load_backends_file
 from pypsa_app.backend.services.tasks.queue import enqueue_task

@@ -49,6 +49,9 @@ export interface MapTokens {
   /** A network map's lines and the links that join its sites. */
   gridLine?: string
   gridLink?: string
+  /** CORINE's urban fabric and its industry, commerce and transport land (`built_up`). */
+  urban?: string
+  industrial?: string
 }
 
 /** The theme's chrome and ramps, one block of `chart-tokens.json`. */

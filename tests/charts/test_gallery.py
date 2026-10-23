@@ -39,6 +39,7 @@ from recordstats.errors import RecordStatsError
 from tests.charts.gallery_cases import (
     GALLERY_CASES,
     INPUT_CASES,
+    STORE_CASES,
     SWEEP_CASES,
     GalleryCase,
     InputCase,
@@ -46,6 +47,8 @@ from tests.charts.gallery_cases import (
 )
 from tests.charts.helpers import render_spec
 from tests.corpus.manifest import load_manifest
+from tests.helpers.settings import settings_override
+from tests.helpers.storedata import write_demo_store
 from tests.helpers.tiles import SyntheticTileStore
 
 if TYPE_CHECKING:
@@ -157,6 +160,30 @@ def test_input_case_renders(case: InputCase, demo_run: Path) -> None:
     spec = source.render(definition.form, query, demo_run, tiles=tiles).model_dump()
     payload = _check_spec(spec)
     assert ("map context" in " ".join(spec["notes"])) is not case.bare
+    out = os.environ.get("CHART_GALLERY_DIR")
+    if out:
+        doc = {
+            "case": case.name,
+            "source": case.source,
+            "form": case.form,
+            "networks": [],
+            "spec": json.loads(payload),
+        }
+        _write_doc(out, case.name, doc)
+
+
+@pytest.mark.parametrize("case", STORE_CASES, ids=lambda c: c.name)
+@pytest.mark.usefixtures("_restore_installed_settings")
+def test_store_case_renders(case: InputCase, tmp_path: Path) -> None:
+    """A store-backed case draws the synthetic dataset store, no run."""
+    settings_override(data_dir=str(tmp_path))
+    write_demo_store()
+    definition = parse_definition(case.source, case.form, case.query, [])
+    source = INPUTS[definition.source]
+    query = source.query_model.model_validate(definition.query)
+    tiles = None if case.bare else SyntheticTileStore()
+    spec = source.render(definition.form, query, tmp_path, tiles=tiles).model_dump()
+    payload = _check_spec(spec)
     out = os.environ.get("CHART_GALLERY_DIR")
     if out:
         doc = {
@@ -285,7 +312,11 @@ def test_form_literals_equal_the_table() -> None:
 
 
 def test_case_names_are_unique() -> None:
-    cases: list[GalleryCase | InputCase] = [*GALLERY_CASES, *INPUT_CASES]
+    cases: list[GalleryCase | InputCase] = [
+        *GALLERY_CASES,
+        *INPUT_CASES,
+        *STORE_CASES,
+    ]
     names = [c.name for c in cases]
     assert len(names) == len(set(names))
 

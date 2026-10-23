@@ -35,6 +35,7 @@ __all__ = [
     "Source",
     "StatisticsChartQuery",
     "WindowBox",
+    "WindowCountries",
     "WindowRegion",
 ]
 
@@ -175,6 +176,19 @@ class WindowRegion(BaseModel):
     )
 
 
+class WindowCountries(BaseModel):
+    """A window framing a list of countries, the data focused on them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    countries: list[str] = Field(
+        min_length=1,
+        max_length=60,
+        description="ISO country codes (DE, ES, NO, ...), as the study's "
+        "`countries` spec names them.",
+    )
+
+
 ResourceLayer = Literal[
     "co2_storage",
     "salt_caverns",
@@ -184,6 +198,10 @@ ResourceLayer = Literal[
     "grid",
     "plants_on_grid",
     "potential",
+    "built_up",
+    "cell_capacity_factor",
+    "existing_plants",
+    "existing_grid",
 ]
 ResourceTech = Literal[
     "onwind",
@@ -215,7 +233,12 @@ class ResourceMapQuery(BaseModel):
             "the existing plants of the run's plant list as circles sized by "
             "capacity and coloured by fuel; grid: the transmission lines, DC "
             "links and (at region scale) substations of the run's base network; "
-            "plants_on_grid: both, for a region."
+            "plants_on_grid: both, for a region. Four layers need no run, read "
+            "from the app's dataset store and leave `run` empty: built_up, the "
+            "CORINE urban and industrial land; cell_capacity_factor, the mean "
+            "capacity factor of `tech` per weather cell of the `cutout`; "
+            "existing_plants, every plant of the powerplantmatching list; "
+            "existing_grid, the prebuilt OpenStreetMap transmission grid."
         )
     )
     tech: ResourceTech = Field(
@@ -230,10 +253,11 @@ class ResourceMapQuery(BaseModel):
         description="The run name whose resources/ folder holds the files; "
         "empty for a run without a name.",
     )
-    window: WindowBox | WindowRegion | None = Field(
+    window: WindowBox | WindowRegion | WindowCountries | None = Field(
         default=None,
-        description="What the map frames: a bbox, a country or a model region; "
-        "unset frames the whole model.",
+        description="What the map frames: a bbox, a country or a model region, "
+        "or a list of countries; unset frames the whole model (for the layers "
+        "that need no run, the fork's default countries).",
     )
     regions: bool = Field(
         default=False,
@@ -243,6 +267,14 @@ class ResourceMapQuery(BaseModel):
         default="cell",
         description="capacity_factor only: per weather cell, or per model "
         "region as the model sees it (each region filled by its mean).",
+    )
+    cutout: str | None = Field(
+        default=None,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
+        description="cell_capacity_factor only: the weather cutout "
+        "(europe-2013-sarah3-era5, europe-2018-era5, ...); unset takes the "
+        "workflow's default.",
     )
 
 

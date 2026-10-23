@@ -17,11 +17,26 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.kernel.workdir import is_plain_relative
 from pypsa_app.backend.services.charts.spec import ChartRenderError
+from pypsa_app.backend.services.datasets.errors import DatasetError
+from pypsa_app.backend.services.datasets.registry import dataset_spec
+from pypsa_app.backend.services.datasets.store import dataset_state
+from pypsa_app.backend.services.datasets.versions import (
+    pinned_defaults,
+    resolve_version,
+)
 
 if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import ResourceLayer, ResourceTech
 
-__all__ = ["LayerFiles", "layer_files", "techs_of"]
+__all__ = [
+    "STORE_LAYERS",
+    "LayerFiles",
+    "StoreFiles",
+    "layer_files",
+    "store_files",
+    "store_tech",
+    "techs_of",
+]
 
 _SALT_CAVERNS = "data/h2_salt_caverns/*/*/h2_salt_caverns_GWh_per_sqkm.geojson"
 _OFFWIND: tuple[str, ...] = ("offwind-ac", "offwind-dc", "offwind-float")
@@ -168,3 +183,74 @@ def layer_files(
         offshore_regions=_required(folders, "offshore_regions.geojson", workdir),
         extra=extra,
     )
+
+
+# The layers drawn from the app's dataset store, not a run's files, and the
+# dataset each reads.
+STORE_LAYERS: dict[str, str] = {
+    "built_up": "corine",
+    "cell_capacity_factor": "cell_capacity_factor",
+    "existing_plants": "powerplants",
+    "existing_grid": "osm",
+}
+_CORINE = "corine.tif"
+_GRID = {"lines": "lines.csv", "links": "links.csv", "buses": "buses.csv"}
+
+
+@dataclass(frozen=True)
+class StoreFiles:
+    """A store-backed layer's files: the main one and the rest by role, from
+    one dataset version."""
+
+    dataset: str
+    version: str
+    data: Path
+    extra: dict[str, Path] = field(default_factory=dict)
+
+    def all(self) -> list[Path]:
+        return [self.data, *self.extra.values()]
+
+
+def store_tech(tech: str) -> str:
+    """The technology whose cell file a store layer reads: the offshore kinds
+    collapse to bottom-fixed offwind-ac (offwind-dc shares its turbine and
+    correction; floating has its own query value)."""
+    return "offwind-ac" if tech in ("offwind", "offwind-dc") else tech
+
+
+def store_files(layer: str, tech: str, cutout: str | None) -> StoreFiles:
+    """The files of a store-backed `layer` at the version the pinned workflow
+    asks for (the `cutout` for the capacity factor per cell)."""
+    dataset = STORE_LAYERS[layer]
+    spec = dataset_spec(dataset)
+    if spec is None:  # pragma: no cover - STORE_LAYERS names kept datasets
+        msg = f"the store keeps no dataset {dataset}"
+        raise ChartRenderError(msg)
+    try:
+        version = resolve_version(spec, cutout, pinned_defaults())
+    except DatasetError as exc:
+        raise ChartRenderError(exc.detail) from exc
+    state = dataset_state(dataset, version)
+    if not state.present:
+        msg = (
+            f"{spec.title} ({version}) is not in the app's dataset store yet; it "
+            "is fetched on first use, or run `scripts/sync_datasets.py --fetch`"
+        )
+        raise ChartRenderError(msg)
+    files = state.files
+    if layer == "built_up":
+        return StoreFiles(dataset, version, files[_CORINE])
+    if layer == "existing_plants":
+        return StoreFiles(dataset, version, files["powerplants.csv"])
+    if layer == "existing_grid":
+        return StoreFiles(
+            dataset,
+            version,
+            files[_GRID["lines"]],
+            {"links": files[_GRID["links"]], "buses": files[_GRID["buses"]]},
+        )
+    name = f"capacity_factor_{store_tech(tech)}.nc"
+    if name not in files:
+        msg = f"the store holds no capacity factor per cell for {tech}"
+        raise ChartRenderError(msg)
+    return StoreFiles(dataset, version, files[name])

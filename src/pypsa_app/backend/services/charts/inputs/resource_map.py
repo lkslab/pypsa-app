@@ -32,6 +32,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartSpec,
     ResourceMapQuery,
     WindowBox,
+    WindowCountries,
     WindowRegion,
 )
 from pypsa_app.backend.services.charts.compilers.frames import color_key
@@ -50,16 +51,30 @@ from pypsa_app.backend.services.charts.compilers.polygons import (
     Window,
     polygons,
 )
-from pypsa_app.backend.services.charts.inputs import cells, osm, plants
+from pypsa_app.backend.services.charts.inputs import cells, osm, plants, windows
 from pypsa_app.backend.services.charts.inputs.files import (
+    STORE_LAYERS,
     LayerFiles,
+    StoreFiles,
     layer_files,
+    store_files,
+    store_tech,
     techs_of,
 )
-from pypsa_app.backend.services.charts.inputs.grid import grid
+from pypsa_app.backend.services.charts.inputs.grid import (
+    GridLines,
+    Substations,
+    existing_grid,
+    grid,
+)
 from pypsa_app.backend.services.charts.inputs.profiles import region_values
-from pypsa_app.backend.services.charts.inputs.raster import availability_image
+from pypsa_app.backend.services.charts.inputs.raster import (
+    ClassRole,
+    availability_image,
+    landcover_image,
+)
 from pypsa_app.backend.services.charts.inputs.shapes import (
+    COUNTRY_NAMES,
     feature,
     fit,
     fitted_features,
@@ -144,6 +159,39 @@ _UNNAMED_BUS = "#7d7d7d"
 _SEAM_AT: Final[dict[int, float]] = {5: 0.5, 7: 0.7, 9: 1.0}
 _NOT_IN_MODEL = "Not in the model"
 _NATURA_LABEL = "Natura 2000, excluded"
+# CORINE's artificial surfaces as pypsa-eur's onshore wind distance rule reads
+# them (grid codes 1 to 6); the colours mirror the map tokens `urban` and
+# `industrial` of chart-tokens.json, light and dark, since an image carries
+# its own.
+_CORINE_ROLES: Final = (
+    ClassRole(
+        role="urban",
+        label="Urban fabric (CORINE 1-2)",
+        codes=frozenset({1, 2}),
+        light="#c8553d",
+        dark="#e07a63",
+    ),
+    ClassRole(
+        role="industrial",
+        label="Industry, commerce and transport (CORINE 3-6)",
+        codes=frozenset({3, 4, 5, 6}),
+        light="#5b4a8a",
+        dark="#9b87d1",
+    ),
+)
+# Store layers: a weather cell counts for an onshore technology when its
+# centre lies on the focus land, this far (degrees) past the coarse outline,
+# and for an offshore one when it lies at sea within reach of the focus coast.
+_ONSHORE_SLACK = 0.15
+_OFFSHORE_REACH = 2.5
+# powerplantmatching's country names that differ from the app's.
+_PLANT_COUNTRY_ALIASES: Final = {"GB": "United Kingdom"}
+_GRID_LABELS: Final = {"ac380": "380 kV", "ac220": "220 kV", "dc": "DC links"}
+_PREBUILT_LABELS: Final = {
+    "ac380": "300 kV and above",
+    "ac220": "below 300 kV",
+    "dc": "DC links",
+}
 
 
 @dataclass(frozen=True)
@@ -244,6 +292,8 @@ def _window(query: ResourceMapQuery, files: LayerFiles) -> Window:
             raise ChartRenderError(msg)
     elif isinstance(query.window, WindowRegion):
         west, south, east, north = _region_bounds(query.window.region, files)
+    elif isinstance(query.window, WindowCountries):
+        west, south, east, north = _countries_bounds(query.window.countries, files)
     else:
         west, south, east, north = _bounds(
             read_shapes(files.europe_shape).geometry.to_numpy()
@@ -266,6 +316,21 @@ def _region_bounds(name: str, files: LayerFiles) -> tuple[float, float, float, f
                 f"its countries: {known}; its regions are the bus names"
             )
             raise ChartRenderError(msg)
+    return _bounds(hit.geometry.to_numpy())
+
+
+def _countries_bounds(
+    names: list[str], files: LayerFiles
+) -> tuple[float, float, float, float]:
+    countries = read_shapes(files.country_shapes)
+    hit = countries[countries["name"].astype(str).isin([n.upper() for n in names])]
+    if hit.empty:
+        known = ", ".join(sorted(countries["name"].astype(str)))
+        msg = (
+            f"none of {', '.join(names)} is a country of this run; "
+            f"its countries: {known}"
+        )
+        raise ChartRenderError(msg)
     return _bounds(hit.geometry.to_numpy())
 
 
@@ -319,6 +384,8 @@ class ResourceMapSource:
 
     def files(self, query: BaseModel, workdir: Path) -> list[Path]:
         assert isinstance(query, ResourceMapQuery)  # noqa: S101
+        if query.layer in STORE_LAYERS:
+            return store_files(query.layer, query.tech, query.cutout).all()
         return layer_files(
             workdir, query.run, query.layer, query.tech, by=query.by
         ).all()
@@ -336,6 +403,8 @@ class ResourceMapSource:
         assert isinstance(query, ResourceMapQuery)  # noqa: S101
         store = osm.default_store() if isinstance(tiles, _Default) else tiles
         _check_by(query)
+        if query.layer in STORE_LAYERS:
+            return self._render_store(form, query, store)
         files = layer_files(workdir, query.run, query.layer, query.tech, by=query.by)
         window = _window(query, files)
         context = osm.context_for(window, store) if store is not None else None
@@ -401,6 +470,60 @@ class ResourceMapSource:
             regions,
             backdrop=None if context else _backdrop(window, files.country_shapes),
         )
+        return self._finish(
+            form,
+            _Drawn(overlays, notes, carriers, data),
+            layers=layers,
+            ground=ground,
+            window=window,
+            context=context,
+            store=store,
+            unit=unit,
+            shaded=shaded,
+        )
+
+    def _render_store(
+        self, form: str, query: ResourceMapQuery, store: TileStore | None
+    ) -> ChartSpec:
+        """A layer from the app's dataset store, framed on countries."""
+        files = store_files(query.layer, query.tech, query.cutout)
+        focus = windows.focus_for(query.window)
+        window = windows.store_window(query.window, focus)
+        context = osm.context_for(window, store) if store is not None else None
+        zoom = context.zoom if context is not None else osm.zoom_for(window)
+        drawn = _store_overlay(query, files, window, zoom, focus)
+        notes = [
+            *drawn.notes,
+            (
+                f"{files.dataset} {files.version} from the app's dataset store, "
+                f"focused on {focus.label}"
+            ),
+        ]
+        return self._finish(
+            form,
+            _Drawn(drawn.overlays, notes, drawn.carriers, drawn.data),
+            layers=[],
+            ground=windows.store_ground(window, focus, context=context is not None),
+            window=window,
+            context=context,
+            store=store,
+            unit=None,
+            shaded=False,
+        )
+
+    def _finish(  # noqa: PLR0913 - one keyword per piece of the map
+        self,
+        form: str,
+        drawn_layer: _Drawn,
+        *,
+        layers: list[Layer],
+        ground: Ground,
+        window: Window,
+        context: Any,
+        store: TileStore | None,
+        unit: str | None,
+        shaded: bool,
+    ) -> ChartSpec:
         drawn, maps = polygons(
             layers,
             ground,
@@ -408,8 +531,9 @@ class ResourceMapSource:
             unit=unit,
             shaded=shaded,
             context=context,
-            overlays=overlays,
+            overlays=drawn_layer.overlays,
         )
+        notes = list(drawn_layer.notes)
         if context is not None:
             notes.append(f"map context: OSM z{context.zoom}, {context.tiles} tiles")
         elif store is not None:
@@ -422,8 +546,8 @@ class ResourceMapSource:
             maps=maps,
             unit=unit,
             notes=notes,
-            carriers=carriers,
-            data=data,
+            carriers=drawn_layer.carriers,
+            data=drawn_layer.data,
         )
 
     @staticmethod
@@ -746,8 +870,10 @@ def _mw_floor(zoom: int) -> str:
     return f"{plants.min_mw(zoom):,.0f} MW"
 
 
-def _plant_overlays(path: Path, window: Window, zoom: int) -> _Drawn:
-    groups = plants.plants(path, window, zoom)
+def _plant_overlays(
+    path: Path, window: Window, zoom: int, countries: set[str] | None = None
+) -> _Drawn:
+    groups = plants.plants(path, window, zoom, countries)
     overlays = tuple(
         Points(
             name=g.kind,
@@ -798,6 +924,15 @@ def _plant_overlays(path: Path, window: Window, zoom: int) -> _Drawn:
 
 def _grid_overlays(files: LayerFiles, window: Window, zoom: int) -> _Drawn:
     groups, substations, n_buses = grid(files, window, zoom)
+    return _grid_drawn(groups, substations, n_buses, _GRID_LABELS)
+
+
+def _grid_drawn(
+    groups: list[GridLines],
+    substations: Substations | None,
+    n_buses: int,
+    labels: dict[str, str],
+) -> _Drawn:
     overlays: list[Overlay] = [
         Strokes(
             role=g.role,
@@ -807,7 +942,6 @@ def _grid_overlays(files: LayerFiles, window: Window, zoom: int) -> _Drawn:
         for g in groups
     ]
     carriers: dict[str, CarrierStyle] = {}
-    labels = {"ac380": "380 kV", "ac220": "220 kV", "dc": "DC links"}
     notes = [
         "; ".join(
             f"{labels[g.role]}: {g.circuits} {'links' if g.dashed else 'circuits'}, "
@@ -852,9 +986,7 @@ def _grid_overlays(files: LayerFiles, window: Window, zoom: int) -> _Drawn:
         else:
             notes.append(f"{total} substations; no busmap names their model bus")
     else:
-        notes.append(
-            f"{n_buses} substations in the base network, drawn at region scale"
-        )
+        notes.append(f"{n_buses} substations in the grid, drawn at region scale")
     return _Drawn(
         tuple(overlays),
         notes,
@@ -893,6 +1025,125 @@ def _overlay_layer(
     )
 
 
+def _plant_countries(focus: windows.Focus) -> set[str] | None:
+    if focus.codes is None:
+        return None
+    return {
+        _PLANT_COUNTRY_ALIASES.get(code, COUNTRY_NAMES.get(code, code))
+        for code in focus.codes
+    }
+
+
+def _built_up(files: StoreFiles, window: Window) -> _Drawn:
+    image = landcover_image(files.data, window, _CORINE_ROLES)
+    raster = image.raster
+    overlay = Raster(
+        raster.light,
+        raster.dark,
+        raster.west,
+        raster.south,
+        raster.east,
+        raster.north,
+        legend=tuple((role.label, role.role, None) for role in _CORINE_ROLES),
+    )
+    shares = ", ".join(
+        f"{role.label.split(' (')[0].lower()} {_pct(image.shares[role.role] * 100)}"
+        for role in _CORINE_ROLES
+    )
+    keyed = {
+        role.label: CarrierStyle(color=role.light, nice_name=role.label)
+        for role in _CORINE_ROLES
+    }
+    return _Drawn(
+        (overlay,),
+        [
+            (
+                f"CORINE land cover in view: {shares}; the land pypsa-eur keeps "
+                "wind turbines a distance from"
+            ),
+            f"image {raster.columns} by {raster.rows} px",
+        ],
+        keyed,
+        ChartData(
+            columns=["role", "share"],
+            rows=[[role.role, image.shares[role.role]] for role in _CORINE_ROLES],
+        ),
+    )
+
+
+def _cell_capacity_factor(
+    files: StoreFiles, tech: str, window: Window, zoom: int, focus: windows.Focus
+) -> _Drawn:
+    kind = store_tech(tech)
+    name = _tech_name(kind)
+    if cells.offshore(kind):
+
+        def keep(lons: Any, lats: Any) -> Any:
+            return focus.at_sea(lons, lats, reach=_OFFSHORE_REACH)
+
+    else:
+
+        def keep(lons: Any, lats: Any) -> Any:
+            return focus.on_land(lons, lats, buffer=_ONSHORE_SLACK)
+
+    grid_cells = cells.plain_cells(files.data, window, keep)
+    values = [v for _, _, v, _ in grid_cells.items]
+    items = [
+        (lon, lat, value, False, f"{value:.1f}% capacity factor, {name}")
+        for lon, lat, value, _ in grid_cells.items
+    ]
+    overlay = Cells(
+        name=f"capacity factor, {name}",
+        size=grid_cells.size,
+        items=items,
+        bands=Bands(
+            edges=cells.bands(values), ramp=_RAMPS[kind], title="Capacity factor"
+        ),
+        label=zoom >= _REGION_ZOOM,
+        border=_cell_border(zoom),
+    )
+    notes = [
+        (
+            f"{len(values)} weather cells of {grid_cells.size:g}° from the "
+            f"{files.version} cutout, {name}: "
+            f"{min(values):.0f}-{max(values):.0f}% capacity factor"
+        ),
+        "before any land is excluded: the resource, not what the model may build",
+    ]
+    if kind != tech:
+        notes.append(f"{_tech_name(tech)} drawn as {name}, its bottom-fixed turbine")
+    if zoom < _REGION_ZOOM:
+        notes.append("values print on the cells at region scale")
+    return _Drawn(
+        (overlay,),
+        notes,
+        {},
+        ChartData(
+            columns=["lon", "lat", "capacity_factor"],
+            rows=[[lon, lat, v] for lon, lat, v, _ in grid_cells.items],
+        ),
+    )
+
+
+def _store_overlay(
+    query: ResourceMapQuery,
+    files: StoreFiles,
+    window: Window,
+    zoom: int,
+    focus: windows.Focus,
+) -> _Drawn:
+    if query.layer == "built_up":
+        return _built_up(files, window)
+    if query.layer == "cell_capacity_factor":
+        return _cell_capacity_factor(files, query.tech, window, zoom, focus)
+    if query.layer == "existing_plants":
+        return _plant_overlays(files.data, window, zoom, _plant_countries(focus))
+    groups, substations, n_buses = existing_grid(
+        files, window, zoom, focus.codes and set(focus.codes)
+    )
+    return _grid_drawn(groups, substations, n_buses, _PREBUILT_LABELS)
+
+
 SOURCE = ResourceMapSource()
 
 
@@ -913,11 +1164,17 @@ def main(argv: list[str] | None = None) -> None:
             "grid",
             "plants_on_grid",
             "potential",
+            "built_up",
+            "cell_capacity_factor",
+            "existing_plants",
+            "existing_grid",
         ],
     )
     parser.add_argument("--by", default="cell", choices=["cell", "region"])
     parser.add_argument("--tech", default="onwind")
     parser.add_argument("--region", help="a country code or model region name")
+    parser.add_argument("--countries", nargs="+", help="frame these country codes")
+    parser.add_argument("--cutout", help="cell_capacity_factor: the weather cutout")
     parser.add_argument("--bbox", nargs=4, type=float, metavar=("W", "S", "E", "N"))
     parser.add_argument(
         "--regions", action="store_true", help="draw the model region borders"
@@ -936,6 +1193,8 @@ def main(argv: list[str] | None = None) -> None:
     window: dict[str, Any] | None = None
     if args.bbox:
         window = {"bbox": args.bbox}
+    elif args.countries:
+        window = {"countries": args.countries}
     elif args.region:
         window = {"region": args.region}
     query = ResourceMapQuery(
@@ -945,6 +1204,7 @@ def main(argv: list[str] | None = None) -> None:
         window=window,
         regions=args.regions,
         by=args.by,
+        cutout=args.cutout,
     )
     tiles: TileStore | _Default | None = _DEFAULT
     if args.no_context:

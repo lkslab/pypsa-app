@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.charts.compilers.polygons import Window
 
-__all__ = ["Raster", "availability_image"]
+__all__ = ["ClassRole", "Classified", "Raster", "availability_image", "landcover_image"]
 
 # The image's widest side in pixels: about three times the card's width, so
 # the source cells (100 m, a few per card pixel at region scale) stay close to
@@ -158,10 +158,17 @@ def _paint(classes: np.ndarray, theme: str, columns: int) -> bytes:
     return out.getvalue()
 
 
-def availability_image(path: Path, window: Window) -> Raster:
-    """The eligibility grid under `window` as two PNG data URLs (light, dark)
-    over the exact lon/lat box they fill."""
-    values, res, left, top, crs = _block(path, window)
+def _sample(
+    values: np.ndarray,
+    res: float,
+    left: float,
+    top: float,
+    crs: str,
+    window: Window,
+    outside: int,
+) -> tuple[np.ndarray, float, float]:
+    """The source cells resampled nearest-neighbour onto the window's lon/lat
+    grid at the source resolution: the image, and its east and south edges."""
     columns, rows, d_lon, d_lat = _target(window, res)
     east = window.west + columns * d_lon
     south = window.north - rows * d_lat
@@ -173,9 +180,17 @@ def availability_image(path: Path, window: Window) -> Raster:
     col = np.floor((np.asarray(mx) - left) / res).astype(np.int64)
     row = np.floor((top - np.asarray(my)) / res).astype(np.int64)
     inside = (col >= 0) & (col < values.shape[1]) & (row >= 0) & (row < values.shape[0])
-    classes = np.full(col.shape, _OUTSIDE, dtype=np.uint8)
+    classes = np.full(col.shape, outside, dtype=values.dtype)
     classes[inside] = values[row[inside], col[inside]]
-    image = classes.reshape(rows, columns)
+    return classes.reshape(rows, columns), east, south
+
+
+def availability_image(path: Path, window: Window) -> Raster:
+    """The eligibility grid under `window` as two PNG data URLs (light, dark)
+    over the exact lon/lat box they fill."""
+    values, res, left, top, crs = _block(path, window)
+    image, east, south = _sample(values, res, left, top, crs, window, _OUTSIDE)
+    rows, columns = image.shape
     counted = image != _OUTSIDE
     total = int(counted.sum())
     open_share = float((image == 1).sum() / total) if total else 0.0
@@ -194,3 +209,124 @@ def availability_image(path: Path, window: Window) -> Raster:
         open_share=round(open_share, 4),
         natura_share=round(natura_share, 4),
     )
+
+
+@dataclass(frozen=True)
+class ClassRole:
+    """Land-cover classes painted in one map role, its colours per theme."""
+
+    role: str
+    label: str
+    codes: frozenset[int]
+    light: str
+    dark: str
+    alpha: float = 0.85
+
+
+@dataclass(frozen=True)
+class Classified:
+    """A land-cover image and each role's share of the classified land in it."""
+
+    raster: Raster
+    shares: dict[str, float]
+
+
+# A land-cover block read for a window never exceeds this on its longer side:
+# a continent at 250 m would otherwise be half a gigabyte of cells.
+_MAX_BLOCK = 4096
+
+
+def _tif_block(
+    path: Path, window: Window
+) -> tuple[np.ndarray, float, float, float, str, int]:
+    """The GeoTIFF's cells under the window, decimated to at most
+    `_MAX_BLOCK` a side: the array, its resolution, its left and top edges in
+    the file's CRS, the CRS and its nodata value."""
+    import rasterio  # noqa: PLC0415 - GDAL loads only for a land-cover map
+    from rasterio.enums import Resampling  # noqa: PLC0415
+    from rasterio.windows import from_bounds  # noqa: PLC0415
+
+    with NETCDF_LOCK:
+        try:
+            dataset = rasterio.open(path)
+        except rasterio.errors.RasterioIOError as exc:
+            msg = f"{path.name} is not a readable GeoTIFF: {exc}"
+            raise ChartRenderError(msg) from exc
+        with dataset:
+            crs = dataset.crs.to_string() if dataset.crs else "EPSG:3035"
+            to_file = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
+            lons = np.array([window.west, window.east, window.west, window.east] * 2)
+            lats = np.array([window.south] * 4 + [window.north] * 4)
+            mx, my = to_file.transform(lons, lats)
+            bounds = dataset.bounds
+            x_lo = max(float(np.min(mx)), bounds.left)
+            x_hi = min(float(np.max(mx)), bounds.right)
+            y_lo = max(float(np.min(my)), bounds.bottom)
+            y_hi = min(float(np.max(my)), bounds.top)
+            if x_lo >= x_hi or y_lo >= y_hi:
+                msg = f"{path.name} does not cover the window"
+                raise ChartRenderError(msg)
+            block = from_bounds(x_lo, y_lo, x_hi, y_hi, dataset.transform)
+            block = block.round_offsets().round_lengths()
+            height = max(int(block.height), 1)
+            width = max(int(block.width), 1)
+            scale = max(height, width) / _MAX_BLOCK
+            out = (
+                (max(round(height / scale), 1), max(round(width / scale), 1))
+                if scale > 1
+                else (height, width)
+            )
+            values = dataset.read(
+                1, window=block, out_shape=out, resampling=Resampling.nearest
+            )
+            res_x = abs(dataset.transform.a) * width / out[1]
+            left, top = dataset.transform * (block.col_off, block.row_off)
+            nodata = int(dataset.nodata) if dataset.nodata is not None else 0
+    return values, float(res_x), float(left), float(top), crs, nodata
+
+
+def _paint_roles(image: np.ndarray, roles: tuple[ClassRole, ...], theme: str) -> bytes:
+    rows, cols = image.shape
+    out = np.zeros((rows, cols, 4), dtype=np.uint8)
+    for role in roles:
+        mask = np.isin(image, list(role.codes))
+        out[mask, :3] = _rgb(role.light if theme == "light" else role.dark)
+        out[mask, 3] = round(role.alpha * 255)
+    buffer = io.BytesIO()
+    Image.fromarray(out, "RGBA").save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def landcover_image(
+    path: Path, window: Window, roles: tuple[ClassRole, ...]
+) -> Classified:
+    """A land-cover GeoTIFF under `window`, its classes painted by `roles` and
+    every other class left transparent, as two PNG data URLs over the exact
+    lon/lat box they fill."""
+    values, res, left, top, crs, nodata = _tif_block(path, window)
+    image, east, south = _sample(values, res, left, top, crs, window, nodata)
+    rows, columns = image.shape
+    counted = int((image != nodata).sum())
+    shares = {
+        role.role: (
+            round(float(np.isin(image, list(role.codes)).sum() / counted), 4)
+            if counted
+            else 0.0
+        )
+        for role in roles
+    }
+    light = base64.b64encode(_paint_roles(image, roles, "light")).decode("ascii")
+    dark = base64.b64encode(_paint_roles(image, roles, "dark")).decode("ascii")
+    raster = Raster(
+        light=f"data:image/png;base64,{light}",
+        dark=f"data:image/png;base64,{dark}",
+        west=round(window.west, 5),
+        south=round(south, 5),
+        east=round(east, 5),
+        north=round(window.north, 5),
+        columns=columns,
+        rows=rows,
+        open_share=0.0,
+        natura_share=0.0,
+    )
+    return Classified(raster, shares)

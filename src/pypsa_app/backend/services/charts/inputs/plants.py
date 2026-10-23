@@ -23,7 +23,7 @@ from pypsa_app.backend.schemas.charts import CarrierStyle
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
     from pathlib import Path
 
     from pypsa_app.backend.services.charts.compilers.polygons import Window
@@ -141,9 +141,12 @@ def _mw(value: float) -> str:
     return f"{value:,.0f} MW" if value >= 10 else f"{value:,.1f} MW"  # noqa: PLR2004
 
 
-def _read(path: Path, window: Window) -> pd.DataFrame:
+def _read(
+    path: Path, window: Window, countries: Collection[str] | None = None
+) -> pd.DataFrame:
+    wanted = [*_COLUMNS, "Country"] if countries is not None else _COLUMNS
     try:
-        frame = pd.read_csv(path, usecols=lambda c: c in _COLUMNS)
+        frame = pd.read_csv(path, usecols=lambda c: c in wanted)
     except ValueError as exc:
         msg = f"{path.name} is not a powerplantmatching list: {exc}"
         raise ChartRenderError(msg) from exc
@@ -158,6 +161,11 @@ def _read(path: Path, window: Window) -> pd.DataFrame:
         & (frame["lat"] >= window.south)
         & (frame["lat"] <= window.north)
     )
+    if countries is not None:
+        if "Country" not in frame.columns:
+            msg = f"{path.name} names no country per plant"
+            raise ChartRenderError(msg)
+        inside &= frame["Country"].isin(countries)
     frame = frame[inside & (frame["Capacity"] > 0)].copy()
     frame["kind"] = [
         plant_kind(str(f), str(t))
@@ -231,13 +239,16 @@ def _summed_points(
     return points
 
 
-def plants(path: Path, window: Window, zoom: int) -> list[PlantGroup]:
+def plants(
+    path: Path, window: Window, zoom: int, countries: Collection[str] | None = None
+) -> list[PlantGroup]:
     """The plant groups to draw, in drawing order (the summed cells first,
     then the plants by kind, each group its largest first so small ones draw
-    on top)."""
-    frame = _read(path, window)
+    on top); `countries` (powerplantmatching's country names) keeps only
+    their plants."""
+    frame = _read(path, window, countries)
     if frame.empty:
-        msg = "no plant of the run's list lies inside the window"
+        msg = "no plant of the list lies inside the window"
         raise ChartRenderError(msg)
     floor = min_mw(zoom)
     cell_km = _at(zoom, _CELL_KM)

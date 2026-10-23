@@ -26,12 +26,13 @@ from pypsa_app.backend.services.charts.inputs.netcdf import NETCDF_LOCK
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
     from pathlib import Path
 
     from pypsa_app.backend.services.charts.compilers.polygons import Window
-    from pypsa_app.backend.services.charts.inputs.files import LayerFiles
+    from pypsa_app.backend.services.charts.inputs.files import LayerFiles, StoreFiles
 
-__all__ = ["GridLine", "GridLines", "Substations", "grid"]
+__all__ = ["GridLine", "GridLines", "Substations", "existing_grid", "grid"]
 
 _HIGH_KV = 300.0
 # The artifact's width rule at region scale: 1.2 px + MVA / 1698 (one 380 kV
@@ -99,7 +100,9 @@ def _geometries(frame: pd.DataFrame, buses: pd.DataFrame) -> np.ndarray:
     ):
         geometry = None
         if wkt is not None:
-            text = wkt.iloc[i].strip()
+            # pandas keeps a missing geometry NaN through astype(str)
+            raw = wkt.iloc[i]
+            text = raw.strip() if isinstance(raw, str) else ""
             if text.startswith(("LINESTRING", "MULTILINESTRING")):
                 try:
                     geometry = shapely.from_wkt(text)
@@ -277,8 +280,9 @@ def _link_group(
     )
 
 
-def _substations(buses: pd.DataFrame, files: LayerFiles, window: Window) -> Substations:
-    model_bus = _model_bus(files)
+def _substations(
+    buses: pd.DataFrame, model_bus: pd.Series | None, window: Window
+) -> Substations:
     inside = (
         (buses["x"] >= window.west)
         & (buses["x"] <= window.east)
@@ -317,6 +321,85 @@ def grid(
         msg = "no line of the base network lies inside the window"
         raise ChartRenderError(msg)
     substations = (
-        _substations(buses, files, window) if zoom >= _SUBSTATIONS_AT_ZOOM else None
+        _substations(buses, _model_bus(files), window)
+        if zoom >= _SUBSTATIONS_AT_ZOOM
+        else None
+    )
+    return groups, substations, len(buses)
+
+
+def _csv(path: Path, columns: list[str]) -> pd.DataFrame:
+    """One table of the prebuilt grid; its WKT is single-quoted, as pypsa-eur
+    reads it."""
+    try:
+        return pd.read_csv(path, quotechar="'", usecols=lambda c: c in columns)
+    except (OSError, ValueError) as exc:
+        msg = f"{path.name} is not a prebuilt grid table: {exc}"
+        raise ChartRenderError(msg) from exc
+
+
+def _read_prebuilt(
+    files: StoreFiles,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    buses = _csv(files.extra["buses"], ["bus_id", "voltage", "x", "y", "country"])
+    lines = _csv(
+        files.data,
+        ["bus0", "bus1", "voltage", "s_nom", "length", "geometry"],
+    )
+    links = _csv(files.extra["links"], ["bus0", "bus1", "p_nom", "length", "geometry"])
+    if buses.empty or not {"bus_id", "x", "y"} <= set(buses.columns):
+        msg = f"{files.extra['buses'].name} holds no buses"
+        raise ChartRenderError(msg)
+    buses = buses.set_index(buses["bus_id"].astype(str)).rename(
+        columns={"voltage": "v_nom"}
+    )
+    lines = lines.rename(columns={"voltage": "v_nom"})
+    for table in (lines, links):
+        if "length" in table.columns:
+            # metres in the prebuilt release, km in a base network
+            table["length"] = table["length"].astype(float) / 1000
+    return buses, lines, links
+
+
+def _of_countries(
+    frame: pd.DataFrame, country: pd.Series, countries: Collection[str]
+) -> pd.DataFrame:
+    """The branches with an end in one of `countries`."""
+    if frame.empty or "bus0" not in frame.columns:
+        return frame
+    ends = frame["bus0"].astype(str).map(country).isin(countries) | frame[
+        "bus1"
+    ].astype(str).map(country).isin(countries)
+    return frame[ends.to_numpy()].reset_index(drop=True)
+
+
+def existing_grid(
+    files: StoreFiles,
+    window: Window,
+    zoom: int,
+    countries: Collection[str] | None = None,
+) -> tuple[list[GridLines], Substations | None, int]:
+    """The prebuilt OpenStreetMap grid pypsa-eur builds its base network from:
+    its line groups inside the window, its substations at region scale, and
+    how many substations it has; `countries` (ISO codes) keeps the branches
+    with an end in them and their substations."""
+    every_bus, lines, links = _read_prebuilt(files)
+    buses = every_bus
+    if countries is not None and "country" in every_bus.columns:
+        country = every_bus["country"].astype(str)
+        lines = _of_countries(lines, country, countries)
+        links = _of_countries(links, country, countries)
+        buses = every_bus[country.isin(countries)]
+    weight = _weight(zoom)
+    # a branch's fallback segment may end abroad: every bus stays a candidate end
+    groups = _line_groups(lines, every_bus, window, weight)
+    dc = _link_group(links, every_bus, window, weight)
+    if dc is not None:
+        groups.append(dc)
+    if not groups:
+        msg = "no line of the grid lies inside the window"
+        raise ChartRenderError(msg)
+    substations = (
+        _substations(buses, None, window) if zoom >= _SUBSTATIONS_AT_ZOOM else None
     )
     return groups, substations, len(buses)

@@ -262,6 +262,61 @@ INPUT_CASES: tuple[InputCase, ...] = (
     ),
 )
 
+# The layers that need no run, over the synthetic dataset store
+# (`tests/helpers/storedata.py`): at region scale (one country, or the SH
+# window for the land cover) and at continent scale.
+_DE = {"countries": ["DE"]}
+STORE_CASES: tuple[InputCase, ...] = (
+    InputCase(
+        "store-built-up-region",
+        "resource_map",
+        "map",
+        {"layer": "built_up", "window": _SH},
+    ),
+    InputCase(
+        "store-built-up-continent",
+        "resource_map",
+        "map",
+        {"layer": "built_up", "window": _WIDE},
+    ),
+    InputCase(
+        "store-cf-cells-region",
+        "resource_map",
+        "map",
+        {"layer": "cell_capacity_factor", "tech": "onwind", "window": _SH},
+    ),
+    InputCase(
+        "store-cf-cells-continent",
+        "resource_map",
+        "map",
+        {"layer": "cell_capacity_factor", "tech": "solar", "window": _DE},
+    ),
+    InputCase(
+        "store-plants-region",
+        "resource_map",
+        "map",
+        {"layer": "existing_plants", "window": _SH},
+    ),
+    InputCase(
+        "store-plants-continent",
+        "resource_map",
+        "map",
+        {"layer": "existing_plants", "window": _WIDE},
+    ),
+    InputCase(
+        "store-grid-region",
+        "resource_map",
+        "map",
+        {"layer": "existing_grid", "window": _SH},
+    ),
+    InputCase(
+        "store-grid-countries",
+        "resource_map",
+        "map",
+        {"layer": "existing_grid", "window": _DE},
+    ),
+)
+
 
 class SweepCase(NamedTuple):
     """One chart to draw over every corpus record: source, form and a query

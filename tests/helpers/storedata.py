@@ -1,0 +1,168 @@
+"""A synthetic dataset store for the store-backed input maps, written under
+the installed data dir: the pinned fork's files and one version of each kept
+dataset, every file made on demand (no binary fixtures).
+
+Checkable by design: the land cover is arable everywhere except an urban
+block around Kiel and an industrial one around Hamburg; the plant list is
+the demo run's plants in Germany plus two in Denmark; the prebuilt grid has a
+German 380 kV line with its own WKT, a German 220 kV line without one (the
+straight segment then), a German-Danish 400 kV line, a Danish-only line and a
+DC link to Sweden, its lengths in metres; the capacity factor per cell rises
+from west to east onshore and is flat at sea.
+"""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import xarray as xr
+from pyproj import Transformer
+
+from tests.helpers.datasets import seed_pinned, write_dataset
+from tests.helpers.rundata import PLANTS, XS, YS
+
+__all__ = ["CUTOUT", "DK_PLANTS", "write_demo_store"]
+
+CUTOUT = "europe-2013-sarah3-era5"
+# CORINE grid codes: 1 continuous urban, 3 industrial or commercial, 12 arable.
+URBAN, INDUSTRIAL, ARABLE = 1, 3, 12
+KIEL = (10.13, 54.32)
+HAMBURG = (9.99, 53.55)
+DK_PLANTS = [
+    ("Esbjerg", "Hard Coal", "Steam Turbine", "CHP", 400.0, 1992, 55.47, 8.45),
+    ("Aabenraa", "Natural Gas", "CCGT", "PP", 300.0, 2000, 55.04, 9.42),
+]
+_GRID_BUSES = [
+    # bus_id, voltage, x, y, country
+    ("b1", 380, 8.9, 54.6, "DE"),
+    ("b2", 380, 9.6, 54.3, "DE"),
+    ("b3", 220, 10.1, 54.4, "DE"),
+    ("b4", 400, 9.4, 55.0, "DK"),
+    ("b5", 400, 10.0, 55.2, "DK"),
+    ("b6", 400, 11.9, 55.3, "SE"),
+]
+
+
+def _wkt(*points: tuple[float, float]) -> str:
+    return "'LINESTRING (" + ", ".join(f"{x} {y}" for x, y in points) + ")'"
+
+
+def _corine(path: Path) -> None:
+    import rasterio
+    from rasterio.transform import from_origin
+
+    to_metres = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
+    xs, ys = to_metres.transform([6.5, 12.5, 6.5, 12.5], [52.8, 52.8, 55.8, 55.8])
+    res = 1000.0
+    left, top = min(xs) - res, max(ys) + res
+    width = int((max(xs) - left) / res) + 2
+    height = int((top - min(ys)) / res) + 2
+    data = np.full((height, width), ARABLE, dtype=np.uint8)
+    for (lon, lat), code in ((KIEL, URBAN), (HAMBURG, INDUSTRIAL)):
+        mx, my = to_metres.transform(lon, lat)
+        col, row = int((mx - left) / res), int((top - my) / res)
+        data[row - 8 : row + 8, col - 8 : col + 8] = code
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=height,
+        width=width,
+        count=1,
+        dtype="uint8",
+        crs="EPSG:3035",
+        transform=from_origin(left, top, res, res),
+        nodata=0,
+    ) as dst:
+        dst.write(data, 1)
+
+
+def _plants() -> str:
+    rows = [(*p, "Germany") for p in PLANTS] + [(*p, "Denmark") for p in DK_PLANTS]
+    frame = pd.DataFrame(
+        rows,
+        columns=[
+            "Name", "Fueltype", "Technology", "Set", "Capacity", "DateIn",
+            "lat", "lon", "Country",
+        ],
+    )  # fmt: skip
+    return frame.to_csv(index_label="id")
+
+
+def _grid() -> dict[str, str]:
+    buses = ["bus_id,voltage,dc,symbol,under_construction,tags,x,y,country,geometry"]
+    buses += [
+        f"{b},{v},f,Substation,f,way/{i},{x},{y},{c},'POINT ({x} {y})'"
+        for i, (b, v, x, y, c) in enumerate(_GRID_BUSES)
+    ]
+    header = (
+        "line_id,bus0,bus1,voltage,i_nom,circuits,s_nom,r,x,b,length,"
+        "underground,under_construction,type,tags,geometry"
+    )
+    lines = [
+        header,
+        (
+            f"l1,b1,b2,380,2.58,1,1700.0,1,1,0,62000.0,f,f,t,way/1,"
+            f"{_wkt((8.9, 54.6), (9.2, 54.5), (9.6, 54.3))}"
+        ),
+        "l2,b2,b3,220,1.29,1,500.0,1,1,0,40000.0,f,f,t,way/2,",
+        (
+            f"l3,b2,b4,400,2.58,1,1800.0,1,1,0,80000.0,f,f,t,way/3,"
+            f"{_wkt((9.6, 54.3), (9.4, 55.0))}"
+        ),
+        (
+            f"l4,b4,b5,400,2.58,1,1800.0,1,1,0,45000.0,f,f,t,way/4,"
+            f"{_wkt((9.4, 55.0), (10.0, 55.2))}"
+        ),
+    ]
+    links = [
+        "link_id,bus0,bus1,voltage,p_nom,length,underground,under_construction,tags,geometry",
+        f"k1,b3,b6,450,600,250000.0,t,f,relation/9,{_wkt((10.1, 54.4), (11.9, 55.3))}",
+    ]
+    return {
+        "buses.csv": "\n".join(buses) + "\n",
+        "lines.csv": "\n".join(lines) + "\n",
+        "links.csv": "\n".join(links) + "\n",
+        "converters.csv": "converter_id,bus0,bus1,voltage,p_nom,geometry\n",
+        "transformers.csv": (
+            "transformer_id,bus0,bus1,voltage_bus0,voltage_bus1,s_nom,geometry\n"
+        ),
+    }
+
+
+def _cell_cf(tech: str, folder: Path) -> Path:
+    lon, _lat = np.meshgrid(XS, YS)
+    if tech.startswith("offwind"):
+        values = np.full(lon.shape, 0.42)
+    elif tech.startswith("solar"):
+        values = 0.10 + 0.002 * (lon - XS[0])
+    else:
+        values = 0.18 + 0.03 * (lon - XS[0])
+    path = folder / f"capacity_factor_{tech}.nc"
+    xr.DataArray(
+        values.astype("float32"),
+        coords={"y": YS, "x": XS},
+        dims=("y", "x"),
+        name="capacity_factor",
+    ).to_netcdf(path)
+    return path
+
+
+def write_demo_store() -> None:
+    """Seed the pinned files and write one version of every kept dataset."""
+    seed_pinned()
+    with tempfile.TemporaryDirectory() as scratch:
+        folder = Path(scratch)
+        _corine(folder / "corine.tif")
+        write_dataset(
+            "corine", "v18_5", {"corine.tif": (folder / "corine.tif").read_bytes()}
+        )
+        techs = ("onwind", "offwind-ac", "offwind-dc", "offwind-float", "solar")
+        paths = [_cell_cf(t, folder) for t in (*techs, "solar-hsat")]
+        cf = {p.name: p.read_bytes() for p in paths}
+        write_dataset("cell_capacity_factor", CUTOUT, cf, origin="backend:z3")
+    write_dataset("powerplants", "0.8.1", {"powerplants.csv": _plants().encode()})
+    write_dataset("osm", "0.7", {k: v.encode() for k, v in _grid().items()})

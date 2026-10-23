@@ -42,6 +42,7 @@ from pypsa_app.backend.services.datasets.versions import (
     PinnedDefaults,
     archive_url,
     pinned_defaults,
+    resolve_version,
 )
 from pypsa_app.backend.services.runs.backends_file import load_backends_file
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
@@ -113,25 +114,6 @@ def configured_remotes() -> list[Remote]:
         SlurmRemote(name=spec.name, backend=SlurmSshComputeBackend.from_spec(spec))
         for spec in load_backends_file(settings.backends_file_path)
     ]
-
-
-def resolve_version(
-    spec: DatasetSpec, version: str | None, defaults: PinnedDefaults
-) -> str:
-    """The version to fetch: the one asked for, else the pinned default (the
-    default cutout for a synthetic dataset)."""
-    if version:
-        return version
-    if spec.synthetic:
-        if not defaults.default_cutout:
-            msg = "the pinned workflow names no default cutout"
-            raise DatasetError(msg)
-        return defaults.default_cutout
-    row = defaults.versions.get(spec.name)
-    if row is None:
-        msg = f"the pinned workflow names no version of {spec.title}"
-        raise DatasetError(msg)
-    return row.version
 
 
 def _sha256(path: Path) -> str:

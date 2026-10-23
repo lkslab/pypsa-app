@@ -1680,7 +1680,9 @@
    "ac220": "#2e7d32",
    "dc": "#6a1b9a",
    "gridLine": "#4d5865",
-   "gridLink": "#8e6bbf"
+   "gridLink": "#8e6bbf",
+   "urban": "#c8553d",
+   "industrial": "#5b4a8a"
   },
   "ramps": {
    "onwind": ["#dbe6f6", "#a9c3ea", "#6f97d6", "#3b6cc0", "#173f86"],
@@ -1771,7 +1773,9 @@
    "ac220": "#5fb366",
    "dc": "#b07ad0",
    "gridLine": "#a9b5c1",
-   "gridLink": "#b79be0"
+   "gridLink": "#b79be0",
+   "urban": "#e07a63",
+   "industrial": "#9b87d1"
   },
   "ramps": {
    "onwind": ["#1f3350", "#2a4f7f", "#3f73b3", "#6b9fe0", "#a9c8f5"],

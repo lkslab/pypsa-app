@@ -26,7 +26,7 @@ import httpx
 import yaml
 
 from pypsa_app.backend.services.datasets.errors import DatasetError
-from pypsa_app.backend.services.datasets.registry import DATASETS
+from pypsa_app.backend.services.datasets.registry import DATASETS, DatasetSpec
 from pypsa_app.backend.services.datasets.store import store_root
 from pypsa_app.backend.workflows.profile import WorkflowProfile, get_profile
 
@@ -40,6 +40,7 @@ __all__ = [
     "parse_defaults",
     "parse_versions",
     "pinned_defaults",
+    "resolve_version",
     "select_version",
 ]
 
@@ -155,6 +156,25 @@ def archive_url(row: VersionRow, file_name: str, archive_files: tuple[str, ...])
     if last in archive_files:
         base = base.rsplit("/", 1)[0]
     return f"{base}/{file_name}"
+
+
+def resolve_version(
+    spec: DatasetSpec, version: str | None, defaults: PinnedDefaults
+) -> str:
+    """The version to fetch: the one asked for, else the pinned default (the
+    default cutout for a synthetic dataset)."""
+    if version:
+        return version
+    if spec.synthetic:
+        if not defaults.default_cutout:
+            msg = "the pinned workflow names no default cutout"
+            raise DatasetError(msg)
+        return defaults.default_cutout
+    row = defaults.versions.get(spec.name)
+    if row is None:
+        msg = f"the pinned workflow names no version of {spec.title}"
+        raise DatasetError(msg)
+    return row.version
 
 
 Fetch = Callable[[str], str]

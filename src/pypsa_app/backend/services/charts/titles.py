@@ -21,6 +21,10 @@ _LAYERS = {
     "grid": "The grid the model starts from",
     "plants_on_grid": "Plants on the grid",
     "potential": "Potential by region, {tech}",
+    "built_up": "Built-up land",
+    "cell_capacity_factor": "Capacity factor per weather cell, {tech}",
+    "existing_plants": "Existing power plants",
+    "existing_grid": "The transmission grid today",
 }
 TECH_NAMES = {
     "onwind": "onshore wind",
