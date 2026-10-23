@@ -248,3 +248,43 @@ async def test_suppressing_the_ref_keeps_the_board_entry(
     )
     assert committed.ref is None
     assert committed.entries
+
+
+async def test_a_mention_on_the_next_turn_is_an_outcome_on_the_fired_entry(
+    engine_db: Session, project: Project, path: str, session: AgentSession
+) -> None:
+    first = await rank_and_commit(
+        RankRequest(
+            project_id=project.id,
+            mode="turn",
+            session_id=session.id,
+            decider=_Decider(level=4, pick="f1"),
+            provider="emulation",
+            constants=RELAXED,
+        )
+    )
+    assert first.ref is not None
+
+    class _Mentioning(_Decider):
+        async def __call__(
+            self, state: str, questions: dict[str, Any]
+        ) -> DecisionResponse:
+            response = await super().__call__(state, questions)
+            if "mention" in questions:
+                response.answers["mention"] = NoulAnswer(type="noul", p_yes=0.9)
+            return response
+
+    second = await rank_and_commit(
+        RankRequest(
+            project_id=project.id,
+            mode="turn",
+            session_id=session.id,
+            decider=_Mentioning(level=0),
+            provider="emulation",
+        )
+    )
+    assert second.entries == []
+    decision = engine_db.get(FigureDecision, first.decision_id)
+    assert decision is not None
+    engine_db.refresh(decision)
+    assert "mentioned" in decision.outcome[str(first.ref.id)]

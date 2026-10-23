@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +20,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.referee.specs import settled_entries
+from pypsa_app.backend.schemas.decision import NoulAnswer
 from pypsa_app.backend.services.agent.figures.candidates import build_candidates
 from pypsa_app.backend.services.agent.figures.context import read_plan_inputs
 from pypsa_app.backend.services.agent.figures.digest import DigestInputs, build_digest
@@ -33,6 +35,7 @@ from pypsa_app.backend.services.agent.figures.gate import (
 from pypsa_app.backend.services.agent.figures.log import (
     FiredEntry,
     mark_ignored,
+    record_outcome,
     write_decision,
 )
 from pypsa_app.backend.services.agent.figures.questions import build_questions
@@ -58,11 +61,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# A `mention` answer at or above this is the user referring to the figure.
+MENTION_THRESHOLD = 0.5
+
 __all__ = [
     "Committed",
     "Plan",
     "RankRequest",
     "commit_figures",
+    "commit_plan",
     "plan_figures",
     "rank_and_commit",
 ]
@@ -271,6 +278,21 @@ async def plan_figures(request: RankRequest) -> Plan:
     )
 
 
+def _note_mention(db: Session, project: Project, plan: Plan) -> None:
+    """A yes to the `mention` question is an outcome on the previous
+    decision's entries: the user referred to them."""
+    answer = (plan.answers or {}).get("mention")
+    if not isinstance(answer, NoulAnswer) or answer.p_yes < MENTION_THRESHOLD:
+        return
+    if plan.inputs is None:
+        return
+    for entry_id in plan.inputs.history.previous_entry_ids:
+        try:
+            record_outcome(db, project.id, uuid.UUID(entry_id), "mentioned")
+        except ValueError:
+            continue
+
+
 def commit_figures(
     db: Session, project: Project, plan: Plan, *, suppress_ref: bool = False
 ) -> Committed:
@@ -279,6 +301,7 @@ def commit_figures(
     the reply already drew figures itself)."""
     request = plan.request
     if request.session_id is not None:
+        _note_mention(db, project, plan)
         mark_ignored(db, request.session_id)
     origin: ChartOrigin = "seeded" if request.mode == "seed" else "ranked"
     entries: list[NetworkChart] = []
@@ -322,7 +345,8 @@ def commit_figures(
     return Committed(entries=entries, ref=ref, decision_id=decision.id)
 
 
-def _commit(plan: Plan, *, suppress_ref: bool) -> Committed:
+def commit_plan(plan: Plan, *, suppress_ref: bool = False) -> Committed:
+    """`commit_figures` on a session of its own, the entries detached."""
     with new_session() as db:
         project = _project(db, plan.request.project_id)
         committed = commit_figures(db, project, plan, suppress_ref=suppress_ref)
@@ -337,4 +361,4 @@ async def rank_and_commit(
 ) -> Committed:
     """`plan_figures` then `commit_figures` on a session of its own."""
     plan = await plan_figures(request)
-    return await asyncio.to_thread(_commit, plan, suppress_ref=suppress_ref)
+    return await asyncio.to_thread(commit_plan, plan, suppress_ref=suppress_ref)

@@ -75,6 +75,8 @@ class History:
     """Fired entries in the session that got no outcome."""
     previous_fired: tuple[str, ...]
     """The titles the latest decision fired, for the `mention` question."""
+    previous_entry_ids: tuple[str, ...] = ()
+    """The entry ids the latest decision fired, for the `mentioned` outcome."""
 
 
 def _answer_dump(answer: DecisionAnswer | None) -> dict[str, Any] | None:
@@ -214,6 +216,7 @@ def session_history(db: Session, session_id: UUID) -> History:
     rows = _session_rows(db, session_id)
     since: int | None = None
     previous: tuple[str, ...] = ()
+    previous_ids: tuple[str, ...] = ()
     for index, row in enumerate(rows):
         if row.fired:
             since = index
@@ -221,6 +224,7 @@ def session_history(db: Session, session_id: UUID) -> History:
                 previous = tuple(
                     str(f.get("title", "")) for f in row.fired if isinstance(f, dict)
                 )
+                previous_ids = tuple(_fired_ids(row))
             break
     ignored = sum(
         1
@@ -233,6 +237,7 @@ def session_history(db: Session, session_id: UUID) -> History:
         turns_since_figure=since,
         ignored=ignored,
         previous_fired=previous,
+        previous_entry_ids=previous_ids,
     )
 
 
