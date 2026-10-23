@@ -60,12 +60,15 @@ type Definition = Callable[[RecordProfile, str], ChartDefinition]
 
 @dataclass(frozen=True)
 class Plot:
-    """One catalogue plot: its number and name on #412, the source and form
-    that draw it, and the rules over the profile."""
+    """One catalogue plot: its number, name and role on #412, the source and
+    form that draw it, and the rules over the profile."""
 
     number: int
     slug: str
     name: str
+    role: str
+    """One sentence on what the plot answers, the line the agent and the
+    Results board show beside its name."""
     source: Source
     form: str
     applies: Callable[[RecordProfile], str | None]
@@ -339,6 +342,8 @@ PLOTS: Final[tuple[Plot, ...]] = (
         1,
         "01-energy-flow-graph",
         "Energy flow between carriers",
+        "Which carriers the network converts into which, and how much flows "
+        "between them.",
         "conversion_graph",
         "conversion_graph",
         _graph_applies,
@@ -348,6 +353,7 @@ PLOTS: Final[tuple[Plot, ...]] = (
         2,
         "02-annual-energy-flows",
         "Annual energy flows",
+        "How much energy each carrier supplies over the year and where it ends up.",
         "sankey",
         "sankey",
         _solved,
@@ -357,6 +363,7 @@ PLOTS: Final[tuple[Plot, ...]] = (
         3,
         "03-emissions-by-source",
         "Emissions by source",
+        "Which sources emit how much CO2 over the year, and what removes it.",
         "emissions",
         "emissions",
         _emissions_applies,
@@ -366,6 +373,7 @@ PLOTS: Final[tuple[Plot, ...]] = (
         4,
         "04-energy-balance-week",
         "Energy balance, one week",
+        "How electricity supply and demand balance hour by hour in one week.",
         "statistics",
         "area",
         _week_applies,
@@ -375,6 +383,7 @@ PLOTS: Final[tuple[Plot, ...]] = (
         5,
         "05-energy-balance-horizon",
         "Energy balance, whole horizon",
+        "How the electricity balance shifts across the whole horizon.",
         "statistics",
         "area",
         _balance_applies,
@@ -384,6 +393,7 @@ PLOTS: Final[tuple[Plot, ...]] = (
         6,
         "06-cost-treemap",
         "System cost treemap",
+        "Where the system cost goes, by sector and technology.",
         "cost_treemap",
         "cost_treemap",
         _treemap_applies,
@@ -393,6 +403,7 @@ PLOTS: Final[tuple[Plot, ...]] = (
         7,
         "07-commodity-prices",
         "Commodity prices",
+        "What each carrier costs on average where it is consumed.",
         "statistics",
         "bar",
         _prices_applies,
@@ -402,6 +413,8 @@ PLOTS: Final[tuple[Plot, ...]] = (
         8,
         "08-fuel-prices",
         "Exogenous fuel prices",
+        "What the model paid for the fuels it does not decide: oil, gas, coal, "
+        "biomass, uranium.",
         "resource_map",
         "map",
         _not_built,
@@ -411,6 +424,7 @@ PLOTS: Final[tuple[Plot, ...]] = (
         9,
         "09-price-duration-curve",
         "Electricity price duration curve",
+        "How often electricity is cheap, expensive or at zero price over the year.",
         "statistics",
         "duration_curve",
         _balance_applies,
@@ -420,6 +434,8 @@ PLOTS: Final[tuple[Plot, ...]] = (
         10,
         "10-price-by-region",
         "Electricity price by region",
+        "Where electricity is expensive and where it is cheap across the model "
+        "regions.",
         "capacity_map",
         "capacity_map",
         _not_built,
@@ -429,6 +445,8 @@ PLOTS: Final[tuple[Plot, ...]] = (
         11,
         "11-technology-assumptions",
         "Technology assumptions",
+        "What each technology was assumed to cost, how long it lasts and how well "
+        "it converts.",
         "resource_map",
         "map",
         _not_built,
@@ -438,6 +456,7 @@ PLOTS: Final[tuple[Plot, ...]] = (
         12,
         "12-storage-dispatch",
         "Storage dispatch and state of charge",
+        "When storage charges and discharges, and how full it is over time.",
         "dispatch",
         "storage",
         _storage_applies,
@@ -447,6 +466,7 @@ PLOTS: Final[tuple[Plot, ...]] = (
         13,
         "13-generator-dispatch",
         "Generator dispatch",
+        "How one generator runs against its capacity over time.",
         "dispatch",
         "generator",
         _generator_applies,

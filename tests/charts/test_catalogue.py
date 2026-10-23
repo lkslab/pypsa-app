@@ -242,3 +242,9 @@ def test_every_definition_over_a_fixture_validates(
     assert any(e.definition is not None for e in entries)
     for entry in entries:
         assert (entry.definition is None) == (entry.skipped is not None)
+
+
+def test_every_plot_has_a_role_sentence() -> None:
+    roles = [p.role for p in PLOTS]
+    assert all(r and r[0].isupper() and r.endswith(".") for r in roles)
+    assert len(set(roles)) == len(roles)
