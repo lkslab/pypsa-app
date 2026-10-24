@@ -33,7 +33,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
         node-version: 22
         cache: npm
@@ -106,7 +106,7 @@ jobs:
         fetch-depth: 0   # Needed for setuptools_scm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -121,7 +121,7 @@ jobs:
         key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
 
     # The generate-schema-types hook runs npx.
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
         node-version: 22
 
@@ -167,7 +167,7 @@ jobs:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -256,7 +256,7 @@ jobs:
         fetch-depth: 0   # Needed for setuptools_scm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -289,7 +289,7 @@ jobs:
 
     - name: Upload benchmark results
       if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: benchmark-results
         path: .pytest_cache/d/benchmarks/results.json
@@ -311,7 +311,7 @@ jobs:
     - uses: ./.github/actions/enable-kvm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -366,7 +366,7 @@ jobs:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -374,7 +374,7 @@ jobs:
     # Node is needed before `make test-stack-up`, not after. That target runs
     # `npm ci` + `npx vite build` in frontend/app, because the built SPA is
     # gitignored and bind-mounted into the api container.
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
         node-version: 22
         cache: npm
@@ -478,7 +478,7 @@ jobs:
     - uses: ./.github/actions/enable-kvm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -486,7 +486,7 @@ jobs:
     # Node is needed before `make test-stack-up`, not after. That target runs
     # `npm ci` + `npx vite build` in frontend/app, because the built SPA is
     # gitignored and bind-mounted into the api container.
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
         node-version: 22
         cache: npm
@@ -566,7 +566,7 @@ jobs:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+      uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -574,7 +574,7 @@ jobs:
     # Node is needed before `make test-stack-up`, not after. That target runs
     # `npm ci` + `npx vite build` in frontend/app, because the built SPA is
     # gitignored and bind-mounted into the api container.
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
         node-version: 22
         cache: npm
