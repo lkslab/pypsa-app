@@ -1,9 +1,7 @@
-"""Admin backend management through HTTP, and the registry underneath it.
+"""Admin backend management through HTTP.
 
 test_admin_authorization.py pins what unauthorized callers get; this covers what
 an admin can do: list and inspect backends, and manage a backend's allowlist.
-The registry unit tests cover the register/lookup/require contract the routes
-and the run paths both lean on.
 """
 
 import logging
@@ -15,10 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
-from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from tests.helpers.users import add_user
 
 
@@ -186,30 +181,3 @@ def test_put_allowlist_unknown_user_is_404_and_unchanged(
 
     unchanged = client.get(f"/admin/backends/{backend.id}")
     assert unchanged.json()["allowlist_user_ids"] == [str(alice.id)]
-
-
-# --- registry unit --------------------------------------------------------
-
-
-def test_registry_registers_and_returns_a_backend(app: FastAPI) -> None:
-    registry = BackendRegistry()
-    row = ComputeBackendRow(id=uuid.uuid4(), name="local", type=BackendType.LOCAL)
-
-    registry.register(row)
-
-    assert isinstance(registry.get_backend(row.id), LocalComputeBackend)
-    assert registry.get_name(row.id) == "local"
-
-
-def test_registry_get_backend_is_none_for_unknown_or_none_id() -> None:
-    registry = BackendRegistry()
-
-    assert registry.get_backend(None) is None
-    assert registry.get_backend(uuid.uuid4()) is None
-
-
-def test_registry_require_backend_raises_unavailable_when_missing() -> None:
-    registry = BackendRegistry()
-
-    with pytest.raises(UnavailableError):
-        registry.require_backend(uuid.uuid4())

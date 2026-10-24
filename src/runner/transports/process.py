@@ -8,15 +8,19 @@ import os
 import shutil
 import signal
 import subprocess
+import time
 from pathlib import Path
 
+from runner import control
 from runner.transport import CommandResult, Transport, TransportError
 
 
 class ProcessTransport(Transport):
     """Executes everything as a subprocess of the current machine."""
 
-    def __init__(self) -> None:
+    def __init__(self, launch_timeout: float) -> None:
+        # How long a launched run may lack a pid file before it reads as never started.
+        self._launch_timeout = launch_timeout
         # Detached runs we spawned, kept so we can reap them. An unreaped
         # child lingers as a zombie whose group leader still answers
         # `killpg(.., 0)`, masking a killed run as alive (see `_signal`).
@@ -118,11 +122,26 @@ class ProcessTransport(Transport):
 
         return await asyncio.to_thread(_list)
 
+    async def age(self, path: str) -> float | None:
+        def _age() -> float | None:
+            try:
+                return time.time() - Path(path).stat().st_mtime
+            except FileNotFoundError:
+                return None
+
+        return await asyncio.to_thread(_age)
+
     async def is_alive(self, job_id: str, workdir: str) -> bool:
         pid = await self.read_pid(job_id, workdir)
         if pid is None:
-            return False
+            return await self._launching(job_id, workdir)
         return await self._signal(pid, 0)
+
+    async def _launching(self, job_id: str, workdir: str) -> bool:
+        """Whether `run.sh` is young enough that its pid file may still appear."""
+        marker = str(control.control_file(workdir, job_id, control.RUN_SCRIPT))
+        age = await self.age(marker)
+        return age is not None and age < self._launch_timeout
 
     async def terminate(
         self, job_id: str, workdir: str, *, force: bool = False
@@ -153,6 +172,6 @@ class ProcessTransport(Transport):
     async def remove_tree(self, path: str) -> None:
         await asyncio.to_thread(shutil.rmtree, path, ignore_errors=True)
 
-    async def probe(self) -> bool:
+    async def probe(self) -> str | None:
         """Local execution is always reachable."""
-        return True
+        return None

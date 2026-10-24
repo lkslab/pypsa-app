@@ -277,7 +277,7 @@ Boot never probes a configured backend: a `slurm-ssh` entry gets its `compute_ba
 row from the file alone, appears in `GET /api/v1/runs/backends`, and a user with access to it
 can create a run against it, whether or not the login node is actually reachable right now.
 That run is accepted and queued; it only fails once the run job actually reaches the host,
-and its first ssh call (a control-file `stat`) fails instead. `GET /health`'s `checks["exec_host"]`
+and its first ssh call fails instead: the `$HOME` probe under the default `~`-rooted `remote_root`, or the control-file `stat` for an absolute root. `GET /health`'s `checks["exec_host"]`
 probes the exec host and reports its runtime (detail `unsafe-process` or `microvm <digest>`;
 `EXEC_RUNTIME`, pinned to `unsafe-process` in local mode, where it is not probed), not a probe of any backend -- a lying config fails the run
 itself, not this check.

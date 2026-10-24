@@ -24,6 +24,7 @@ their dereferenced hub copies.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -226,6 +227,66 @@ class SlurmSshComputeBackend:
         """
         return cls(spec, SshSession(spec, _ssh_control_root()))
 
+    @property
+    def image_digest(self) -> None:
+        return None
+
+    async def start(self) -> None:
+        """Nothing to start, every call opens its own ssh round trip."""
+
+    async def stop(self) -> None:
+        """Nothing to stop."""
+
+    async def ensure_env(self, workdir: str) -> None:
+        """The wrapper's setup fragment installs the environment on the cluster."""
+
+    async def create(
+        self, job_id: str, spec: JobCreate
+    ) -> tuple[JobStatusResponse, bool]:
+        return await asyncio.to_thread(self._create_sync, job_id, spec)
+
+    async def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+        return await asyncio.to_thread(self._status_sync, job_id, workdir)
+
+    async def tail(
+        self,
+        job_id: str,
+        workdir: str,
+        stream: Stream,
+        offset: int,
+        limit: int = 65536,
+    ) -> TailResponse:
+        return await asyncio.to_thread(
+            self._tail_sync, job_id, workdir, stream, offset, limit
+        )
+
+    async def workdir_relative(self, workdir: str, path: str) -> str | None:
+        return await asyncio.to_thread(self._workdir_relative_sync, workdir, path)
+
+    async def read_workdir_tail(
+        self, workdir: str, path: str, limit: int
+    ) -> str | None:
+        return await asyncio.to_thread(
+            self._read_workdir_tail_sync, workdir, path, limit
+        )
+
+    async def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
+        return await asyncio.to_thread(self._cancel_sync, job_id, workdir)
+
+    async def delete(self, job_id: str, workdir: str) -> None:
+        await asyncio.to_thread(self._delete_sync, job_id, workdir)
+
+    async def health(self) -> HealthResponse:
+        return await asyncio.to_thread(self._health_sync)
+
+    async def collect(
+        self, job_id: str, workdir: str, pull: list[str] | None
+    ) -> CollectResult:
+        return await asyncio.to_thread(self._collect_sync, job_id, workdir, pull)
+
+    async def resolve_profile(self) -> ProfileResources:
+        return await asyncio.to_thread(self._resolve_profile_sync)
+
     def _resolve_remote(self, path: str) -> str:
         """`path` with a leading `~` replaced by the login node's `$HOME`.
 
@@ -328,7 +389,7 @@ class SlurmSshComputeBackend:
             excludes.append(f"/{escape_pattern(path)}")
         return excludes
 
-    def resolve_profile(self) -> ProfileResources:
+    def _resolve_profile_sync(self) -> ProfileResources:
         """Find the Snakemake profile on the login node and read its resources.
 
         A missing or unparsable profile is a 422.
@@ -407,7 +468,7 @@ class SlurmSshComputeBackend:
             if not name or name == job_id:
                 continue
             try:
-                sibling = self.status(name, workdir)
+                sibling = self._status_sync(name, workdir)
             except NotFoundError:
                 continue
             if sibling.state == "running":
@@ -439,14 +500,14 @@ class SlurmSshComputeBackend:
             if exclude_from is not None:
                 exclude_from.unlink(missing_ok=True)
 
-    def create(
-        self, job_id: str, spec: JobCreate, keep: list[str]
-    ) -> JobStatusResponse:
+    def _create_sync(
+        self, job_id: str, spec: JobCreate
+    ) -> tuple[JobStatusResponse, bool]:
         """Resolve the profile, mirror the workdir, push control files and launch.
 
         Idempotent on `job_id`. A mirror whose control directory already has
         `run.sh` is never re-pushed or re-launched, its current `status` is
-        returned instead.
+        returned instead with `created` false.
         """
         require_valid_job_id(job_id)
         workdir = spec.workdir_path
@@ -473,10 +534,10 @@ class SlurmSshComputeBackend:
 
         marker = str(rctl / control.RUN_SCRIPT)
         if self._session.file_size(marker) is not None:
-            return self.status(job_id, workdir)
+            return self._status_sync(job_id, workdir), False
 
         self._check_no_live_siblings(workdir, job_id)
-        resources = self.resolve_profile()
+        resources = self._resolve_profile_sync()
 
         sha_result = run_git(["rev-parse", "HEAD"], cwd=Path(workdir), check=False)
         status_result = run_git(
@@ -495,7 +556,7 @@ class SlurmSshComputeBackend:
                 f"mkdir -p {shlex.quote(mirror)} {shlex.quote(str(rctl))}",
                 timeout=_CONTROL_TIMEOUT,
             )
-            self._push_workdir(workdir, mirror, job_id, keep)
+            self._push_workdir(workdir, mirror, job_id, spec.keep)
 
             hctl_path.mkdir(parents=True, exist_ok=True)
             (hctl_path / control.GIT_FILE).write_text(
@@ -554,7 +615,7 @@ class SlurmSshComputeBackend:
             msg = f"controller never started on {self._spec.host}"
             raise UnavailableError(msg)
 
-        return self.status(job_id, workdir)
+        return self._status_sync(job_id, workdir), True
 
     def _derive_state(self, stdout: str) -> tuple[JobState, int | None, str | None]:
         """Parse `status`'s combined probe output into a state and exit code.
@@ -600,7 +661,7 @@ class SlurmSshComputeBackend:
         data = json.loads(git_file.read_text())
         return data.get("sha"), data.get("dirty")
 
-    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+    def _status_sync(self, job_id: str, workdir: str) -> JobStatusResponse:
         """This run's current state, one `ssh` round trip to the login node."""
         require_valid_job_id(job_id)
         require_valid_workdir(workdir)
@@ -639,7 +700,7 @@ class SlurmSshComputeBackend:
             git_dirty=git_dirty,
         )
 
-    def tail(
+    def _tail_sync(
         self,
         job_id: str,
         workdir: str,
@@ -650,7 +711,7 @@ class SlurmSshComputeBackend:
         """One chunk of `stream`, cut at the last newline unless the job has exited."""
         require_valid_job_id(job_id)
         require_valid_workdir(workdir)
-        current = self.status(job_id, workdir)
+        current = self._status_sync(job_id, workdir)
         exited = current.state == "exited"
 
         mirror = self.mirror(workdir)
@@ -673,7 +734,7 @@ class SlurmSshComputeBackend:
             exited=exited,
         )
 
-    def workdir_relative(self, workdir: str, path: str) -> str | None:
+    def _workdir_relative_sync(self, workdir: str, path: str) -> str | None:
         """`path` relative to the mirror, also from a symlink-resolved prefix.
 
         An absolute path outside the mirror still maps when it contains the
@@ -693,7 +754,9 @@ class SlurmSshComputeBackend:
                 return PurePosixPath(*parts[index + 1 :]).as_posix()
         return None
 
-    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+    def _read_workdir_tail_sync(
+        self, workdir: str, path: str, limit: int
+    ) -> str | None:
         """The last `limit` bytes of a regular file under the workdir's mirror."""
         require_valid_workdir(workdir)
         resolved = contained_path(self.mirror(workdir), path)
@@ -705,14 +768,14 @@ class SlurmSshComputeBackend:
         raw = self._session.read_range(resolved, max(0, size - limit), limit)
         return raw.decode("utf-8", errors="replace")
 
-    def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
+    def _cancel_sync(self, job_id: str, workdir: str) -> JobStatusResponse:
         """Terminate the run's scheduler jobs and process group, escalating
         to a forced kill if needed. A no-op, returning the current status,
         when the job already exited.
         """
         require_valid_job_id(job_id)
         require_valid_workdir(workdir)
-        current = self.status(job_id, workdir)
+        current = self._status_sync(job_id, workdir)
         if current.state == "exited":
             return current
 
@@ -761,15 +824,15 @@ class SlurmSshComputeBackend:
         self._session.run(
             f"touch {shlex.quote(cancelled_path)}", timeout=_CONTROL_TIMEOUT
         )
-        return self.status(job_id, workdir)
+        return self._status_sync(job_id, workdir)
 
-    def delete(self, job_id: str, workdir: str) -> None:
+    def _delete_sync(self, job_id: str, workdir: str) -> None:
         """Cancel if still live, then remove the remote and hub control directories."""
         require_valid_job_id(job_id)
         require_valid_workdir(workdir)
-        current = self.status(job_id, workdir)
+        current = self._status_sync(job_id, workdir)
         if current.state != "exited":
-            self.cancel(job_id, workdir)
+            self._cancel_sync(job_id, workdir)
 
         mirror = self.mirror(workdir)
         rctl = control.control_dir(mirror, job_id)
@@ -778,14 +841,13 @@ class SlurmSshComputeBackend:
         self._session.run(f"rm -rf {shlex.quote(str(rctl))}", timeout=_CONTROL_TIMEOUT)
         shutil.rmtree(hctl, ignore_errors=True)
 
-    def health(self) -> HealthResponse:
+    def _health_sync(self) -> HealthResponse:
         """Transport reachability plus a lightweight `sinfo` probe.
 
         Never raises. An unreachable login node, or one whose `sinfo` times
         out or otherwise fails at the transport level, is reported as
-        `degraded` rather than escaping as an `UnavailableError` -- the run flow's
-        own `_backend_runtime` calls this after a run finishes, and a
-        stalled `slurmctld` must not fail that reporting.
+        `degraded` rather than escaping as an `UnavailableError`, and a
+        stalled `slurmctld` must not fail a caller that only reports it.
         """
         transport = self._probe_step("true", timeout=PROBE_TIMEOUT)
         if transport is not None:
@@ -815,7 +877,7 @@ class SlurmSshComputeBackend:
             return None
         return result.stderr.strip() or f"{command} failed"
 
-    def collect(
+    def _collect_sync(
         self,
         job_id: str,
         workdir: str,

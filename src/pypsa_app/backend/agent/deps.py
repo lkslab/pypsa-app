@@ -22,7 +22,6 @@ from pypsa_app.backend.schemas.turn import (
     MonitorContext,
     ProjectDirInfo,
 )
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.envstore import DisabledEnvs, EnvSurface
 from runner.percall.executor import Executor, LocalExecutor
 from runner.percall.models import ExecConfig
@@ -79,7 +78,6 @@ class TurnDeps:
     project_id: uuid.UUID
     session_id: uuid.UUID
     message_id: uuid.UUID
-    registry: BackendRegistry
     exec_config: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     instructions: str | None = None

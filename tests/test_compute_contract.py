@@ -16,8 +16,6 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
-import threading
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -46,7 +44,7 @@ from tests.helpers.slurm_shim import write_slurm_profile, write_slurm_shims
 from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
     from pypsa_app.backend.services.runs.compute import ComputeBackend
     from runner.models import JobStatusResponse
@@ -135,36 +133,31 @@ def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend
 
 
 @pytest.fixture
-def make_backend(
+async def make_backend(
     kind: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
-) -> Iterator[Callable[..., ComputeBackend]]:
-    teardowns: list[Callable[[], None]] = []
+) -> AsyncIterator[Callable[..., Awaitable[ComputeBackend]]]:
+    teardowns: list[Callable[[], Awaitable[None]]] = []
 
-    def _http_backend(shell: ShellBackend) -> ComputeBackend:
+    async def _http_backend(shell: ShellBackend) -> ComputeBackend:
         """`LocalComputeBackend` over the exec-host app."""
         host = exec_host_over_asgi(
             shell,
             ProcessRuntime(),
             exec_host_settings(tmp_path),
         )
-        # The client must run on the backend's loop, so enter the lifespan there.
-        loop = asyncio.new_event_loop()
-        client = loop.run_until_complete(host.__aenter__())
-        backend = LocalComputeBackend(client)
-        backend._loop.close()
-        backend._loop = loop
+        # The client must run on the test's loop, so enter the lifespan there.
+        client = await host.__aenter__()
 
-        def _teardown() -> None:
-            loop.run_until_complete(host.__aexit__(None, None, None))
-            loop.close()
+        async def _teardown() -> None:
+            await host.__aexit__(None, None, None)
 
         teardowns.append(_teardown)
-        return backend
+        return LocalComputeBackend(client)
 
-    def _make(**pixi_kwargs: object) -> ComputeBackend:
+    async def _make(**pixi_kwargs: object) -> ComputeBackend:
         if kind == "slurm":
             pixi_dir = Path(pixi_binary_path(str(tmp_path / "remote"))).parent
             pixi_dir.mkdir(parents=True, exist_ok=True)
@@ -178,7 +171,7 @@ def make_backend(
             shell = _microvm_shell(
                 tmp_path, pixi, request.getfixturevalue("guest_image")
             )
-            return _http_backend(shell)
+            return await _http_backend(shell)
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
@@ -190,172 +183,185 @@ def make_backend(
             pixi=layout,
         )
         envs = EnvStore(layout, LocalExecutor(), config.pixi_path)
-        shell = ShellBackend(ProcessTransport(), config, envs)
+        shell = ShellBackend(ProcessTransport(10.0), config, envs)
         if kind == "http":
-            return _http_backend(shell)
+            return await _http_backend(shell)
         return LocalComputeBackend(shell)
 
     yield _make
     for teardown in reversed(teardowns):
-        teardown()
+        await teardown()
 
 
-def _wait_for_exit(
+async def _wait_for_exit(
     backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float = 10.0
 ) -> JobStatusResponse:
-    status = backend.status(job_id, workdir)
+    status = await backend.status(job_id, workdir)
     elapsed = 0.0
     while status.state != "exited" and elapsed < timeout_s:
-        time.sleep(0.1)
+        await asyncio.sleep(0.1)
         elapsed += 0.1
-        status = backend.status(job_id, workdir)
+        status = await backend.status(job_id, workdir)
     assert status.state == "exited", f"job never exited in time: {status}"
     return status
 
 
-def test_create_then_status_reaches_exited_with_console_tail(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def _wait_for_running(
+    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float = 10.0
 ) -> None:
-    backend = make_backend(lines=["line one", "line two"], sleep=0.2)
+    status = await backend.status(job_id, workdir)
+    elapsed = 0.0
+    while status.state != "running" and elapsed < timeout_s:
+        await asyncio.sleep(0.1)
+        elapsed += 0.1
+        status = await backend.status(job_id, workdir)
+    assert status.state == "running", f"job never started in time: {status}"
 
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    final = _wait_for_exit(backend, JOB_ID, str(workdir))
+
+async def test_create_then_status_reaches_exited_with_console_tail(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+) -> None:
+    backend = await make_backend(lines=["line one", "line two"], sleep=0.2)
+
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    final = await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     assert final.exit_code == 0
-    tail = backend.tail(JOB_ID, str(workdir), "console", 0)
+    tail = await backend.tail(JOB_ID, str(workdir), "console", 0)
     assert "line one" in tail.data
     assert "line two" in tail.data
 
 
-def test_create_is_idempotent_no_second_wrapper_spawn(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_create_is_idempotent_no_second_wrapper_spawn(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend(sleep=0.2)
+    backend = await make_backend(sleep=0.2)
     spec = JobCreate(workdir_path=str(workdir))
 
-    first = backend.create(JOB_ID, spec, [])
+    first, first_created = await backend.create(JOB_ID, spec)
     run_sh = workdir / ".pypsa-app" / "runs" / JOB_ID / "run.sh"
     mtime = run_sh.stat().st_mtime
 
-    second = backend.create(JOB_ID, spec, [])
+    second, second_created = await backend.create(JOB_ID, spec)
 
+    assert (first_created, second_created) == (True, False)
     assert second.job_id == first.job_id
     assert run_sh.stat().st_mtime == mtime
 
 
-def test_events_tail_returns_the_fakes_lines_and_advances_offset(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_events_tail_returns_the_fakes_lines_and_advances_offset(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend(events=[progress(1, 2)], sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    backend = await make_backend(events=[progress(1, 2)], sleep=0.1)
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
-    tail = backend.tail(JOB_ID, str(workdir), "events", 0)
+    tail = await backend.tail(JOB_ID, str(workdir), "events", 0)
 
     assert parse_events(tail.data) == [progress(1, 2)]
     assert tail.next_offset > 0
 
 
-def test_status_of_an_unknown_job_raises_job_not_found(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_status_of_an_unknown_job_raises_job_not_found(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend()
+    backend = await make_backend()
 
     with pytest.raises(NotFoundError) as exc:
-        backend.status(JOB_ID, str(workdir))
+        await backend.status(JOB_ID, str(workdir))
     assert exc.value.status_code == 404
 
 
-def test_cancel_of_a_sleeping_job_ends_exited_with_no_exit_code(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_cancel_of_a_sleeping_job_ends_exited_with_no_exit_code(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend(sleep=30.0)
-    status = backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    assert status.state == "running"
+    backend = await make_backend(sleep=30.0)
+    status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    assert status.state in ("queued", "running")
+    await _wait_for_running(backend, JOB_ID, str(workdir))
 
-    result = backend.cancel(JOB_ID, str(workdir))
+    result = await backend.cancel(JOB_ID, str(workdir))
 
     assert result.state == "exited"
     assert result.exit_code is None
 
 
-def test_delete_removes_the_control_directory(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_delete_removes_the_control_directory(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    backend = await make_backend(sleep=0.1)
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
-    backend.delete(JOB_ID, str(workdir))
+    await backend.delete(JOB_ID, str(workdir))
 
     assert not (workdir / ".pypsa-app" / "runs" / JOB_ID).exists()
 
 
-def test_collect_returns_an_empty_result_after_a_clean_run(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_collect_returns_an_empty_result_after_a_clean_run(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
     """`LocalComputeBackend` already executes at the hub, so `collect` is a
     no-op for it. `SlurmSshComputeBackend` pulls for real but a freshly
     finished run has nothing on the hub to conflict with, so it comes back
     empty here too."""
-    backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    backend = await make_backend(sleep=0.1)
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
-    result = backend.collect(JOB_ID, str(workdir), None)
+    result = await backend.collect(JOB_ID, str(workdir), None)
 
     assert result.skipped_paths == []
 
 
-def test_health_reports_the_backends_own_runtime(
-    make_backend: Callable[..., ComputeBackend], kind: str
+async def test_health_reports_the_backends_own_runtime(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], kind: str
 ) -> None:
-    backend = make_backend()
+    backend = await make_backend()
 
-    health = backend.health()
+    health = await backend.health()
 
-    assert health is not None
     expected = {"slurm": "slurm", "microvm": "microvm"}.get(kind, "unsafe-process")
     assert health.runtime == expected
     assert health.transport is True
 
 
-def test_non_absolute_workdir_raises_422(
-    make_backend: Callable[..., ComputeBackend],
+async def test_non_absolute_workdir_raises_422(
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
 ) -> None:
-    backend = make_backend()
+    backend = await make_backend()
 
     with pytest.raises(UnprocessableError):
-        backend.status(JOB_ID, "relative/path")
+        await backend.status(JOB_ID, "relative/path")
 
 
-def test_create_with_invalid_job_id_raises_422(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_create_with_invalid_job_id_raises_422(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend()
+    backend = await make_backend()
 
     with pytest.raises(UnprocessableError):
-        backend.create("bad/job/id", JobCreate(workdir_path=str(workdir)), [])
+        await backend.create("bad/job/id", JobCreate(workdir_path=str(workdir)))
 
 
-def test_create_while_a_sibling_run_is_still_running_reports_workdir_busy(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_create_while_a_sibling_run_is_still_running_reports_workdir_busy(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
     """runner's own `WorkdirBusyError` must surface its client-facing
     reason through either adapter, not just the HTTP one (`local.py`'s
     `_map_errors` used to leave it unmapped, escaping as an unexpected
     error)."""
-    backend = make_backend(sleep=30.0)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+    backend = await make_backend(sleep=30.0)
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
     with pytest.raises(ConflictError) as exc:
-        backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
+        await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
 
     assert "Another run is still active in this project" in str(exc.value)
-    backend.cancel(JOB_ID, str(workdir))
+    await backend.cancel(JOB_ID, str(workdir))
 
 
-def test_local_create_while_a_sibling_run_is_still_running_raises_409(
+async def test_local_create_while_a_sibling_run_is_still_running_raises_409(
     tmp_path: Path, workdir: Path
 ) -> None:
     """Local mode specifically, the mapping must be a client-facing 409, not
@@ -369,25 +375,22 @@ def test_local_create_while_a_sibling_run_is_still_running_raises_409(
         pixi_path=str(pixi),
         launch_timeout=5.0,
     )
-    backend = LocalComputeBackend(ShellBackend(ProcessTransport(), config))
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+    backend = LocalComputeBackend(ShellBackend(ProcessTransport(10.0), config))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
     with pytest.raises(ConflictError) as exc:
-        backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
+        await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
 
     assert exc.value.detail == "Another run is still active in this project"
-    backend.cancel(JOB_ID, str(workdir))
+    await backend.cancel(JOB_ID, str(workdir))
 
 
-def test_local_backend_serializes_concurrent_calls(
+async def test_local_backend_survives_concurrent_calls(
     tmp_path: Path, workdir: Path
 ) -> None:
-    """One `LocalComputeBackend` is shared across every request in local mode
-    (the registry hands out one instance), so two overlapping calls from
-    FastAPI's threadpool must not crash. Unserialized, two threads calling
-    `self._loop.run_until_complete(...)` on the same loop at once raise
-    `RuntimeError` from asyncio itself.
-    """
+    """One `LocalComputeBackend` is shared by every task in a process, so
+    overlapping `status` and `health` calls must neither raise nor start the
+    shell twice."""
     pixi_dir = tmp_path / "pixi_home"
     pixi_dir.mkdir()
     pixi = write_fake_pixi(pixi_dir, sleep=0.2)
@@ -396,26 +399,22 @@ def test_local_backend_serializes_concurrent_calls(
         pixi_path=str(pixi),
         launch_timeout=5.0,
     )
-    backend = LocalComputeBackend(ShellBackend(ProcessTransport(), config))
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+    backend = LocalComputeBackend(ShellBackend(ProcessTransport(10.0), config))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
-    errors: list[BaseException] = []
+    results = await asyncio.gather(
+        *[
+            call
+            for _ in range(10)
+            for call in (
+                backend.status(JOB_ID, str(workdir)),
+                backend.health(),
+            )
+        ],
+        return_exceptions=True,
+    )
 
-    def _hammer() -> None:
-        try:
-            for _ in range(20):
-                backend.status(JOB_ID, str(workdir))
-                backend.health()
-        except BaseException as exc:  # noqa: BLE001 the test's own assertion is the report
-            errors.append(exc)
-
-    threads = [threading.Thread(target=_hammer) for _ in range(8)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-
-    assert errors == []
+    assert [r for r in results if isinstance(r, BaseException)] == []
 
 
 def _execution_root(backend: ComputeBackend, workdir: Path) -> Path:
@@ -425,77 +424,81 @@ def _execution_root(backend: ComputeBackend, workdir: Path) -> Path:
     return workdir
 
 
-def test_read_workdir_tail_returns_the_last_bytes_of_a_file(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_read_workdir_tail_returns_the_last_bytes_of_a_file(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend()
+    backend = await make_backend()
     root = _execution_root(backend, workdir)
     (root / "logs").mkdir(parents=True, exist_ok=True)
     (root / "logs" / "rule.log").write_text("0123456789\nTraceback: boom\n")
 
     assert (
-        backend.read_workdir_tail(str(workdir), "logs/rule.log", 15)
+        await backend.read_workdir_tail(str(workdir), "logs/rule.log", 15)
         == ("\nTraceback: boom\n"[-15:])
     )
-    assert backend.read_workdir_tail(str(workdir), "logs/rule.log", 4096) == (
+    assert await backend.read_workdir_tail(str(workdir), "logs/rule.log", 4096) == (
         "0123456789\nTraceback: boom\n"
     )
 
 
-def test_read_workdir_tail_relative_and_in_root_absolute_paths_agree(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_read_workdir_tail_relative_and_in_root_absolute_paths_agree(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend()
+    backend = await make_backend()
     root = _execution_root(backend, workdir)
     root.mkdir(parents=True, exist_ok=True)
     (root / "a.log").write_text("hello")
 
-    relative = backend.read_workdir_tail(str(workdir), "a.log", 100)
-    absolute = backend.read_workdir_tail(str(workdir), str(root / "a.log"), 100)
+    relative = await backend.read_workdir_tail(str(workdir), "a.log", 100)
+    absolute = await backend.read_workdir_tail(str(workdir), str(root / "a.log"), 100)
 
     assert relative == absolute == "hello"
 
 
-def test_read_workdir_tail_of_a_missing_file_is_none(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_read_workdir_tail_of_a_missing_file_is_none(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend()
-    assert backend.read_workdir_tail(str(workdir), "nope.log", 100) is None
+    backend = await make_backend()
+    assert await backend.read_workdir_tail(str(workdir), "nope.log", 100) is None
 
 
-def test_read_workdir_tail_refuses_paths_leaving_the_root(
-    make_backend: Callable[..., ComputeBackend], workdir: Path, tmp_path: Path
+async def test_read_workdir_tail_refuses_paths_leaving_the_root(
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    tmp_path: Path,
 ) -> None:
-    backend = make_backend()
+    backend = await make_backend()
     root = _execution_root(backend, workdir)
     root.mkdir(parents=True, exist_ok=True)
     outside = root.parent / "secret.txt"
     outside.write_text("secret")
 
-    assert backend.read_workdir_tail(str(workdir), "../secret.txt", 100) is None
-    assert backend.read_workdir_tail(str(workdir), "a/../../secret.txt", 100) is None
-    assert backend.read_workdir_tail(str(workdir), str(outside), 100) is None
+    assert await backend.read_workdir_tail(str(workdir), "../secret.txt", 100) is None
+    assert (
+        await backend.read_workdir_tail(str(workdir), "a/../../secret.txt", 100) is None
+    )
+    assert await backend.read_workdir_tail(str(workdir), str(outside), 100) is None
 
 
-def test_read_workdir_tail_of_a_directory_is_none(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_read_workdir_tail_of_a_directory_is_none(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend()
+    backend = await make_backend()
     root = _execution_root(backend, workdir)
     (root / "logs" / "dir.log").mkdir(parents=True, exist_ok=True)
 
-    assert backend.read_workdir_tail(str(workdir), "logs/dir.log", 100) is None
+    assert await backend.read_workdir_tail(str(workdir), "logs/dir.log", 100) is None
 
 
-def test_workdir_relative_maps_in_root_paths_and_refuses_others(
-    make_backend: Callable[..., ComputeBackend], workdir: Path
+async def test_workdir_relative_maps_in_root_paths_and_refuses_others(
+    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
-    backend = make_backend()
+    backend = await make_backend()
     root = _execution_root(backend, workdir)
 
-    assert backend.workdir_relative(str(workdir), "logs/a.log") == "logs/a.log"
-    assert backend.workdir_relative(str(workdir), str(root / "logs/a.log")) == (
+    assert await backend.workdir_relative(str(workdir), "logs/a.log") == "logs/a.log"
+    assert await backend.workdir_relative(str(workdir), str(root / "logs/a.log")) == (
         "logs/a.log"
     )
-    assert backend.workdir_relative(str(workdir), "../a.log") is None
-    assert backend.workdir_relative(str(workdir), "/elsewhere/a.log") is None
+    assert await backend.workdir_relative(str(workdir), "../a.log") is None
+    assert await backend.workdir_relative(str(workdir), "/elsewhere/a.log") is None

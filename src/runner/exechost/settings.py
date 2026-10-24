@@ -64,7 +64,10 @@ class ExecHostSettings(BaseSettings):
     launch_timeout: float = Field(
         default=10.0,
         gt=0,
-        description="Seconds to wait for a launched run's pid file to appear.",
+        description=(
+            "Seconds a launched run counts as queued while its pid file "
+            "may still appear."
+        ),
         json_schema_extra={"category": _CATEGORY},
     )
     host: str = Field(

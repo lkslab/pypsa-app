@@ -40,7 +40,7 @@ from pypsa_app.backend.services.agent.session_report import (
 from pypsa_app.backend.services.projects.workflow import clone_project_workflow
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.access import get_user_backends, select_backend
-from pypsa_app.backend.services.runs.callback import send_pending
+from pypsa_app.backend.services.runs.callback import send_async
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -61,7 +61,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.models import AgentSession, Report
     from pypsa_app.backend.policy import Access
     from pypsa_app.backend.schemas.agent import MonitorResponse
-    from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +146,6 @@ async def start_session_run(  # noqa: PLR0913 - the run tool's own arguments
     db: Session,
     access: Access,
     session: AgentSession,
-    registry: BackendRegistry,
     *,
     configfile: str,
     targets: list[str] | None,
@@ -166,7 +164,6 @@ async def start_session_run(  # noqa: PLR0913 - the run tool's own arguments
         db,
         user=access.user,
         project=access.project,
-        registry=registry,
         backend_name=backend,
     )
     params = RunCreateParams(
@@ -210,7 +207,7 @@ def session_run_view(
     return build_run_view(run, session_id=session.id, log_lines=log_lines)
 
 
-def cancel_session_run_action(
+async def cancel_session_run_action(
     db: Session, access: Access, session: AgentSession, run_id: uuid.UUID
 ) -> AgentRunCancelResponse:
     """Cancel a run this session dispatched, a 403 for any other run.
@@ -223,8 +220,9 @@ def cancel_session_run_action(
     outcome = control.cancel_session_run(db, access, run, session.id)
     if outcome is not None:
         if outcome.settled:
-            control.stop_job(run.id)
-            send_pending(outcome.callback)
+            await control.stop_job(run.id)
+            if outcome.callback is not None:
+                await send_async(outcome.callback)
         message = (
             "Agent run cancelled"
             if outcome.settled

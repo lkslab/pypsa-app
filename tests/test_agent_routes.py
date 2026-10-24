@@ -45,7 +45,7 @@ from pypsa_app.backend.services.agent.session_report import save_session_report
 from pypsa_app.backend.services.agent.session_view import session_responses
 from pypsa_app.backend.services.agent.turn_log import LogEntry
 from pypsa_app.backend.services.reports.report import create_report
-from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
+from pypsa_app.backend.services.runs import dispatch as dispatch_module
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.workdir.paths import (
     create_session_dir,
@@ -78,14 +78,12 @@ def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture(autouse=True)
 def _stub_backend_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`_add_backend` registers a real row through the live registry so
-    dispatch and allowlist logic run for real. No test in this file drives
-    a registered row's own compute adapter (that contract lives in
-    `test_compute_contract.py`), so every row here resolves to a cheap stub
-    instead of one that would need a declared backends file entry.
+    """`_add_backend` inserts a real row so dispatch and allowlist logic run for real.
+
+    Every row resolves to a cheap stub, the adapter contract is tested elsewhere.
     """
     monkeypatch.setattr(
-        backend_registry_module,
+        dispatch_module,
         "compute_backend_for",
         lambda _row: FakeComputeBackend(),
     )
@@ -1590,7 +1588,6 @@ def _add_backend(app: FastAPI, db: Session, name: str = "local") -> ComputeBacke
     b = ComputeBackendRow(name=name, type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
-    app.state.backend_registry.register(b)
     return b
 
 

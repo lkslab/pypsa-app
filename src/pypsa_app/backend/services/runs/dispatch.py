@@ -23,6 +23,7 @@ from pypsa_app.backend.services.runs.access import (
     select_backend,
 )
 from pypsa_app.backend.services.runs.callback import check_callback_domain
+from pypsa_app.backend.services.runs.compute import compute_backend_for
 from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, has_workflow
 from pypsa_app.backend.workdir.tree import read_workflow_layout
@@ -34,7 +35,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.models import Project, User
     from pypsa_app.backend.policy import Access
     from pypsa_app.backend.schemas.run import RunKind
-    from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +59,6 @@ def resolve_run_target(
     *,
     user: User,
     project: Project,
-    registry: BackendRegistry,
     backend_id: uuid.UUID | None = None,
     backend_name: str | None = None,
 ) -> tuple[ComputeBackendRow, str]:
@@ -76,9 +75,8 @@ def resolve_run_target(
         get_user_backends(user, db), backend_id=backend_id, name=backend_name
     )
 
-    # An active row with no registered adapter still lists and selects, so refuse
-    # it before any project check or row insert.
-    registry.require_backend(backend.id)
+    # An inactive or unbuildable row still selects, so refuse it before any row insert.
+    compute_backend_for(backend)
 
     if project.path is not None:
         if not has_workflow(project):

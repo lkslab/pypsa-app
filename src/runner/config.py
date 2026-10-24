@@ -44,7 +44,16 @@ class RunnerConfig(BaseModel):
     )
     launch_timeout: float = Field(
         default=10.0,
-        description="Seconds to wait for a launched run's pid file to appear.",
+        description=(
+            "Seconds a launched run counts as queued while its pid file "
+            "may still appear."
+        ),
+    )
+    heartbeat_interval: int = Field(
+        default=5,
+        ge=1,
+        le=30,
+        description="Seconds between the wrapper's heartbeat touches.",
     )
     cache_dir: str | None = Field(
         default=None,

@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, NamedTuple
 
+from starlette.concurrency import run_in_threadpool
+
 from pypsa_app.backend import jobs
 from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.database import new_session
@@ -17,8 +19,8 @@ from pypsa_app.backend.errors import ForbiddenError, NotFoundError
 from pypsa_app.backend.models import ProjectRole, Run, RunStatus
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.common import MessageResponse
-from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.callback import send_pending
+from pypsa_app.backend.services.runs.compute import compute_backend_for
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
 from pypsa_app.backend.services.runs.storage import delete_run_storage
 from pypsa_app.backend.workdir.paths import project_dir
@@ -29,43 +31,53 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import User
+    from pypsa_app.backend.models import ComputeBackendRow, User
     from pypsa_app.backend.policy import Access
-    from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
     from pypsa_app.backend.services.runs.callback import PendingCallback
 
 logger = logging.getLogger(__name__)
 
 
-def stop_job(run_id: uuid.UUID) -> None:
-    """Ask the run's compute backend to stop its job, best-effort and never raising, a
-    no-op when the row, project or backend row is gone.
+async def stop_job(run_id: uuid.UUID) -> None:
+    """Ask the run's compute backend to cancel and stop its job, best-effort and never
+    raising, a no-op when the row, project or backend row is gone or unusable.
     """
     try:
         with new_session() as db:
             run = db.get(Run, run_id)
             if run is None or run.project is None or run.backend is None:
                 return
-            backend = backend_registry.compute_backend_for(run.backend)
+            backend = compute_backend_for(run.backend)
             workdir = str(project_dir(run.project))
-        backend.cancel(str(run_id), workdir)
+        try:
+            await backend.cancel(str(run_id), workdir)
+        finally:
+            await backend.stop()
     except NotFoundError:
         logger.debug("No job to stop for run %s", run_id)
     except Exception:
         logger.warning("Backend cancel failed for run %s", run_id, exc_info=True)
 
 
-def _best_effort_backend_delete(run: Run, registry: BackendRegistry) -> None:
+async def _best_effort_backend_delete(
+    run_id: uuid.UUID, target: _Target | None
+) -> None:
     """Ask the run's compute backend to remove its job, swallowing any failure."""
-    if run.project is None:
-        return
-    backend = registry.get_backend(run.backend_id)
-    if backend is None:
+    if target is None:
         return
     try:
-        backend.delete(str(run.id), str(project_dir(run.project)))
+        backend = compute_backend_for(target.backend)
+        try:
+            await backend.delete(str(run_id), target.workdir)
+        finally:
+            await backend.stop()
     except Exception:
-        logger.warning("Backend delete failed for run %s", run.id, exc_info=True)
+        logger.warning("Backend delete failed for run %s", run_id, exc_info=True)
+
+
+class _Target(NamedTuple):
+    backend: ComputeBackendRow
+    workdir: str
 
 
 class CancelOutcome(NamedTuple):
@@ -132,31 +144,43 @@ def cancel_session_run(
     return cancel_run(db, access, run)
 
 
-def delete_run(db: Session, run: Run, registry: BackendRegistry) -> MessageResponse:
+def _settle_for_delete(db: Session, run: Run) -> _Target | None:
+    """The DB half before the backend call: settle an active run CANCELLED and load
+    the backend and workdir, None when the run has neither.
+    """
+    if run.status not in TERMINAL_STATUSES:
+        transition(db, run.id, RunStatus.CANCELLED)
+        db.commit()
+    if run.project is None or run.backend is None:
+        return None
+    return _Target(run.backend, str(project_dir(run.project)))
+
+
+def _remove_row(db: Session, run: Run) -> None:
+    db.delete(run)
+    db.commit()
+
+
+async def delete_run(db: Session, run: Run) -> MessageResponse:
     """Delete a run, settling it CANCELLED first if still active, then removing its
     backend job and log directory.
 
     Never touches the workdir.
     """
-    if run.status not in TERMINAL_STATUSES:
-        transition(db, run.id, RunStatus.CANCELLED)
-        db.commit()
+    target = await run_in_threadpool(_settle_for_delete, db, run)
+    run_id = run.id
 
-    _best_effort_backend_delete(run, registry)
-    delete_run_storage(run.id)
-
-    db.delete(run)
-    db.commit()
+    await _best_effort_backend_delete(run_id, target)
+    await run_in_threadpool(delete_run_storage, run_id)
+    await run_in_threadpool(_remove_row, db, run)
     return MessageResponse(message="Run removed")
 
 
-def admin_delete_run(
-    db: Session, admin: User, run: Run, registry: BackendRegistry
-) -> MessageResponse:
+async def admin_delete_run(db: Session, admin: User, run: Run) -> MessageResponse:
     """Delete any run on an admin's behalf, auditing an override."""
     audit_admin_delete(admin, run.project, "delete run")
     run_id = run.id
-    response = delete_run(db, run, registry)
+    response = await delete_run(db, run)
     logger.info("Run deleted by admin: %s by %s", run_id, admin.username)
     return response
 

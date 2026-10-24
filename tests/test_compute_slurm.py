@@ -10,6 +10,7 @@ Runs against the fake `ssh`/`scancel`/`squeue`/`sinfo` shim
 
 from __future__ import annotations
 
+import asyncio
 import getpass
 import os
 import re
@@ -252,19 +253,19 @@ def test_ssh_control_root_refuses_a_dangling_symlink(
         _ssh_control_root()
 
 
-def _wait_for_exit(
+async def _wait_for_exit(
     backend: SlurmSshComputeBackend,
     job_id: str,
     workdir: str,
     *,
     timeout_s: float = 10.0,
 ) -> JobStatusResponse:
-    status = backend.status(job_id, workdir)
+    status = await backend.status(job_id, workdir)
     elapsed = 0.0
     while status.state != "exited" and elapsed < timeout_s:
-        time.sleep(0.1)
+        await asyncio.sleep(0.1)
         elapsed += 0.1
-        status = backend.status(job_id, workdir)
+        status = await backend.status(job_id, workdir)
     assert status.state == "exited", f"job never exited in time: {status}"
     return status
 
@@ -356,51 +357,51 @@ def test_home_resolution_failure_is_a_500_naming_the_host(
     assert "cluster" in exc.value.detail
 
 
-def test_create_pushes_the_snakefile_and_runs_pixi_in_the_mirror(
+async def test_create_pushes_the_snakefile_and_runs_pixi_in_the_mirror(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(lines=["ran-in-mirror"], sleep=0.1)
 
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    final = _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    final = await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     assert (mirror / "Snakefile").read_text() == (workdir / "Snakefile").read_text()
     assert final.exit_code == 0
-    tail = backend.tail(JOB_ID, str(workdir), "console", 0)
+    tail = await backend.tail(JOB_ID, str(workdir), "console", 0)
     assert "ran-in-mirror" in tail.data
 
 
-def test_create_stages_the_plugin_package_in_the_hub_control_dir(
+async def test_create_stages_the_plugin_package_in_the_hub_control_dir(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=0.1)
 
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     hctl = Path(control.control_dir(str(workdir), JOB_ID))
     for relpath, text in plugin_files().items():
         assert (hctl / control.PLUGIN_DIR / relpath).read_text() == text
 
 
-def test_status_is_running_while_heartbeat_is_fresh_then_exited_with_code(
+async def test_status_is_running_while_heartbeat_is_fresh_then_exited_with_code(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=2.0, exit_code=3)
 
-    status = backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+    status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
     assert status.state == "running"
 
-    final = _wait_for_exit(backend, JOB_ID, str(workdir))
+    final = await _wait_for_exit(backend, JOB_ID, str(workdir))
     assert final.exit_code == 3
 
 
-def test_stale_heartbeat_reports_exited_with_no_code(
+async def test_stale_heartbeat_reports_exited_with_no_code(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=30.0)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
     mirror = Path(backend.mirror(str(workdir)))
     heartbeat = (
@@ -409,24 +410,24 @@ def test_stale_heartbeat_reports_exited_with_no_code(
     stale_time = time.time() - HEARTBEAT_STALE - 5
     os.utime(heartbeat, (stale_time, stale_time))
 
-    status = backend.status(JOB_ID, str(workdir))
+    status = await backend.status(JOB_ID, str(workdir))
 
     assert status.state == "exited"
     assert status.exit_code is None
-    backend.cancel(JOB_ID, str(workdir))
+    await backend.cancel(JOB_ID, str(workdir))
 
 
-def test_cancel_logs_scancel_for_ids_matching_the_mirror(
+async def test_cancel_logs_scancel_for_ids_matching_the_mirror(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     shim_dir: Path,
 ) -> None:
     backend = make_backend(sleep=30.0)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
     mirror = backend.mirror(str(workdir))
     (shim_dir / "squeue.txt").write_text(f"12345 {mirror}\n67890 /some/other/dir\n")
 
-    result = backend.cancel(JOB_ID, str(workdir))
+    result = await backend.cancel(JOB_ID, str(workdir))
 
     assert result.state == "exited"
     assert result.exit_code is None
@@ -435,65 +436,65 @@ def test_cancel_logs_scancel_for_ids_matching_the_mirror(
     assert "67890" not in calls
 
 
-def test_cancel_asks_squeue_for_the_configured_user(
+async def test_cancel_asks_squeue_for_the_configured_user(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     shim_dir: Path,
 ) -> None:
     backend = make_backend(sleep=30.0)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
-    backend.cancel(JOB_ID, str(workdir))
+    await backend.cancel(JOB_ID, str(workdir))
 
     assert "squeue --user=u " in (shim_dir / "calls.log").read_text()
 
 
-def test_cancel_without_a_user_asks_squeue_for_the_login_nodes_user(
+async def test_cancel_without_a_user_asks_squeue_for_the_login_nodes_user(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     shim_dir: Path,
 ) -> None:
     backend = make_backend(sleep=30.0, alias_only=True)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
-    backend.cancel(JOB_ID, str(workdir))
+    await backend.cancel(JOB_ID, str(workdir))
 
     # The shim runs the remote command locally, so "$USER" is this process's.
     local_user = os.environ.get("USER") or getpass.getuser()
     assert f"squeue --user={local_user} " in (shim_dir / "calls.log").read_text()
 
 
-def test_cancel_matches_the_resolved_workdir_under_a_symlinked_root(
+async def test_cancel_matches_the_resolved_workdir_under_a_symlinked_root(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     shim_dir: Path,
 ) -> None:
     backend = make_backend(sleep=30.0, symlinked_root=True)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    resolved = os.path.realpath(backend.mirror(str(workdir)))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    resolved = os.path.realpath(backend.mirror(str(workdir)))  # noqa: ASYNC240 single cheap local-FS stat
     assert resolved != backend.mirror(str(workdir))
     (shim_dir / "squeue.txt").write_text(f"12345 {resolved}\n")
 
-    backend.cancel(JOB_ID, str(workdir))
+    await backend.cancel(JOB_ID, str(workdir))
 
     assert "scancel 12345" in (shim_dir / "calls.log").read_text()
 
 
-def test_delete_removes_remote_and_hub_control_dirs(
+async def test_delete_removes_remote_and_hub_control_dirs(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
-    backend.delete(JOB_ID, str(workdir))
+    await backend.delete(JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     assert not (mirror / control.APP_DIR / control.RUNS_DIR / JOB_ID).exists()
     assert not (workdir / control.APP_DIR / control.RUNS_DIR / JOB_ID).exists()
 
 
-def test_health_is_degraded_not_raised_when_sinfo_fails(
+async def test_health_is_degraded_not_raised_when_sinfo_fails(
     make_backend: Callable[..., SlurmSshComputeBackend],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -511,24 +512,24 @@ def test_health_is_degraded_not_raised_when_sinfo_fails(
 
     monkeypatch.setattr(backend._session, "run", _flaky_run)
 
-    health = backend.health()
+    health = await backend.health()
 
     assert health.status == "degraded"
     assert health.transport is True
     assert health.runtime == "slurm"
 
 
-def test_health_is_ok_without_detail_over_the_shim(
+async def test_health_is_ok_without_detail_over_the_shim(
     make_backend: Callable[..., SlurmSshComputeBackend],
 ) -> None:
-    health = make_backend().health()
+    health = await make_backend().health()
 
     assert health.status == "ok"
     assert health.transport is True
     assert health.detail is None
 
 
-def test_health_carries_the_ssh_error_when_the_transport_fails(
+async def test_health_carries_the_ssh_error_when_the_transport_fails(
     make_backend: Callable[..., SlurmSshComputeBackend],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -542,14 +543,14 @@ def test_health_carries_the_ssh_error_when_the_transport_fails(
     (failing / "ssh").chmod(0o755)
     monkeypatch.setenv("PATH", f"{failing}:{os.environ['PATH']}")
 
-    health = backend.health()
+    health = await backend.health()
 
     assert health.status == "degraded"
     assert health.transport is False
     assert health.detail == "Host key verification failed."
 
 
-def test_health_degrades_with_the_timeout_when_ssh_hangs(
+async def test_health_degrades_with_the_timeout_when_ssh_hangs(
     make_backend: Callable[..., SlurmSshComputeBackend],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -562,14 +563,14 @@ def test_health_degrades_with_the_timeout_when_ssh_hangs(
     monkeypatch.setenv("PATH", f"{slow}:{os.environ['PATH']}")
     monkeypatch.setattr(slurm_ssh, "PROBE_TIMEOUT", 0.2)
 
-    health = backend.health()
+    health = await backend.health()
 
     assert health.status == "degraded"
     assert health.transport is False
     assert "timed out" in (health.detail or "")
 
 
-def test_health_carries_the_sinfo_error_when_slurm_does_not_answer(
+async def test_health_carries_the_sinfo_error_when_slurm_does_not_answer(
     make_backend: Callable[..., SlurmSshComputeBackend],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -584,14 +585,14 @@ def test_health_carries_the_sinfo_error_when_slurm_does_not_answer(
     (failing / "sinfo").chmod(0o755)
     monkeypatch.setenv("PATH", f"{failing}:{os.environ['PATH']}")
 
-    health = backend.health()
+    health = await backend.health()
 
     assert health.status == "degraded"
     assert health.transport is True
     assert "Unable to contact slurm controller" in (health.detail or "")
 
 
-def test_cancel_raises_on_an_ssh_transport_failure_instead_of_declaring_dead(
+async def test_cancel_raises_on_an_ssh_transport_failure_instead_of_declaring_dead(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -601,7 +602,7 @@ def test_cancel_raises_on_an_ssh_transport_failure_instead_of_declaring_dead(
     cancelled marker and report `exited` while the controller keeps running.
     """
     backend = make_backend(sleep=30.0)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
     original_run = backend._session.run
 
     def _flaky_run(command: str, **kwargs: object) -> CommandResult:
@@ -617,13 +618,13 @@ def test_cancel_raises_on_an_ssh_transport_failure_instead_of_declaring_dead(
     monkeypatch.setattr(backend._session, "run", _flaky_run)
 
     with pytest.raises(UnavailableError):
-        backend.cancel(JOB_ID, str(workdir))
+        await backend.cancel(JOB_ID, str(workdir))
 
     monkeypatch.setattr(backend._session, "run", original_run)
-    backend.cancel(JOB_ID, str(workdir))
+    await backend.cancel(JOB_ID, str(workdir))
 
 
-def test_create_propagates_a_transport_failure_from_the_sibling_check(
+async def test_create_propagates_a_transport_failure_from_the_sibling_check(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -634,7 +635,7 @@ def test_create_propagates_a_transport_failure_from_the_sibling_check(
     sibling is writing to.
     """
     backend = make_backend(sleep=30.0)
-    backend.create("sibling-a", JobCreate(workdir_path=str(workdir)), [])
+    await backend.create("sibling-a", JobCreate(workdir_path=str(workdir)))
     original_run = backend._session.run
 
     def _flaky_run(command: str, **kwargs: object) -> CommandResult:
@@ -650,13 +651,13 @@ def test_create_propagates_a_transport_failure_from_the_sibling_check(
     monkeypatch.setattr(backend._session, "run", _flaky_run)
 
     with pytest.raises(UnavailableError):
-        backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
+        await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
 
     monkeypatch.setattr(backend._session, "run", original_run)
-    backend.cancel("sibling-a", str(workdir))
+    await backend.cancel("sibling-a", str(workdir))
 
 
-def test_create_propagates_a_transport_failure_from_the_sibling_listing(
+async def test_create_propagates_a_transport_failure_from_the_sibling_listing(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -668,7 +669,7 @@ def test_create_propagates_a_transport_failure_from_the_sibling_listing(
     might still be writing to.
     """
     backend = make_backend(sleep=30.0)
-    backend.create("sibling-a", JobCreate(workdir_path=str(workdir)), [])
+    await backend.create("sibling-a", JobCreate(workdir_path=str(workdir)))
     original_run = backend._session.run
 
     def _flaky_run(command: str, **kwargs: object) -> CommandResult:
@@ -684,13 +685,13 @@ def test_create_propagates_a_transport_failure_from_the_sibling_listing(
     monkeypatch.setattr(backend._session, "run", _flaky_run)
 
     with pytest.raises(UnavailableError):
-        backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
+        await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
 
     monkeypatch.setattr(backend._session, "run", original_run)
-    backend.cancel("sibling-a", str(workdir))
+    await backend.cancel("sibling-a", str(workdir))
 
 
-def test_hub_deletions_propagate_to_the_mirror_on_push(
+async def test_hub_deletions_propagate_to_the_mirror_on_push(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     """`create`'s push runs with `--delete`, so a file removed from the hub
@@ -699,33 +700,33 @@ def test_hub_deletions_propagate_to_the_mirror_on_push(
     `create` needs its own job id, and the previous one must have already
     exited, or `_check_no_live_siblings` refuses the new one with 409."""
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     stale = workdir / "stale.txt"
     stale.write_text("to be deleted")
-    backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, "job-2", str(workdir))
+    await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, "job-2", str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     assert (mirror / "stale.txt").exists()
 
     stale.unlink()
-    backend.create("job-3", JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, "job-3", str(workdir))
+    await backend.create("job-3", JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, "job-3", str(workdir))
 
     assert not (mirror / "stale.txt").exists()
 
 
-def test_push_keeps_mirror_content_under_the_runs_keep_patterns(
+async def test_push_keeps_mirror_content_under_the_runs_keep_patterns(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     """`keep` patterns survive the push's `--delete`, other hub deletions do not."""
     keep = ["/data/", "/.snakemake/"]
     backend = make_backend(sleep=0.1)
     (workdir / "gone.txt").write_text("hub")
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), keep)
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir), keep=keep))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
     mirror = Path(backend.mirror(str(workdir)))
     (mirror / "data").mkdir()
     (mirror / "data" / "download.csv").write_text("cluster-only")
@@ -735,11 +736,11 @@ def test_push_keeps_mirror_content_under_the_runs_keep_patterns(
     (mirror / ".snakemake" / "incomplete" / "marker").write_text("partial")
     (mirror / "results").mkdir(exist_ok=True)
     (mirror / "results" / "out.txt").write_text("result")
-    backend.collect(JOB_ID, str(workdir), ["/results/**"])
+    await backend.collect(JOB_ID, str(workdir), ["/results/**"])
     (workdir / "gone.txt").unlink()
 
-    backend.create("job-2", JobCreate(workdir_path=str(workdir)), keep)
-    _wait_for_exit(backend, "job-2", str(workdir))
+    await backend.create("job-2", JobCreate(workdir_path=str(workdir), keep=keep))
+    await _wait_for_exit(backend, "job-2", str(workdir))
 
     assert (mirror / "data" / "download.csv").read_text() == "cluster-only"
     assert (mirror / ".snakemake" / "metadata" / "abc").read_text() == "meta"
@@ -747,7 +748,7 @@ def test_push_keeps_mirror_content_under_the_runs_keep_patterns(
     assert not (mirror / "gone.txt").exists()
 
 
-def test_sync_excludes_pixi_and_pypsa_app_hub_content(
+async def test_sync_excludes_pixi_and_pypsa_app_hub_content(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     (workdir / ".pixi").mkdir()
@@ -756,8 +757,8 @@ def test_sync_excludes_pixi_and_pypsa_app_hub_content(
     (workdir / ".pypsa-app" / "unrelated.txt").write_text("hub-only")
 
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     assert not (mirror / ".pixi").exists()
@@ -768,12 +769,12 @@ def test_sync_excludes_pixi_and_pypsa_app_hub_content(
     assert (mirror / control.APP_DIR / control.RUNS_DIR / JOB_ID / "run.sh").exists()
 
 
-def test_collect_pulls_a_mirror_only_file_keeping_its_mtime(
+async def test_collect_pulls_a_mirror_only_file_keeping_its_mtime(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     output = mirror / "results" / "output.txt"
@@ -782,7 +783,7 @@ def test_collect_pulls_a_mirror_only_file_keeping_its_mtime(
     mtime = int(time.time()) - 1000
     os.utime(output, (mtime, mtime))
 
-    result = backend.collect(JOB_ID, str(workdir), None)
+    result = await backend.collect(JOB_ID, str(workdir), None)
 
     hub_output = workdir / "results" / "output.txt"
     assert hub_output.read_text() == "mirror output"
@@ -790,7 +791,7 @@ def test_collect_pulls_a_mirror_only_file_keeping_its_mtime(
     assert result.skipped_paths == []
 
 
-def test_collect_skips_a_path_newer_on_the_hub(
+async def test_collect_skips_a_path_newer_on_the_hub(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     """`--update` (hub wins) itself, real rsync semantics regardless of
@@ -801,8 +802,8 @@ def test_collect_skips_a_path_newer_on_the_hub(
     canned-output test below is not the only thing pinning that wording
     against reality."""
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     rel = "results/kept.txt"
@@ -816,14 +817,14 @@ def test_collect_skips_a_path_newer_on_the_hub(
     os.utime(mirror_file, (now - 1000, now - 1000))
     os.utime(hub_file, (now, now))
 
-    result = backend.collect(JOB_ID, str(workdir), None)
+    result = await backend.collect(JOB_ID, str(workdir), None)
 
     assert hub_file.read_text() == "hub version"
     if _rsync_is_gnu():
         assert result.skipped_paths == [rel]
 
 
-def test_collect_parses_rsyncs_skipped_path_lines(
+async def test_collect_parses_rsyncs_skipped_path_lines(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -833,8 +834,8 @@ def test_collect_parses_rsyncs_skipped_path_lines(
     rsync invocation, since this dev machine's rsync may not be GNU's and
     format the skip differently."""
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     canned = CommandResult(
         argv=("rsync",),
@@ -844,7 +845,7 @@ def test_collect_parses_rsyncs_skipped_path_lines(
     )
     monkeypatch.setattr(backend._session, "rsync", lambda *a, **kw: canned)
 
-    result = backend.collect(JOB_ID, str(workdir), None)
+    result = await backend.collect(JOB_ID, str(workdir), None)
 
     assert result.skipped_paths == ["results/kept.txt"]
 
@@ -858,39 +859,39 @@ def _seed_mirror_inputs(mirror: Path) -> None:
         (mirror / rel).write_text(rel)
 
 
-def test_collect_never_pulls_a_catalog_workflows_retrieved_inputs(
+async def test_collect_never_pulls_a_catalog_workflows_retrieved_inputs(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     git("remote", "add", "origin", PYPSA_EUR_ORIGIN, cwd=workdir)
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
     _seed_mirror_inputs(Path(backend.mirror(str(workdir))))
 
-    backend.collect(JOB_ID, str(workdir), None)
+    await backend.collect(JOB_ID, str(workdir), None)
 
     assert not (workdir / "data").exists()
     assert not (workdir / "cutouts").exists()
     assert (workdir / "results" / "out.txt").read_text() == "results/out.txt"
 
 
-def test_collect_pull_patterns_cannot_reach_retrieved_inputs(
+async def test_collect_pull_patterns_cannot_reach_retrieved_inputs(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     git("remote", "add", "origin", PYPSA_EUR_ORIGIN, cwd=workdir)
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
     _seed_mirror_inputs(Path(backend.mirror(str(workdir))))
 
-    backend.collect(JOB_ID, str(workdir), ["data/**", "cutouts/**"])
+    await backend.collect(JOB_ID, str(workdir), ["data/**", "cutouts/**"])
 
     assert not (workdir / "data" / "bundle" / "cutout.nc").exists()
     assert not (workdir / "cutouts" / "europe.nc").exists()
 
 
 @pytest.mark.parametrize("origin", [None, "https://github.com/someone/my-model"])
-def test_collect_pulls_inputs_of_a_workdir_outside_the_catalog(
+async def test_collect_pulls_inputs_of_a_workdir_outside_the_catalog(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     origin: str | None,
@@ -898,25 +899,25 @@ def test_collect_pulls_inputs_of_a_workdir_outside_the_catalog(
     if origin is not None:
         git("remote", "add", "origin", origin, cwd=workdir)
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
     _seed_mirror_inputs(Path(backend.mirror(str(workdir))))
 
-    backend.collect(JOB_ID, str(workdir), None)
+    await backend.collect(JOB_ID, str(workdir), None)
 
     assert (workdir / "data" / "bundle" / "cutout.nc").exists()
     assert (workdir / "cutouts" / "europe.nc").exists()
 
 
-def test_symlink_listing_skips_retrieved_input_roots(
+async def test_symlink_listing_skips_retrieved_input_roots(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     git("remote", "add", "origin", PYPSA_EUR_ORIGIN, cwd=workdir)
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
     mirror = backend.mirror(str(workdir))
     commands: list[str] = []
     real_run = backend._session.run
@@ -927,7 +928,7 @@ def test_symlink_listing_skips_retrieved_input_roots(
 
     monkeypatch.setattr(backend._session, "run", _recording_run)
 
-    backend.collect(JOB_ID, str(workdir), None)
+    await backend.collect(JOB_ID, str(workdir), None)
 
     find = next(c for c in commands if " -type l " in c)
     assert f"-not -path '{mirror}/data/*'" in find
@@ -945,7 +946,7 @@ def _pypsa_eur_like(workdir: Path) -> None:
     git("remote", "add", "origin", PYPSA_EUR_ORIGIN, cwd=workdir)
 
 
-def test_dispatch_never_re_poisons_the_mirrors_retrieved_inputs(
+async def test_dispatch_never_re_poisons_the_mirrors_retrieved_inputs(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     """The z3 regression: a truncated retrieved file left on the hub must
@@ -953,8 +954,8 @@ def test_dispatch_never_re_poisons_the_mirrors_retrieved_inputs(
     round trip after it brings no retrieved input home."""
     _pypsa_eur_like(workdir)
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
     mirror = Path(backend.mirror(str(workdir)))
     good = mirror / "data" / "bundle" / "cutout.nc"
     good.parent.mkdir(parents=True)
@@ -966,8 +967,8 @@ def test_dispatch_never_re_poisons_the_mirrors_retrieved_inputs(
     stale.write_text("truncated")
     (workdir / "data" / "tracked.csv").write_text("edited")
 
-    backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, "job-2", str(workdir))
+    await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, "job-2", str(workdir))
 
     assert good.read_text() == "good"
     assert (mirror / "cutouts" / "europe.nc").read_text() == "good"
@@ -976,14 +977,14 @@ def test_dispatch_never_re_poisons_the_mirrors_retrieved_inputs(
     (mirror / "results").mkdir()
     (mirror / "results" / "out.txt").write_text("result")
     stale.unlink()
-    backend.collect("job-2", str(workdir), None)
+    await backend.collect("job-2", str(workdir), None)
 
     assert (workdir / "results" / "out.txt").read_text() == "result"
     assert not stale.exists()
     assert not (workdir / "cutouts").exists()
 
 
-def test_push_carries_tracked_and_unignored_inputs(
+async def test_push_carries_tracked_and_unignored_inputs(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     _pypsa_eur_like(workdir)
@@ -991,8 +992,8 @@ def test_push_carries_tracked_and_unignored_inputs(
     (workdir / "data" / "retrieved.nc").write_text("retrieved")
 
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     assert (mirror / "data" / "tracked.csv").read_text() == "tracked"
@@ -1000,19 +1001,19 @@ def test_push_carries_tracked_and_unignored_inputs(
     assert not (mirror / "data" / "retrieved.nc").exists()
 
 
-def test_push_delete_spares_a_retrieved_root_the_hub_lacks(
+async def test_push_delete_spares_a_retrieved_root_the_hub_lacks(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     _pypsa_eur_like(workdir)
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
     mirror = Path(backend.mirror(str(workdir)))
     (mirror / "cutouts").mkdir()
     (mirror / "cutouts" / "europe.nc").write_text("cluster-only")
 
-    backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, "job-2", str(workdir))
+    await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, "job-2", str(workdir))
 
     assert not (workdir / "cutouts").exists()
     assert (mirror / "cutouts" / "europe.nc").read_text() == "cluster-only"
@@ -1022,7 +1023,7 @@ def test_push_delete_spares_a_retrieved_root_the_hub_lacks(
     ("ignored", "tracked"),
     [("star*.nc", "starX.nc"), ("b[1].nc", "b1.nc"), ("what?.nc", "whatX.nc")],
 )
-def test_push_excludes_an_ignored_input_by_its_literal_name(
+async def test_push_excludes_an_ignored_input_by_its_literal_name(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     ignored: str,
@@ -1037,15 +1038,15 @@ def test_push_excludes_an_ignored_input_by_its_literal_name(
     (workdir / "data" / ignored).write_text("retrieved")
 
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     assert not (mirror / "data" / ignored).exists()
     assert (mirror / "data" / tracked).read_text() == "tracked"
 
 
-def test_push_refuses_when_git_cannot_list_ignored_inputs(
+async def test_push_refuses_when_git_cannot_list_ignored_inputs(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1062,14 +1063,14 @@ def test_push_refuses_when_git_cannot_list_ignored_inputs(
     backend = make_backend(sleep=0.1)
 
     with pytest.raises(UnavailableError):
-        backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
     mirror = Path(backend.mirror(str(workdir)))
     assert not (mirror / "Snakefile").exists()
     assert not (mirror / control.APP_DIR / control.RUNS_DIR / JOB_ID).exists()
 
 
-def test_push_carries_ignored_inputs_of_a_workdir_outside_the_catalog(
+async def test_push_carries_ignored_inputs_of_a_workdir_outside_the_catalog(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     (workdir / ".gitignore").write_text("/data/*.nc\n")
@@ -1079,19 +1080,19 @@ def test_push_carries_ignored_inputs_of_a_workdir_outside_the_catalog(
     (workdir / "data" / "retrieved.nc").write_text("retrieved")
 
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     assert (mirror / "data" / "retrieved.nc").read_text() == "retrieved"
 
 
-def test_push_carries_git_but_collect_never_pulls_it_back(
+async def test_push_carries_git_but_collect_never_pulls_it_back(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     assert (mirror / ".git" / "HEAD").exists()
@@ -1104,19 +1105,19 @@ def test_push_carries_git_but_collect_never_pulls_it_back(
     output.parent.mkdir(parents=True)
     output.write_text("mirror output")
 
-    backend.collect(JOB_ID, str(workdir), None)
+    await backend.collect(JOB_ID, str(workdir), None)
 
     assert (workdir / ".git" / "config").read_text() == hub_config
     assert not (workdir / ".git" / "planted").exists()
     assert (workdir / "results" / "output.txt").read_text() == "mirror output"
 
 
-def test_collect_with_pull_patterns_restricts_what_arrives(
+async def test_collect_with_pull_patterns_restricts_what_arrives(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     (mirror / "results").mkdir()
@@ -1124,7 +1125,7 @@ def test_collect_with_pull_patterns_restricts_what_arrives(
     (mirror / "logs").mkdir()
     (mirror / "logs" / "run.log").write_text("dropped")
 
-    backend.collect(JOB_ID, str(workdir), ["results/**"])
+    await backend.collect(JOB_ID, str(workdir), ["results/**"])
 
     assert (workdir / "results" / "output.txt").read_text() == "kept"
     assert not (workdir / "logs" / "run.log").exists()
@@ -1134,12 +1135,12 @@ def test_collect_with_pull_patterns_restricts_what_arrives(
     assert not (workdir / "logs").exists()
 
 
-def test_collect_dereferences_a_mirror_symlink_with_its_own_mtime(
+async def test_collect_dereferences_a_mirror_symlink_with_its_own_mtime(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     mirror = Path(backend.mirror(str(workdir)))
     cache_target = mirror / "cache_store" / "blob"
@@ -1154,7 +1155,7 @@ def test_collect_dereferences_a_mirror_symlink_with_its_own_mtime(
     link_mtime = now - 5000
     os.utime(link, (link_mtime, link_mtime), follow_symlinks=False)
 
-    backend.collect(JOB_ID, str(workdir), None)
+    await backend.collect(JOB_ID, str(workdir), None)
 
     hub_file = workdir / "results" / "cached.nc"
     assert hub_file.is_file()
@@ -1163,22 +1164,22 @@ def test_collect_dereferences_a_mirror_symlink_with_its_own_mtime(
     assert int(hub_file.stat().st_mtime) == link_mtime
 
 
-def test_collect_leaves_a_hub_only_file_untouched(
+async def test_collect_leaves_a_hub_only_file_untouched(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     hub_only = workdir / "notes.txt"
     hub_only.write_text("hub only")
 
-    backend.collect(JOB_ID, str(workdir), None)
+    await backend.collect(JOB_ID, str(workdir), None)
 
     assert hub_only.read_text() == "hub only"
 
 
-def test_collect_is_a_noop_when_the_run_never_reached_the_mirror(
+async def test_collect_is_a_noop_when_the_run_never_reached_the_mirror(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     """No `create` ever ran for this job id, so its `rctl/run.sh` marker
@@ -1186,12 +1187,12 @@ def test_collect_is_a_noop_when_the_run_never_reached_the_mirror(
     rsyncing a workdir with nothing (or a sibling's mirror) behind it."""
     backend = make_backend(sleep=0.1)
 
-    result = backend.collect("never-created", str(workdir), None)
+    result = await backend.collect("never-created", str(workdir), None)
 
     assert result.skipped_paths == []
 
 
-def test_collect_is_a_noop_after_a_409_sibling_refusal(
+async def test_collect_is_a_noop_after_a_409_sibling_refusal(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     """A `create` refused by `_check_no_live_siblings` never pushes this
@@ -1199,29 +1200,29 @@ def test_collect_is_a_noop_after_a_409_sibling_refusal(
     pulling the workdir's mirror, which belongs to the still-running
     sibling, mid-write."""
     backend = make_backend(sleep=30.0)
-    backend.create("sibling-a", JobCreate(workdir_path=str(workdir)), [])
+    await backend.create("sibling-a", JobCreate(workdir_path=str(workdir)))
 
     with pytest.raises(ConflictError):
-        backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
+        await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
 
     (Path(backend.mirror(str(workdir))) / "partial.txt").write_text("sibling mid-write")
 
-    result = backend.collect("job-2", str(workdir), None)
+    result = await backend.collect("job-2", str(workdir), None)
 
     assert result.skipped_paths == []
     assert not (workdir / "partial.txt").exists()
-    backend.cancel("sibling-a", str(workdir))
+    await backend.cancel("sibling-a", str(workdir))
 
 
-def test_collect_raises_on_an_ssh_transport_failure_leaving_the_hub_unchanged(
+async def test_collect_raises_on_an_ssh_transport_failure_leaving_the_hub_unchanged(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     marker = workdir / "notes.txt"
     marker.write_text("before")
@@ -1236,7 +1237,7 @@ def test_collect_raises_on_an_ssh_transport_failure_leaving_the_hub_unchanged(
     monkeypatch.setenv("PATH", f"{failing_dir}:{os.environ['PATH']}")
 
     with pytest.raises(UnavailableError):
-        backend.collect(JOB_ID, str(workdir), None)
+        await backend.collect(JOB_ID, str(workdir), None)
 
     assert marker.read_text() == "before"
 
@@ -1246,7 +1247,7 @@ def _run_sh(backend: SlurmSshComputeBackend, workdir: Path) -> str:
     return (rctl / control.RUN_SCRIPT).read_text()
 
 
-def test_create_without_a_profile_refuses_422_and_pushes_nothing(
+async def test_create_without_a_profile_refuses_422_and_pushes_nothing(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     tmp_path: Path,
@@ -1261,17 +1262,17 @@ def test_create_without_a_profile_refuses_422_and_pushes_nothing(
         pytest.skip("host carries /etc/xdg/snakemake/slurm")
 
     with pytest.raises(UnprocessableError) as exc:
-        backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
     assert exc.value.detail == REASON_PROFILE_MISSING.format(
         name="slurm", host="cluster"
     )
     assert exc.value.detail.startswith("Snakemake profile 'slurm' not found")
     assert "executor: slurm" in exc.value.detail
-    assert not Path(backend.mirror(str(workdir))).exists()
+    assert not Path(backend.mirror(str(workdir))).exists()  # noqa: ASYNC240 single cheap local-FS stat
 
 
-def test_profile_resources_reach_the_env_install_srun(
+async def test_profile_resources_reach_the_env_install_srun(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     tmp_path: Path,
@@ -1279,8 +1280,8 @@ def test_profile_resources_reach_the_env_install_srun(
     write_slurm_profile(tmp_path / "xdg", partition="p1", account="a1")
     backend = make_backend()
 
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     srun_line = next(
         line for line in _run_sh(backend, workdir).splitlines() if "srun" in line
@@ -1297,7 +1298,7 @@ def _system_root(
     monkeypatch.setattr(slurm_ssh, "SYSTEM_PROFILE_ROOT", f"{root}/snakemake")
 
 
-def test_user_profile_wins_over_the_system_one(
+async def test_user_profile_wins_over_the_system_one(
     make_backend: Callable[..., SlurmSshComputeBackend],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1305,12 +1306,12 @@ def test_user_profile_wins_over_the_system_one(
     write_slurm_profile(tmp_path / "xdg", partition="user-part")
     _system_root(monkeypatch, tmp_path, "system-part")
 
-    resources = make_backend().resolve_profile()
+    resources = await make_backend().resolve_profile()
 
     assert resources.partition == "user-part"
 
 
-def test_system_profile_is_used_when_the_user_one_is_absent(
+async def test_system_profile_is_used_when_the_user_one_is_absent(
     make_backend: Callable[..., SlurmSshComputeBackend],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1318,22 +1319,22 @@ def test_system_profile_is_used_when_the_user_one_is_absent(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "empty-xdg"))
     _system_root(monkeypatch, tmp_path, "system-part")
 
-    resources = make_backend().resolve_profile()
+    resources = await make_backend().resolve_profile()
 
     assert resources.partition == "system-part"
 
 
-def test_v8_profile_file_is_read(
+async def test_v8_profile_file_is_read(
     make_backend: Callable[..., SlurmSshComputeBackend], tmp_path: Path
 ) -> None:
     write_slurm_profile(
         tmp_path / "xdg", partition="v8-part", filename="config.v8+.yaml"
     )
 
-    assert make_backend().resolve_profile().partition == "v8-part"
+    assert (await make_backend().resolve_profile()).partition == "v8-part"
 
 
-def test_v8_profile_file_wins_over_config_yaml(
+async def test_v8_profile_file_wins_over_config_yaml(
     make_backend: Callable[..., SlurmSshComputeBackend], tmp_path: Path
 ) -> None:
     write_slurm_profile(tmp_path / "xdg", partition="old-part")
@@ -1341,32 +1342,32 @@ def test_v8_profile_file_wins_over_config_yaml(
         tmp_path / "xdg", partition="v8-part", filename="config.v8+.yaml"
     )
 
-    assert make_backend().resolve_profile().partition == "v8-part"
+    assert (await make_backend().resolve_profile()).partition == "v8-part"
 
 
-def test_malformed_profile_refuses_422_naming_the_profile(
+async def test_malformed_profile_refuses_422_naming_the_profile(
     make_backend: Callable[..., SlurmSshComputeBackend], tmp_path: Path
 ) -> None:
     path = write_slurm_profile(tmp_path / "xdg")
     path.write_text("a: [\n")
 
     with pytest.raises(UnprocessableError) as exc:
-        make_backend().resolve_profile()
+        await make_backend().resolve_profile()
 
     assert exc.value.detail == REASON_PROFILE_INVALID.format(
         name="slurm", host="cluster"
     )
 
 
-def test_run_sh_uses_the_profile_and_the_derived_pixi(
+async def test_run_sh_uses_the_profile_and_the_derived_pixi(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     tmp_path: Path,
 ) -> None:
     backend = make_backend()
 
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     script = _run_sh(backend, workdir)
     assert "--profile slurm" in script
@@ -1375,7 +1376,7 @@ def test_run_sh_uses_the_profile_and_the_derived_pixi(
     assert backend.pixi_path in script
 
 
-def test_run_sh_merges_sticky_args_per_key(
+async def test_run_sh_merges_sticky_args_per_key(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
 ) -> None:
@@ -1384,53 +1385,51 @@ def test_run_sh_merges_sticky_args_per_key(
         update={"snakemake_args": ["--set-resources", "a:mem_mb=1", "b:mem_mb=1"]}
     )
 
-    backend.create(
+    await backend.create(
         JOB_ID,
         JobCreate(
             workdir_path=str(workdir),
             snakemake_args=["--set-resources", "b:mem_mb=9"],
         ),
-        [],
     )
-    _wait_for_exit(backend, JOB_ID, str(workdir))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
 
     script = _run_sh(backend, workdir)
     assert "--profile slurm --set-resources a:mem_mb=1 b:mem_mb=9" in script
     assert script.count("--set-resources") == 1
 
 
-def test_denied_snakemake_arg_fails_before_any_push(
+async def test_denied_snakemake_arg_fails_before_any_push(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
 ) -> None:
     backend = make_backend()
 
     with pytest.raises(UnprocessableError):
-        backend.create(
+        await backend.create(
             JOB_ID,
             JobCreate(workdir_path=str(workdir), snakemake_args=["--unlock"]),
-            [],
         )
 
-    assert not Path(backend.mirror(str(workdir))).exists()
-    assert not Path(control.control_dir(str(workdir), JOB_ID)).exists()
+    assert not Path(backend.mirror(str(workdir))).exists()  # noqa: ASYNC240 single cheap local-FS stat
+    assert not Path(control.control_dir(str(workdir), JOB_ID)).exists()  # noqa: ASYNC240 single cheap local-FS stat
 
 
-def test_status_carries_the_reason_file(
+async def test_status_carries_the_reason_file(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(exit_code=1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
-    _wait_for_exit(backend, JOB_ID, str(workdir))
-    assert backend.status(JOB_ID, str(workdir)).reason is None
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await _wait_for_exit(backend, JOB_ID, str(workdir))
+    assert (await backend.status(JOB_ID, str(workdir))).reason is None
 
     rctl = Path(control.control_dir(backend.mirror(str(workdir)), JOB_ID))
     (rctl / control.REASON_FILE).write_text("because\n")
 
-    assert backend.status(JOB_ID, str(workdir)).reason == "because"
+    assert (await backend.status(JOB_ID, str(workdir))).reason == "because"
 
 
-def test_read_workdir_tail_reads_the_mirror_path(
+async def test_read_workdir_tail_reads_the_mirror_path(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1446,12 +1445,12 @@ def test_read_workdir_tail_reads_the_mirror_path(
 
     monkeypatch.setattr(backend._session, "run", _spy)
 
-    assert backend.read_workdir_tail(str(workdir), "logs/x.log", 10) is None
+    assert await backend.read_workdir_tail(str(workdir), "logs/x.log", 10) is None
     assert any(f"{mirror}/logs/x.log" in command for command in seen)
     assert not any(str(workdir) in command for command in seen)
 
 
-def test_read_workdir_tail_raises_on_an_ssh_transport_failure(
+async def test_read_workdir_tail_raises_on_an_ssh_transport_failure(
     make_backend: Callable[..., SlurmSshComputeBackend],
     workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1466,28 +1465,31 @@ def test_read_workdir_tail_raises_on_an_ssh_transport_failure(
     monkeypatch.setattr(backend._session, "run", _down)
 
     with pytest.raises(UnavailableError):
-        backend.read_workdir_tail(str(workdir), "a.log", 10)
+        await backend.read_workdir_tail(str(workdir), "a.log", 10)
 
 
-def test_workdir_relative_maps_a_symlink_resolved_mirror_prefix(
+async def test_workdir_relative_maps_a_symlink_resolved_mirror_prefix(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend()
     basename = Path(backend.mirror(str(workdir))).name
 
     assert (
-        backend.workdir_relative(
+        await backend.workdir_relative(
             str(workdir), f"/beegfs/scratch/u/{basename}/logs/x.log"
         )
         == "logs/x.log"
     )
 
 
-def test_workdir_relative_ignores_a_lookalike_directory_name(
+async def test_workdir_relative_ignores_a_lookalike_directory_name(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend()
     lookalike = f"{workdir.name}-1a2b3c4d"
 
     assert backend.mirror(str(workdir)).rsplit("/", 1)[1] != lookalike
-    assert backend.workdir_relative(str(workdir), f"/x/{lookalike}/logs/x.log") is None
+    assert (
+        await backend.workdir_relative(str(workdir), f"/x/{lookalike}/logs/x.log")
+        is None
+    )

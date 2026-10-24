@@ -69,13 +69,13 @@ _WEIGHT_SQL = {
 }
 
 # Threads hand DuckDB's SUM its rows in no fixed order, and a float sum depends
-# on the order. Kahan summation (fsum) makes the result stable across runs at
-# the cost of a plain SUM, where an ordered SUM sorts every group. fsum turns
-# an infinite value into NaN, so groups holding one keep the plain SUM.
+# on the order, Kahan summation (fsum) included. Summing each group in value
+# order fixes the order, so a run gives the same bits as the last one. fsum
+# turns an infinite value into NaN, so groups holding one keep the plain SUM.
 _CLEAN = "CASE WHEN isnan(p.value) THEN NULL ELSE p.value END"
 _SAFE_SUM = (
     f"COALESCE(CASE WHEN bool_or(isinf({_CLEAN})) THEN SUM({_CLEAN}) "
-    f"ELSE fsum({_CLEAN}) END, 0.0)"
+    f"ELSE fsum({_CLEAN} ORDER BY {_CLEAN}) END, 0.0)"
 )
 
 

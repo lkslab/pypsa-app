@@ -31,7 +31,7 @@ DEFAULT_SECRET = "conformance-secret-0000"
 def host_shell() -> ShellBackend:
     """The job surface of an `unsafe-process` exec host."""
     return ShellBackend(
-        ProcessTransport(), RunnerConfig(local_runtime="unsafe-process")
+        ProcessTransport(10.0), RunnerConfig(local_runtime="unsafe-process")
     )
 
 

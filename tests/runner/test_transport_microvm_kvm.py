@@ -43,6 +43,7 @@ import pytest
 
 from runner import control
 from runner.backend import (
+    HEARTBEAT_STALE,
     JobNotFoundError,
     LaunchError,
     RunnerBusyError,
@@ -252,6 +253,11 @@ async def test_create_reaches_running_then_exited_with_owned_output(
         )
         assert created is True
         await _wait_for_state(backend, JOB_ID, str(workdir), "running")
+        age = await backend._transport.age(
+            str(control.control_file(str(workdir), JOB_ID, control.HEARTBEAT_FILE))
+        )
+        assert age is not None
+        assert age < HEARTBEAT_STALE
 
         tail1 = await backend.tail(JOB_ID, str(workdir), "console", 0, 1 << 20)
         await asyncio.sleep(2.0)

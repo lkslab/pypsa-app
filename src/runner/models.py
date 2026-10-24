@@ -39,6 +39,8 @@ class JobCreate(BaseModel):
     configfile: str | None = None
     snakemake_args: list[str] | None = None
     max_duration_seconds: int | None = Field(default=None, ge=1)
+    # Workflow-declared cache patterns a mirroring transport's push must protect.
+    keep: list[str] = []
 
     @field_validator("workdir_path")
     @classmethod

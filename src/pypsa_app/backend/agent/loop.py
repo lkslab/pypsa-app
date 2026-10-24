@@ -40,7 +40,6 @@ from pypsa_app.backend.schemas.turn import (
 from pypsa_app.backend.schemas.turn_events import FailureEvent
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import History
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.envstore import DisabledEnvs, EnvSurface
 from runner.percall.executor import Executor
 
@@ -105,7 +104,6 @@ def turn_deps(
     turn: TurnInput,
     *,
     executor: Executor,
-    registry: BackendRegistry,
     envs: EnvSurface | None = None,
 ) -> TurnDeps:
     """The `TurnDeps` a turn runs with."""
@@ -115,7 +113,6 @@ def turn_deps(
         project_id=turn.project_id,
         session_id=turn.session_id,
         message_id=turn.message_id,
-        registry=registry,
         exec_config=turn.exec,
         project=turn.project,
         instructions=turn.instructions,

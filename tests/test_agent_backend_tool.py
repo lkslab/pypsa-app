@@ -8,7 +8,6 @@ from pypsa_app.backend.agent.loop import turn_deps
 from pypsa_app.backend.agent.runs_tools import add_backend_impl
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.agent.backends import AddBackendResult
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import LocalExecutor
 from tests.helpers.agent import bare_deps, deps_for, make_turn, tool_names
 from tests.helpers.agent_services import stub_service
@@ -29,20 +28,19 @@ def test_turn_deps_default_to_server_mode() -> None:
 def test_turn_input_flag_reaches_the_deps(*, local_mode: bool) -> None:
     turn = make_turn(local_mode=local_mode)
 
-    deps = turn_deps(turn, executor=LocalExecutor(), registry=BackendRegistry())
+    deps = turn_deps(turn, executor=LocalExecutor())
 
     assert deps.local_mode is local_mode
 
 
-def _deps(db, *, registry: BackendRegistry | None = None) -> TurnDeps:
-    return deps_for(db, local_mode=True, registry=registry or BackendRegistry())
+def _deps(db) -> TurnDeps:
+    return deps_for(db, local_mode=True)
 
 
 async def test_add_backend_impl_returns_the_created_body(
     engine_db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    registry = BackendRegistry()
-    deps = _deps(engine_db, registry=registry)
+    deps = _deps(engine_db)
     register = stub_service(
         monkeypatch,
         runs_tools,
@@ -63,7 +61,6 @@ async def test_add_backend_impl_returns_the_created_body(
         "profile_found": True,
         "profile_hint": None,
     }
-    assert register.args[2] is registry
     assert register.kwargs == {
         "alias": "z3",
         "name": None,

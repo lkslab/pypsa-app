@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import (
     Authorized,
     get_active_user,
-    get_backend_registry,
     get_db,
     load_project,
     require_run,
@@ -42,7 +41,6 @@ from pypsa_app.backend.services.projects.config_deviations import (
 from pypsa_app.backend.services.projects.workdir import workdir_file
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.access import user_backends
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -71,7 +69,6 @@ async def create_run(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> RunResponse:
     """Queue a run in its project's workdir, needing EDITOR on ``body.project_id``.
 
@@ -95,7 +92,6 @@ async def create_run(
         user=user,
         project=project,
         backend_id=body.backend_id,
-        registry=registry,
     )
 
     params = RunCreateParams(
@@ -236,15 +232,14 @@ def cancel_run(
 
 
 @router.delete("/{run_id}")
-def delete_run(
+async def delete_run(
     auth: Annotated[Authorized[Run], Depends(require_run(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
-    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Delete a run: settle it CANCELLED if still active, then remove the row."""
     run = auth.model
     run_id = str(run.id)
-    response = control.delete_run(db, run, registry)
+    response = await control.delete_run(db, run)
 
     logger.info(
         "Run removed",

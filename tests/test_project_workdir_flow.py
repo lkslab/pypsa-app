@@ -75,14 +75,13 @@ def add_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
     b = ComputeBackendRow(name="local", type=BackendType.LOCAL)
     db.add(b)
     db.commit()
-    app.state.backend_registry.register(b)
     return b
 
 
 def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
     """A fake compute backend for the run job to submit through.
 
-    Patches ``compute_backend_for`` rather than the registry, since submission happens
+    Patches ``compute_backend_for`` since submission happens
     inside the run job. A terminal status lets each submission return without entering
     the monitor loop.
     """

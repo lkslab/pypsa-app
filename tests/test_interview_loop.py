@@ -213,7 +213,6 @@ def _add_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
     backend = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(backend)
     db.commit()
-    app.state.backend_registry.register(backend)
     return backend
 
 
@@ -263,7 +262,6 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         user=user,
         project_row=project,
         session=session,
-        registry=app.state.backend_registry,
         project=ProjectDirInfo(
             project_id=str(project.id), workflow_url=None, workdir=str(repo)
         ),

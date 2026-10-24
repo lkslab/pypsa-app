@@ -23,7 +23,6 @@ from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, reap_stale_turns
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_sink import TurnSink
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import Worker
 from runner.percall.runtime import DisabledRuntime
@@ -62,7 +61,6 @@ def replicas(
     b = FastAPI()
     install_exception_handlers(b)
     b.include_router(agent_router, prefix=AGENT_PREFIX)
-    b.state.backend_registry = BackendRegistry()
     b.state.turn_log = a.state.turn_log
     with new_session() as db:
         user = admin_user(db)
@@ -76,7 +74,6 @@ def _turn_worker(app: FastAPI, kinds: frozenset[JobKind] = frozenset({"turn"})):
         kinds=kinds,
         log=app.state.turn_log,
         runtime=DisabledRuntime(),
-        registry=BackendRegistry(),
     )
 
 
@@ -171,9 +168,7 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
         caps={"turn": 2},
         tick_interval=1000.0,
         reconcile=False,
-        runners=agent_runners(
-            log=a.state.turn_log, runtime=DisabledRuntime(), registry=BackendRegistry()
-        ),
+        runners=agent_runners(log=a.state.turn_log, runtime=DisabledRuntime()),
         claim_interval=0.05,
     )
     async with viewer(a) as client:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from runner.models import JobCreate
 from tests.runner.fakes import FakeTransport
 
 JOB_ID = "job-1"
@@ -93,3 +94,60 @@ class TestFakeTransportSpawnDetached:
         )
 
         assert transport.spawned == [("run.sh", JOB_ID, "/work", 3600)]
+
+
+class TestFakeTransportClock:
+    async def test_age_is_none_for_a_missing_path(self):
+        assert await FakeTransport().age("/work/missing") is None
+
+    async def test_write_file_stamps_the_clock(self):
+        transport = FakeTransport()
+        transport.now = 100.0
+        await transport.write_file("/work/f", "x")
+        transport.now = 130.0
+
+        assert transport.mtimes["/work/f"] == 100.0
+        assert await transport.age("/work/f") == 30.0
+
+    async def test_touch_creates_the_file_empty_and_restamps_it(self):
+        transport = FakeTransport()
+        transport.now = 5.0
+
+        transport.touch("/work/hb")
+
+        assert transport.files["/work/hb"] == b""
+        assert await transport.age("/work/hb") == 0.0
+        transport.now = 9.0
+        assert await transport.age("/work/hb") == 4.0
+        transport.touch("/work/hb")
+        assert await transport.age("/work/hb") == 0.0
+
+    async def test_touch_keeps_existing_content(self):
+        transport = FakeTransport()
+        await transport.write_file("/work/f", "abc")
+
+        transport.touch("/work/f")
+
+        assert transport.files["/work/f"] == b"abc"
+
+    def test_clock_starts_at_zero(self):
+        assert FakeTransport().now == 0.0
+
+
+class TestFakeTransportProbeAndStage:
+    async def test_probe_is_healthy_by_default(self):
+        assert await FakeTransport().probe() is None
+
+    async def test_probe_returns_the_scripted_detail(self):
+        transport = FakeTransport()
+        transport.probe_detail = "boom"
+
+        assert await transport.probe() == "boom"
+
+    async def test_stage_records_every_call(self):
+        transport = FakeTransport()
+        spec = JobCreate(workdir_path="/work")
+
+        await transport.stage(JOB_ID, "/work", spec)
+
+        assert transport.staged == [(JOB_ID, "/work", spec)]

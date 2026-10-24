@@ -31,7 +31,7 @@ AUTH = {"Authorization": f"Bearer {SECRET}"}
 
 
 class SpawningTransport(FakeTransport):
-    """A fake whose spawned run writes its pid and is alive at once."""
+    """A fake whose spawned run writes its pid and heartbeat and is alive at once."""
 
     async def spawn_detached(
         self,
@@ -46,6 +46,7 @@ class SpawningTransport(FakeTransport):
         )
         pid_path = script.rsplit("/", 1)[0] + f"/{control.PID_FILE}"
         self.files[pid_path] = b"4242"
+        self.touch(script.rsplit("/", 1)[0] + f"/{control.HEARTBEAT_FILE}")
         self.alive_jobs.add(job_id)
 
 

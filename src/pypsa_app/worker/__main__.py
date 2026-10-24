@@ -18,10 +18,7 @@ from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.migrations import verify_schema
 from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
-from pypsa_app.backend.services.runs.backend_registry import (
-    BackendRegistry,
-    load_configured_backends,
-)
+from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.settings import settings
 from pypsa_app.worker.loop import Worker
 from runner.exechost.client import ExecHostClient, RemoteRuntime
@@ -39,12 +36,10 @@ def _build_runtime() -> ExecRuntime:
     )
 
 
-def _load_registry() -> BackendRegistry:
-    registry = BackendRegistry()
+def _sync_backends() -> None:
     if settings.runs_enabled:
         with new_session() as db:
-            load_configured_backends(db, registry)
-    return registry
+            load_configured_backends(db)
 
 
 async def serve() -> None:
@@ -56,14 +51,13 @@ async def serve() -> None:
     # A runtime that cannot start refuses the boot.
     await runtime.start()
     caps = settings.worker_caps
+    await asyncio.to_thread(_sync_backends)
     worker = Worker(
         kinds=frozenset(settings.worker_kind_set),
         caps=caps,
         tick_interval=settings.run_sync_interval,
         reconcile=settings.runs_enabled,
-        runners=agent_runners(
-            log=log, runtime=runtime, registry=await asyncio.to_thread(_load_registry)
-        ),
+        runners=agent_runners(log=log, runtime=runtime),
         nudge=nudge,
     )
     liveness.register(sorted(worker.kinds))

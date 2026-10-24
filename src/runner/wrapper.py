@@ -18,15 +18,12 @@ later `rm` can never overwrite it, and before the exit-code file is written
 unconditionally, clearing whatever lock a cancelled or force-killed
 predecessor in this same workdir left behind, so it never blocks this run
 from starting (`ShellBackend.create` already refuses a second run while a
-sibling is still `running`, so this can never race a live one). With
-`heartbeat_interval` set, a background subshell touches a heartbeat file in
-the control directory on that period, is stopped right before the exit-code
-file is written, and also checks the wrapper's own pid (`$$` inside the
-subshell, its parent shell) with `kill -0` each cycle so it exits on its own
-if the wrapper dies without taking it down first (a targeted kill, OOM,
-SIGINT), rather than touching the file forever. A remote backend with no
-live-process check of its own reads that file's mtime as its liveness
-signal.
+sibling is still `running`, so this can never race a live one). A background
+subshell always touches a heartbeat file in the control directory every
+`heartbeat_interval` seconds, is stopped right before the exit-code file is
+written, and also checks the wrapper's own pid (`$$` inside the subshell, its
+parent shell) with `kill -0` each cycle so it exits if the wrapper dies without
+taking it down first. Its mtime is what a backend reads as the liveness signal.
 """
 
 from __future__ import annotations
@@ -71,8 +68,8 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     configfile: str | None,
     snakemake_args: list[str],
     job_id: str,
+    heartbeat_interval: int,
     cache_dir: str | None = None,
-    heartbeat_interval: int | None = None,
     setup_script: str | None = None,
     env_manifest: str | None = None,
 ) -> str:
@@ -80,21 +77,20 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
 
     `control_dir` and `pixi_path` are expected absolute; every interpolated
     value is `shlex.quote`d, including each `snakemake_args` entry.
-    `--rerun-incomplete` is always appended after them. With `cache_dir` and
-    `heartbeat_interval` both unset the output is byte-identical to a
-    cache-free, heartbeat-free run. With `cache_dir` set, the script creates
-    the shared output-cache subdir and this run's own `storage/<job_id>`
-    subdir, exports `SNAKEMAKE_OUTPUT_CACHE` (an env export so it also
-    reaches a remote SSH shell, which runner's own environment never
+    `--rerun-incomplete` is always appended after them. With `cache_dir` set,
+    the script creates the shared output-cache subdir and this run's own
+    `storage/<job_id>` subdir, exports `SNAKEMAKE_OUTPUT_CACHE` (an env export
+    so it also reaches a remote SSH shell, which runner's own environment never
     does), inserts the cache flags after the logger args and before
     `--configfile`, puts `--rerun-incomplete` ahead of the caller's args so a
     trailing `-- <targets>` stays last, and removes the per-job storage subdir
-    after snakemake exits. With `heartbeat_interval` set, right after the pid line a
-    backgrounded subshell loops `touch`ing a heartbeat file on that period
-    (seconds) for as long as the wrapper's own pid (`$$` inside the subshell,
-    its parent shell) is alive, checked each cycle with `kill -0`, so it
-    exits on its own if the wrapper dies without an explicit kill. Its own
-    pid is also recorded, so it can be stopped explicitly too. Both the cache
+    after snakemake exits. Right after the pid line a backgrounded subshell
+    loops `touch`ing a heartbeat file every `heartbeat_interval` seconds for as
+    long as the wrapper's own pid (`$$` inside the subshell, its parent shell)
+    is alive, checked each cycle with `kill -0`, so it exits on its own if the
+    wrapper dies without an explicit kill. Its own pid is also recorded, so it
+    can be stopped explicitly too. Its stdio goes to /dev/null, so a `sleep`
+    orphaned by that kill never holds the caller's pipes open. Both the cache
     cleanup and the heartbeat stop happen after snakemake's own exit status
     is saved to a shell variable first, so neither's own (always successful)
     exit status can ever overwrite it, and both happen before the exit-code
@@ -122,15 +118,12 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     configfile_arg = f" --configfile {shlex.quote(configfile)}" if configfile else ""
     args_part = "".join(f" {shlex.quote(arg)}" for arg in snakemake_args)
 
-    heartbeat_setup = ""
-    heartbeat_kill = ""
-    if heartbeat_interval is not None:
-        heartbeat_setup = (
-            f'( while kill -0 "$$" 2>/dev/null; do touch "$CTL/{HEARTBEAT_FILE}"; '
-            f"sleep {heartbeat_interval}; done ) &\n"
-            "HEARTBEAT_PID=$!\n"
-        )
-        heartbeat_kill = 'kill "$HEARTBEAT_PID" 2>/dev/null || true\n'
+    heartbeat_setup = (
+        f'( while kill -0 "$$" 2>/dev/null; do touch "$CTL/{HEARTBEAT_FILE}"; '
+        f"sleep {heartbeat_interval}; done ) </dev/null >/dev/null 2>&1 &\n"
+        "HEARTBEAT_PID=$!\n"
+    )
+    heartbeat_kill = 'kill "$HEARTBEAT_PID" 2>/dev/null || true\n'
 
     def fail_and_exit(code: str) -> str:
         return (
@@ -199,14 +192,11 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
             f" {shlex.quote(arg)}" for arg in cache_args(cache_dir, job_id)
         )
 
-    if cache_dir is None and heartbeat_interval is None:
-        exit_block = f'echo $? > "$CTL/{EXIT_FILE}"\n'
-    else:
-        cleanup_lines = "SNAKEMAKE_EXIT=$?\n"
-        if storage_prefix is not None:
-            cleanup_lines += f"rm -rf {storage_prefix}\n"
-        cleanup_lines += heartbeat_kill
-        exit_block = f'{cleanup_lines}echo "$SNAKEMAKE_EXIT" > "$CTL/{EXIT_FILE}"\n'
+    cleanup_lines = "SNAKEMAKE_EXIT=$?\n"
+    if storage_prefix is not None:
+        cleanup_lines += f"rm -rf {storage_prefix}\n"
+    cleanup_lines += heartbeat_kill
+    exit_block = f'{cleanup_lines}echo "$SNAKEMAKE_EXIT" > "$CTL/{EXIT_FILE}"\n'
 
     unlock_line = (
         f"{pixi_run} snakemake --unlock{configfile_arg}"

@@ -107,11 +107,19 @@ job's own `launch` promotes it to RUNNING.
 Client → FastAPI → the run job (`tasks/run_job.py`) → `ComputeBackend`. Every run, local or HPC,
 is one claimed `run` job. The worker spawns a child process (`python -m pypsa_app.worker.child`)
 for it, which loads the run row by id and executes four steps (prepare, launch, monitor,
-finalize) over a synchronous `ComputeBackend` protocol (`services/runs/compute/`) whose vocabulary is
-runner's own pydantic models. `LocalComputeBackend` wraps an `ExecHostClient` in server mode, so
-the run executes on the `exec-host` process over its job surface (`PUT/GET/POST/DELETE
-/jobs/{id}`); in local mode it wraps an in-process `ShellBackend` over `ProcessTransport`. The api
-process only ever constructs the adapter; the worker child's instance does the calls.
+finalize) over an async `ComputeBackend` protocol (`services/runs/compute/`) whose vocabulary is
+runner's own pydantic models. The child runs the job under `asyncio.run`; SIGTERM cancels its task,
+which the job turns into `WorkerStopping`. `LocalComputeBackend` is an async adapter over a job surface and a mirror. In server mode the
+surface is an `ExecHostClient`, so the run executes on the `exec-host` process (`PUT/GET/POST/DELETE
+/jobs/{id}`); in local mode it is an in-process `ShellBackend` over `ProcessTransport`. The slurm
+adapter conforms through `asyncio.to_thread`. The worker child's adapter does the run's calls. The
+api builds a fresh adapter per call through `compute_backend_for(row)` to cancel, delete a run, and
+for the stuck sweep.
+
+`ShellBackend` derives a job's status one way: an exit code, then the `cancelled` marker, then a
+heartbeat younger than 60 s (running), then `is_alive` (queued), else exited. A job that never wrote
+a heartbeat reads as "controller never started". `create` returns queued at once, and `launch`
+promotes the row to RUNNING once it returns. The wrapper always writes the heartbeat.
 
 `launch` and `monitor` only observe (the RUNNING move, events, console): `monitor`
 tails the backend's console and event streams by byte offset, appending console text to the

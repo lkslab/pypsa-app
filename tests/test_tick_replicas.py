@@ -69,7 +69,10 @@ class _Recorder:
         def _resume(delivery: Delivery) -> None:
             self.deliveries.append(delivery)
 
-        monkeypatch.setattr(reconcile, "stop_job", self.stopped.append)
+        async def _stop(run_id: uuid.UUID) -> None:
+            self.stopped.append(run_id)
+
+        monkeypatch.setattr(reconcile, "stop_job", _stop)
         monkeypatch.setattr(tick, "send_async", _send)
         monkeypatch.setattr(tick, "start_resume_turn", _resume)
 

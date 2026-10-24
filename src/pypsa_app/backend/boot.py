@@ -25,7 +25,7 @@ from pypsa_app.backend.observability.health import (
     healthy,
     unhealthy,
 )
-from pypsa_app.backend.services.runs.backend_registry import load_configured_backends
+from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.services.runs.exec_host import (
     ExecHostHealthProbe,
     verify_exec_host_runtime,
@@ -77,8 +77,8 @@ def _start_auth() -> None:
     session.get_session_store()
 
 
-async def _sync_backend_registry(app: FastAPI) -> None:
-    """Sync configured backends into the DB and load the live ones into the registry."""
+async def _sync_backends() -> None:
+    """Sync configured backends into the DB."""
     if settings.is_local:
         logger.info("Local runs enabled, executing from the jobs table")
     elif settings.exec_runtime != "disabled":
@@ -86,7 +86,7 @@ async def _sync_backend_registry(app: FastAPI) -> None:
 
     db = new_session()
     try:
-        rows = load_configured_backends(db, app.state.backend_registry)
+        rows = load_configured_backends(db)
     finally:
         db.close()
     if not any(row.is_active for row in rows):
@@ -196,7 +196,6 @@ def build_worker(app: FastAPI) -> "Worker | None":
         runners=agent_runners(
             log=app.state.turn_log,
             runtime=_local_runtime(),
-            registry=app.state.backend_registry,
         ),
         nudge=app.state.job_nudge,
     )
@@ -286,7 +285,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
         app.state.worker = worker
         heartbeat_task = _start_liveness(sorted(worker.kinds) if worker else ())
         try:
-            await _sync_backend_registry(app)
+            await _sync_backends()
 
             await verify_exec_host_runtime(settings)
 

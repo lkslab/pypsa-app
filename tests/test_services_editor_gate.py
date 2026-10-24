@@ -42,7 +42,6 @@ from pypsa_app.backend.services.agent.session_report import (
 from pypsa_app.backend.services.agent.skills import close_study_for_run
 from pypsa_app.backend.services.projects.workflow import clone_project_workflow
 from pypsa_app.backend.services.runs import control
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from tests.helpers.agent import mint_turn
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
@@ -153,8 +152,8 @@ def _arm(s: Setup, access: Access) -> None:
     )
 
 
-def _add_backend(s: Setup, access: Access) -> None:
-    add_backend(s.db, access, BackendRegistry(), alias="z3")
+async def _add_backend(s: Setup, access: Access) -> None:
+    await add_backend(s.db, access, alias="z3")
 
 
 SYNC_CASES = {
@@ -167,7 +166,6 @@ SYNC_CASES = {
     "write_artifact": (_write_artifact,),
     "edit_artifact": (_edit_artifact,),
     "arm_by_subject": (_arm,),
-    "add_backend": (_add_backend,),
 }
 # The refusal an editor meets once past the gate. The services missing here
 # succeed for an editor, which their own suites cover.
@@ -177,12 +175,12 @@ SYNC_EDITOR_REFUSALS: dict[str, type[Exception]] = {
     "write_artifact": UnprocessableError,
     "edit_artifact": UnprocessableError,
     "arm_by_subject": NotFoundError,
-    "add_backend": UnprocessableError,
 }
 ASYNC_CASES = {
     "dispatch_run": (_dispatch, UnprocessableError),
     "submit_bundle": (_bundle, UnprocessableError),
     "clone_project_workflow": (_clone, UnprocessableError),
+    "add_backend": (_add_backend, UnprocessableError),
 }
 
 

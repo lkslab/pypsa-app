@@ -35,7 +35,7 @@ def _capped(paths: list[str]) -> list[str]:
     return [*paths[: MAX_LOG_FILES - 1], paths[-1]]
 
 
-def enrich_failed_jobs(
+async def enrich_failed_jobs(
     backend: ComputeBackend, workdir: str, failures: Sequence[FailedJobLogs]
 ) -> None:
     """Fill `traceback` and prefix `error_message` per failed job, best-effort.
@@ -68,10 +68,10 @@ def enrich_failed_jobs(
                 if over_budget(len(failures) - position):
                     out_of_time = True
                     break
-                path = backend.workdir_relative(workdir, raw)
+                path = await backend.workdir_relative(workdir, raw)
                 if path is None:
                     continue
-                tail = backend.read_workdir_tail(workdir, path, TAIL_BYTES)
+                tail = await backend.read_workdir_tail(workdir, path, TAIL_BYTES)
                 if tail is None:
                     continue
                 sections.append(

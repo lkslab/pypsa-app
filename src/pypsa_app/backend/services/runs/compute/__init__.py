@@ -1,11 +1,12 @@
-"""`ComputeBackend`: the seam between run orchestration and where a job runs.
+"""`ComputeBackend` is the seam between run orchestration and where a job runs.
 
 The protocol's vocabulary is runner's own pydantic models
 (`JobCreate`, `JobStatusResponse`, `TailResponse`) and its `Stream` literal,
 so a caller (the run flow, later phases) speaks one language regardless of
 which adapter answers: `services/runs/compute/local.py`'s `LocalComputeBackend`
 wraps `runner.backend.ShellBackend` in-process, over whichever runtime
-the app's `RUN_*` settings name, for the `local` sentinel backend in either
+the app's `RUN_*` settings name, with a `Mirror` (`compute/mirror.py`) for
+the workdir's path and output verbs, for the `local` sentinel backend in either
 deployment mode. `services/runs/compute/slurm_ssh.py`'s `SlurmSshComputeBackend`
 drives a Slurm cluster over SSH for a `slurm-ssh` backend. `compute_backend_for`
 is the one place a `ComputeBackendRow` becomes one or the other.
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 import posixpath
 from pathlib import PurePath
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
 from pydantic import BaseModel
 
@@ -26,20 +27,13 @@ from pypsa_app.backend.errors import (
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.settings import settings
 from runner.control import validate_job_id as _validate_job_id_format
-
-if TYPE_CHECKING:
-    from runner.control import Stream
-    from runner.models import (
-        HealthResponse,
-        JobCreate,
-        JobStatusResponse,
-        TailResponse,
-    )
+from runner.protocols import JobSurface
 
 __all__ = [
     "BackendBusyError",
     "CollectResult",
     "ComputeBackend",
+    "Mirror",
     "compute_backend_for",
     "contained_path",
     "require_valid_job_id",
@@ -82,71 +76,37 @@ class BackendBusyError(Exception):
         super().__init__(detail)
 
 
-class ComputeBackend(Protocol):
-    """Where a run's job executes, in-process or over SSH.
+class Mirror(Protocol):
+    """How a backend's outputs and workdir paths reach the hub."""
 
-    Synchronous, each adapter hides its own async surface behind the seam.
-    """
-
-    def create(
-        self, job_id: str, spec: JobCreate, keep: list[str]
-    ) -> JobStatusResponse:
-        """Launch a new run, or hand back the existing one for the same id.
-
-        `keep` is the run's workflow-declared cache patterns, which a backend
-        that mirrors the workdir must protect from its push's deletions.
-        """
-        ...
-
-    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
-        """This run's current state."""
-        ...
-
-    def tail(
-        self,
-        job_id: str,
-        workdir: str,
-        stream: Stream,
-        offset: int,
-        limit: int = 65536,
-    ) -> TailResponse:
-        """One chunk of `stream` (`console` or `events`), starting at `offset`."""
-        ...
-
-    def workdir_relative(self, workdir: str, path: str) -> str | None:
-        """`path` relative to the execution root, `None` when it lies outside."""
-        ...
-
-    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
-        """Last `limit` bytes of a regular file in the execution root, else `None`."""
-        ...
-
-    def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
-        """Terminate the run's process group, a no-op if it already exited."""
-        ...
-
-    def delete(self, job_id: str, workdir: str) -> None:
-        """Cancel if still live, then remove the job's control directory."""
-        ...
-
-    def health(self) -> HealthResponse | None:
-        """This backend's own reported health, or `None` if unreachable.
-
-        Never raises: a transport failure or an unparsable response is
-        reported as `None`, the same as an adapter that never got an answer.
-        """
-        ...
-
-    def collect(
+    async def collect(
         self, job_id: str, workdir: str, pull: list[str] | None
     ) -> CollectResult:
         """Bring the run's outputs back to the hub.
 
-        `pull` is a list of rsync filter patterns, workdir-relative, or
-        `None` to pull everything the backend allows. Empty for a backend
-        whose runs already execute at the hub, like `LocalComputeBackend`.
+        `pull` is a list of rsync filter patterns, workdir-relative, or `None`
+        to pull everything the backend allows.
         """
         ...
+
+    async def workdir_relative(self, workdir: str, path: str) -> str | None:
+        """`path` relative to the execution root, `None` when it lies outside."""
+        ...
+
+    async def read_workdir_tail(
+        self, workdir: str, path: str, limit: int
+    ) -> str | None:
+        """Last `limit` bytes of a regular file in the execution root, else `None`."""
+        ...
+
+
+class ComputeBackend(JobSurface, Mirror, Protocol):
+    """Where a run's job executes, in-process or over SSH.
+
+    Every `JobSurface` verb, async, plus the three `Mirror` verbs that reach the
+    run's outputs. `create` answers `(status, created)`, `created` false when the
+    job id already existed.
+    """
 
 
 def validate_workdir(workdir: str) -> None:
@@ -187,8 +147,13 @@ def compute_backend_for(row: ComputeBackendRow) -> ComputeBackend:
     """The `ComputeBackend` for a `ComputeBackendRow` row, matched on its type.
 
     `local` builds the in-process adapter, `slurm-ssh` the SSH one built
-    from its matching entry in `settings.backends_file_path`.
+    from its matching entry in `settings.backends_file_path`. An inactive row
+    is refused before anything is built.
     """
+    if not row.is_active:
+        msg = f"backend {row.name} is inactive"
+        raise UnavailableError(msg)
+
     if row.type == BackendType.LOCAL:
         from pypsa_app.backend.services.runs.compute.local import (  # noqa: PLC0415
             LocalComputeBackend,

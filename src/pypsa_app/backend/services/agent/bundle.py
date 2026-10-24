@@ -56,7 +56,7 @@ from pypsa_app.backend.services.agent.model_profile import (
     run_targets,
     verify_pairs,
 )
-from pypsa_app.backend.services.runs.backend_registry import is_local_backend
+from pypsa_app.backend.services.runs.backend_sync import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.runs.record import failed_job_of
 from pypsa_app.backend.settings import settings

@@ -75,7 +75,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent_contract`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vmlifecycle`, `runner.vmguest`, `runner.vmimage`, `runner.percall.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
-- Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.events`, `runner.exechost`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.settings`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.settings`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
   - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
@@ -439,7 +439,7 @@ Reports: report documents and the cell runs that execute their code.
 Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 - `access.py`: Which compute backends a user may run on, and which one a run request picks.
-- `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
+- `backend_sync.py`: Sync the configured backends (the backends file and the local sentinel) into `ComputeBackendRow`s.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
 - `cause.py`: Cause extraction and classification for a failed job.
@@ -459,9 +459,10 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 ### src/pypsa_app/backend/services/runs/compute
 
-`ComputeBackend`: the seam between run orchestration and where a job runs.
+`ComputeBackend` is the seam between run orchestration and where a job runs.
 
 - `local.py`: `ComputeBackend` over runner's `JobSurface`.
+- `mirror.py`: `Mirror` is how a backend's workdir reaches the hub after a run.
 - `slurm_env.py`: The `slurm-ssh` backend's environment setup: pixi bootstrap and a Slurm install job.
 - `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
@@ -542,11 +543,12 @@ The knowledge loader, until #299 deletes this package.
 runner - a toolkit for running workflow jobs in processes and microVMs.
 
 - `backend.py`: `ShellBackend`, runner's whole orchestration, over a `Transport`.
-- `caching.py`: Snakemake's between-workflow cache layout, shared with the app's local flow.
+- `caching.py`: Snakemake's between-workflow cache layout, built into the wrapper script.
 - `config.py`: runner's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
 - `envstore.py`: One shared pixi environment per lock hash, installed once under an `flock`.
 - `events.py`: Parse the JSONL event stream the logger plugin writes.
+- `git.py`: Git hardening for every git call that touches a workdir.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, where its release assets are downloaded from, and the lock hash that identifies an installed environment.
 - `protocols.py`: The job surface a compute backend drives, SDK-free.

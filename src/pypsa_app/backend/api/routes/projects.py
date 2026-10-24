@@ -18,7 +18,6 @@ from starlette.concurrency import run_in_threadpool
 from pypsa_app.backend.api.deps import (
     Authorized,
     get_active_user,
-    get_backend_registry,
     get_db,
     require_project,
 )
@@ -70,7 +69,6 @@ from pypsa_app.backend.services.projects.workflow import (
 from pypsa_app.backend.services.projects.workflow import (
     workflow_status,
 )
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.tasks.conversions import queue_due_conversions
 
 router = APIRouter()
@@ -135,14 +133,13 @@ def update_project_endpoint(
 async def delete_project(
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.OWNER))],
     db: Annotated[Session, Depends(get_db)],
-    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Delete a project and everything in it.
 
     A registered project's directory is the user's, so deleting one only
     forgets it, the rows go and nothing inside the directory is touched.
     """
-    return await delete_project_cascade(auth.model, db, registry)
+    return await delete_project_cascade(auth.model, db)
 
 
 @local_router.post("/register", status_code=201)

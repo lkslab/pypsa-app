@@ -757,7 +757,6 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
     )
 
     assert dispatch.called
-    assert dispatch.args[3] is deps.registry
     assert dispatch.kwargs == {
         "configfile": "config.yaml",
         "targets": ["all"],

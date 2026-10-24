@@ -5,12 +5,14 @@ settled as given up, a RUNNING run is adopted and anything else starts. Exit cod
 means the row is settled or there was nothing to do, and 1 leaves the job open for the
 worker to release.
 
-SIGTERM raises ``WorkerStopping`` in the main thread, except inside
-``run_job.stop_deferred``, which finishes first.
+SIGTERM raises ``WorkerStopping`` in the main thread for task jobs and cancels the run
+job's asyncio task, which the job turns into ``WorkerStopping``. Either way
+``run_job.stop_deferred`` finishes first.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import signal
@@ -34,6 +36,7 @@ from pypsa_app.backend.tasks.run_job import (
     WorkflowFailedError,
     deliver_stop,
     execute_run,
+    request_stop,
     stop_deferred,
 )
 from pypsa_app.backend.tasks.scope import job_scope
@@ -61,6 +64,13 @@ def _attempts(kind: JobKind, ref_id: uuid.UUID) -> int:
         return 0 if job is None else job.attempts
 
 
+async def _execute(run_id: uuid.UUID, *, adoption: bool) -> None:
+    task = asyncio.current_task()
+    assert task is not None  # noqa: S101 running inside asyncio.run
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, request_stop, task)
+    await execute_run(run_id, adoption=adoption)
+
+
 def _run_job(run_id: uuid.UUID) -> int:
     with new_session() as db:
         run = db.get(Run, run_id)
@@ -84,7 +94,7 @@ def _run_job(run_id: uuid.UUID) -> int:
         return 0
     # A FAILED or CRASHED row is settled, which is this job's outcome.
     with contextlib.suppress(WorkflowFailedError):
-        execute_run(run_id, adoption=status is RunStatus.RUNNING)
+        asyncio.run(_execute(run_id, adoption=status is RunStatus.RUNNING))
     return 0
 
 

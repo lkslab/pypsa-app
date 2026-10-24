@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from runner import control
 from runner.caching import storage_prefix_path
 from runner.envstore import EnvStore
+from runner.git import hardened_prefix
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.percall.executor import LocalExecutor
 from runner.plugin import plugin_files
@@ -40,15 +41,10 @@ logger = logging.getLogger(__name__)
 # group going quiet.
 _CANCEL_TIMEOUT = 5.0
 _POLL_INTERVAL = 0.5
+# A heartbeat older than this means the wrapper is gone.
+HEARTBEAT_STALE = 60.0
+REASON_NEVER_STARTED = "controller never started"
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
-
-# Mirrors `_GIT_HARDENING` in pypsa_app/backend/process/command.py, which
-# the runner cannot import.
-_GIT_ENV = (
-    "GIT_CONFIG_COUNT=2"
-    " GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false"
-    " GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null"
-)
 
 
 class JobNotFoundError(LookupError):
@@ -56,7 +52,7 @@ class JobNotFoundError(LookupError):
 
 
 class LaunchError(RuntimeError):
-    """A run failed to launch, not a git checkout, or the pid file never appeared."""
+    """A run failed to launch, or its workdir is not a git checkout."""
 
 
 class LocalRunsDisabledError(RuntimeError):
@@ -67,10 +63,9 @@ class LocalRunsDisabledError(RuntimeError):
 
 
 class WorkdirBusyError(RuntimeError):
-    """Another job's control directory in the same workdir is still `running`.
+    """Another job's control directory in the same workdir is `running` or `queued`.
 
-    One workdir is one git checkout. Two runs mutating it at once would
-    corrupt each other's output, so `create` refuses a second one outright.
+    One workdir is one git checkout, so `create` refuses a second concurrent run.
     """
 
 
@@ -78,7 +73,7 @@ class RunnerBusyError(RuntimeError):
     """Every run VM slot this backend is configured for is already held.
 
     Raised by the microVM transport when `max_vms` VMs are already
-    live. `services/runs/compute/local.py` maps it to `ComputeBusyError`
+    live. `services/runs/compute/local.py` maps it to `BackendBusyError`
     (503) so the run flow's `launch` keeps polling `create` until a slot
     frees.
     """
@@ -159,20 +154,22 @@ class ShellBackend:
 
         await self._check_no_live_siblings(job_id, workdir)
 
+        await self._transport.stage(job_id, workdir, spec)
+
         env = await self.ensure_env(workdir)
 
         probe = await self._transport.run(
-            f"{_GIT_ENV} git rev-parse --is-inside-work-tree", cwd=workdir
+            f"{hardened_prefix()} git rev-parse --is-inside-work-tree", cwd=workdir
         )
         if probe.exit_status != 0:
             msg = f"workdir is not a git checkout: {workdir}"
             raise LaunchError(msg)
 
         sha_result = await self._transport.run(
-            f"{_GIT_ENV} git rev-parse HEAD", cwd=workdir
+            f"{hardened_prefix()} git rev-parse HEAD", cwd=workdir
         )
         status_result = await self._transport.run(
-            f"{_GIT_ENV} git status --porcelain", cwd=workdir
+            f"{hardened_prefix()} git status --porcelain", cwd=workdir
         )
         if sha_result.exit_status != 0 or status_result.exit_status != 0:
             msg = f"git probe failed in workdir: {workdir}"
@@ -210,6 +207,7 @@ class ShellBackend:
             configfile=configfile,
             snakemake_args=snakemake_args,
             job_id=job_id,
+            heartbeat_interval=self._config.heartbeat_interval,
             cache_dir=self._config.cache_dir,
             env_manifest=env.manifest_path if env is not None else None,
         )
@@ -231,18 +229,12 @@ class ShellBackend:
             await self._transport.remove_tree(control_dir)
             raise
 
-        pid_path = str(control.control_file(workdir, job_id, control.PID_FILE))
-        elapsed = 0.0
-        pid_found = await self._transport.file_size(pid_path) is not None
-        while not pid_found and elapsed < self._config.launch_timeout:
-            await asyncio.sleep(_POLL_INTERVAL)
-            elapsed += _POLL_INTERVAL
-            pid_found = await self._transport.file_size(pid_path) is not None
-        if not pid_found:
-            msg = f"pid file never appeared for job {job_id} in {workdir}"
-            raise LaunchError(msg)
-
-        return await self.status(job_id, workdir), True
+        return (
+            JobStatusResponse(
+                job_id=job_id, state="queued", git_sha=git_sha, git_dirty=git_dirty
+            ),
+            True,
+        )
 
     async def _stage_configfile(
         self, workdir: str, job_id: str, configfile: str | None
@@ -268,13 +260,10 @@ class ShellBackend:
         return str(staged.relative_to(workdir))
 
     async def _check_no_live_siblings(self, job_id: str, workdir: str) -> None:
-        """Refuse a new run while another job's run is still `running` here.
+        """Refuse a new run while another job's run is `running` or `queued` here.
 
-        A workdir is one git checkout. Two runs mutating it at once would
-        corrupt each other's output. Every other job directory under this
-        workdir's control root is checked in turn, `status()`'d only when it
-        actually has a `run.sh` (a directory whose launch never got that far
-        is not a run at all).
+        Only job directories that have a `run.sh` count, one whose launch never got
+        that far is not a run.
         """
         runs_root = str(PurePosixPath(workdir) / control.APP_DIR / control.RUNS_DIR)
         for sibling_id in await self._transport.list_dir(runs_root):
@@ -284,7 +273,7 @@ class ShellBackend:
             if await self._transport.file_size(sibling_marker) is None:
                 continue
             sibling_status = await self.status(sibling_id, workdir)
-            if sibling_status.state == "running":
+            if sibling_status.state in ("running", "queued"):
                 msg = "Another run is still active in this project"
                 raise WorkdirBusyError(msg)
 
@@ -293,35 +282,37 @@ class ShellBackend:
         if await self._transport.file_size(self._marker(workdir, job_id)) is None:
             raise JobNotFoundError(job_id)
 
-        exit_path = str(control.control_file(workdir, job_id, control.EXIT_FILE))
-        exit_text = await self._read_text(exit_path)
+        exit_text = await self._read_text(
+            str(control.control_file(workdir, job_id, control.EXIT_FILE))
+        )
 
         state: JobState
         exit_code: int | None = None
+        never_started = False
         if exit_text is not None and exit_text.strip():
             state = "exited"
             exit_code = int(exit_text.strip())
+        elif (
+            await self._transport.file_size(
+                str(control.control_file(workdir, job_id, control.CANCELLED_FILE))
+            )
+            is not None
+        ):
+            state = "exited"
         else:
-            pid = await self._transport.read_pid(job_id, workdir)
-            if pid is not None:
-                alive = await self._transport.is_alive(job_id, workdir)
-                if not alive:
-                    # The wrapper may have written the exit file and exited
-                    # between the read above and this liveness probe; give
-                    # it one more look before reporting a bare `exited` with
-                    # no exit code (which callers treat as a crash).
-                    exit_text = await self._read_text(exit_path)
-                    if exit_text is not None and exit_text.strip():
-                        exit_code = int(exit_text.strip())
-                state = "running" if alive else "exited"
-            else:
+            heartbeat_age = await self._transport.age(
+                str(control.control_file(workdir, job_id, control.HEARTBEAT_FILE))
+            )
+            if heartbeat_age is not None and heartbeat_age < HEARTBEAT_STALE:
+                state = "running"
+            elif await self._transport.is_alive(job_id, workdir):
                 state = "queued"
+            else:
+                state = "exited"
+                never_started = heartbeat_age is None
 
         if state == "exited":
-            # A terminal derivation, whether the exit file was already there
-            # or just appeared above, is this run's one chance to free
-            # whatever execution resource it held (a no-op for a plain
-            # process, real work for a VM).
+            # The terminal derivation is the one chance to free the run's resource.
             await self._transport.release(job_id, workdir)
 
         reason: str | None = None
@@ -330,6 +321,8 @@ class ShellBackend:
                 str(control.control_file(workdir, job_id, control.REASON_FILE))
             )
             reason = (reason_text or "").strip() or None
+            if never_started:
+                reason = REASON_NEVER_STARTED
 
         git_sha: str | None = None
         git_dirty: bool | None = None
@@ -403,18 +396,25 @@ class ShellBackend:
         if current.state == "exited":
             return current
 
-        await self._transport.terminate(job_id, workdir)
+        signalled = await self._transport.terminate(job_id, workdir)
         elapsed = 0.0
         alive = True
         while elapsed < _CANCEL_TIMEOUT:
             await asyncio.sleep(_POLL_INTERVAL)
             elapsed += _POLL_INTERVAL
+            if not signalled:
+                # A wrapper spawned just before the cancel writes its pid late.
+                signalled = await self._transport.terminate(job_id, workdir)
             alive = await self._transport.is_alive(job_id, workdir)
             if not alive:
                 break
         if alive:
             await self._transport.terminate(job_id, workdir, force=True)
 
+        # The marker, not liveness, reads `exited`, so a heartbeat cannot revive it.
+        await self._transport.write_file(
+            str(control.control_file(workdir, job_id, control.CANCELLED_FILE)), ""
+        )
         await self._remove_storage_prefix(job_id)
         return await self.status(job_id, workdir)
 
@@ -456,13 +456,15 @@ class ShellBackend:
         `max_vms` and `host_memory_mib` are only filled when `local_runtime`
         is `microvm`. Every other runtime leaves them `None`.
         """
-        transport_ok = await self._transport.probe()
+        detail = await self._transport.probe()
+        transport_ok = detail is None
         is_microvm = self._config.local_runtime == "microvm"
         vm = _vm_settings(self._config)
         return HealthResponse(
             status="ok" if transport_ok else "degraded",
             transport=transport_ok,
             runtime=self._config.local_runtime,
+            detail=detail,
             image_digest=self._transport.image_digest,
             kvm_available=self._transport.kvm_available,
             vm_cpus=vm.resolved_run_cpus if vm is not None else None,
@@ -503,7 +505,7 @@ def build_backend(
             raise LaunchError(msg)
         transport = MicroVMTransport(config, cap)
     else:
-        transport = ProcessTransport()
+        transport = ProcessTransport(config.launch_timeout)
         if envs is None and config.local_runtime == "unsafe-process":
             envs = _process_envs(config)
     return ShellBackend(transport, config, envs)

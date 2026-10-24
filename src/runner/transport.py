@@ -19,8 +19,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from runner import control
+
+if TYPE_CHECKING:
+    from runner.models import JobCreate
 
 
 @dataclass(frozen=True)
@@ -103,8 +107,17 @@ class Transport(ABC):
         ...
 
     @abstractmethod
+    async def age(self, path: str) -> float | None:
+        """Seconds since `path` was last modified, by the transport's own clock.
+
+        `None` when it does not exist. The clock is the transport's so that a
+        remote host's skew never reads as a stale heartbeat.
+        """
+        ...
+
+    @abstractmethod
     async def is_alive(self, job_id: str, workdir: str) -> bool:
-        """Whether this run's process (or VM) is still executing."""
+        """Whether this run will still start or is still going."""
         ...
 
     @abstractmethod
@@ -131,9 +144,18 @@ class Transport(ABC):
         ...
 
     @abstractmethod
-    async def probe(self) -> bool:
-        """Check whether the transport is reachable and healthy. Never raises."""
+    async def probe(self) -> str | None:
+        """Check the transport is reachable and healthy. Never raises.
+
+        `None` when healthy, else the failing step's text.
+        """
         ...
+
+    async def stage(self, job_id: str, workdir: str, spec: JobCreate) -> None:  # noqa: B027 deliberately concrete, see `start`
+        """Put whatever this run needs on the target before its wrapper is written.
+
+        A no-op by default.
+        """
 
     async def start(self) -> None:  # noqa: B027 deliberately concrete, most transports need no startup
         """Prepare whatever this transport needs before it runs anything.

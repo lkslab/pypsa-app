@@ -23,6 +23,12 @@ class TestJobCreate:
         assert spec.snakemake_args is None
         assert spec.max_duration_seconds is None
 
+    def test_keep_defaults_empty_and_round_trips(self) -> None:
+        assert JobCreate(workdir_path="/abs/path").keep == []
+        spec = JobCreate(workdir_path="/abs/path", keep=["a/**"])
+        assert JobCreate(**spec.model_dump()) == spec
+        assert spec.model_dump()["keep"] == ["a/**"]
+
     def test_rejects_zero_max_duration_seconds(self) -> None:
         with pytest.raises(ValidationError):
             JobCreate(workdir_path="/abs/path", max_duration_seconds=0)

@@ -11,16 +11,13 @@ from pypsa_app.backend.agent.turn_job import run_turn
 if TYPE_CHECKING:
     from pypsa_app.backend.agent.deps import InLoopRunner
     from pypsa_app.backend.services.agent.turn_log import TurnLog
-    from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
     from pypsa_app.backend.settings import JobKind
     from runner.percall.runtime import ExecRuntime
 
 
-def agent_runners(
-    *, log: TurnLog, runtime: ExecRuntime, registry: BackendRegistry
-) -> dict[JobKind, InLoopRunner]:
-    """The `turn` and `cell_run` runners over the worker's log, runtime and registry."""
+def agent_runners(*, log: TurnLog, runtime: ExecRuntime) -> dict[JobKind, InLoopRunner]:
+    """The `turn` and `cell_run` runners over the worker's log and runtime."""
     return {
-        "turn": partial(run_turn, log=log, runtime=runtime, registry=registry),
+        "turn": partial(run_turn, log=log, runtime=runtime),
         "cell_run": partial(run_cell_run, runtime=runtime),
     }

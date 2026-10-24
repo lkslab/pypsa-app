@@ -23,6 +23,7 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
+    BackendType,
     ComputeBackendRow,
     MonitorKind,
     MonitorState,
@@ -38,10 +39,7 @@ from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.runs import reconcile
-from pypsa_app.backend.services.runs.backend_registry import (
-    LOCAL_BACKEND_NAME,
-    BackendRegistry,
-)
+from pypsa_app.backend.services.runs.backend_sync import LOCAL_BACKEND_NAME
 from pypsa_app.backend.tasks import tick
 from tests.helpers.agent import capture_opened_turns
 
@@ -351,7 +349,11 @@ async def test_tick_settles_and_delivers_a_run_monitor(
     db.add(run)
     db.commit()
     monkeypatch.setattr(settings_module.settings, "run_max_duration", 60)
-    monkeypatch.setattr(reconcile, "stop_job", lambda _run_id: None)
+
+    async def _stop(_run_id: uuid.UUID) -> None:
+        return None
+
+    monkeypatch.setattr(reconcile, "stop_job", _stop)
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
@@ -382,7 +384,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
 
 def test_lifespan_runs_the_worker_and_exposes_its_state(app_factory) -> None:
     """create_app's lifespan runs the in-process worker as a task, stops it on shutdown,
-    and syncs the configured backends into the DB and app.state.backend_registry.
+    and syncs the configured backends into the DB.
     """
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
@@ -404,8 +406,6 @@ def test_lifespan_runs_the_worker_and_exposes_its_state(app_factory) -> None:
         "reconcile",
     ]
 
-    registry = real_app.state.backend_registry
-    assert isinstance(registry, BackendRegistry)
     with new_session() as fresh:
         local_row = fresh.scalar(
             select(ComputeBackendRow).where(
@@ -413,7 +413,8 @@ def test_lifespan_runs_the_worker_and_exposes_its_state(app_factory) -> None:
             )
         )
     assert local_row is not None
-    assert registry.get_name(local_row.id) == LOCAL_BACKEND_NAME
+    assert local_row.is_active is True
+    assert local_row.type == BackendType.LOCAL
 
 
 # --- ReconcileProbe ----------------------------------------------------------

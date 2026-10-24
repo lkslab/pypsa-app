@@ -34,6 +34,7 @@ class TestBuildWrapperScript:
             "configfile": None,
             "snakemake_args": [],
             "job_id": "job-1",
+            "heartbeat_interval": 5,
         }
         kwargs.update(overrides)
         return build_wrapper_script(**kwargs)
@@ -44,7 +45,7 @@ class TestBuildWrapperScript:
 
     def test_captures_exit_code(self):
         script = self._build()
-        assert 'echo $? > "$CTL/exitcode"' in script
+        assert 'echo "$SNAKEMAKE_EXIT" > "$CTL/exitcode"' in script
 
     def test_exports_pythonpath_for_the_plugin(self):
         script = self._build()
@@ -131,43 +132,12 @@ class TestBuildWrapperScript:
         script = self._build()
         assert script.startswith("#!/bin/bash\n")
 
-    def test_output_identical_to_the_pre_cache_script_when_cache_dir_unset(self):
-        script = self._build()
-        assert script == (
-            "#!/bin/bash\n"
-            "CTL=/work/project/.pypsa-app/runs/job-1\n"
-            'echo $$ > "$CTL/pid"\n'
-            'export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"\n'
-            "if ! /opt/pixi install "
-            '>> "$CTL/stdout.log" 2>&1; then\n'
-            f"    printf '%s\\n' '{REASON_PIXI_INSTALL_FAILED}' > \"$CTL/reason\"\n"
-            '    echo 1 > "$CTL/exitcode"\n'
-            "    exit 1\n"
-            "fi\n"
-            "if ! /opt/pixi run --no-install python -c "
-            '"import snakemake_logger_plugin_pypsa_app" '
-            '>> "$CTL/stdout.log" 2>&1; then\n'
-            f"    printf '%s\\n' '{REASON_LOGGER_UNAVAILABLE}' > \"$CTL/reason\"\n"
-            '    echo 1 > "$CTL/exitcode"\n'
-            "    exit 1\n"
-            "fi\n"
-            "LOGGER_ARGS=(\n"
-            '    --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"\n'
-            ")\n"
-            "/opt/pixi run --no-install snakemake --unlock "
-            '>> "$CTL/stdout.log" 2>&1 || true\n'
-            '/opt/pixi run --no-install snakemake "${LOGGER_ARGS[@]}" '
-            "--rerun-incomplete \\\n"
-            '    >> "$CTL/stdout.log" 2>&1\n'
-            'echo $? > "$CTL/exitcode"\n'
-        )
-
     def test_probe_is_no_install_and_appends_to_the_console_log(self):
         script = self._build()
         probe = next(line for line in script.splitlines() if "import " in line)
         assert "run --no-install python -c" in probe
         assert '>> "$CTL/stdout.log" 2>&1' in probe
-        assert "/dev/null" not in script
+        assert "/dev/null" not in probe
 
     def test_probe_failure_writes_reason_then_exitcode_then_exits(self):
         script = self._build()
@@ -188,15 +158,14 @@ class TestBuildWrapperScript:
         assert gate < script.index("--unlock")
         assert gate < script.index('"${LOGGER_ARGS[@]}"')
 
-    def test_probe_failure_kills_the_heartbeat_only_when_one_runs(self):
-        with_hb = self._build(heartbeat_interval=5)
-        block = with_hb[
-            with_hb.rindex("if ! ", 0, with_hb.index("import ")) : with_hb.index(
+    def test_probe_failure_kills_the_heartbeat(self):
+        script = self._build()
+        block = script[
+            script.rindex("if ! ", 0, script.index("import ")) : script.index(
                 "LOGGER_ARGS=("
             )
         ]
         assert 'kill "$HEARTBEAT_PID" 2>/dev/null || true' in block
-        assert "kill" not in self._build()
 
     def test_unlock_and_main_lines_are_no_install(self):
         script = self._build()
@@ -265,6 +234,7 @@ class TestBuildWrapperScript:
             configfile=None,
             snakemake_args=[],
             job_id="job-1",
+            heartbeat_interval=1,
             cache_dir=str(tmp_path / "cache"),
         )
         script_path = control_dir / "run.sh"
@@ -363,6 +333,7 @@ class TestBuildWrapperScriptWithCache:
             "snakemake_args": [],
             "job_id": "job-1",
             "cache_dir": "/data/cache",
+            "heartbeat_interval": 5,
         }
         kwargs.update(overrides)
         return build_wrapper_script(**kwargs)
@@ -452,41 +423,28 @@ class TestBuildWrapperScriptWithHeartbeat:
         kwargs.update(overrides)
         return build_wrapper_script(**kwargs)
 
-    def test_no_heartbeat_loop_when_interval_unset(self):
-        script = self._build(heartbeat_interval=None)
-        assert "heartbeat" not in script
-        assert "HEARTBEAT_PID" not in script
+    @pytest.mark.parametrize(
+        "cache_dir", [None, "/data/cache"], ids=["no-cache", "cache"]
+    )
+    def test_heartbeat_loop_is_always_written(self, cache_dir):
+        script = self._build(cache_dir=cache_dir)
+        assert "HEARTBEAT_PID=$!" in script
+        assert script.index("HEARTBEAT_PID=$!") < script.index("snakemake")
 
-    def test_default_output_byte_identical_to_the_heartbeat_free_script(self):
-        script = self._build(heartbeat_interval=None)
-        assert script == (
-            "#!/bin/bash\n"
-            "CTL=/work/project/.pypsa-app/runs/job-1\n"
-            'echo $$ > "$CTL/pid"\n'
-            'export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"\n'
-            "if ! /opt/pixi install "
-            '>> "$CTL/stdout.log" 2>&1; then\n'
-            f"    printf '%s\\n' '{REASON_PIXI_INSTALL_FAILED}' > \"$CTL/reason\"\n"
-            '    echo 1 > "$CTL/exitcode"\n'
-            "    exit 1\n"
-            "fi\n"
-            "if ! /opt/pixi run --no-install python -c "
-            '"import snakemake_logger_plugin_pypsa_app" '
-            '>> "$CTL/stdout.log" 2>&1; then\n'
-            f"    printf '%s\\n' '{REASON_LOGGER_UNAVAILABLE}' > \"$CTL/reason\"\n"
-            '    echo 1 > "$CTL/exitcode"\n'
-            "    exit 1\n"
-            "fi\n"
-            "LOGGER_ARGS=(\n"
-            '    --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"\n'
-            ")\n"
-            "/opt/pixi run --no-install snakemake --unlock "
-            '>> "$CTL/stdout.log" 2>&1 || true\n'
-            '/opt/pixi run --no-install snakemake "${LOGGER_ARGS[@]}" '
-            "--rerun-incomplete \\\n"
-            '    >> "$CTL/stdout.log" 2>&1\n'
-            'echo $? > "$CTL/exitcode"\n'
+    @pytest.mark.parametrize(
+        "cache_dir", [None, "/data/cache"], ids=["no-cache", "cache"]
+    )
+    def test_loop_killed_before_the_exit_file_with_and_without_cache(self, cache_dir):
+        script = self._build(cache_dir=cache_dir)
+        assert script.index("SNAKEMAKE_EXIT=$?") < script.rindex(
+            'kill "$HEARTBEAT_PID"'
         )
+        assert script.rindex('kill "$HEARTBEAT_PID"') < script.rindex(
+            '> "$CTL/exitcode"'
+        )
+
+    def test_interval_lands_in_the_sleep(self):
+        assert "sleep 7; done" in self._build(heartbeat_interval=7)
 
     def test_touch_loop_present_with_interval_set(self):
         script = self._build(heartbeat_interval=5)
@@ -507,7 +465,7 @@ class TestBuildWrapperScriptWithHeartbeat:
         script = self._build()
         assert (
             '( while kill -0 "$$" 2>/dev/null; do touch "$CTL/heartbeat"; '
-            "sleep 5; done ) &\nHEARTBEAT_PID=$!\n" in script
+            "sleep 5; done ) </dev/null >/dev/null 2>&1 &\nHEARTBEAT_PID=$!\n" in script
         )
 
     def test_touch_loop_starts_right_after_the_pid_line(self):
@@ -516,7 +474,7 @@ class TestBuildWrapperScriptWithHeartbeat:
         pid_index = lines.index('echo $$ > "$CTL/pid"')
         assert lines[pid_index + 1] == (
             '( while kill -0 "$$" 2>/dev/null; do touch "$CTL/heartbeat"; '
-            "sleep 5; done ) &"
+            "sleep 5; done ) </dev/null >/dev/null 2>&1 &"
         )
         assert lines[pid_index + 2] == "HEARTBEAT_PID=$!"
 
@@ -635,6 +593,7 @@ class TestSetupScript:
             "configfile": None,
             "snakemake_args": [],
             "job_id": "job-1",
+            "heartbeat_interval": 5,
         }
         kwargs.update(overrides)
         return build_wrapper_script(**kwargs)
@@ -652,7 +611,7 @@ class TestSetupScript:
             snakemake_args=[],
             job_id="job-1",
             setup_script=setup_script,
-            **overrides,
+            **{"heartbeat_interval": 1, **overrides},
         )
         script_path = control_dir / "run.sh"
         script_path.write_text(script)
@@ -673,11 +632,8 @@ class TestSetupScript:
         )
         assert "pypsa_app_setup() {\n    echo hi\n}\n" in script
 
-    def test_failure_block_kills_the_heartbeat_only_when_one_runs(self):
-        assert 'kill "$HEARTBEAT_PID"' in self._build(
-            setup_script="return 1", heartbeat_interval=5
-        )
-        assert "kill" not in self._build(setup_script="return 1")
+    def test_failure_block_kills_the_heartbeat(self):
+        assert 'kill "$HEARTBEAT_PID"' in self._build(setup_script="return 1")
 
     def test_success_lands_in_the_console_log_and_snakemake_runs(
         self, tmp_path: Path
@@ -720,6 +676,7 @@ class TestEnvManifest:
             "configfile": None,
             "snakemake_args": [],
             "job_id": "job-1",
+            "heartbeat_interval": 5,
         }
         kwargs.update(overrides)
         return build_wrapper_script(**kwargs)
@@ -739,6 +696,7 @@ class TestEnvManifest:
             configfile=None,
             snakemake_args=[],
             job_id="job-1",
+            heartbeat_interval=1,
             env_manifest=manifest,
         )
         script_path = control_dir / "run.sh"

@@ -74,7 +74,6 @@ if TYPE_CHECKING:
     from sqlalchemy import CursorResult, ScalarSelect, Select
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
-    from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -138,18 +137,10 @@ def project_contents_response(db: Session, project: Project) -> ProjectContentsR
     )
 
 
-def _delete_project_contents_sync(
-    project: Project,
-    db: Session,
-    registry: BackendRegistry,
-    contents: ProjectContents,
+def _delete_reports_and_sessions_sync(
+    project: Project, db: Session, contents: ProjectContents
 ) -> None:
-    """The cascade's synchronous remainder, run off the event loop.
-
-    Each report's file and row, then sessions and runs, then the workdir tree and the
-    project row. Runs go last because deleting one settles a live run CANCELLED and
-    talks to the backend.
-    """
+    """First blocking half of the project cascade, reports then sessions."""
     for report in contents.reports:
         fence_report(db, report.id)
         # Explicitly: SQLite does not enforce the FK cascade.
@@ -167,9 +158,10 @@ def _delete_project_contents_sync(
         delete_report_outputs(project, report.id)
     for session in contents.sessions:
         delete_agent_session(session, db)
-    for run in contents.runs:
-        control.delete_run(db, run, registry)
 
+
+def _delete_verdicts_and_project_sync(project: Project, db: Session) -> None:
+    """Second blocking half of the project cascade, verdicts, workdir and row."""
     # Explicitly: SQLite does not enforce the FK cascade.
     prune_verdicts(db, project, set())
     # Before the row goes, since resolving the workdir reads the project.
@@ -178,26 +170,25 @@ def _delete_project_contents_sync(
     db.commit()
 
 
-async def delete_project_cascade(
-    project: Project,
-    db: Session,
-    registry: BackendRegistry,
-) -> MessageResponse:
+async def delete_project_cascade(project: Project, db: Session) -> MessageResponse:
     """Delete a project and everything attached to it.
 
-    The blocking work runs in one `run_in_threadpool` call
-    (`_delete_project_contents_sync`). A report's running cell run needs no cancel, its
-    row goes with the report and the agent's next push gets 410.
+    The blocking halves run in `run_in_threadpool` around the per-run
+    `control.delete_run` awaits, which go last because deleting a run settles a live
+    one CANCELLED and talks to the backend.
 
-    Deletes commit per object, so a failure leaves the project partly emptied, rolls
-    back what is still pending and propagates to the catch-all handler's 500.
+    Deletes commit per object, so a failure leaves the project partly emptied and
+    propagates to the catch-all handler's 500.
     """
     registered = project.path is not None
     try:
         contents = project_contents(db, project)
         await run_in_threadpool(
-            _delete_project_contents_sync, project, db, registry, contents
+            _delete_reports_and_sessions_sync, project, db, contents
         )
+        for run in contents.runs:
+            await control.delete_run(db, run)
+        await run_in_threadpool(_delete_verdicts_and_project_sync, project, db)
     except Exception:
         db.rollback()
         raise

@@ -14,7 +14,6 @@ from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.services.networks.store import convert_project_source
 from pypsa_app.backend.services.projects.project import delete_project_cascade
-from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.networks import upload_listing_rel
 from pypsa_app.backend.workdir.paths import (
@@ -281,7 +280,7 @@ async def test_cascade_delete_removes_the_workdir(nc_workdir_env) -> None:
     db.commit()
     workdir = project_dir(project)
 
-    await delete_project_cascade(project, db, BackendRegistry())
+    await delete_project_cascade(project, db)
 
     assert not workdir.exists()
 
@@ -312,7 +311,7 @@ async def test_cascade_delete_keeps_a_registered_directory(
     db.commit()
     owned = Path(project.path)
 
-    await delete_project_cascade(project, db, BackendRegistry())
+    await delete_project_cascade(project, db)
 
     assert owned.is_dir()  # noqa: ASYNC240 single cheap local-FS stat
     assert source.exists()

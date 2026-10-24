@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import signal
 import uuid
@@ -188,9 +189,12 @@ class _StoppingFake(FakeComputeBackend):
         super().__init__([JobStatusResponse(job_id="x", state="running")])
         self._stop = stop
 
-    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+    async def status(self, job_id: str, workdir: str) -> JobStatusResponse:
         if callable(self._stop):
             self._stop()
+            # The SIGTERM handler cancels this task out of the sleep.
+            await asyncio.sleep(10)
+            pytest.fail("SIGTERM did not cancel the run task")
         raise run_job.WorkerStopping
 
 
@@ -222,6 +226,7 @@ def test_sigterm_outside_the_committed_region_stops_the_run(
 
     assert signal.getsignal(signal.SIGTERM) is before
     assert _settled(db, run).status is RunStatus.RUNNING
+    assert jobs.open_job(db, "run", run.id) is not None
 
 
 def test_sigterm_inside_the_committed_region_finishes_the_callback(
@@ -244,6 +249,67 @@ def test_sigterm_inside_the_committed_region_finishes_the_callback(
     assert _settled(db, run).status is RunStatus.COMPLETED
 
 
+def test_sigterm_after_the_terminal_write_does_not_cancel_the_backend_stop(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run(db, RunStatus.RUNNING, callback_url="http://listener.invalid/hook")
+
+    class _YieldingStop(FakeComputeBackend):
+        async def stop(self) -> None:
+            await asyncio.sleep(0.05)
+
+    install_fake_backend(
+        monkeypatch,
+        _YieldingStop([JobStatusResponse(job_id="x", state="exited", exit_code=0)]),
+    )
+    sent: list[object] = []
+
+    def send(pending: object) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        sent.append(pending)
+
+    monkeypatch.setattr(run_job, "send_pending", send)
+
+    assert child.main(["run", str(run.id)]) == 0
+
+    assert len(sent) == 1
+    assert _settled(db, run).status is RunStatus.COMPLETED
+
+
+def test_sigterm_during_the_backend_stop_on_a_skip_path_exits_one(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run(db, RunStatus.RUNNING)
+
+    class _SigtermInStop(_StoppingFake):
+        async def stop(self) -> None:
+            os.kill(os.getpid(), signal.SIGTERM)
+            await asyncio.sleep(10)
+            pytest.fail("SIGTERM did not cancel the backend stop")
+
+    install_fake_backend(monkeypatch, _SigtermInStop(stop=None))
+
+    assert child.main(["run", str(run.id)]) == 1
+
+    assert _settled(db, run).status is RunStatus.RUNNING
+    assert jobs.open_job(db, "run", run.id) is not None
+
+
+async def test_request_stop_ignores_a_settled_run() -> None:
+    async def pending() -> None:
+        await asyncio.sleep(10)
+
+    task = asyncio.ensure_future(pending())
+    await asyncio.sleep(0)
+    run_job._gate.settled = True
+    run_job.request_stop(task)
+    await asyncio.sleep(0)
+
+    assert not task.cancelled()
+    assert not run_job._gate.stopping
+    task.cancel()
+
+
 def test_stop_gate_raises_outside_and_is_deferred_inside() -> None:
     with pytest.raises(run_job.WorkerStopping):
         run_job.deliver_stop()
@@ -251,6 +317,41 @@ def test_stop_gate_raises_outside_and_is_deferred_inside() -> None:
         run_job.deliver_stop()
     with pytest.raises(run_job.WorkerStopping):
         run_job.deliver_stop()
+
+
+@pytest.fixture(autouse=True)
+def _reset_stop_gate() -> None:
+    run_job._gate.settled = False
+    run_job._gate.stopping = False
+
+
+async def test_request_stop_cancels_a_pending_task_unless_deferred() -> None:
+    async def pending() -> None:
+        await asyncio.sleep(10)
+
+    task = asyncio.ensure_future(pending())
+    await asyncio.sleep(0)
+    with run_job.stop_deferred():
+        run_job.request_stop(task)
+    await asyncio.sleep(0)
+    assert not task.cancelled()
+    assert not run_job._gate.stopping
+
+    run_job.request_stop(task)
+    run_job._gate.stopping = False
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_request_stop_ignores_a_finished_task() -> None:
+    async def done() -> None:
+        return None
+
+    task = asyncio.ensure_future(done())
+    await task
+    run_job.request_stop(task)
+
+    assert not run_job._gate.stopping
 
 
 def _task(db: Session, status: TaskStatus) -> Task:

@@ -6,12 +6,12 @@ because one run body (`tasks/run_job.py`) drives local and HPC runs alike.
 
 from __future__ import annotations
 
+import asyncio
 import posixpath
-import threading
 import time
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.runs import backend_registry
+from pypsa_app.backend.services.runs import control, dispatch
 from pypsa_app.backend.services.runs.compute import CollectResult, contained_path
 from pypsa_app.backend.tasks import run_job
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
@@ -112,18 +112,31 @@ class FakeComputeBackend:
         self._current = current
         return current
 
-    def create(
-        self, job_id: str, spec: JobCreate, keep: list[str]
-    ) -> JobStatusResponse:
+    @property
+    def image_digest(self) -> None:
+        return None
+
+    async def start(self) -> None:
+        pass
+
+    async def stop(self) -> None:
+        pass
+
+    async def ensure_env(self, workdir: str) -> None:
+        pass
+
+    async def create(
+        self, job_id: str, spec: JobCreate
+    ) -> tuple[JobStatusResponse, bool]:
         self.created.append((job_id, spec))
-        self.created_keep.append(keep)
+        self.created_keep.append(spec.keep)
         self.created_at.append(time.monotonic())
+        return self._next(job_id), True
+
+    async def status(self, job_id: str, workdir: str) -> JobStatusResponse:
         return self._next(job_id)
 
-    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
-        return self._next(job_id)
-
-    def tail(
+    async def tail(
         self,
         job_id: str,
         workdir: str,
@@ -152,28 +165,30 @@ class FakeComputeBackend:
             exited=exited,
         )
 
-    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+    async def read_workdir_tail(
+        self, workdir: str, path: str, limit: int
+    ) -> str | None:
         text = self.workdir_files.get(path)
         return None if text is None else text[-limit:]
 
-    def workdir_relative(self, workdir: str, path: str) -> str | None:
+    async def workdir_relative(self, workdir: str, path: str) -> str | None:
         resolved = contained_path(workdir, path)
         if resolved is None:
             return None
         return posixpath.relpath(resolved, posixpath.normpath(workdir))
 
-    def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
+    async def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         self.cancelled.append(job_id)
         return JobStatusResponse(job_id=job_id, state="exited", exit_code=None)
 
-    def delete(self, job_id: str, workdir: str) -> None:
+    async def delete(self, job_id: str, workdir: str) -> None:
         self.deleted.append(job_id)
 
-    def health(self) -> HealthResponse | None:
+    async def health(self) -> HealthResponse:
         self.health_calls += 1
         return self.health_response
 
-    def collect(
+    async def collect(
         self, job_id: str, workdir: str, pull: list[str] | None
     ) -> CollectResult:
         self.collected.append((job_id, workdir, pull))
@@ -189,29 +204,28 @@ class BlockingCollectBackend(FakeComputeBackend):
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
-        self.collect_entered = threading.Event()
-        self.release_collect = threading.Event()
+        self.collect_entered = asyncio.Event()
+        self.release_collect = asyncio.Event()
 
-    def collect(
+    async def collect(
         self, job_id: str, workdir: str, pull: list[str] | None
     ) -> CollectResult:
         self.collect_entered.set()
-        if not self.release_collect.wait(timeout=30):
-            msg = "collect was never released"
-            raise AssertionError(msg)
-        return super().collect(job_id, workdir, pull)
+        await asyncio.wait_for(self.release_collect.wait(), timeout=30)
+        return await super().collect(job_id, workdir, pull)
 
 
 def install_fake_backend(
     monkeypatch: pytest.MonkeyPatch, fake: FakeComputeBackend
 ) -> FakeComputeBackend:
-    """Patch both places a backend row resolves to a ``ComputeBackend``.
+    """Patch every place a backend row resolves to a ``ComputeBackend``.
 
-    The run body resolves through ``run_job.compute_backend_for``, and the cancel and
-    delete routes and startup health probe through
-    ``backend_registry.compute_backend_for``, so a test driving both needs the same fake
+    The run body resolves through ``run_job.compute_backend_for``, the cancel and
+    delete services through ``control.compute_backend_for`` and run creation through
+    ``dispatch.compute_backend_for``, so a test driving them needs the same fake
     behind each.
     """
     monkeypatch.setattr(run_job, "compute_backend_for", lambda _row: fake)
-    monkeypatch.setattr(backend_registry, "compute_backend_for", lambda _row: fake)
+    monkeypatch.setattr(control, "compute_backend_for", lambda _row: fake)
+    monkeypatch.setattr(dispatch, "compute_backend_for", lambda _row: fake)
     return fake

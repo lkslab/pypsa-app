@@ -16,6 +16,7 @@ worker, which resumes at ``monitor`` from the app-side console offset.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid  # noqa: TC003 RunSpec is a dataclass, its hints resolve at runtime
@@ -109,6 +110,8 @@ class _StopGate:
     """Whether a stop may raise now."""
 
     deferred = False
+    stopping = False
+    settled = False
 
 
 _gate = _StopGate()
@@ -127,10 +130,22 @@ def stop_deferred() -> Iterator[None]:
 
 
 def deliver_stop() -> None:
-    """The child's SIGTERM handler body: raise ``WorkerStopping`` unless deferred."""
+    """Raise ``WorkerStopping`` on SIGTERM unless deferred."""
     if _gate.deferred:
         return
     raise WorkerStopping
+
+
+def request_stop(task: asyncio.Task[object]) -> None:
+    """Cancel ``task`` on SIGTERM unless deferred, settled or done.
+
+    A signal that landed inside the deferred region is dispatched after ``deferred``
+    cleared, ``settled`` covers it.
+    """
+    if _gate.deferred or _gate.settled or task.done():
+        return
+    _gate.stopping = True
+    task.cancel()
 
 
 class PreparationError(RuntimeError):
@@ -172,6 +187,17 @@ class RunSpec:
     keep: list[str]
 
 
+def _convert_stop(exc: BaseException) -> BaseException:
+    """Turn a `request_stop` cancellation into `WorkerStopping`, pass others through."""
+    if not (isinstance(exc, asyncio.CancelledError) and _gate.stopping):
+        return exc
+    asyncio.current_task().uncancel()  # type: ignore[union-attr]
+    _gate.stopping = False
+    stopping = WorkerStopping()
+    stopping.__cause__ = exc
+    return stopping
+
+
 def _spec_from(run: Run) -> RunSpec:
     """Flatten a run and its project into the values the run works from."""
     project = run.project
@@ -206,9 +232,7 @@ def _load_spec(run_id: uuid.UUID) -> RunSpec:
 
 
 def _resolve_backend(backend_id: uuid.UUID) -> ComputeBackend:
-    """The compute backend for a run's backend row, built from it directly because a
-    worker child has no populated ``backend_registry``.
-    """
+    """The compute backend for a run's backend row, built from it directly."""
     with new_session() as db:
         backend = db.get(ComputeBackendRow, backend_id)
     if backend is None:
@@ -223,6 +247,7 @@ def _job_create(spec: RunSpec) -> JobCreate:
         configfile=spec.configfile,
         snakemake_args=spec.snakemake_args,
         max_duration_seconds=settings.run_max_duration,
+        keep=spec.keep,
     )
 
 
@@ -246,8 +271,11 @@ def prepare(spec: RunSpec) -> None:
     storage.console_log_path(spec.run_id).unlink(missing_ok=True)
 
 
-def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
+async def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     """Create the job and apply its first status onto the row.
+
+    The row reads RUNNING from the launch, the backend's `queued` is only its own
+    pre-start window.
 
     Raises `_SettledElsewhereError` for a row already terminal when `create()` returns.
     A `BackendBusyError` keeps the run QUEUED and polling until it is admitted, settled
@@ -257,11 +285,11 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     retries = 0
     while True:
         try:
-            status = backend.create(str(spec.run_id), _job_create(spec), spec.keep)
+            status, _created = await backend.create(str(spec.run_id), _job_create(spec))
         except BackendBusyError as exc:
             if (stop := _stop_requested(spec.run_id)) is not None:
                 raise stop from exc
-            time.sleep(BUSY_POLL_SECONDS)
+            await asyncio.sleep(BUSY_POLL_SECONDS)
         except UnavailableError:
             if retries >= LAUNCH_ATTEMPTS:
                 raise
@@ -273,7 +301,7 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
                 LAUNCH_ATTEMPTS,
                 exc_info=True,
             )
-            time.sleep(LAUNCH_RETRY_SECONDS)
+            await asyncio.sleep(LAUNCH_RETRY_SECONDS)
         else:
             break
     with new_session() as db:
@@ -284,11 +312,13 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
         if run.status in TERMINAL_STATUSES:
             raise _SettledElsewhereError
         apply_backend_status(db, run, status)
+        if run.status is RunStatus.QUEUED:
+            transition(db, run.id, RunStatus.RUNNING)
         db.commit()
     return status
 
 
-def _drain(
+async def _drain(
     backend: ComputeBackend, spec: RunSpec, stream: Stream, offset: int
 ) -> tuple[str, int]:
     """Tail `stream` from `offset` until a chunk comes back short of the limit.
@@ -299,7 +329,7 @@ def _drain(
     """
     parts: list[str] = []
     while True:
-        chunk = backend.tail(
+        chunk = await backend.tail(
             str(spec.run_id), str(spec.workdir), stream, offset, TAIL_LIMIT
         )
         if chunk.data:
@@ -310,13 +340,13 @@ def _drain(
             return "".join(parts), offset
 
 
-def _apply_event_text(
+async def _apply_event_text(
     db: Session, run: Run, backend: ComputeBackend, spec: RunSpec, text: str
 ) -> tuple[int, bool]:
     """Apply a drained events chunk, returning (parsed count, schema mismatch)."""
     events = parse_events(text)
     applied = apply_events(db, run, events)
-    enrich_failed_jobs(backend, str(spec.workdir), applied.failures)
+    await enrich_failed_jobs(backend, str(spec.workdir), applied.failures)
     if applied.schema_mismatch is None:
         return len(events), False
     logger.warning(
@@ -338,7 +368,7 @@ class MonitorResult:
     cancel_requested: bool = False  # the job row carried the cancel flag
 
 
-def monitor(
+async def monitor(
     spec: RunSpec,
     backend: ComputeBackend,
     console_offset: int = 0,
@@ -373,15 +403,15 @@ def monitor(
     stop_deadline: float | None = None
     while True:
         try:
-            status = backend.status(str(spec.run_id), str(spec.workdir))
-            console_text, console_offset = _drain(
+            status = await backend.status(str(spec.run_id), str(spec.workdir))
+            console_text, console_offset = await _drain(
                 backend, spec, "console", console_offset
             )
             if console_text:
                 storage.append_console(spec.run_id, console_text)
             events_text = ""
             if not events_stopped:
-                events_text, events_offset = _drain(
+                events_text, events_offset = await _drain(
                     backend, spec, "events", events_offset
                 )
         except UnavailableError as exc:
@@ -394,7 +424,7 @@ def monitor(
                 return MonitorResult(
                     status, events_seen, events_stopped, cancel_requested
                 )
-            time.sleep(MONITOR_INTERVAL)
+            await asyncio.sleep(MONITOR_INTERVAL)
             continue
 
         consecutive_errors = 0
@@ -410,7 +440,7 @@ def monitor(
                 job is not None and job.cancel_requested
             )
             if events_text:
-                parsed, mismatch = _apply_event_text(
+                parsed, mismatch = await _apply_event_text(
                     db, run, backend, spec, events_text
                 )
                 events_seen += parsed
@@ -423,13 +453,13 @@ def monitor(
             and status.state != "exited"
             and stop_deadline is None
         ):
-            _best_effort_cancel(spec, backend)
+            await _best_effort_cancel(spec, backend)
             stop_deadline = time.monotonic() + _SETTLED_EXIT_TIMEOUT
         if status.state == "exited":
             return MonitorResult(status, events_seen, events_stopped, cancel_requested)
         if stop_deadline is not None and time.monotonic() >= stop_deadline:
             return MonitorResult(status, events_seen, events_stopped, cancel_requested)
-        time.sleep(MONITOR_INTERVAL)
+        await asyncio.sleep(MONITOR_INTERVAL)
 
 
 def _stop_requested(run_id: uuid.UUID) -> RuntimeError | None:
@@ -450,10 +480,10 @@ def _stop_requested(run_id: uuid.UUID) -> RuntimeError | None:
     return None
 
 
-def _best_effort_cancel(spec: RunSpec, backend: ComputeBackend) -> None:
+async def _best_effort_cancel(spec: RunSpec, backend: ComputeBackend) -> None:
     """Ask the backend to stop the job, swallowing (and logging) failure."""
     try:
-        backend.cancel(str(spec.run_id), str(spec.workdir))
+        await backend.cancel(str(spec.run_id), str(spec.workdir))
     except DomainError:
         logger.warning(
             "Best-effort cancel failed for run %s", spec.run_id, exc_info=True
@@ -610,7 +640,7 @@ def _convert_outputs(spec: RunSpec) -> None:
         )
 
 
-def finalize(
+async def finalize(
     spec: RunSpec, backend: ComputeBackend, outcome: _Outcome
 ) -> RunStatus | None:
     """Pull the run's outputs back, then write the terminal and fire the callback.
@@ -627,7 +657,7 @@ def finalize(
     skipped_paths: list[str] | None = None
     if outcome.pull:
         try:
-            collect_result = backend.collect(
+            collect_result = await backend.collect(
                 str(spec.run_id), str(spec.workdir), spec.pull
             )
             skipped_paths = collect_result.skipped_paths
@@ -645,7 +675,7 @@ def finalize(
                 outcome = replace(outcome, reason=reason)
 
     if outcome.pull:
-        _convert_outputs(spec)
+        await asyncio.to_thread(_convert_outputs, spec)
 
     with stop_deferred():
         with new_session() as db:
@@ -675,10 +705,11 @@ def finalize(
                 "Run %s was settled elsewhere; its %s", spec.run_id, pull_failure
             )
         send_pending(pending)
+        _gate.settled = True
     return settled
 
 
-def _epilogue(
+async def _epilogue(
     spec: RunSpec, backend: ComputeBackend, outcome: _Outcome
 ) -> RunStatus | None:
     """Carry out an ending by stopping the job if needed, pulling and writing the
@@ -690,11 +721,11 @@ def _epilogue(
     if outcome.ending is not _Ending.SETTLE:
         return None
     if outcome.stop_job:
-        _best_effort_cancel(spec, backend)
-    return finalize(spec, backend, outcome)
+        await _best_effort_cancel(spec, backend)
+    return await finalize(spec, backend, outcome)
 
 
-def _supervise(
+async def _supervise(
     spec: RunSpec, backend: ComputeBackend, *, adoption: bool
 ) -> RunStatus | None:
     """The run body once the spec is loaded and the backend resolved, a fresh launch or
@@ -709,7 +740,7 @@ def _supervise(
     exc: BaseException | None = None
     try:
         if adoption:
-            result = monitor(
+            result = await monitor(
                 spec,
                 backend,
                 console_offset=storage.console_size(spec.run_id),
@@ -720,14 +751,14 @@ def _supervise(
             if (stop := _stop_requested(spec.run_id)) is not None:
                 raise stop  # noqa: TRY301 caught just below, mapped by `_outcome_for`
             phase = _Phase.LAUNCH
-            launch(spec, backend)
+            await launch(spec, backend)
             phase = _Phase.MONITOR
-            result = monitor(spec, backend)
+            result = await monitor(spec, backend)
         outcome = _Outcome.for_job(result)
     except BaseException as caught:  # noqa: BLE001 the ending is computed and re-raised below, after the epilogue
-        exc = caught
-        outcome = _outcome_for(caught, phase=phase, adoption=adoption)
-    settled = _epilogue(spec, backend, outcome)
+        exc = _convert_stop(caught)
+        outcome = _outcome_for(exc, phase=phase, adoption=adoption)
+    settled = await _epilogue(spec, backend, outcome)
 
     if exc is not None:
         if outcome.reraise:
@@ -748,7 +779,7 @@ def _supervise(
     return settled
 
 
-def execute_run(run_id: uuid.UUID, *, adoption: bool) -> RunStatus | None:
+async def execute_run(run_id: uuid.UUID, *, adoption: bool) -> RunStatus | None:
     """Execute the run ``run_id`` to a settled status, the worker child's body.
 
     ``adoption`` resumes monitoring a job a dead worker created and never calls
@@ -763,7 +794,25 @@ def execute_run(run_id: uuid.UUID, *, adoption: bool) -> RunStatus | None:
             extra={"workflow": spec.workflow_url, "configfile": spec.configfile},
         )
         backend = _resolve_backend(spec.backend_id)
-        return _supervise(spec, backend, adoption=adoption)
+        _gate.settled = False
+        _gate.stopping = False
+        try:
+            return await _supervise(spec, backend, adoption=adoption)
+        except asyncio.CancelledError as cancelled:
+            # A stop landing in the epilogue, outside `_supervise`'s own try.
+            converted = _convert_stop(cancelled)
+            if converted is cancelled:
+                raise
+            raise converted from cancelled
+        finally:
+            try:
+                await backend.stop()
+            except asyncio.CancelledError as cancelled:
+                # A SIGTERM landing while the backend stops.
+                converted = _convert_stop(cancelled)
+                if converted is cancelled:
+                    raise
+                raise converted from cancelled
 
 
 __all__ = [
@@ -784,5 +833,6 @@ __all__ = [
     "launch",
     "monitor",
     "prepare",
+    "request_stop",
     "stop_deferred",
 ]

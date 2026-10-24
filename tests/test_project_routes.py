@@ -11,7 +11,6 @@ import logging
 import uuid
 from datetime import timedelta
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -776,7 +775,7 @@ def test_delete_cascade_rolls_back_pending_state_on_failure(
     _explode_after_delete(monkeypatch)
 
     with pytest.raises(RuntimeError, match="disk gone"):
-        asyncio.run(project_service.delete_project_cascade(project, db, MagicMock()))
+        asyncio.run(project_service.delete_project_cascade(project, db))
 
     assert not db.deleted
     assert not db.new

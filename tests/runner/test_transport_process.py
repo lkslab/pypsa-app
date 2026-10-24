@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import stat
 import time
 from pathlib import Path
@@ -16,7 +17,7 @@ JOB_ID = "job-1"
 
 @pytest.fixture
 def transport() -> ProcessTransport:
-    return ProcessTransport()
+    return ProcessTransport(10.0)
 
 
 class TestRun:
@@ -131,3 +132,68 @@ class TestSpawnDetachedIsAliveAndTerminate:
 
         assert await transport.terminate(JOB_ID, str(workdir)) is False
         assert await transport.is_alive(JOB_ID, str(workdir)) is False
+
+
+class TestAge:
+    async def test_missing_path_is_none(self, transport, tmp_path):
+        assert await transport.age(str(tmp_path / "missing")) is None
+
+    async def test_fresh_file_is_under_a_second(self, transport, tmp_path):
+        path = tmp_path / "heartbeat"
+        path.write_text("")
+
+        age = await transport.age(str(path))
+
+        assert age is not None
+        assert 0 <= age < 1
+
+    async def test_backdated_file_reports_its_age(self, transport, tmp_path):
+        path = tmp_path / "heartbeat"
+        path.write_text("")
+        past = time.time() - 120
+        os.utime(path, (past, past))
+
+        age = await transport.age(str(path))
+
+        assert age is not None
+        assert 119 < age < 125
+
+
+class TestIsAliveWithoutPidFile:
+    @staticmethod
+    def _run_script(tmp_path: Path) -> Path:
+        workdir = tmp_path / "work"
+        script = control.control_file(str(workdir), JOB_ID, control.RUN_SCRIPT)
+        Path(script).parent.mkdir(parents=True)
+        Path(script).write_text("#!/bin/bash\n")
+        return Path(script)
+
+    async def test_fresh_run_script_reads_as_alive(self, transport, tmp_path):
+        self._run_script(tmp_path)
+
+        assert await transport.is_alive(JOB_ID, str(tmp_path / "work")) is True
+
+    async def test_run_script_older_than_launch_timeout_reads_as_dead(self, tmp_path):
+        transport = ProcessTransport(launch_timeout=10.0)
+        script = self._run_script(tmp_path)
+        past = time.time() - 60
+        os.utime(script, (past, past))
+
+        assert await transport.is_alive(JOB_ID, str(tmp_path / "work")) is False
+
+    async def test_missing_run_script_reads_as_dead(self, transport, tmp_path):
+        assert await transport.is_alive(JOB_ID, str(tmp_path / "work")) is False
+
+    async def test_dead_pid_reads_as_dead(self, transport, tmp_path):
+        script = self._run_script(tmp_path)
+        pid_path = script.parent / control.PID_FILE
+        proc = await asyncio.create_subprocess_exec("true")
+        await proc.wait()
+        pid_path.write_text(str(proc.pid))
+
+        assert await transport.is_alive(JOB_ID, str(tmp_path / "work")) is False
+
+
+class TestProbe:
+    async def test_local_execution_is_healthy(self, transport):
+        assert await transport.probe() is None

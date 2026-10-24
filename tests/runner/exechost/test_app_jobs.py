@@ -31,6 +31,7 @@ async def test_put_twice_is_201_then_200(tmp_path: Path) -> None:
     assert first.status_code == 201
     assert second.status_code == 200
     assert first.json()["job_id"] == "job-1"
+    assert first.json()["state"] == "queued"
 
 
 async def test_status_tail_cancel_delete_round_trip(tmp_path: Path) -> None:
@@ -110,3 +111,16 @@ def test_error_body_round_trips_through_exception_for() -> None:
     assert isinstance(rebuilt, VmStartError)
     assert rebuilt.detail == "boom"
     assert type(exception_for(ErrorBody(error="Nope", detail="x"))) is TransportError
+
+
+async def test_health_reports_a_degraded_transport(tmp_path: Path) -> None:
+    transport = SpawningTransport()
+    transport.probe_detail = "KVM is not available on this host"
+    async with client(backend(transport), projects_root=tmp_path) as http:
+        response = await http.get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "degraded"
+    assert body["transport"] is False
+    assert body["detail"] == "KVM is not available on this host"

@@ -185,7 +185,7 @@ class MicroVMTransport(ProcessTransport):
     """
 
     def __init__(self, config: RunnerConfig, cap: VmCap) -> None:
-        super().__init__()
+        super().__init__(config.launch_timeout)
         self._config = config
         self._cap = cap
         self.image: PreparedImage | None = None
@@ -272,8 +272,8 @@ class MicroVMTransport(ProcessTransport):
     async def stop(self) -> None:
         """A no-op. Detached VMs outlive runner by design."""
 
-    async def probe(self) -> bool:
-        return kvm_available()
+    async def probe(self) -> str | None:
+        return None if kvm_available() else "KVM is not available on this host"
 
     async def _get_or_none(self, name: str) -> SandboxHandle | None:
         try:
@@ -459,13 +459,11 @@ class MicroVMTransport(ProcessTransport):
 
         await vm.detach()
 
-    async def is_alive(
-        self,
-        job_id: str,
-        workdir: str,  # noqa: ARG002 unused, the VM name is this transport's handle
-    ) -> bool:
+    async def is_alive(self, job_id: str, workdir: str) -> bool:
         handle = await self._get_or_none(vm_name(job_id))
-        return handle is not None and handle.status in LIVE_STATUSES
+        if handle is not None and handle.status in LIVE_STATUSES:
+            return True
+        return await self._launching(job_id, workdir)
 
     async def terminate(
         self,
