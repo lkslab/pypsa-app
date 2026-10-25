@@ -134,7 +134,7 @@ def test_focus_keeps_only_edges_touching_it(stats_fixtures: FixtureStore) -> Non
 def test_conversion_loop_is_broken_and_noted(stats_fixtures: FixtureStore) -> None:
     # electricity -> electrolysis -> hydrogen -> turbine -> electricity
     spec = render(stats_fixtures, "model_energy", threshold=0)
-    assert any(n.startswith("loop at") and "return arc" in n for n in spec["notes"])
+    assert any("closes a loop" in n and "looping back" in n for n in spec["notes"])
     series = spec["option"]["series"][0]
     edges = [Edge(x["source"], x["target"], x["value"], "c") for x in series["links"]]
     assert find_cycle(edges) is None
@@ -163,7 +163,7 @@ def test_threshold_pools_small_flows_as_other_and_notes_them(
     links = spec["option"]["series"][0]["links"]
     assert all(link["source"] != "gas" and link["target"] != "gas" for link in links)
     # pooled where the pool shows, left out where it stays under the floor
-    assert any("under 10.0%" in n for n in spec["notes"]), spec["notes"]
+    assert any("small flows left out" in n for n in spec["notes"]), spec["notes"]
 
 
 def test_pooled_small_flows_keep_every_bus_carrier_balanced(
@@ -201,7 +201,7 @@ def test_pooled_small_flows_keep_every_bus_carrier_balanced(
     }
     assert nodes["AC"]["value"] == pytest.approx(99.0)
     assert any(
-        "4 flows under 5.0%" in n and "pooled as other (15 MWh)" in n
+        n.startswith("4 small flows, each under 5%") and "“other” (15 MWh)" in n
         for n in spec["notes"]
     ), spec["notes"]
 
@@ -267,8 +267,8 @@ def test_cycle_is_cut_into_a_return_arc_and_keeps_every_flow() -> None:
     assert len(kept) == 3
     assert sum(e.value for e in [*kept, *returns]) == sum(e.value for e in edges)
     assert len(notes) == 1
-    assert "c -> a" in notes[0]
-    assert "return arc" in notes[0]
+    assert "c → a" in notes[0]
+    assert "looping back" in notes[0]
 
 
 def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
@@ -330,7 +330,9 @@ def test_large_network_excludes_mass_and_keeps_self_named_flows(
     series = spec["option"]["series"][0]
     names = {n["name"] for n in series["data"]}
     assert not names & set(mass)
-    assert any(c in n and "not energy" in n for c in mass for n in spec["notes"])
+    assert any(
+        c in n and "rather than energy" in n for c in mass for n in spec["notes"]
+    )
     assert any(
         n.endswith((" supply", " load", " losses", " net charge", " net discharge"))
         for n in names
@@ -355,7 +357,7 @@ def test_energy_networks_have_no_mass_bus_carriers(
     assert profile.mass_bus_carriers == {}
     assert profile.energy_only
     spec = render(stats_fixtures, "model_energy", threshold=0)
-    assert not any("not energy" in n for n in spec["notes"])
+    assert not any("rather than energy" in n for n in spec["notes"])
 
 
 def test_empty_and_missing_names_are_one_label(
@@ -537,8 +539,10 @@ def test_noise_floor_row_is_in_the_left_out_note(
         lambda _q, _r: StatisticsFrame(frame, "MWh", ("carrier", "bus_carrier")),
     )
     spec = render(stats_fixtures, "ac_dc_meshed", threshold=0)
-    assert any("flows under" in n and "left out" in n for n in spec["notes"]), spec[
-        "notes"
+    # float noise changes nothing a reader sees: the agent's details carry it
+    assert not any("flows under" in n for n in spec["notes"]), spec["notes"]
+    assert any("flows under" in n and "left out" in n for n in spec["details"]), spec[
+        "details"
     ]
 
 
@@ -561,7 +565,7 @@ def test_focused_note_excludes_out_of_focus_noise(
 
     monkeypatch.setattr(aggregate, "compute_statistics", fake)
     spec = render(stats_fixtures, "ac_dc_meshed", threshold=0, bus_carrier="AC")
-    notes = [n for n in spec["notes"] if "flows under" in n]
+    notes = [n for n in spec["details"] if "flows under" in n]
     assert len(notes) == 1
     assert notes[0].startswith("1 flows under"), notes
 
@@ -613,5 +617,29 @@ def test_carrier_less_members_draw_as_the_bus_carriers_own(
     assert "H2 net discharge" in names
     assert "unassigned" not in names
     assert any(
-        n.startswith("2 flows of members without a carrier") for n in spec["notes"]
+        n.startswith("2 flows with no carrier of their own") for n in spec["notes"]
     )
+
+
+def test_pooled_amounts_read_in_a_scaled_unit(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a sector network's pools run to tens of TWh: never 4.5e+07 MWh
+    frame = pd.DataFrame(
+        {
+            "carrier": ["wind", "ror", "oil", "demand"],
+            "bus_carrier": ["AC"] * 4,
+            "value": [93e6, 2e6, 4e6, -99e6],
+        }
+    )
+    calls: list[int] = []
+
+    def fake(_q: object, _r: object) -> StatisticsFrame:
+        calls.append(1)
+        part = frame if len(calls) == 1 else frame.iloc[:0]
+        return StatisticsFrame(part, "MWh", ("carrier", "bus_carrier"))
+
+    monkeypatch.setattr(aggregate, "compute_statistics", fake)
+    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0.05)
+    assert any("(6 TWh)" in n for n in spec["notes"]), spec["notes"]
+    assert not any("e+" in n for n in spec["notes"]), spec["notes"]

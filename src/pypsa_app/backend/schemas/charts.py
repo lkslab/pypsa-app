@@ -432,6 +432,9 @@ class ChartSpec(BaseModel):
     maps: dict[str, Any] = Field(default_factory=dict)
     unit: str | None = None
     notes: list[str] = Field(default_factory=list)
+    # What the source did that changes nothing a reader sees (float noise, a
+    # node it did not draw): the agent's lint reads it, the card does not.
+    details: list[str] = Field(default_factory=list)
     carriers: dict[str, CarrierStyle] = Field(default_factory=dict)
     encoding: Encoding | None = None
     data: ChartData | None = None

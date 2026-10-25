@@ -16,6 +16,7 @@ from typing import Any
 
 from pypsa_app.backend.services.charts.compilers.axes import Drawn, clamp_height
 from pypsa_app.backend.services.charts.compilers.frames import color_key
+from pypsa_app.backend.services.charts.quantity import format_quantity
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 MARGIN = 28
@@ -116,7 +117,9 @@ def feedback_arcs(edges: list[Edge]) -> set[tuple[str, str]]:
     }
 
 
-def break_cycles(edges: list[Edge]) -> tuple[list[Edge], list[Edge], list[str]]:
+def break_cycles(
+    edges: list[Edge], unit: str | None = None
+) -> tuple[list[Edge], list[Edge], list[str]]:
     """`edges` with every loop cut at its weakest edge, the cut edges as the
     return arcs to draw, and a note per loop.
 
@@ -147,19 +150,20 @@ def break_cycles(edges: list[Edge]) -> tuple[list[Edge], list[Edge], list[str]]:
                 twin.source, twin.target, twin.value + weakest.value, twin.carrier
             )
         notes.append(
-            f"loop at {weakest.source} -> {weakest.target} ({weakest.value:g}) "
-            "drawn as a return arc"
+            f"{weakest.source} → {weakest.target} "
+            f"({format_quantity(weakest.value, unit)}) closes a loop and is "
+            "drawn as an arc looping back"
         )
     return kept, returns, notes
 
 
 def _panel(
-    edges: list[Edge], node_keys: dict[str, tuple[str, str]]
+    edges: list[Edge], node_keys: dict[str, tuple[str, str]], unit: str | None
 ) -> tuple[dict[str, Any], int, list[str]]:
     """One sankey series over `edges`, its height, and the notes for the loops
     it broke; the series is placed `MARGIN` inside a box of that height.
     """
-    kept, returns, notes = break_cycles(edges)
+    kept, returns, notes = break_cycles(edges, unit)
     if not kept:
         msg = "no flow is left to draw"
         raise ChartRenderError(msg)
@@ -239,7 +243,7 @@ def sankey(
     list the cut loop edges for the client to draw as arcs, with a lane of
     `RETURN_LANE` px reserved under the diagram for each.
     """
-    series, height, notes = _panel(edges, node_keys)
+    series, height, notes = _panel(edges, node_keys, unit)
     return Drawn({"tooltip": _tooltip(unit), "series": [series]}, height), notes
 
 
@@ -262,7 +266,7 @@ def sankey_panels(panels: list[Panel], unit: str | None) -> tuple[Drawn, list[st
     notes: list[str] = []
     offset = 0
     for title, edges, node_keys in panels:
-        series, height, loop_notes = _panel(edges, node_keys)
+        series, height, loop_notes = _panel(edges, node_keys, unit)
         notes.extend(f"{title}: {n}" for n in loop_notes)
         titles.append(
             {

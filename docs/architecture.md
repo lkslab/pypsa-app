@@ -118,6 +118,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   3. `runs | networks | statistics`
 - Ignored imports:
   - `pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store`
+  - `pypsa_app.backend.services.networks.store -> pypsa_app.backend.tasks.annotations`
 
 ## src/pypsa_app
 
@@ -154,6 +155,7 @@ PyPSA App
 The assistant loop for pypsa-app.
 
 - `artifact_tools.py`: Tools over the session's artifacts: the consultant's specs.yaml.
+- `board_parts.py`: The chat parts a board change adds to the assistant message: one `chart-ref` card per entry, for the `show_plots` tool and the figure ranker alike (lkslab/pypsa-app#495).
 - `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
 - `cell_job.py`: The worker's `cell_run` runner: claim the run row, run its cells, persist them.
@@ -167,13 +169,13 @@ The assistant loop for pypsa-app.
 - `effects.py`: Tool effects declared at registration, carried on each `tool-result`.
 - `events.py`: The turn event union and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
+- `figures.py`: The figure ranker as a turn runs it: the decision call bound to the turn's roles, and the request a turn makes (lkslab/pypsa-app#495).
 - `inventory.py`: The tool definitions a turn hands the model, listed for an observer.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into typed wire events and sink signals.
 - `nested_agents.py`: The subagents an observer can inspect, by name.
-- `network_analyst.py`: The network analyst: a nested agent that charts one project network, or a set of them side by side.
-- `network_tools.py`: The main agent's plotting dispatch: chart one project network, or a set.
+- `network_tools.py`: The main agent's plotting dispatch: put catalogue plots on a network's Results board (lkslab/pypsa-app#495).
 - `policy_researcher.py`: The policy researcher: a nested agent that reads the policy registry.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
@@ -210,6 +212,7 @@ The assistant loop for pypsa-app.
 
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
+- `boards.py`: A project's Project report, its networks' chart ledgers and Results boards (lkslab/pypsa-app#495).
 - `charts.py`: Charts: stateless renders of an inline definition over a project's networks.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
@@ -311,6 +314,7 @@ Pydantic schemas for API request/response models.
 - `artifacts.py`: Schemas for the agent artifacts: specs.yaml, bundle.yaml, and the session's authored files.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
+- `boards.py`: Board schemas: the chart ledger a project's networks offer, the Results board that holds the charts drawn for one network, and the agent's request to put a ledger row on it (lkslab/pypsa-app#495).
 - `cache.py`: Cache response schemas
 - `charts.py`: Chart schemas: the render request and response, and the chart wire types.
 - `common.py`: Common response schemas shared across routes
@@ -351,6 +355,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `access.py`: The turn's own project access, resolved from its user rather than a request.
 - `artifacts.py`: Artifact service: specs.yaml and bundle.yaml, both session-dir files.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
+- `board_actions.py`: The agent's board actions: put ledger rows on a network's Results board.
 - `bundle.py`: Turning a verified bundle into the study's run: one submission, one DAG.
 - `bundle_actions.py`: What a turn's bundle tools do to the session: stage, submit and preview its bundle.
 - `errors.py`: Agent-session errors shared across modules.
@@ -371,7 +376,6 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
-- `session_report.py`: A session's own report: one row, created lazily on first write.
 - `session_view.py`: Session and message responses: the ORM rows plus what only a query knows.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
@@ -388,18 +392,35 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `workdir_actions.py`: What a turn's workdir, network and session-file tools read, as services.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
+### src/pypsa_app/backend/services/agent/figures
+
+The figure ranker's pure core: which result charts to show unasked, and when.
+
+- `candidates.py`: Layer 0: the deterministic prior over the figures a decision can show. Pure.
+- `context.py`: The database reader of the ranker: everything a decision needs, read once into plain values for the pure core (lkslab/pypsa-app#495).
+- `digest.py`: Layer 1's state: the digest the figure questions are asked over. Pure.
+- `gate.py`: Layer 2: the expected-utility gate over scored figure candidates. Pure.
+- `log.py`: The decision log: every ranker decision as a `FigureDecision` row, fired or not, with what the user later did about it (lkslab/pypsa-app#495).
+- `provider.py`: The decision call the ranker asks its questions through, as a callable.
+- `questions.py`: Layer 1's questions: what the decision model is asked about the figure candidates, and the five levels an answer lands on. Pure.
+- `rank.py`: The ranker's orchestration: plan a decision (read, ask, score, gate), then commit what fired to the boards and the log (lkslab/pypsa-app#495).
+- `replay.py`: Replay the ranker over a recorded conversation and score its timing.
+
 ### src/pypsa_app/backend/services/charts
 
 Charts as definitions (source, form, query, networks), drawn as ECharts options.
 
 - `aggregate.py`: One statistics query over one network, collapsed onto two grouping columns.
+- `board.py`: A network's Results board: the charts drawn for one network, in order.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
 - `catalogue.py`: The plot catalogue: the thirteen result plots of #412 as data over the profile.
 - `definition.py`: A chart definition: which source draws which form of what query on which networks.
 - `directive.py`: The inline `::chart{...}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
+- `ledger.py`: The chart ledger: every catalogue plot over every ready network of a project, each row drawable or not with the catalogue's reason.
 - `profile.py`: The record profile: what a network is, read once per record for every chart.
+- `quantity.py`: Amounts as a note prints them, the way the client's `format.ts` letters a chart: three significant digits, the unit's SI prefix moved with the magnitude (45,299,600 MWh reads 45.3 TWh), `t_co2` lettered "t CO₂". A unit no prefix moves (money, counts) takes a word step (2.5 bn EUR).
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks (or the run's files for an input source), through the cache.
 - `sector_annotation.py`: Classify a record's carriers into sectors with the decision model, once.
@@ -497,7 +518,9 @@ Project lifecycle: creation, membership, registry, git and workflow.
 
 Reports: report documents and the cell runs that execute their code.
 
+- `board_send.py`: Send a Results board entry to the Project report (lkslab/pypsa-app#495).
 - `cell_runs.py`: Report cell runs: the fence extractor, the run rows, and the sidecar.
+- `project_report.py`: The Project report: the one document per project the user curates.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
 - `run_sink.py`: The in-process half of a report cell run, folding driver events into its row.
 
@@ -553,10 +576,11 @@ Background work: the short task bodies and the job bodies of tasks and runs.
 
 - `annotations.py`: Queueing sector classifications: one `annotate` task per record that lacks one.
 - `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
+- `figure_seed.py`: Queue the `seed_figures` task: a solved record's first Results board.
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating, prune finished jobs.
 - `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
-- `short_tasks.py`: The five short task bodies: clone, upload, upload from URL, convert, annotate.
+- `short_tasks.py`: The six short task bodies: clone, upload, upload from URL, convert, annotate, seed_figures.
 - `task_job.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
 - `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
 
