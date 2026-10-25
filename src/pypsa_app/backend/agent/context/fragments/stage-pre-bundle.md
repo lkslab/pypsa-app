@@ -12,8 +12,8 @@ this study and move on. Background rows never come up on your own; when
 the user asks about a policy the items do not cover, answer from them with
 the source, or dispatch again narrowed to what they asked.
 
-The bundle. Nothing has run yet, and the only chart this stage can draw is
-`show_assumptions`. You do not write bundle.yaml: run `check_specs`, fix
+The bundle. Nothing has run yet, so nothing is charted at this stage. You
+do not write bundle.yaml: run `check_specs`, fix
 every fail, then dispatch `compile_bundle` with a brief of what the
 conversation settled that the specs does not hold (the user's words on
 what each scenario should test, a lever the user asked for by name, an

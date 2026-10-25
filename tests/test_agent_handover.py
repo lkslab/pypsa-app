@@ -29,6 +29,7 @@ from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent import bundle as bundle_module
 from pypsa_app.backend.services.agent.bundle import SettledBundleRun, settle_bundle_run
 from pypsa_app.backend.services.agent.handover import (
+    ANALYSE_LINE,
     HANDOVER_LINE,
     RECORD_MISSING_LINE,
     UNSOLVED_LINE,
@@ -181,6 +182,8 @@ def test_the_resume_turn_after_a_handover_runs_without_the_study_skill(
     rel = record_rel_for(SOLVED)
     assert HANDOVER_LINE.format(names=f"study: {rel}") in prompt_text
     assert f"Networks from this run: {network_ref(rel)} (study)" in prompt_text
+    # The handover's instruction rides on the message, not on Bob's prompt.
+    assert ANALYSE_LINE.format(run_id=run.id) in prompt_text
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")

@@ -35,17 +35,13 @@ asked. As a key comes up, bring in the brief's trade-off that bears on it:
 6. topic_card: the brief's card; the tile's, or one the user agreed to, is
    settled and never asked again. Offer or cite a method only when the brief
    lists it; a cited method goes under the methods key.
-7. planning_horizons: the study years. Once settled, call `show_assumptions`
-   once: it charts the techno-economics the run will use (investment,
-   storage, fuel cost and efficiency per technology and year, in sector
-   blocks a planner picks from the framing); relay the planner's summary,
-   say plainly what the chart shows and its source, name any note it
-   returns, and ask whether anything looks wrong. An accepted default gets
-   no specs entry; only a value the user changes goes under assumptions as
+7. planning_horizons: the study years. The techno-economics the run will
+   use (investment, storage, fuel cost and efficiency per technology and
+   year) are the cards' defaults; an accepted default gets no specs entry.
+   Only a value the user changes goes under assumptions as
    "<technology> <parameter> <value> <unit> (<horizon>)" for an absolute
    value or "<technology> <parameter> +<percent>% (<horizon>)" for a
-   relative one, after which one more call draws the change marked; the
-   Runner turns it into a cost change citing it.
+   relative one; the Runner turns it into a cost change citing it.
 8. foresight: overnight for one study year, stated; several make a pathway:
    ask myopic or perfect, citing a pathway method only if the brief lists one.
 9. spatial_resolution: the node count. The default is 50 nodes over every

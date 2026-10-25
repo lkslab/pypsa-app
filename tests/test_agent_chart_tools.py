@@ -7,7 +7,6 @@ from pypsa_app.backend.agent.chart_tools import (
     create_chart_impl,
     list_chart_sources_impl,
 )
-from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.events import ref_part
 from pypsa_app.backend.agent.tools import TurnDeps
 from pypsa_app.backend.errors import DomainError
@@ -23,7 +22,6 @@ from pypsa_app.backend.services.charts.registry import source_infos
 from tests.helpers.agent import deps_for, tool_names
 from tests.helpers.agent_services import stub_service
 
-CHART_GUIDE = TREE.render("chart-guide")
 NETWORK_ID = "22222222-3333-4444-5555-666666666666"
 DIRECTIVE = (
     f'::chart{{source="statistics" networks=\'["{NETWORK_ID}"]\' '
@@ -218,22 +216,3 @@ async def test_chart_tools_hidden_without_project(deps: TurnDeps) -> None:
     deps.project = None
 
     assert await tool_names(deps) & {"list_chart_sources", "create_chart"} == set()
-
-
-def test_chart_guide_states_definitions_and_the_directive_contract() -> None:
-    text = " ".join(CHART_GUIDE.split())
-    assert "list_chart_sources" in text
-    assert "query is the statistics source's query_schema" in text
-    assert "directive is the full definition" in text
-    assert "repairing a broken network path" in text
-
-
-def test_chart_guide_states_the_encoding_rule_and_its_remedies() -> None:
-    for kind in ("bar", "stacked_bar", "line", "area"):
-        assert kind in CHART_GUIDE
-    assert "duration_curve" in CHART_GUIDE
-    assert "heatmap" in CHART_GUIDE
-    assert "bus_carrier" in CHART_GUIDE
-    assert "set groupby to false" in " ".join(CHART_GUIDE.split())
-    assert "component is not a valid groupby value" in " ".join(CHART_GUIDE.split())
-    assert "add component to groupby" not in CHART_GUIDE

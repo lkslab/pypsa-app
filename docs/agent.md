@@ -18,7 +18,7 @@ device.
 ## Instruction text
 
 `src/pypsa_app/backend/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
-constants: a root `SYSTEM.md` (Bob's identity, the citation rule and the knowledge rules), one
+constants: a root `SYSTEM.md` (Bob's identity, what the app is, the citation rule and the knowledge rules), one
 `agents/<name>.md` per agent (YAML frontmatter plus the body), the skills under
 `skills/<name>/SKILL.md` (`study` and `playground`, each a body and the `allowed-tools` toolsets
 it brings), and the `fragments/<name>.md` that code renders with the values only it has
@@ -165,7 +165,7 @@ entry's `### title`, gist and `::chart{...}` block once), and the agent's `core`
 `services/agent/turn_actions.py`. The rule `bob.md`, `SYSTEM.md` and the fragments carry: the agent
 offers a chart for the report in one line and files it only on an explicit yes, never unasked; a
 nicer version of a chart already there is offered as a swap. The document's shape
-(`### <headline>`, a gist, one chart directive) is taught in `SYSTEM.md` and nowhere else;
+(`### <headline>`, a gist, one chart directive) is taught in `edit_report`'s description and nowhere else;
 `edit_report` replaces one quoted snippet without an `updated_at` token, a save over an empty
 report needs no token, and `save_report` over content checks the latest token (a stale one returns
 a 409 with the current copy). `agent/events.py` turns an `edit_report` or `save_report` tool event

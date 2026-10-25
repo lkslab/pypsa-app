@@ -50,7 +50,7 @@ from pypsa_app.backend.services.agent.bundle import (
     bundle_verdict,
     settle_bundle_run,
 )
-from pypsa_app.backend.services.agent.handover import complete_study
+from pypsa_app.backend.services.agent.handover import ANALYSE_LINE, complete_study
 from pypsa_app.backend.services.agent.monitor_subjects import clear_monitor, json_safe
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.networks.store import run_networks
@@ -645,6 +645,10 @@ def _run_fired_text(db: Session, run: Run) -> str:
         handover = complete_study(db, run, settled)
         if handover is not None:
             bundle_lines.append(handover)
+            if run.agent_session is not None and run.agent_session.study_closed_at:
+                # The study closed on this run: the resume turn is Bob's, and
+                # this line tells him what the handover asks of him.
+                bundle_lines.append(ANALYSE_LINE.format(run_id=run.id))
     networks = run_networks(run.project, run.id)
     listed = (
         ", ".join(f"{network_ref(n.path)} ({n.name})" for n in networks)

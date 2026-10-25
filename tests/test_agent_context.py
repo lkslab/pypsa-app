@@ -181,8 +181,14 @@ def test_packaged_tree_bob_is_the_one_primary() -> None:
     assert bob.tools == ("core", "scope", "analyse", "network", "project")
 
 
-def test_packaged_tree_system_teaches_the_report_write() -> None:
-    assert "edit_report" in TREE.system
+def test_packaged_tree_bob_teaches_the_report_write() -> None:
+    """The report rule is Bob's body; the report's shape is `edit_report`'s
+    own description, so the standing prompt carries no markdown contract."""
+    from pypsa_app.backend.agent.tools import edit_report
+
+    assert "edit_report" in TREE.default.body
+    assert "`### <headline>`" not in TREE.system
+    assert "`### <headline>`" in (edit_report.__doc__ or "")
 
 
 def test_packaged_tree_ships_the_study_and_the_playground_skills() -> None:
@@ -195,9 +201,15 @@ def test_packaged_tree_ships_the_study_and_the_playground_skills() -> None:
         TREE.skill("nope")
 
 
-def test_packaged_tree_system_teaches_the_rename_convention() -> None:
-    assert "`-<Type>` suffix" in TREE.system
-    assert "names never change" in TREE.system
+def test_the_rename_convention_rides_on_the_network_tools() -> None:
+    """The `-<Type>` rule is read where names are used (the network list and
+    the SQL tool), not in the standing prompt."""
+    from pypsa_app.backend.agent.project_tools import list_networks, query_network
+
+    assert "`-<Type>` suffix" not in TREE.system
+    assert "`-<Type>` suffix" in (list_networks.__doc__ or "")
+    assert "names never change" in (list_networks.__doc__ or "")
+    assert "`-<Type>` suffix" in (query_network.__doc__ or "")
 
 
 def test_packaged_tree_has_only_the_diagnostician_subagent() -> None:

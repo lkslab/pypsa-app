@@ -147,6 +147,10 @@ async def save_report(
     {"error": ..., "current": {...}} instead of overwriting it -- merge your
     change into `current["markdown"]` and retry with `current["updated_at"]`.
 
+    The markdown keeps the shape `edit_report` describes (`### <headline>`, a
+    gist, one chart directive per finding), so prefer `edit_report` for one
+    finding and save whole only to reorder or rewrite.
+
     Code the reader should be able to rerun goes in a ```{python} cell, since
     a plain ```python fence only displays code. A cell's output comes from the
     reader running the report, so never paste output into the markdown. A cell
@@ -181,8 +185,19 @@ async def edit_report(
     `updated_at` token and applies to the report as it is now, so the user's
     saved edits survive. The snippet must be unique: a missing or repeated one
     returns {"error": ...}, so add surrounding context and retry. An empty
-    `old_string` starts an empty report with `new_string`. A ```{python} cell
-    loads a network as `pypsa.Network(networks["<path>"])`, never by path.
+    `old_string` starts an empty report with `new_string`.
+
+    The report is markdown with no `# ` title line. A finding is
+    `### <headline>`, a gist of at most two sentences, then one chart
+    directive: the `::chart{...}` line a board entry or an analyst's brief
+    carries, pasted as is (the whole chart: source, form, networks, query),
+    or a `:::row` ... `:::` of two or three, each with width="1/3", "1/2" or
+    "2/3"; a row counts as its finding's one chart. Never inline chart data,
+    a table posed as a chart or an image embed; the title, subtitle, caption
+    and credit attributes override a chart's defaults. Revise a finding as the
+    study moves, drop one a run invalidates, and leave the user's prose alone.
+    A ```{python} cell loads a network as `pypsa.Network(networks["<path>"])`,
+    its record path from `list_networks`, never a filesystem path.
     """
     deps = ctx.deps
     return await calls.result(

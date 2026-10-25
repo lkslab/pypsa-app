@@ -31,6 +31,12 @@ logger = logging.getLogger(__name__)
 HANDOVER_LINE = (
     "The study is complete: networks {names} are in the project; the study is closed."
 )
+ANALYSE_LINE = (
+    "Call analyse_results({run_id}) now, unasked: relay its [WARN] lines first "
+    "(a case solved like the reference, a slack cap: results, never softened), "
+    "then the headline numbers scenario against scenario, and say the charts "
+    "are in the chat."
+)
 UNSOLVED_LINE = "Scenarios without a solved network: {names}; the study stays open."
 RECORD_MISSING_LINE = (
     "[FAIL] record-missing: {path}: the solved network has no record in the "
