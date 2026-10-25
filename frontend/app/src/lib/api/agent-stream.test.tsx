@@ -245,7 +245,8 @@ describe("useAgentTurn", () => {
           part(0, {
             type: "chart-ref",
             project_id: "p1",
-            network_path: "results/networks/base.record",
+            scope_kind: "network",
+            scope_id: "results/networks/base.record",
             entry_id: "e1",
             title: "Energy balance",
             gist: "Wind carries the winter.",
@@ -253,8 +254,8 @@ describe("useAgentTurn", () => {
         ),
       )
       expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([
-        keys.board("p1", "results/networks/base.record"),
-        keys.ledger("p1", "results/networks/base.record"),
+        keys.board("p1", { kind: "network", id: "results/networks/base.record" }),
+        keys.ledger("p1", { kind: "network", id: "results/networks/base.record" }),
       ])
     })
   })

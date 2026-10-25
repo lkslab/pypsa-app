@@ -1062,6 +1062,26 @@ export interface paths {
         patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Board
+         * @description The scope's board, top first.
+         */
+        get: operations["get_board_api_v1_projects__project_id__board_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/boards/{entry_id}": {
         parameters: {
             query?: never;
@@ -1157,6 +1177,27 @@ export interface paths {
          * @description Everything the project holds, as the delete dialog and outline need it.
          */
         get: operations["get_project_contents_api_v1_projects__project_id__contents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ledger
+         * @description Every plot the scope can show, drawable or why not. An input plot
+         *     whose dataset the store lacks queues its fetch.
+         */
+        get: operations["get_ledger_api_v1_projects__project_id__ledger_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1262,26 +1303,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/networks/board": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Board
-         * @description The network's Results board, top first.
-         */
-        get: operations["get_network_board_api_v1_projects__project_id__networks_board_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{project_id}/networks/components/{component_name}": {
         parameters: {
             query?: never;
@@ -1341,26 +1362,6 @@ export interface paths {
          *     stored.
          */
         get: operations["export_network_api_v1_projects__project_id__networks_export_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/networks/ledger": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Ledger
-         * @description Every catalogue plot over the network at `path`, drawable or why not.
-         */
-        get: operations["get_network_ledger_api_v1_projects__project_id__networks_ledger_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1531,6 +1532,27 @@ export interface paths {
          *     project's `networks/` folder in the background.
          */
         post: operations["upload_network_from_url_api_v1_projects__project_id__networks_upload_url_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/planned-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Planned Run
+         * @description The run the project's open study is planning, before it is submitted;
+         *     null when no study is open or its run is out.
+         */
+        get: operations["get_planned_run_api_v1_projects__project_id__planned_run_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2623,7 +2645,7 @@ export interface components {
         };
         /**
          * BoardEntry
-         * @description One chart on a network's Results board.
+         * @description One chart on a board.
          */
         BoardEntry: {
             /**
@@ -2645,8 +2667,6 @@ export interface components {
             id: string;
             /** Message Id */
             message_id?: string | null;
-            /** Network Path */
-            network_path: string;
             /**
              * Origin
              * @enum {string}
@@ -2659,14 +2679,21 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            /** Record Version Drawn */
-            record_version_drawn: string;
+            /** Scope Id */
+            scope_id: string;
+            /**
+             * Scope Kind
+             * @enum {string}
+             */
+            scope_kind: "network" | "run" | "planned";
             /** Sent To Report At */
             sent_to_report_at?: string | null;
             /** Slug */
             slug?: string | null;
             /** Title */
             title: string;
+            /** Version Drawn */
+            version_drawn: string;
         };
         /**
          * BoardSentResponse
@@ -2851,9 +2878,9 @@ export interface components {
         };
         /**
          * ChartRefPart
-         * @description A chart a turn put on a network's Results board: the chat shows a
-         *     compact card that opens the network tab on Results and scrolls to it
-         *     (lkslab/pypsa-app#495).
+         * @description A chart a turn put on a board: the chat shows a compact card that
+         *     opens the board's tab (a network's Results, a run's or planned run's
+         *     Inputs) and scrolls to it (lkslab/pypsa-app#495, #496).
          */
         ChartRefPart: {
             /**
@@ -2863,13 +2890,18 @@ export interface components {
             entry_id: string;
             /** Gist */
             gist: string;
-            /** Network Path */
-            network_path: string;
             /**
              * Project Id
              * Format: uuid
              */
             project_id: string;
+            /** Scope Id */
+            scope_id: string;
+            /**
+             * Scope Kind
+             * @enum {string}
+             */
+            scope_kind: "network" | "run" | "planned";
             /** Title */
             title: string;
             /**
@@ -3323,6 +3355,12 @@ export interface components {
          * @description The catalogue plot a ledger row stands for.
          */
         LedgerPlot: {
+            /**
+             * Family
+             * @default results
+             * @enum {string}
+             */
+            family: "results" | "inputs";
             /** Name */
             name: string;
             /** Number */
@@ -3334,21 +3372,45 @@ export interface components {
         };
         /**
          * LedgerRow
-         * @description One (network, catalogue plot) pair: drawable with `definition`, or not,
-         *     with the catalogue's reason. `row_id` is `<network path>#<plot slug>`.
+         * @description One (scope, catalogue plot) pair: drawable with `definition`, or not,
+         *     with the reason. `row_id` is `<network path>#<plot slug>` for a results
+         *     plot and `inputs/<scope kind>/<scope id>#<plot slug>` for an input plot.
+         *     `version` is what the chart draws from: the record version, or the
+         *     dataset version of an input plot.
          */
         LedgerRow: {
             /** Available */
             available: boolean;
             definition?: components["schemas"]["ChartDefinition"] | null;
-            network: components["schemas"]["LedgerNetwork"];
+            network?: components["schemas"]["LedgerNetwork"] | null;
             plot: components["schemas"]["LedgerPlot"];
             /** Reason */
             reason?: string | null;
-            /** Record Version */
-            record_version: string;
             /** Row Id */
             row_id: string;
+            scope: components["schemas"]["LedgerScope"];
+            /** Version */
+            version: string;
+        };
+        /**
+         * LedgerScope
+         * @description A ledger row's scope, named for the reader; an input row also carries
+         *     the countries its map frames and the weather cutout it reads.
+         */
+        LedgerScope: {
+            /** Countries */
+            countries?: string[] | null;
+            /** Cutout */
+            cutout?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "network" | "run" | "planned";
+            /** Name */
+            name: string;
         };
         /**
          * ListMeta
@@ -3802,6 +3864,32 @@ export interface components {
             role_permissions: {
                 [key: string]: string[];
             };
+        };
+        /**
+         * PlannedRun
+         * @description A study session's run before it is submitted: what the Runs list shows
+         *     while the study scopes, with the countries its maps frame.
+         */
+        PlannedRun: {
+            /** Countries */
+            countries?: string[] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Name */
+            name: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "scoping" | "pre-bundle" | "post-oracle";
         };
         /**
          * ProjectContentsResponse
@@ -7243,6 +7331,43 @@ export interface operations {
             };
         };
     };
+    get_board_api_v1_projects__project_id__board_get: {
+        parameters: {
+            query: {
+                /** @description What the board belongs to: network, run or planned */
+                kind: "network" | "run" | "planned";
+                /** @description The network's record path, the run id or the session id */
+                id: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_board_entry_api_v1_projects__project_id__boards__entry_id__delete: {
         parameters: {
             query?: never;
@@ -7402,6 +7527,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectContentsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ledger_api_v1_projects__project_id__ledger_get: {
+        parameters: {
+            query: {
+                /** @description What the board belongs to: network, run or planned */
+                kind: "network" | "run" | "planned";
+                /** @description The network's record path, the run id or the session id */
+                id: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerRow"][];
                 };
             };
             /** @description Validation Error */
@@ -7652,41 +7814,6 @@ export interface operations {
             };
         };
     };
-    get_network_board_api_v1_projects__project_id__networks_board_get: {
-        parameters: {
-            query: {
-                /** @description The network record's path inside the project's workdir */
-                path: string;
-            };
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BoardEntry"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_component_data_api_v1_projects__project_id__networks_components__component_name__get: {
         parameters: {
             query: {
@@ -7786,41 +7913,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_network_ledger_api_v1_projects__project_id__networks_ledger_get: {
-        parameters: {
-            query: {
-                /** @description The network record's path inside the project's workdir */
-                path: string;
-            };
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LedgerRow"][];
                 };
             };
             /** @description Validation Error */
@@ -8114,6 +8206,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskQueuedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_planned_run_api_v1_projects__project_id__planned_run_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedRun"] | null;
                 };
             };
             /** @description Validation Error */

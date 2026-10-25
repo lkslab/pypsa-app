@@ -48,6 +48,15 @@ describe("tabPath / resolveTab round trip", () => {
     expect(roundTrip(e).addressable).toEqual({ section: "jobs", job: "3" })
   })
 
+  it("planned run, by its session, with no state", () => {
+    const e = entry({ kind: "planned", sessionId: "s1" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/planned/s1")
+    expect(tabKey(e.desc)).toBe("planned:s1")
+    const r = roundTrip(e)
+    expect(r.desc).toEqual({ kind: "planned", sessionId: "s1" })
+    expect(r.addressable).toEqual({})
+  })
+
   it("resolves no tab for the removed changes route", () => {
     expect(resolveTab("/projects/p1/changes")).toBeNull()
   })

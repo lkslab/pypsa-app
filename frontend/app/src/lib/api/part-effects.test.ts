@@ -11,7 +11,8 @@ const KEY = tabKey({ kind: "network", path: PATH })
 const ref: ChartRefPart = {
   type: "chart-ref",
   project_id: "p1",
-  network_path: PATH,
+  scope_kind: "network",
+  scope_id: PATH,
   entry_id: "e1",
   title: "Energy balance",
   gist: "Wind carries the winter.",
@@ -29,7 +30,7 @@ describe("partEffects", () => {
     const qc = new QueryClient()
     const spy = vi.spyOn(qc, "invalidateQueries")
     partEffects(ref, qc)
-    expect(spy.mock.calls.map(([f]) => f?.queryKey)).toEqual([keys.board("p1", PATH), keys.ledger("p1", PATH)])
+    expect(spy.mock.calls.map(([f]) => f?.queryKey)).toEqual([keys.board("p1", { kind: "network", id: PATH }), keys.ledger("p1", { kind: "network", id: PATH })])
     expect(useUnseenStore.getState().keys[KEY]).toBe(true)
   })
 

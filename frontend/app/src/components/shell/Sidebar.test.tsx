@@ -51,6 +51,7 @@ vi.mock("@/lib/api/queries", () => ({
   useProjectContents: () => ({ data: undefined }),
   useWorkdirDir: () => ({ data: undefined }),
   useProjectRuns: () => ({ data: undefined, isError: false, isSuccess: false }),
+  usePlannedRun: () => ({ data: null }),
   useProjectNetworks: () => ({ data: undefined, isError: false }),
   useCreateProject: () => ({ mutateAsync: async () => ({}), isPending: false }),
   useUpdateAgentSession: () => ({ mutate: () => {} }),

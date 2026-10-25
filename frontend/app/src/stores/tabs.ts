@@ -38,6 +38,11 @@ export type TabDescriptor =
    */
   | { kind: "knowledge"; sessionId: string; path: string; query?: string }
   | { kind: "run"; runId: string }
+  /**
+   * A study session's run before it is submitted (lkslab/pypsa-app#496): its
+   * Inputs board, by the planning session's id.
+   */
+  | { kind: "planned"; sessionId: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
 export type AddressableField =
@@ -88,6 +93,7 @@ export const tabKey = (d: TabDescriptor): string => {
   if (d.kind === "network") return `network:${d.path}`
   if (d.kind === "report") return `report:${d.reportId}`
   if (d.kind === "run") return `run:${d.runId}`
+  if (d.kind === "planned") return `planned:${d.sessionId}`
   if (d.kind === "file") return `file:${d.sessionId ?? ""}:${d.path}`
   if (d.kind === "context") return `context:${d.sessionId}`
   return `knowledge:${d.sessionId}:${d.path}${d.query ? `?${d.query}` : ""}`
@@ -116,6 +122,7 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   context: [],
   knowledge: [],
   run: [],
+  planned: [],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -169,6 +176,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
     return desc.sessionId ? `${path}?session=${encodeURIComponent(desc.sessionId)}` : path
   }
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
+  if (desc.kind === "planned") return `${base}/planned/${encodeURIComponent(desc.sessionId)}`
   const params = new URLSearchParams()
   if (desc.kind === "run") {
     const section = str(state.section)
@@ -302,6 +310,14 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
         scale: q.get("scale"),
         t: q.get("t"),
       },
+    }
+  }
+  const planned = matchPath("/projects/:projectId/planned/:sessionId", pathname)
+  if (planned?.params.projectId && planned.params.sessionId) {
+    return {
+      projectId: planned.params.projectId,
+      desc: { kind: "planned", sessionId: safeDecode(planned.params.sessionId) },
+      addressable: {},
     }
   }
   const run = matchPath("/projects/:projectId/runs/:id", pathname)

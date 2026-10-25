@@ -1,6 +1,6 @@
 /**
  * The Adjust prompt of a board figure: a popover with one line of text that
- * becomes a chat message naming the figure, its network and its board entry,
+ * becomes a chat message naming the figure, its board and its board entry,
  * so the agent redraws the same plot with changed parameters and replaces the
  * entry (lkslab/pypsa-app#495). The agent is the only way to change a figure.
  */
@@ -15,13 +15,13 @@ import { adjustMessage } from "./board-text"
 
 export function AdjustPrompt({
   title,
-  network,
+  board,
   entryId,
   onSubmit,
 }: {
   title: string
-  /** The network's display name, as the agent lists it. */
-  network: string
+  /** What the board belongs to, by name, as the agent lists it. */
+  board: string
   entryId: string
   onSubmit: (message: string) => void
 }) {
@@ -47,7 +47,7 @@ export function AdjustPrompt({
             e.preventDefault()
             const change = text.trim()
             if (!change) return
-            onSubmit(adjustMessage(title, network, entryId, change))
+            onSubmit(adjustMessage(title, board, entryId, change))
             setOpen(false)
           }}
         >

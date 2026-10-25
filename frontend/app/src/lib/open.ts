@@ -25,15 +25,17 @@ export type Membership = "member" | "stranger" | "unreachable" | "pending"
 export type MemberCheck = (desc: TabDescriptor) => Membership
 
 export function memberOf(contents: ProjectContentsResponse | undefined, desc: TabDescriptor): boolean | undefined {
-  // The context view is the project's own, not artifacts it may
-  // or may not hold; a file tab speaks for a path in the project's own workdir,
-  // a knowledge tab for a document one of its sessions read. A network is
-  // addressed inside its project by construction (its path is project-relative).
+  // The context view is the project's own, not artifacts it may or may not
+  // hold, and so is a session's planned run (its Inputs board); a file tab
+  // speaks for a path in the project's own workdir, a knowledge tab for a
+  // document one of its sessions read. A network is addressed inside its
+  // project by construction (its path is project-relative).
   if (
     desc.kind === "file" ||
     desc.kind === "context" ||
     desc.kind === "knowledge" ||
-    desc.kind === "network"
+    desc.kind === "network" ||
+    desc.kind === "planned"
   ) {
     return true
   }
@@ -120,6 +122,7 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
     return desc.query ? `${path}?${desc.query}` : path
   }
   if (desc.kind === "run") return `${base}/runs/${desc.runId}`
+  if (desc.kind === "planned") return `${base}/planned/${encodeURIComponent(desc.sessionId)}`
   return `${base}/reports/${desc.reportId}`
 }
 

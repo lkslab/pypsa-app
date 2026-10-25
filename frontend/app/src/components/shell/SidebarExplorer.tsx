@@ -6,7 +6,17 @@
  * sidebar is collapsed.
  */
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react"
-import { Ban, ChevronDown, ChevronRight, CircleAlert, FileText, NotebookText, Plus, Trash2 } from "lucide-react"
+import {
+  Ban,
+  CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  FileText,
+  NotebookText,
+  Plus,
+  Trash2,
+} from "lucide-react"
 import { matchPath, useLocation } from "react-router"
 import { EmptyList } from "@/components/list-rows"
 import { DateTime } from "@/components/date-time"
@@ -22,14 +32,15 @@ import {
   useActiveRunCount,
   useProject,
   useProjectContents,
+  usePlannedRun,
   useProjectNetworks,
   useProjectRuns,
 } from "@/lib/api/queries"
 import { networkFolder } from "@/lib/network-path"
 import { useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
-import { runLabel } from "@/lib/run-label"
-import type { NetworkEntry } from "@/lib/api/client"
+import { PLANNED_STAGE_LABEL, runLabel } from "@/lib/run-label"
+import type { NetworkEntry, PlannedRun } from "@/lib/api/client"
 import { useAuth } from "@/stores/auth"
 import { activeEntry, focusedGroup, openTab, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { showDialog } from "@/stores/dialogs"
@@ -153,6 +164,22 @@ function orderNetworks(entries: NetworkEntry[]): NetworkEntry[] {
   })
 }
 
+/** The open study's planned run (lkslab/pypsa-app#496): its Inputs board, before the study submits. */
+function PlannedRow({ planned, activeKey }: { planned: PlannedRun; activeKey: string | undefined }) {
+  const desc: TabDescriptor = { kind: "planned", sessionId: planned.session_id }
+  const key = tabKey(desc)
+  return (
+    <ExplorerRow
+      active={key === activeKey}
+      onClick={() => openTab(desc)}
+      icon={<CalendarClock className="size-3.5 text-muted-foreground" />}
+      label="Planned run"
+      title="Planned run"
+      trailing={<span className="text-2xs text-muted-foreground">{PLANNED_STAGE_LABEL[planned.stage]}</span>}
+    />
+  )
+}
+
 export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { pathname } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
@@ -161,6 +188,9 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const networksQuery = useProjectNetworks(projectId)
   const { runsEnabled } = useAuth()
   const runsQuery = useProjectRuns(projectId, runsEnabled)
+  // The open study's run before it is submitted, a fixed first row (#496).
+  const plannedQuery = usePlannedRun(projectId, runsEnabled)
+  const planned = plannedQuery.data?.session_id ? plannedQuery.data : null
   const open = useOpenInProject(projectId)
   const activeKey = useTabStore((s) => activeEntry(focusedGroup(s))?.key)
   const activeDesc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
@@ -388,15 +418,17 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
       {runsEnabled && (
         <Category
           title="Runs"
-          count={runs.length}
+          count={runs.length + (planned ? 1 : 0)}
             badge={<RunsBadge projectId={projectId} />}
         >
           {runsQuery.isError ? (
             <EmptyList>Could not load runs.</EmptyList>
-          ) : runsQuery.isSuccess && runs.length === 0 ? (
+          ) : runsQuery.isSuccess && runs.length === 0 && !planned ? (
             <EmptyList>The assistant starts runs.</EmptyList>
           ) : (
-            section("run", runs, ({ run }) => run.id, ({ run, label }, pin) => {
+            [
+              planned && <PlannedRow key="planned" planned={planned} activeKey={activeKey} />,
+              ...section("run", runs, ({ run }) => run.id, ({ run, label }, pin) => {
               const desc: TabDescriptor = { kind: "run", runId: run.id }
               const key = tabKey(desc)
               return (
@@ -418,7 +450,8 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
                   }
                 />
               )
-            })
+              }),
+            ]
           )}
         </Category>
       )}

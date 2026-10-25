@@ -110,6 +110,7 @@ export type BoardSentResponse = Schemas["BoardSentResponse"]
 export type ChartOrigin = BoardEntry["origin"]
 export type LedgerRow = Schemas["LedgerRow"]
 export type SeenKind = Schemas["SeenRequest"]["kind"]
+export type PlannedRun = Schemas["PlannedRun"]
 
 export class ApiError extends Error {
   status: number

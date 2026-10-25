@@ -522,12 +522,23 @@ describe("RunPage sections", () => {
     expect(screen.queryByText("Bundle")).not.toBeInTheDocument()
   })
 
-  it("renders the section tabs, Jobs after Overview, in order", async () => {
+  it("renders the section tabs, Inputs after Overview, in order", async () => {
     setup()
     await loaded()
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-    expect(tabs).toEqual(["Overview", "Jobs", "Logs", "Outputs", "Config"])
+    expect(tabs).toEqual(["Overview", "Inputs", "Jobs", "Logs", "Outputs", "Config"])
     expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
+  })
+
+  it("shows the run's Inputs board, asked for by the run's scope", async () => {
+    http.route(`/api/v1/projects/${PROJECT_ID}/board`, [])
+    http.route(`/api/v1/projects/${PROJECT_ID}/ledger`, [])
+    setup({ state: { section: "inputs" } })
+    expect(await screen.findByText("No inputs to show")).toBeInTheDocument()
+    const request = http.requests.find((r) => r.path === `/api/v1/projects/${PROJECT_ID}/board`)
+    const url = new URL(request!.url)
+    expect(url.searchParams.get("kind")).toBe("run")
+    expect(url.searchParams.get("id")).toBe(RUN_ID)
   })
 
   it("lands a live run on Logs", async () => {

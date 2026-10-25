@@ -14,7 +14,7 @@ import { TabProvider } from "@/stores/tab-providers"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { isUnseenKey, markUnseen, useUnseenStore } from "@/stores/unseen"
 import { NETWORK_ENTRY, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { adjustMessage } from "./board-text"
+import { adjustMessage } from "@/features/boards"
 import ResultsView from "./ResultsView"
 
 const setOption = vi.fn()
@@ -28,8 +28,8 @@ vi.mock("sonner", () => ({
 const PROJECT_ID = "p1"
 const PATH = "results/networks/base.record"
 const KEY = `network:${PATH}`
-const BOARD_PATH = `/api/v1/projects/${PROJECT_ID}/networks/board`
-const LEDGER_PATH = `/api/v1/projects/${PROJECT_ID}/networks/ledger`
+const BOARD_PATH = `/api/v1/projects/${PROJECT_ID}/board`
+const LEDGER_PATH = `/api/v1/projects/${PROJECT_ID}/ledger`
 
 const DEFINITION: BoardEntry["definition"] = {
   source: "statistics",
@@ -50,7 +50,8 @@ const RENDERED: ChartRenderResponse = {
 const entry = (over: Partial<BoardEntry> = {}): BoardEntry => ({
   id: "e1",
   project_id: PROJECT_ID,
-  network_path: PATH,
+  scope_kind: "network",
+  scope_id: PATH,
   position: 0,
   definition: DEFINITION,
   fingerprint: "f1",
@@ -59,7 +60,7 @@ const entry = (over: Partial<BoardEntry> = {}): BoardEntry => ({
   gist: "Gas still leads the mix.",
   origin: "asked",
   message_id: null,
-  record_version_drawn: "v1",
+  version_drawn: "v1",
   sent_to_report_at: null,
   created_at: "2026-10-23T10:00:00Z",
   directive: "::chart{}",
@@ -68,12 +69,13 @@ const entry = (over: Partial<BoardEntry> = {}): BoardEntry => ({
 
 const row = (slug: string, name: string, role: string, available = true, reason: string | null = null): LedgerRow => ({
   row_id: `${PATH}#${slug}`,
+  scope: { kind: "network", id: PATH, name: "Base case" },
   network: { path: PATH, name: "Base case", run_id: null, origin: "workflow", solved: available, horizon: null },
-  plot: { slug, number: 1, name, role },
+  plot: { slug, number: 1, name, role, family: "results" },
   available,
   reason,
   definition: available ? DEFINITION : null,
-  record_version: "v1",
+  version: "v1",
 })
 
 let http: FetchStub
@@ -133,12 +135,13 @@ describe("ResultsView", () => {
     expect(document.querySelector('[data-slot="card"]')).not.toBeInTheDocument()
   })
 
-  it("asks for the board by the record path as a query parameter", async () => {
+  it("asks for the network's board by scope, the record path as a query parameter", async () => {
     http.route(BOARD_PATH, [entry()])
     mount()
     await screen.findByRole("heading", { level: 2 })
     const url = new URL(http.requests.find((r) => r.path === BOARD_PATH)!.url)
-    expect(url.searchParams.get("path")).toBe(PATH)
+    expect(url.searchParams.get("kind")).toBe("network")
+    expect(url.searchParams.get("id")).toBe(PATH)
   })
 
   it("shows an error with retry when the board cannot load", async () => {
@@ -242,7 +245,7 @@ describe("ResultsView", () => {
     const scrollIntoView = vi.fn()
     Element.prototype.scrollIntoView = scrollIntoView
     http.route(BOARD_PATH, [entry(), entry({ id: "e2", position: 1, title: "Energy balance" })])
-    requestBoardFocus(PATH, "e2")
+    requestBoardFocus({ kind: "network", id: PATH }, "e2")
     mount()
 
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
@@ -255,7 +258,7 @@ describe("ResultsView", () => {
   it("refetches the board once for an entry it does not list yet, then lets the request go", async () => {
     Element.prototype.scrollIntoView = vi.fn()
     http.route(BOARD_PATH, [entry()])
-    requestBoardFocus(PATH, "e9")
+    requestBoardFocus({ kind: "network", id: PATH }, "e9")
     mount()
 
     await waitFor(() => expect(http.requests.filter((r) => r.path === BOARD_PATH).length).toBe(2))

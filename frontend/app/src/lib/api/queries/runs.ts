@@ -55,6 +55,27 @@ export function useProjectRuns(projectId: string | undefined, enabled = true) {
   )
 }
 
+/**
+ * The run the project's open study plans before it is submitted (its Inputs
+ * board, lkslab/pypsa-app#496), null when no study is open or its run is out.
+ * Polled while mounted, since a study settles its countries and dispatches
+ * from the chat.
+ */
+export function usePlannedRun(projectId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: keys.plannedRun(projectId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/planned-run", {
+          params: { path: { project_id: projectId! } },
+        }),
+      ),
+    enabled: enabled && !!projectId,
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+  })
+}
+
 export function useRun(id: string | undefined) {
   return useQuery({
     queryKey: keys.run(id),

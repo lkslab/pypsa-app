@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { BookOpen, FileCode2, FileText, FolderOpen, Play, X } from "lucide-react"
+import { BookOpen, CalendarClock, FileCode2, FileText, FolderOpen, Play, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -17,6 +17,7 @@ import { useEdgeDraggable } from "./use-edge-drag"
 import { Badge } from "@/components/ui/badge"
 import { useBoardWatch, useProjectNetwork, useReport, useRun } from "@/lib/api/queries"
 import { useUnseenStore } from "@/stores/unseen"
+import { scopeTab, type BoardScope } from "@/lib/board-scope"
 import { basename } from "@/lib/format"
 import { runLabel } from "@/lib/run-label"
 import { runStatusLabel } from "@/lib/run-status"
@@ -44,18 +45,19 @@ function NetworkName({ path }: { path: string }) {
 }
 
 /**
- * The "new" badge of a network tab whose Results board gained a figure while
- * the tab was off screen (lkslab/pypsa-app#495). Mounting the tab watches its
- * board; the Results section clears the flag when it is looked at.
+ * The "new" badge of a tab whose board gained a figure while the tab was off
+ * screen: a network's Results, a run's or planned run's Inputs
+ * (lkslab/pypsa-app#495, #496). Mounting the tab watches its board; the board
+ * clears the flag when it is looked at.
  */
-function NetworkNews({ path }: { path: string }) {
+function BoardNews({ scope }: { scope: BoardScope }) {
   const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
-  const key = tabKey({ kind: "network", path })
+  const key = tabKey(scopeTab(scope))
   const unseen = useUnseenStore((s) => !!s.keys[key])
-  useBoardWatch(projectId, path)
+  useBoardWatch(projectId, scope)
   if (!unseen) return null
   return (
-    <Badge role="status" size="sm" variant="info" aria-label="New results">
+    <Badge role="status" size="sm" variant="info" aria-label={scope.kind === "network" ? "New results" : "New inputs"}>
       new
     </Badge>
   )
@@ -89,7 +91,7 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
         <span className="truncate">
           <NetworkName path={desc.path} />
         </span>
-        <NetworkNews path={desc.path} />
+        <BoardNews scope={{ kind: "network", id: desc.path }} />
       </>
     )
   if (desc.kind === "run")
@@ -100,6 +102,15 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
           <RunName runId={desc.runId} />
         </span>
         <RunStatusGlyph runId={desc.runId} />
+        <BoardNews scope={{ kind: "run", id: desc.runId }} />
+      </>
+    )
+  if (desc.kind === "planned")
+    return (
+      <>
+        <CalendarClock className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate">Planned run</span>
+        <BoardNews scope={{ kind: "planned", id: desc.sessionId }} />
       </>
     )
   if (desc.kind === "file")

@@ -504,7 +504,8 @@ describe("inline reference chips in text", () => {
     const REF: MessagePart = {
       type: "chart-ref",
       project_id: "p1",
-      network_path: NET,
+      scope_kind: "network",
+      scope_id: NET,
       entry_id: "e1",
       title: "Energy balance",
       gist: "Wind carries the winter, gas the dark weeks.",
@@ -541,7 +542,7 @@ describe("inline reference chips in text", () => {
       const [entry] = useTabStore.getState().projects.p1.groups[0].entries
       expect(entry.desc).toEqual({ kind: "network", path: NET })
       expect(entry.state.section).toBe("results")
-      expect(useBoardFocus.getState().target).toEqual({ path: NET, entryId: "e1" })
+      expect(useBoardFocus.getState().target).toEqual({ scope: `network:${NET}`, entryId: "e1" })
       await waitFor(() =>
         expect(http.requests.find((r) => r.path === "/api/v1/projects/p1/boards/e1/seen")?.body).toEqual({
           kind: "opened_from_chat",
@@ -568,7 +569,45 @@ describe("inline reference chips in text", () => {
 
       expect(screen.getByTestId("location")).toHaveTextContent(HREF)
       expect(useTabStore.getState().projects.p2).toBeUndefined()
-      expect(useBoardFocus.getState().target).toEqual({ path: NET, entryId: "e1" })
+      expect(useBoardFocus.getState().target).toEqual({ scope: `network:${NET}`, entryId: "e1" })
+    })
+
+    it("opens a run's input chart on the run tab's Inputs section", async () => {
+      stubFetch()
+      useTabStore.setState({
+        activeProjectId: "p1",
+        projects: { p1: { groups: [{ id: "g1", entries: [], activeKey: null }], focusedGroupId: "g1" } },
+      })
+      const ref: MessagePart = { ...REF, scope_kind: "run", scope_id: "r1", title: "The transmission grid today" }
+      renderTurn(assistantTurn([ref]))
+
+      const link = screen.getByRole("link", { name: /transmission grid/ })
+      expect(link).toHaveAttribute("href", "/projects/p1/runs/r1?section=inputs")
+      expect(link).toHaveTextContent("Open in Inputs")
+      await userEvent.click(link)
+
+      const [entry] = useTabStore.getState().projects.p1.groups[0].entries
+      expect(entry.desc).toEqual({ kind: "run", runId: "r1" })
+      expect(entry.state.section).toBe("inputs")
+      expect(useBoardFocus.getState().target).toEqual({ scope: "run:r1", entryId: "e1" })
+    })
+
+    it("opens a planned run's input chart on its tab, which has one section", async () => {
+      stubFetch()
+      useTabStore.setState({
+        activeProjectId: "p1",
+        projects: { p1: { groups: [{ id: "g1", entries: [], activeKey: null }], focusedGroupId: "g1" } },
+      })
+      const ref: MessagePart = { ...REF, scope_kind: "planned", scope_id: "s1", title: "Existing power plants" }
+      renderTurn(assistantTurn([ref]))
+
+      const link = screen.getByRole("link", { name: /Existing power plants/ })
+      expect(link).toHaveAttribute("href", "/projects/p1/planned/s1")
+      await userEvent.click(link)
+
+      const [entry] = useTabStore.getState().projects.p1.groups[0].entries
+      expect(entry.desc).toEqual({ kind: "planned", sessionId: "s1" })
+      expect(useBoardFocus.getState().target).toEqual({ scope: "planned:s1", entryId: "e1" })
     })
   })
 

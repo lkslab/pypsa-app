@@ -568,6 +568,23 @@ describe("SidebarExplorer runs", () => {
     renderWithRuns([])
     expect(await screen.findByText("The assistant starts runs.")).toBeInTheDocument()
   })
+
+  it("leads with the open study's planned run, even before any run exists", async () => {
+    fetchStub.route("/api/v1/projects/A/planned-run", {
+      session_id: "s1",
+      name: "Planned run",
+      stage: "scoping",
+      countries: ["ES", "PT"],
+      created_at: "2026-10-23T10:00:00Z",
+    })
+    renderWithRuns([])
+    const row = await screen.findByRole("button", { name: /Planned run/ })
+    expect(row).toHaveTextContent("Scoping")
+    expect(screen.queryByText("The assistant starts runs.")).not.toBeInTheDocument()
+    await userEvent.click(row)
+    const entries = useTabStore.getState().projects.A?.groups.flatMap((g) => g.entries) ?? []
+    expect(entries.map((e) => e.desc)).toContainEqual({ kind: "planned", sessionId: "s1" })
+  })
 })
 
 describe("SidebarExplorer row menus", () => {

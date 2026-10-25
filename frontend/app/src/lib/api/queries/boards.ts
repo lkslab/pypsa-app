@@ -1,12 +1,14 @@
 /**
- * Results boards and chart ledgers (lkslab/pypsa-app#495): the charts drawn
- * for one network, the catalogue plots it could draw, and the Project report
- * a board figure is sent to. The ledger and board routes take the record path
- * as a query parameter, since paths hold slashes.
+ * Boards and chart ledgers (lkslab/pypsa-app#495, #496): the charts drawn for
+ * one scope (a network's Results, a run's or planned run's Inputs), the plots
+ * it could draw, and the Project report a board figure is sent to. The ledger
+ * and board routes take the scope as query parameters, since a record path
+ * holds slashes.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 import { toast } from "sonner"
+import { scopeTab, type BoardScope } from "@/lib/board-scope"
 import { isTabVisible, openTab, tabKey } from "@/stores/tabs"
 import { noteBoard } from "@/stores/unseen"
 import { queryClient } from "../query-client"
@@ -14,17 +16,20 @@ import { api, unwrap, unwrapVoid, type ReportResponse, type SeenKind } from "../
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
-/** The network's Results board, top first. */
-export function useBoard(projectId: string | undefined, path: string | undefined) {
+async function fetchBoard(projectId: string, scope: BoardScope) {
+  return unwrap(
+    await api.GET("/api/v1/projects/{project_id}/board", {
+      params: { path: { project_id: projectId }, query: { kind: scope.kind, id: scope.id } },
+    }),
+  )
+}
+
+/** A scope's board, top first. */
+export function useBoard(projectId: string | undefined, scope: BoardScope | undefined) {
   return useQuery({
-    queryKey: keys.board(projectId, path),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/networks/board", {
-          params: { path: { project_id: projectId! }, query: { path: path! } },
-        }),
-      ),
-    enabled: !!projectId && !!path,
+    queryKey: keys.board(projectId, scope),
+    queryFn: () => fetchBoard(projectId!, scope!),
+    enabled: !!projectId && !!scope,
     staleTime: 30_000,
   })
 }
@@ -32,49 +37,44 @@ export function useBoard(projectId: string | undefined, path: string | undefined
 const BOARD_WATCH_MS = 30_000
 
 /**
- * Watch a network's board for the tab strip's "new" badge: the same board
- * query, refetched every half minute while a tab for the network is mounted,
- * each fetch noted to the unseen store with whether the tab is on screen.
- * Seeded and event boards have no push outside a turn, so this poll (and the
+ * Watch a scope's board for the tab strip's "new" badge: the same board query,
+ * refetched every half minute while the scope's tab is mounted, each fetch
+ * noted to the unseen store with whether the tab is on screen. Seeded, ranked
+ * and event boards have no push outside a turn, so this poll (and the
  * networks listing's) is how they reach the badge.
  */
-export function useBoardWatch(projectId: string | undefined, path: string): void {
+export function useBoardWatch(projectId: string | undefined, scope: BoardScope): void {
   const { data, dataUpdatedAt } = useQuery({
-    queryKey: keys.board(projectId, path),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/networks/board", {
-          params: { path: { project_id: projectId! }, query: { path } },
-        }),
-      ),
+    queryKey: keys.board(projectId, scope),
+    queryFn: () => fetchBoard(projectId!, scope),
     enabled: !!projectId,
     staleTime: BOARD_WATCH_MS,
     refetchInterval: BOARD_WATCH_MS,
   })
+  const key = tabKey(scopeTab(scope))
   useEffect(() => {
     // A body that is not the board (a stubbed or mis-served route) notes nothing.
     if (!Array.isArray(data)) return
-    const key = tabKey({ kind: "network", path })
     noteBoard(
       key,
       data.map((e) => e.id),
       isTabVisible(key),
     )
     // Keyed on the fetch time: an unchanged refetch keeps the array's identity.
-  }, [data, dataUpdatedAt, path])
+  }, [data, dataUpdatedAt, key])
 }
 
-/** Every catalogue plot over the network, drawable or with the reason it is not. */
-export function useLedger(projectId: string | undefined, path: string | undefined, enabled = true) {
+/** Every plot the scope can show, drawable or with the reason it is not. */
+export function useLedger(projectId: string | undefined, scope: BoardScope | undefined, enabled = true) {
   return useQuery({
-    queryKey: keys.ledger(projectId, path),
+    queryKey: keys.ledger(projectId, scope),
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/v1/projects/{project_id}/networks/ledger", {
-          params: { path: { project_id: projectId! }, query: { path: path! } },
+        await api.GET("/api/v1/projects/{project_id}/ledger", {
+          params: { path: { project_id: projectId! }, query: { kind: scope!.kind, id: scope!.id } },
         }),
       ),
-    enabled: enabled && !!projectId && !!path,
+    enabled: enabled && !!projectId && !!scope,
     staleTime: 60_000,
   })
 }
@@ -85,7 +85,7 @@ export function useLedger(projectId: string | undefined, path: string | undefine
  * gain the report on its first send) are refetched. The toast's Open action
  * opens the report tab.
  */
-export function useSendToReport(projectId: string, path: string) {
+export function useSendToReport(projectId: string, scope: BoardScope) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (entryId: string) =>
@@ -95,7 +95,7 @@ export function useSendToReport(projectId: string, path: string) {
         }),
       ),
     onSuccess: (sent) => {
-      qc.invalidateQueries({ queryKey: keys.board(projectId, path) })
+      qc.invalidateQueries({ queryKey: keys.board(projectId, scope) })
       qc.invalidateQueries({ queryKey: keys.report(sent.report_id) })
       qc.invalidateQueries({ queryKey: keys.reports() })
       qc.invalidateQueries({ queryKey: keys.projectReport(projectId) })
@@ -110,7 +110,7 @@ export function useSendToReport(projectId: string, path: string) {
 }
 
 /** Take an entry off its board. The board refetches, so no toast. */
-export function useDeleteBoardEntry(projectId: string, path: string) {
+export function useDeleteBoardEntry(projectId: string, scope: BoardScope) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (entryId: string) =>
@@ -120,7 +120,7 @@ export function useDeleteBoardEntry(projectId: string, path: string) {
         }),
       ),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.board(projectId, path) })
+      qc.invalidateQueries({ queryKey: keys.board(projectId, scope) })
     },
     onError: showApiError,
   })

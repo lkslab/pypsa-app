@@ -966,7 +966,8 @@ describe("ChatPane stream teardown", () => {
         part: {
           type: "chart-ref",
           project_id: "p1",
-          network_path: "results/networks/base.record",
+          scope_kind: "network",
+          scope_id: "results/networks/base.record",
           entry_id: "e1",
           title: "Energy balance",
           gist: "Wind carries the winter.",

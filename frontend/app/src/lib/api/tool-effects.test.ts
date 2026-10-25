@@ -9,7 +9,7 @@ const bare: ToolEffectContext = { sessionId: "s1" }
 describe("effectKeys", () => {
   it("maps each resource to its keys with a project", () => {
     const expected: Record<Resource, (readonly unknown[])[]> = {
-      runs: [keys.runs(), keys.adminRuns()],
+      runs: [keys.runs(), keys.adminRuns(), keys.plannedRun("p1")],
       session: [keys.agentSession("s1")],
       "project-contents": [keys.projectContents("p1")],
       workflow: [keys.workflowStatus("p1")],
@@ -34,12 +34,19 @@ describe("effectKeys", () => {
 
   it("unions the resources' keys, deduplicated by key identity", () => {
     const union = effectKeys(["runs", "session", "runs", "reports", "reports"], full)
-    expect(union).toEqual([keys.runs(), keys.adminRuns(), keys.agentSession("s1"), keys.reportRoot(), keys.reports()])
+    expect(union).toEqual([
+      keys.runs(),
+      keys.adminRuns(),
+      keys.plannedRun("p1"),
+      keys.agentSession("s1"),
+      keys.reportRoot(),
+      keys.reports(),
+    ])
   })
 
   it("stales every board and ledger of the project on a boards effect", () => {
     const [key] = effectKeys(["boards"], full)
-    expect(keys.board("p1", "results/networks/base.record").slice(0, key.length)).toEqual(key)
-    expect(keys.ledger("p1", "results/networks/base.record").slice(0, key.length)).toEqual(key)
+    expect(keys.board("p1", { kind: "network", id: "results/networks/base.record" }).slice(0, key.length)).toEqual(key)
+    expect(keys.ledger("p1", { kind: "network", id: "results/networks/base.record" }).slice(0, key.length)).toEqual(key)
   })
 })

@@ -1,16 +1,23 @@
 /**
- * A Results section with nothing drawn yet: the catalogue plots this network
- * can show, each with the question it answers, so the reader knows what to
- * ask for. The plots the network cannot draw sit behind a fold with their
- * reasons. No call to action: a figure arrives through the chat or the
- * assistant's own pick, never from a button here (lkslab/pypsa-app#495).
+ * A board with nothing drawn yet: the plots its scope can show, each with the
+ * question it answers, so the reader knows what to ask for. The plots it
+ * cannot draw sit behind a fold with their reasons. No call to action: a
+ * figure arrives through the chat or the assistant's own pick, never from a
+ * button here (lkslab/pypsa-app#495, #496).
  */
 import { ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import type { LedgerRow } from "@/lib/api/client"
 
-export function EmptyBoard({ rows }: { rows: readonly LedgerRow[] }) {
+export function EmptyBoard({
+  rows,
+  subject,
+}: {
+  rows: readonly LedgerRow[]
+  /** What the board belongs to, as a reason's fallback names it ("this network"). */
+  subject: string
+}) {
   const available = rows.filter((r) => r.available)
   const unavailable = rows.filter((r) => !r.available)
   return (
@@ -40,7 +47,7 @@ export function EmptyBoard({ rows }: { rows: readonly LedgerRow[] }) {
               {unavailable.map((row) => (
                 <li key={row.row_id} className="flex flex-col">
                   <span className="text-sm text-muted-foreground">{row.plot.name}</span>
-                  <span className="text-xs text-muted-foreground">{row.reason ?? "Not available for this network."}</span>
+                  <span className="text-xs text-muted-foreground">{row.reason ?? `Not available for ${subject}.`}</span>
                 </li>
               ))}
             </ul>

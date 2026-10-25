@@ -10,7 +10,8 @@ export interface ToolEffectContext {
 export type QueryKeys = readonly (readonly unknown[])[]
 
 export const resourceKeys = {
-  runs: () => [keys.runs(), keys.adminRuns()],
+  // A dispatched bundle also ends the project's planned run.
+  runs: (ctx) => [keys.runs(), keys.adminRuns(), ...(ctx.projectId ? [keys.plannedRun(ctx.projectId)] : [])],
   session: (ctx) => [keys.agentSession(ctx.sessionId)],
   "project-contents": (ctx) => (ctx.projectId ? [keys.projectContents(ctx.projectId)] : []),
   workflow: (ctx) => (ctx.projectId ? [keys.workflowStatus(ctx.projectId)] : []),

@@ -8,6 +8,7 @@
  * write to both, and `invalidateRunLists` lives here instead of at each call site.
  */
 import type { QueryClient } from "@tanstack/react-query"
+import type { BoardScope } from "@/lib/board-scope"
 import type { AdminSessionListParams } from "./admin"
 import type { AdminFeedbackListParams } from "./feedback"
 import type { ComponentParams, FramesWindow } from "./networks"
@@ -116,12 +117,26 @@ export const keys = {
   /** The project's one Project report, read through `GET /projects/{id}/report`. */
   projectReport: (projectId: string | undefined) => ["project", projectId, "report"],
 
-  /** Every Results board and chart ledger of one project, the `boards` tool effect's blast radius. */
+  /** Every board and chart ledger of one project, the `boards` tool effect's blast radius. */
   projectBoards: (projectId: string | undefined) => ["boards", projectId],
-  /** One network's Results board. */
-  board: (projectId: string | undefined, path: string | undefined) => ["boards", projectId, "board", path],
-  /** One network's chart ledger: every catalogue plot, drawable or why not. */
-  ledger: (projectId: string | undefined, path: string | undefined) => ["boards", projectId, "ledger", path],
+  /** One scope's board: a network's Results, a run's or planned run's Inputs. */
+  board: (projectId: string | undefined, scope: BoardScope | undefined) => [
+    "boards",
+    projectId,
+    "board",
+    scope?.kind,
+    scope?.id,
+  ],
+  /** One scope's chart ledger: every plot it can show, drawable or why not. */
+  ledger: (projectId: string | undefined, scope: BoardScope | undefined) => [
+    "boards",
+    projectId,
+    "ledger",
+    scope?.kind,
+    scope?.id,
+  ],
+  /** The run the project's open study plans, before it is submitted. */
+  plannedRun: (projectId: string | undefined) => ["project", projectId, "planned-run"],
 
   runs: () => ["runs"],
   runsList: (params: RunListParams) => ["runs", params],

@@ -1,5 +1,5 @@
 /**
- * One chart on a network's Results board (lkslab/pypsa-app#495), after the
+ * One chart on a board (lkslab/pypsa-app#495, #496), after the
  * `ChatChart` template: a title row with the entry's title, gist and where it
  * came from, two always-visible icon actions ("Send to project report" and
  * "Adjust"), and the chart below with the view-only `ChartPill` whose Delete
@@ -13,6 +13,7 @@ import { IconButton } from "@/components/icon-button"
 import type { ECharts, EChartsOption } from "@/components/chart"
 import type { BoardEntry, ChartOrigin, ChartRenderResponse } from "@/lib/api/client"
 import { postSeen, useDeleteBoardEntry, useSendToReport } from "@/lib/api/queries"
+import type { BoardScope } from "@/lib/board-scope"
 import { cn } from "@/lib/utils"
 import { ChartView } from "@/features/charts"
 import { CHART_PILL_HOVER_REVEAL_CLASSES, ChartPill } from "@/features/reports"
@@ -47,16 +48,16 @@ function useViewedOnce<T extends Element>(onViewed: () => void) {
 
 export function BoardFigure({
   projectId,
-  path,
-  network,
+  scope,
+  board,
   entry,
   focused,
   onAdjust,
 }: {
   projectId: string
-  path: string
-  /** The network's display name, for the Adjust message. */
-  network: string
+  scope: BoardScope
+  /** What the board belongs to, by name (a network, a run), for the Adjust message. */
+  board: string
   entry: BoardEntry
   /** Briefly ringed after a focus request scrolled to it. */
   focused?: boolean
@@ -65,8 +66,8 @@ export function BoardFigure({
   const [chart, setChart] = useState<ECharts | null>(null)
   const [option, setOption] = useState<EChartsOption | null>(null)
   const [response, setResponse] = useState<ChartRenderResponse | undefined>()
-  const send = useSendToReport(projectId, path)
-  const remove = useDeleteBoardEntry(projectId, path)
+  const send = useSendToReport(projectId, scope)
+  const remove = useDeleteBoardEntry(projectId, scope)
   const ref = useViewedOnce<HTMLElement>(() => postSeen(projectId, entry.id, "viewed"))
   const sent = !!entry.sent_to_report_at
   const titleId = `${boardFigureId(entry.id)}-title`
@@ -108,7 +109,7 @@ export function BoardFigure({
           </IconButton>
           <AdjustPrompt
             title={entry.title}
-            network={network}
+            board={board}
             entryId={entry.id}
             onSubmit={(message) => {
               postSeen(projectId, entry.id, "adjusted")

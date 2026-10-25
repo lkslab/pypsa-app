@@ -17,12 +17,13 @@ import { TabStrip } from "./TabStrip"
 const PATH = "results/networks/base.record"
 const OTHER = "results/networks/other.record"
 const KEY = `network:${PATH}`
-const BOARD_PATH = "/api/v1/projects/p1/networks/board"
+const BOARD_PATH = "/api/v1/projects/p1/board"
 
 const entry = (id: string): BoardEntry => ({
   id,
   project_id: "p1",
-  network_path: PATH,
+  scope_kind: "network",
+  scope_id: PATH,
   position: 0,
   definition: { source: "statistics", form: "bar", query: {}, networks: [PATH] },
   fingerprint: id,
@@ -31,7 +32,7 @@ const entry = (id: string): BoardEntry => ({
   gist: "",
   origin: "asked",
   message_id: null,
-  record_version_drawn: "v1",
+  version_drawn: "v1",
   sent_to_report_at: null,
   created_at: "2026-10-23T10:00:00Z",
   directive: "::chart{}",
@@ -92,7 +93,7 @@ describe("TabStrip network badge", () => {
 
     http.route(BOARD_PATH, [entry("e1"), entry("e2")])
     await act(async () => {
-      await client.invalidateQueries({ queryKey: keys.board("p1", PATH) })
+      await client.invalidateQueries({ queryKey: keys.board("p1", { kind: "network", id: PATH }) })
     })
 
     expect(await screen.findByRole("status", { name: "New results" })).toBeInTheDocument()
@@ -105,7 +106,7 @@ describe("TabStrip network badge", () => {
 
     http.route(BOARD_PATH, [entry("e1"), entry("e2")])
     await act(async () => {
-      await client.invalidateQueries({ queryKey: keys.board("p1", PATH) })
+      await client.invalidateQueries({ queryKey: keys.board("p1", { kind: "network", id: PATH }) })
     })
     await waitFor(() => expect(boardFetches()).toHaveLength(2))
 

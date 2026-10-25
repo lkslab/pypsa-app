@@ -326,14 +326,14 @@ const openTabKeys = () => groupsOf(useTabStore.getState()).flatMap((g) => g.entr
 describe("useSendToReport", () => {
   it("POSTs the entry, refreshes the board, the report and the project, and toasts with an Open action", async () => {
     http.reply({ report_id: "r1", sent_to_report_at: "2026-10-23T10:00:00Z" })
-    const { result, invalidated } = setup(() => useSendToReport("p1", PATH))
+    const { result, invalidated } = setup(() => useSendToReport("p1", { kind: "network", id: PATH }))
     result.current.mutate("e1")
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(http.last()?.method).toBe("POST")
     expect(http.last()?.path).toBe("/api/v1/projects/p1/boards/e1/report")
     expect(keys(invalidated)).toEqual(
       expect.arrayContaining([
-        `["boards","p1","board","${PATH}"]`,
+        `["boards","p1","board","network","${PATH}"]`,
         `["report","r1"]`,
         `["reports"]`,
         `["project","p1","report"]`,
@@ -351,12 +351,12 @@ describe("useSendToReport", () => {
 
 describe("useDeleteBoardEntry", () => {
   it("DELETEs the entry and refreshes only its board", async () => {
-    const { result, invalidated } = setup(() => useDeleteBoardEntry("p1", PATH))
+    const { result, invalidated } = setup(() => useDeleteBoardEntry("p1", { kind: "network", id: PATH }))
     result.current.mutate("e1")
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(http.last()?.method).toBe("DELETE")
     expect(http.last()?.path).toBe("/api/v1/projects/p1/boards/e1")
-    expect(keys(invalidated)).toEqual([`["boards","p1","board","${PATH}"]`])
+    expect(keys(invalidated)).toEqual([`["boards","p1","board","network","${PATH}"]`])
   })
 })
 

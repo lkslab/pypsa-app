@@ -33,7 +33,9 @@ export function WorkspaceTitle(): null {
                 ? "Context"
                 : desc?.kind === "knowledge"
                   ? knowledgeTitle(desc.path)
-                  : undefined
+                  : desc?.kind === "planned"
+                    ? "Planned run"
+                    : undefined
 
   useDocumentTitle(tabName ? [tabName, project?.name].filter(Boolean).join(" · ") : project?.name)
   return null
