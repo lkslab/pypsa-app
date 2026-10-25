@@ -52,6 +52,7 @@ def _wkt(*points: tuple[float, float]) -> str:
 
 def _corine(path: Path) -> None:
     import rasterio
+    from rasterio.crs import CRS
     from rasterio.transform import from_origin
 
     to_metres = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
@@ -61,6 +62,7 @@ def _corine(path: Path) -> None:
     width = int((max(xs) - left) / res) + 2
     height = int((top - min(ys)) / res) + 2
     data = np.full((height, width), ARABLE, dtype=np.uint8)
+    data[:, :4] = 255  # nodata at the western edge, as outside CORINE's cover
     for (lon, lat), code in ((KIEL, URBAN), (HAMBURG, INDUSTRIAL)):
         mx, my = to_metres.transform(lon, lat)
         col, row = int((mx - left) / res), int((top - my) / res)
@@ -73,9 +75,13 @@ def _corine(path: Path) -> None:
         width=width,
         count=1,
         dtype="uint8",
-        crs="EPSG:3035",
+        # as the real file: a local CS naming the projection, no EPSG code
+        crs=CRS.from_wkt(
+            'LOCAL_CS["Projection Name = ETRS_1989_LAEA",UNIT["metre",1],'
+            'AXIS["Easting",EAST],AXIS["Northing",NORTH]]'
+        ),
         transform=from_origin(left, top, res, res),
-        nodata=0,
+        nodata=255,
     ) as dst:
         dst.write(data, 1)
 

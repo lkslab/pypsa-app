@@ -1034,8 +1034,18 @@ def _plant_countries(focus: windows.Focus) -> set[str] | None:
     }
 
 
-def _built_up(files: StoreFiles, window: Window) -> _Drawn:
-    image = landcover_image(files.data, window, _CORINE_ROLES)
+def _share(value: float) -> str:
+    """A share in percent, one decimal below ten so a small one reads."""
+    return f"{value:.1f}%" if value < 10 else f"{value:.0f}%"  # noqa: PLR2004
+
+
+def _built_up(files: StoreFiles, window: Window, focus: windows.Focus) -> _Drawn:
+    def keep(lons: Any, lats: Any) -> Any:
+        return focus.on_land(lons, lats, buffer=_ONSHORE_SLACK)
+
+    image = landcover_image(
+        files.data, window, _CORINE_ROLES, keep if focus.codes else None
+    )
     raster = image.raster
     overlay = Raster(
         raster.light,
@@ -1047,7 +1057,7 @@ def _built_up(files: StoreFiles, window: Window) -> _Drawn:
         legend=tuple((role.label, role.role, None) for role in _CORINE_ROLES),
     )
     shares = ", ".join(
-        f"{role.label.split(' (')[0].lower()} {_pct(image.shares[role.role] * 100)}"
+        f"{role.label.split(' (')[0].lower()} {_share(image.shares[role.role] * 100)}"
         for role in _CORINE_ROLES
     )
     keyed = {
@@ -1058,8 +1068,8 @@ def _built_up(files: StoreFiles, window: Window) -> _Drawn:
         (overlay,),
         [
             (
-                f"CORINE land cover in view: {shares}; the land pypsa-eur keeps "
-                "wind turbines a distance from"
+                f"CORINE land cover of the cells in view: {shares}; the land "
+                "pypsa-eur keeps wind turbines a distance from"
             ),
             f"image {raster.columns} by {raster.rows} px",
         ],
@@ -1133,7 +1143,7 @@ def _store_overlay(
     focus: windows.Focus,
 ) -> _Drawn:
     if query.layer == "built_up":
-        return _built_up(files, window)
+        return _built_up(files, window, focus)
     if query.layer == "cell_capacity_factor":
         return _cell_capacity_factor(files, query.tech, window, zoom, focus)
     if query.layer == "existing_plants":

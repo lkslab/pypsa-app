@@ -17,7 +17,7 @@ import base64
 import io
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import xarray as xr
@@ -28,6 +28,7 @@ from pypsa_app.backend.services.charts.inputs.netcdf import NETCDF_LOCK
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from pypsa_app.backend.services.charts.compilers.polygons import Window
@@ -253,7 +254,10 @@ def _tif_block(
             msg = f"{path.name} is not a readable GeoTIFF: {exc}"
             raise ChartRenderError(msg) from exc
         with dataset:
-            crs = dataset.crs.to_string() if dataset.crs else "EPSG:3035"
+            # CORINE's GeoTIFF names ETRS89-LAEA only in a local CS pyproj
+            # cannot read; pypsa-eur reads it as EPSG:3035 too.
+            epsg = dataset.crs.to_epsg() if dataset.crs else None
+            crs = f"EPSG:{epsg}" if epsg else "EPSG:3035"
             to_file = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
             lons = np.array([window.west, window.east, window.west, window.east] * 2)
             lats = np.array([window.south] * 4 + [window.north] * 4)
@@ -298,14 +302,28 @@ def _paint_roles(image: np.ndarray, roles: tuple[ClassRole, ...], theme: str) ->
 
 
 def landcover_image(
-    path: Path, window: Window, roles: tuple[ClassRole, ...]
+    path: Path,
+    window: Window,
+    roles: tuple[ClassRole, ...],
+    keep: Callable[[Any, Any], Any] | None = None,
 ) -> Classified:
     """A land-cover GeoTIFF under `window`, its classes painted by `roles` and
     every other class left transparent, as two PNG data URLs over the exact
-    lon/lat box they fill."""
+    lon/lat box they fill; a pixel whose centre `keep(lons, lats)` refuses
+    counts as outside (the map's focus countries)."""
     values, res, left, top, crs, nodata = _tif_block(path, window)
     image, east, south = _sample(values, res, left, top, crs, window, nodata)
     rows, columns = image.shape
+    if keep is not None:
+        d_lon = (east - window.west) / columns
+        d_lat = (window.north - south) / rows
+        lons = window.west + (np.arange(columns) + 0.5) * d_lon
+        lats = window.north - (np.arange(rows) + 0.5) * d_lat
+        lon_grid, lat_grid = np.meshgrid(lons, lats)
+        kept = np.asarray(keep(lon_grid.ravel(), lat_grid.ravel())).reshape(
+            rows, columns
+        )
+        image = np.where(kept, image, nodata).astype(image.dtype)
     counted = int((image != nodata).sum())
     shares = {
         role.role: (

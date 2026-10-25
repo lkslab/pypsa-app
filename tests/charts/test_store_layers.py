@@ -84,6 +84,18 @@ def test_built_up_paints_corine_urban_and_industry() -> None:
     assert len(images) == 1
 
 
+def test_built_up_keeps_to_the_focus_countries() -> None:
+    # Hamburg's industrial block lies in Germany: a Danish map paints none of it
+    denmark = dict(
+        _render(layer="built_up", window={"countries": ["DK"]})["data"]["rows"]
+    )
+    germany = dict(
+        _render(layer="built_up", window={"countries": ["DE"]})["data"]["rows"]
+    )
+    assert germany["industrial"] > 0
+    assert denmark["industrial"] == 0
+
+
 def test_corine_colours_mirror_the_map_tokens() -> None:
     tokens = json.loads(
         (
