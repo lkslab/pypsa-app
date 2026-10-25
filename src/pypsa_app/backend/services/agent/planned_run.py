@@ -296,8 +296,8 @@ def _reframe(
 
 def carry_over(db: Session, project: Project, session_id: uuid.UUID, run: Run) -> int:
     """Move a session's planned board under the run its study dispatched,
-    the maps re-framed on the run's countries and cutout; returns how many
-    entries moved. Commits."""
+    the maps re-framed on the run's countries and cutout and titled after the
+    run; returns how many entries moved. Commits."""
     scope = run_scope(run)
     moved = rescope(
         db,
@@ -305,6 +305,7 @@ def carry_over(db: Session, project: Project, session_id: uuid.UUID, run: Run) -
         BoardScope(kind="planned", id=str(session_id)),
         BoardScope(kind="run", id=str(run.id)),
         lambda definition: _reframe(definition, scope.countries, scope.cutout),
+        lambda title: title.replace(f"— {PLANNED_NAME}", f"— {scope.name}"),
     )
     db.commit()
     return len(moved)

@@ -292,11 +292,13 @@ def rescope(
     source: BoardScope,
     target: BoardScope,
     rewrite: Callable[[ChartDefinition], ChartDefinition] | None = None,
+    retitle: Callable[[str], str] | None = None,
 ) -> list[BoardChart]:
     """Move `source`'s board under `target`, positions after `target`'s own,
     each definition passed through `rewrite` (a planned run's maps re-framed
-    on the run's countries) and its fingerprint recomputed. An entry whose
-    chart `target` already holds goes. Does not commit."""
+    on the run's countries) and its fingerprint recomputed, each title through
+    `retitle`. An entry whose chart `target` already holds goes. Does not
+    commit."""
     moved: list[BoardChart] = []
     position = _next_position(db, project, target)
     taken = board_fingerprints(db, project, target)
@@ -312,6 +314,8 @@ def rescope(
         entry.scope_id = target.id
         entry.definition = definition.model_dump(mode="json")
         entry.fingerprint = fp
+        if retitle is not None:
+            entry.title = retitle(entry.title)[:255]
         entry.position = position
         position += 1
         taken.add(fp)

@@ -80,7 +80,8 @@ after a handover already lists the promoted networks; the same summary backs the
 `objective` never survives the record round trip), and `prompt.landing_text` renders it with a
 State line (a study's results / the user's own network / no network yet). His own toolsets are the
 scoper's dispatches, `analyse`, `show_plots` (`src/pypsa_app/backend/agent/network_tools.py`: puts catalogue
-plots on a network's Results board by ledger row id, see the Project report below), the report tools (the `core`
+plots on a network's Results board by ledger row id, and a study's input plots on its planned run's or run's
+Inputs board by an `inputs/<planned|run>/<id>#<slug>` row id, see the Project report below), the report tools (the `core`
 toolset in `src/pypsa_app/backend/agent/tools.py`) and `src/pypsa_app/backend/agent/project_tools.py`'s floor
 (`list_networks`, the clone tools, `read_file`). On the handover resume he dispatches
 `analyse_results` on the run unasked (it needs the exec config, which a completed study implies);
@@ -173,6 +174,14 @@ and a `show_plots` result into one `chart-ref` part per board entry, the compact
 draws instead of the chart. There is no referee for the report and no report artifact:
 `ARTIFACT_NAMES` is `specs.yaml` and `bundle.yaml`. Old per-session "Findings" rows stay as
 plain reports (greenfield, lkslab/pypsa-app#495).
+
+A study session also has input plots (lkslab/pypsa-app#496): maps of what a run starts from (built-up
+land, the wind, solar and offshore resource per weather cell, existing plants, the grid today), drawn
+from the app's dataset store (`services/datasets/`) rather than a run's files, framed on the settled
+`countries`. The landing lists them under the session's scope (`services/agent/planned_run.py
+study_inputs`): the planned run until a bundle run is dispatched, then that run, whose dispatch moves
+the planned board over (`bundle.dispatch_staged`, `planned_run.carry_over`). The figure ranker weighs
+them in plain turns and fires an event over them when the specs settle or move `countries`.
 
 A submission executes as one run in upstream pypsa-eur's `run.scenarios` form
 (`services/agent/bundle.py`): one folded base config, one scenarios file of per-scenario partial

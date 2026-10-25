@@ -231,6 +231,10 @@ def test_dispatch_moves_the_planned_board_reframed_on_the_run(
     # a map the user framed on a box keeps its frame
     assert windows[PLANTS] == {"bbox": [7.5, 53.2, 11.6, 55.3]}
     assert [e.position for e in moved] == [0, 1]
+    assert {e.title for e in moved} == {
+        "The transmission grid today — Run 1",
+        "Existing power plants — Run 1, adjusted",
+    }
     assert planned.session_scope(db, project, session.id).kind == "run"  # type: ignore[union-attr]
 
 
