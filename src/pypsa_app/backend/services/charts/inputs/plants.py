@@ -36,6 +36,7 @@ __all__ = [
     "min_mw",
     "plant_kind",
     "plants",
+    "survey",
 ]
 
 
@@ -65,6 +66,9 @@ _FUELS: Final[dict[str, str]] = {
     "Oil": "oil",
     "Hydro": "hydro",
     "Bioenergy": "biomass",
+    # the raw powerplantmatching list splits bioenergy by fuel
+    "Solid Biomass": "biomass",
+    "Biogas": "biomass",
     "Geothermal": "geothermal",
     "Battery": "battery",
     "Waste": "waste",
@@ -174,6 +178,18 @@ def _read(
     return frame
 
 
+def _fleet(frame: pd.DataFrame) -> list[tuple[str, float, int]]:
+    """Every unit of `frame` summed by plant kind, largest first: `(kind, MW,
+    units)`. Unlike the map it keeps the small units and the wind turbines
+    and solar parks a scale leaves out."""
+    totals = frame.groupby("kind")["Capacity"].agg(["sum", "size"])
+    totals = totals.sort_values("sum", ascending=False)
+    return [
+        (str(kind), round(float(row["sum"]), 1), int(row["size"]))
+        for kind, row in totals.iterrows()
+    ]
+
+
 def _plant_points(part: pd.DataFrame, zoom: int) -> list[PlantPoint]:
     a, b = _PLANT_RADIUS[max(z for z in _PLANT_RADIUS if z <= zoom)]
     points: list[PlantPoint] = []
@@ -246,10 +262,22 @@ def plants(
     then the plants by kind, each group its largest first so small ones draw
     on top); `countries` (powerplantmatching's country names) keeps only
     their plants."""
+    return survey(path, window, zoom, countries)[0]
+
+
+def survey(
+    path: Path, window: Window, zoom: int, countries: Collection[str] | None = None
+) -> tuple[list[PlantGroup], list[tuple[str, float, int]]]:
+    """The plant groups `plants` draws and the whole fleet in the frame by
+    kind (`(kind, MW, units)`, largest first), from one read of the list."""
     frame = _read(path, window, countries)
     if frame.empty:
         msg = "no plant of the list lies inside the window"
         raise ChartRenderError(msg)
+    return _groups(frame, zoom), _fleet(frame)
+
+
+def _groups(frame: pd.DataFrame, zoom: int) -> list[PlantGroup]:
     floor = min_mw(zoom)
     cell_km = _at(zoom, _CELL_KM)
     groups: list[PlantGroup] = []

@@ -1350,6 +1350,56 @@ describe("fitMapHeight", () => {
   })
 })
 
+describe("fitSidePanel", () => {
+  // as the backend's attach_panel leaves it: the frame's right edge holds the
+  // 240 px panel and its 16 px gap beside the 8 px pad
+  const withPanel = () =>
+    spec({
+      option: {
+        windowAspect: 1,
+        frame: { top: 8, bottom: 8, left: 8, right: 264 },
+        geo: [{ map: "land", left: 8, right: 264, top: 8, bottom: 8 }],
+        grid: [{ right: 8, width: 240, top: 36, bottom: 44, containLabel: true }],
+        xAxis: [{ type: "value", name: "GW", gridIndex: 0 }],
+        yAxis: [{ type: "category", data: ["gas"], inverse: true, gridIndex: 0 }],
+        title: [{ text: "Capacity by fuel", role: "panelTitle", right: 8, top: 8 }],
+        series: [{ type: "bar", data: [{ name: "gas", value: 32 }], xAxisIndex: 0, yAxisIndex: 0 }],
+        panel: { width: 240, gap: 16, height: 120, minMap: 420, titlePx: 28, axisNamePx: 36 },
+      },
+      datasets: {},
+      maps: { land: { type: "FeatureCollection", features: [] } },
+      height: 300,
+    })
+  const style = { colorFor: () => undefined, nameFor: (n: string) => n }
+
+  it("keeps the panel right of a map that still gets its room", () => {
+    const bound = bindFigure(withPanel(), style, { width: 1000 })
+    const option = bound.option as Record<string, unknown> & {
+      geo: Array<{ right: number }>
+      title: Array<{ left?: number; right?: number }>
+    }
+    expect(option.panel).toBeUndefined()
+    expect(option.geo[0].right).toBe(264)
+    expect(option.title[0].left).toBe(1000 - 8 - 240)
+    expect(bound.height).toBe(Math.round((1000 - 272) * 1 + 16))
+  })
+
+  it("moves the panel under the map on a narrow card and grows it by the panel", () => {
+    const bound = bindFigure(withPanel(), style, { width: 400 })
+    const option = bound.option as Record<string, unknown> & {
+      geo: Array<{ right: number; bottom: number }>
+      grid: Array<{ left: number; right: number; top: number; height: number; bottom?: number; width?: number }>
+      title: Array<{ left: number; top: number }>
+    }
+    const plot = 400 - 16
+    expect(option.geo[0]).toMatchObject({ right: 8, bottom: 8 + 120 })
+    expect(option.title[0]).toMatchObject({ left: 8, top: 8 + plot + 8 + 16 })
+    expect(option.grid[0]).toMatchObject({ left: 8, right: 8, top: 8 + plot + 8 + 16 + 28, height: 120 - 16 - 28 - 36 })
+    expect(option.grid[0].width).toBeUndefined()
+    expect(bound.height).toBe(Math.round(plot + 16 + 120))
+  })
+})
+
 describe("bindFigure resource map overlays", () => {
   const theme = {
     categorical: ["#111111"],

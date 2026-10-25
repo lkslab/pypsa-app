@@ -141,6 +141,10 @@ export function layoutBottomLegends(
   }
   for (const grid of asList<Boxed>(option.grid)) lift(grid)
   for (const geo of asList<Boxed>(option.geo)) lift(geo)
+  // a map's credit line sits in the map's corner, so it moves with the map
+  for (const item of asList<Boxed & { role?: string }>(option.graphic)) {
+    if (item.role === "credit") lift(item)
+  }
   for (const zoom of asList<Boxed & { type?: string }>(option.dataZoom)) {
     if (isSlider(zoom)) lift(zoom)
   }

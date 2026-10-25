@@ -304,6 +304,18 @@ STORE_CASES: tuple[InputCase, ...] = (
         {"layer": "existing_plants", "window": _WIDE},
     ),
     InputCase(
+        "store-plants-fleet-countries",
+        "resource_map",
+        "map",
+        {"layer": "existing_plants", "window": _DE, "panels": ["fleet"]},
+    ),
+    InputCase(
+        "store-plants-fleet-continent",
+        "resource_map",
+        "map",
+        {"layer": "existing_plants", "window": _WIDE, "panels": ["fleet"]},
+    ),
+    InputCase(
         "store-grid-region",
         "resource_map",
         "map",

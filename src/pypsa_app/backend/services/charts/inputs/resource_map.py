@@ -37,6 +37,11 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.services.charts.compilers.frames import color_key
 from pypsa_app.backend.services.charts.compilers.geo import basemap
+from pypsa_app.backend.services.charts.compilers.panels import (
+    SidePanel,
+    attach_panel,
+    bar_panel,
+)
 from pypsa_app.backend.services.charts.compilers.polygons import (
     Bands,
     Cells,
@@ -126,6 +131,7 @@ _SALT_VALUE = "capacity_per_area"
 _SALT_TYPE = "storage_type"
 _POLYGON_LAYERS = frozenset({"co2_storage", "salt_caverns"})
 _PLANT_DIMENSION = "plant_kind"
+_PLANT_LAYERS: Final = ("existing_plants", "power_plants")
 _BUS_DIMENSION = "model_bus"
 _SUBSTATION = "substation"
 # The client ramp (chart-tokens `ramps`) each technology's bands take.
@@ -203,6 +209,7 @@ class _Drawn:
     notes: list[str]
     carriers: dict[str, CarrierStyle]
     data: ChartData
+    panel: SidePanel | None = None
 
 
 @dataclass(frozen=True)
@@ -417,6 +424,7 @@ class ResourceMapSource:
         notes: list[str] = []
         carriers: dict[str, CarrierStyle] = {}
         data: ChartData
+        panel: SidePanel | None = None
         if query.layer in _POLYGON_LAYERS:
             raw = read_shapes(files.data)
             sites = (
@@ -457,6 +465,7 @@ class ResourceMapSource:
             notes.extend(drawn_layer.notes)
             carriers = drawn_layer.carriers
             data = drawn_layer.data
+            panel = drawn_layer.panel
         land = outline(files.country_shapes, window)
         regions = (
             [
@@ -473,7 +482,7 @@ class ResourceMapSource:
         )
         return self._finish(
             form,
-            _Drawn(overlays, notes, carriers, data),
+            _Drawn(overlays, notes, carriers, data, panel),
             layers=layers,
             ground=ground,
             window=window,
@@ -502,7 +511,7 @@ class ResourceMapSource:
         ]
         return self._finish(
             form,
-            _Drawn(drawn.overlays, notes, drawn.carriers, drawn.data),
+            _Drawn(drawn.overlays, notes, drawn.carriers, drawn.data, drawn.panel),
             layers=[],
             ground=windows.store_ground(window, focus, context=context is not None),
             window=window,
@@ -534,6 +543,8 @@ class ResourceMapSource:
             context=context,
             overlays=drawn_layer.overlays,
         )
+        if drawn_layer.panel is not None:
+            attach_panel(drawn.option, drawn_layer.panel)
         notes = list(drawn_layer.notes)
         if context is not None:
             notes.append(f"map context: OSM z{context.zoom}, {context.tiles} tiles")
@@ -589,6 +600,9 @@ class ResourceMapSource:
 def _check_by(query: ResourceMapQuery) -> None:
     if query.by == "region" and query.layer not in ("capacity_factor", "potential"):
         msg = f"by=region applies to capacity_factor, not to {query.layer}"
+        raise ChartRenderError(msg)
+    if query.panels and query.layer not in _PLANT_LAYERS:
+        msg = f"panels apply to the plant maps, not to {query.layer}"
         raise ChartRenderError(msg)
 
 
@@ -872,9 +886,14 @@ def _mw_floor(zoom: int) -> str:
 
 
 def _plant_overlays(
-    path: Path, window: Window, zoom: int, countries: set[str] | None = None
+    path: Path,
+    window: Window,
+    zoom: int,
+    countries: set[str] | None = None,
+    *,
+    fleet: bool = False,
 ) -> _Drawn:
-    groups = plants.plants(path, window, zoom, countries)
+    groups, totals = plants.survey(path, window, zoom, countries)
     overlays = tuple(
         Points(
             name=g.kind,
@@ -912,15 +931,53 @@ def _plant_overlays(
         notes.append(
             "wind and solar left out at this scale: tens of thousands of small units"
         )
+    drawn = {g.kind: g for g in groups}
+    panel = None
+    if fleet:
+        panel = _fleet_panel(totals)
+        carriers |= {kind: plants.KIND_STYLES[kind] for kind, _, _ in totals}
+        units = sum(n for _, _, n in totals)
+        notes.append(
+            f"capacity by fuel: all {units:,} units in the frame, "
+            f"{sum(mw for _, mw, _ in totals) / 1000:,.1f} GW, the small ones and "
+            "the wind and solar the map leaves out included"
+        )
     return _Drawn(
         overlays,
         notes,
         carriers,
         ChartData(
-            columns=["kind", "capacity_mw", "points"],
-            rows=[[g.kind, g.capacity_mw, len(g.points)] for g in groups],
+            columns=["kind", "fleet_mw", "units", "drawn_mw", "points"],
+            rows=[
+                [
+                    kind,
+                    mw,
+                    units,
+                    drawn[kind].capacity_mw if kind in drawn else 0.0,
+                    len(drawn[kind].points) if kind in drawn else 0,
+                ]
+                for kind, mw, units in totals
+            ],
         ),
+        panel,
     )
+
+
+def _fleet_panel(totals: list[tuple[str, float, int]]) -> SidePanel:
+    """Capacity by fuel beside the plant map, in GW, the largest fleet on top."""
+    items = [
+        (
+            kind,
+            round(mw / 1000, 2),
+            (
+                f"{plants.KIND_STYLES[kind].nice_name}: {mw / 1000:,.1f} GW in "
+                f"{units:,} units"
+            ),
+        )
+        for kind, mw, units in totals
+        if mw > 0
+    ]
+    return bar_panel("Capacity by fuel", items, dimension=_PLANT_DIMENSION, unit="GW")
 
 
 def _grid_overlays(files: LayerFiles, window: Window, zoom: int) -> _Drawn:
@@ -1010,7 +1067,7 @@ def _overlay_layer(
     if query.layer == "land_availability":
         return _land_availability(files, query.tech, window, zoom)
     if query.layer == "power_plants":
-        return _plant_overlays(files.data, window, zoom)
+        return _plant_overlays(files.data, window, zoom, fleet="fleet" in query.panels)
     base = _grid_overlays(files, window, zoom)
     if query.layer == "grid":
         return base
@@ -1021,7 +1078,11 @@ def _overlay_layer(
         {**base.carriers, **on_top.carriers},
         ChartData(
             columns=["kind", "count", "capacity"],
-            rows=[*base.data.rows, *([k, n, c] for k, c, n in on_top.data.rows)],
+            # the plants drawn: kind, points, the capacity they show
+            rows=[
+                *base.data.rows,
+                *([r[0], r[4], r[3]] for r in on_top.data.rows if r[4]),
+            ],
         ),
     )
 
@@ -1165,7 +1226,13 @@ def _store_overlay(
     if query.layer == "cell_capacity_factor":
         return _cell_capacity_factor(files, query.tech, window, zoom, focus)
     if query.layer == "existing_plants":
-        return _plant_overlays(files.data, window, zoom, _plant_countries(focus))
+        return _plant_overlays(
+            files.data,
+            window,
+            zoom,
+            _plant_countries(focus),
+            fleet="fleet" in query.panels,
+        )
     groups, substations, n_buses = existing_grid(
         files, window, zoom, focus.codes and set(focus.codes)
     )
@@ -1203,6 +1270,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--region", help="a country code or model region name")
     parser.add_argument("--countries", nargs="+", help="frame these country codes")
     parser.add_argument("--cutout", help="cell_capacity_factor: the weather cutout")
+    parser.add_argument(
+        "--panels", nargs="*", choices=["fleet"], help="plant maps: charts beside"
+    )
     parser.add_argument("--bbox", nargs=4, type=float, metavar=("W", "S", "E", "N"))
     parser.add_argument(
         "--regions", action="store_true", help="draw the model region borders"
@@ -1233,6 +1303,7 @@ def main(argv: list[str] | None = None) -> None:
         regions=args.regions,
         by=args.by,
         cutout=args.cutout,
+        panels=args.panels or [],
     )
     tiles: TileStore | _Default | None = _DEFAULT
     if args.no_context:

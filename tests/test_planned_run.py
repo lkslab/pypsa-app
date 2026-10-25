@@ -233,7 +233,7 @@ def test_dispatch_moves_the_planned_board_reframed_on_the_run(
     assert [e.position for e in moved] == [0, 1]
     assert {e.title for e in moved} == {
         "The transmission grid today — Run 1",
-        "Existing power plants — Run 1, adjusted",
+        "Existing power plants and capacity by fuel — Run 1, adjusted",
     }
     assert planned.session_scope(db, project, session.id).kind == "run"  # type: ignore[union-attr]
 

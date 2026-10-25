@@ -276,6 +276,14 @@ class ResourceMapQuery(BaseModel):
         "(europe-2013-sarah3-era5, europe-2018-era5, ...); unset takes the "
         "workflow's default.",
     )
+    panels: list[Literal["fleet"]] = Field(
+        default_factory=list,
+        max_length=1,
+        description="existing_plants and power_plants only: charts beside the "
+        "map; fleet adds the capacity by fuel of every unit in the frame (the "
+        "small units and the wind and solar the map leaves out included). An "
+        "empty list draws the map alone.",
+    )
 
 
 class ConversionGraphQuery(BaseModel):

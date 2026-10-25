@@ -48,6 +48,8 @@ def default_title(definition: ChartDefinition) -> str:
         tech = str(definition.query.get("tech") or "onwind")
         if layer == "capacity_factor" and definition.query.get("by") == "region":
             return f"Capacity factor by region, {TECH_NAMES.get(tech, tech)}"
+        if "fleet" in (definition.query.get("panels") or ()):
+            return f"{_LAYERS[str(layer)]} and capacity by fuel"
         return _LAYERS[str(layer)].format(tech=TECH_NAMES.get(tech, tech))
     subject = definition.query.get("metric") or definition.query.get("attribute")
     head = _words(str(subject)) if subject else _words(definition.source)

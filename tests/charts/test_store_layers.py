@@ -153,12 +153,49 @@ def test_existing_plants_focus_on_the_countries() -> None:
     both = _render(layer="existing_plants", window=SH)
 
     def capacity(spec: dict[str, Any]) -> float:
-        return sum(c for _, c, _ in spec["data"]["rows"])
+        return sum(row[1] for row in spec["data"]["rows"])
 
     assert capacity(denmark) == pytest.approx(700.0)
     assert capacity(germany) > capacity(denmark)
     # a bbox keeps every plant inside it, whatever its country
     assert capacity(both) > 0
+
+
+def test_the_fleet_panel_sums_every_unit_beside_the_map() -> None:
+    bare = _render(layer="existing_plants", window={"countries": ["DE"]})
+    spec = _render(
+        layer="existing_plants", window={"countries": ["DE"]}, panels=["fleet"]
+    )
+    option = spec["option"]
+    assert "grid" not in bare["option"]
+    # the map gives up the panel's width on the right
+    assert option["frame"]["right"] > bare["option"]["frame"]["right"]
+    assert all(g["right"] == option["frame"]["right"] for g in option["geo"])
+    assert option["panel"]["width"] == option["grid"][0]["width"]
+    bars = option["series"][-1]
+    assert bars["type"] == "bar"
+    assert bars["xAxisIndex"] == bars["yAxisIndex"] == 0
+    kinds = [d["name"] for d in bars["data"]]
+    assert option["yAxis"][0]["data"] == kinds
+    values = [d["value"] for d in bars["data"]]
+    assert values == sorted(values, reverse=True)  # the largest fleet on top
+    # coloured like the map's points, in GW, the small wind units counted too
+    points = {s["name"]: s["colorKey"] for s in option["series"] if s.get("colorKey")}
+    for item in bars["data"]:
+        if item["name"] in points:
+            assert item["colorKey"] == points[item["name"]]
+    assert "onwind" in kinds
+    assert option["xAxis"][0]["name"] == "GW"
+    fleet = {row[0]: row[1] for row in spec["data"]["rows"]}
+    assert dict(zip(kinds, values, strict=True)) == {
+        k: pytest.approx(mw / 1000, abs=0.01) for k, mw in fleet.items()
+    }
+    assert any("capacity by fuel" in n for n in spec["notes"])
+
+
+def test_panels_belong_to_the_plant_maps() -> None:
+    with pytest.raises(ChartRenderError, match="panels"):
+        _render(layer="existing_grid", window={"countries": ["DE"]}, panels=["fleet"])
 
 
 def test_existing_grid_keeps_lines_with_an_end_in_the_focus() -> None:

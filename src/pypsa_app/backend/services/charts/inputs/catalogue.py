@@ -35,6 +35,7 @@ class InputPlot:
     role: str
     layer: str
     tech: str | None = None
+    panels: tuple[str, ...] = ()
 
     @property
     def dataset(self) -> str:
@@ -80,10 +81,12 @@ INPUT_PLOTS: Final = (
     InputPlot(
         5,
         "i05-existing-power-plants",
-        "Existing power plants",
+        "Existing power plants and capacity by fuel",
         "Which power plants stand today in the countries under discussion, by "
-        "fuel and size: the fleet the model starts from.",
+        "fuel and size, and how much of each fuel there is: the fleet the "
+        "model starts from.",
         "existing_plants",
+        panels=("fleet",),
     ),
     InputPlot(
         6,
@@ -109,6 +112,8 @@ def input_definition(
     query: dict[str, Any] = {"layer": plot.layer}
     if plot.tech is not None:
         query["tech"] = plot.tech
+    if plot.panels:
+        query["panels"] = list(plot.panels)
     if countries:
         query["window"] = {"countries": [c.upper() for c in countries]}
     if cutout and plot.layer == "cell_capacity_factor":

@@ -340,6 +340,77 @@ function fitFewBars(option: Record<string, unknown>, width: number): void {
   delete (grid as { right?: unknown }).right
 }
 
+type SidePanelHint = {
+  width: number
+  gap: number
+  height: number
+  minMap: number
+  titlePx: number
+  axisNamePx: number
+}
+
+type PanelBox = { left?: unknown; right?: unknown; top?: unknown; bottom?: unknown; height?: unknown; width?: unknown }
+
+/**
+ * A map with a side panel (`panel`, from the backend's `attach_panel`) keeps
+ * it right of the window while the map still gets `minMap` px; on a narrower
+ * card the panel moves under the map, full width: the frame gives the width
+ * back and takes the panel's height at the bottom instead, so `fitMapHeight`
+ * grows the card by it. Placed from the top, the panel stays put when a
+ * bottom legend lifts the map. The hint never reaches ECharts.
+ */
+function fitSidePanel(option: Record<string, unknown>, width: number): void {
+  const hint = option.panel as SidePanelHint | undefined
+  delete option.panel
+  if (!hint) return
+  const frame = (option.frame ?? {}) as { top?: number; bottom?: number; left?: number; right?: number }
+  const shift = hint.width + hint.gap
+  const right = frame.right ?? 0
+  const titles = asList<PanelBox & { role?: string }>(option.title).filter((t) => t.role === "panelTitle")
+  if (width - right - (frame.left ?? 0) >= hint.minMap) {
+    // beside the map: the title starts where the panel's grid does
+    for (const title of titles) {
+      title.left = width - (right - shift) - hint.width
+      delete title.right
+    }
+    return
+  }
+  const pad = right - shift
+  const boxes = [
+    ...asList<PanelBox>(option.geo),
+    ...asList<PanelBox & { type?: string }>(option.series).filter((s) => s.type === "map"),
+  ]
+  for (const box of boxes) {
+    if (typeof box.right === "number") box.right -= shift
+    if (typeof box.bottom === "number") box.bottom += hint.height
+  }
+  for (const item of asList<PanelBox & { role?: string }>(option.graphic)) {
+    if (item.role !== "credit") continue
+    if (typeof item.right === "number") item.right -= shift
+    if (typeof item.bottom === "number") item.bottom += hint.height
+  }
+  frame.right = pad
+  const top = frame.top ?? 0
+  const aspect = typeof option.windowAspect === "number" ? option.windowAspect : 0
+  const mapBottom = top + Math.max(1, width - pad - (frame.left ?? 0)) * aspect + (frame.bottom ?? 0)
+  frame.bottom = (frame.bottom ?? 0) + hint.height
+  const panelTop = mapBottom + hint.gap
+  for (const title of titles) {
+    Object.assign(title, { left: frame.left ?? pad, top: panelTop })
+    delete title.right
+  }
+  for (const grid of asList<PanelBox>(option.grid)) {
+    Object.assign(grid, {
+      left: frame.left ?? pad,
+      right: pad,
+      top: panelTop + hint.titlePx,
+      height: Math.max(1, hint.height - hint.gap - hint.titlePx - hint.axisNamePx),
+    })
+    delete grid.width
+    delete grid.bottom
+  }
+}
+
 /**
  * A chart that says how wide its plot needs to be (`plotWidth`, px: a duration
  * curve with a few levels) takes that much, centred, when the card is wider;
@@ -1460,6 +1531,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   const width = layout.width ?? DEFAULT_FIGURE_WIDTH
   fitFewBars(option, width)
   fitPlotWidth(option, width)
+  fitSidePanel(option, width)
   fitCredit(option, width)
   fitSankeyLabels(option, width, spec.unit ?? undefined, nameFor)
   fitBandKeys(option, width)

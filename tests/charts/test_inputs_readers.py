@@ -120,6 +120,13 @@ def test_availability_cells_sum_the_offshore_kinds_and_clip_to_the_regions(
     assert not cells.offshore("solar")
 
 
+def test_the_raw_lists_bioenergy_fuels_are_biomass() -> None:
+    assert plants.plant_kind("Solid Biomass", "Steam Turbine") == "biomass"
+    assert plants.plant_kind("Biogas", "Combustion Engine") == "biomass"
+    assert plants.plant_kind("Bioenergy", "Steam Turbine") == "biomass"
+    assert plants.plant_kind("Heat Storage", "") == "other"
+
+
 def test_bands_take_five_equal_round_steps_fitted_to_the_values() -> None:
     assert cells.bands([20.0, 25.0, 30.0, 40.0, 53.0]) == [20.0, 25.0, 30.0, 35.0]
     assert len(cells.bands([7.0, 7.0, 7.0])) == 4  # a flat field still has bands
