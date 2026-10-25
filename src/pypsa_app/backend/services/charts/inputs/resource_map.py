@@ -132,6 +132,8 @@ _SALT_TYPE = "storage_type"
 _POLYGON_LAYERS = frozenset({"co2_storage", "salt_caverns"})
 _PLANT_DIMENSION = "plant_kind"
 _PLANT_LAYERS: Final = ("existing_plants", "power_plants")
+# The least MW a plant note names (less reads as noise).
+_NOTED_MW: Final = 50.0
 _BUS_DIMENSION = "model_bus"
 _SUBSTATION = "substation"
 # The client ramp (chart-tokens `ramps`) each technology's bands take.
@@ -892,8 +894,10 @@ def _plant_overlays(
     countries: set[str] | None = None,
     *,
     fleet: bool = False,
+    query: str | None = None,
 ) -> _Drawn:
-    groups, totals = plants.survey(path, window, zoom, countries)
+    found = plants.survey(path, window, zoom, countries, query)
+    groups, totals = found.groups, found.fleet
     overlays = tuple(
         Points(
             name=g.kind,
@@ -937,10 +941,21 @@ def _plant_overlays(
         panel = _fleet_panel(totals)
         carriers |= {kind: plants.KIND_STYLES[kind] for kind, _, _ in totals}
         units = sum(n for _, _, n in totals)
+        where = "of the countries" if countries is not None else "in the frame"
         notes.append(
-            f"capacity by fuel: all {units:,} units in the frame, "
+            f"capacity by fuel: all {units:,} units {where}, "
             f"{sum(mw for _, mw, _ in totals) / 1000:,.1f} GW, the small ones and "
             "the wind and solar the map leaves out included"
+        )
+        if found.beyond_mw >= _NOTED_MW:
+            notes.append(
+                f"{found.beyond_mw / 1000:,.1f} GW of it stands beyond the frame "
+                "(offshore farms, islands), counted but not drawn"
+            )
+    if found.left_out_mw >= _NOTED_MW:
+        notes.append(
+            f"the workflow's powerplants_filter leaves out "
+            f"{found.left_out_mw / 1000:,.1f} GW retired or not yet in service"
         )
     return _Drawn(
         overlays,
@@ -968,7 +983,7 @@ def _fleet_panel(totals: list[tuple[str, float, int]]) -> SidePanel:
     items = [
         (
             kind,
-            round(mw / 1000, 2),
+            round(mw / 1000, 4),  # a few MW still print as <0.1
             (
                 f"{plants.KIND_STYLES[kind].nice_name}: {mw / 1000:,.1f} GW in "
                 f"{units:,} units"
@@ -977,7 +992,13 @@ def _fleet_panel(totals: list[tuple[str, float, int]]) -> SidePanel:
         for kind, mw, units in totals
         if mw > 0
     ]
-    return bar_panel("Capacity by fuel", items, dimension=_PLANT_DIMENSION, unit="GW")
+    return bar_panel(
+        "Capacity by fuel",
+        items,
+        dimension=_PLANT_DIMENSION,
+        unit="GW",
+        replaces_legend=True,
+    )
 
 
 def _grid_overlays(files: LayerFiles, window: Window, zoom: int) -> _Drawn:
@@ -1232,6 +1253,7 @@ def _store_overlay(
             zoom,
             _plant_countries(focus),
             fleet="fleet" in query.panels,
+            query=files.query,
         )
     groups, substations, n_buses = existing_grid(
         files, window, zoom, focus.codes and set(focus.codes)

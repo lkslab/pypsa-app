@@ -50,6 +50,10 @@ data:
   population_count:
     source: archive
     version: latest
+electricity:
+  powerplants_filter: >-
+    (DateOut > 2025 or DateOut != DateOut)
+    and (DateIn < 2026 or DateIn != DateIn)
 """
 
 

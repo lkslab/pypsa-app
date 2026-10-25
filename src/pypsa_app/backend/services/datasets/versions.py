@@ -39,6 +39,7 @@ __all__ = [
     "archive_url",
     "parse_defaults",
     "parse_versions",
+    "pinned_copy",
     "pinned_defaults",
     "resolve_version",
     "select_version",
@@ -83,6 +84,10 @@ class PinnedDefaults:
     countries: tuple[str, ...]
     """The default config's country list."""
     default_cutout: str
+    powerplants_filter: str | None = None
+    """The default config's `electricity.powerplants_filter`: the pandas
+    query build_powerplants keeps the plant list's units by (in service
+    in the base year)."""
 
 
 def parse_versions(text: str) -> list[VersionRow]:
@@ -143,8 +148,13 @@ def parse_defaults(pin: str, versions_text: str, config_text: str) -> PinnedDefa
             selected[spec.name] = row
     countries = tuple(str(c) for c in config.get("countries") or ())
     cutout = str((config.get("atlite") or {}).get("default_cutout") or "")
+    plant_filter = (config.get("electricity") or {}).get("powerplants_filter")
     return PinnedDefaults(
-        pin=pin, versions=selected, countries=countries, default_cutout=cutout
+        pin=pin,
+        versions=selected,
+        countries=countries,
+        default_cutout=cutout,
+        powerplants_filter=plant_filter if isinstance(plant_filter, str) else None,
     )
 
 
@@ -203,8 +213,13 @@ def _raw_url(profile: WorkflowProfile, pin: str, path: str) -> str:
     return f"https://raw.githubusercontent.com/{owner}/{repo}/{pin}/{path}"
 
 
+def pinned_copy(pin: str, path: str = CONFIG_FILE) -> Path:
+    """Where the store keeps its copy of the pinned fork's `path`."""
+    return store_root() / "versions" / pin / Path(path).name
+
+
 def _pinned_file(profile: WorkflowProfile, pin: str, path: str) -> str:
-    cached = store_root() / "versions" / pin / Path(path).name
+    cached = pinned_copy(pin, path)
     if cached.is_file():
         return cached.read_text()
     url = _raw_url(profile, pin, path)

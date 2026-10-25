@@ -153,9 +153,12 @@ def test_existing_plants_focus_on_the_countries() -> None:
     both = _render(layer="existing_plants", window=SH)
 
     def capacity(spec: dict[str, Any]) -> float:
-        return sum(row[1] for row in spec["data"]["rows"])
+        return sum(row[3] for row in spec["data"]["rows"])  # drawn
 
+    # the CCGT due in 2030 is left out by the pinned filter, the North Sea
+    # farm stands past the frame
     assert capacity(denmark) == pytest.approx(700.0)
+    assert any("not yet in service" in n for n in denmark["notes"])
     assert capacity(germany) > capacity(denmark)
     # a bbox keeps every plant inside it, whatever its country
     assert capacity(both) > 0
@@ -168,10 +171,16 @@ def test_the_fleet_panel_sums_every_unit_beside_the_map() -> None:
     )
     option = spec["option"]
     assert "grid" not in bare["option"]
+    assert "legend" in bare["option"]
+    assert "legend" not in option  # the bars name and colour every kind
     # the map gives up the panel's width on the right
     assert option["frame"]["right"] > bare["option"]["frame"]["right"]
     assert all(g["right"] == option["frame"]["right"] for g in option["geo"])
-    assert option["panel"]["width"] == option["grid"][0]["width"]
+    # a row per bar from the map's top, room right of the bars for the values
+    grid = option["grid"][0]
+    assert "bottom" not in grid
+    assert grid["height"] == option["panel"]["plotPx"]
+    assert grid["right"] > option["frame"]["right"] - option["panel"]["width"]
     bars = option["series"][-1]
     assert bars["type"] == "bar"
     assert bars["xAxisIndex"] == bars["yAxisIndex"] == 0
@@ -191,6 +200,18 @@ def test_the_fleet_panel_sums_every_unit_beside_the_map() -> None:
         k: pytest.approx(mw / 1000, abs=0.01) for k, mw in fleet.items()
     }
     assert any("capacity by fuel" in n for n in spec["notes"])
+
+
+def test_the_fleet_counts_the_countries_past_the_frame() -> None:
+    spec = _render(
+        layer="existing_plants", window={"countries": ["DK"]}, panels=["fleet"]
+    )
+    fleet = {row[0]: row[1] for row in spec["data"]["rows"]}
+    drawn = {row[0]: row[3] for row in spec["data"]["rows"]}
+    assert fleet["offwind"] == pytest.approx(1000.0)
+    assert drawn["offwind"] == 0.0
+    assert fleet["gas"] == pytest.approx(300.0)  # not the one due in 2030
+    assert any("beyond the frame" in n for n in spec["notes"])
 
 
 def test_panels_belong_to_the_plant_maps() -> None:
@@ -235,11 +256,15 @@ def test_the_cache_key_follows_the_store_files() -> None:
         layer="existing_plants", window=WindowCountries(countries=["DE"])
     )
     files = SOURCE.files(query, FIXTURE)
-    assert all("cache/datasets/powerplants/0.8.1" in str(p) for p in files)
-    before = cache_key({"q": 1}, files, [file_version(p) for p in files])
-    files[0].write_text(files[0].read_text() + "\n")
-    after = cache_key({"q": 1}, files, [file_version(p) for p in files])
-    assert before != after
+    plants, config = files
+    assert "cache/datasets/powerplants/0.8.1" in str(plants)
+    # the pinned config's copy too: its powerplants_filter shapes the map
+    assert config.name == "config.default.yaml"
+    for changed in (plants, config):
+        before = cache_key({"q": 1}, files, [file_version(p) for p in files])
+        changed.write_text(changed.read_text() + "\n")
+        after = cache_key({"q": 1}, files, [file_version(p) for p in files])
+        assert before != after
 
 
 def test_a_run_layer_frames_a_country_list_on_the_runs_shapes() -> None:

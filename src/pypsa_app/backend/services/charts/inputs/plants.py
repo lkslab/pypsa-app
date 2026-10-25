@@ -32,6 +32,7 @@ __all__ = [
     "KIND_STYLES",
     "PlantGroup",
     "PlantPoint",
+    "Survey",
     "cell_km",
     "min_mw",
     "plant_kind",
@@ -94,6 +95,8 @@ _CELL_RADIUS: Final[dict[int, tuple[float, float]]] = {
 }
 _SOLAR_SIDE: Final[dict[int, tuple[float, float]]] = {7: (1.2, 0.2), 9: (1.8, 0.3)}
 _COLUMNS = ["Name", "Fueltype", "Technology", "Set", "Capacity", "DateIn", "lat", "lon"]
+# The dates a `powerplants_filter` reads; a list without one reads it as unknown.
+_DATES = ("DateIn", "DateOut")
 _EQUAL_AREA = "EPSG:3035"
 _MIN_RADIUS = 1.0
 
@@ -146,9 +149,14 @@ def _mw(value: float) -> str:
 
 
 def _read(
-    path: Path, window: Window, countries: Collection[str] | None = None
-) -> pd.DataFrame:
-    wanted = [*_COLUMNS, "Country"] if countries is not None else _COLUMNS
+    path: Path,
+    countries: Collection[str] | None = None,
+    query: str | None = None,
+) -> tuple[pd.DataFrame, float]:
+    """The units of the list with a position and a capacity, of `countries`
+    when given, kept by `query` (the workflow's `powerplants_filter`), and
+    the MW that query left out."""
+    wanted = {*_COLUMNS, "DateOut", "Country"}
     try:
         frame = pd.read_csv(path, usecols=lambda c: c in wanted)
     except ValueError as exc:
@@ -159,23 +167,39 @@ def _read(
         msg = f"{path.name} lacks the columns {', '.join(missing)}"
         raise ChartRenderError(msg)
     frame = frame.dropna(subset=["lat", "lon", "Capacity"])
-    inside = (
+    frame = frame[frame["Capacity"] > 0]
+    if countries is not None:
+        if "Country" not in frame.columns:
+            msg = f"{path.name} names no country per plant"
+            raise ChartRenderError(msg)
+        frame = frame[frame["Country"].isin(countries)]
+    left_out = 0.0
+    if query:
+        for column in _DATES:
+            if column not in frame.columns:
+                frame = frame.assign(**{column: np.nan})
+        before = float(frame["Capacity"].sum())
+        try:
+            frame = frame.query(query, engine="python")
+        except (KeyError, SyntaxError, TypeError, ValueError) as exc:
+            msg = f"the workflow's powerplants_filter does not apply: {exc}"
+            raise ChartRenderError(msg) from exc
+        left_out = before - float(frame["Capacity"].sum())
+    frame = frame.copy()
+    frame["kind"] = [
+        plant_kind(str(f), str(t))
+        for f, t in zip(frame["Fueltype"], frame["Technology"], strict=True)
+    ]
+    return frame, left_out
+
+
+def _inside(frame: pd.DataFrame, window: Window) -> pd.Series:
+    return (
         (frame["lon"] >= window.west)
         & (frame["lon"] <= window.east)
         & (frame["lat"] >= window.south)
         & (frame["lat"] <= window.north)
     )
-    if countries is not None:
-        if "Country" not in frame.columns:
-            msg = f"{path.name} names no country per plant"
-            raise ChartRenderError(msg)
-        inside &= frame["Country"].isin(countries)
-    frame = frame[inside & (frame["Capacity"] > 0)].copy()
-    frame["kind"] = [
-        plant_kind(str(f), str(t))
-        for f, t in zip(frame["Fueltype"], frame["Technology"], strict=True)
-    ]
-    return frame
 
 
 def _fleet(frame: pd.DataFrame) -> list[tuple[str, float, int]]:
@@ -255,6 +279,21 @@ def _summed_points(
     return points
 
 
+@dataclass(frozen=True)
+class Survey:
+    """The plants a map draws and the fleet they belong to."""
+
+    groups: list[PlantGroup]
+    fleet: list[tuple[str, float, int]]
+    """Every unit by kind, `(kind, MW, units)`, largest first: of the
+    countries when the map names them (wherever the unit stands), else of
+    the window."""
+    beyond_mw: float
+    """The fleet's MW outside the window (offshore farms past the frame)."""
+    left_out_mw: float
+    """The MW the workflow's filter leaves out (retired, not yet built)."""
+
+
 def plants(
     path: Path, window: Window, zoom: int, countries: Collection[str] | None = None
 ) -> list[PlantGroup]:
@@ -262,19 +301,27 @@ def plants(
     then the plants by kind, each group its largest first so small ones draw
     on top); `countries` (powerplantmatching's country names) keeps only
     their plants."""
-    return survey(path, window, zoom, countries)[0]
+    return survey(path, window, zoom, countries).groups
 
 
 def survey(
-    path: Path, window: Window, zoom: int, countries: Collection[str] | None = None
-) -> tuple[list[PlantGroup], list[tuple[str, float, int]]]:
-    """The plant groups `plants` draws and the whole fleet in the frame by
-    kind (`(kind, MW, units)`, largest first), from one read of the list."""
-    frame = _read(path, window, countries)
-    if frame.empty:
+    path: Path,
+    window: Window,
+    zoom: int,
+    countries: Collection[str] | None = None,
+    query: str | None = None,
+) -> Survey:
+    """The plant groups `plants` draws and the fleet they belong to, from one
+    read of the list; `query` is the workflow's `powerplants_filter`."""
+    frame, left_out = _read(path, countries, query)
+    inside = _inside(frame, window)
+    drawn = frame[inside]
+    if drawn.empty:
         msg = "no plant of the list lies inside the window"
         raise ChartRenderError(msg)
-    return _groups(frame, zoom), _fleet(frame)
+    counted = frame if countries is not None else drawn
+    beyond = float(frame.loc[~inside, "Capacity"].sum()) if countries else 0.0
+    return Survey(_groups(drawn, zoom), _fleet(counted), beyond, left_out)
 
 
 def _groups(frame: pd.DataFrame, zoom: int) -> list[PlantGroup]:

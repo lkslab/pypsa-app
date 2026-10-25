@@ -2,9 +2,11 @@
 
 The map keeps its frame in px (`polygons`); a panel widens the frame's right
 edge by its own width and draws in the room that frees, so the client's card
-height (plot width x `windowAspect`) still fits the window exactly. On a card
-too narrow for both the client moves the panel under the map
-(`fitSidePanel`, which reads the `panel` hint left on the option).
+height (plot width x `windowAspect`) still fits the window exactly. The panel
+keeps its own height (a row per bar) from the top of the map. On a card too
+narrow for both, or a map lower than the panel, the client moves the panel
+under the map (`fitSidePanel`, which reads the `panel` hint left on the
+option).
 """
 
 from __future__ import annotations
@@ -27,10 +29,12 @@ PANEL_WIDTH: Final = 240
 _GAP: Final = 24
 # Under this many px of map the client stacks the panel under it.
 _MIN_MAP: Final = 420
-# The panel's title line, and the value axis' unit under the bars.
+# The panel's title line, and the value axis (ticks and unit) under the bars.
 _TITLE_PX: Final = 28
-_AXIS_NAME_PX: Final = 36
+_AXIS_NAME_PX: Final = 44
 _BAR_PX: Final = 22
+# Right of the longest bar: its printed value.
+_LABEL_ROOM: Final = 36
 # The room a stacked panel keeps between the bottom of the map and its title.
 _STACK_GAP: Final = 12
 
@@ -43,8 +47,16 @@ class SidePanel:
     x_axis: dict[str, Any]
     y_axis: dict[str, Any]
     series: list[dict[str, Any]]
-    height: int
-    """The px it needs stacked under the map, title and axis name included."""
+    plot_px: int
+    """The px its bars take."""
+    replaces_legend: bool = False
+    """Whether it names and colours every entry of the map's legend, which
+    then goes."""
+
+    @property
+    def height(self) -> int:
+        """The px it takes, title and value axis included."""
+        return _TITLE_PX + self.plot_px + _AXIS_NAME_PX
 
 
 def bar_panel(
@@ -53,6 +65,7 @@ def bar_panel(
     *,
     dimension: str,
     unit: str,
+    replaces_legend: bool = False,
 ) -> SidePanel:
     """Horizontal bars, one per `(key, value, tip)` in the given order (the
     first on top), each coloured by its key in `dimension` as the map's own
@@ -85,7 +98,8 @@ def bar_panel(
         x_axis=value_axis(unit, horizontal=True),
         y_axis=category_axis(keys, horizontal=True),
         series=[series],
-        height=_TITLE_PX + _AXIS_NAME_PX + _BAR_PX * max(len(items), 2) + _STACK_GAP,
+        plot_px=_BAR_PX * max(len(items), 2),
+        replaces_legend=replaces_legend,
     )
 
 
@@ -110,13 +124,15 @@ def attach_panel(option: dict[str, Any], panel: SidePanel) -> None:
             item["right"] += shift
     option["grid"] = [
         {
-            "right": edge,
-            "width": PANEL_WIDTH,
+            "right": edge + _LABEL_ROOM,
+            "width": PANEL_WIDTH - _LABEL_ROOM,
             "top": frame["top"] + _TITLE_PX,
-            "bottom": frame["bottom"] + _AXIS_NAME_PX,
+            "height": panel.plot_px,
             "containLabel": True,
         }
     ]
+    if panel.replaces_legend:
+        option.pop("legend", None)
     option["xAxis"] = [{**panel.x_axis, "gridIndex": 0}]
     option["yAxis"] = [{**panel.y_axis, "gridIndex": 0}]
     for item in panel.series:
@@ -133,10 +149,12 @@ def attach_panel(option: dict[str, Any], panel: SidePanel) -> None:
     option["panel"] = {
         "width": PANEL_WIDTH,
         "gap": _GAP,
-        "height": panel.height,
+        "height": panel.height + _STACK_GAP,
+        "sideHeight": panel.height,
+        "plotPx": panel.plot_px,
         "minMap": _MIN_MAP,
         "titlePx": _TITLE_PX,
-        "axisNamePx": _AXIS_NAME_PX,
+        "labelRoom": _LABEL_ROOM,
     }
 
 

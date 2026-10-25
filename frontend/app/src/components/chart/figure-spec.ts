@@ -343,21 +343,26 @@ function fitFewBars(option: Record<string, unknown>, width: number): void {
 type SidePanelHint = {
   width: number
   gap: number
+  /** The px it takes under the map, the gap above it included. */
   height: number
+  /** The px it takes beside the map, from the map's top. */
+  sideHeight: number
+  plotPx: number
   minMap: number
   titlePx: number
-  axisNamePx: number
+  labelRoom: number
 }
 
 type PanelBox = { left?: unknown; right?: unknown; top?: unknown; bottom?: unknown; height?: unknown; width?: unknown }
 
 /**
  * A map with a side panel (`panel`, from the backend's `attach_panel`) keeps
- * it right of the window while the map still gets `minMap` px; on a narrower
- * card the panel moves under the map, full width: the frame gives the width
- * back and takes the panel's height at the bottom instead, so `fitMapHeight`
- * grows the card by it. Placed from the top, the panel stays put when a
- * bottom legend lifts the map. The hint never reaches ECharts.
+ * it right of the window while the map still gets `minMap` px and stands as
+ * tall as the panel; otherwise the panel moves under the map, full width: the
+ * frame gives the width back and takes the panel's height at the bottom
+ * instead, so `fitMapHeight` grows the card by it. Placed from the top, the
+ * panel stays put when a bottom legend lifts the map. The hint never reaches
+ * ECharts.
  */
 function fitSidePanel(option: Record<string, unknown>, width: number): void {
   const hint = option.panel as SidePanelHint | undefined
@@ -366,8 +371,11 @@ function fitSidePanel(option: Record<string, unknown>, width: number): void {
   const frame = (option.frame ?? {}) as { top?: number; bottom?: number; left?: number; right?: number }
   const shift = hint.width + hint.gap
   const right = frame.right ?? 0
+  const left = frame.left ?? 0
+  const aspect = typeof option.windowAspect === "number" ? option.windowAspect : 0
   const titles = asList<PanelBox & { role?: string }>(option.title).filter((t) => t.role === "panelTitle")
-  if (width - right - (frame.left ?? 0) >= hint.minMap) {
+  const mapWidth = width - right - left
+  if (mapWidth >= hint.minMap && mapWidth * aspect + (frame.bottom ?? 0) >= hint.sideHeight) {
     // beside the map: the title starts where the panel's grid does
     for (const title of titles) {
       title.left = width - (right - shift) - hint.width
@@ -391,21 +399,15 @@ function fitSidePanel(option: Record<string, unknown>, width: number): void {
   }
   frame.right = pad
   const top = frame.top ?? 0
-  const aspect = typeof option.windowAspect === "number" ? option.windowAspect : 0
-  const mapBottom = top + Math.max(1, width - pad - (frame.left ?? 0)) * aspect + (frame.bottom ?? 0)
+  const mapBottom = top + Math.max(1, width - pad - left) * aspect + (frame.bottom ?? 0)
   frame.bottom = (frame.bottom ?? 0) + hint.height
   const panelTop = mapBottom + hint.gap
   for (const title of titles) {
-    Object.assign(title, { left: frame.left ?? pad, top: panelTop })
+    Object.assign(title, { left, top: panelTop })
     delete title.right
   }
   for (const grid of asList<PanelBox>(option.grid)) {
-    Object.assign(grid, {
-      left: frame.left ?? pad,
-      right: pad,
-      top: panelTop + hint.titlePx,
-      height: Math.max(1, hint.height - hint.gap - hint.titlePx - hint.axisNamePx),
-    })
+    Object.assign(grid, { left, right: pad + hint.labelRoom, top: panelTop + hint.titlePx, height: hint.plotPx })
     delete grid.width
     delete grid.bottom
   }

@@ -74,6 +74,8 @@ def test_defaults_carry_countries_cutout_and_one_row_per_dataset() -> None:
         defaults.versions
     )
     assert "cell_capacity_factor" not in defaults.versions
+    assert defaults.powerplants_filter is not None
+    assert "DateIn < 2026" in defaults.powerplants_filter
 
 
 def test_archive_url_takes_a_file_url_or_a_folder() -> None:

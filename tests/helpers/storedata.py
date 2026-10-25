@@ -34,6 +34,10 @@ HAMBURG = (9.99, 53.55)
 DK_PLANTS = [
     ("Esbjerg", "Hard Coal", "Steam Turbine", "CHP", 400.0, 1992, 55.47, 8.45),
     ("Aabenraa", "Natural Gas", "CCGT", "PP", 300.0, 2000, 55.04, 9.42),
+    # far out in the North Sea, past the frame of Denmark's land
+    ("Far out", "Wind", "Offshore", "PP", 1000.0, 2020, 56.6, 3.0),
+    # the pinned powerplants_filter leaves out a plant not yet in service
+    ("Next year", "Natural Gas", "CCGT", "PP", 800.0, 2030, 55.70, 12.50),
 ]
 _GRID_BUSES = [
     # bus_id, voltage, x, y, country

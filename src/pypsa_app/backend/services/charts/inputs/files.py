@@ -21,6 +21,7 @@ from pypsa_app.backend.services.datasets.errors import DatasetError
 from pypsa_app.backend.services.datasets.registry import dataset_spec
 from pypsa_app.backend.services.datasets.store import dataset_state
 from pypsa_app.backend.services.datasets.versions import (
+    pinned_copy,
     pinned_defaults,
     resolve_version,
 )
@@ -206,6 +207,9 @@ class StoreFiles:
     version: str
     data: Path
     extra: dict[str, Path] = field(default_factory=dict)
+    query: str | None = None
+    """The pinned workflow's filter on the rows (the plant list's units in
+    service); its config copy is among `extra`, so the cache key follows it."""
 
     def all(self) -> list[Path]:
         return [self.data, *self.extra.values()]
@@ -227,7 +231,8 @@ def store_files(layer: str, tech: str, cutout: str | None) -> StoreFiles:
         msg = f"the store keeps no dataset {dataset}"
         raise ChartRenderError(msg)
     try:
-        version = resolve_version(spec, cutout, pinned_defaults())
+        defaults = pinned_defaults()
+        version = resolve_version(spec, cutout, defaults)
     except DatasetError as exc:
         raise ChartRenderError(exc.detail) from exc
     state = dataset_state(dataset, version)
@@ -241,7 +246,14 @@ def store_files(layer: str, tech: str, cutout: str | None) -> StoreFiles:
     if layer == "built_up":
         return StoreFiles(dataset, version, files[_CORINE])
     if layer == "existing_plants":
-        return StoreFiles(dataset, version, files["powerplants.csv"])
+        config = pinned_copy(defaults.pin)
+        return StoreFiles(
+            dataset,
+            version,
+            files["powerplants.csv"],
+            {"config": config} if config.is_file() else {},
+            query=defaults.powerplants_filter,
+        )
     if layer == "existing_grid":
         return StoreFiles(
             dataset,
