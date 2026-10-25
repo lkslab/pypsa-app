@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -119,11 +120,20 @@ def test_availability_cells_sum_the_offshore_kinds_and_clip_to_the_regions(
     assert not cells.offshore("solar")
 
 
-def test_bands_take_five_equal_round_steps_over_the_spread() -> None:
-    assert cells.bands([20.0, 25.0, 30.0, 40.0, 53.0]) == [24.0, 30.0, 36.0, 42.0]
-    assert cells.bands([2.0, 4.0, 8.0, 12.0, 15.0]) == [3.0, 6.0, 9.0, 12.0]
+def test_bands_take_five_equal_round_steps_fitted_to_the_values() -> None:
+    assert cells.bands([20.0, 25.0, 30.0, 40.0, 53.0]) == [20.0, 25.0, 30.0, 35.0]
     assert len(cells.bands([7.0, 7.0, 7.0])) == 4  # a flat field still has bands
     assert cells.bands([]) == [1.0, 2.0, 3.0, 4.0]
+    # a skewed field (Iberian solar: a tail down to 12%, most cells 16-19%)
+    # gets its bands where its cells are, not one colour for most of them
+    rng = np.random.default_rng(0)
+    skewed = [*rng.uniform(12.0, 16.0, 120), *rng.uniform(16.0, 19.4, 580)]
+    edges = cells.bands(skewed)
+    steps = {round(b - a, 6) for a, b in pairwise(edges)}
+    assert len(steps) == 1  # equal bands
+    held = np.histogram(skewed, [-np.inf, *edges, np.inf])[0]
+    assert max(held) < 0.4 * len(skewed)
+    assert all(round(e * 10) == e * 10 for e in edges)  # one decimal at most
 
 
 def test_the_eligibility_image_pins_to_the_window_and_paints_open_and_natura(

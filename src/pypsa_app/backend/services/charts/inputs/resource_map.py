@@ -1100,6 +1100,16 @@ def _cell_capacity_factor(
             return focus.on_land(lons, lats)
 
     grid_cells = cells.plain_cells(files.data, window, keep)
+    dark = 0
+    if kind.startswith("solar"):
+        # A cell outside the SARAH-3 disk (north of 65°N, the far north-east)
+        # holds no irradiance and reads 0%: blank, not the bottom band.
+        lit = [c for c in grid_cells.items if c[2] > 0]
+        dark = len(grid_cells.items) - len(lit)
+        if not lit:
+            msg = "the cutout holds no irradiance for the focus"
+            raise ChartRenderError(msg)
+        grid_cells = cells.CellGrid(grid_cells.size, lit)
     values = [v for _, _, v, _ in grid_cells.items]
     items = [
         (lon, lat, value, False, f"{value:.1f}% capacity factor, {name}")
@@ -1125,6 +1135,11 @@ def _cell_capacity_factor(
     ]
     if kind != tech:
         notes.append(f"{_tech_name(tech)} drawn as {name}, its bottom-fixed turbine")
+    if dark:
+        notes.append(
+            f"{dark} cells left blank: outside the SARAH-3 irradiance the cutout "
+            "reads (north of 65°N and the far north-east)"
+        )
     if zoom < _REGION_ZOOM:
         notes.append("values print on the cells at region scale")
     return _Drawn(

@@ -127,6 +127,26 @@ def test_offshore_cells_lie_at_sea_and_fold_onto_bottom_fixed() -> None:
     assert any("bottom-fixed" in n for n in spec["notes"])
 
 
+def test_solar_cells_without_irradiance_are_left_blank() -> None:
+    """The SARAH-3 disk stops at 65°N and in the far north-east; the cutout
+    reads 0% there, which is no data, not the bottom band."""
+    import xarray as xr
+
+    path = dataset_state("cell_capacity_factor", CUTOUT).files[
+        "capacity_factor_solar.nc"
+    ]
+    with xr.open_dataarray(path) as raw:
+        grid = raw.load()
+    grid.where(grid.y < 54.5, 0.0).to_netcdf(path)
+    spec = _render(
+        layer="cell_capacity_factor", tech="solar", window={"countries": ["DE"]}
+    )
+    rows = spec["data"]["rows"]
+    assert rows
+    assert all(v > 0 and lat < 54.5 for _, lat, v in rows)
+    assert any("SARAH-3" in n for n in spec["notes"])
+
+
 def test_existing_plants_focus_on_the_countries() -> None:
     germany = _render(layer="existing_plants", window={"countries": ["DE"]})
     denmark = _render(layer="existing_plants", window={"countries": ["DK"]})

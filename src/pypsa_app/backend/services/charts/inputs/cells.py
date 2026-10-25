@@ -7,8 +7,8 @@ cell left after the exclusions, per bus. Summed over the buses the matrix says
 how open a cell is; a cell with no open land fades on the capacity-factor map
 and reads as excluded on the availability one. Cells are kept only where
 their centre lies in the run's regions, so a raster is clipped to the run's
-land (or sea) without a client-side clip. Band edges follow the artifact's
-rule: five equal steps over the spread of the drawn cells, at a round step.
+land (or sea) without a client-side clip. Band edges are five equal bands at a
+round step, fitted to the drawn cells (`bands`).
 """
 
 from __future__ import annotations
@@ -46,6 +46,11 @@ __all__ = [
 _BANDS = 5
 _SPREAD = (2.0, 98.0)
 _NICE_STEPS = (1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0)
+# The round steps a band takes (times a power of ten), and how far it may stray
+# from a fifth of the spread: narrower puts the bands where most cells are,
+# never so narrow that the open end bands swallow the tails' range.
+_BAND_UNITS = (1.0, 2.0, 2.5, 5.0)
+_BAND_STEP = (0.6, 1.5)
 _OFFSHORE = ("offwind", "offwind-ac", "offwind-dc", "offwind-float")
 
 
@@ -252,19 +257,45 @@ def _nice(step: float) -> float:
 
 
 def bands(values: list[float], n: int = _BANDS) -> list[float]:
-    """The `n - 1` inner edges of `n` equal bands over the spread of `values`
-    (their 2nd to 98th percentile), at a round step: the artifact's rule."""
+    """The `n - 1` inner edges of `n` equal bands at a round step, fitted to
+    `values`: among the round steps near an `n`-th of their spread (2nd to
+    98th percentile) and the places the bands may sit on each, the one that
+    spreads the values most evenly over the bands. A skewed field (most of
+    Spain at 16-19% solar, a tail down to 12%) so gets its bands where its
+    cells are, not one colour over most of the country."""
     if not values:
         return [float(i) for i in range(1, n)]
-    low, high = (float(v) for v in np.percentile(values, _SPREAD))
-    step = _nice((high - low) / n)
-    start = math.floor(low / step) * step + step
-    edges = [round(start + i * step, 6) for i in range(n - 1)]
-    if edges[-1] <= low or edges[0] >= high:
+    data = np.asarray(values, dtype=float)
+    low, high = (float(v) for v in np.percentile(data, _SPREAD))
+    raw = (high - low) / n
+    if raw <= 0:
         # a flat field: bands around its one value
-        centre = round((low + high) / 2, 6)
-        return [round(centre + (i - (n - 1) / 2 + 0.5) * step, 6) for i in range(n - 1)]
-    return edges
+        return [round(low + i - (n - 1) / 2 + 0.5, 6) for i in range(n - 1)]
+    best: tuple[tuple[float, float], list[float]] = ((-1.0, 0.0), [])
+    for step in _band_steps(raw):
+        for k in range(math.floor(low / step) - 1, math.ceil(high / step) + 1):
+            edges = [round((k + i) * step, 6) for i in range(n - 1)]
+            held = np.histogram(data, [-np.inf, *edges, np.inf])[0] / len(data)
+            evenness = -float(sum(x * math.log(x) for x in held if x > 0))
+            key = (round(evenness, 2), step)  # a tie takes the wider step
+            if key > best[0]:
+                best = (key, edges)
+    return best[1]
+
+
+def _band_steps(raw: float) -> list[float]:
+    """The round steps within `_BAND_STEP` of `raw` that print with at most
+    one decimal (no 10.75% edges)."""
+    lo, hi = raw * _BAND_STEP[0], raw * _BAND_STEP[1]
+    power = math.floor(math.log10(raw))
+    steps = [
+        unit * 10.0**e
+        for e in range(power - 1, power + 2)
+        for unit in _BAND_UNITS
+        if lo <= unit * 10.0**e <= hi
+    ]
+    printable = [s for s in steps if math.isclose(s * 10, round(s * 10))]
+    return printable or steps or [_nice(raw)]
 
 
 def _round_to(value: float, digits: int = 2) -> float:
