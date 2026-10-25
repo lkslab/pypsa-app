@@ -179,9 +179,10 @@ _CORINE_ROLES: Final = (
         dark="#9b87d1",
     ),
 )
-# Store layers: a weather cell counts for an onshore technology when its
-# centre lies on the focus land, this far (degrees) past the coarse outline,
-# and for an offshore one when it lies at sea within reach of the focus coast.
+# Store layers: a land-cover pixel counts when it lies on the focus land, this
+# far (degrees) past the coarse outline; a weather cell counts for an onshore
+# technology when its centre lies on the outline itself, and for an offshore
+# one when it lies at sea within reach of the focus coast.
 _ONSHORE_SLACK = 0.15
 _OFFSHORE_REACH = 2.5
 # powerplantmatching's country names that differ from the app's.
@@ -1094,7 +1095,9 @@ def _cell_capacity_factor(
     else:
 
         def keep(lons: Any, lats: Any) -> Any:
-            return focus.on_land(lons, lats, buffer=_ONSHORE_SLACK)
+            # No slack: a cell centred at sea carries the sea's wind and
+            # would top the onshore scale.
+            return focus.on_land(lons, lats)
 
     grid_cells = cells.plain_cells(files.data, window, keep)
     values = [v for _, _, v, _ in grid_cells.items]
