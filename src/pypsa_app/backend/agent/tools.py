@@ -3,7 +3,7 @@ skills and its instructions.
 
 `TOOLSETS` maps every `TOOLSET_NAMES` entry (the names `agents/bob.md`'s
 `tools:` and a skill's `allowed-tools` list) to its toolset. `core` holds the
-session report tools (`read_report`, `save_report`, `edit_report`), which need
+Project report tools (`read_report`, `save_report`, `edit_report`), which need
 no project or exec gate. `analyse` is a filtered view of the run toolset,
 the results analyst alone; a view yields to its full toolset once both are
 in effect. `study` holds the study skill's own tools (a run's output
@@ -194,8 +194,9 @@ async def edit_report(
     or a `:::row` ... `:::` of two or three, each with width="1/3", "1/2" or
     "2/3"; a row counts as its finding's one chart. Never inline chart data,
     a table posed as a chart or an image embed; the title, subtitle, caption
-    and credit attributes override a chart's defaults. Revise a finding as the
-    study moves, drop one a run invalidates, and leave the user's prose alone.
+    and credit attributes override a chart's defaults. The report is the
+    user's: when a run changes or invalidates a finding, offer the revision
+    and edit only on their yes, and leave the user's prose alone.
     A ```{python} cell loads a network as `pypsa.Network(networks["<path>"])`,
     its record path from `list_networks`, never a filesystem path.
     """

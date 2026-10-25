@@ -90,7 +90,7 @@ class ToolCallDetail(BaseModel):
 
 
 class ReportRefPart(BaseModel):
-    """A write to the session's report, rendered as a chip linking it."""
+    """A write to the Project report, rendered as a chip linking it."""
 
     type: Literal["report-ref"]
     report_id: UUID
@@ -264,9 +264,6 @@ class AgentSessionCreate(BaseModel):
     ``study_type`` is the landing tile the chat was opened from, validated
     against the registry (`is_known_study_type`) and fixed for the session's
     life: there is no field for it on ``AgentSessionUpdate``.
-
-    A set ``report_id`` must name a report already in that project. It binds
-    the new session to it so the assistant's saves land there.
     """
 
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)

@@ -764,14 +764,16 @@ async def test_save_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> 
         turn_actions,
         "save_report_action",
         returns=AgentReportSaved(
-            report_id=RID, name="Findings", updated_at=datetime(2024, 1, 1, tzinfo=UTC)
+            report_id=RID,
+            name="Project report",
+            updated_at=datetime(2024, 1, 1, tzinfo=UTC),
         ),
     )
     events = await _report_turn([("save_report", {"markdown": "## A\nx"})])
     refs = _ref_parts(events)
     assert len(refs) == 1
     assert refs[0].report_id == RID
-    assert refs[0].name == "Findings"
+    assert refs[0].name == "Project report"
     assert _touched(events) == ["project-contents", "reports"]
 
 
@@ -782,7 +784,7 @@ async def test_edit_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> 
         "edit_report_action",
         returns=AgentReportResponse(
             report_id=RID,
-            name="Findings",
+            name="Project report",
             markdown="y",
             updated_at=datetime(2024, 1, 1, tzinfo=UTC),
         ),
@@ -793,7 +795,7 @@ async def test_edit_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> 
     refs = _ref_parts(events)
     assert len(refs) == 1
     assert refs[0].report_id == RID
-    assert refs[0].name == "Findings"
+    assert refs[0].name == "Project report"
 
 
 async def test_edit_report_422_emits_no_report_ref(

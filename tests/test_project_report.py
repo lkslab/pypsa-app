@@ -64,12 +64,14 @@ def test_ensure_makes_one_report_and_then_returns_it(
     assert project.report_id == first.id
 
 
-def test_old_findings_rows_are_plain_reports(db: Session, project: Project) -> None:
-    findings = create_report(db, project, "Findings", "## old\n")
+def test_a_plain_report_is_not_the_project_report(
+    db: Session, project: Project
+) -> None:
+    plain = create_report(db, project, "Notes", "## old\n")
     report, created = ensure_project_report(db, project)
     assert created
-    assert report.id != findings.id
-    assert db.get(Report, findings.id) is not None
+    assert report.id != plain.id
+    assert db.get(Report, plain.id) is not None
     assert project_report(db, project) is not None
 
 

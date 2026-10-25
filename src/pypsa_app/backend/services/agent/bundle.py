@@ -4,8 +4,8 @@
 the harness can run before dispatch (structure, the staged files computed
 from the cited methods' payloads and the bundle's own changes, config-static
 with the payload fragments and method entries folded in, the frame against
-the specs, extraction-static, the pre-bundle specs gate; Findings is never
-a gate), folds it the way upstream pypsa-eur runs several scenarios, and
+the specs, extraction-static, the pre-bundle specs gate; the Project report
+is never a gate), folds it the way upstream pypsa-eur runs several scenarios, and
 dispatches ONE `kind="bundle"` run through the same pipeline every other run
 executes through. The workflow checkout is never written: the staged files
 (`services/agent/staging.py`) are written only into the submission's own
@@ -272,8 +272,8 @@ def _gate(
     """Every static check a bundle must pass before it can be submitted, as
     a verdict: the parsed bundle (None when it does not parse), the merged
     findings, the specs text and the staged files. Nothing is written
-    or dispatched here. Findings is not gated: the interview settles a
-    study in specs.yaml alone.
+    or dispatched here. The Project report is not gated: the interview
+    settles a study in specs.yaml alone.
     """
     sdir = session_dir(project, session_id)
     text = read_session_artifact(project, session_id, "bundle.yaml")

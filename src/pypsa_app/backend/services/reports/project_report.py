@@ -3,8 +3,7 @@
 One `Report` row per project carries `project_report=True`, guarded by a
 partial unique index. It is created lazily, on the first read, send or agent
 write, so a project without one costs nothing; a deleted one is made afresh.
-Old per-session "Findings" rows stay what they are, plain reports
-(lkslab/pypsa-app#495).
+Reports written before it existed stay plain reports (lkslab/pypsa-app#495).
 """
 
 from __future__ import annotations

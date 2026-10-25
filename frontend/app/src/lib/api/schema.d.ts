@@ -2486,9 +2486,6 @@ export interface components {
          *     ``study_type`` is the landing tile the chat was opened from, validated
          *     against the registry (`is_known_study_type`) and fixed for the session's
          *     life: there is no field for it on ``AgentSessionUpdate``.
-         *
-         *     A set ``report_id`` must name a report already in that project. It binds
-         *     the new session to it so the assistant's saves land there.
          */
         AgentSessionCreate: {
             /** Instructions */
@@ -4241,7 +4238,7 @@ export interface components {
         };
         /**
          * ReportRefPart
-         * @description A write to the session's report, rendered as a chip linking it.
+         * @description A write to the Project report, rendered as a chip linking it.
          */
         ReportRefPart: {
             /** Name */

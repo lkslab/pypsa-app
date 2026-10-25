@@ -37,7 +37,7 @@ control files runner writes, and project-owned figure bundles under `figures/<id
 output, or an app-drawn chart with an empty `generate.py` and `regenerable: false` — each holding
 `figure.json`, `generate.py` and `meta.json`). For a provisioned project the `.pypsa-app/`
 container is created eagerly at project creation, and the session dir at session creation, so the
-assistant's artifacts (`specs.yaml`, and the Findings report row) work before any workflow clone.
+assistant's artifacts (`specs.yaml`, `bundle.yaml`) and the Project report work before any workflow clone.
 The workflow checkout is cloned lazily (`clone_workflow`, an init+fetch into the pre-existing
 container), and only runs and config writes gate on it via `has_workflow`, never artifact or
 figure ops.

@@ -75,7 +75,7 @@ def test_one_project_report_per_project(engine_db: Session, project: Project) ->
     engine_db.add(
         Report(project_id=project.id, name="Project report", project_report=True)
     )
-    engine_db.add(Report(project_id=project.id, name="Findings"))
+    engine_db.add(Report(project_id=project.id, name="Notes"))
     engine_db.add(Report(project_id=project.id, name="Scratch"))
     engine_db.commit()
     engine_db.add(Report(project_id=project.id, name="Second", project_report=True))

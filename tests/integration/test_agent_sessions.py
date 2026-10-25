@@ -24,7 +24,7 @@ from tests.integration.conftest import (
 def test_artifact_routes_over_a_project_session(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
-    """report.md is no artifact (Findings is a report row), a fresh
+    """report.md is no artifact (the Project report is a report row), a fresh
     session's specs.yaml is the empty scaffold, and the check runs anyway."""
     ensure_workflow(api, project)
     session = create_session(api, project["id"])

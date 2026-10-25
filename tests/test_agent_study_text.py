@@ -112,7 +112,7 @@ def test_the_full_method_is_the_core_and_every_stage_block() -> None:
 def test_a_turns_instruction_text_is_under_the_line_budget(stage: Stage) -> None:
     # Bob's prompt plus the study's blocks: one agent, so a study turn carries
     # both (it read 139 lines as its own agent before the study became a
-    # skill; 200 at scoping since; the Findings and charts paragraph in
+    # skill; 200 at scoping since; the Project report and charts paragraph in
     # SYSTEM.md added 34 lines to every turn).
     per_turn = agent_text().count("\n") + study_text(stage).count("\n")
     assert per_turn < 250
@@ -136,7 +136,8 @@ def test_each_stage_block_names_its_stage(stage: Stage) -> None:
 
 @pytest.mark.parametrize("stage", STAGES)
 def test_the_interview_carries_no_report_contract(stage: Stage) -> None:
-    """The consultant settles specs.yaml; Findings is kept through its tools."""
+    """The consultant settles specs.yaml; the Project report is kept through
+    its tools."""
     text = STUDY_CORE + STUDY_STAGES[stage]
     for phrase in (
         "Problem Statement",

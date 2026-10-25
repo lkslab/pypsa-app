@@ -184,7 +184,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     )
     assert coal_row["source_url"]
 
-    # 2. specs.yaml, filled to pre-bundle content. Findings stays empty
+    # 2. specs.yaml, filled to pre-bundle content. The Project report stays empty
     # until a chart exists: nothing is written before the run.
     assert await read_artifact_impl(deps, "specs.yaml")
     specs_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
@@ -231,7 +231,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     assert status["verdict"] == "pass"
 
     # The specs' absent "runs" key is not required at any stage, so the
-    # post-oracle check passes on the specs alone; Findings is no gate.
+    # post-oracle check passes on the specs alone; the Project report is no gate.
     post_oracle = await check_artifacts_impl(deps, "post-oracle")
     assert post_oracle["passed"] is True, post_oracle["fix"]
     assert "report" not in post_oracle

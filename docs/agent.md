@@ -172,8 +172,8 @@ a 409 with the current copy). `agent/events.py` turns an `edit_report` or `save_
 into a `report-ref` part (deduped by report id) the frontend uses to refresh an open report tab,
 and a `show_plots` result into one `chart-ref` part per board entry, the compact card the chat
 draws instead of the chart. There is no referee for the report and no report artifact:
-`ARTIFACT_NAMES` is `specs.yaml` and `bundle.yaml`. Old per-session "Findings" rows stay as
-plain reports (greenfield, lkslab/pypsa-app#495).
+`ARTIFACT_NAMES` is `specs.yaml` and `bundle.yaml`. Reports written before the Project report
+existed stay plain reports (greenfield, lkslab/pypsa-app#495).
 
 A study session also has input plots (lkslab/pypsa-app#496): maps of what a run starts from (built-up
 land, the wind, solar and offshore resource per weather cell, existing plants, the grid today), drawn

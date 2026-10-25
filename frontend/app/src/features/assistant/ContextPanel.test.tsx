@@ -168,7 +168,7 @@ describe("ContextPanel", () => {
   })
 
   it("offers the project report row after a write even before the project holds one, making it on click", async () => {
-    setup([assistant("m1", [call("save_report", { content: "# Findings" })])])
+    setup([assistant("m1", [call("save_report", { content: "### Merit order" })])])
     http.route(`/api/v1/projects/${PROJECT_ID}/report`, {
       id: "pr1",
       name: "Project report",
