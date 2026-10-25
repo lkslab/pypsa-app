@@ -2945,6 +2945,8 @@ export interface components {
                 [key: string]: components["schemas"]["CarrierStyle"];
             };
             data?: components["schemas"]["ChartData"] | null;
+            /** Details */
+            details?: string[];
             encoding?: components["schemas"]["Encoding"] | null;
             /** Form */
             form: string;

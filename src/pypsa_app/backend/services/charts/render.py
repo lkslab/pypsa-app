@@ -85,7 +85,7 @@ def chart_lint(spec: ChartSpec, facet: str | None = None) -> ChartLint:
     x = enc.x if enc else None
     split = enc.series if enc else None
     names = {s.get("name", f"#{i}") for i, s in enumerate(series)}
-    notes = list(spec.notes)
+    notes = [*spec.notes, *spec.details]
     # faceted charts hold one grid per panel; a stacked sankey one title per panel
     grids, titles = spec.option.get("grid"), spec.option.get("title")
     panels = (

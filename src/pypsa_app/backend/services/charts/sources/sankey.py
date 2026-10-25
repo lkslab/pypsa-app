@@ -24,6 +24,11 @@ from pypsa_app.backend.services.charts.compilers.sankey import (
     sankey_panels,
 )
 from pypsa_app.backend.services.charts.profile import record_profile, refuse_undrawable
+from pypsa_app.backend.services.charts.quantity import (
+    display_unit,
+    format_quantity,
+    format_share,
+)
 from pypsa_app.backend.services.charts.sectors import sector_of, sector_rank
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.query import COMPONENTS
@@ -331,17 +336,20 @@ class SankeySource:
         # pypsa's energy balance (MW over hourly weightings).
         unit = unit or _ENERGY_UNIT
         notes: list[str] = []
+        details: list[str] = []
         if mass:
-            listed = ", ".join(f"{c} ({u})" for c, u in sorted(mass.items()))
-            notes.append(f"mass carriers left out, not energy: {listed}")
+            notes.append(_mass_note(mass))
         panels: list[Panel] = []
         for period, rows in buckets.items():
             if not rows:
                 notes.append(f"{period}: no energy flow in this period")
                 continue
-            edges, node_keys, panel_notes = _panel_edges(rows, params, unit)
+            edges, node_keys, panel_notes, panel_details = _panel_edges(
+                rows, params, unit
+            )
             prefix = f"{period}: " if period is not None else ""
             notes.extend(prefix + n for n in panel_notes)
+            details.extend(prefix + n for n in panel_details)
             panels.append((period or "", edges, node_keys))
         if params.period is not None:
             all_periods = ", ".join(str(p) for p in profile.periods)
@@ -371,17 +379,35 @@ class SankeySource:
             height=drawn.height,
             unit=unit,
             notes=[*notes, *loop_notes],
+            details=details,
             carriers=carrier_styles(records, carriers),
             data=ChartData(columns=columns, rows=data_rows),
         )
 
 
+def _count(n: int, noun: str) -> str:
+    """`n noun`, plural unless one."""
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def _mass_note(mass: dict[str, str]) -> str:
+    """The note on the bus carriers left out for counting mass, not energy."""
+    units = {display_unit(u) for u in mass.values()}
+    if len(units) == 1:
+        return (
+            f"left out, measured in {units.pop()} rather than energy: "
+            f"{', '.join(sorted(mass))}"
+        )
+    listed = ", ".join(f"{c} ({display_unit(u)})" for c, u in sorted(mass.items()))
+    return f"left out, measured in mass rather than energy: {listed}"
+
+
 def _panel_edges(
     rows: list[tuple[str, str, str, float]], params: SankeyQuery, unit: str
-) -> tuple[list[Edge], dict[str, tuple[str, str]], list[str]]:
-    """The edges of one period's `rows`, each node's colorKey, and the notes:
-    own flows renamed, own ports dropped, the focus applied, the smallest
-    flows pooled.
+) -> tuple[list[Edge], dict[str, tuple[str, str]], list[str], list[str]]:
+    """The edges of one period's `rows`, each node's colorKey, the notes a
+    reader needs (own flows renamed, the smallest flows pooled) and the
+    details only the agent does (own ports dropped, float noise).
     """
     own_flows = _own_flows(rows)
     bus_carriers = {b for _, _, b, _ in rows}
@@ -396,13 +422,14 @@ def _panel_edges(
     _sort_rows(rows)
     edges, raw, own_ports, (noise_count, noise_total) = _edges(rows, bus_carriers)
     notes: list[str] = []
+    details: list[str] = []
     if own_flows:
         notes.append(
-            f"{own_flows} flows of members without a carrier drawn as their "
-            "bus carrier's own supply or load"
+            f"{_count(own_flows, 'flow')} with no carrier of their own drawn as "
+            "the supply or load of the carrier they sit on"
         )
     if own_ports:
-        notes.append(
+        details.append(
             f"{own_ports} link flows on a bus carrier named like the link "
             "are the bus itself, not drawn"
         )
@@ -411,7 +438,7 @@ def _panel_edges(
         raise ChartRenderError(msg)
     pooling = _pool_small(edges, bus_carriers, params.threshold, raw)
     edges = pooling.edges
-    share = f"{params.threshold:.1%}"
+    share = format_share(params.threshold)
     if pooling.minor:
         names = ", ".join(pooling.minor[:_LISTED]) + (
             f" and {len(pooling.minor) - _LISTED} more"
@@ -419,23 +446,25 @@ def _panel_edges(
             else ""
         )
         notes.append(
-            f"{len(pooling.minor)} bus carriers under {share} of the largest "
-            f"folded into their neighbours' other: {names}"
+            f"{_count(len(pooling.minor), 'small carrier')}, each under {share} of the "
+            f"largest, folded into their neighbours' “other”: {names}"
         )
     if pooling.pooled:
         notes.append(
-            f"{pooling.pooled} flows under {share} of their bus carrier's flow "
-            f"pooled as other ({pooling.pooled_total:g} {unit})"
+            f"{_count(pooling.pooled, 'small flow')}, each under {share} of their "
+            f"carrier's total, pooled as “other” "
+            f"({format_quantity(pooling.pooled_total, unit)})"
         )
     if pooling.left_out:
         notes.append(
-            f"{pooling.left_out} flows under {share} of their bus carrier's flow "
-            f"left out, too small to pool ({pooling.left_out_total:g} {unit})"
+            f"{_count(pooling.left_out, 'small flow')} left out, too small to "
+            f"show even pooled ({format_quantity(pooling.left_out_total, unit)} "
+            "in all)"
         )
     if noise_count:
-        notes.append(
+        details.append(
             f"{noise_count} flows under {_NOISE:g} of the total flow left out "
-            f"({noise_total:g} {unit})"
+            f"({format_quantity(noise_total, unit)})"
         )
     keys: dict[str, tuple[str, str]] = {}
     for e in edges:
@@ -445,7 +474,7 @@ def _panel_edges(
                 if node in bus_carriers
                 else ("carrier", raw.get(node, node))
             )
-    return edges, keys, notes
+    return edges, keys, notes, details
 
 
 SOURCE = SankeySource()

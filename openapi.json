@@ -1987,6 +1987,13 @@
        }
       ]
      },
+     "details": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Details",
+      "type": "array"
+     },
      "encoding": {
       "anyOf": [
        {
