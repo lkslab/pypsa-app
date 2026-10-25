@@ -21,6 +21,7 @@ from pypsa_app.backend.schemas.charts import (
     CostTreemapQuery,
     DispatchQuery,
     EmissionsQuery,
+    PlantFleetQuery,
     PriceMapQuery,
     ResourceMapQuery,
     SankeyQuery,
@@ -175,6 +176,15 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             needs_networks=False,
         )
     },
+    "plant_fleet": {
+        "bar": FormRule(
+            "The existing power plants' capacity by fuel, in GW: every unit of "
+            "the countries in service by the workflow's own filter, the small "
+            "ones and the wind and solar parks included.",
+            0,
+            needs_networks=False,
+        )
+    },
 }
 
 _QUERY_MODELS: dict[Source, type[BaseModel]] = {
@@ -189,6 +199,7 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "emissions": EmissionsQuery,
     "resource_map": ResourceMapQuery,
     "price_map": PriceMapQuery,
+    "plant_fleet": PlantFleetQuery,
 }
 
 

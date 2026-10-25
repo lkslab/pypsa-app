@@ -79,7 +79,8 @@ FIRST_LOOK_SLUGS: Final[frozenset[str]] = frozenset(
 # `capacity_mix` is read through the annual energy flows until a capacity
 # plot exists.
 TOPIC_PLOT_SLUGS: Final[Mapping[str, tuple[str, ...]]] = {
-    "capacity_mix": ("02-annual-energy-flows",),
+    # Before a network exists the existing fleet stands in for its mix.
+    "capacity_mix": ("02-annual-energy-flows", "i07-capacity-by-fuel"),
     "compare_system_cost": ("06-cost-treemap",),
     "dispatch_weeks": ("04-energy-balance-week", "12-storage-dispatch"),
     "price_duration": ("09-price-duration-curve",),

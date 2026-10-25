@@ -181,8 +181,18 @@ def test_store_case_renders(case: InputCase, tmp_path: Path) -> None:
     definition = parse_definition(case.source, case.form, case.query, [])
     source = INPUTS[definition.source]
     query = source.query_model.model_validate(definition.query)
-    tiles = None if case.bare else SyntheticTileStore()
-    spec = source.render(definition.form, query, tmp_path, tiles=tiles).model_dump()
+    # only a map takes a tile store; a chart of the store's numbers has none
+    drawn = (
+        source.render(definition.form, query, tmp_path)
+        if case.source != "resource_map"
+        else source.render(
+            definition.form,
+            query,
+            tmp_path,
+            tiles=None if case.bare else SyntheticTileStore(),
+        )
+    )
+    spec = drawn.model_dump()
     payload = _check_spec(spec)
     out = os.environ.get("CHART_GALLERY_DIR")
     if out:
@@ -299,8 +309,12 @@ def test_sweep_catalogue_renders(
 
 def test_every_source_and_form_has_a_case() -> None:
     """Each `(source, form)` of the compatibility table renders a fixture
-    network, or the input fixture's run files."""
-    cases: list[GalleryCase | InputCase] = [*GALLERY_CASES, *INPUT_CASES]
+    network, the input fixture's run files or the synthetic dataset store."""
+    cases: list[GalleryCase | InputCase] = [
+        *GALLERY_CASES,
+        *INPUT_CASES,
+        *STORE_CASES,
+    ]
     assert {(c.source, c.form) for c in cases} == {
         (source, form) for source, forms in FORMS.items() for form in forms
     }

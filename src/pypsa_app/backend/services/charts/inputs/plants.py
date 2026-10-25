@@ -20,6 +20,7 @@ import pandas as pd
 from pyproj import Transformer
 
 from pypsa_app.backend.schemas.charts import CarrierStyle
+from pypsa_app.backend.services.charts.inputs.shapes import COUNTRY_NAMES
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
@@ -30,11 +31,13 @@ if TYPE_CHECKING:
 
 __all__ = [
     "KIND_STYLES",
+    "Fleet",
     "PlantGroup",
     "PlantPoint",
     "Survey",
     "cell_km",
     "min_mw",
+    "plant_countries",
     "plant_kind",
     "plants",
     "survey",
@@ -75,6 +78,8 @@ _FUELS: Final[dict[str, str]] = {
     "Waste": "waste",
     "Solar": "solar",
 }
+# powerplantmatching's country names that differ from the app's.
+_COUNTRY_ALIASES: Final = {"GB": "United Kingdom"}
 _SUMMED = frozenset({"onwind", "offwind", "solar"})
 # Per context zoom: the smallest unit drawn (MW), the cell the wind turbines
 # and solar parks are summed on (km, none at the continent), and the circle
@@ -118,6 +123,13 @@ class PlantGroup:
     capacity_mw: float
     square: bool = False
     opacity: float = 0.9
+
+
+def plant_countries(codes: Collection[str] | None) -> set[str] | None:
+    """powerplantmatching's names of the countries `codes`; None for none."""
+    if codes is None:
+        return None
+    return {_COUNTRY_ALIASES.get(c, COUNTRY_NAMES.get(c, c)) for c in codes}
 
 
 def plant_kind(fueltype: str, technology: str) -> str:
@@ -202,18 +214,6 @@ def _inside(frame: pd.DataFrame, window: Window) -> pd.Series:
     )
 
 
-def _fleet(frame: pd.DataFrame) -> list[tuple[str, float, int]]:
-    """Every unit of `frame` summed by plant kind, largest first: `(kind, MW,
-    units)`. Unlike the map it keeps the small units and the wind turbines
-    and solar parks a scale leaves out."""
-    totals = frame.groupby("kind")["Capacity"].agg(["sum", "size"])
-    totals = totals.sort_values("sum", ascending=False)
-    return [
-        (str(kind), round(float(row["sum"]), 1), int(row["size"]))
-        for kind, row in totals.iterrows()
-    ]
-
-
 def _plant_points(part: pd.DataFrame, zoom: int) -> list[PlantPoint]:
     a, b = _PLANT_RADIUS[max(z for z in _PLANT_RADIUS if z <= zoom)]
     points: list[PlantPoint] = []
@@ -281,17 +281,20 @@ def _summed_points(
 
 @dataclass(frozen=True)
 class Survey:
-    """The plants a map draws and the fleet they belong to."""
+    """The plants a map draws, and the MW the workflow's filter left out
+    (retired, not yet built)."""
 
     groups: list[PlantGroup]
-    fleet: list[tuple[str, float, int]]
-    """Every unit by kind, `(kind, MW, units)`, largest first: of the
-    countries when the map names them (wherever the unit stands), else of
-    the window."""
-    beyond_mw: float
-    """The fleet's MW outside the window (offshore farms past the frame)."""
     left_out_mw: float
-    """The MW the workflow's filter leaves out (retired, not yet built)."""
+
+
+@dataclass(frozen=True)
+class Fleet:
+    """Every unit by kind, `(kind, MW, units)`, largest first, and the MW the
+    workflow's filter left out."""
+
+    kinds: list[tuple[str, float, int]]
+    left_out_mw: float
 
 
 def plants(
@@ -311,17 +314,38 @@ def survey(
     countries: Collection[str] | None = None,
     query: str | None = None,
 ) -> Survey:
-    """The plant groups `plants` draws and the fleet they belong to, from one
-    read of the list; `query` is the workflow's `powerplants_filter`."""
+    """The plant groups `plants` draws; `query` is the workflow's
+    `powerplants_filter`."""
     frame, left_out = _read(path, countries, query)
-    inside = _inside(frame, window)
-    drawn = frame[inside]
+    drawn = frame[_inside(frame, window)]
     if drawn.empty:
         msg = "no plant of the list lies inside the window"
         raise ChartRenderError(msg)
-    counted = frame if countries is not None else drawn
-    beyond = float(frame.loc[~inside, "Capacity"].sum()) if countries else 0.0
-    return Survey(_groups(drawn, zoom), _fleet(counted), beyond, left_out)
+    return Survey(_groups(drawn, zoom), left_out)
+
+
+def fleet(
+    path: Path,
+    window: Window,
+    countries: Collection[str] | None = None,
+    query: str | None = None,
+) -> Fleet:
+    """The capacity by kind of `countries` wherever their units stand
+    (offshore farms past the land too), else of the window; `query` is the
+    workflow's `powerplants_filter`."""
+    frame, left_out = _read(path, countries, query)
+    if countries is None:
+        frame = frame[_inside(frame, window)]
+    if frame.empty:
+        msg = "no plant of the list stands in these countries"
+        raise ChartRenderError(msg)
+    totals = frame.groupby("kind")["Capacity"].agg(["sum", "size"])
+    totals = totals.sort_values("sum", ascending=False)
+    kinds = [
+        (str(kind), round(float(row["sum"]), 1), int(row["size"]))
+        for kind, row in totals.iterrows()
+    ]
+    return Fleet(kinds, left_out)
 
 
 def _groups(frame: pd.DataFrame, zoom: int) -> list[PlantGroup]:

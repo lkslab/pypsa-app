@@ -1618,7 +1618,8 @@
        "dispatch",
        "emissions",
        "resource_map",
-       "price_map"
+       "price_map",
+       "plant_fleet"
       ],
       "title": "Source",
       "type": "string"

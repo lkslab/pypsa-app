@@ -130,13 +130,18 @@ def test_the_planned_ledger_lists_every_input_plot(
         )
         .json()
     )
-    assert [r["plot"]["number"] for r in rows] == [1, 2, 3, 4, 5, 6]
+    assert [r["plot"]["number"] for r in rows] == [1, 2, 3, 4, 5, 6, 7]
     assert all(r["available"] for r in rows)
     assert all(r["plot"]["family"] == "inputs" for r in rows)
     grid = next(r for r in rows if r["plot"]["slug"] == GRID)
     assert grid["row_id"] == _row(session, GRID)
     assert grid["definition"]["query"]["window"] == {"countries": ["DE"]}
     assert grid["version"] == "osm:0.7"
+    # the capacity by fuel is a figure of its own, framed like the maps
+    fleet = next(r for r in rows if r["plot"]["slug"] == "i07-capacity-by-fuel")
+    assert fleet["definition"]["source"] == "plant_fleet"
+    assert fleet["definition"]["query"]["window"] == {"countries": ["DE"]}
+    assert fleet["version"] == "powerplants:0.8.1"
 
 
 def test_a_missing_dataset_is_named_and_its_fetch_queued(
@@ -233,7 +238,7 @@ def test_dispatch_moves_the_planned_board_reframed_on_the_run(
     assert [e.position for e in moved] == [0, 1]
     assert {e.title for e in moved} == {
         "The transmission grid today — Run 1",
-        "Existing power plants and capacity by fuel — Run 1, adjusted",
+        "Existing power plants — Run 1, adjusted",
     }
     assert planned.session_scope(db, project, session.id).kind == "run"  # type: ignore[union-attr]
 

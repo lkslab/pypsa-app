@@ -115,7 +115,8 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `projects | map`
   2. `charts`
-  3. `runs | networks | statistics`
+  3. `datasets`
+  4. `runs | networks | statistics`
 - Ignored imports:
   - `pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store`
   - `pypsa_app.backend.services.networks.store -> pypsa_app.backend.tasks.annotations`
@@ -155,7 +156,7 @@ PyPSA App
 The assistant loop for pypsa-app.
 
 - `artifact_tools.py`: Tools over the session's artifacts: the consultant's specs.yaml.
-- `board_parts.py`: The chat parts a board change adds to the assistant message: one `chart-ref` card per entry, for the `show_plots` tool and the figure ranker alike (lkslab/pypsa-app#495).
+- `board_parts.py`: The chat parts a board change adds to the assistant message: one `chart-ref` card per entry, for the `show_plots` tool and the figure ranker alike (lkslab/pypsa-app#495, #496).
 - `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
 - `cell_job.py`: The worker's `cell_run` runner: claim the run row, run its cells, persist them.
@@ -212,7 +213,7 @@ The assistant loop for pypsa-app.
 
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
-- `boards.py`: A project's Project report, its networks' chart ledgers and Results boards (lkslab/pypsa-app#495).
+- `boards.py`: A project's Project report, its chart ledgers and boards, and its planned run (lkslab/pypsa-app#495, #496).
 - `charts.py`: Charts: stateless renders of an inline definition over a project's networks.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
@@ -314,7 +315,7 @@ Pydantic schemas for API request/response models.
 - `artifacts.py`: Schemas for the agent artifacts: specs.yaml, bundle.yaml, and the session's authored files.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
-- `boards.py`: Board schemas: the chart ledger a project's networks offer, the Results board that holds the charts drawn for one network, and the agent's request to put a ledger row on it (lkslab/pypsa-app#495).
+- `boards.py`: Board schemas: the chart ledger a project offers, the boards that hold the charts drawn for one scope, and the agent's request to put a ledger row on one (lkslab/pypsa-app#495, #496).
 - `cache.py`: Cache response schemas
 - `charts.py`: Chart schemas: the render request and response, and the chart wire types.
 - `common.py`: Common response schemas shared across routes
@@ -355,7 +356,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `access.py`: The turn's own project access, resolved from its user rather than a request.
 - `artifacts.py`: Artifact service: specs.yaml and bundle.yaml, both session-dir files.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
-- `board_actions.py`: The agent's board actions: put ledger rows on a network's Results board.
+- `board_actions.py`: The agent's board actions: put ledger rows on their boards.
 - `bundle.py`: Turning a verified bundle into the study's run: one submission, one DAG.
 - `bundle_actions.py`: What a turn's bundle tools do to the session: stage, submit and preview its bundle.
 - `errors.py`: Agent-session errors shared across modules.
@@ -370,6 +371,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `network_data.py`: Statistics over the project's networks for the agent's network analyst.
+- `planned_run.py`: The scopes of the Inputs board: a study session's planned run and the run it becomes (lkslab/pypsa-app#496).
 - `results.py`: Result shapes the agent's session actions and tools return.
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `retitle.py`: The api's half of titling: which plan, if any, a turn's request carries.
@@ -405,20 +407,21 @@ The figure ranker's pure core: which result charts to show unasked, and when.
 - `questions.py`: Layer 1's questions: what the decision model is asked about the figure candidates, and the five levels an answer lands on. Pure.
 - `rank.py`: The ranker's orchestration: plan a decision (read, ask, score, gate), then commit what fired to the boards and the log (lkslab/pypsa-app#495).
 - `replay.py`: Replay the ranker over a recorded conversation and score its timing.
+- `rows.py`: A ledger row as the ranker's candidate input: the one place the ranker's pure core meets the ledger's row type (`read_plan_inputs` and the replay harness both convert through it).
 
 ### src/pypsa_app/backend/services/charts
 
 Charts as definitions (source, form, query, networks), drawn as ECharts options.
 
 - `aggregate.py`: One statistics query over one network, collapsed onto two grouping columns.
-- `board.py`: A network's Results board: the charts drawn for one network, in order.
+- `board.py`: Boards: the charts drawn for one scope, in order.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
 - `catalogue.py`: The plot catalogue: the thirteen result plots of #412 as data over the profile.
 - `definition.py`: A chart definition: which source draws which form of what query on which networks.
 - `directive.py`: The inline `::chart{...}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
-- `ledger.py`: The chart ledger: every catalogue plot over every ready network of a project, each row drawable or not with the catalogue's reason.
+- `ledger.py`: The chart ledger: every plot a scope can show, each row drawable or not with the reason.
 - `profile.py`: The record profile: what a network is, read once per record for every chart.
 - `quantity.py`: Amounts as a note prints them, the way the client's `format.ts` letters a chart: three significant digits, the unit's SI prefix moved with the magnitude (45,299,600 MWh reads 45.3 TWh), `t_co2` lettered "t CO₂". A unit no prefix moves (money, counts) takes a word step (2.5 bn EUR).
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
@@ -453,17 +456,20 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 
 Input sources: charts of the files a run reads, not of the networks it writes.
 
+- `catalogue.py`: The input plot catalogue: the figures of what a run starts from that the app can always draw, from its dataset store and no run (lkslab/pypsa-app#496).
 - `cells.py`: Weather-cell rasters of a run: the capacity factor and the land open to a technology, one value per 0.3° cutout cell inside a window.
 - `files.py`: Which run files each input layer reads, resolved inside the project workdir.
 - `forest.py`: The bundled forest mask: forests for a map context whose tiles have none.
 - `grid.py`: The grid a run starts from: the lines, DC links and substations of its base network, and the model bus each substation folds into.
 - `netcdf.py`: One reader at a time for a run's netCDF files.
 - `osm.py`: The map context of a window from OpenStreetMap: coast and water, forest, built-up land, rivers, roads, rail, borders and towns.
+- `plant_fleet.py`: The existing capacity by fuel: the plant map's companion in numbers.
 - `plants.py`: The existing power plants of a run, from its powerplantmatching list.
 - `profiles.py`: What each model region offers a renewable technology, as the model sees it.
 - `raster.py`: The eligibility grid of a run as an image pinned to a lon/lat window.
 - `resource_map.py`: The resource map: one input layer of a run drawn over its map context.
 - `shapes.py`: A run's shapes fitted to a map window: its countries, its model regions.
+- `windows.py`: Windows and ground for the input maps that need no run.
 
 ### src/pypsa_app/backend/services/charts/sources
 
@@ -479,6 +485,17 @@ Sources: one module per chart source, each exposing a `SOURCE` instance.
 - `price_map.py`: The `price_map` source: a network's electricity price per site on a map.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
 - `statistics.py`: The `statistics` source: any statistics query, drawn as one of six forms.
+
+### src/pypsa_app/backend/services/datasets
+
+The dataset store: raw pypsa-eur datasets the input plots read, kept by the app.
+
+- `errors.py`: The dataset store's refusals.
+- `fetch.py`: Fill the store with one dataset version.
+- `queue.py`: Queue fetches into the store as `sync_datasets` tasks, one per version.
+- `registry.py`: The datasets the app keeps, by their name in the fork's `data/versions.csv`.
+- `store.py`: The store's layout: one folder per dataset version and its manifest.
+- `versions.py`: The pinned fork's dataset table and defaults, read once per pin.
 
 ### src/pypsa_app/backend/services/map
 
@@ -580,7 +597,7 @@ Background work: the short task bodies and the job bodies of tasks and runs.
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating, prune finished jobs.
 - `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
-- `short_tasks.py`: The six short task bodies: clone, upload, upload from URL, convert, annotate, seed_figures.
+- `short_tasks.py`: The seven short task bodies: clone, upload, upload from URL, convert, annotate, seed_figures, sync_datasets.
 - `task_job.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
 - `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
 
@@ -714,6 +731,7 @@ Statistics over stored network records, free of the app, the agent and any web s
 - `admin`: The admin domain's public surface is the page. The admin dialogs and confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `assistant`: The assistant domain's public surface is the project workspace's chat panel, plus the naming of the knowledge documents its Context tab opens as tabs. `NewChatComposer` is not re-exported, its one cross-feature caller lazy-imports it directly for its own code-split chunk, the sanctioned barrel exception. `useFirstChatHandoff` lives under `stores/first-chat-handoff` instead of here for the same reason, so this barrel's static import doesn't drag that chunk into the gate's entry bundle.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
+- `boards`: Boards (lkslab/pypsa-app#495, #496): the view a network's Results section and a run's or planned run's Inputs section share, and the strings the chat shares with it.
 - `changes`: The changes domain's public surface is the pieces other domains embed.
 - `charts`: Charts as inline definitions, drawn live. `ChartView` renders a definition for a project (`useChartRender` posts it to the stateless render route, binding the spec for the theme and width), `parseChartAttrs` and `parseChartDirective` convert between a definition and its `::chart{...}` directive.
 - `feedback`: The feedback domain's public surface: the turn thumbs, embedded in ChatMessage's action row, and the admin Feedback tab, embedded in AdminPage like every other resource tab. The Send-feedback dialog is reached only through the shell's own dynamic import() instead, so that lazy chunk keeps splitting.

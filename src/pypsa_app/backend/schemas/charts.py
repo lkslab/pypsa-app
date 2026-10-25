@@ -51,6 +51,7 @@ Source = Literal[
     "emissions",
     "resource_map",
     "price_map",
+    "plant_fleet",
 ]
 
 
@@ -237,7 +238,8 @@ class ResourceMapQuery(BaseModel):
             "from the app's dataset store and leave `run` empty: built_up, the "
             "CORINE urban and industrial land; cell_capacity_factor, the mean "
             "capacity factor of `tech` per weather cell of the `cutout`; "
-            "existing_plants, every plant of the powerplantmatching list; "
+            "existing_plants, the powerplantmatching list's plants in service "
+            "(the workflow's powerplants_filter); "
             "existing_grid, the prebuilt OpenStreetMap transmission grid."
         )
     )
@@ -276,13 +278,17 @@ class ResourceMapQuery(BaseModel):
         "(europe-2013-sarah3-era5, europe-2018-era5, ...); unset takes the "
         "workflow's default.",
     )
-    panels: list[Literal["fleet"]] = Field(
-        default_factory=list,
-        max_length=1,
-        description="existing_plants and power_plants only: charts beside the "
-        "map; fleet adds the capacity by fuel of every unit in the frame (the "
-        "small units and the wind and solar the map leaves out included). An "
-        "empty list draws the map alone.",
+
+
+class PlantFleetQuery(BaseModel):
+    """Which countries' existing capacity to count."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    window: WindowBox | WindowRegion | WindowCountries | None = Field(
+        default=None,
+        description="Whose plants: a list of countries, a country (region) or "
+        "a bbox; unset counts the fork's default countries.",
     )
 
 

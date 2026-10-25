@@ -1,8 +1,9 @@
-"""The input plot catalogue: the maps of what a run starts from that the app
-can always draw, from its dataset store and no run (lkslab/pypsa-app#496).
+"""The input plot catalogue: the figures of what a run starts from that the
+app can always draw, from its dataset store and no run (lkslab/pypsa-app#496).
 
-Each plot is one store-backed `resource_map` layer, framed on the countries a
-study talks about (or the fork's default countries while none are settled).
+Each plot is one store-backed `resource_map` layer, or the `plant_fleet` bars
+beside the plant map, framed on the countries a study talks about (or the
+fork's default countries while none are settled).
 Its role sentence says what the plot answers, for the ranker and the agent;
 they are written for scoping, when a reader is choosing what to model. The
 slugs start with `i` so a ledger row id names its family on its own.
@@ -27,7 +28,8 @@ __all__ = ["INPUT_PLOTS", "InputPlot", "input_definition", "input_plot"]
 @dataclass(frozen=True)
 class InputPlot:
     """One input plot: its number, slug, name and role, and the layer (and
-    technology) it draws."""
+    technology) it draws; `source` names the chart source when it is not the
+    map of that layer."""
 
     number: int
     slug: str
@@ -35,7 +37,7 @@ class InputPlot:
     role: str
     layer: str
     tech: str | None = None
-    panels: tuple[str, ...] = ()
+    source: str = "resource_map"
 
     @property
     def dataset(self) -> str:
@@ -81,12 +83,10 @@ INPUT_PLOTS: Final = (
     InputPlot(
         5,
         "i05-existing-power-plants",
-        "Existing power plants and capacity by fuel",
+        "Existing power plants",
         "Which power plants stand today in the countries under discussion, by "
-        "fuel and size, and how much of each fuel there is: the fleet the "
-        "model starts from.",
+        "fuel and size: the fleet the model starts from.",
         "existing_plants",
-        panels=("fleet",),
     ),
     InputPlot(
         6,
@@ -95,6 +95,16 @@ INPUT_PLOTS: Final = (
         "Which high-voltage lines, DC links and substations connect the "
         "countries under discussion today.",
         "existing_grid",
+    ),
+    InputPlot(
+        7,
+        "i07-capacity-by-fuel",
+        "Existing capacity by fuel",
+        "How much capacity of each fuel the countries under discussion have "
+        "today, the small units and the wind and solar parks included: the "
+        "fleet the model starts from, in numbers.",
+        "existing_plants",
+        source="plant_fleet",
     ),
 )
 
@@ -109,13 +119,16 @@ def input_definition(
 ) -> ChartDefinition:
     """The plot's chart, framed on `countries` (None: the fork's default
     countries) and, for a weather-cell plot, read from `cutout`."""
+    window = {"countries": [c.upper() for c in countries]} if countries else None
+    if plot.source == "plant_fleet":
+        return parse_definition(
+            "plant_fleet", "bar", {"window": window} if window else {}, []
+        )
     query: dict[str, Any] = {"layer": plot.layer}
     if plot.tech is not None:
         query["tech"] = plot.tech
-    if plot.panels:
-        query["panels"] = list(plot.panels)
-    if countries:
-        query["window"] = {"countries": [c.upper() for c in countries]}
+    if window:
+        query["window"] = window
     if cutout and plot.layer == "cell_capacity_factor":
         query["cutout"] = cutout
     return parse_definition("resource_map", "map", query, [])

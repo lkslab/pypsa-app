@@ -1350,65 +1350,6 @@ describe("fitMapHeight", () => {
   })
 })
 
-describe("fitSidePanel", () => {
-  // as the backend's attach_panel leaves it: the frame's right edge holds the
-  // 240 px panel and its 24 px gap beside the 8 px pad
-  const withPanel = (aspect = 1) =>
-    spec({
-      option: {
-        windowAspect: aspect,
-        frame: { top: 8, bottom: 8, left: 8, right: 272 },
-        geo: [{ map: "land", left: 8, right: 272, top: 8, bottom: 8 }],
-        grid: [{ right: 44, width: 204, top: 36, height: 88, containLabel: true }],
-        xAxis: [{ type: "value", name: "GW", gridIndex: 0 }],
-        yAxis: [{ type: "category", data: ["gas"], inverse: true, gridIndex: 0 }],
-        title: [{ text: "Capacity by fuel", role: "panelTitle", right: 8, top: 8 }],
-        series: [{ type: "bar", data: [{ name: "gas", value: 32 }], xAxisIndex: 0, yAxisIndex: 0 }],
-        panel: { width: 240, gap: 24, height: 172, sideHeight: 160, plotPx: 88, minMap: 420, titlePx: 28, labelRoom: 36 },
-      },
-      datasets: {},
-      maps: { land: { type: "FeatureCollection", features: [] } },
-      height: 300,
-    })
-  const style = { colorFor: () => undefined, nameFor: (n: string) => n }
-
-  it("keeps the panel right of a map that still gets its room", () => {
-    const bound = bindFigure(withPanel(), style, { width: 1000 })
-    const option = bound.option as Record<string, unknown> & {
-      geo: Array<{ right: number }>
-      grid: Array<{ height: number }>
-      title: Array<{ left?: number; right?: number }>
-    }
-    expect(option.panel).toBeUndefined()
-    expect(option.geo[0].right).toBe(272)
-    expect(option.grid[0].height).toBe(88) // a row per bar, not the map's height
-    expect(option.title[0].left).toBe(1000 - 8 - 240)
-    expect(bound.height).toBe(Math.round((1000 - 280) * 1 + 16))
-  })
-
-  it("moves the panel under the map on a narrow card and grows it by the panel", () => {
-    const bound = bindFigure(withPanel(), style, { width: 400 })
-    const option = bound.option as Record<string, unknown> & {
-      geo: Array<{ right: number; bottom: number }>
-      grid: Array<{ left: number; right: number; top: number; height: number; bottom?: number; width?: number }>
-      title: Array<{ left: number; top: number }>
-    }
-    const plot = 400 - 16
-    expect(option.geo[0]).toMatchObject({ right: 8, bottom: 8 + 172 })
-    expect(option.title[0]).toMatchObject({ left: 8, top: 8 + plot + 8 + 24 })
-    expect(option.grid[0]).toMatchObject({ left: 8, right: 8 + 36, top: 8 + plot + 8 + 24 + 28, height: 88 })
-    expect(option.grid[0].width).toBeUndefined()
-    expect(bound.height).toBe(Math.round(plot + 16 + 172))
-  })
-
-  it("moves the panel under a map lower than the panel", () => {
-    // a wide window: 720 px across but only 100 px high, the panel needs 160
-    const bound = bindFigure(withPanel(100 / 720), style, { width: 1000 })
-    const option = bound.option as Record<string, unknown> & { geo: Array<{ right: number }> }
-    expect(option.geo[0].right).toBe(8)
-  })
-})
-
 describe("bindFigure resource map overlays", () => {
   const theme = {
     categorical: ["#111111"],

@@ -275,7 +275,7 @@ def _reframe(
 ) -> ChartDefinition:
     """An input map re-framed on a run's countries (and, for a weather-cell
     map, its cutout); a map the user framed on a box or region is kept."""
-    if definition.source != "resource_map":
+    if definition.source not in ("resource_map", "plant_fleet"):
         return definition
     window = definition.query.get("window")
     if window is not None and not (isinstance(window, dict) and "countries" in window):
