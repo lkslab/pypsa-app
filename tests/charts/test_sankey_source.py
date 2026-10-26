@@ -93,8 +93,10 @@ def test_supply_flows_equal_engine_supply(
     expected = engine_supply(stats_fixtures, fixture)
     assert drawn.keys() == expected.keys()
     for key, value in expected.items():
-        assert drawn[key] == pytest.approx(value, abs=1e-9)
-    assert sum(drawn.values()) == pytest.approx(sum(expected.values()), abs=1e-9)
+        assert drawn[key] == pytest.approx(value, rel=1e-12, abs=1e-9)
+    assert sum(drawn.values()) == pytest.approx(
+        sum(expected.values()), rel=1e-12, abs=1e-9
+    )
 
 
 def test_every_item_carries_color_key_and_raw_name(

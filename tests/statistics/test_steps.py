@@ -187,8 +187,10 @@ def test_system_cost_puts_capex_and_fom_in_the_first_bucket(
     first = extra["step"].min()
     assert (extra[extra["step"] > first]["value"].abs() < 1e-6).all()
     early = extra[extra["step"] == first].set_index(keys)["value"]
+    # A zero static cost is the difference of two equal opex sums, so it
+    # carries their rounding: the same 1e-6 floor as the later buckets.
     assert early.reindex(static.index, fill_value=0.0).to_numpy() == pytest.approx(
-        static.to_numpy()
+        static.to_numpy(), abs=1e-6
     )
 
 

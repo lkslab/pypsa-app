@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 from tests.statistics.cases import CASES
 from tests.statistics.divergences import _ISSUES, DIVERGENCES, Divergence, registered
@@ -53,7 +52,7 @@ def test_engine_value_is_documented(
     query = StatisticsQuery(
         metric=entry.metric, networks=fixture.networks, **entry.query
     )
-    entry.documented(compute_statistics(query, fixture.records), fixture)
+    entry.documented(stats_fixtures.compute(query, fixture), fixture)
 
 
 @pytest.mark.parametrize("entry", DIVERGENCES, ids=lambda d: d.slug)
@@ -67,7 +66,7 @@ def test_pypsa_still_differs(entry: Divergence, stats_fixtures: FixtureStore) ->
         expected = pypsa_statistics(query, fixture)
     except Exception:  # noqa: BLE001 - pypsa still raising is what the entry records
         return
-    ours = compute_statistics(query, fixture.records)
+    ours = stats_fixtures.compute(query, fixture)
     assert parity_failure(ours, expected) is not None, (
         f"pypsa now agrees on {entry.slug}; drop the divergence"
     )

@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import uuid
 import warnings
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,10 +21,14 @@ import pandas as pd
 import pypsa
 
 from pypsa_app.backend.workdir.record import write_network_record
+from recordstats.engine import compute_on_record, compute_statistics
+from recordstats.views import RecordSQL, record_sql
 from tests.helpers.networks import example_network, solved
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from recordstats.query import StatisticsFrame, StatisticsQuery
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EUR_VALIDATOR = REPO_ROOT / "scripts" / "seed-networks" / "eur-validation-run.nc"
@@ -529,12 +534,33 @@ class FixtureStore:
     def __init__(self, root: Path) -> None:
         self.root = root
         self._built: dict[str, Fixture] = {}
+        self._open = ExitStack()
+        self._sql: dict[Path, RecordSQL] = {}
 
     def get(self, name: str) -> Fixture:
         """The fixture `name`, solved and written on first use."""
         if name not in self._built:
             self._built[name] = self._build(name)
         return self._built[name]
+
+    def sql(self, member: Member) -> RecordSQL:
+        """`member`'s record, opened once, so its static frames are read once."""
+        if member.record not in self._sql:
+            self._sql[member.record] = self._open.enter_context(
+                record_sql(member.record)
+            )
+        return self._sql[member.record]
+
+    def compute(self, query: StatisticsQuery, fixture: Fixture) -> StatisticsFrame:
+        """The engine's answer to `query`, a one-member fixture on its shared open."""
+        if len(fixture.members) == 1:
+            return compute_on_record(query, self.sql(fixture.members[0]))
+        return compute_statistics(query, fixture.records)
+
+    def close(self) -> None:
+        """Close every record `sql` opened."""
+        self._open.close()
+        self._sql.clear()
 
     def _build(self, name: str) -> Fixture:
         _quiet()

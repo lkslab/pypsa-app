@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from recordstats.engine import compute_statistics
 from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
 from recordstats.vocabulary import StatisticsFilters
@@ -46,8 +45,8 @@ def test_parity(case: Case, stats_fixtures: FixtureStore) -> None:
         expected = pypsa_statistics(query, fixture)
     except Exception:  # noqa: BLE001 - pypsa raising is the expectation, below
         with pytest.raises(StatisticsQueryError):
-            compute_statistics(query, fixture.records)
+            stats_fixtures.compute(query, fixture)
         return
-    ours = compute_statistics(query, fixture.records)
+    ours = stats_fixtures.compute(query, fixture)
     failure = parity_failure(ours, expected)
     assert failure is None, failure
