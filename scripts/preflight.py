@@ -993,6 +993,125 @@ def check_locks(ctx: Ctx, data_dir: Path) -> None:
     )
 
 
+# pixi's own installer puts the binary here; a desktop launcher's PATH often
+# lacks it, and the dry run then dies with a bare errno (lkslab/pypsa-app#506).
+HOME_PIXI = Path.home() / ".pixi" / "bin" / "pixi"
+PIXI_ENV_MARKER = Path(".pixi") / "envs" / "default" / "bin" / "snakemake"
+
+
+def pixi_setting(dotenv: dict[str, str], environ: dict[str, str]) -> str:
+    """The `pixi_path` setting as the instance will read it: env, then `.env`."""
+    return environ.get("PIXI_PATH") or dotenv.get("PIXI_PATH") or "pixi"
+
+
+def executable_on(name: str, path_value: str) -> str | None:
+    """Where `name` resolves on the PATH string `path_value`, or None.
+
+    A name with a directory part is itself, when executable: the setting
+    bypasses PATH then, as the app does."""
+    if os.sep in name:
+        return name if os.access(name, os.X_OK) else None
+    for entry in path_value.split(os.pathsep):
+        candidate = Path(entry) / name if entry else None
+        if candidate and candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def process_path(pid: int) -> str | None:
+    """The PATH a running process was started with, from /proc; None where
+    that is unreadable (macOS, or a process of another user)."""
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return None
+    for entry in raw.split(b"\0"):
+        if entry.startswith(b"PATH="):
+            return entry[len(b"PATH=") :].decode(errors="replace")
+    return None
+
+
+def pixi_env_installed(project_dir: Path) -> bool:
+    """Has `pixi install` run in this checkout (the dry run's first call
+    otherwise installs the whole environment, minutes and gigabytes)."""
+    return (project_dir / PIXI_ENV_MARKER).is_file()
+
+
+def check_pixi(
+    ctx: Ctx,
+    data_dir: Path,
+    instances: list[Instance],
+    launch_env: dict[str, str],
+    pixi_path: str,
+    environ: dict[str, str],
+) -> None:
+    fix_path = (
+        f"start it with {HOME_PIXI.parent} on PATH (a PATH=... entry in launch.json)"
+    )
+    found = executable_on(pixi_path, environ.get("PATH", ""))
+    if found is None and os.sep not in pixi_path and os.access(HOME_PIXI, os.X_OK):
+        found = str(HOME_PIXI)
+    ctx.add(
+        "instance",
+        "pixi binary",
+        OK if found else BLOCK,
+        f"{pixi_path!r} on PATH or at {HOME_PIXI}",
+        found or "not found",
+        "" if found else "install pixi (pixi.sh) or set PIXI_PATH to its full path",
+    )
+
+    mine = [
+        i
+        for i in instances
+        if i.data_dir and i.data_dir.resolve() == data_dir.resolve()
+    ]
+    if mine:
+        pid = mine[0].pid
+        path = process_path(pid)
+        on_path = executable_on(pixi_path, path) if path is not None else None
+        if path is None:
+            status, actual, fix = WARN, f"pid {pid}: PATH unreadable", ""
+        elif on_path:
+            status, actual, fix = OK, f"pid {pid}: {on_path}", ""
+        else:
+            status, fix = BLOCK, fix_path
+            actual = f"pid {pid}: not on its PATH ({path})"
+    elif "PATH" in launch_env:
+        on_launch = executable_on(pixi_path, launch_env["PATH"])
+        status = OK if on_launch else BLOCK
+        actual = f"launch entry: {on_launch or 'not on its PATH'}"
+        fix = "" if on_launch else fix_path
+    else:
+        status = WARN
+        actual = "none running; the launch entry sets no PATH"
+        fix = fix_path
+    ctx.add(
+        "instance",
+        "pixi on the instance's PATH",
+        status,
+        f"{pixi_path!r} resolves from the PATH the app process spawns with",
+        actual,
+        fix,
+    )
+
+    projects = sorted(p.parent for p in (data_dir / "projects").glob("*/pixi.lock"))
+    missing = [p for p in projects if not pixi_env_installed(p)]
+    ctx.add(
+        "instance",
+        "project pixi envs",
+        WARN if missing else OK,
+        "every project checkout with a pixi.lock has .pixi/envs/default installed",
+        f"{len(projects) - len(missing)} of {len(projects)} installed"
+        if projects
+        else "no project checkouts",
+        ""
+        if not missing
+        else "first dry run installs it (minutes, gigabytes, inside the 900 s "
+        f"dry-run timeout); pre-install: cd {missing[0]} && pixi install --locked"
+        + (f" (and {len(missing) - 1} more)" if len(missing) > 1 else ""),
+    )
+
+
 def check_running(
     ctx: Ctx, data_dir: Path, port: int | None, instances: list[Instance]
 ) -> None:
@@ -1186,15 +1305,20 @@ def run(args: argparse.Namespace) -> list[Check]:
     check_dotenv(ctx, dotenv)
     data_dir: Path | None = Path(args.data_dir).expanduser() if args.data_dir else None
     port: int | None = None
+    launch_env: dict[str, str] = {}
     if args.launch:
-        data_dir, port, _env = launch_entry(LAUNCH_JSON, args.launch)
+        data_dir, port, launch_env = launch_entry(LAUNCH_JSON, args.launch)
     if data_dir is not None:
         instances = running_instances()
+        environ = dict(os.environ)
         check_revision(ctx, data_dir)
         check_provider(ctx, data_dir, Path(args.from_data_dir).expanduser())
         check_backends(ctx, data_dir)
         check_datasets(ctx, data_dir)
         check_locks(ctx, data_dir)
+        check_pixi(
+            ctx, data_dir, instances, launch_env, pixi_setting(dotenv, environ), environ
+        )
         check_running(ctx, data_dir, port, instances)
     if args.sim:
         check_sim(ctx, dict(os.environ))

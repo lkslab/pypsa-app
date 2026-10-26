@@ -31,8 +31,10 @@ from scripts.preflight import (
     bundle_is_fresh,
     check_backends,
     check_knowledge_anchor,
+    check_pixi,
     check_sim,
     compare_revision,
+    executable_on,
     head_revision,
     knowledge_root,
     launch_entry,
@@ -40,6 +42,9 @@ from scripts.preflight import (
     parse_eur_anchor,
     parse_ps,
     pin_trio,
+    pixi_env_installed,
+    pixi_setting,
+    process_path,
     provider_state,
     read_dotenv,
     scan_foreign_anchors,
@@ -234,6 +239,76 @@ def _ctx(tmp_path: Path) -> Ctx:
         head_revision=None,
         installed_pypsa=None,
     )
+
+
+def _fake_binary(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n")
+    path.chmod(0o755)
+    return path
+
+
+def test_executable_on_walks_the_path_string(tmp_path: Path) -> None:
+    binary = _fake_binary(tmp_path / "bin" / "pixi")
+    (tmp_path / "empty").mkdir()
+    path_value = os.pathsep.join([str(tmp_path / "empty"), "", str(tmp_path / "bin")])
+
+    assert executable_on("pixi", path_value) == str(binary)
+    assert executable_on("pixi", str(tmp_path / "empty")) is None
+    # A full path is the setting bypassing PATH, as the app does.
+    assert executable_on(str(binary), "") == str(binary)
+    assert executable_on(str(tmp_path / "absent"), "") is None
+
+
+def test_pixi_setting_prefers_the_environment() -> None:
+    assert pixi_setting({}, {}) == "pixi"
+    assert pixi_setting({"PIXI_PATH": "/opt/pixi"}, {}) == "/opt/pixi"
+    both = pixi_setting({"PIXI_PATH": "/opt/pixi"}, {"PIXI_PATH": "/env/pixi"})
+    assert both == "/env/pixi"
+
+
+@pytest.mark.skipif(not Path("/proc/self/environ").exists(), reason="/proc only")
+def test_process_path_reads_a_live_process() -> None:
+    assert process_path(os.getpid()) == os.environ.get("PATH")
+    assert process_path(2**22 + 12345) is None
+
+
+def test_pixi_env_installed_looks_for_snakemake(tmp_path: Path) -> None:
+    assert not pixi_env_installed(tmp_path)
+    _fake_binary(tmp_path / ".pixi" / "envs" / "default" / "bin" / "snakemake")
+    assert pixi_env_installed(tmp_path)
+
+
+def test_check_pixi_rows(tmp_path: Path) -> None:
+    binary = _fake_binary(tmp_path / "bin" / "pixi")
+    installed = tmp_path / "projects" / "a"
+    (installed / ".pixi").mkdir(parents=True)
+    (installed / "pixi.lock").write_text("")
+    _fake_binary(installed / ".pixi" / "envs" / "default" / "bin" / "snakemake")
+    bare = tmp_path / "projects" / "b"
+    bare.mkdir()
+    (bare / "pixi.lock").write_text("")
+    environ = {"PATH": str(tmp_path / "bin")}
+
+    ctx = _ctx(tmp_path)
+    check_pixi(ctx, tmp_path, [], {"PATH": "/nowhere"}, "pixi", environ)
+    rows = {c.name: c for c in ctx.checks}
+    assert (rows["pixi binary"].status, rows["pixi binary"].actual) == (OK, str(binary))
+    assert rows["pixi on the instance's PATH"].status == BLOCK
+    assert rows["project pixi envs"].status == WARN
+    assert rows["project pixi envs"].actual == "1 of 2 installed"
+    assert str(bare) in rows["project pixi envs"].fix
+
+    ctx = _ctx(tmp_path)
+    check_pixi(ctx, tmp_path, [], {"PATH": str(tmp_path / "bin")}, "pixi", environ)
+    rows = {c.name: c for c in ctx.checks}
+    assert rows["pixi on the instance's PATH"].status == OK
+
+    ctx = _ctx(tmp_path)
+    check_pixi(ctx, tmp_path, [], {}, "pixi", {"PATH": "/nowhere"})
+    rows = {c.name: c for c in ctx.checks}
+    assert rows["pixi binary"].status in (OK, BLOCK)  # the real ~/.pixi decides
+    assert rows["pixi on the instance's PATH"].status == WARN
 
 
 @pytest.mark.parametrize(
