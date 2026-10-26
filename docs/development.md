@@ -66,7 +66,9 @@ before trusting the row.
 `ghcr.io/lkslab/pypsa-app` on every PR that can change it and on `main`. A reconciler in the
 separate infra repo watches those tags and deploys each open PR to `pr-<n>.dev.pypsa.org`, stacking
 `compose/compose.yaml` + `compose/compose.test.yaml` + `compose/compose.preview.yaml` (image-run
-topology: pulls the tag instead of building, no host ports, routed through the VM's traefik).
+topology: pulls the tag instead of building, no host ports, routed through the VM's traefik). Fork and
+dependabot PRs get a read-only token, so their run builds the image without pushing and they get
+no preview.
 
 The persistent `dev.pypsa.org` adds `compose/compose.dev.yaml` on top and tracks `:main`, plus
 `compose/compose.preview-sandbox.yaml`: the image-run counterpart of `compose.microvm.yaml` (the
