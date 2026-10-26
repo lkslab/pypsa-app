@@ -33,6 +33,7 @@ __all__ = [
     "focus_for",
     "store_ground",
     "store_window",
+    "table_countries",
 ]
 
 # The fork's default `countries` (config.default.yaml, checked by a test
@@ -129,6 +130,25 @@ def focus_for(window: WindowBox | WindowRegion | WindowCountries | None) -> Focu
     if isinstance(window, WindowBox):
         return Focus(None)
     return Focus(EUROPE)
+
+
+def table_countries(
+    window: WindowBox | WindowRegion | WindowCountries | None,
+) -> tuple[tuple[str, ...], str]:
+    """The countries a country table sums for a window, and their label: the
+    focus countries, or for a bbox every country it touches."""
+    focus = focus_for(window)
+    if focus.codes is not None:
+        return focus.codes, focus.label
+    assert isinstance(window, WindowBox)  # noqa: S101 - the one window without codes
+    box = shapely.box(*window.bbox)
+    codes = tuple(
+        sorted(c for c, g in _countries().items() if shapely.intersects(g, box))
+    )
+    if not codes:
+        msg = "the bbox touches no country"
+        raise ChartRenderError(msg)
+    return codes, ", ".join(codes)
 
 
 def store_window(

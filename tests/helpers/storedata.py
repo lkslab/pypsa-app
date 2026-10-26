@@ -11,7 +11,11 @@ straight segment then), a German-Danish 400 kV line, a Danish-only line and a
 DC link to Sweden, its lengths in metres; the capacity factor per cell rises
 from west to east onshore and is flat at sea; the NUTS3 regions are boxes,
 four in Germany (Hamburg the densest, one without a figure), two in Denmark
-and one in Sweden.
+and one in Sweden. The district heating areas are two boxes in Germany (the
+Hamburg one the denser) and one in Denmark; the rock under Germany warms by
+30 °C a km and from east to west (the Rhine side the hottest); the energy
+balances and the emission history hold Germany and France (Great Britain's
+emissions stop in 2018, as the EEA's newer releases have no UK).
 """
 
 from __future__ import annotations
@@ -27,15 +31,21 @@ import xarray as xr
 from pyproj import Transformer
 
 from tests.helpers.datasets import (
+    BALANCE_VERSION,
+    DH_VERSION,
+    EMISSION_VERSION,
     INDUSTRY_VERSION,
     NUTS3_VERSION,
+    TEMPERATURE_VERSION,
     seed_pinned,
     write_dataset,
 )
 from tests.helpers.rundata import PLANTS, XS, YS
 
 __all__ = [
+    "BALANCE_ROWS",
     "CUTOUT",
+    "DH_AREAS",
     "DK_PLANTS",
     "FOREST_AT",
     "KIEL",
@@ -247,6 +257,97 @@ DE,unclassified combustion,1,200000
 """
 
 
+# District heating areas: (id, country, demand GWh, box).
+DH_AREAS = (
+    (1, "DE", 4000.0, (9.9, 53.5, 10.1, 53.6)),
+    (2, "DE", 300.0, (10.0, 54.25, 10.2, 54.35)),
+    (3, "DK", 2500.0, (12.4, 55.6, 12.7, 55.75)),
+)
+DH_SHARES = """\
+country,share to satisfy heat demand (residential) in percent,capacity[MWth]
+DE,14,49000
+DK,64,26000
+"""
+
+
+def _dh_areas() -> bytes:
+    frame = gpd.GeoDataFrame(
+        {
+            "area_id": [a[0] for a in DH_AREAS],
+            "country": [a[1] for a in DH_AREAS],
+            "demand_gwh": [a[2] for a in DH_AREAS],
+        },
+        geometry=[shapely.box(*a[3]) for a in DH_AREAS],
+        crs="EPSG:4326",
+    )
+    frame["area_km2"] = frame.geometry.to_crs("EPSG:3035").area / 1e6
+    frame["density"] = frame["demand_gwh"] / frame["area_km2"]
+    return frame.to_json().encode()
+
+
+def _temperature(folder: Path) -> Path:
+    lons = np.round(np.arange(5.0, 15.05, 0.1), 3)
+    lats = np.round(np.arange(47.0, 55.05, 0.1), 3)
+    lon, _lat = np.meshgrid(lons, lats)
+    depths = [2, 3, 5]
+    values = np.stack([20 + 30 * d + 3 * (15 - lon) for d in depths])
+    path = folder / "geothermal_temperature.nc"
+    xr.DataArray(
+        values.astype("float32"),
+        coords={"depth_km": depths, "lat": lats, "lon": lons},
+        dims=("depth_km", "lat", "lon"),
+        name="temperature",
+    ).to_dataset().to_netcdf(path)
+    return path
+
+
+# Final energy use, TWh: (country, sector, carrier, 2023, 2024).
+BALANCE_ROWS = (
+    ("DE", "Industry", "Electricity", 200.0, 190.0),
+    ("DE", "Industry", "Natural gas", 220.0, 210.0),
+    ("DE", "Households", "Natural gas", 250.0, 240.0),
+    ("DE", "Households", "Electricity", 130.0, 128.0),
+    ("DE", "Households", "Heat", 50.0, 52.0),
+    ("DE", "Road transport", "Oil", 560.0, 550.0),
+    ("FR", "Industry", "Electricity", 110.0, 112.0),
+    ("FR", "Households", "Electricity", 150.0, 155.0),
+    ("FR", "Road transport", "Oil", 450.0, 440.0),
+)
+
+
+def _balances() -> bytes:
+    rows = [
+        (c, year, sector, carrier, twh)
+        for c, sector, carrier, *values in BALANCE_ROWS
+        for year, twh in zip((2023, 2024), values, strict=True)
+    ]
+    frame = pd.DataFrame(rows, columns=["country", "year", "sector", "carrier", "twh"])
+    return frame.to_csv(index=False).encode()
+
+
+def _emissions() -> bytes:
+    rows = []
+    for country, scale, last in (
+        ("DE", 1.0, 2024),
+        ("FR", 0.4, 2024),
+        ("GB", 0.6, 2018),
+    ):
+        for year in range(1990, last + 1):
+            fall = 1 - 0.015 * (year - 1990)
+            for gas, share in (("ghg", 1.0), ("co2", 0.85)):
+                for sector, mt in (
+                    ("Energy industries", 400.0),
+                    ("Transport", 160.0),
+                    ("Agriculture", 70.0),
+                ):
+                    rows.append((country, year, gas, sector, mt * scale * fall * share))
+                lulucf = 20.0 if country == "DE" else -30.0
+                rows.append((country, year, gas, "LULUCF", lulucf * scale))
+                rows.append((country, year, gas, "International aviation", 30 * scale))
+    frame = pd.DataFrame(rows, columns=["country", "year", "gas", "sector", "mt"])
+    return frame.to_csv(index=False).encode()
+
+
 def write_demo_store() -> None:
     """Seed the pinned files and write one version of every kept dataset."""
     seed_pinned()
@@ -260,6 +361,12 @@ def write_demo_store() -> None:
         paths = [_cell_cf(t, folder) for t in (*techs, "solar-hsat")]
         cf = {p.name: p.read_bytes() for p in paths}
         write_dataset("cell_capacity_factor", CUTOUT, cf, origin="backend:z3")
+        write_dataset(
+            "geothermal_temperature",
+            TEMPERATURE_VERSION,
+            {"geothermal_temperature.nc": _temperature(folder).read_bytes()},
+            origin="backend:z3",
+        )
     write_dataset("powerplants", "0.8.1", {"powerplants.csv": _plants().encode()})
     write_dataset("osm", "0.7", {k: v.encode() for k, v in _grid().items()})
     write_dataset(
@@ -275,5 +382,26 @@ def write_demo_store() -> None:
             "industrial_sites.csv": INDUSTRIAL_SITES.encode(),
             "industrial_sites_left_out.csv": INDUSTRIAL_LEFT_OUT.encode(),
         },
+        origin="backend:z3",
+    )
+    write_dataset(
+        "dh_areas_map",
+        DH_VERSION,
+        {
+            "dh_areas.geojson": _dh_areas(),
+            "district_heat_share.csv": DH_SHARES.encode(),
+        },
+        origin="backend:z3",
+    )
+    write_dataset(
+        "energy_balance_summary",
+        BALANCE_VERSION,
+        {"energy_balance_summary.csv": _balances()},
+        origin="backend:z3",
+    )
+    write_dataset(
+        "emission_history",
+        EMISSION_VERSION,
+        {"emission_history.csv": _emissions()},
         origin="backend:z3",
     )

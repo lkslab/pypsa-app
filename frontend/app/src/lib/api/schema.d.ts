@@ -2829,7 +2829,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "conversion_sankey" | "dispatch" | "emissions" | "resource_map" | "price_map" | "plant_fleet" | "compare";
+            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "conversion_sankey" | "dispatch" | "emissions" | "resource_map" | "price_map" | "plant_fleet" | "compare" | "emission_history" | "energy_balance";
         };
         /**
          * ChartFormInfo

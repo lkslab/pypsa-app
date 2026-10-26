@@ -35,11 +35,21 @@ eu_nuts2021,2021-01-01,archive,latest supported,2026-01-13,,https://data.pypsa.o
 jrc_ardeco,2021,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/jrc_ardeco/2021
 eutl_data_package,v3,primary,latest supported,2026-10-26,,https://zenodo.org/records/23208374/files/eutl_data_package_2026-10-07.zip
 naei_point_sources,2024,primary,latest supported,2026-10-26,,https://naei.energysecurity.gov.uk/sites/default/files/2026-10/NAEIPointsSources_2024.xlsx
+dh_areas,341.5,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/dh_areas/341.5/dh_areas.gpkg
+limberger_temperature,2026,primary,latest supported,2026-10-10,,https://zenodo.org/records/22149195/files/temperature_voxel.nc
+eurostat_balances,2026-02,archive,latest supported,2026-02-09,,https://data.pypsa.org/workflows/eur/eurostat_balances/2026-02/nrg_bal_c
+eea_ghg_inventory,v33,primary,latest supported,2026-10-26,,https://sdi.eea.europa.eu/datashare/s/fcKN2f9KK2AsARD/download?path=%2F&files=UNFCCC_33_csv.zip
+ghg_emissions,v23,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/ghg_emissions/v23/UNFCCC_v23.csv
 """
 # The version the population per NUTS3 region is named by under these rows.
 NUTS3_VERSION = "eu_nuts2021-2021-01-01_jrc_ardeco-2021"
 # ... and the industrial sites.
 INDUSTRY_VERSION = "eutl_data_package-v3_naei_point_sources-2024"
+# ... and the four store tables of the heat maps and the history charts.
+DH_VERSION = "dh_areas-341.5"
+TEMPERATURE_VERSION = "limberger_temperature-2026"
+BALANCE_VERSION = "eurostat_balances-2026-02"
+EMISSION_VERSION = "eea_ghg_inventory-v33_ghg_emissions-v23"
 
 CONFIG_YAML = """\
 countries: ['AL', 'AT', 'DE', 'DK', 'ES', 'FR', 'NO', 'PT']
@@ -70,6 +80,35 @@ data:
   naei_point_sources:
     source: primary
     version: latest
+  dh_areas:
+    source: archive
+    version: latest
+  limberger_temperature:
+    source: primary
+    version: latest
+  eurostat_balances:
+    source: archive
+    version: latest
+  eea_ghg_inventory:
+    source: primary
+    version: latest
+  ghg_emissions:
+    source: archive
+    version: latest
+sector:
+  district_heating:
+    dh_areas:
+      buffer: 1000
+      handle_missing_countries: fill
+    geothermal_geology:
+      depths: [1.0, 2.0, 3.0, 4.0]
+      min_temperature: 70.0
+      hydrothermal_max_depth: 3.0
+co2_budget:
+  emissions_scope: CO2
+energy:
+  energy_totals_year: 2023
+  base_emissions_year: 1990
 renewable:
   onwind:
     corine:

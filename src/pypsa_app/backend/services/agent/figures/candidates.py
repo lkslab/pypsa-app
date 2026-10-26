@@ -91,6 +91,10 @@ TOPIC_PLOT_SLUGS: Final[Mapping[str, tuple[str, ...]]] = {
     "network_map": ("i06-transmission-grid",),
     "flow_map": (),
     "industrial_sites": ("i11-industrial-sites",),
+    "district_heating_areas": ("i12-district-heating-areas",),
+    "geothermal_temperature": ("i13-geothermal-temperature",),
+    "emission_history": ("i14-emission-history",),
+    "energy_balance": ("i15-final-energy-use",),
 }
 
 # The specs keys a plot's drawing depends on: while they are open the figure

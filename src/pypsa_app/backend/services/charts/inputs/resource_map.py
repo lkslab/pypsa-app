@@ -53,6 +53,7 @@ from pypsa_app.backend.services.charts.compilers.polygons import (
 )
 from pypsa_app.backend.services.charts.inputs import (
     cells,
+    heat,
     industry,
     osm,
     plants,
@@ -173,6 +174,20 @@ _NOT_IN_MODEL = "Not in the model"
 _NO_FIGURE = "No figure"
 # The year build_nuts3_shapes reads ARDECO's population for (its POP_YEAR).
 _POP_YEAR: Final = 2019
+_DH_OPACITY: Final = 0.9
+# The countries whose district heating share a note names at most.
+_NAMED_SHARES: Final = 6
+# What the model does for a country without areas, by
+# `dh_areas.handle_missing_countries`.
+_DH_MISSING: Final = {
+    "fill": ": the model takes their whole onshore regions as district heating "
+    "area (dh_areas.handle_missing_countries: fill)",
+    "ignore": ": the model gives them no district heating "
+    "(dh_areas.handle_missing_countries: ignore)",
+}
+# The temperature bands start at the model's least usable heat, in steps.
+_MIN_HEAT_C: Final = 70.0
+_TEMP_STEP: Final = 30.0
 _ADM1_COUNTRIES: Final = ("BA", "MD", "UA", "XK")
 # Below the choropleth default (0.92): the towns, roads and rivers under the
 # regions read through, so a dense region shows where its people are.
@@ -1528,6 +1543,164 @@ def _industry_sites(
     )
 
 
+def _dh_areas(
+    files: StoreFiles, window: Window, zoom: int, focus: windows.Focus
+) -> _Drawn:
+    """The district heating areas filled by their heat demand a year, the
+    areas the model's urban central heat and its heat sources serve. Not by
+    demand per km²: the source draws its areas at a density threshold, so
+    nearly all lie at 15-20 GWh/km²."""
+    found = heat.dh_survey(files.data, window, focus.codes, heat.min_gwh(zoom))
+    shares = heat.heat_shares(files.extra.get("shares"))
+    regions: list[Region] = []
+    rows: list[list[Any]] = []
+    for area in found.areas:
+        country = COUNTRY_NAMES.get(area.country, area.country)
+        tip = (
+            f"{country}, area {area.area_id}: {area.demand_gwh:,.0f} GWh a year "
+            f"of heat demand on {area.area_km2:,.1f} km² "
+            f"({_density(area.density)} GWh/km²)"
+        )
+        if area.country in shares:
+            tip += (
+                f"; district heating meets {shares[area.country]:g}% of "
+                f"{country}'s residential heat"
+            )
+        regions.append(
+            Region(
+                f"{area.country}-{area.area_id}", area.geometry, area.demand_gwh, tip
+            )
+        )
+        rows.append(
+            [
+                area.area_id,
+                area.country,
+                round(area.demand_gwh, 1),
+                round(area.area_km2, 2),
+                round(area.density, 1),
+            ]
+        )
+    overlay = Choropleth(
+        name="heat demand",
+        regions=regions,
+        bands=Bands(
+            edges=cells.quantile_bands([r.value for r in regions if r.value]),
+            ramp="heatDensity",
+            unit="",
+            title="Heat demand, GWh a year",
+        ),
+        seam=_SEAM_AT[max((z for z in _SEAM_AT if z <= zoom), default=5)],
+        opacity=_DH_OPACITY,
+    )
+    total = sum(found.demand_gwh.values())
+    notes = [
+        (
+            f"{sum(found.count.values()):,} district heating areas, "
+            f"{total / 1e3:,.1f} TWh of heat demand a year (Fraunhofer ISI, the "
+            "areas the model reads)"
+        )
+    ]
+    count, gwh = found.small
+    if count:
+        notes.append(
+            f"{count:,} areas under {heat.min_gwh(zoom):g} GWh a year "
+            f"({gwh / 1e3:,.1f} TWh) not drawn at this scale"
+        )
+    named = [c for c in found.demand_gwh if c in shares]
+    if named and len(named) <= _NAMED_SHARES:
+        notes.append(
+            "district heating's share of residential heat: "
+            + ", ".join(f"{c} {shares[c]:g}%" for c in sorted(named))
+        )
+    if found.without:
+        mode = files.settings.get(
+            "sector.district_heating.dh_areas.handle_missing_countries"
+        )
+        then = _DH_MISSING.get(str(mode), "")
+        notes.append(f"no areas for {', '.join(found.without)}{then}")
+    buffer = files.settings.get("sector.district_heating.dh_areas.buffer")
+    if buffer:
+        notes.append(
+            f"the model widens each area by {float(buffer):g} m when it looks for "
+            "heat sources around it (dh_areas.buffer)"
+        )
+    return _Drawn(
+        (overlay,),
+        notes,
+        {},
+        ChartData(
+            columns=["area", "country", "demand_gwh", "area_km2", "gwh_per_km2"],
+            rows=rows,
+        ),
+    )
+
+
+def _geothermal_temperature(
+    files: StoreFiles, depth_km: int, window: Window, zoom: int, focus: windows.Focus
+) -> _Drawn:
+    """The rock temperature at a depth per cell over the focus land."""
+    grid = heat.temperature_grid(files.data, depth_km, window, focus.on_land)
+    settings = files.settings
+    floor = float(
+        settings.get("sector.district_heating.geothermal_geology.min_temperature")
+        or _MIN_HEAT_C
+    )
+    items = [
+        (lon, lat, value, False, f"{value:.0f} °C at {depth_km} km")
+        for lon, lat, value in grid.items
+    ]
+    values = [v for _, _, v in grid.items]
+    overlay = Cells(
+        name=f"rock temperature at {depth_km} km",
+        size=grid.size,
+        items=items,
+        bands=Bands(
+            edges=[floor + _TEMP_STEP * i for i in range(4)],
+            ramp="temperature",
+            unit=" °C",
+            title=f"Temperature at {depth_km} km",
+        ),
+        label=zoom >= _REGION_ZOOM,
+        border=_cell_border(zoom),
+    )
+    warm = sum(v >= floor for v in values) / len(values) * 100
+    notes = [
+        (
+            f"{len(values):,} cells of {grid.size:g}° at {depth_km} km below "
+            f"ground: {min(values):.0f}-{max(values):.0f} °C"
+        ),
+        (
+            f"{warm:.0f}% of the cells reach {floor:g} °C, the least the model "
+            "takes geothermal heat at without a heat pump "
+            "(geothermal_geology.min_temperature)"
+        ),
+    ]
+    limit = settings.get(
+        "sector.district_heating.geothermal_geology.hydrothermal_max_depth"
+    )
+    depths = settings.get("sector.district_heating.geothermal_geology.depths")
+    if limit:
+        line = (
+            f"the model finds hydrothermal aquifers down to {float(limit):g} km "
+            "and stimulated (EGS) rock below (hydrothermal_max_depth)"
+        )
+        if isinstance(depths, list) and depths:
+            line += f"; it weighs wells from {min(depths):g} to {max(depths):g} km"
+        notes.append(line)
+    notes.append(
+        "Limberger et al. (2014) temperature model of Europe, regridded from 10 km"
+    )
+    return _Drawn(
+        (overlay,),
+        notes,
+        {},
+        ChartData(
+            columns=["lon", "lat", "depth_km", "temperature_c"],
+            rows=[[lon, lat, depth_km, value] for lon, lat, value in grid.items],
+        ),
+    )
+
+
 def _store_overlay(  # noqa: PLR0911 - one return per layer
     query: ResourceMapQuery,
     files: StoreFiles,
@@ -1545,6 +1718,10 @@ def _store_overlay(  # noqa: PLR0911 - one return per layer
         return _cell_capacity_factor(files, query.tech, window, zoom, focus)
     if query.layer == "industry_sites":
         return _industry_sites(files, window, zoom, focus)
+    if query.layer == "dh_areas":
+        return _dh_areas(files, window, zoom, focus)
+    if query.layer == "geothermal_temperature":
+        return _geothermal_temperature(files, query.depth_km, window, zoom, focus)
     if query.layer == "existing_plants":
         return _plant_overlays(
             files.data,
@@ -1586,6 +1763,8 @@ def main(argv: list[str] | None = None) -> None:
             "population",
             "land_cover",
             "industry_sites",
+            "dh_areas",
+            "geothermal_temperature",
         ],
     )
     parser.add_argument("--by", default="cell", choices=["cell", "region"])
@@ -1593,6 +1772,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--region", help="a country code or model region name")
     parser.add_argument("--countries", nargs="+", help="frame these country codes")
     parser.add_argument("--cutout", help="cell_capacity_factor: the weather cutout")
+    parser.add_argument(
+        "--depth",
+        type=int,
+        default=3,
+        choices=[2, 3, 5],
+        help="geothermal_temperature: the depth in km",
+    )
     parser.add_argument("--bbox", nargs=4, type=float, metavar=("W", "S", "E", "N"))
     parser.add_argument(
         "--regions", action="store_true", help="draw the model region borders"
@@ -1623,6 +1809,7 @@ def main(argv: list[str] | None = None) -> None:
         regions=args.regions,
         by=args.by,
         cutout=args.cutout,
+        depth_km=args.depth,
     )
     tiles: TileStore | _Default | None = _DEFAULT
     if args.no_context:

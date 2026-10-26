@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.kernel.workdir import is_plain_relative
 from pypsa_app.backend.services.charts.spec import ChartRenderError
@@ -197,6 +197,32 @@ STORE_LAYERS: dict[str, str] = {
     "population": "nuts3_population",
     "land_cover": "corine",
     "industry_sites": "industrial_sites",
+    "dh_areas": "dh_areas_map",
+    "geothermal_temperature": "geothermal_temperature",
+    # the store tables the input charts read (no map layer)
+    "emission_history": "emission_history",
+    "energy_balance": "energy_balance_summary",
+}
+# The pinned config's values each store layer's notes quote.
+_SETTINGS: dict[str, tuple[str, ...]] = {
+    "dh_areas": (
+        "sector.district_heating.dh_areas.buffer",
+        "sector.district_heating.dh_areas.handle_missing_countries",
+    ),
+    "geothermal_temperature": (
+        "sector.district_heating.geothermal_geology.min_temperature",
+        "sector.district_heating.geothermal_geology.hydrothermal_max_depth",
+        "sector.district_heating.geothermal_geology.depths",
+    ),
+    "emission_history": ("co2_budget.emissions_scope", "energy.base_emissions_year"),
+    "energy_balance": ("energy.energy_totals_year",),
+}
+# The one file each table layer reads, and the others by role.
+_TABLES: dict[str, tuple[str, dict[str, str]]] = {
+    "dh_areas": ("dh_areas.geojson", {"shares": "district_heat_share.csv"}),
+    "geothermal_temperature": ("geothermal_temperature.nc", {}),
+    "emission_history": ("emission_history.csv", {}),
+    "energy_balance": ("energy_balance_summary.csv", {}),
 }
 _CORINE = "corine.tif"
 _NUTS3 = "nuts3_population.geojson"
@@ -223,6 +249,9 @@ class StoreFiles:
     distribution_key: dict[str, float] | None = None
     """The pinned workflow's `load.distribution_key` (the population map's
     note), its config copy among `extra` as for `query`."""
+    settings: dict[str, Any] = field(default_factory=dict)
+    """The pinned config's values the layer's notes quote, by dotted path,
+    its config copy among `extra` as for `query`."""
 
     def all(self) -> list[Path]:
         return [self.data, *self.extra.values()]
@@ -235,7 +264,7 @@ def store_tech(tech: str) -> str:
     return "offwind-ac" if tech in ("offwind", "offwind-dc") else tech
 
 
-def store_files(  # noqa: PLR0911 - one return per layer
+def store_files(  # noqa: PLR0911, PLR0912 - one branch and return per layer
     layer: str, tech: str, cutout: str | None
 ) -> StoreFiles:
     """The files of a store-backed `layer` at the version the pinned workflow
@@ -296,6 +325,23 @@ def store_files(  # noqa: PLR0911 - one return per layer
             files["powerplants.csv"],
             {"config": config} if config.is_file() else {},
             query=defaults.powerplants_filter,
+        )
+    if layer in _TABLES:
+        main, others = _TABLES[layer]
+        config = pinned_copy(defaults.pin)
+        extra = {role: files[name] for role, name in others.items()}
+        if config.is_file():
+            extra["config"] = config
+        return StoreFiles(
+            dataset,
+            version,
+            files[main],
+            extra,
+            settings={
+                path: defaults.settings[path]
+                for path in _SETTINGS[layer]
+                if path in defaults.settings
+            },
         )
     if layer == "industry_sites":
         return StoreFiles(

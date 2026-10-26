@@ -18,7 +18,7 @@ import logging
 import re
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
@@ -33,6 +33,7 @@ from pypsa_app.backend.workflows.profile import WorkflowProfile, get_profile
 __all__ = [
     "CONFIG_FILE",
     "LAND_RULE_TECHS",
+    "NOTED_SETTINGS",
     "PROFILE_ID",
     "VERSIONS_FILE",
     "LandRule",
@@ -77,6 +78,17 @@ class VersionRow:
 
 # The technologies whose land the fork rules by CORINE class.
 LAND_RULE_TECHS: Final = ("onwind", "solar", "solar-hsat")
+# The config values input plots quote in their notes.
+NOTED_SETTINGS: Final = (
+    "sector.district_heating.dh_areas.buffer",
+    "sector.district_heating.dh_areas.handle_missing_countries",
+    "sector.district_heating.geothermal_geology.min_temperature",
+    "sector.district_heating.geothermal_geology.hydrothermal_max_depth",
+    "sector.district_heating.geothermal_geology.depths",
+    "co2_budget.emissions_scope",
+    "energy.energy_totals_year",
+    "energy.base_emissions_year",
+)
 
 
 @dataclass(frozen=True)
@@ -134,6 +146,9 @@ class PinnedDefaults:
     by."""
     land_rules: Mapping[str, LandRule] | None = None
     """Each onshore technology's CORINE rule, by technology."""
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    """The default config's values of `NOTED_SETTINGS` an input plot's notes
+    quote, by dotted path; a path the config lacks is absent."""
 
 
 def parse_versions(text: str) -> list[VersionRow]:
@@ -207,6 +222,11 @@ def parse_defaults(pin: str, versions_text: str, config_text: str) -> PinnedDefa
             )
         )
     }
+    settings = {
+        path: value
+        for path in NOTED_SETTINGS
+        if (value := _dotted(config, path)) is not None
+    }
     return PinnedDefaults(
         pin=pin,
         versions=selected,
@@ -219,7 +239,18 @@ def parse_defaults(pin: str, versions_text: str, config_text: str) -> PinnedDefa
             else None
         ),
         land_rules=land_rules,
+        settings=settings,
     )
+
+
+def _dotted(config: Any, path: str) -> Any:
+    """The config value at the dotted `path`, or None."""
+    value = config
+    for key in path.split("."):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    return value
 
 
 def archive_url(row: VersionRow, file_name: str, archive_files: tuple[str, ...]) -> str:

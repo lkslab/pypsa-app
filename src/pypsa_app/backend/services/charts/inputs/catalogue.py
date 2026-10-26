@@ -1,9 +1,10 @@
 """The input plot catalogue: the figures of what a run starts from that the
 app can always draw, from its dataset store and no run (lkslab/pypsa-app#496).
 
-Each plot is one store-backed `resource_map` layer, or the `plant_fleet` bars
-beside the plant map, framed on the countries a study talks about (or the
-fork's default countries while none are settled).
+Each plot is one store-backed `resource_map` layer, or a chart of a store
+table (the `plant_fleet` bars beside the plant map, the emission history, the
+energy balance), framed on the countries a study talks about (or the fork's
+default countries while none are settled).
 Its role sentence says what the plot answers, for the ranker and the agent;
 they are written for scoping, when a reader is choosing what to model. The
 slugs start with `i` so a ledger row id names its family on its own.
@@ -11,7 +12,7 @@ slugs start with `i` so a ledger row id names its family on its own.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from pypsa_app.backend.services.charts.definition import parse_definition
@@ -22,14 +23,20 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.schemas.charts import ChartDefinition
 
-__all__ = ["INPUT_PLOTS", "InputPlot", "input_definition", "input_plot"]
+__all__ = [
+    "INPUT_PLOTS",
+    "INPUT_SOURCES",
+    "InputPlot",
+    "input_definition",
+    "input_plot",
+]
 
 
 @dataclass(frozen=True)
 class InputPlot:
-    """One input plot: its number, slug, name and role, and the layer (and
-    technology) it draws; `source` names the chart source when it is not the
-    map of that layer."""
+    """One input plot: its number, slug, name and role, and the store layer
+    (and technology) it draws; `source` and `form` name the chart when it is
+    not the map of that layer, `options` the query fields it fixes."""
 
     number: int
     slug: str
@@ -38,6 +45,8 @@ class InputPlot:
     layer: str
     tech: str | None = None
     source: str = "resource_map"
+    form: str = "map"
+    options: dict[str, Any] = field(default_factory=dict)
 
     @property
     def dataset(self) -> str:
@@ -105,6 +114,7 @@ INPUT_PLOTS: Final = (
         "fleet the model starts from, in numbers.",
         "existing_plants",
         source="plant_fleet",
+        form="bar",
     ),
     InputPlot(
         8,
@@ -144,7 +154,52 @@ INPUT_PLOTS: Final = (
         "regions, and the point sources carbon capture would serve.",
         "industry_sites",
     ),
+    InputPlot(
+        12,
+        "i12-district-heating-areas",
+        "District heating areas",
+        "Where the towns and cities of the countries under discussion have "
+        "heat networks today, shaded by their heat demand per km2: the areas "
+        "the model's urban central heat, its large heat pumps, waste heat and "
+        "geothermal heat can serve.",
+        "dh_areas",
+    ),
+    InputPlot(
+        13,
+        "i13-geothermal-temperature",
+        "Rock temperature at depth",
+        "How hot the rock is 3 km below the countries under discussion: where "
+        "it passes 70 °C hydrothermal wells can feed heat networks, and the "
+        "hot basins (the Upper Rhine, the Molasse, Pannonia, Tuscany) are where "
+        "the model finds cheap geothermal heat and power.",
+        "geothermal_temperature",
+        options={"depth_km": 3},
+    ),
+    InputPlot(
+        14,
+        "i14-emission-history",
+        "Greenhouse gas emissions since 1990",
+        "How much the countries under discussion emitted each year since 1990 "
+        "and in which sectors: the history an emission target is measured "
+        "against, and the cuts already made.",
+        "emission_history",
+        source="emission_history",
+        form="area",
+    ),
+    InputPlot(
+        15,
+        "i15-final-energy-use",
+        "Final energy use by sector and carrier",
+        "How much energy the countries under discussion use today, sector by "
+        "sector, and how much of it is electricity, gas, oil or heat: the "
+        "demand the model starts from and the share it must switch.",
+        "energy_balance",
+        source="energy_balance",
+        form="bar",
+    ),
 )
+# The chart sources the input plots draw with.
+INPUT_SOURCES: Final = frozenset(p.source for p in INPUT_PLOTS)
 
 
 def input_plot(slug: str) -> InputPlot | None:
@@ -158,11 +213,10 @@ def input_definition(
     """The plot's chart, framed on `countries` (None: the fork's default
     countries) and, for a weather-cell plot, read from `cutout`."""
     window = {"countries": [c.upper() for c in countries]} if countries else None
-    if plot.source == "plant_fleet":
-        return parse_definition(
-            "plant_fleet", "bar", {"window": window} if window else {}, []
-        )
-    query: dict[str, Any] = {"layer": plot.layer}
+    if plot.source != "resource_map":
+        query = {**plot.options, **({"window": window} if window else {})}
+        return parse_definition(plot.source, plot.form, query, [])
+    query: dict[str, Any] = {"layer": plot.layer, **plot.options}
     if plot.tech is not None:
         query["tech"] = plot.tech
     if window:

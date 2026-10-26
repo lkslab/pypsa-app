@@ -21,7 +21,9 @@ from pypsa_app.backend.schemas.charts import (
     ConversionSankeyQuery,
     CostTreemapQuery,
     DispatchQuery,
+    EmissionHistoryQuery,
     EmissionsQuery,
+    EnergyBalanceQuery,
     PlantFleetQuery,
     PriceMapQuery,
     ResourceMapQuery,
@@ -223,6 +225,23 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             COMPARE_MAX,
         ),
     },
+    "emission_history": {
+        "area": FormRule(
+            "The greenhouse gas emissions of the countries since 1990, by sector "
+            "as stacked areas, LULUCF below zero where it removes, from the EEA "
+            "inventory: the history a target is measured against.",
+            0,
+            needs_networks=False,
+        )
+    },
+    "energy_balance": {
+        "bar": FormRule(
+            "The final energy use of the countries in one year (Eurostat), in "
+            "TWh: one bar per sector or per country, stacked by carrier.",
+            0,
+            needs_networks=False,
+        )
+    },
 }
 
 _QUERY_MODELS: dict[Source, type[BaseModel]] = {
@@ -239,6 +258,8 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "price_map": PriceMapQuery,
     "plant_fleet": PlantFleetQuery,
     "compare": CompareQuery,
+    "emission_history": EmissionHistoryQuery,
+    "energy_balance": EnergyBalanceQuery,
 }
 
 

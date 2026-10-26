@@ -389,6 +389,53 @@ STORE_CASES: tuple[InputCase, ...] = (
         "map",
         {"layer": "industry_sites", "window": _DE},
     ),
+    InputCase(
+        "store-dh-areas-countries",
+        "resource_map",
+        "map",
+        {"layer": "dh_areas", "window": {"countries": ["DE", "DK"]}},
+    ),
+    InputCase("store-dh-areas-europe", "resource_map", "map", {"layer": "dh_areas"}),
+    InputCase(
+        "store-geothermal-countries",
+        "resource_map",
+        "map",
+        {"layer": "geothermal_temperature", "window": _DE},
+    ),
+    InputCase(
+        "store-geothermal-5km-region",
+        "resource_map",
+        "map",
+        {"layer": "geothermal_temperature", "depth_km": 5, "window": _SH},
+    ),
+    InputCase(
+        "store-emission-history-countries",
+        "emission_history",
+        "area",
+        {"window": {"countries": ["DE", "FR"]}},
+        bare=True,
+    ),
+    InputCase(
+        "store-emission-history-co2",
+        "emission_history",
+        "area",
+        {"gas": "co2"},
+        bare=True,
+    ),
+    InputCase(
+        "store-energy-balance-sectors",
+        "energy_balance",
+        "bar",
+        {"window": _DE},
+        bare=True,
+    ),
+    InputCase(
+        "store-energy-balance-countries",
+        "energy_balance",
+        "bar",
+        {"window": {"countries": ["DE", "FR"]}, "by": "country"},
+        bare=True,
+    ),
 )
 
 

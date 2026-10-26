@@ -23,7 +23,10 @@ from pypsa_app.backend.services.datasets.versions import (
     select_version,
 )
 from tests.helpers.datasets import (
+    BALANCE_VERSION,
     CONFIG_YAML,
+    DH_VERSION,
+    EMISSION_VERSION,
     INDUSTRY_VERSION,
     NUTS3_VERSION,
     PIN,
@@ -104,6 +107,21 @@ def test_a_derived_dataset_is_named_by_the_rows_it_is_built_from() -> None:
     sites = dataset_spec("industrial_sites")
     assert sites is not None
     assert resolve_version(sites, None, defaults) == INDUSTRY_VERSION
+    for name, version in (
+        ("dh_areas_map", DH_VERSION),
+        ("geothermal_temperature", "limberger_temperature-2026"),
+        ("energy_balance_summary", BALANCE_VERSION),
+        ("emission_history", EMISSION_VERSION),
+    ):
+        spec = dataset_spec(name)
+        assert spec is not None
+        assert resolve_version(spec, None, defaults) == version
+    # the notes' config values come along
+    assert defaults.settings["co2_budget.emissions_scope"] == "CO2"
+    assert (
+        defaults.settings["sector.district_heating.geothermal_geology.min_temperature"]
+        == 70.0
+    )
     cells = dataset_spec("cell_capacity_factor")
     assert cells is not None
     assert resolve_version(cells, None, defaults) == defaults.default_cutout

@@ -338,3 +338,29 @@ def test_an_industry_topic_lifts_the_industrial_sites() -> None:
         )
     }
     assert industry["i11-industrial-sites"].prior == PRIOR_TOPIC
+
+
+def test_a_heat_topic_lifts_the_heat_maps() -> None:
+    rows = [
+        _input("i06-transmission-grid"),
+        _input("i12-district-heating-areas"),
+        _input("i13-geothermal-temperature"),
+        _input("i15-final-energy-use"),
+    ]
+    heat = {
+        c.slug: c
+        for c in _build(
+            rows,
+            stage="scoping",
+            topic="municipal-heat",
+            topic_plot_ids=(
+                "district_heating_areas",
+                "geothermal_temperature",
+                "energy_balance",
+            ),
+        )
+    }
+    assert heat["i12-district-heating-areas"].prior == PRIOR_TOPIC
+    assert heat["i13-geothermal-temperature"].prior == PRIOR_TOPIC
+    assert heat["i15-final-energy-use"].prior == PRIOR_TOPIC
+    assert heat["i06-transmission-grid"].prior < PRIOR_TOPIC

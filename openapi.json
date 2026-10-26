@@ -1680,7 +1680,9 @@
        "resource_map",
        "price_map",
        "plant_fleet",
-       "compare"
+       "compare",
+       "emission_history",
+       "energy_balance"
       ],
       "title": "Source",
       "type": "string"

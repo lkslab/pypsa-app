@@ -27,8 +27,10 @@ __all__ = [
     "CostTreemapQuery",
     "DispatchQuery",
     "DurationMarks",
+    "EmissionHistoryQuery",
     "EmissionsQuery",
     "Encoding",
+    "EnergyBalanceQuery",
     "PriceMapQuery",
     "ResourceLayer",
     "ResourceMapQuery",
@@ -54,6 +56,8 @@ Source = Literal[
     "price_map",
     "plant_fleet",
     "compare",
+    "emission_history",
+    "energy_balance",
 ]
 
 
@@ -208,6 +212,8 @@ ResourceLayer = Literal[
     "population",
     "land_cover",
     "industry_sites",
+    "dh_areas",
+    "geothermal_temperature",
 ]
 ResourceTech = Literal[
     "onwind",
@@ -239,7 +245,7 @@ class ResourceMapQuery(BaseModel):
             "the existing plants of the run's plant list as circles sized by "
             "capacity and coloured by fuel; grid: the transmission lines, DC "
             "links and (at region scale) substations of the run's base network; "
-            "plants_on_grid: both, for a region. Seven layers need no run, read "
+            "plants_on_grid: both, for a region. Nine layers need no run, read "
             "from the app's dataset store and leave `run` empty: built_up, the "
             "CORINE urban and industrial land; cell_capacity_factor, the mean "
             "capacity factor of `tech` per weather cell of the `cutout`; "
@@ -254,7 +260,10 @@ class ResourceMapQuery(BaseModel):
             "the industrial sites (EU ETS verified emissions, GB from the NAEI "
             "point sources; power and heat left out) as circles sized by CO2 "
             "and coloured by sector: steel, cement, chemicals, refining and the "
-            "rest."
+            "rest; dh_areas, the district heating areas the model takes its heat "
+            "networks from, shaded by heat demand per km2; geothermal_temperature, "
+            "the rock temperature at `depth_km` below ground (Limberger et al.), "
+            "per 0.1 degree cell."
         )
     )
     tech: ResourceTech = Field(
@@ -292,6 +301,12 @@ class ResourceMapQuery(BaseModel):
         "(europe-2013-sarah3-era5, europe-2018-era5, ...); unset takes the "
         "workflow's default.",
     )
+    depth_km: Literal[2, 3, 5] = Field(
+        default=3,
+        description="geothermal_temperature only: the depth below ground in "
+        "km: 2 (shallow hydrothermal heat), 3 (the model's hydrothermal limit) "
+        "or 5 (enhanced geothermal for power).",
+    )
 
 
 class PlantFleetQuery(BaseModel):
@@ -303,6 +318,49 @@ class PlantFleetQuery(BaseModel):
         default=None,
         description="Whose plants: a list of countries, a country (region) or "
         "a bbox; unset counts the fork's default countries.",
+    )
+
+
+class EmissionHistoryQuery(BaseModel):
+    """Whose greenhouse gas history to draw, and which gases."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    window: WindowBox | WindowRegion | WindowCountries | None = Field(
+        default=None,
+        description="Whose emissions, summed: a list of countries or a country "
+        "(region); unset sums the fork's default countries. A bbox counts the "
+        "countries it touches.",
+    )
+    gas: Literal["ghg", "co2"] = Field(
+        default="ghg",
+        description="ghg: all greenhouse gases in CO2 equivalent; co2: CO2 "
+        "alone, the scope the model's CO2 cap counts by default.",
+    )
+
+
+class EnergyBalanceQuery(BaseModel):
+    """Whose final energy use to draw, in which year and split how."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    window: WindowBox | WindowRegion | WindowCountries | None = Field(
+        default=None,
+        description="Whose energy use, summed: a list of countries or a country "
+        "(region); unset sums the fork's default countries. A bbox counts the "
+        "countries it touches.",
+    )
+    year: int | None = Field(
+        default=None,
+        ge=1990,
+        le=2100,
+        description="The balance year; unset takes the latest in the data.",
+    )
+    by: Literal["sector", "country"] = Field(
+        default="sector",
+        description="sector: one bar per sector (industry, households, road "
+        "transport, ...) stacked by carrier; country: one bar per country, its "
+        "whole final use stacked by carrier.",
     )
 
 

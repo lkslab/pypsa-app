@@ -139,7 +139,7 @@ def test_the_planned_ledger_lists_every_input_plot(
         )
         .json()
     )
-    assert [r["plot"]["number"] for r in rows] == list(range(1, 12))
+    assert [r["plot"]["number"] for r in rows] == list(range(1, 16))
     assert all(r["available"] for r in rows)
     assert all(r["plot"]["family"] == "inputs" for r in rows)
     grid = next(r for r in rows if r["plot"]["slug"] == GRID)

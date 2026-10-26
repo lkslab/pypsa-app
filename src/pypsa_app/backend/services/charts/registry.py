@@ -6,7 +6,12 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.schemas.charts import ChartFormInfo, ChartSourceInfo
 from pypsa_app.backend.services.charts.definition import FORMS, query_model
-from pypsa_app.backend.services.charts.inputs import plant_fleet, resource_map
+from pypsa_app.backend.services.charts.inputs import (
+    emission_history,
+    energy_balance,
+    plant_fleet,
+    resource_map,
+)
 from pypsa_app.backend.services.charts.sources import (
     attribute,
     capacity_map,
@@ -47,7 +52,13 @@ SOURCES: dict[Source, ChartSource] = {source.name: source for source in _BUILTIN
 # Input sources read a run's files (`inputs/`) where `SOURCES` read its
 # networks (`sources/`); both are listed and rendered through here.
 INPUTS: dict[Source, InputSource] = {
-    source.name: source for source in (resource_map.SOURCE, plant_fleet.SOURCE)
+    source.name: source
+    for source in (
+        resource_map.SOURCE,
+        plant_fleet.SOURCE,
+        emission_history.SOURCE,
+        energy_balance.SOURCE,
+    )
 }
 
 
