@@ -290,7 +290,8 @@ def resolve_any_row(db: Session, project: Project, value: str) -> LedgerRow:
         ident = head.removeprefix(COMPARE_ROW_PREFIX)
         scope = BoardScope(kind="compare", id=ident)
         for row in scope_ledger(db, project, scope):
-            if row.plot.slug == slug:
+            # the landing lists comparisons by number: `c04` names c04-...
+            if slug in (row.plot.slug, row.plot.slug.partition("-")[0]):
                 return row
         raise LedgerRowNotFoundError(value)
     if not is_input_row(value):

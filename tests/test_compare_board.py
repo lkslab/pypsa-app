@@ -237,3 +237,10 @@ def test_a_pathway_orders_its_networks_by_the_year_in_their_paths(
         stamp_record(project, rel, name=f"solved_{year}", run_id=run.id)
     members = compare_members(engine_db, project, run)
     assert [m.name for m in members] == ["solved_2030", "solved_2040"]
+
+
+def test_a_comparison_row_resolves_by_its_number(
+    engine_db: Session, project: Project, run: Run, paths: list[str]
+) -> None:
+    row = resolve_any_row(engine_db, project, f"compare/{run.id}#c04")
+    assert row.plot.slug == "c04-emissions-by-sector"
