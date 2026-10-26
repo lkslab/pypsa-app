@@ -164,6 +164,9 @@ _NO_FIGURE = "No figure"
 # The year build_nuts3_shapes reads ARDECO's population for (its POP_YEAR).
 _POP_YEAR: Final = 2019
 _ADM1_COUNTRIES: Final = ("BA", "MD", "UA", "XK")
+# Below the choropleth default (0.92): the towns, roads and rivers under the
+# regions read through, so a dense region shows where its people are.
+_POPULATION_OPACITY: Final = 0.8
 _NATURA_LABEL = "Natura 2000, excluded"
 # CORINE's artificial surfaces as pypsa-eur's onshore wind distance rule reads
 # them (grid codes 1 to 6); the colours mirror the map tokens `urban` and
@@ -1156,6 +1159,7 @@ def _population(
             title="People per km²",
         ),
         seam=_SEAM_AT[max((z for z in _SEAM_AT if z <= zoom), default=5)],
+        opacity=_POPULATION_OPACITY,
     )
     people = float(totals.sum())
     # build_nuts3_shapes' own regions where NUTS has none
