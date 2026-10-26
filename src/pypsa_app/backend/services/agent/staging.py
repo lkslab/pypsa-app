@@ -255,7 +255,15 @@ class _Stager:
                 root = spec.payload_dir / "new" / sub
                 if not root.is_dir():
                     continue
-                for src in sorted(p for p in root.rglob("*") if p.is_file()):
+                # A payload tree run or imported locally leaves bytecode
+                # behind; only its source files are the payload.
+                for src in sorted(
+                    p
+                    for p in root.rglob("*")
+                    if p.is_file()
+                    and "__pycache__" not in p.parts
+                    and p.suffix != ".pyc"
+                ):
                     rel = f"{sub}/{src.relative_to(root).as_posix()}"
                     self._put(addr, rel, src.read_text(errors="replace"), origin, role)
                     count += 1

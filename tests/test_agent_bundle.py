@@ -885,6 +885,31 @@ def test_build_submission_stages_a_method_payload(
     assert git("status", "--porcelain", cwd=project_dir(project)) == ""
 
 
+def test_build_submission_leaves_a_payloads_bytecode_behind(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """A payload tree imported or run locally grows a __pycache__; the
+    submission carries the source files alone."""
+    knowledge = tmp_path / "knowledge"
+    shutil.copytree(KNOWLEDGE_ROOT, knowledge)
+    scripts = knowledge / "methods/patched/payload/pypsa-eur/new/scripts"
+    (scripts / "__pycache__").mkdir()
+    (scripts / "__pycache__" / "patched_helper.cpython-313.pyc").write_bytes(b"\x00")
+    (scripts / "stray.pyc").write_bytes(b"\x00")
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(
+        sdir, _bundle_text(methods=["patched"]), _specs(methods=["patched"])
+    )
+
+    submission = build_submission(project, session.id, knowledge, index=1)
+
+    assert list(submission.staging.files) == [
+        "rules/patched.smk",
+        "scripts/patched_helper.py",
+    ]
+
+
 def test_build_submission_stages_a_shared_payload_once(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
