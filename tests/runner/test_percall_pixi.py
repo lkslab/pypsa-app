@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.process import pixi
+from runner.percall import pixi
 
 if TYPE_CHECKING:
     from pathlib import Path
