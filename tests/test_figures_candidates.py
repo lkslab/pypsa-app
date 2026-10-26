@@ -322,3 +322,19 @@ def test_an_input_plots_inputs_are_the_countries() -> None:
         specs_text="schema_version: 1\nkeys:\n  countries: {value: [ES, PT]}\n",
     )
     assert settled[0].inputs_open == 0.0
+
+
+def test_an_industry_topic_lifts_the_industrial_sites() -> None:
+    rows = [_input("i06-transmission-grid"), _input("i11-industrial-sites")]
+    plain = {c.slug: c for c in _build(rows, stage="scoping")}
+    assert plain["i11-industrial-sites"].prior == PRIOR_REST
+    industry = {
+        c.slug: c
+        for c in _build(
+            rows,
+            stage="scoping",
+            topic="industrial-decarbonisation",
+            topic_plot_ids=("industrial_sites", "capacity_mix"),
+        )
+    }
+    assert industry["i11-industrial-sites"].prior == PRIOR_TOPIC

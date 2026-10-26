@@ -134,6 +134,16 @@ INPUT_PLOTS: Final = (
         "land_cover",
         "solar",
     ),
+    InputPlot(
+        11,
+        "i11-industrial-sites",
+        "Industrial sites and their emissions",
+        "Where the steelworks, cement kilns, refineries, chemical plants and the "
+        "rest of industry stand in the countries under discussion, sized by "
+        "their CO2: the demand the model's industry sector spreads over its "
+        "regions, and the point sources carbon capture would serve.",
+        "industry_sites",
+    ),
 )
 
 

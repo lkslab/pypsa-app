@@ -196,9 +196,12 @@ STORE_LAYERS: dict[str, str] = {
     "existing_grid": "osm",
     "population": "nuts3_population",
     "land_cover": "corine",
+    "industry_sites": "industrial_sites",
 }
 _CORINE = "corine.tif"
 _NUTS3 = "nuts3_population.geojson"
+_SITES = "industrial_sites.csv"
+_SITES_LEFT_OUT = "industrial_sites_left_out.csv"
 _GRID = {"lines": "lines.csv", "links": "links.csv", "buses": "buses.csv"}
 
 
@@ -232,7 +235,9 @@ def store_tech(tech: str) -> str:
     return "offwind-ac" if tech in ("offwind", "offwind-dc") else tech
 
 
-def store_files(layer: str, tech: str, cutout: str | None) -> StoreFiles:
+def store_files(  # noqa: PLR0911 - one return per layer
+    layer: str, tech: str, cutout: str | None
+) -> StoreFiles:
     """The files of a store-backed `layer` at the version the pinned workflow
     asks for (the `cutout` for the capacity factor per cell)."""
     dataset = STORE_LAYERS[layer]
@@ -291,6 +296,13 @@ def store_files(layer: str, tech: str, cutout: str | None) -> StoreFiles:
             files["powerplants.csv"],
             {"config": config} if config.is_file() else {},
             query=defaults.powerplants_filter,
+        )
+    if layer == "industry_sites":
+        return StoreFiles(
+            dataset,
+            version,
+            files[_SITES],
+            {"left_out": files[_SITES_LEFT_OUT]},
         )
     if layer == "existing_grid":
         return StoreFiles(

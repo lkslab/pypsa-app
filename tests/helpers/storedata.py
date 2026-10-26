@@ -26,7 +26,12 @@ import shapely
 import xarray as xr
 from pyproj import Transformer
 
-from tests.helpers.datasets import NUTS3_VERSION, seed_pinned, write_dataset
+from tests.helpers.datasets import (
+    INDUSTRY_VERSION,
+    NUTS3_VERSION,
+    seed_pinned,
+    write_dataset,
+)
 from tests.helpers.rundata import PLANTS, XS, YS
 
 __all__ = [
@@ -210,6 +215,38 @@ def _nuts3() -> bytes:
     return frame.to_json().encode()
 
 
+# The industrial sites: two German works, a Danish refinery, a Norwegian field
+# at sea and a Welsh steelworks from the NAEI; the left-out table sums what the
+# build dropped per country.
+_SITE_COLUMNS = (
+    "site_id,name,country,lat,lon,sector,activity,nace,co2_t,year,source,location"
+)
+_SITE_ROWS = (
+    ("DE_1", "Hüttenwerk Salzgitter", "DE", 52.16, 10.40, "Iron and steel", 6e6),
+    ("DE_2", "Zementwerk Lägerdorf", "DE", 53.88, 9.58, "Cement and lime", 1e6),
+    ("DE_3", "Bäckerei Hamburg", "DE", 53.55, 10.00, "Food and drink", 3e4),
+    ("DK_1", "Kalundborg Refinery", "DK", 55.67, 11.09, "Refining", 5e5),
+    ("NO_1", "Equinor Energy Osebergfeltet", "NO", 60.53, 2.80,
+     "Oil and gas extraction", 9.75e5),
+    ("GB_NAEI_1", "Tata Steel Port Talbot", "GB", 51.57, -3.77, "Iron and steel", 4e6),
+)  # fmt: skip
+INDUSTRIAL_SITES = "\n".join(
+    [
+        _SITE_COLUMNS,
+        *(
+            f"{i},{name},{c},{lat},{lon},{sector},,,{t:.0f},"
+            + ("2024,uk_naei,reported" if c == "GB" else "2025,eu_ets,address")
+            for i, name, c, lat, lon, sector, t in _SITE_ROWS
+        ),
+    ]
+)
+INDUSTRIAL_LEFT_OUT = """\
+country,reason,sites,co2_t
+DE,power and heat,2,9000000
+DE,unclassified combustion,1,200000
+"""
+
+
 def write_demo_store() -> None:
     """Seed the pinned files and write one version of every kept dataset."""
     seed_pinned()
@@ -229,5 +266,14 @@ def write_demo_store() -> None:
         "nuts3_population",
         NUTS3_VERSION,
         {"nuts3_population.geojson": _nuts3()},
+        origin="backend:z3",
+    )
+    write_dataset(
+        "industrial_sites",
+        INDUSTRY_VERSION,
+        {
+            "industrial_sites.csv": INDUSTRIAL_SITES.encode(),
+            "industrial_sites_left_out.csv": INDUSTRIAL_LEFT_OUT.encode(),
+        },
         origin="backend:z3",
     )

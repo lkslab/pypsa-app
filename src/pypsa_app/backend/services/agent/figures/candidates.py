@@ -90,6 +90,7 @@ TOPIC_PLOT_SLUGS: Final[Mapping[str, tuple[str, ...]]] = {
     # Before a network exists the grid it starts from stands in for its map.
     "network_map": ("i06-transmission-grid",),
     "flow_map": (),
+    "industrial_sites": ("i11-industrial-sites",),
 }
 
 # The specs keys a plot's drawing depends on: while they are open the figure

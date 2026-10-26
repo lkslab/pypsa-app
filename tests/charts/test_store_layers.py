@@ -360,3 +360,57 @@ def test_land_cover_follows_the_pinned_rule() -> None:
     _, after = _ruled(tech="solar")
     # farmland is no longer allowed
     assert after["excluded"][1] > before["excluded"][1]
+
+
+def _sites(spec: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    return {
+        s["name"]: s["data"]
+        for s in _series(spec)
+        if s.get("colorKey", {}).get("dimension") == "industry_sector"
+    }
+
+
+def test_industry_sites_are_coloured_by_sector_and_sized_by_co2() -> None:
+    spec = _render(layer="industry_sites", window={"countries": ["DE"]})
+    sites = _sites(spec)
+    assert set(sites) == {"Iron and steel", "Cement and lime", "Food and drink"}
+    assert set(spec["carriers"]) == set(sites)
+    # the smallest sector draws first, so the largest lies on top
+    assert list(sites)[-1] == "Iron and steel"
+    (steel,) = sites["Iron and steel"]
+    (cement,) = sites["Cement and lime"]
+    assert steel["symbolSize"] > cement["symbolSize"]
+    assert "6.0 Mt CO2 (2025, EU ETS)" in steel["name"]
+    # the Danish refinery stands outside Germany
+    assert "Refining" not in sites
+    rows = {row[0]: row for row in spec["data"]["rows"]}
+    assert rows["Iron and steel"][1:] == [6.0, 1]
+    notes = " ".join(spec["notes"])
+    assert "3 industrial sites, 7.0 Mt CO2 in view" in notes
+    assert "EU ETS verified emissions of 2025" in notes
+    assert "power and heat plants left out (9.0 Mt)" in notes
+    assert "200 kt of combustion with no economic activity" in notes
+
+
+def test_industry_sites_at_continent_scale_drop_the_smallest() -> None:
+    spec = _render(layer="industry_sites")
+    sites = _sites(spec)
+    # the 30 kt bakery is under the continent's floor but counts in the totals
+    assert "Food and drink" not in sites
+    assert any("of 50 kt or more drawn" in n for n in spec["notes"])
+    assert "Oil and gas extraction" in sites
+
+
+def test_industry_sites_in_a_bbox_take_gb_from_the_naei() -> None:
+    spec = _render(layer="industry_sites", window={"bbox": [-6.0, 50.0, 12.0, 56.0]})
+    sites = _sites(spec)
+    names = [p["name"] for points in sites.values() for p in points]
+    assert any("Port Talbot" in n and "(2024, NAEI)" in n for n in names)
+    assert any("Kalundborg" in n for n in names)
+    notes = " ".join(spec["notes"])
+    assert "GB from the NAEI point sources of 2024" in notes
+
+
+def test_industry_sites_name_the_countries_outside_the_ets() -> None:
+    spec = _render(layer="industry_sites", window={"countries": ["DE", "AL"]})
+    assert any("no site data for AL" in n for n in spec["notes"])

@@ -24,6 +24,7 @@ from pypsa_app.backend.services.datasets.versions import (
 )
 from tests.helpers.datasets import (
     CONFIG_YAML,
+    INDUSTRY_VERSION,
     NUTS3_VERSION,
     PIN,
     VERSIONS_CSV,
@@ -100,6 +101,9 @@ def test_a_derived_dataset_is_named_by_the_rows_it_is_built_from() -> None:
     assert resolve_version(spec, "other", defaults) == "other"
     # the rows it is derived from are selected though the store keeps neither
     assert defaults.versions["jrc_ardeco"].version == "2021"
+    sites = dataset_spec("industrial_sites")
+    assert sites is not None
+    assert resolve_version(sites, None, defaults) == INDUSTRY_VERSION
     cells = dataset_spec("cell_capacity_factor")
     assert cells is not None
     assert resolve_version(cells, None, defaults) == defaults.default_cutout

@@ -51,7 +51,13 @@ from pypsa_app.backend.services.charts.compilers.polygons import (
     Window,
     polygons,
 )
-from pypsa_app.backend.services.charts.inputs import cells, osm, plants, windows
+from pypsa_app.backend.services.charts.inputs import (
+    cells,
+    industry,
+    osm,
+    plants,
+    windows,
+)
 from pypsa_app.backend.services.charts.inputs.files import (
     STORE_LAYERS,
     LayerFiles,
@@ -127,6 +133,9 @@ _SALT_VALUE = "capacity_per_area"
 _SALT_TYPE = "storage_type"
 _POLYGON_LAYERS = frozenset({"co2_storage", "salt_caverns"})
 _PLANT_DIMENSION = "plant_kind"
+_SECTOR_DIMENSION = "industry_sector"
+# The model's countries the industrial sites table has no source for: no ETS
+_NO_INDUSTRY_SOURCE: Final = frozenset({"AL", "BA", "CH", "ME", "MK", "RS", "XK"})
 # The least MW a plant note names (less reads as noise).
 _NOTED_MW: Final = 50.0
 _BUS_DIMENSION = "model_bus"
@@ -1446,7 +1455,80 @@ def _cell_capacity_factor(
     )
 
 
-def _store_overlay(
+def _industry_sites(
+    files: StoreFiles, window: Window, zoom: int, focus: windows.Focus
+) -> _Drawn:
+    """The industrial sites coloured by sector, circle area in proportion to
+    their CO2."""
+    found = industry.survey(
+        files.data, window, zoom, focus.codes, files.extra.get("left_out")
+    )
+    overlays = tuple(
+        Points(
+            name=g.sector,
+            items=[(p.lon, p.lat, p.size, p.tip) for p in g.points],
+            color_key=color_key(_SECTOR_DIMENSION, g.sector),
+            opacity=0.85,
+            border=0.8 if zoom >= _REGION_ZOOM else 0.5,
+            top=True,
+        )
+        for g in found.groups
+    )
+    carriers = {g.sector: industry.SECTOR_STYLES[g.sector] for g in found.groups}
+    drawn = sum(len(g.points) for g in found.groups)
+    floor = industry.min_kt(zoom)
+    notes = [
+        (
+            f"{found.sites} industrial sites, {industry.co2_label(found.co2_t)} CO2 "
+            f"in view"
+            + (
+                f", {drawn} of {floor:g} kt or more drawn"
+                if drawn < found.sites
+                else ""
+            )
+            + "; circle area in proportion to CO2"
+        )
+    ]
+    sources = []
+    if "EU ETS" in found.years:
+        sources.append(f"EU ETS verified emissions of {found.years['EU ETS']}")
+    if "NAEI" in found.years:
+        sources.append(f"GB from the NAEI point sources of {found.years['NAEI']}")
+    if sources:
+        notes.append("; ".join(sources))
+    power = found.left_out.get("power and heat", 0.0)
+    unclassified = found.left_out.get("unclassified combustion", 0.0)
+    left = (
+        f"power and heat plants left out ({industry.co2_label(power)})"
+        if power
+        else "power and heat plants left out"
+    )
+    if unclassified:
+        left += (
+            f", and {industry.co2_label(unclassified)} of combustion with no "
+            "economic activity on record"
+        )
+    notes.append(left + "; industry is mining and manufacturing (NACE B and C)")
+    notes.append(
+        "EU ETS sites are placed at their geocoded address (Norway's oil and gas "
+        "fields at their platforms); GB sites at their reported grid reference"
+    )
+    if focus.codes:
+        missing = sorted(set(focus.codes) & _NO_INDUSTRY_SOURCE)
+        if missing:
+            notes.append(f"no site data for {', '.join(missing)}: outside the EU ETS")
+    return _Drawn(
+        overlays,
+        notes,
+        carriers,
+        ChartData(
+            columns=["sector", "co2_mt", "sites"],
+            rows=[[g.sector, round(g.co2_t / 1e6, 3), g.sites] for g in found.groups],
+        ),
+    )
+
+
+def _store_overlay(  # noqa: PLR0911 - one return per layer
     query: ResourceMapQuery,
     files: StoreFiles,
     window: Window,
@@ -1461,6 +1543,8 @@ def _store_overlay(
         return _land_cover(files, query.tech, window, focus)
     if query.layer == "cell_capacity_factor":
         return _cell_capacity_factor(files, query.tech, window, zoom, focus)
+    if query.layer == "industry_sites":
+        return _industry_sites(files, window, zoom, focus)
     if query.layer == "existing_plants":
         return _plant_overlays(
             files.data,
@@ -1501,6 +1585,7 @@ def main(argv: list[str] | None = None) -> None:
             "existing_grid",
             "population",
             "land_cover",
+            "industry_sites",
         ],
     )
     parser.add_argument("--by", default="cell", choices=["cell", "region"])

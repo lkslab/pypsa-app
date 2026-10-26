@@ -344,6 +344,18 @@ STORE_CASES: tuple[InputCase, ...] = (
         "map",
         {"layer": "land_cover", "tech": "solar", "window": _DE},
     ),
+    InputCase(
+        "store-industry-sites-europe",
+        "resource_map",
+        "map",
+        {"layer": "industry_sites"},
+    ),
+    InputCase(
+        "store-industry-sites-countries",
+        "resource_map",
+        "map",
+        {"layer": "industry_sites", "window": _DE},
+    ),
 )
 
 

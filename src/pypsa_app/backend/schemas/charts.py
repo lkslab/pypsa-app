@@ -205,6 +205,7 @@ ResourceLayer = Literal[
     "existing_grid",
     "population",
     "land_cover",
+    "industry_sites",
 ]
 ResourceTech = Literal[
     "onwind",
@@ -236,7 +237,7 @@ class ResourceMapQuery(BaseModel):
             "the existing plants of the run's plant list as circles sized by "
             "capacity and coloured by fuel; grid: the transmission lines, DC "
             "links and (at region scale) substations of the run's base network; "
-            "plants_on_grid: both, for a region. Six layers need no run, read "
+            "plants_on_grid: both, for a region. Seven layers need no run, read "
             "from the app's dataset store and leave `run` empty: built_up, the "
             "CORINE urban and industrial land; cell_capacity_factor, the mean "
             "capacity factor of `tech` per weather cell of the `cutout`; "
@@ -247,7 +248,11 @@ class ResourceMapQuery(BaseModel):
             "MD, UA, XK), the regions the model splits each country's demand by; "
             "land_cover, the CORINE land cover in groups with the classes `tech` "
             "(onwind, solar, solar-hsat) may not use faded and hatched, and for "
-            "onwind the 1 km ring it keeps from built-up land."
+            "onwind the 1 km ring it keeps from built-up land; industry_sites, "
+            "the industrial sites (EU ETS verified emissions, GB from the NAEI "
+            "point sources; power and heat left out) as circles sized by CO2 "
+            "and coloured by sector: steel, cement, chemicals, refining and the "
+            "rest."
         )
     )
     tech: ResourceTech = Field(

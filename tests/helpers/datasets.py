@@ -33,9 +33,13 @@ corine,v18_5,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflo
 population_count,2018-11-01,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/population_count/2018-11-01/ppp_2019_1km_Aggregated.tif
 eu_nuts2021,2021-01-01,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/eu_nuts2021/2021-01-01/ref-nuts-2021-01m.geojson.zip
 jrc_ardeco,2021,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/jrc_ardeco/2021
+eutl_data_package,v3,primary,latest supported,2026-10-26,,https://zenodo.org/records/23208374/files/eutl_data_package_2026-10-07.zip
+naei_point_sources,2024,primary,latest supported,2026-10-26,,https://naei.energysecurity.gov.uk/sites/default/files/2026-10/NAEIPointsSources_2024.xlsx
 """
 # The version the population per NUTS3 region is named by under these rows.
 NUTS3_VERSION = "eu_nuts2021-2021-01-01_jrc_ardeco-2021"
+# ... and the industrial sites.
+INDUSTRY_VERSION = "eutl_data_package-v3_naei_point_sources-2024"
 
 CONFIG_YAML = """\
 countries: ['AL', 'AT', 'DE', 'DK', 'ES', 'FR', 'NO', 'PT']
@@ -59,6 +63,12 @@ data:
     version: latest
   jrc_ardeco:
     source: archive
+    version: latest
+  eutl_data_package:
+    source: primary
+    version: latest
+  naei_point_sources:
+    source: primary
     version: latest
 renewable:
   onwind:

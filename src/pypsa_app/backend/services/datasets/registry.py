@@ -4,7 +4,8 @@ Each spec names the files the store keeps for one version, what the archive
 serves to make them (a zip is unpacked to the members named in `unpack`), and
 a byte cap per download. A synthetic dataset has no versions.csv row: the app
 precomputes it on a backend (`scripts/precompute_cell_cf.py`,
-`scripts/precompute_nuts3_population.py`), its version is the weather cutout
+`scripts/precompute_nuts3_population.py`,
+`scripts/precompute_industrial_sites.py`), its version is the weather cutout
 it was computed from or the versions of the rows it is derived from, and the
 only place to fetch it from is that backend's `.datasets/` folder.
 """
@@ -104,6 +105,14 @@ DATASETS: Final[Mapping[str, DatasetSpec]] = {
             byte_cap=30 * _MB,
             synthetic=True,
             derived_from=("eu_nuts2021", "jrc_ardeco"),
+        ),
+        DatasetSpec(
+            name="industrial_sites",
+            title="the industrial sites of the EU ETS and the NAEI",
+            files=("industrial_sites.csv", "industrial_sites_left_out.csv"),
+            byte_cap=10 * _MB,
+            synthetic=True,
+            derived_from=("eutl_data_package", "naei_point_sources"),
         ),
         DatasetSpec(
             name="cell_capacity_factor",

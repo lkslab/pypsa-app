@@ -26,6 +26,7 @@ _LAYERS = {
     "cell_capacity_factor": "Capacity factor per weather cell, {tech}",
     "existing_plants": "Existing power plants",
     "existing_grid": "The transmission grid today",
+    "industry_sites": "Industrial sites and their emissions",
 }
 TECH_NAMES = {
     "onwind": "onshore wind",
