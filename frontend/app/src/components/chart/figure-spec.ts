@@ -312,6 +312,8 @@ function axisMagnitudes(option: Record<string, unknown>, xAxes: AxisEntry[], yAx
 
 /** The width of one category's slot on a vertical bar chart, and the room its value axis labels take. */
 const BAR_SLOT = 76
+/** The widest a few-bars slot grows for a long category name. */
+const FEW_SLOT_MAX = 180
 const VALUE_LABELS = 64
 const CHART_SIDES = 32
 
@@ -321,7 +323,7 @@ const CHART_SIDES = 32
  * labels) and sits centred, instead of spreading two bars over the whole
  * width. Faceted charts (several grids) and horizontal bars are left alone.
  */
-function fitFewBars(option: Record<string, unknown>, width: number): void {
+function fitFewBars(option: Record<string, unknown>, width: number, nameFor: (name: string) => string = (n) => n): void {
   const grid = option.grid
   if (!grid || typeof grid !== "object" || Array.isArray(grid)) return
   const xAxis = option.xAxis
@@ -333,11 +335,16 @@ function fitFewBars(option: Record<string, unknown>, width: number): void {
   const series = asList<SeriesEntry>(option.series)
   // a comparison's net totals ride on the bars and take no room of their own
   if (!series.length || !series.every((s) => s.type === "bar" || s.role === "total")) return
-  const categories = asList<unknown>((x as { data?: unknown }).data).length
+  const members = asList<unknown>((x as { data?: unknown }).data)
+  const categories = members.length
   if (!categories) return
-  const wanted = VALUE_LABELS + categories * BAR_SLOT
+  // a slot holds its longest name on two lines (a scenario's name can be long)
+  const longest = Math.max(...members.map((m) => textWidth(nameFor(String(m)), FONT_SIZE)))
+  const slot = Math.min(FEW_SLOT_MAX, Math.max(BAR_SLOT, Math.ceil(longest / 2) + 16))
+  const wanted = VALUE_LABELS + categories * slot
   if (wanted >= width - CHART_SIDES) return
   Object.assign(grid, { left: "center", width: wanted })
+  x.axisLabel = { ...x.axisLabel, width: slot - 8 }
   delete (grid as { right?: unknown }).right
 }
 
@@ -1523,7 +1530,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     option.grid = { left: 8, right: 24, top: topLegend ? 40 : 24, bottom: 8, containLabel: true }
   }
   const width = layout.width ?? DEFAULT_FIGURE_WIDTH
-  fitFewBars(option, width)
+  fitFewBars(option, width, nameFor)
   fitPlotWidth(option, width)
   fitCredit(option, width)
   fitSankeyLabels(option, width, spec.unit ?? undefined, nameFor)

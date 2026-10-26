@@ -50,8 +50,12 @@ DIAMOND_SIZE: Final = 11
 # Up to this many scenarios, a bar chart is drawn this much lower.
 FEW_SCENARIOS: Final = 3
 FEW_LOWER_PX: Final = 40
+# The share of the value axis kept past the stacks for their lettered totals.
+TOTALS_ROOM: Final = 0.06
 # A stack whose net is under this share of its gross is a balance: no total.
 BALANCED: Final = 1e-3
+# A change in percent at which a scorecard cell takes its ramp's end colour.
+CARD_SATURATES: Final = 20.0
 # A scorecard row, and its header band.
 CARD_ROW_PX: Final = 34
 CARD_BASE_PX: Final = 70
@@ -64,6 +68,7 @@ PANEL_TICKS_PX: Final = 40
 PANEL_GAP_PX: Final = 16
 PANEL_CARD_PX: Final = 880
 PANEL_LABEL_PX: Final = 48
+PANEL_TILTED_PX: Final = 96
 _PANEL_PLOT_PX: Final = PANEL_TITLE_PX + PANEL_UNIT_PX + PANEL_PX + PANEL_TICKS_PX
 PANELS_MAX_PX: Final = 1600
 LEGEND_ROW_PX: Final = 20
@@ -98,9 +103,11 @@ def stacked(
     unit: str | None,
     *,
     total_name: str = NET_TOTAL,
+    totals: bool = True,
 ) -> Drawn:
     """One bar per scenario stacked by group, negatives below zero, and the
-    net total of each as a diamond (lettered with up to `LABELLED_TOTALS`).
+    net total of each as a diamond (lettered with up to `LABELLED_TOTALS`);
+    `totals` off for a balance, whose net is its losses.
 
     `values` maps `(network, group)` to the amount; a missing pair is zero.
     """
@@ -133,12 +140,16 @@ def stacked(
     )
     # a balance nets to zero: a diamond on the baseline says nothing
     balanced = all(abs(t) <= BALANCED * gross for t in totals)
-    if (len(series) > 1 or below) and not balanced:
+    if totals and (len(series) > 1 or below) and not balanced:
         series.append(_totals(total_name, totals, diamonds=below, lettered=lettered))
     option: dict[str, Any] = {
         "grid": grid(horizontal=False),
         "xAxis": _scenario_axis(categories),
-        "yAxis": value_axis(unit),
+        # room past the stacks for the totals lettered over and under them
+        "yAxis": {
+            **value_axis(unit),
+            "boundaryGap": [TOTALS_ROOM if below else 0, TOTALS_ROOM],
+        },
         "tooltip": BAR_TOOLTIP,
         "series": series,
     }
@@ -456,7 +467,11 @@ def scorecard(
                 worse = change if indicator.lower_is_better else -change
             data.append(
                 {
-                    "value": [x, y, round(max(-50.0, min(50.0, worse)), 3)],
+                    "value": [
+                        x,
+                        y,
+                        round(max(-CARD_SATURATES, min(CARD_SATURATES, worse)), 3),
+                    ],
                     "change": None if change is None else round(change, 3),
                     "label": {"formatter": indicator.text.get(network, "")},
                     "indicator": indicator.name,
@@ -483,8 +498,8 @@ def scorecard(
             "type": "continuous",
             "show": False,
             "dimension": 2,
-            "min": -50,
-            "max": 50,
+            "min": -CARD_SATURATES,
+            "max": CARD_SATURATES,
             "colorKey": {"dimension": "value", "value": "diverging"},
         },
         "series": [
@@ -564,7 +579,12 @@ def panelled(panels: list[tuple[str, Drawn]], dimension: str, *, columns: int) -
                     **x_axis.get("axisLabel", {}),
                     "width": max(slot, PANEL_LABEL_PX),
                     "overflow": "truncate",
-                    **({"rotate": 30} if slot < PANEL_LABEL_PX else {}),
+                    # a tilted label runs past its slot, so it keeps a name's length
+                    **(
+                        {"rotate": 30, "width": PANEL_TILTED_PX}
+                        if slot < PANEL_LABEL_PX
+                        else {}
+                    ),
                 }
             x_axes.append(x_axis)
             y_axes.append(y_axis)

@@ -52,6 +52,7 @@ from pypsa_app.backend.services.charts.sources.compare_measure import (
     NOISE,
     OPERATIONAL,
     Measured,
+    common_energy_unit,
     measure,
     period_of,
     short_name,
@@ -254,6 +255,9 @@ def _assemble(
     for panel in dict.fromkeys(frame["panel"]):
         seen = {m.units.get(panel) for m in measured if panel in m.units}
         named = {u for u in seen if u}
+        shared = common_energy_unit(named)
+        if shared is not None:
+            named = {shared}
         if len(named) > 1:
             msg = (
                 f"the networks measure {panel or 'the statistic'} in different "
@@ -414,6 +418,7 @@ def _draw(  # noqa: PLR0913, PLR0917 the assembled frame and how to draw it
                     dimension,
                     bridge,
                     notes,
+                    balance=params.metric == "energy_balance",
                 ),
             )
         )
@@ -455,14 +460,17 @@ def _bars(  # noqa: PLR0913, PLR0917 one panel's frame and how to draw it
     dimension: str,
     totals: dict[str, float] | None,
     notes: list[str],
+    *,
+    balance: bool = False,
 ) -> Drawn:
-    """One panel's stacked bars, its stacked change, or its waterfall."""
+    """One panel's stacked bars, its stacked change, or its waterfall; a
+    balance's bars carry no net total (its net is the losses)."""
     groups = _groups(part, dimension)
     # a group can gather rows of several sectors (capex of every sector)
     summed = part.groupby(["network", "group"], sort=False)["value"].sum()
     values = {(str(n), str(g)): float(v) for (n, g), v in summed.items()}
     if form == "stacked":
-        return stacked(values, networks, groups, unit)
+        return stacked(values, networks, groups, unit, totals=not balance)
     others = [n for n in networks if n != reference]
     if len(others) == 1 and totals is not None:
         (other,) = others
@@ -478,7 +486,14 @@ def _bars(  # noqa: PLR0913, PLR0917 one panel's frame and how to draw it
         if drawn is not None:
             return drawn
         notes.append("a running total crosses zero, so the change is drawn stacked")
-    return stacked(values, others, groups, unit, total_name=NET_CHANGE)
+    return stacked(
+        values,
+        others,
+        groups,
+        unit,
+        total_name=NET_CHANGE,
+        totals=not balance,
+    )
 
 
 def _shares(

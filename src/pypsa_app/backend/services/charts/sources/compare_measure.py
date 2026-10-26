@@ -52,6 +52,7 @@ __all__ = [
     "OPERATIONAL",
     "TOTAL_GROUP",
     "Measured",
+    "common_energy_unit",
     "measure",
     "period_of",
     "short_name",
@@ -328,6 +329,16 @@ def _placed(
 def _units(rows: pd.DataFrame, unit: str | None) -> dict[str, str | None]:
     """`unit` for every panel of `rows`, or for the one unnamed panel."""
     return {str(p): unit for p in rows["panel"].unique()} or {"": unit}
+
+
+def common_energy_unit(units: set[str]) -> str | None:
+    """The one energy unit several qualified ones read as (`MWh` for `MWh` and
+    `MWh_el`): None unless every unit is energy with the same prefix."""
+    matches = [_ENERGY.match(u) for u in units]
+    if len(units) < 2 or not all(matches):  # noqa: PLR2004 a set to reconcile
+        return None
+    prefixes = {m.group(1) for m in matches if m}
+    return f"{prefixes.pop()}Wh" if len(prefixes) == 1 else None
 
 
 def _flow_units(
