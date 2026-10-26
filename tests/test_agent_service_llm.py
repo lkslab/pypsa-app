@@ -51,3 +51,45 @@ async def test_a_new_event_loop_gets_its_own_client() -> None:
 
 async def _client_of_a_fresh_loop() -> httpx.AsyncClient:
     return llm._http_client()
+
+
+async def test_a_whole_request_streams_underneath() -> None:
+    """A model asked for its answer whole streams it anyway, so the read
+    bound times the silence between chunks, never the whole answer."""
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+    from pydantic_ai.models import ModelRequestParameters
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+    from pypsa_app.backend.agent.llm import StreamingModel
+
+    streamed: list[str] = []
+
+    async def chunks(messages: list, info: AgentInfo):
+        for word in ("one ", "two ", "three"):
+            streamed.append(word)
+            yield word
+
+    async def whole(messages: list, info: AgentInfo):
+        raise AssertionError("the whole request must stream, not block")
+
+    model = StreamingModel(FunctionModel(whole, stream_function=chunks))
+
+    response = await model.request(
+        [ModelRequest(parts=[UserPromptPart(content="count")])],
+        None,
+        ModelRequestParameters(),
+    )
+
+    assert streamed == ["one ", "two ", "three"]
+    assert [p.content for p in response.parts] == ["one two three"]  # type: ignore[union-attr]
+
+
+async def test_the_built_model_streams_whole_requests() -> None:
+    from pypsa_app.backend.agent.llm import StreamingModel
+
+    model = build_model(
+        ModelConfig(model="llama3", base_url="http://localhost:11434/v1")
+    )
+
+    assert isinstance(model, StreamingModel)
+    assert model.model_name == "llama3"
