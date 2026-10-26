@@ -258,11 +258,13 @@ _LAND_GROUPS: Final = (
         dark="#4f84b3",
     ),
 )
-# The stripes over a class a technology may not use, and over the ring it
-# keeps from built-up land (the `urban` colour), light and dark.
+# The stripes over a class a technology may not use, and the flat grey wash
+# over the ring it keeps from built-up land (map tokens `lcExcluded` and
+# `lcRing`), light and dark: two textures, so the two exclusions never look
+# alike and the open land is the only land in full colour.
 _LAND_INKS: Final = {
-    "light": {"excluded": "#2b2b2b", "ring": "#c8553d"},
-    "dark": {"excluded": "#e8e8e8", "ring": "#e07a63"},
+    "light": {"excluded": "#2b2b2b", "ring": "#8c8791"},
+    "dark": {"excluded": "#e8e8e8", "ring": "#5f5a66"},
 }
 # A share under this (of the land in view) leaves its group out of the legend.
 _LEGEND_MIN_SHARE = 0.0005
@@ -1173,7 +1175,7 @@ def _land_cover(
     files: StoreFiles, tech: str, window: Window, focus: windows.Focus
 ) -> _Drawn:
     """The CORINE land cover in groups, the classes `tech` may not use faded
-    and striped, and the ring it keeps from built-up land striped red."""
+    and striped, and the ring it keeps from built-up land washed grey."""
     rule = files.land_rule
     if rule is None:  # pragma: no cover - store_files refuses it first
         msg = f"{_tech_name(tech)} has no land-cover rule"
@@ -1193,13 +1195,15 @@ def _land_cover(
     )
     raster, shares = ruled.raster, ruled.shares
     shown = [g for g in _LAND_GROUPS if shares.roles[g.role] >= _LEGEND_MIN_SHARE]
-    excluded_label = f"Excluded for {name}"
-    ring_label = f"Within {rule.distance / 1000:g} km of built-up land"
+    excluded_label = f"Excluded for {name} (land type)"
+    ring_label = (
+        f"Excluded for {name} (within {rule.distance / 1000:g} km of built-up land)"
+    )
     ringed = ruled.ring_drawn and shares.ring > 0
     legend = [
         *((g.label, g.role, None) for g in shown),
         (excluded_label, "lcExcluded", _HATCH_ICON),
-        *([(ring_label, "urban", _HATCH_ICON)] if ringed else []),
+        *([(ring_label, "lcRing", None)] if ringed else []),
     ]
     overlay = Raster(
         raster.light,

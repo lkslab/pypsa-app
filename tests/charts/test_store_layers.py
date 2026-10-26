@@ -115,7 +115,7 @@ def test_corine_colours_mirror_the_map_tokens() -> None:
     for theme in ("light", "dark"):
         inks = resource_map._LAND_INKS[theme]
         assert tokens[theme]["map"]["lcExcluded"] == inks["excluded"]
-        assert tokens[theme]["map"]["urban"] == inks["ring"]
+        assert tokens[theme]["map"]["lcRing"] == inks["ring"]
 
 
 def test_cell_capacity_factor_keeps_onshore_cells_on_land() -> None:
@@ -316,8 +316,9 @@ def test_land_cover_hatches_what_onshore_wind_may_not_use() -> None:
     shares = rows["open"][1] + rows["excluded"][1] + rows["ring"][1]
     assert shares == pytest.approx(1.0, abs=1e-3)
     labels = [d["name"] for d in spec["option"]["legend"]["data"]]
-    assert "Excluded for onshore wind" in labels
-    assert "Within 1 km of built-up land" in labels
+    assert "Excluded for onshore wind (land type)" in labels
+    ring = "Excluded for onshore wind (within 1 km of built-up land)"
+    assert ring in labels
     notes = " ".join(spec["notes"])
     assert "open to onshore wind" in notes
     assert "Natura 2000" in notes
@@ -335,7 +336,7 @@ def test_land_cover_for_solar_excludes_forest_and_keeps_towns() -> None:
     assert not rows["urban"][2]
     assert rows["ring"][1] == 0
     labels = [d["name"] for d in spec["option"]["legend"]["data"]]
-    assert "Excluded for solar" in labels
+    assert "Excluded for solar (land type)" in labels
     assert not any("1 km" in label for label in labels)
     # the forest is faded under stripes: lighter than the open one
     assert _pixel(spec, *FOREST_AT)[3] < 200

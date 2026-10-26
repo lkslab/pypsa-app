@@ -376,6 +376,7 @@ _RULED_OPEN, _RULED_RING, _RULED_EXCLUDED = 0, 1, 2
 # An excluded or ringed class keeps a trace of its colour under the stripes.
 _FADED_ALPHA = 0.3
 _STRIPE_ALPHA = 0.65
+_RING_ALPHA = 0.75
 # Nine colours and two stripe patterns compress poorly: a smaller image keeps
 # the two themes' PNGs near a megabyte at country and continent scale.
 _RULED_MAX_PIXELS = 1400
@@ -450,10 +451,14 @@ def _paint_ruled(
             open_[mask], round(role.alpha * 255), round(_FADED_ALPHA * 255)
         )
     painted = out[:, :, 3] > 0
-    for value, ink in ((_RULED_EXCLUDED, "excluded"), (_RULED_RING, "ring")):
-        mask = painted & (status == value) & stripes
-        out[mask, :3] = _rgb(inks[ink])
-        out[mask, 3] = round(_STRIPE_ALPHA * 255)
+    # a class the rule leaves out: its faded colour under stripes
+    striped = painted & (status == _RULED_EXCLUDED) & stripes
+    out[striped, :3] = _rgb(inks["excluded"])
+    out[striped, 3] = round(_STRIPE_ALPHA * 255)
+    # the ring: one flat grey wash, so it never reads as the striped classes
+    ring = painted & (status == _RULED_RING)
+    out[ring, :3] = _rgb(inks["ring"])
+    out[ring, 3] = round(_RING_ALPHA * 255)
     buffer = io.BytesIO()
     Image.fromarray(out, "RGBA").save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()
@@ -470,7 +475,8 @@ def ruled_land_image(
     """A land-cover GeoTIFF under `window`, its classes painted by `roles`,
     the classes `rule` does not allow faded and striped in the `excluded`
     ink, and the land within the rule's distance of its `distance_codes`
-    striped in the `ring` ink (`inks[theme]`); sea and nodata transparent.
+    washed flat in the `ring` ink (`inks[theme]`); sea and nodata
+    transparent.
     The ring is drawn on the file's own grid, read past the window by its
     reach so a town just outside still rings the land inside."""
     pad_m = rule.distance + rule.excluder_res if rule.distance > 0 else 0.0
