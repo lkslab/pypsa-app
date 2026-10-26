@@ -154,6 +154,7 @@ def exec_payload() -> dict[str, Any] | None:
         "default_repo_url": default_workflow_url(),
         "dryrun_timeout": settings.agent_dryrun_timeout,
         "report_run_timeout": settings.report_run_timeout,
+        "pixi_path": settings.pixi_path,
     }
 
 

@@ -24,6 +24,7 @@ from pypsa_app.backend.agent.project_dir import (
     require_project_dir as _require_project_dir,
 )
 from pypsa_app.backend.agent.project_dir import safe_read_path as _safe_read_path
+from pypsa_app.backend.process.pixi import PixiNotFoundError, resolve_pixi
 from pypsa_app.backend.services.agent import turn_actions
 from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
 from runner.percall.files import open_verified as _open_verified
@@ -172,8 +173,16 @@ async def snakemake_impl(  # noqa: PLR0913 one tool, every snakemake surface
         # -n is prepended so a dry-run call can never become a real run. Targets
         # join the positionals in one "--" group, clear of any preceding nargs flag.
         parsed = replace(parsed, positionals=(*parsed.positionals, *(targets or ())))
+        # A host subprocess needs the binary found here; an executor that
+        # shadows the app dir brings its own PATH.
+        pixi = exec_config.pixi_path
+        if not deps.executor.shadows_app_dir:
+            try:
+                pixi = resolve_pixi(pixi)
+            except PixiNotFoundError as e:
+                return {"error": str(e)}
         argv = (
-            ["pixi", "run", "snakemake", "-n"]
+            [pixi, "run", "snakemake", "-n"]
             + (["--configfile", *configfiles] if configfiles else [])
             + render(parsed)
         )

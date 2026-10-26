@@ -670,6 +670,36 @@ async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
     assert argv == ["pixi", "run", "snakemake", "-n", "--forceall", "--cores", "8"]
 
 
+async def test_snakemake_dry_run_spawns_the_pixi_path_setting(
+    deps: TurnDeps,
+) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+    deps.exec_config = deps.exec_config.model_copy(
+        update={"pixi_path": "/opt/pixi/bin/pixi"}
+    )
+
+    await exec_tools.snakemake_impl(deps)
+
+    assert rec.calls[0]["argv"][:4] == ["/opt/pixi/bin/pixi", "run", "snakemake", "-n"]
+
+
+async def test_snakemake_dry_run_names_a_missing_pixi(
+    deps: TurnDeps, monkeypatch
+) -> None:
+    # The local executor spawns on the host: a pixi nowhere on PATH is the
+    # tool's own error, not an errno dressed as snakemake output.
+    def _absent(path: str) -> str:
+        msg = f"pixi not found: {path!r} is not on PATH (/nowhere/bin)"
+        raise exec_tools.PixiNotFoundError(msg)
+
+    monkeypatch.setattr(exec_tools, "resolve_pixi", _absent)
+
+    result = await exec_tools.snakemake_impl(deps)
+
+    assert result == {"error": "pixi not found: 'pixi' is not on PATH (/nowhere/bin)"}
+
+
 async def test_snakemake_dry_run_merges_repeated_sticky_flags(
     deps: TurnDeps,
 ) -> None:
