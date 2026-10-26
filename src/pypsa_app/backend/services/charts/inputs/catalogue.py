@@ -159,7 +159,7 @@ INPUT_PLOTS: Final = (
         "i12-district-heating-areas",
         "District heating areas",
         "Where the towns and cities of the countries under discussion have "
-        "heat networks today, shaded by their heat demand per km2: the areas "
+        "heat networks today, shaded by how much heat they deliver: the areas "
         "the model's urban central heat, its large heat pumps, waste heat and "
         "geothermal heat can serve.",
         "dh_areas",

@@ -317,7 +317,7 @@ def fetch_dataset(
         if spec.synthetic:
             msg = (
                 f"no configured backend holds {spec.title} ({chosen}); compute "
-                "it on a cluster with scripts/precompute_cell_cf.py"
+                f"it on a cluster with {spec.script}"
             )
             raise DatasetError(msg)
         url = _from_archive(spec, pinned, staging)

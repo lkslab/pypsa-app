@@ -56,6 +56,8 @@ class DatasetSpec:
     derived_from: tuple[str, ...] = ()
     """The versions.csv datasets a synthetic one is built from; its version
     names theirs (`<name>-<version>` joined by `_`), else it is a cutout."""
+    script: str = "scripts/precompute_cell_cf.py"
+    """The script that precomputes a synthetic dataset on a backend."""
 
     @property
     def archive_files(self) -> tuple[str, ...]:
@@ -105,6 +107,7 @@ DATASETS: Final[Mapping[str, DatasetSpec]] = {
             byte_cap=30 * _MB,
             synthetic=True,
             derived_from=("eu_nuts2021", "jrc_ardeco"),
+            script="scripts/precompute_nuts3_population.py",
         ),
         DatasetSpec(
             name="industrial_sites",
@@ -113,6 +116,7 @@ DATASETS: Final[Mapping[str, DatasetSpec]] = {
             byte_cap=10 * _MB,
             synthetic=True,
             derived_from=("eutl_data_package", "naei_point_sources"),
+            script="scripts/precompute_industrial_sites.py",
         ),
         DatasetSpec(
             name="dh_areas_map",
@@ -121,6 +125,7 @@ DATASETS: Final[Mapping[str, DatasetSpec]] = {
             byte_cap=20 * _MB,
             synthetic=True,
             derived_from=("dh_areas",),
+            script="scripts/precompute_input_tables.py",
         ),
         DatasetSpec(
             name="geothermal_temperature",
@@ -129,6 +134,7 @@ DATASETS: Final[Mapping[str, DatasetSpec]] = {
             byte_cap=30 * _MB,
             synthetic=True,
             derived_from=("limberger_temperature",),
+            script="scripts/precompute_input_tables.py",
         ),
         DatasetSpec(
             name="energy_balance_summary",
@@ -137,6 +143,7 @@ DATASETS: Final[Mapping[str, DatasetSpec]] = {
             byte_cap=10 * _MB,
             synthetic=True,
             derived_from=("eurostat_balances",),
+            script="scripts/precompute_input_tables.py",
         ),
         DatasetSpec(
             name="emission_history",
@@ -145,6 +152,7 @@ DATASETS: Final[Mapping[str, DatasetSpec]] = {
             byte_cap=10 * _MB,
             synthetic=True,
             derived_from=("eea_ghg_inventory", "ghg_emissions"),
+            script="scripts/precompute_input_tables.py",
         ),
         DatasetSpec(
             name="cell_capacity_factor",
