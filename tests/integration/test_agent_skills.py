@@ -33,26 +33,20 @@ def _assert_artifact_written(text: str) -> None:
     assert "verdict" in text, text
 
 
-def test_an_invoked_skill_is_loaded_for_the_first_and_every_later_turn(
+def test_a_skill_the_model_loads_stays_in_effect_for_every_later_turn(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
+    """The one way a skill lands: the model's `load_skill`, recorded on the
+    session when the turn persists, so the study tools answer every later turn."""
     ensure_workflow(api, project)
     session_id = create_session(api, project["id"])["id"]
 
-    turn = run_turn(
-        api,
-        session_id,
-        f"!artifact specs.yaml\n{SPECS}",
-        timeout=TOOL_TIMEOUT,
-        skill="study",
-    )
+    turn = run_turn(api, session_id, "!skill study", timeout=TOOL_TIMEOUT)
     assert turn.status == "complete", turn
-    _assert_artifact_written(turn.text)
 
     session = api.get(f"/api/v1/agent/sessions/{session_id}")
     assert session.status_code == 200, session.text
     assert session.json()["skills"] == ["study"], session.json()
-    assert session.json()["invoked_skills"] == ["study"], session.json()
 
     turn = run_turn(
         api,

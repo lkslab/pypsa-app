@@ -209,11 +209,7 @@ async def _instructions(deps: TurnDeps) -> str:
 
 async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own() -> None:
     project = _project(networks=[_network()], specs=SPECS, workflow_status="ready")
-    deps = bare_deps(
-        project=project,
-        instructions="Answer in German.",
-        study_type="capacity-expansion",
-    )
+    deps = bare_deps(project=project, instructions="Answer in German.")
 
     text = await _instructions(deps)
 
@@ -227,16 +223,15 @@ async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own() -> 
         text.index(TREE.render("skill-catalog")),
         text.index(project_sentence),
         text.index(LANDING_HEADING),
-        text.index("'Capacity expansion' tile"),
         text.index("Answer in German."),
     ]
     assert order == sorted(order)
 
 
-async def test_bob_without_a_study_type_carries_no_tile_block() -> None:
-    deps = bare_deps(
-        project=_project(networks=[], specs=SPECS),
-    )
+async def test_bobs_prompt_never_names_the_tile_the_chat_was_opened_from() -> None:
+    """A tile is a way of asking, not a mode: the words reach the model, the
+    tile does not."""
+    deps = bare_deps(project=_project(networks=[], specs=SPECS))
 
     text = await _instructions(deps)
 

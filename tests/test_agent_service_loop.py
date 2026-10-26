@@ -146,8 +146,6 @@ def _request(
     skill: str | None = "study",
     skills: list[str] | None = None,
     monitors: MonitorContext | None = None,
-    study_type: str | None = None,
-    invoked_skills: list[str] | None = None,
 ) -> TurnInput:
     """A turn with the study skill in effect by default; `skill=None` is
     Bob's plain turn, `skills` names the set outright."""
@@ -159,8 +157,6 @@ def _request(
         history=history or [],
         instructions=instructions,
         skills=skills if skills is not None else ([skill] if skill else []),
-        study_type=study_type,
-        invoked_skills=invoked_skills or [],
         monitors=monitors or MonitorContext(),
         roles=CHAT,
     )
@@ -364,24 +360,6 @@ async def test_session_instructions_reach_the_model_request() -> None:
     assert "Answer in French." in received[0][-1].instructions
 
 
-async def test_the_tile_reaches_the_model_request_before_the_sessions_own() -> None:
-    """The tile block sits between the study method and the session's own
-    text, on the consultant as on Bob."""
-    received: list[list] = []
-
-    async def stream_model(messages, info: AgentInfo):
-        received.append(list(messages))
-        yield "ok"
-
-    request = _request(instructions="Answer in French.", study_type="storage-dispatch")
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(request)
-
-    text = received[0][-1].instructions
-    assert "'Storage dispatch' tile" in text
-    assert text.index("'Storage dispatch' tile") < text.index("Answer in French.")
-
-
 async def test_missing_session_instructions_do_not_break_the_request() -> None:
     received: list[list] = []
 
@@ -529,11 +507,10 @@ async def test_unknown_skill_is_dropped_with_a_warning(
     assert record.skill == "gone"
 
 
-async def test_loop_drops_an_invoked_skill_the_tree_does_not_carry() -> None:
-    request = _request(skills=["study", "gone"], invoked_skills=["study", "gone"])
+async def test_turn_deps_drop_a_skill_the_tree_does_not_carry() -> None:
+    request = _request(skills=["study", "gone"])
     deps = turn_deps(request, executor=LocalExecutor(), registry=BackendRegistry())
     assert deps.skills == {"study"}
-    assert deps.invoked_skills == frozenset({"study"})
 
 
 STUDY_TOOLS = {"write_artifact", "submit_bundle", "check_specs"}

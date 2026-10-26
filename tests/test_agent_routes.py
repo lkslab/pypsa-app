@@ -54,7 +54,6 @@ from pypsa_app.backend.services.agent.artifacts import (
     write_artifact,
 )
 from pypsa_app.backend.services.agent.session_view import session_responses
-from pypsa_app.backend.services.agent.turn_input import build_turn_input
 from pypsa_app.backend.services.agent.turn_log import LogEntry
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
@@ -1518,26 +1517,21 @@ def test_second_message_keeps_title(agent_client, stub_turn, db: Session) -> Non
 def test_untitled_session_is_not_retitled_by_a_later_message(
     agent_client, stub_turn, db: Session
 ) -> None:
-    """A blank first message leaves the default name, no later message fills it.
-
-    A blank message needs a skill invocation to be accepted at all.
-    """
+    """The first message names the session; a blank one is refused and names
+    nothing, and no later message renames it."""
     project = _add_project(db, _caller(db))
     session_id = _default_session(agent_client, str(project.id))
     assert _post(agent_client, session_id, "   ").status_code == 422
-    blank_invocation = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
-        json={"content": "   ", "skill": "study"},
-    )
-    assert blank_invocation.status_code == 200
     assert _name(agent_client, session_id) == "New session"
+    assert _post(agent_client, session_id, "hi").status_code == 200
+    assert _name(agent_client, session_id) == "hi"
 
     for message in db.scalars(select(AgentMessage)):
         message.status = "complete"
     db.commit()
 
     _post(agent_client, session_id, "what is the peak load?")
-    assert _name(agent_client, session_id) == "New session"
+    assert _name(agent_client, session_id) == "hi"
 
 
 def test_custom_session_name_survives_first_message(
@@ -1567,28 +1561,6 @@ def test_post_message_passes_session_instructions_to_start_turn(
     _post(agent_client, session_id, "hello")
 
     assert calls[0].instructions == "Answer in French."
-
-
-def test_post_message_passes_session_study_type_to_the_turn_input(
-    agent_client, app: FastAPI, monkeypatch, db: Session
-) -> None:
-    capture_opened_turns(monkeypatch)
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "project_id": _new_project_id(db),
-            "name": "chat",
-            "study_type": "clean-procurement",
-        },
-    )
-    session_id = r.json()["id"]
-
-    posted = _post(agent_client, session_id, "hello")
-
-    with new_session() as fresh:
-        reply = fresh.get(AgentMessage, uuid.UUID(posted.json()["message_id"]))
-        turn = build_turn_input(fresh, reply)
-    assert turn.study_type == "clean-procurement"
 
 
 def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
@@ -2118,11 +2090,11 @@ def test_a_session_without_a_project_lacks_the_exec_tools(
 # --- the playground tile ---------------------------------
 
 
-def test_a_session_from_the_playground_tile_is_bobs_with_the_tile(
+def test_a_session_from_the_playground_tile_records_the_tile_and_loads_nothing(
     agent_client, db: Session
 ) -> None:
-    """The tile is context, and the session is created with the playground
-    skill recorded, in effect from the first turn."""
+    """The tile is recorded and nothing more: the playground skill is the
+    model's to load, as for a chat that typed the same words."""
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
         json={
@@ -2134,7 +2106,7 @@ def test_a_session_from_the_playground_tile_is_bobs_with_the_tile(
     assert r.status_code == 201, r.text
     assert r.json()["study_type"] == "playground"
     session = db.get(AgentSession, uuid.UUID(r.json()["id"]))
-    assert session.skills == ["playground"]
+    assert session.skills == []
 
 
 def test_session_title_source_follows_how_the_name_was_set(

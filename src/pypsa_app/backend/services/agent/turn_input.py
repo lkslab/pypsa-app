@@ -76,10 +76,6 @@ class TurnInput:
     instructions: str | None
     # The session's recorded skills (`AgentSession.skills`) as the turn opened.
     skills: tuple[str, ...]
-    # The landing tile the chat was opened from, fixed for the session's life.
-    study_type: str | None
-    # The subset of `skills` the user invoked.
-    invoked_skills: tuple[str, ...]
     monitors: MonitorContext
     roles: dict[str, ModelConfig]
     exec: ExecConfig | None
@@ -319,8 +315,6 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
         history=_HISTORY.validate_python(build_history(session)),
         instructions=session.instructions,
         skills=tuple(session.skills),
-        study_type=session.study_type,
-        invoked_skills=tuple(session.invoked_skills),
         monitors=MonitorContext.model_validate(
             monitor_context(db, session, delivered_message_id=message.prompt_id)
         ),

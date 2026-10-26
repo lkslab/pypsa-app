@@ -143,6 +143,7 @@ def test_build_turn_input_exec_present_when_enabled(
         "python": "/usr/bin/python3",
         "timeout": 120,
         "output_cap": 32768,
+        "pixi_path": "pixi",
         "default_repo_url": default_workflow_url(),
         "dryrun_timeout": 300,
         "report_run_timeout": 900,

@@ -73,10 +73,16 @@ def _study(
     project: Project,
     *,
     countries: list[str] | None = None,
-    study_type: str = "capacity-expansion",
+    skills: list[str] | None = None,
+    study_type: str | None = None,
 ) -> AgentSession:
+    """A session with the study skill in effect (the model loaded it), the
+    tile it was opened from recorded or not."""
     session = AgentSession(
-        user_id=owner.id, project_id=project.id, study_type=study_type
+        user_id=owner.id,
+        project_id=project.id,
+        skills=["study"] if skills is None else skills,
+        study_type=study_type,
     )
     db.add(session)
     db.commit()
@@ -107,7 +113,10 @@ def test_a_study_has_a_planned_run_until_it_dispatches(
 ) -> None:
     client = _client(app, owner)
     assert client.get(f"/projects/{project.id}/planned-run").json() is None
-    _study(db, owner, project, study_type="playground")
+    # A tile is not a study: the skill is, however it was loaded.
+    _study(db, owner, project, skills=[], study_type="capacity-expansion")
+    assert client.get(f"/projects/{project.id}/planned-run").json() is None
+    _study(db, owner, project, skills=["playground"])
     assert client.get(f"/projects/{project.id}/planned-run").json() is None
     session = _study(db, owner, project, countries=["ES", "PT"])
     body = client.get(f"/projects/{project.id}/planned-run").json()

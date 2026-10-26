@@ -250,7 +250,7 @@ def post_message(
     """Queue a turn for the message, the worker runs it.
 
     Demands EDITOR on the session's project, so a demoted owner gets 403."""
-    return start_interactive_turn(db, session, body.content, skill=body.skill)
+    return start_interactive_turn(db, session, body.content)
 
 
 @router.post("/sessions/{session_id}/messages/{message_id}/regenerate")

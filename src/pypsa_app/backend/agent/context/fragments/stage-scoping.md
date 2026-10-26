@@ -11,9 +11,8 @@ follow-up it does not answer or the carriers_needed case below, with its
 topic id and follow_up.
 
 The stage ends once these fourteen specs keys stand, in this order. A key the
-user's words, the landing tile or the geography settle is written with its
-why and said in a line, several in a turn if need be; only a real choice is
-asked. As a key comes up, bring in the brief's trade-off that bears on it:
+user's words or the geography settle is written with its why and said in a
+line, several in a turn if need be; only a real choice is asked. As a key comes up, bring in the brief's trade-off that bears on it:
 1. question: the user's question, in their words.
 2. model: by geography, stated, never asked.
 3. countries: all unless the user narrows the study to a list.
@@ -32,8 +31,8 @@ asked. As a key comes up, bring in the brief's trade-off that bears on it:
    under the key as card ids. A carrier the brief opened settles the key;
    none in particular is null with a why; neither dispatches. L0 and L1
    rungs execute as config, higher ones as code, data or rule changes.
-6. topic_card: the brief's card; the tile's, or one the user agreed to, is
-   settled and never asked again. Offer or cite a method only when the brief
+6. topic_card: the brief's card; one the user agreed to is settled and never
+   asked again. Offer or cite a method only when the brief
    lists it; a cited method goes under the methods key.
 7. planning_horizons: the study years. The techno-economics the run will
    use (investment, storage, fuel cost and efficiency per technology and

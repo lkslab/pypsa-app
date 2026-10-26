@@ -5,8 +5,12 @@ A study session has a planned run from its first turn until its first bundle
 run is dispatched; its input maps frame the countries the specs have
 settled. Dispatching moves the planned board under the run
 (`services/agent/bundle.py dispatch_staged`), whose maps then frame the
-run's own countries. Only sessions opened from a study tile count: the
-import and playground tiles are not studies.
+run's own countries. A session is a study while the `study` skill is in
+effect, however it was loaded (the model on the user's yes), and stays one
+once closed; the landing tile it was opened from plays no part. The skill
+lands in `AgentSession.skills` when the loading turn persists
+(`turn_sink` → `skills.record_loads`), so the planned run and its input
+plots appear from the turn after the load.
 """
 
 from __future__ import annotations
@@ -21,11 +25,11 @@ from sqlalchemy import select
 from pypsa_app.backend.kernel.workdir import bundle_run_key, run_label
 from pypsa_app.backend.models import AgentSession, Run
 from pypsa_app.backend.referee.specs import settled_entries
+from pypsa_app.backend.schemas.agent import STUDY_SKILL
 from pypsa_app.backend.schemas.boards import BoardScope, LedgerScope, PlannedRun
 from pypsa_app.backend.schemas.turn import StudyInputs
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
 from pypsa_app.backend.services.agent.bundle import session_bundle_runs
-from pypsa_app.backend.services.agent.session import study_topic
 from pypsa_app.backend.services.agent.stage import study_stage
 from pypsa_app.backend.services.charts.board import list_board, rescope
 from pypsa_app.backend.services.charts.definition import parse_definition
@@ -89,7 +93,8 @@ def specs_countries(specs_text: str | None) -> list[str] | None:
 
 
 def _is_study(session: AgentSession) -> bool:
-    return study_topic(session) is not None
+    """The study skill in effect, or a study that ran and closed."""
+    return STUDY_SKILL in (session.skills or []) or session.study_closed_at is not None
 
 
 def planned_scope(project: Project, session: AgentSession) -> LedgerScope:
@@ -152,11 +157,11 @@ def session_scope(
 def planned_run(db: Session, project: Project) -> PlannedRun | None:
     """The project's planned run for the Runs list: its newest open study
     session with no bundle run yet, or None."""
+    # `skills` is JSON, so the study filter runs in Python.
     sessions = db.scalars(
         select(AgentSession)
         .where(
             AgentSession.project_id == project.id,
-            AgentSession.study_type.is_not(None),
             AgentSession.study_closed_at.is_(None),
         )
         .order_by(AgentSession.created_at.desc())

@@ -82,12 +82,8 @@ class TurnDeps:
     exec_config: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     instructions: str | None = None
-    # The landing tile the session was opened from, see agent.study_types.
-    study_type: str | None = None
     # The skills in effect: the session's at turn start plus each `load_skill`.
     skills: set[str] = field(default_factory=set)
-    # The subset of `skills` the user invoked, read only by the catalog.
-    invoked_skills: frozenset[str] = frozenset()
     executor: Executor = field(default_factory=LocalExecutor)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None

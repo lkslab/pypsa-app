@@ -30,7 +30,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
-    PLAYGROUND_SKILL,
     AgentCancelResponse,
     AgentSessionAdminResponse,
     AgentSessionListResponse,
@@ -360,11 +359,8 @@ def create_session(
     body: AgentSessionCreate,
 ) -> AgentSession:
     """Persist a new session in ``project``, create its session dir and
-    scaffold its specs.yaml."""
-    from pypsa_app.backend.agent.study_types import (  # noqa: PLC0415 see validate_study_type
-        PLAYGROUND as PLAYGROUND_TILE,
-    )
-
+    scaffold its specs.yaml. The tile is recorded and nothing more: every
+    skill is the model's to load."""
     study_type = validate_study_type(body.study_type)
     session = AgentSession(
         user_id=user.id,
@@ -378,8 +374,7 @@ def create_session(
         project_id=project.id,
         instructions=body.instructions or None,
         study_type=study_type,
-        # The playground tile puts its skill in effect from the first turn.
-        skills=[PLAYGROUND_SKILL] if study_type == PLAYGROUND_TILE else [],
+        skills=[],
     )
     db.add(session)
     db.commit()

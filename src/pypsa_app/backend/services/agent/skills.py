@@ -115,17 +115,6 @@ def record_loads(
         session.skills = sorted(set(session.skills) | loaded)
 
 
-def invoke_skill(db: Session, session_id: UUID, skill: str) -> None:
-    """Load ``skill`` and mark it user-invoked on the session. Caller commits."""
-    session = _locked_session(db, session_id)
-    if session is None:
-        return
-    if skill not in session.skills:
-        session.skills = sorted({*session.skills, skill})
-    if skill not in session.invoked_skills:
-        session.invoked_skills = sorted({*session.invoked_skills, skill})
-
-
 def turn_started_at(db: Session, message_id: UUID) -> datetime | None:
     """When the turn's message row was created, or None once it is gone."""
     message = db.get(AgentMessage, message_id)

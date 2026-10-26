@@ -20,6 +20,11 @@ as `sa.false()`. The app refuses to boot when the live schema diverges from the 
 carries a revision the code does not know, so after a regeneration recreate the database (the
 bumped id makes an old one refuse to boot). Staging data is disposable.
 
+Columns to drop at the next regeneration, kept only to spare every local data dir a recreate:
+`agent_sessions.study_type` (the landing tile, recorded and read by nothing since the tile became
+a composer seed) and `agent_sessions.invoked_skills` (user-invoked skills, gone with the
+Study/Playground buttons).
+
 ## Scenarios (frozen states for checking a change by eye)
 
 `scenarios/<name>/` holds a project recorded from a live local-mode instance at a state worth

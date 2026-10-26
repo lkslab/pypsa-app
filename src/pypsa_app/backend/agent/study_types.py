@@ -2,14 +2,12 @@
 
 A tile names a knowledge topic (its id is the topic card's slug) or one of
 the two non-topic intents, bringing a network of the user's own and the
-PyPSA playground. The frontend hardcodes the same sixteen for their icons;
-the backend validates a session's
-`study_type` here at creation (`is_known_study_type`); and every
-prompt carries `study_type_text` (`agent.prompt`) so the tile the user picked
-reaches the model as context. It is context only: it neither opens the study
-nor settles a specs key; the playground tile is the one exception: the
-session it opens is created with the playground skill recorded, so it is in
-effect from the first turn, and its tile line has the model load its method.
+PyPSA playground. The frontend hardcodes the same sixteen for their icons
+and the sentence a tile seeds into the composer; the backend validates a
+session's `study_type` here at creation (`is_known_study_type`) and records
+it, nothing more. A tile is a way of asking, not a mode: the model scopes
+from the user's words and loads every skill itself, so a chat opened from a
+tile and one that typed the same sentence run the same interview.
 
 Static on purpose: the topic ids mirror the shipped cards, but nothing here
 reads the knowledge root (unit tests run against a fixture tree without
@@ -17,8 +15,6 @@ these topics).
 """
 
 from dataclasses import dataclass
-
-from pypsa_app.backend.agent.context import TREE
 
 
 @dataclass(frozen=True)
@@ -186,23 +182,3 @@ STUDY_TYPES: dict[str, StudyType] = {
 def is_known_study_type(name: str) -> bool:
     """Whether `name` names a registered tile."""
     return name in STUDY_TYPES
-
-
-def study_type_text(name: str | None) -> str:
-    """The prompt block for the tile the chat was opened from, empty when
-    none was picked (or the id is unknown: the app validated it at creation).
-
-    Pure, so the Context tab renders the same words; the sentences are the
-    context tree's `tile-*` fragments.
-    """
-    study_type = STUDY_TYPES.get(name) if name else None
-    if study_type is None:
-        return ""
-    head = TREE.render("tile-head", title=study_type.title, brief=study_type.brief)
-    if study_type.id == PLAYGROUND:
-        tail = TREE.render("tile-playground")
-    elif study_type.topic is None:
-        tail = TREE.render("tile-import")
-    else:
-        tail = TREE.render("tile-topic", topic=study_type.topic)
-    return f"{head} {tail}\n"

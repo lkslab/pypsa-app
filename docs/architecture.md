@@ -287,7 +287,6 @@ The kernel layer below the service domains: workdir paths, layout, record.
 ### src/pypsa_app/backend/process
 
 - `command.py`: The one place a one-shot subprocess runs from in the backend.
-- `pixi.py`: Where the `pixi` binary is, for the processes the app starts itself.
 
 ### src/pypsa_app/backend/referee
 
@@ -687,6 +686,7 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 - `executor.py`: Command execution seam for per-call execution.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.
 - `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
+- `pixi.py`: Where the `pixi` binary is, for the processes the app starts itself.
 - `policy.py`: The mount policy of a per-call request and the path checks enforcing it.
 - `runtime.py`: The tool-call execution runtime seam.
 - `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.

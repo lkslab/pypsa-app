@@ -256,7 +256,6 @@ def _session_deps(
         exec_config=ExecConfig.model_validate(exec_block) if exec_block else None,
         project=_project_info(db, session, stage),
         knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
-        study_type=session.study_type,
         skills=set(session.skills or []),
     )
 

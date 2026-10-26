@@ -67,8 +67,6 @@ def make_turn(**fields: Any) -> TurnInput:
         "history": [],
         "instructions": None,
         "skills": (),
-        "study_type": None,
-        "invoked_skills": (),
         "monitors": MonitorContext(),
         "roles": {"chat": ModelConfig(model="test", base_url="http://llm")},
         "exec": None,
@@ -82,7 +80,6 @@ def make_turn(**fields: Any) -> TurnInput:
     }
     merged = defaults | fields
     merged["skills"] = tuple(merged["skills"])
-    merged["invoked_skills"] = tuple(merged["invoked_skills"])
     merged["parts"] = tuple(merged["parts"])
     return TurnInput(**merged)
 
@@ -325,7 +322,6 @@ class OpenedTurn:
     history: list[dict[str, Any]]
     instructions: str | None
     skills: tuple[str, ...]
-    invoked_skills: tuple[str, ...]
     monitors: dict[str, Any]
 
 
@@ -343,23 +339,16 @@ def opened_turn(db: Session, message_id: uuid.UUID) -> OpenedTurn:
         history=build_history(session),
         instructions=session.instructions,
         skills=tuple(session.skills),
-        invoked_skills=tuple(session.invoked_skills),
         monitors=monitor_context(db, session, delivered_message_id=message.prompt_id),
     )
     db.commit()
     return opened
 
 
-def open_interactive(
-    db: Session,
-    session: AgentSession,
-    content: str,
-    *,
-    skill: str | None = None,
-) -> OpenedTurn:
+def open_interactive(db: Session, session: AgentSession, content: str) -> OpenedTurn:
     """`open_interactive_turn`, then the opened turn's hand-over fields."""
     message_id = uuid.uuid4()
-    open_interactive_turn(db, session, content, message_id, skill=skill)
+    open_interactive_turn(db, session, content, message_id)
     return opened_turn(db, message_id)
 
 

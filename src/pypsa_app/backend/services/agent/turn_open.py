@@ -30,7 +30,6 @@ from pypsa_app.backend.services.agent.errors import (
 )
 from pypsa_app.backend.services.agent.llm import agent_capability
 from pypsa_app.backend.services.agent.session import derive_title
-from pypsa_app.backend.services.agent.skills import invoke_skill
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.agent.versions import last_prompt, last_reply
 
@@ -38,7 +37,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession
-    from pypsa_app.backend.schemas.agent import SkillName
 
 
 class AssistantUnavailableError(DomainError):
@@ -79,28 +77,22 @@ def open_spec(
     prompt_row: AgentMessage,
     *,
     message_id: uuid.UUID,
-    skill: str | None = None,
 ) -> None:
     """Insert ``prompt_row`` and a fresh queued assistant row under
     ``message_id``, with the `turn` job the worker claims it by.
 
     Flushes only, the caller commits. A concurrent open turn trips the partial
     unique index and raises ``TurnInProgressError`` after a rollback.
-
-    A ``skill`` is invoked after the flush, so the session row locks after the
-    message rows, as finalize does.
     """
     if prompt_row.id is None:
         prompt_row.id = uuid.uuid4()
     db.add(prompt_row)
     _queue_reply(db, session, prompt_row.id, message_id)
-    _flush_pending(db, session, skill=skill)
+    _flush_pending(db, session)
 
 
-def _flush_pending(
-    db: Session, session: AgentSession, skill: str | None = None
-) -> None:
-    """Flush the pending rows, then invoke the turn's skill.
+def _flush_pending(db: Session, session: AgentSession) -> None:
+    """Flush the pending rows.
 
     The open-turn index trips here when a concurrent turn won the race.
     """
@@ -110,9 +102,6 @@ def _flush_pending(
     except IntegrityError as exc:
         db.rollback()
         raise TurnInProgressError from exc
-    if skill is not None:
-        invoke_skill(db, session.id, skill)
-        db.flush()
 
 
 def open_interactive_turn(
@@ -120,7 +109,6 @@ def open_interactive_turn(
     session: AgentSession,
     content: str,
     message_id: uuid.UUID,
-    skill: str | None = None,
 ) -> bool:
     """Validate and persist a chat message, ``start_turn``'s open step, always opening.
 
@@ -131,17 +119,12 @@ def open_interactive_turn(
     if not session.messages and session.name == DEFAULT_SESSION_NAME:
         session.name = derive_title(content) or DEFAULT_SESSION_NAME
 
-    parts: list[dict[str, str]] = []
-    if skill is not None:
-        parts.append({"type": "skill", "name": skill})
-    if content.strip() or skill is None:
-        parts.append({"type": "text", "text": content})
     prompt_row = AgentMessage(
         session_id=session.id,
         role="user",
-        parts={"version": 1, "parts": parts},
+        parts={"version": 1, "parts": [{"type": "text", "text": content}]},
     )
-    open_spec(db, session, prompt_row, message_id=message_id, skill=skill)
+    open_spec(db, session, prompt_row, message_id=message_id)
     db.commit()
     return True
 
@@ -183,12 +166,10 @@ def start_turn(open_fn: OpenFn) -> uuid.UUID | None:
 
 
 def start_interactive_turn(
-    db: Session, session: AgentSession, content: str, *, skill: SkillName | None
+    db: Session, session: AgentSession, content: str
 ) -> TurnStartedResponse:
     """Post a chat message and queue its turn."""
-    message_id = start_turn(
-        partial(open_interactive_turn, db, session, content, skill=skill)
-    )
+    message_id = start_turn(partial(open_interactive_turn, db, session, content))
     assert message_id is not None  # noqa: S101 - an interactive turn always opens
     return TurnStartedResponse(message_id=message_id)
 

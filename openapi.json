@@ -428,21 +428,6 @@
       "maxLength": 32000,
       "title": "Content",
       "type": "string"
-     },
-     "skill": {
-      "anyOf": [
-       {
-        "enum": [
-         "study",
-         "playground"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Skill"
      }
     },
     "required": [

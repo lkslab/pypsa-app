@@ -1,1 +1,0 @@
-Fixture fragment tile-playground.

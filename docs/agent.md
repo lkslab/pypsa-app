@@ -57,8 +57,11 @@ skill with `load_skill` (`src/pypsa_app/backend/agent/skill_tools.py`, behind a 
 The session's `AgentSession.skills` column is the whole skill set, nothing derives skills from
 state: `build_turn_input` snapshots it into `TurnInput.skills`. Every
 change is a write: `services/agent/skills.py`'s `record_loads` unions in a turn's loads when it
-completes, and a session opened from the playground tile is created with `playground` recorded
-(its tile line has the model load the method). The study is in effect once loaded, and it closes
+completes. Nothing else loads a skill: the landing tile a chat was opened from is recorded on the
+session (`study_type`) and reaches no prompt, and the composer sends no skill with a message, so a
+chat opened from the "Clean procurement" tile and one that typed the sentence the tile seeds run
+the same interview, the model offering the study and loading it on the user's yes, and loading
+the playground on its own for a concept question. The study is in effect once loaded, and it closes
 when its submission's networks are imported (`services/agent/handover.py` promotes them,
 `Network.source_run_id`, and `close_study` drops the recorded load; only a later load reopens it).
 The instructions are `src/pypsa_app/backend/agent/prompt.py`'s `compose`, re-read on every model request, which the
@@ -66,8 +69,8 @@ Context tab (`knowledge_docs.instructions_text`) renders through the same `instr
 Bob's root and body and the skill catalog, the project sentence (at the workflow's status), the
 user's backends when there is a choice and his landing block, the body of every skill in effect,
 then, with the study in effect, its manner, core and stage block (the chat block without a
-project), with the playground the toy index, then the tile the chat was opened from, the session's
-own instructions and the monitor notice. A skill loaded mid-turn therefore widens that same turn:
+project), with the playground the toy index, then the session's own instructions and the monitor
+notice. A skill loaded mid-turn therefore widens that same turn:
 saying yes to a study, or asking how the merit order works, is answered by the next step of the
 same reply.
 
@@ -178,8 +181,9 @@ existed stay plain reports (greenfield, lkslab/pypsa-app#495).
 A study session also has input plots (lkslab/pypsa-app#496): maps of what a run starts from (built-up
 land, the wind, solar and offshore resource per weather cell, existing plants, the grid today), drawn
 from the app's dataset store (`services/datasets/`) rather than a run's files, framed on the settled
-`countries`. The landing lists them under the session's scope (`services/agent/planned_run.py
-study_inputs`): the planned run until a bundle run is dispatched, then that run, whose dispatch moves
+`countries`. A session is a study here while the `study` skill is in effect (or once its study
+closed), whichever way the skill was loaded. The landing lists them under the session's scope
+(`services/agent/planned_run.py study_inputs`): the planned run until a bundle run is dispatched, then that run, whose dispatch moves
 the planned board over (`bundle.dispatch_staged`, `planned_run.carry_over`). The figure ranker weighs
 them in plain turns and fires an event over them when the specs settle or move `countries`.
 

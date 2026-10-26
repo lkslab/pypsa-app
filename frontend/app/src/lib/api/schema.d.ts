@@ -2355,8 +2355,6 @@ export interface components {
         AgentMessageCreate: {
             /** Content */
             content: string;
-            /** Skill */
-            skill?: ("study" | "playground") | null;
         };
         /**
          * AgentMessageParts

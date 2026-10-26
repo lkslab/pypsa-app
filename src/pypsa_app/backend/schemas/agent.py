@@ -332,12 +332,10 @@ class AgentMessageResponse(BaseModel):
 
 class AgentMessageCreate(BaseModel):
     content: str = Field(max_length=32_000)
-    # A skill to load with this message, which lets content be blank.
-    skill: SkillName | None = None
 
     @model_validator(mode="after")
-    def _content_unless_skill(self) -> Self:
-        if self.skill is None and not self.content.strip():
+    def _content_not_blank(self) -> Self:
+        if not self.content.strip():
             msg = "content must not be blank"
             raise ValueError(msg)
         return self

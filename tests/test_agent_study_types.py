@@ -1,14 +1,12 @@
-"""The study-type registry: the landing tiles, lookups and the prompt block."""
+"""The study-type registry: the landing tiles and their lookups. A tile is
+recorded on the session the chat was opened from and reaches no prompt."""
 
-from pypsa_app.backend.agent.prompt import instruction_blocks
 from pypsa_app.backend.agent.study_types import (
     IMPORT_NETWORK,
     PLAYGROUND,
     STUDY_TYPES,
     is_known_study_type,
-    study_type_text,
 )
-from tests.helpers.agent import bare_deps
 
 TILE_ORDER = [
     "capacity-expansion",
@@ -46,45 +44,3 @@ def test_is_known_study_type() -> None:
     assert is_known_study_type("capacity-expansion") is True
     assert is_known_study_type(IMPORT_NETWORK) is True
     assert is_known_study_type("nope") is False
-
-
-def test_study_type_text_names_the_tile_and_the_topic_id() -> None:
-    text = study_type_text("capacity-expansion")
-
-    assert "'Capacity expansion' tile" in text
-    assert "topic_id='capacity-expansion'" in text
-    assert "scope_question" in text
-    assert text.endswith("\n")
-
-
-def test_import_text_points_at_the_import_button_then_the_plots() -> None:
-    text = study_type_text(IMPORT_NETWORK)
-
-    assert "'Import own network' tile" in text
-    assert "Import network" in text
-    assert "network plots" in text
-    assert "topic_id" not in text
-
-
-def test_playground_text_names_the_tile_and_no_topic_or_import_button() -> None:
-    text = study_type_text(PLAYGROUND)
-
-    assert "'PyPSA playground' tile" in text
-    assert "`playground` skill" in text
-    assert "topic_id" not in text
-    assert "Import network" not in text
-
-
-def test_study_type_text_of_none_or_unknown_is_empty() -> None:
-    assert study_type_text(None) == ""
-    assert study_type_text("nope") == ""
-
-
-def test_the_turn_carries_the_tile_it_was_opened_from() -> None:
-    deps = bare_deps(
-        study_type="storage-dispatch",
-    )
-
-    assert study_type_text("storage-dispatch") in instruction_blocks(deps)
-    deps.study_type = None
-    assert not any("tile" in block for block in instruction_blocks(deps))

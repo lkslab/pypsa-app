@@ -219,15 +219,11 @@ def test_instructions_outside_the_study_are_bobs_alone() -> None:
 
 def test_instructions_with_the_playground_carry_the_toy_index() -> None:
     """Bob's text, then the toy index once the playground is loaded, then the
-    tile and the session's own text."""
+    session's own text."""
     doc = asyncio.run(
         session_document(
             None,
-            _with(
-                "playground",
-                study_type="playground",
-                instructions="Answer in German.",
-            ),
+            _with("playground", instructions="Answer in German."),
             "instructions",
             PolicyFilters(),
         )
@@ -238,7 +234,7 @@ def test_instructions_with_the_playground_carry_the_toy_index() -> None:
     assert doc.content.startswith(BOB_INSTRUCTIONS.strip("\n"))
     index = doc.content.index("Toy models (toymodels directory: ")
     assert "- merit-order-dispatch:" in doc.content
-    assert index < doc.content.index("'PyPSA playground' tile")
+    assert index < doc.content.index("Answer in German.")
     assert doc.content.endswith("Answer in German.\n")
 
 
@@ -288,9 +284,9 @@ def test_instructions_end_with_the_sessions_own() -> None:
     assert doc.content.endswith("Answer in German.\n")
 
 
-def test_instructions_carry_the_tile_before_the_sessions_own() -> None:
-    """The Context tab renders the tile block where the agents' hooks put it,
-    right before the session's own text, with the study open or not."""
+def test_instructions_never_name_the_tile_the_chat_was_opened_from() -> None:
+    """The tile is recorded on the session and nothing more; the Context tab
+    shows the same words for a chat opened from a tile and one that typed."""
     for skills in ((), ("study",)):
         doc = asyncio.run(
             session_document(
@@ -305,17 +301,8 @@ def test_instructions_carry_the_tile_before_the_sessions_own() -> None:
             )
         )
 
-        tile = doc.content.index("'Marginal price prediction' tile")
-        assert tile < doc.content.index("Answer in German.")
+        assert "tile" not in doc.content
         assert doc.content.endswith("Answer in German.\n")
-
-
-def test_instructions_without_a_tile_carry_no_tile_block() -> None:
-    doc = asyncio.run(
-        session_document(None, AgentSession(), "instructions", PolicyFilters())
-    )
-
-    assert "tile" not in doc.content
 
 
 def test_tools_of_a_session_without_a_project_skip_the_project_bound_ones() -> None:

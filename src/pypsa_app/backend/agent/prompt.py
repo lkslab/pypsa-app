@@ -18,7 +18,6 @@ skills in effect (`TurnDeps.skills`):
   the study's stage (`study_text`), the chat block without a project;
 - once the playground skill is, the toy index
   (`agent.toymodel_tools.toy_index_text`);
-- the tile the chat was opened from (`agent.study_types.study_type_text`);
 - the session's own instructions, then the monitor notice, last.
 
 Instructions are re-read on every model request, so a skill loaded mid-turn
@@ -32,7 +31,6 @@ from pypsa_app.backend.agent.artifact_tools import SPECS_HEADING, render_specs
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.project_dir import project_dir_path
-from pypsa_app.backend.agent.study_types import study_type_text
 from pypsa_app.backend.agent.toymodel_tools import toy_index_text
 from pypsa_app.backend.schemas.agent import PLAYGROUND_SKILL, STUDY_SKILL
 from pypsa_app.backend.schemas.turn import (
@@ -63,17 +61,10 @@ def agent_text() -> str:
     return TREE.prompt(TREE.default)
 
 
-def skill_catalog_text(invoked: frozenset[str] = frozenset()) -> str:
-    """Every skill the model may load, listed on every request, loaded or not.
-
-    `invoked` marks the skills the user invoked themselves.
-    """
+def skill_catalog_text() -> str:
+    """Every skill the model may load, listed on every request, loaded or not."""
     lines = [TREE.render("skill-catalog")]
-    lines += [
-        f"- {skill.name}{' [invoked by the user]' if skill.name in invoked else ''}: "
-        f"{skill.description}"
-        for skill in TREE.skills
-    ]
+    lines += [f"- {skill.name}: {skill.description}" for skill in TREE.skills]
     return "\n".join(lines)
 
 
@@ -300,7 +291,7 @@ def instruction_blocks(deps: TurnDeps) -> list[str]:
     dropped. See the module docstring for which block shows when."""
     skills = deps.skills
     project = deps.project
-    blocks = [agent_text(), skill_catalog_text(deps.invoked_skills)]
+    blocks = [agent_text(), skill_catalog_text()]
     if project is not None:
         blocks.append(
             project_instructions_text(
@@ -320,7 +311,6 @@ def instruction_blocks(deps: TurnDeps) -> list[str]:
         blocks.append(chat_text() if project is None else study_text(project.stage))
     if PLAYGROUND_SKILL in skills:
         blocks.append(toy_index_text(deps))
-    blocks.append(study_type_text(deps.study_type))
     blocks.append(deps.instructions or "")
     blocks.append(monitor_notice(deps))
     if deps.figures_possible:
