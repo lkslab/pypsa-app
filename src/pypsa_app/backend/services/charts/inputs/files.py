@@ -28,6 +28,7 @@ from pypsa_app.backend.services.datasets.versions import (
 
 if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import ResourceLayer, ResourceTech
+    from pypsa_app.backend.services.datasets.versions import LandRule
 
 __all__ = [
     "STORE_LAYERS",
@@ -194,6 +195,7 @@ STORE_LAYERS: dict[str, str] = {
     "existing_plants": "powerplants",
     "existing_grid": "osm",
     "population": "nuts3_population",
+    "land_cover": "corine",
 }
 _CORINE = "corine.tif"
 _NUTS3 = "nuts3_population.geojson"
@@ -212,6 +214,9 @@ class StoreFiles:
     query: str | None = None
     """The pinned workflow's filter on the rows (the plant list's units in
     service); its config copy is among `extra`, so the cache key follows it."""
+    land_rule: LandRule | None = None
+    """The technology's CORINE rule from the pinned config (the land cover
+    map), its config copy among `extra` as for `query`."""
     distribution_key: dict[str, float] | None = None
     """The pinned workflow's `load.distribution_key` (the population map's
     note), its config copy among `extra` as for `query`."""
@@ -250,6 +255,22 @@ def store_files(layer: str, tech: str, cutout: str | None) -> StoreFiles:
     files = state.files
     if layer == "built_up":
         return StoreFiles(dataset, version, files[_CORINE])
+    if layer == "land_cover":
+        rule = (defaults.land_rules or {}).get(store_tech(tech))
+        if rule is None:
+            msg = (
+                f"{tech} has no land-cover rule in the workflow; the land cover "
+                "map shows onwind, solar and solar-hsat"
+            )
+            raise ChartRenderError(msg)
+        config = pinned_copy(defaults.pin)
+        return StoreFiles(
+            dataset,
+            version,
+            files[_CORINE],
+            {"config": config} if config.is_file() else {},
+            land_rule=rule,
+        )
     if layer == "population":
         # the config copy carries the distribution key the notes name
         config = pinned_copy(defaults.pin)

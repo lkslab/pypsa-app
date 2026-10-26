@@ -22,6 +22,7 @@ _LAYERS = {
     "plants_on_grid": "Plants on the grid",
     "potential": "Potential by region, {tech}",
     "built_up": "Built-up land",
+    "land_cover": "Land cover and {tech}",
     "cell_capacity_factor": "Capacity factor per weather cell, {tech}",
     "existing_plants": "Existing power plants",
     "existing_grid": "The transmission grid today",

@@ -32,8 +32,10 @@ from pypsa_app.backend.workflows.profile import WorkflowProfile, get_profile
 
 __all__ = [
     "CONFIG_FILE",
+    "LAND_RULE_TECHS",
     "PROFILE_ID",
     "VERSIONS_FILE",
+    "LandRule",
     "PinnedDefaults",
     "VersionRow",
     "archive_url",
@@ -73,6 +75,43 @@ class VersionRow:
         return "latest" in self.tags
 
 
+# The technologies whose land the fork rules by CORINE class.
+LAND_RULE_TECHS: Final = ("onwind", "solar", "solar-hsat")
+
+
+@dataclass(frozen=True)
+class LandRule:
+    """A technology's CORINE rule (`renewable.<tech>.corine`): the classes it
+    may use, every other one excluded, and the distance it keeps from
+    `distance_codes` (0 for none)."""
+
+    allowed: frozenset[int]
+    distance: float = 0.0
+    distance_codes: frozenset[int] = frozenset()
+    excluder_res: float = 100.0
+    """The metres per cell the fork's excluder draws the rule at."""
+
+
+def _land_rule(value: Any, excluder_res: Any) -> LandRule | None:
+    """The fork's two forms: a list of grid codes, or a dict with
+    `grid_codes` and optionally `distance` and `distance_grid_codes`."""
+    if isinstance(value, list):
+        value = {"grid_codes": value}
+    if not isinstance(value, dict) or not value.get("grid_codes"):
+        return None
+    distance = float(value.get("distance") or 0.0)
+    return LandRule(
+        allowed=frozenset(int(c) for c in value["grid_codes"]),
+        distance=distance,
+        distance_codes=(
+            frozenset(int(c) for c in value.get("distance_grid_codes") or ())
+            if distance > 0
+            else frozenset()
+        ),
+        excluder_res=float(excluder_res or 100.0),
+    )
+
+
 @dataclass(frozen=True)
 class PinnedDefaults:
     """What the pinned fork decides for the datasets the store keeps."""
@@ -93,6 +132,8 @@ class PinnedDefaults:
     """The default config's `load.distribution_key`: the weights of GDP and
     population each country's electricity demand is split onto its regions
     by."""
+    land_rules: Mapping[str, LandRule] | None = None
+    """Each onshore technology's CORINE rule, by technology."""
 
 
 def parse_versions(text: str) -> list[VersionRow]:
@@ -155,6 +196,17 @@ def parse_defaults(pin: str, versions_text: str, config_text: str) -> PinnedDefa
     cutout = str((config.get("atlite") or {}).get("default_cutout") or "")
     plant_filter = (config.get("electricity") or {}).get("powerplants_filter")
     key = (config.get("load") or {}).get("distribution_key")
+    renewable = config.get("renewable") or {}
+    land_rules = {
+        tech: rule
+        for tech in LAND_RULE_TECHS
+        if (
+            rule := _land_rule(
+                (renewable.get(tech) or {}).get("corine"),
+                (renewable.get(tech) or {}).get("excluder_resolution"),
+            )
+        )
+    }
     return PinnedDefaults(
         pin=pin,
         versions=selected,
@@ -166,6 +218,7 @@ def parse_defaults(pin: str, versions_text: str, config_text: str) -> PinnedDefa
             if isinstance(key, dict)
             else None
         ),
+        land_rules=land_rules,
     )
 
 

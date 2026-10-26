@@ -72,6 +72,7 @@ from pypsa_app.backend.services.charts.inputs.raster import (
     ClassRole,
     availability_image,
     landcover_image,
+    ruled_land_image,
 )
 from pypsa_app.backend.services.charts.inputs.shapes import (
     COUNTRY_NAMES,
@@ -188,6 +189,83 @@ _CORINE_ROLES: Final = (
         dark="#9b87d1",
     ),
 )
+# CORINE in groups, in its own order, for the land cover a technology's rule
+# reads (the class numbers in the notes and data, short names in the legend);
+# urban and industry in i01's colours. The colours mirror the map tokens of
+# chart-tokens.json, light and dark.
+_LAND_GROUPS: Final = (
+    ClassRole(
+        role="urban",
+        label="Towns",
+        codes=frozenset({1, 2}),
+        light="#c8553d",
+        dark="#e07a63",
+    ),
+    ClassRole(
+        role="industrial",
+        label="Industry and transport",
+        codes=frozenset({3, 4, 5, 6}),
+        light="#5b4a8a",
+        dark="#9b87d1",
+    ),
+    ClassRole(
+        role="lcArtificial",
+        label="Mines, dumps, parks",
+        codes=frozenset(range(7, 12)),
+        light="#d99a8a",
+        dark="#b77566",
+    ),
+    ClassRole(
+        role="lcFarmland",
+        label="Farmland",
+        codes=frozenset(range(12, 23)),
+        light="#e6d38a",
+        dark="#b8a75e",
+    ),
+    ClassRole(
+        role="lcForest",
+        label="Forest",
+        codes=frozenset(range(23, 26)),
+        light="#5f8f4e",
+        dark="#4f7d41",
+    ),
+    ClassRole(
+        role="lcGrass",
+        label="Grass and shrub",
+        codes=frozenset(range(26, 30)),
+        light="#a9c27a",
+        dark="#8aa261",
+    ),
+    ClassRole(
+        role="lcBare",
+        label="Rock, sand, ice",
+        codes=frozenset(range(30, 35)),
+        light="#c9bfae",
+        dark="#8f8676",
+    ),
+    ClassRole(
+        role="lcWetland",
+        label="Wetlands",
+        codes=frozenset(range(35, 40)),
+        light="#7fb3a8",
+        dark="#5f9488",
+    ),
+    ClassRole(
+        role="lcWater",
+        label="Water",
+        codes=frozenset(range(40, 44)),
+        light="#6fa3d1",
+        dark="#4f84b3",
+    ),
+)
+# The stripes over a class a technology may not use, and over the ring it
+# keeps from built-up land (the `urban` colour), light and dark.
+_LAND_INKS: Final = {
+    "light": {"excluded": "#2b2b2b", "ring": "#c8553d"},
+    "dark": {"excluded": "#e8e8e8", "ring": "#e07a63"},
+}
+# A share under this (of the land in view) leaves its group out of the legend.
+_LEGEND_MIN_SHARE = 0.0005
 # Store layers: a land-cover pixel counts when it lies on the focus land, this
 # far (degrees) past the coarse outline; a weather cell counts for an onshore
 # technology when its centre lies on the outline itself, and for an offshore
@@ -1091,6 +1169,99 @@ def _built_up(files: StoreFiles, window: Window, focus: windows.Focus) -> _Drawn
     )
 
 
+def _land_cover(
+    files: StoreFiles, tech: str, window: Window, focus: windows.Focus
+) -> _Drawn:
+    """The CORINE land cover in groups, the classes `tech` may not use faded
+    and striped, and the ring it keeps from built-up land striped red."""
+    rule = files.land_rule
+    if rule is None:  # pragma: no cover - store_files refuses it first
+        msg = f"{_tech_name(tech)} has no land-cover rule"
+        raise ChartRenderError(msg)
+    name = _tech_name(tech)
+
+    def keep(lons: Any, lats: Any) -> Any:
+        return focus.on_land(lons, lats, buffer=_ONSHORE_SLACK)
+
+    ruled = ruled_land_image(
+        files.data,
+        window,
+        _LAND_GROUPS,
+        rule,
+        _LAND_INKS,
+        keep if focus.codes else None,
+    )
+    raster, shares = ruled.raster, ruled.shares
+    shown = [g for g in _LAND_GROUPS if shares.roles[g.role] >= _LEGEND_MIN_SHARE]
+    excluded_label = f"Excluded for {name}"
+    ring_label = f"Within {rule.distance / 1000:g} km of built-up land"
+    ringed = ruled.ring_drawn and shares.ring > 0
+    legend = [
+        *((g.label, g.role, None) for g in shown),
+        (excluded_label, "lcExcluded", _HATCH_ICON),
+        *([(ring_label, "urban", _HATCH_ICON)] if ringed else []),
+    ]
+    overlay = Raster(
+        raster.light,
+        raster.dark,
+        raster.west,
+        raster.south,
+        raster.east,
+        raster.north,
+        legend=tuple(legend),
+    )
+    keyed = {g.label: CarrierStyle(color=g.light, nice_name=g.label) for g in shown}
+    keyed[excluded_label] = CarrierStyle(
+        color=_LAND_INKS["light"]["excluded"], nice_name=excluded_label
+    )
+    if ringed:
+        keyed[ring_label] = CarrierStyle(
+            color=_LAND_INKS["light"]["ring"], nice_name=ring_label
+        )
+    where = focus.label if focus.codes else "the window"
+    opening = (
+        f"CORINE land cover leaves {_share(shares.open * 100)} of {where}'s land "
+        f"open to {name}: {_share(shares.excluded * 100)} is of a class it may "
+        "not use"
+    )
+    if ringed:
+        opening += (
+            f", {_share(shares.ring * 100)} lies within "
+            f"{rule.distance / 1000:g} km of built-up land"
+        )
+    notes = [
+        opening,
+        (
+            "before Natura 2000 and the run's other exclusions; a run's land "
+            "availability map shows the final grid"
+        ),
+    ]
+    if rule.distance > 0 and not ruled.ring_drawn:
+        notes.append(
+            f"the {rule.distance / 1000:g} km ring around built-up land is "
+            "narrower than a pixel at this scale and not drawn"
+        )
+    notes.append(f"image {raster.columns} by {raster.rows} px")
+    excluded_codes = frozenset(range(1, 44)) - rule.allowed
+    return _Drawn(
+        (overlay,),
+        notes,
+        keyed,
+        ChartData(
+            columns=["group", "share", "excluded"],
+            rows=[
+                *(
+                    [g.role, shares.roles[g.role], bool(g.codes <= excluded_codes)]
+                    for g in _LAND_GROUPS
+                ),
+                ["open", shares.open, False],
+                ["excluded", shares.excluded, True],
+                ["ring", shares.ring, True],
+            ],
+        ),
+    )
+
+
 def _people(count: float) -> str:
     """A head count as a tooltip reads it: millions from one million on."""
     if count >= 1e6:  # noqa: PLR2004
@@ -1282,6 +1453,8 @@ def _store_overlay(
         return _built_up(files, window, focus)
     if query.layer == "population":
         return _population(files, window, zoom, focus)
+    if query.layer == "land_cover":
+        return _land_cover(files, query.tech, window, focus)
     if query.layer == "cell_capacity_factor":
         return _cell_capacity_factor(files, query.tech, window, zoom, focus)
     if query.layer == "existing_plants":
@@ -1323,6 +1496,7 @@ def main(argv: list[str] | None = None) -> None:
             "existing_plants",
             "existing_grid",
             "population",
+            "land_cover",
         ],
     )
     parser.add_argument("--by", default="cell", choices=["cell", "region"])

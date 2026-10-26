@@ -79,6 +79,17 @@ def test_defaults_carry_countries_cutout_and_one_row_per_dataset() -> None:
     assert defaults.powerplants_filter is not None
     assert "DateIn < 2026" in defaults.powerplants_filter
     assert defaults.distribution_key == {"gdp": 0.6, "population": 0.4}
+    # the onshore land rules, in the fork's dict and list forms
+    assert defaults.land_rules is not None
+    wind, solar = defaults.land_rules["onwind"], defaults.land_rules["solar"]
+    assert 24 in wind.allowed
+    assert 1 not in wind.allowed
+    assert wind.distance == 1000.0
+    assert wind.distance_codes == frozenset(range(1, 7))
+    assert 24 not in solar.allowed
+    assert 1 in solar.allowed
+    assert solar.distance == 0.0
+    assert "offwind-ac" not in defaults.land_rules
 
 
 def test_a_derived_dataset_is_named_by_the_rows_it_is_built_from() -> None:

@@ -60,6 +60,18 @@ data:
   jrc_ardeco:
     source: archive
     version: latest
+renewable:
+  onwind:
+    corine:
+      grid_codes: [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+        27, 28, 29, 31, 32]
+      distance: 1000.0
+      distance_grid_codes: [1, 2, 3, 4, 5, 6]
+  offwind-ac:
+    corine: false
+  solar:
+    corine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+      20, 26, 31, 32]
 load:
   distribution_key:
     gdp: 0.6

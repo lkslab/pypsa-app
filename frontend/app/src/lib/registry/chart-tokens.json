@@ -1682,7 +1682,15 @@
    "gridLine": "#4d5865",
    "gridLink": "#8e6bbf",
    "urban": "#c8553d",
-   "industrial": "#5b4a8a"
+   "industrial": "#5b4a8a",
+   "lcArtificial": "#d99a8a",
+   "lcFarmland": "#e6d38a",
+   "lcForest": "#5f8f4e",
+   "lcGrass": "#a9c27a",
+   "lcBare": "#c9bfae",
+   "lcWetland": "#7fb3a8",
+   "lcWater": "#6fa3d1",
+   "lcExcluded": "#2b2b2b"
   },
   "ramps": {
    "onwind": ["#dbe6f6", "#a9c3ea", "#6f97d6", "#3b6cc0", "#173f86"],
@@ -1776,7 +1784,15 @@
    "gridLine": "#a9b5c1",
    "gridLink": "#b79be0",
    "urban": "#e07a63",
-   "industrial": "#9b87d1"
+   "industrial": "#9b87d1",
+   "lcArtificial": "#b77566",
+   "lcFarmland": "#b8a75e",
+   "lcForest": "#4f7d41",
+   "lcGrass": "#8aa261",
+   "lcBare": "#8f8676",
+   "lcWetland": "#5f9488",
+   "lcWater": "#4f84b3",
+   "lcExcluded": "#e8e8e8"
   },
   "ramps": {
    "onwind": ["#1f3350", "#2a4f7f", "#3f73b3", "#6b9fe0", "#a9c8f5"],

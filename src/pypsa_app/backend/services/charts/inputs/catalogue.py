@@ -114,6 +114,26 @@ INPUT_PLOTS: Final = (
         "region: the weights the model splits each country's demand by.",
         "population",
     ),
+    InputPlot(
+        9,
+        "i09-land-cover-onshore-wind",
+        "Land cover open to onshore wind",
+        "What covers the land in the countries under discussion and which of it "
+        "the model lets onshore wind use: farmland, forest and grass yes; towns "
+        "and a 1 km ring around them, wetlands and water no.",
+        "land_cover",
+        "onwind",
+    ),
+    InputPlot(
+        10,
+        "i10-land-cover-solar",
+        "Land cover open to solar",
+        "What covers the land in the countries under discussion and which of it "
+        "the model lets solar use: farmland, grassland and built-up land yes; "
+        "forest, shrub, wetlands and water no.",
+        "land_cover",
+        "solar",
+    ),
 )
 
 

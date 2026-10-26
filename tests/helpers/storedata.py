@@ -3,7 +3,8 @@ the installed data dir: the pinned fork's files and one version of each kept
 dataset, every file made on demand (no binary fixtures).
 
 Checkable by design: the land cover is arable everywhere except an urban
-block around Kiel and an industrial one around Hamburg; the plant list is
+block around Kiel, an industrial one around Hamburg, a forest east of Kiel, a
+lake west of Hamburg and the sea along the northern edge; the plant list is
 the demo run's plants in Germany plus two in Denmark; the prebuilt grid has a
 German 380 kV line with its own WKT, a German 220 kV line without one (the
 straight segment then), a German-Danish 400 kV line, a Danish-only line and a
@@ -28,13 +29,24 @@ from pyproj import Transformer
 from tests.helpers.datasets import NUTS3_VERSION, seed_pinned, write_dataset
 from tests.helpers.rundata import PLANTS, XS, YS
 
-__all__ = ["CUTOUT", "DK_PLANTS", "NUTS3_REGIONS", "write_demo_store"]
+__all__ = [
+    "CUTOUT",
+    "DK_PLANTS",
+    "FOREST_AT",
+    "KIEL",
+    "LAKE_AT",
+    "NUTS3_REGIONS",
+    "write_demo_store",
+]
 
 CUTOUT = "europe-2013-sarah3-era5"
-# CORINE grid codes: 1 continuous urban, 3 industrial or commercial, 12 arable.
-URBAN, INDUSTRIAL, ARABLE = 1, 3, 12
+# CORINE grid codes: 1 continuous urban, 3 industrial or commercial, 12 arable,
+# 24 coniferous forest, 41 water bodies, 44 sea and ocean.
+URBAN, INDUSTRIAL, ARABLE, FOREST, LAKE, SEA = 1, 3, 12, 24, 41, 44
 KIEL = (10.13, 54.32)
 HAMBURG = (9.99, 53.55)
+FOREST_AT = (11.2, 54.0)
+LAKE_AT = (8.9, 53.6)
 DK_PLANTS = [
     ("Esbjerg", "Hard Coal", "Steam Turbine", "CHP", 400.0, 1992, 55.47, 8.45),
     ("Aabenraa", "Natural Gas", "CCGT", "PP", 300.0, 2000, 55.04, 9.42),
@@ -81,7 +93,13 @@ def _corine(path: Path) -> None:
     height = int((top - min(ys)) / res) + 2
     data = np.full((height, width), ARABLE, dtype=np.uint8)
     data[:, :4] = 255  # nodata at the western edge, as outside CORINE's cover
-    for (lon, lat), code in ((KIEL, URBAN), (HAMBURG, INDUSTRIAL)):
+    data[:3, 4:] = SEA  # the sea along the northern edge
+    for (lon, lat), code in (
+        (KIEL, URBAN),
+        (HAMBURG, INDUSTRIAL),
+        (FOREST_AT, FOREST),
+        (LAKE_AT, LAKE),
+    ):
         mx, my = to_metres.transform(lon, lat)
         col, row = int((mx - left) / res), int((top - my) / res)
         data[row - 8 : row + 8, col - 8 : col + 8] = code

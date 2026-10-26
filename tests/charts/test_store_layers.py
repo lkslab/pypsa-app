@@ -21,11 +21,17 @@ from pypsa_app.backend.services.charts.cache import cache_key, file_version
 from pypsa_app.backend.services.charts.inputs import resource_map, windows
 from pypsa_app.backend.services.charts.inputs.resource_map import SOURCE
 from pypsa_app.backend.services.charts.spec import ChartRenderError
+from pypsa_app.backend.services.datasets import versions
 from pypsa_app.backend.services.datasets.store import dataset_state
 from tests.helpers.datasets import NUTS3_VERSION
 from tests.helpers.rundata import FIXTURE
 from tests.helpers.settings import settings_override
-from tests.helpers.storedata import CUTOUT, NUTS3_REGIONS, write_demo_store
+from tests.helpers.storedata import (
+    CUTOUT,
+    FOREST_AT,
+    NUTS3_REGIONS,
+    write_demo_store,
+)
 from tests.helpers.tiles import SyntheticTileStore
 
 REPO = Path(__file__).resolve().parents[2]
@@ -103,9 +109,13 @@ def test_corine_colours_mirror_the_map_tokens() -> None:
             REPO / "frontend" / "app" / "src" / "lib" / "registry" / "chart-tokens.json"
         ).read_text()
     )
-    for role in resource_map._CORINE_ROLES:
+    for role in (*resource_map._CORINE_ROLES, *resource_map._LAND_GROUPS):
         assert tokens["light"]["map"][role.role] == role.light
         assert tokens["dark"]["map"][role.role] == role.dark
+    for theme in ("light", "dark"):
+        inks = resource_map._LAND_INKS[theme]
+        assert tokens[theme]["map"]["lcExcluded"] == inks["excluded"]
+        assert tokens[theme]["map"]["urban"] == inks["ring"]
 
 
 def test_cell_capacity_factor_keeps_onshore_cells_on_land() -> None:
@@ -273,3 +283,79 @@ def test_population_cache_key_follows_the_store_files() -> None:
     shapes, config = SOURCE.files(query, FIXTURE)
     assert f"cache/datasets/nuts3_population/{NUTS3_VERSION}" in str(shapes)
     assert config.name == "config.default.yaml"
+
+
+def _ruled(**query: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    spec = _render(layer="land_cover", window=SH, **query)
+    rows = {row[0]: row for row in spec["data"]["rows"]}
+    return spec, rows
+
+
+def _pixel(spec: dict[str, Any], lon: float, lat: float) -> tuple[int, ...]:
+    import base64
+    import io
+
+    from PIL import Image
+
+    [series] = [s for s in _series(spec) if s.get("customKind") == "image"]
+    item = series["data"][0]
+    west, north, east, south = item["value"]
+    image = Image.open(io.BytesIO(base64.b64decode(item["light"].split(",")[1])))
+    col = int((lon - west) / (east - west) * image.width)
+    row = int((north - lat) / (north - south) * image.height)
+    return image.getpixel((col, row))  # type: ignore[return-value]
+
+
+def test_land_cover_hatches_what_onshore_wind_may_not_use() -> None:
+    spec, rows = _ruled(tech="onwind")
+    # forest and farmland open, the towns and the lake excluded
+    assert not rows["lcForest"][2]
+    assert rows["lcWater"][2]
+    assert rows["urban"][2]
+    assert rows["ring"][1] > 0  # the 1 km around Kiel and Hamburg
+    shares = rows["open"][1] + rows["excluded"][1] + rows["ring"][1]
+    assert shares == pytest.approx(1.0, abs=1e-3)
+    labels = [d["name"] for d in spec["option"]["legend"]["data"]]
+    assert "Excluded for onshore wind" in labels
+    assert "Within 1 km of built-up land" in labels
+    notes = " ".join(spec["notes"])
+    assert "open to onshore wind" in notes
+    assert "Natura 2000" in notes
+    # the forest is painted solid, the sea along the top left to the map
+    assert _pixel(spec, *FOREST_AT)[3] > 200
+    north = _render(
+        layer="land_cover", tech="onwind", window={"bbox": [8.0, 55.0, 11.0, 55.85]}
+    )
+    assert _pixel(north, 10.0, 55.835)[3] == 0  # the strip of CORINE sea
+
+
+def test_land_cover_for_solar_excludes_forest_and_keeps_towns() -> None:
+    spec, rows = _ruled(tech="solar")
+    assert rows["lcForest"][2]
+    assert not rows["urban"][2]
+    assert rows["ring"][1] == 0
+    labels = [d["name"] for d in spec["option"]["legend"]["data"]]
+    assert "Excluded for solar" in labels
+    assert not any("1 km" in label for label in labels)
+    # the forest is faded under stripes: lighter than the open one
+    assert _pixel(spec, *FOREST_AT)[3] < 200
+
+
+def test_land_cover_refuses_offshore_wind() -> None:
+    with pytest.raises(ChartRenderError, match="no land-cover rule"):
+        _ruled(tech="offwind")
+
+
+def test_land_cover_follows_the_pinned_rule() -> None:
+    _, before = _ruled(tech="solar")
+    config = SOURCE.files(ResourceMapQuery(layer="land_cover", tech="solar"), FIXTURE)[
+        1
+    ]
+    text = config.read_text().replace(
+        "corine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,", "corine: [1, 2, 3, 4, 5,"
+    )
+    config.write_text(text)
+    versions.clear_memo()
+    _, after = _ruled(tech="solar")
+    # farmland is no longer allowed
+    assert after["excluded"][1] > before["excluded"][1]
