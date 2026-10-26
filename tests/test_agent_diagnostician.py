@@ -80,6 +80,8 @@ IDLE = AgentLiveRunResponse(run_id=None, status=None, name=None, cancellable=Fal
 class RecordingExecutor:
     """Records every exec and writes files to disk, like the local backing."""
 
+    pixi = "pixi"
+
     def __init__(self) -> None:
         self.runs: list[tuple[list[str], str]] = []
         self.writes: list[tuple[str, str]] = []

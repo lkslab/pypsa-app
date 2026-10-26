@@ -418,6 +418,9 @@ async def _destroy_vm(
 class MicroVMExecutor:
     """One ephemeral libkrun microVM per call, labelled `kind=call`."""
 
+    # The guest PATH carries the pixi env.
+    pixi = "pixi"
+
     def __init__(self, runtime: MicroVMRuntime) -> None:
         self._runtime = runtime
 

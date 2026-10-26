@@ -124,12 +124,17 @@ async def snakemake_impl(
             ref = await deps.envs.ensure_env(str(root))
         except ExecutorError as e:
             return {"error": e.detail}
-        argv = (
-            ["pixi", "run", "--manifest-path", ref.manifest_path, "--no-install"]
-            + ["snakemake", "-n"]
-            + (["--configfile", configfile] if configfile else [])
-            + render(parsed)
-        )
+        argv = [
+            deps.executor.pixi,
+            "run",
+            "--manifest-path",
+            ref.manifest_path,
+            "--no-install",
+            "snakemake",
+            "-n",
+            *(["--configfile", configfile] if configfile else []),
+            *render(parsed),
+        ]
         return await _run_exec(
             deps,
             exec_config,

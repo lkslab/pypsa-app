@@ -77,6 +77,8 @@ FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 class _RecordingExecutor:
     """Records every run call and returns a canned success result."""
 
+    pixi = "pixi"
+
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
 
