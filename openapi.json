@@ -1893,7 +1893,8 @@
       "enum": [
        "network",
        "run",
-       "planned"
+       "planned",
+       "compare"
       ],
       "title": "Scope Kind",
       "type": "string"

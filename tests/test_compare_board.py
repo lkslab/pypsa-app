@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import select
 
+from pypsa_app.backend.agent.board_parts import chart_ref_parts
 from pypsa_app.backend.agent.network_tools import show_plots_impl
 from pypsa_app.backend.agent.prompt import comparisons_text
 from pypsa_app.backend.models import Run, RunStatus, Task
@@ -150,6 +151,9 @@ async def test_show_plots_puts_a_comparison_on_the_compare_board(
     board = list_board(engine_db, project, _scope(run))
     assert [e.slug for e in board] == [COST]
     assert board[0].origin == "asked"
+    # the chat card that opens the Compare section
+    (part,) = chart_ref_parts(result)
+    assert part.part.scope_kind == "compare"
 
 
 async def test_a_comparison_adjusts_its_query_and_its_networks(

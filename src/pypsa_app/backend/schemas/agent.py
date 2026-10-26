@@ -163,7 +163,7 @@ class ChartRefPart(BaseModel):
 
     type: Literal["chart-ref"]
     project_id: UUID
-    scope_kind: Literal["network", "run", "planned"]
+    scope_kind: Literal["network", "run", "planned", "compare"]
     scope_id: str
     entry_id: UUID
     title: str

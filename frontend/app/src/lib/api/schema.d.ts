@@ -2930,7 +2930,7 @@ export interface components {
              * Scope Kind
              * @enum {string}
              */
-            scope_kind: "network" | "run" | "planned";
+            scope_kind: "network" | "run" | "planned" | "compare";
             /** Title */
             title: string;
             /**
