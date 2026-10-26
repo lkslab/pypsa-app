@@ -22,7 +22,6 @@ PIXI_RELEASE_BASE = "https://github.com/prefix-dev/pixi/releases/download"
 
 # The files whose contents define an environment, hashed in this order.
 LOCK_FILES: tuple[str, ...] = ("pixi.lock", "pixi.toml", "pyproject.toml")
-ENV_MARKER_FILE = "env-lock.sha256"
 ENV_READY_FILE = "ready"
 REASON_NO_LOCKFILE = (
     "the workflow has no pixi.lock; environments are installed from the lockfile only"
@@ -30,10 +29,7 @@ REASON_NO_LOCKFILE = (
 
 
 def lock_hash(workdir: Path) -> str | None:
-    """Return the environment's lock hash, `None` without a `pixi.lock`.
-
-    Matches the hash the Slurm setup script computes in bash.
-    """
+    """Return the environment's lock hash, `None` without a `pixi.lock`."""
     if not (workdir / "pixi.lock").is_file():
         return None
     listing = "".join(

@@ -73,7 +73,7 @@ class RunnerBusyError(RuntimeError):
     """Every run VM slot this backend is configured for is already held.
 
     Raised by the microVM transport when `max_vms` VMs are already
-    live. `services/runs/compute/local.py` maps it to `BackendBusyError`
+    live. `services/runs/compute/adapter.py` maps it to `BackendBusyError`
     (503) so the run flow's `launch` keeps polling `create` until a slot
     frees.
     """
@@ -123,10 +123,9 @@ class ShellBackend:
 
     async def _read_text(self, path: str) -> str | None:
         """Read the whole of a small control file, or `None` if it is missing."""
-        size = await self._transport.file_size(path)
-        if size is None:
+        data = await self._transport.read_range(path, 0, _MAX_TAIL_LIMIT)
+        if not data:
             return None
-        data = await self._transport.read_range(path, 0, size)
         return data.decode("utf-8", errors="replace")
 
     def _marker(self, workdir: str, job_id: str) -> str:
@@ -201,14 +200,19 @@ class ShellBackend:
             await self._transport.write_file(plugin_path, text)
 
         control_dir = str(control.control_dir(workdir, job_id))
+        target = self._transport.target_path
         script = build_wrapper_script(
-            pixi_path=self._config.pixi_path,
-            control_dir=control_dir,
+            pixi_path=await target(self._config.pixi_path),
+            control_dir=await target(control_dir),
             configfile=configfile,
             snakemake_args=snakemake_args,
             job_id=job_id,
             heartbeat_interval=self._config.heartbeat_interval,
-            cache_dir=self._config.cache_dir,
+            cache_dir=(
+                await target(self._config.cache_dir)
+                if self._config.cache_dir is not None
+                else None
+            ),
             env_manifest=env.manifest_path if env is not None else None,
         )
         await self._transport.write_file(marker, script, executable=True)
@@ -251,10 +255,15 @@ class ShellBackend:
         path = PurePosixPath(workdir) / configfile
         if not path.is_relative_to(PurePosixPath(workdir) / control.APP_DIR):
             return configfile
-        text = await self._read_text(str(path))
-        if text is None:
+        size = await self._transport.file_size(str(path))
+        if size is None:
             msg = f"configfile not found: {configfile}"
             raise LaunchError(msg)
+        if size > _MAX_TAIL_LIMIT:
+            msg = f"configfile too large to stage: {configfile}"
+            raise LaunchError(msg)
+        data = await self._transport.read_range(str(path), 0, _MAX_TAIL_LIMIT)
+        text = data.decode("utf-8", errors="replace")
         staged = control.control_file(workdir, job_id, control.CONFIG_FILE)
         await self._transport.write_file(str(staged), text)
         return str(staged.relative_to(workdir))
@@ -489,6 +498,9 @@ def build_backend(
     becomes an `EnvStore` over `config.pixi` when that is set.
     """
     transport: Transport
+    if config.local_runtime == "slurm":
+        msg = "slurm runs need a SlurmSshTransport"
+        raise LaunchError(msg)
     if config.local_runtime == "microvm":
         try:
             from runner.transports.microvm import (  # noqa: PLC0415

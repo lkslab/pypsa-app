@@ -349,12 +349,16 @@ forbidden_modules = [
     "runner.exechost.__main__",
 ]
 # Direct imports only, the public exec-host client reaches these through the percall runtimes.
-# Only the local ComputeBackend adapter may import them.
+# Only the compute adapter and the slurm-ssh wiring in `compute` may import them.
 allow_indirect_imports = true
 ignore_imports = [
-    "pypsa_app.backend.services.runs.compute.local -> runner.backend",
-    "pypsa_app.backend.services.runs.compute.local -> runner.transport",
-    "pypsa_app.backend.services.runs.compute.local -> runner.config",
+    "pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh",
+    "pypsa_app.backend.services.runs.compute -> runner.transports.ssh",
+    "pypsa_app.backend.services.runs.compute -> runner.transport",
+    "pypsa_app.backend.services.runs.compute.adapter -> runner.backend",
+    "pypsa_app.backend.services.runs.compute.adapter -> runner.transport",
+    "pypsa_app.backend.services.runs.compute.adapter -> runner.config",
+    "pypsa_app.backend.services.runs.compute.adapter -> runner.transports.slurm_ssh",
 ]
 
 

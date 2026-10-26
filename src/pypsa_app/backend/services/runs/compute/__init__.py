@@ -3,65 +3,65 @@
 The protocol's vocabulary is runner's own pydantic models
 (`JobCreate`, `JobStatusResponse`, `TailResponse`) and its `Stream` literal,
 so a caller (the run flow, later phases) speaks one language regardless of
-which adapter answers: `services/runs/compute/local.py`'s `LocalComputeBackend`
-wraps `runner.backend.ShellBackend` in-process, over whichever runtime
-the app's `RUN_*` settings name, with a `Mirror` (`compute/mirror.py`) for
-the workdir's path and output verbs, for the `local` sentinel backend in either
-deployment mode. `services/runs/compute/slurm_ssh.py`'s `SlurmSshComputeBackend`
-drives a Slurm cluster over SSH for a `slurm-ssh` backend. `compute_backend_for`
-is the one place a `ComputeBackendRow` becomes one or the other.
+which backend answers. `services/runs/compute/adapter.py`'s `ComputeAdapter` is
+the one implementation. It wraps three surfaces: a `JobSurface` (the in-process
+`runner.backend.ShellBackend`, or the exec-host client), a `Mirror` for the
+workdir's path and output verbs (`compute/mirror.py`'s `HubMirror` for the
+`local` sentinel backend, or the `SlurmSshTransport` for a `slurm-ssh` one), and
+the transport underneath the shell. `compute_backend_for` is the one place a
+`ComputeBackendRow` becomes one of them.
 """
 
 from __future__ import annotations
 
-import posixpath
-from pathlib import PurePath
-from typing import Protocol
-
-from pydantic import BaseModel
+import logging
+from pathlib import Path, PurePath
+from typing import TYPE_CHECKING, Protocol
 
 from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
+from pypsa_app.backend.process.command import run_git
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.layout import escape_pattern
+from pypsa_app.backend.workdir.record import RECORD_SUFFIX
+from pypsa_app.backend.workflows.profile import profile_for_url
+from runner.control import contained_path
 from runner.control import validate_job_id as _validate_job_id_format
 from runner.protocols import JobSurface
+from runner.transport import TransportError
+from runner.transports.slurm_ssh import (
+    CollectResult,
+    MirrorRules,
+    ProfileError,
+    ProfileResources,
+    SlurmSshTransport,
+)
+from runner.transports.ssh import SshSession, SshTarget, ssh_control_root
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 
 __all__ = [
     "BackendBusyError",
     "CollectResult",
     "ComputeBackend",
     "Mirror",
+    "ProfileError",
     "compute_backend_for",
     "contained_path",
+    "mirror_rules",
     "require_valid_job_id",
     "require_valid_workdir",
+    "resolve_profile",
+    "retrieved_roots",
+    "slurm_transport",
     "validate_workdir",
 ]
 
-
-def contained_path(root: str, path: str) -> str | None:
-    """`path` resolved lexically against `root`, `None` if it leaves the root."""
-    if ".." in PurePath(path).parts:
-        return None
-    root = posixpath.normpath(root)
-    resolved = posixpath.normpath(posixpath.join(root, path))
-    if resolved != root and not resolved.startswith(root.rstrip("/") + "/"):
-        return None
-    return resolved
-
-
-class CollectResult(BaseModel):
-    """What `ComputeBackend.collect` brought back, or found already current.
-
-    `skipped_paths` names every workdir-relative path the pull left alone
-    because the hub's own copy was newer (hub-wins), empty for a backend
-    that pulled everything or never needed to pull at all.
-    """
-
-    skipped_paths: list[str] = []
+logger = logging.getLogger(__name__)
 
 
 class BackendBusyError(Exception):
@@ -143,36 +143,123 @@ def require_valid_job_id(job_id: str) -> None:
         raise UnprocessableError(str(exc)) from exc
 
 
-def compute_backend_for(row: ComputeBackendRow) -> ComputeBackend:
-    """The `ComputeBackend` for a `ComputeBackendRow` row, matched on its type.
+def retrieved_roots(workdir: str) -> tuple[str, ...]:
+    """The root-anchored dirs the cluster owns, from the `origin` profile alone.
 
-    `local` builds the in-process adapter, `slurm-ssh` the SSH one built
-    from its matching entry in `settings.backends_file_path`. An inactive row
-    is refused before anything is built.
+    Needs no git listing, so the pull works whatever the hub's git state.
+    """
+    result = run_git(["remote", "get-url", "origin"], cwd=Path(workdir), check=False)
+    profile = profile_for_url(result.stdout.strip()) if result.ok else None
+    if profile is None:
+        return ()
+    return tuple(f"/{root}" for root in profile.retrieved_inputs)
+
+
+def mirror_rules(workdir: str) -> MirrorRules:
+    """What the push must honour for `workdir`, from its `origin` profile and git state.
+
+    Gitignored files under the retrieved roots never overwrite the cluster's copy.
+    """
+    roots = retrieved_roots(workdir)
+    if not roots:
+        return MirrorRules()
+    listing = run_git(
+        [
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "--",
+            *[root.lstrip("/") for root in roots],
+        ],
+        cwd=Path(workdir),
+        check=False,
+    )
+    if not listing.ok:
+        # Pushing without these would overwrite the cluster's downloads.
+        msg = "could not list the workdir's ignored inputs"
+        raise UnavailableError(msg)
+    ignored = []
+    for path in listing.stdout.split("\0"):
+        if not path:
+            continue
+        if "\n" in path:
+            logger.warning("Pushing an ignored input whose name holds a newline")
+            continue
+        ignored.append(f"/{escape_pattern(path)}")
+    return MirrorRules(retrieved_roots=roots, ignored_paths=tuple(ignored))
+
+
+def slurm_transport(spec: SlurmSshBackendSpec) -> SlurmSshTransport:
+    """A `SlurmSshTransport` over a fresh `SshSession` for `spec`.
+
+    Sockets sit under `ssh_control_root()`, as a shared `/data` can refuse `link()`.
+    A refused control root is an `UnavailableError`.
+    """
+    target = SshTarget(
+        name=spec.name,
+        host=spec.host,
+        user=spec.user,
+        key_path=spec.key_path,
+        known_hosts=spec.known_hosts,
+    )
+    try:
+        control_root = ssh_control_root()
+    except TransportError as exc:
+        raise UnavailableError(str(exc)) from exc
+    return SlurmSshTransport(
+        SshSession(target, control_root),
+        remote_root=spec.remote_root,
+        profile=spec.profile,
+        pixi_cache_dir=spec.pixi_cache_dir,
+        rules=mirror_rules,
+        roots=retrieved_roots,
+        # Converted records are hub-side state at any depth, rebuilt on pull.
+        sync_excludes=(f"*{RECORD_SUFFIX}/",),
+    )
+
+
+async def resolve_profile(transport: SlurmSshTransport) -> ProfileResources:
+    """`transport.resolve_profile()`, a transport failure an `UnavailableError`.
+
+    A `ProfileError` passes through, its prose is the caller's to show.
+    """
+    try:
+        return await transport.resolve_profile()
+    except TransportError as exc:
+        raise UnavailableError(str(exc)) from exc
+
+
+def compute_backend_for(row: ComputeBackendRow) -> ComputeBackend:
+    """The `ComputeBackend` for a row, `local` or `slurm-ssh` per its entry.
+
+    An inactive row is refused.
     """
     if not row.is_active:
         msg = f"backend {row.name} is inactive"
         raise UnavailableError(msg)
 
     if row.type == BackendType.LOCAL:
-        from pypsa_app.backend.services.runs.compute.local import (  # noqa: PLC0415
-            LocalComputeBackend,
+        from pypsa_app.backend.services.runs.compute.adapter import (  # noqa: PLC0415
+            ComputeAdapter,
         )
 
-        return LocalComputeBackend.from_settings()
+        return ComputeAdapter.from_settings()
 
     if row.type == BackendType.SLURM_SSH:
         from pypsa_app.backend.services.runs.backends_file import (  # noqa: PLC0415
             SlurmSshBackendSpec,
             load_backends_file,
         )
-        from pypsa_app.backend.services.runs.compute.slurm_ssh import (  # noqa: PLC0415
-            SlurmSshComputeBackend,
+        from pypsa_app.backend.services.runs.compute.adapter import (  # noqa: PLC0415
+            slurm_backend,
         )
 
         for spec in load_backends_file(settings.backends_file_path):
             if isinstance(spec, SlurmSshBackendSpec) and spec.name == row.name:
-                return SlurmSshComputeBackend.from_spec(spec)
+                return slurm_backend(slurm_transport(spec), spec)
         msg = f"backend {row.name!r} is not declared in the backends file"
         raise UnavailableError(msg)
 

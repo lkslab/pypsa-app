@@ -109,10 +109,11 @@ is one claimed `run` job. The worker spawns a child process (`python -m pypsa_ap
 for it, which loads the run row by id and executes four steps (prepare, launch, monitor,
 finalize) over an async `ComputeBackend` protocol (`services/runs/compute/`) whose vocabulary is
 runner's own pydantic models. The child runs the job under `asyncio.run`; SIGTERM cancels its task,
-which the job turns into `WorkerStopping`. `LocalComputeBackend` is an async adapter over a job surface and a mirror. In server mode the
+which the job turns into `WorkerStopping`. `ComputeAdapter` is the one async adapter over a job surface and a mirror. In server mode the
 surface is an `ExecHostClient`, so the run executes on the `exec-host` process (`PUT/GET/POST/DELETE
-/jobs/{id}`); in local mode it is an in-process `ShellBackend` over `ProcessTransport`. The slurm
-adapter conforms through `asyncio.to_thread`. The worker child's adapter does the run's calls. The
+/jobs/{id}`); in local mode it is an in-process `ShellBackend` over `ProcessTransport`, and a
+slurm-ssh backend is a `ShellBackend` over `SlurmSshTransport`. The runner has three transports
+(process, microVM, slurm-ssh) under that one `ShellBackend`. The worker child's adapter does the run's calls. The
 api builds a fresh adapter per call through `compute_backend_for(row)` to cancel, delete a run, and
 for the stuck sweep.
 
@@ -137,7 +138,7 @@ contract that the plugin and the backend share. A header with another schema ver
 telemetry for that run and marks it `telemetry_missing` while the run finishes on its exit code, and
 the parser logs and skips a single invalid line. The local backends resolve the environment through
 the store before the probe (an install failure ends the run with its own install reason), runs and
-dry runs use the store manifest with `--no-install`, slurm-ssh installs through its setup fragment,
+dry runs use the store manifest with `--no-install`, slurm-ssh resolves it in the remote env store,
 and every `pixi run` in the wrapper is `--no-install`, so nothing after the install step mutates the
 environment.
 
