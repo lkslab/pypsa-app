@@ -136,7 +136,7 @@ def _earth_dir(tmp_path: Path) -> Path:
             "repo_url: https://github.com/lkslab/pypsa-eur": (
                 "repo_url: https://github.com/pypsa-meets-earth/pypsa-earth"
             ),
-            "pinned_ref: 6128bf7effbe7243bcc46b2770d04cebe45613a5": (
+            "pinned_ref: 2924c5089860dd058ea2a395b9a9f946de3f9536": (
                 "pinned_ref: abc123"
             ),
             "knowledge_model: pypsa-eur": "knowledge_model: pypsa-earth",
