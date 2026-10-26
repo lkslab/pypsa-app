@@ -12,8 +12,9 @@ topic id and follow_up.
 
 The stage ends once these fourteen specs keys stand, in this order. A key the
 user's words or the geography settle is written with its why and said in a
-line, several in a turn if need be; only a real choice is asked, and it is
-asked with `ask_user`: one card per turn on the key being settled, the
+line, several in a turn if need be; only a real choice is asked, and every
+choice is asked with `ask_user`, never as a question in prose: one card per
+turn on the key being settled, the
 question in a line, each option a label with one line on what it costs or
 means, the model's default flagged. Kind single for one answer, multi for a set,
 number for a count (the floor and the default as presets) or a value per

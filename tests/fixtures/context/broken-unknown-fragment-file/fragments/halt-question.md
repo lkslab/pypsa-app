@@ -1,1 +1,1 @@
-Tools are off for the rest of this turn: the $key card is waiting for the user's answer. End your reply now, without repeating the question or its options in text.
+The $key card is on screen with its options: it is your question, and tools are off for the rest of this turn. Close your reply with one short line at most, inviting a pick on the card or a typed answer; never restate the question or its options, and never list choices in text.

@@ -180,5 +180,8 @@ async def ask_user(  # noqa: PLR0913 the card's whole shape, keyword-only
     return {
         "asked": part.key,
         "question_id": part.id,
-        "status": "waiting for the user's answer; end your reply",
+        "status": (
+            "the card is on screen; close your reply with one short line at most,"
+            " never its options"
+        ),
     }

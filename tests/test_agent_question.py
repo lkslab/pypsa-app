@@ -101,8 +101,8 @@ async def test_ask_user_emits_the_part_halts_and_names_the_key() -> None:
     assert [o.value for o in part.options] == ["all", "electricity"]
     assert part.options[0].default
     # The halt notice names the card, not a monitor.
-    assert "the sectors card is waiting" in monitor_notice(deps)
-    assert "without repeating the question" in monitor_notice(deps)
+    assert "The sectors card is on screen" in monitor_notice(deps)
+    assert "never restate the question" in monitor_notice(deps)
 
 
 async def test_a_second_card_in_one_turn_is_refused() -> None:
