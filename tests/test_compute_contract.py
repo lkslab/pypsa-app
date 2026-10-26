@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from runner.models import JobStatusResponse
 
 JOB_ID = "job-1"
+MICROVM_LAUNCH_TIMEOUT = 60.0
 
 
 def _init_git_repo(path: Path) -> None:
@@ -119,7 +120,7 @@ def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend
         local_runtime="microvm",
         pixi_path=str(pixi),
         cache_dir=str(tmp_path / "cache"),
-        launch_timeout=60.0,
+        launch_timeout=MICROVM_LAUNCH_TIMEOUT,
         max_vms=2,
         pixi=PixiLayout.from_legacy_cache(str(pixi_cache_dir)),
         vm=VmSettings(
@@ -194,8 +195,15 @@ async def make_backend(
         await teardown()
 
 
+@pytest.fixture
+def wait_budget(kind: str) -> float:
+    # `create` no longer waits for the pid file, so the poll after it
+    # covers the guest boot.
+    return MICROVM_LAUNCH_TIMEOUT if kind == "microvm" else 10.0
+
+
 async def _wait_for_exit(
-    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float = 10.0
+    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float
 ) -> JobStatusResponse:
     status = await backend.status(job_id, workdir)
     elapsed = 0.0
@@ -208,7 +216,7 @@ async def _wait_for_exit(
 
 
 async def _wait_for_running(
-    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float = 10.0
+    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float
 ) -> None:
     status = await backend.status(job_id, workdir)
     elapsed = 0.0
@@ -220,12 +228,14 @@ async def _wait_for_running(
 
 
 async def test_create_then_status_reaches_exited_with_console_tail(
-    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    wait_budget: float,
 ) -> None:
     backend = await make_backend(lines=["line one", "line two"], sleep=0.2)
 
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+    final = await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
 
     assert final.exit_code == 0
     tail = await backend.tail(JOB_ID, str(workdir), "console", 0)
@@ -253,11 +263,13 @@ async def test_create_is_idempotent_no_second_wrapper_spawn(
 
 
 async def test_events_tail_returns_the_fakes_lines_and_advances_offset(
-    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    wait_budget: float,
 ) -> None:
     backend = await make_backend(events=[progress(1, 2)], sleep=0.1)
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_exit(backend, JOB_ID, str(workdir))
+    await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
 
     tail = await backend.tail(JOB_ID, str(workdir), "events", 0)
 
@@ -276,12 +288,14 @@ async def test_status_of_an_unknown_job_raises_job_not_found(
 
 
 async def test_cancel_of_a_sleeping_job_ends_exited_with_no_exit_code(
-    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    wait_budget: float,
 ) -> None:
     backend = await make_backend(sleep=30.0)
     status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
     assert status.state in ("queued", "running")
-    await _wait_for_running(backend, JOB_ID, str(workdir))
+    await _wait_for_running(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
 
     result = await backend.cancel(JOB_ID, str(workdir))
 
@@ -290,11 +304,13 @@ async def test_cancel_of_a_sleeping_job_ends_exited_with_no_exit_code(
 
 
 async def test_delete_removes_the_control_directory(
-    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    wait_budget: float,
 ) -> None:
     backend = await make_backend(sleep=0.1)
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_exit(backend, JOB_ID, str(workdir))
+    await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
 
     await backend.delete(JOB_ID, str(workdir))
 
@@ -302,7 +318,9 @@ async def test_delete_removes_the_control_directory(
 
 
 async def test_collect_returns_an_empty_result_after_a_clean_run(
-    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    wait_budget: float,
 ) -> None:
     """`ComputeAdapter` already executes at the hub, so `collect` is a
     no-op for it. The slurm transport pulls for real but a freshly
@@ -310,7 +328,7 @@ async def test_collect_returns_an_empty_result_after_a_clean_run(
     empty here too."""
     backend = await make_backend(sleep=0.1)
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_exit(backend, JOB_ID, str(workdir))
+    await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
 
     result = await backend.collect(JOB_ID, str(workdir), None)
 

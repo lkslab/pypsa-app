@@ -642,12 +642,21 @@ class RecordSQL:
     def _frame(
         self, view: str, relation: object, select: str = "SELECT *", tail: str = ""
     ) -> str:
-        """The quoted internal view `view` over a record frame, made once."""
+        """The quoted internal view `view` over a record frame, made once.
+
+        A frame without a timestep column scales with the entities, not the
+        snapshots, so it is copied into a table: DuckDB would otherwise
+        re-bind the record's relation tree at every reference, which costs a
+        statistics query most of its time.
+        """
         if view not in self._internal:
             native = cast("DuckDBPyRelation", cast("Any", relation).to_native())
             raw = f"{view}_raw"
             with corrupt(f"the {view.removeprefix(_INTERNAL_PREFIX)} frame"):
-                native.create_view(raw)
+                if "timestep" in native.columns:
+                    native.create_view(raw)
+                else:
+                    native.create(raw)
                 self.con.execute(
                     f"CREATE OR REPLACE VIEW {quoted(view)} AS "
                     f"{select} FROM {quoted(raw)} {tail}"
