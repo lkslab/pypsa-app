@@ -110,8 +110,9 @@ def _check_spec(spec: dict[str, Any], *, zero_ok: bool = False) -> str:
             m
             for i, s in enumerate(series)
             for m in _uncoloured(s, f"series[{i}]")
-            # a map's context series are themed by role, never by a colorKey
-            if "colorKey" not in s and "mapRole" not in s
+            # a map's context series are themed by role, never by a colorKey;
+            # so are a comparison's totals, footings and range rules
+            if "colorKey" not in s and "mapRole" not in s and "role" not in s
         ]
         assert not missing, f"no colorKey at {missing}"
         if not zero_ok:

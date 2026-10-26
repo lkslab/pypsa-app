@@ -96,6 +96,8 @@ _SECTOR_RULES: list[tuple[tuple[str, ...], str]] = [
         ("ev", "li ion", "land transport", "shipping", "aviation", "kerosene"),
         "Transport",
     ),
+    # a gas turbine makes electricity: it goes before the fuels' `gas`
+    (("ocgt", "ccgt"), "Power"),
     (
         (
             "industry",

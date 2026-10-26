@@ -1,0 +1,327 @@
+"""The compare source: one statistic across several scenarios, side by side."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from pypsa_app.backend.services.charts.definition import (
+    COMPARE_MAX,
+    FORMS,
+    parse_definition,
+)
+from pypsa_app.backend.services.charts.encoding import FOLDED
+from pypsa_app.backend.services.charts.quantity import format_number, scale_for
+from pypsa_app.backend.services.charts.registry import SOURCES
+from pypsa_app.backend.services.charts.spec import ChartRenderError
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
+from tests.charts.helpers import render_spec
+
+if TYPE_CHECKING:
+    from tests.statistics.fixtures import Fixture, FixtureStore
+
+
+def render(
+    fixture: Fixture, form: str, n: int | None = None, **query: Any
+) -> dict[str, Any]:
+    records = fixture.records[:n] if n else fixture.records
+    networks = fixture.networks[:n] if n else fixture.networks
+    return render_spec("compare", query, records, networks, form).model_dump()
+
+
+def bars(spec: dict[str, Any]) -> dict[str, list[float | None]]:
+    return {
+        s["name"]: s["data"]
+        for s in spec["option"]["series"]
+        if s["type"] == "bar" and s.get("role") is None
+    }
+
+
+def totals(spec: dict[str, Any]) -> list[float]:
+    (series,) = [s for s in spec["option"]["series"] if s.get("role") == "total"]
+    return [d["value"] if isinstance(d, dict) else d for d in series["data"]]
+
+
+@pytest.fixture(scope="module")
+def scenarios(stats_fixtures: FixtureStore) -> Fixture:
+    return stats_fixtures.get("scenarios")
+
+
+def test_registered_with_five_forms_up_to_twelve_networks() -> None:
+    assert "compare" in SOURCES
+    assert set(FORMS["compare"]) == {"stacked", "delta", "dots", "lines", "scorecard"}
+    assert all(
+        rule.max_networks == COMPARE_MAX == 12 for rule in FORMS["compare"].values()
+    )
+    assert parse_definition("compare", None, {}, ["a", "b"]).form == "stacked"
+    with pytest.raises(ChartRenderError, match="at most 12"):
+        parse_definition("compare", "stacked", {}, [f"n{i}" for i in range(13)])
+
+
+def test_one_network_compares_nothing(scenarios: Fixture) -> None:
+    with pytest.raises(ChartRenderError, match="at least two networks"):
+        render(scenarios, "stacked", n=1)
+
+
+def test_stacked_keeps_the_given_order_and_sums_to_the_system_cost(
+    scenarios: Fixture,
+) -> None:
+    spec = render(scenarios, "stacked", metric="system_cost", by="sector")
+    assert spec["option"]["xAxis"]["data"] == scenarios.networks
+    assert spec["option"]["xAxis"]["dimension"] == "network"
+    stacks = bars(spec)
+    assert set(stacks) <= {"Power", "Heat", "Hydrogen", "Fuels", "Other"}
+    for i, record in enumerate(scenarios.records):
+        query = StatisticsQuery(metric="system_cost", networks=["x"])
+        expected = float(compute_statistics(query, [record]).frame["value"].sum())
+        drawn = sum(v or 0.0 for v in (data[i] for data in stacks.values()))
+        assert drawn == pytest.approx(expected, rel=1e-9)
+
+
+def test_cost_types_split_system_cost_into_capex_and_opex(scenarios: Fixture) -> None:
+    spec = render(scenarios, "stacked", n=3, metric="system_cost", by="cost_type")
+    stacks = bars(spec)
+    assert set(stacks) == {"capital costs", "operational costs"}
+    for i, record in enumerate(scenarios.records[:3]):
+        total = sum(
+            float(
+                compute_statistics(StatisticsQuery(metric=m, networks=["x"]), [record])
+                .frame["value"]
+                .sum()
+            )
+            for m in ("capex", "opex")
+        )
+        assert sum(data[i] or 0.0 for data in stacks.values()) == pytest.approx(total)
+
+
+def test_cost_type_is_system_cost_only(scenarios: Fixture) -> None:
+    with pytest.raises(ChartRenderError, match="cost_type"):
+        render(scenarios, "stacked", n=2, metric="capex", by="cost_type")
+
+
+def test_shares_add_up_to_a_hundred(scenarios: Fixture) -> None:
+    spec = render(
+        scenarios,
+        "stacked",
+        metric="supply",
+        by="carrier",
+        bus_carrier="AC",
+        relative="share",
+    )
+    assert spec["unit"] == "%"
+    stacks = bars(spec)
+    for i in range(len(scenarios.networks)):
+        assert sum(data[i] or 0.0 for data in stacks.values()) == pytest.approx(100.0)
+    # lines and the DC link move electricity, they supply none of it
+    assert not {"AC", "DC"} & set(stacks)
+
+
+def test_emissions_fall_with_the_co2_price(scenarios: Fixture) -> None:
+    spec = render(scenarios, "stacked", metric="emissions", by="carrier")
+    net = (
+        totals(spec)
+        if any(s.get("role") == "total" for s in spec["option"]["series"])
+        else [
+            sum(v or 0.0 for v in col) for col in zip(*bars(spec).values(), strict=True)
+        ]
+    )
+    assert net[0] > net[-1] > 0
+    assert spec["unit"] == "t_co2"
+
+
+def test_delta_drops_the_reference_and_nets_the_change(scenarios: Fixture) -> None:
+    spec = render(scenarios, "delta", metric="system_cost", by="sector")
+    assert spec["option"]["xAxis"]["data"] == scenarios.networks[1:]
+    base = render(scenarios, "stacked", metric="system_cost", by="sector")
+    base_totals = [
+        sum(v or 0.0 for v in col) for col in zip(*bars(base).values(), strict=True)
+    ]
+    changes = totals(spec)
+    for i, change in enumerate(changes, start=1):
+        assert change == pytest.approx(base_totals[i] - base_totals[0], rel=1e-6)
+
+
+def test_delta_over_two_is_a_waterfall_landing_on_the_other_total(
+    scenarios: Fixture,
+) -> None:
+    spec = render(scenarios, "delta", n=2, metric="emissions", by="carrier")
+    base, step = spec["option"]["series"]
+    assert (base["role"], step["role"]) == ("base", "step")
+    first, *steps, last = step["data"]
+    assert first["total"]
+    assert last["total"]
+    assert first["delta"] + sum(s["delta"] for s in steps) == pytest.approx(
+        last["delta"], rel=1e-6
+    )
+    # each step stands on the running total
+    running = first["delta"]
+    for footing, item in zip(base["data"][1:-1], steps, strict=True):
+        assert footing == pytest.approx(min(running, running + item["delta"]))
+        running += item["delta"]
+
+
+def test_reference_by_network_id(scenarios: Fixture) -> None:
+    ref = scenarios.networks[2]
+    spec = render(scenarios, "delta", n=4, metric="system_cost", reference=ref)
+    assert ref not in spec["option"]["xAxis"]["data"]
+    with pytest.raises(ChartRenderError, match="none of the chart's networks"):
+        render(scenarios, "delta", n=4, metric="system_cost", reference="nowhere")
+
+
+def test_percent_change_is_against_the_reference_total(scenarios: Fixture) -> None:
+    spec = render(
+        scenarios, "delta", n=3, metric="system_cost", relative="percent_change"
+    )
+    assert spec["unit"] == "%"
+    assert all(-100 < t < 100 for t in totals(spec))
+
+
+def test_fold_keeps_the_largest_and_sums_the_rest(scenarios: Fixture) -> None:
+    spec = render(scenarios, "stacked", metric="system_cost", by="carrier", fold=3)
+    names = list(bars(spec))
+    assert names[-1] == FOLDED
+    assert len(names) == 4
+    assert any("summed as Other" in note for note in spec["notes"])
+
+
+def test_panels_get_their_own_axes_titles_and_legends(scenarios: Fixture) -> None:
+    spec = render(
+        scenarios,
+        "stacked",
+        n=3,
+        metric="energy_balance",
+        by="carrier",
+        panels="sector",
+    )
+    option = spec["option"]
+    titles = [t["text"] for t in option["title"]]
+    assert titles[0] == "Power"
+    assert len(option["grid"]) == len(titles) == len(option["yAxis"])
+    assert all("min" not in axis for axis in option["yAxis"])
+    assert isinstance(option["legend"], list)
+    # a balance nets to zero: no diamond on its baseline
+    assert not [s for s in option["series"] if s.get("role") == "total"]
+    assert spec["height"] > 360
+
+
+def test_capacity_counts_the_output_side_and_no_store(scenarios: Fixture) -> None:
+    spec = render(scenarios, "stacked", n=2, metric="optimal_capacity", by="carrier")
+    stacks = bars(spec)
+    assert "H2 Store" not in stacks
+    assert all(v is None or v > 0 for data in stacks.values() for v in data)
+    storage = render(
+        scenarios,
+        "stacked",
+        n=2,
+        metric="optimal_capacity",
+        by="carrier",
+        storage=True,
+        components=["StorageUnit", "Store"],
+    )
+    assert "H2 Store" in bars(storage)
+
+
+def test_intensive_metrics_refuse_the_bar_forms(scenarios: Fixture) -> None:
+    with pytest.raises(ChartRenderError, match="dots form"):
+        render(scenarios, "stacked", n=2, metric="prices", by="bus_carrier")
+    with pytest.raises(ChartRenderError, match="not summed into sectors"):
+        render(scenarios, "dots", n=2, metric="prices", by="sector")
+
+
+def test_dots_put_a_dot_per_scenario_on_each_row(scenarios: Fixture) -> None:
+    spec = render(scenarios, "dots", metric="prices", by="bus_carrier")
+    option = spec["option"]
+    rows = option["yAxis"]["data"]
+    assert set(rows) == {"AC", "urban central heat", "H2", "gas"}
+    dots = [s for s in option["series"] if s.get("role") == "scenario"]
+    assert [s["name"] for s in dots] == scenarios.networks
+    assert all(len(s["data"]) == len(rows) for s in dots)
+    (rule,) = [s for s in option["series"] if s.get("role") == "range"]
+    assert len(rule["markLine"]["data"]) == len(rows)
+
+
+def test_dots_change_leave_out_the_reference(scenarios: Fixture) -> None:
+    spec = render(
+        scenarios,
+        "dots",
+        n=3,
+        metric="capacity_factor",
+        by="carrier",
+        relative="change",
+    )
+    names = [s["name"] for s in spec["option"]["series"] if s.get("role") == "scenario"]
+    assert names == scenarios.networks[1:3]
+
+
+def test_lines_sort_each_scenario_into_a_duration_curve(scenarios: Fixture) -> None:
+    spec = render(scenarios, "lines", n=3, metric="prices", bus_carrier="AC", by="none")
+    lines = spec["option"]["series"]
+    assert [s["name"] for s in lines] == scenarios.networks[:3]
+    for s in lines:
+        values = [v for _x, v in s["data"]]
+        assert values == sorted(values, reverse=True)
+        assert 0 < s["data"][0][0] < s["data"][-1][0] < 100
+
+
+def test_lines_refuse_a_price_over_several_bus_carriers(scenarios: Fixture) -> None:
+    with pytest.raises(ChartRenderError, match="filter bus_carrier to one"):
+        render(scenarios, "lines", n=2, metric="prices", by="none")
+
+
+def test_horizons_are_ordinal(stats_fixtures: FixtureStore) -> None:
+    horizons = stats_fixtures.get("horizons")
+    spec = render(horizons, "lines", metric="prices", bus_carrier="AC", by="none")
+    assert spec["ordinal"] is True
+    scenarios = stats_fixtures.get("scenarios")
+    assert not render(scenarios, "stacked", n=2)["ordinal"]
+
+
+def test_scorecard_rows_read_in_one_scale_each(scenarios: Fixture) -> None:
+    spec = render(scenarios, "scorecard", n=4)
+    option = spec["option"]
+    rows = option["yAxis"]["data"]
+    names = [r["value"] if isinstance(r, dict) else r for r in rows]
+    assert names[:2] == ["System cost", "Net CO2 emissions"]
+    (series,) = option["series"]
+    cells = [c for c in series["data"] if c["indicator"] == "Net CO2 emissions"]
+    unit = rows[1]["unit"]
+    divisor, lettered = scale_for(max(abs(c["raw"]) for c in cells), "t_co2")
+    assert unit == lettered
+    for cell in cells:
+        assert cell["label"]["formatter"] == format_number(cell["raw"] / divisor)
+    # emissions fall with the price: blue (better, the low end) right of the reference
+    assert [c["value"][2] for c in cells][1:] == sorted(
+        [c["value"][2] for c in cells][1:], reverse=True
+    )
+    assert all(c["value"][2] < 0 for c in cells[1:])
+
+
+def test_unsolved_network_is_refused_by_name(
+    stats_fixtures: FixtureStore,
+) -> None:
+    solved = stats_fixtures.get("scenarios")
+    with pytest.raises(ChartRenderError, match="not solved"):
+        render_spec(
+            "compare",
+            {"metric": "system_cost"},
+            [solved.records[0], _unsolved(stats_fixtures)],
+            [solved.networks[0], "unsolved"],
+            "stacked",
+        )
+
+
+def _unsolved(stats_fixtures: FixtureStore):
+    import pypsa
+
+    from pypsa_app.backend.kernel.record import write_network_record
+
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Carrier", "AC")
+    n.add("Bus", "b", carrier="AC")
+    path = stats_fixtures.root / "unsolved-compare"
+    if not path.exists():
+        write_network_record(n, path)
+    return path

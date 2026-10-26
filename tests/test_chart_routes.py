@@ -59,7 +59,7 @@ def _body(project, networks: list[str], **extra: object) -> dict:
     }
 
 
-def test_sources_lists_the_eleven_with_forms(app: FastAPI, db: Session) -> None:
+def test_sources_lists_every_source_with_forms(app: FastAPI, db: Session) -> None:
     authenticate_as(app, add_user(db))
 
     res = TestClient(app).get("/charts/sources")
@@ -77,18 +77,22 @@ def test_sources_lists_the_eleven_with_forms(app: FastAPI, db: Session) -> None:
         "dispatch",
         "emissions",
         "price_map",
+        "compare",
         "resource_map",
+        "plant_fleet",
     ]
     assert {f["name"] for f in by_name["statistics"]["forms"]} >= {"bar", "heatmap"}
-    # the input source draws a run's files: no networks, one form
+    # the input sources draw a run's files: no networks
     (resource_form,) = by_name["resource_map"]["forms"]
     assert resource_form["needs_networks"] is False
+    inputs = {"resource_map", "plant_fleet"}
     assert all(
         f["needs_networks"]
         for name, s in by_name.items()
-        if name != "resource_map"
+        if name not in inputs
         for f in s["forms"]
     )
+    assert max(f["max_networks"] for f in by_name["compare"]["forms"]) == 12
     assert all(s["forms"] and s["query_schema"] for s in by_name.values())
     faceting = {f["name"] for s in by_name.values() for f in s["forms"] if f["facets"]}
     assert faceting == {"bar", "stacked_bar", "line", "area", "duration_curve"}

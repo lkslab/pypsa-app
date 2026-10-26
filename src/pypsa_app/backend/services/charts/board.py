@@ -94,26 +94,31 @@ def item_from_row(
     row: LedgerRow,
     *,
     query: Mapping[str, Any] | None = None,
+    networks: Sequence[str] | None = None,
     replace_entry_id: UUID | None = None,
 ) -> BoardItem:
     """A board item for `row`, with `query` merged over the plot's parameters.
 
-    The source, form, networks and facet stay the catalogue's: parameters are
-    the only handle. The chart is rendered once here, so an unavailable row or
-    a bad override refuses (422) before anything is written, and the render
-    cache is warm when the board is read.
+    The source, form and facet stay the catalogue's: parameters are the only
+    handle, and for a comparison the networks it sets side by side. The
+    chart is rendered once here, so an unavailable row or a bad override
+    refuses (422) before anything is written, and the render cache is warm
+    when the board is read.
     """
     if row.definition is None:
         msg = f"{row.plot.name} does not apply to {row.scope.name}: {row.reason}"
         raise ChartRenderError(msg)
     definition = row.definition
-    adjusted = bool(query)
-    if query:
+    if networks is not None and definition.source != "compare":
+        msg = "networks: only a comparison row takes other networks"
+        raise ChartRenderError(msg)
+    adjusted = bool(query) or networks is not None
+    if adjusted:
         definition = parse_definition(
             definition.source,
             definition.form,
-            {**definition.query, **query},
-            definition.networks,
+            {**definition.query, **(query or {})},
+            list(networks) if networks is not None else definition.networks,
             definition.facet,
         )
     render_chart(project, definition)

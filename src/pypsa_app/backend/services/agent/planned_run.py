@@ -27,28 +27,43 @@ from pypsa_app.backend.models import AgentSession, Run
 from pypsa_app.backend.referee.specs import settled_entries
 from pypsa_app.backend.schemas.agent import STUDY_SKILL
 from pypsa_app.backend.schemas.boards import BoardScope, LedgerScope, PlannedRun
-from pypsa_app.backend.schemas.turn import StudyInputs
+from pypsa_app.backend.schemas.turn import RunComparisons, StudyInputs
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
-from pypsa_app.backend.services.agent.bundle import session_bundle_runs
+from pypsa_app.backend.services.agent.bundle import (
+    scenario_network_names,
+    session_bundle_runs,
+)
 from pypsa_app.backend.services.agent.stage import study_stage
 from pypsa_app.backend.services.charts.board import list_board, rescope
+from pypsa_app.backend.services.charts.comparisons import order_networks
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.ledger import (
+    COMPARE_ROW_PREFIX,
     INPUT_ROW_PREFIX,
     LedgerRowNotFoundError,
+    compare_ledger,
+    compare_scope,
     input_ledger,
     input_row_prefix,
+    is_compare_row,
     is_input_row,
     ledger_for_path,
     resolve_row,
     split_row_id,
 )
+from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.datasets.errors import DatasetError
 from pypsa_app.backend.services.datasets.queue import (
     fetching_versions,
     queue_missing,
 )
 from pypsa_app.backend.services.datasets.store import dataset_state
+from pypsa_app.backend.services.networks.store import (
+    optional_network,
+    require_network,
+    run_networks,
+    scan_project_networks,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -58,6 +73,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
     from pypsa_app.backend.schemas.boards import LedgerRow
     from pypsa_app.backend.schemas.charts import ChartDefinition
+    from pypsa_app.backend.schemas.network import NetworkEntry
 
 __all__ = [
     "PLANNED_NAME",
@@ -202,11 +218,53 @@ def _scope_for(db: Session, project: Project, scope: BoardScope) -> LedgerScope 
     return planned_scope(project, session)
 
 
+def compare_members(db: Session, project: Project, run: Run) -> list[NetworkEntry]:
+    """The networks a run's comparisons set side by side, in order: its
+    solved scenario networks when it names two or more (a study's variants),
+    else every solved network it wrote (a pathway's horizons). Ordered as the
+    run's manifest lists its scenarios, else by planning horizon, else by
+    name."""
+    solved = [e for e in run_networks(project, run.id) if _solved(project, e)]
+    named = [e for e in solved if e.role == "scenario"]
+    members = named if len(named) >= 2 else solved  # noqa: PLR2004 a pair
+    manifest = list(dict.fromkeys(scenario_network_names(db, run).values()))
+    if members and all(e.name in manifest for e in members):
+        return sorted(members, key=lambda e: manifest.index(e.name))
+    members = sorted(members, key=lambda e: (e.name, e.path))
+    profiles = [record_profile(require_network(project, e.path)) for e in members]
+    return [members[i] for i in order_networks(profiles, [e.path for e in members])]
+
+
+def _solved(project: Project, entry: NetworkEntry) -> bool:
+    record = optional_network(project, entry.path)
+    if record is None:
+        return False
+    try:
+        return record_profile(record).solved
+    except Exception:  # noqa: BLE001 - an unreadable record compares nothing
+        logger.debug("record at %s not readable for a comparison", entry.path)
+        return False
+
+
+def run_compare_scope(run: Run) -> LedgerScope:
+    """A run's Compare scope, named as its Inputs scope is."""
+    return compare_scope(str(run.id), run_scope(run).name)
+
+
 def scope_ledger(db: Session, project: Project, scope: BoardScope) -> list[LedgerRow]:
-    """The ledger of a scope: a network's results plots, or a run's or
-    planned run's input plots. An unknown run or session has no rows."""
+    """The ledger of a scope: a network's results plots, a run's or planned
+    run's input plots, or a run's comparisons. An unknown run or session has
+    no rows."""
     if scope.kind == "network":
         return ledger_for_path(project, scope.id)
+    if scope.kind == "compare":
+        ident = _uuid(scope.id)
+        run = db.get(Run, ident) if ident is not None else None
+        if run is None or run.project_id != project.id:
+            return []
+        return compare_ledger(
+            project, run_compare_scope(run), compare_members(db, project, run)
+        )
     named = _scope_for(db, project, scope)
     if named is None:
         return []
@@ -216,6 +274,14 @@ def scope_ledger(db: Session, project: Project, scope: BoardScope) -> list[Ledge
 def resolve_any_row(db: Session, project: Project, value: str) -> LedgerRow:
     """The ledger row with id `value`, results or input, or
     `LedgerRowNotFoundError`."""
+    if is_compare_row(value):
+        head, slug = split_row_id(value)
+        ident = head.removeprefix(COMPARE_ROW_PREFIX)
+        scope = BoardScope(kind="compare", id=ident)
+        for row in scope_ledger(db, project, scope):
+            if row.plot.slug == slug:
+                return row
+        raise LedgerRowNotFoundError(value)
     if not is_input_row(value):
         return resolve_row(project, value)
     head, slug = split_row_id(value)
@@ -247,6 +313,40 @@ def queue_missing_inputs(db: Session, rows: Sequence[LedgerRow]) -> int:
     except (DatasetError, OSError):
         logger.warning("queueing dataset fetches failed", exc_info=True)
         return 0
+
+
+def project_comparisons(db: Session, project: Project) -> list[RunComparisons]:
+    """Every run of the project with two or more solved scenario networks,
+    with what its comparisons can draw and what its Compare board holds."""
+    run_ids = {
+        e.run_id
+        for e in scan_project_networks(project, live=False).entries
+        if e.state == "ready" and e.run_id is not None
+    }
+    out: list[RunComparisons] = []
+    for run_id in sorted(run_ids, key=str):
+        run = db.get(Run, run_id)
+        if run is None or run.project_id != project.id:
+            continue
+        members = compare_members(db, project, run)
+        if len(members) < 2:  # noqa: PLR2004 a comparison is of two or more
+            continue
+        scope = run_compare_scope(run)
+        rows = compare_ledger(project, scope, members)
+        board = sorted(
+            {e.slug for e in list_board(db, project, scope) if e.slug is not None}
+        )
+        out.append(
+            RunComparisons(
+                run_id=str(run.id),
+                row_head=f"{COMPARE_ROW_PREFIX}{run.id}",
+                name=scope.name,
+                networks=[f"{e.name} ({e.path})" for e in members],
+                plots=[row.plot.slug for row in rows if row.available],
+                board=board,
+            )
+        )
+    return out
 
 
 def study_inputs(

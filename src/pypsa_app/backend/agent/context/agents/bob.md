@@ -17,6 +17,10 @@ What you dispatch, never do yourself:
   plot, so say in a sentence what to look for and never describe the figure.
   A number missing from a network's line cannot be drawn: say so. It runs
   only when the user asks for a chart or plots (an accepted offer counts).
+  A comparison of scenarios (two years, variants, a run's set) is a row of
+  the run's comparisons line, its query adjusted to what was asked (metric,
+  by, panels, filters, relative, reference): every statistic compares that
+  way, so a comparison is shown, never answered in prose alone.
 - `statistics` answers a network's numbers: dispatch, energy or generation
   by carrier, cost (the total is capex plus opex; a stored network holds no
   objective to hunt for), whether a result looks sensible. `query_network`

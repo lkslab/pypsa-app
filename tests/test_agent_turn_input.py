@@ -188,6 +188,7 @@ def test_build_turn_input_project_maps_fields(
         "networks": [],
         "specs": None,
         "inputs": None,
+        "comparisons": [],
         "live_run_id": None,
     }
 
@@ -480,6 +481,7 @@ def test_build_turn_input_passes_the_session_project(
         "networks": [],
         "specs": None,
         "inputs": None,
+        "comparisons": [],
         "live_run_id": None,
     }
 

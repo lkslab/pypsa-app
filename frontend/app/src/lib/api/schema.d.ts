@@ -2714,7 +2714,7 @@ export interface components {
              * Scope Kind
              * @enum {string}
              */
-            scope_kind: "network" | "run" | "planned";
+            scope_kind: "network" | "run" | "planned" | "compare";
             /** Sent To Report At */
             sent_to_report_at?: string | null;
             /** Slug */
@@ -2829,7 +2829,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "conversion_sankey" | "dispatch" | "emissions" | "resource_map" | "price_map" | "plant_fleet";
+            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "conversion_sankey" | "dispatch" | "emissions" | "resource_map" | "price_map" | "plant_fleet" | "compare";
         };
         /**
          * ChartFormInfo
@@ -3026,6 +3026,8 @@ export interface components {
             option: {
                 [key: string]: unknown;
             };
+            /** Ordinal */
+            ordinal?: boolean | null;
             /** Source */
             source: string;
             /** Unit */
@@ -3391,7 +3393,7 @@ export interface components {
              * @default results
              * @enum {string}
              */
-            family: "results" | "inputs";
+            family: "results" | "inputs" | "compare";
             /** Name */
             name: string;
             /** Number */
@@ -3405,9 +3407,10 @@ export interface components {
          * LedgerRow
          * @description One (scope, catalogue plot) pair: drawable with `definition`, or not,
          *     with the reason. `row_id` is `<network path>#<plot slug>` for a results
-         *     plot and `inputs/<scope kind>/<scope id>#<plot slug>` for an input plot.
-         *     `version` is what the chart draws from: the record version, or the
-         *     dataset version of an input plot.
+         *     plot, `inputs/<scope kind>/<scope id>#<plot slug>` for an input plot and
+         *     `compare/<run id>#<plot slug>` for a comparison of a run's scenarios.
+         *     `version` is what the chart draws from: the record version, the dataset
+         *     version of an input plot, or a digest of a comparison's record versions.
          */
         LedgerRow: {
             /** Available */
@@ -3439,7 +3442,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "network" | "run" | "planned";
+            kind: "network" | "run" | "planned" | "compare";
             /** Name */
             name: string;
         };
@@ -7460,7 +7463,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description What the board belongs to: network, run or planned */
-                kind: "network" | "run" | "planned";
+                kind: "network" | "run" | "planned" | "compare";
                 /** @description The network's record path, the run id or the session id */
                 id: string;
             };
@@ -7669,7 +7672,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description What the board belongs to: network, run or planned */
-                kind: "network" | "run" | "planned";
+                kind: "network" | "run" | "planned" | "compare";
                 /** @description The network's record path, the run id or the session id */
                 id: string;
             };

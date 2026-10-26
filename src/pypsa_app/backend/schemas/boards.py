@@ -3,7 +3,8 @@ charts drawn for one scope, and the agent's request to put a ledger row on
 one (lkslab/pypsa-app#495, #496).
 
 A scope is what a board belongs to: a network record (its Results section),
-a run, or the planned run of a study session (their Inputs section)."""
+a run, or the planned run of a study session (their Inputs section), or a
+run's set of scenario networks (its Compare section)."""
 
 from __future__ import annotations
 
@@ -34,13 +35,14 @@ __all__ = [
 ]
 
 ChartOrigin = Literal["seeded", "asked", "ranked", "adjusted"]
-ScopeKind = Literal["network", "run", "planned"]
-PlotFamily = Literal["results", "inputs"]
+ScopeKind = Literal["network", "run", "planned", "compare"]
+PlotFamily = Literal["results", "inputs", "compare"]
 
 
 class BoardScope(BaseModel):
     """What a board belongs to: a network by its record path, a run by its
-    id, a study session's planned run by the session id."""
+    id (its Inputs, or with `compare` its scenarios side by side), a study
+    session's planned run by the session id."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -85,9 +87,10 @@ class LedgerPlot(BaseModel):
 class LedgerRow(BaseModel):
     """One (scope, catalogue plot) pair: drawable with `definition`, or not,
     with the reason. `row_id` is `<network path>#<plot slug>` for a results
-    plot and `inputs/<scope kind>/<scope id>#<plot slug>` for an input plot.
-    `version` is what the chart draws from: the record version, or the
-    dataset version of an input plot."""
+    plot, `inputs/<scope kind>/<scope id>#<plot slug>` for an input plot and
+    `compare/<run id>#<plot slug>` for a comparison of a run's scenarios.
+    `version` is what the chart draws from: the record version, the dataset
+    version of an input plot, or a digest of a comparison's record versions."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -130,12 +133,22 @@ class ShowPlotItem(BaseModel):
 
     row_id: str = Field(
         description="A ledger row id: `<network path>#<plot slug>` for a "
-        "results plot, `inputs/<run|planned>/<id>#<plot slug>` for an input plot."
+        "results plot, `inputs/<run|planned>/<id>#<plot slug>` for an input "
+        "plot, `compare/<run id>#<plot slug>` for a comparison of a run's "
+        "scenarios."
     )
     query: dict[str, Any] | None = Field(
         default=None,
         description="Parameter overrides merged into the plot's query; the "
         "source, form, networks and facet stay the catalogue's.",
+    )
+    networks: list[str] | None = Field(
+        default=None,
+        min_length=2,
+        max_length=12,
+        description="Comparison rows only: the network paths to compare "
+        "instead of the run's scenarios, in order, the first the reference "
+        "unless the query names another; any of the project's ready networks.",
     )
     replace_entry_id: UUID | None = Field(
         default=None,

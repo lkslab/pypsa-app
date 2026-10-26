@@ -35,7 +35,10 @@ from pypsa_app.backend.services.agent.llm import (
     resolve_decision_connection,
 )
 from pypsa_app.backend.services.agent.monitors import monitor_context
-from pypsa_app.backend.services.agent.planned_run import study_inputs
+from pypsa_app.backend.services.agent.planned_run import (
+    project_comparisons,
+    study_inputs,
+)
 from pypsa_app.backend.services.agent.retitle import title_plan
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.networks.store import (
@@ -236,6 +239,7 @@ def _project_block(
         "networks": landing.networks,
         "specs": landing.specs,
         "inputs": _study_inputs(db, project, session),
+        "comparisons": _comparisons(db, project),
         "live_run_id": live_run_id(db, session.project_id),
     }
 
@@ -251,6 +255,17 @@ def _study_inputs(
         logger.warning("input plots unreadable for the landing", exc_info=True)
         return None
     return inputs.model_dump() if inputs is not None else None
+
+
+def _comparisons(db: Session, project: Project) -> list[dict[str, Any]]:
+    """The runs whose scenarios compare, for the landing; none when they
+    cannot be read (a turn never fails on them)."""
+    try:
+        found = project_comparisons(db, project)
+    except Exception:
+        logger.warning("comparisons unreadable for the landing", exc_info=True)
+        return []
+    return [c.model_dump() for c in found]
 
 
 def live_run_id(db: Session, project_id: uuid.UUID) -> str | None:

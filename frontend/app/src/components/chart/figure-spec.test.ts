@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { bindFigure, breakAtHyphens, figureColorings, LABELS_AT_REST, pieceFor, probeTooltip, type FigureSpec, type FigureStyle, fitBandKeys, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
+import { bindFigure, breakAtHyphens, figureColorings, LABELS_AT_REST, pieceFor, probeTooltip, stepLabel, type FigureSpec, type FigureStyle, fitBandKeys, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
 import { formatQuantity } from "./format"
 import { AMOUNT_SIZE, CREDIT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
@@ -1708,5 +1708,99 @@ describe("bindFigure value axis units", () => {
     expect(money.yAxis[0].axisLabel.formatter(2e9)).toBe("2bn")
     const small = bind([{ name: "" }], null, [900])
     expect(small.yAxis[0].axisLabel.formatter(900)).toBe("900")
+  })
+})
+
+describe("bindFigure comparisons", () => {
+  const theme = {
+    categorical: ["#111111", "#222222"],
+    sequential: ["#f0f0f0", "#e0e0e0", "#a0a0a0", "#606060", "#202020"],
+    diverging: ["#0000ff", "#f0f0f0", "#ff0000"],
+    ink: "#123456",
+    muted: "#888888",
+    grid: "#dddddd",
+    axis: "#cccccc",
+    land: "#eeeeee",
+    landBorder: "#bbbbbb",
+    surface: "#fafafa",
+    steel: "#9a9a9a",
+    steelLight: "#c9c9c9",
+    pale: "#e8e8e8",
+    accents: ["#111111"],
+    sectors: { Power: "#2563a6", Other: "#c9c9c9" },
+  }
+  const names = (name: string, dimension?: string) => (dimension === "network" ? `Scenario ${name}` : name)
+  const style: FigureStyle = { theme, colorFor: () => "#abcdef", nameFor: names }
+
+  it("names an axis by the dimension it declares", () => {
+    const input = spec({
+      option: {
+        xAxis: { type: "category", data: ["a", "b"], dimension: "network" },
+        yAxis: { type: "value" },
+        series: [{ type: "bar", name: "Power", colorKey: { dimension: "sector", value: "Power" }, data: [1, 2] }],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, style).option as { xAxis: { axisLabel: { formatter: (v: string) => string } } }
+    expect(out.xAxis.axisLabel.formatter("a")).toBe("Scenario a")
+  })
+
+  it("inks the net totals and letters them in the axis scale", () => {
+    const input = spec({
+      option: {
+        xAxis: { type: "category", data: ["a", "b"] },
+        yAxis: { type: "value", name: "MWh" },
+        series: [
+          { type: "bar", name: "Power", stack: "total", colorKey: { dimension: "sector", value: "Power" }, data: [2e6, 3e6] },
+          { type: "scatter", name: "net total", role: "total", label: { show: true }, data: [2e6, { value: -1e6 }] },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, style).option as {
+      series: Array<{ itemStyle?: { color?: string }; label?: { formatter?: (p: { value: unknown }) => string } }>
+    }
+    const totals = out.series[1]
+    expect(totals.itemStyle?.color).toBe("#123456")
+    expect(totals.label?.formatter?.({ value: 2e6 })).toBe("2")
+  })
+
+  it("letters a waterfall step with its signed change and keeps its footing silent", () => {
+    const input = spec({
+      option: {
+        xAxis: { type: "category", data: ["a", "Power", "b"] },
+        yAxis: { type: "value", name: "t" },
+        tooltip: { trigger: "item" },
+        series: [
+          { type: "bar", name: "base", role: "base", stack: "bridge", data: [0, 80, 0] },
+          {
+            type: "bar",
+            name: "change",
+            role: "step",
+            stack: "bridge",
+            colorBy: "data",
+            label: { show: true },
+            data: [
+              { name: "a", value: 100, delta: 100, total: true, colorKey: { dimension: "network", value: "a" } },
+              { name: "Power", value: 20, delta: -20, colorKey: { dimension: "sector", value: "Power" } },
+              { name: "b", value: 80, delta: 80, total: true, colorKey: { dimension: "network", value: "b" } },
+            ],
+          },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, style).option as {
+      series: Array<{ itemStyle?: { color?: string }; label?: { formatter?: (p: { data: unknown }) => string } }>
+    }
+    expect(out.series[0].itemStyle?.color).toBe("transparent")
+    const label = out.series[1].label?.formatter
+    expect(label?.({ data: { delta: -20 } })).toBe("−20")
+    expect(label?.({ data: { delta: 100, total: true } })).toBe("100")
+  })
+
+  it("letters money changes in words", () => {
+    expect(stepLabel({ delta: 2.5e9 }, 1, (v) => `${v / 1e9}bn`)).toBe("+2.5bn")
+    expect(stepLabel({}, 1)).toBe("")
   })
 })

@@ -117,6 +117,22 @@ class StudyInputs(BaseModel):
     """`<slug>: <reason>` for each plot the store cannot draw yet."""
 
 
+class RunComparisons(BaseModel):
+    """A run's comparisons as Bob reads them: the run, its scenario networks
+    in the order they are compared (the first the reference), the
+    comparisons they can draw and those on its Compare board."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    row_head: str
+    """The `show_plots` row id before `#<slug>`."""
+    name: str
+    networks: list[str] = Field(default_factory=list)
+    plots: list[str] = Field(default_factory=list)
+    board: list[str] = Field(default_factory=list)
+
+
 class ProjectDirInfo(ExecProject):
     workflow_url: str | None = None
     # Where the project's workflow clone stands at turn start, the backend's
@@ -140,6 +156,8 @@ class ProjectDirInfo(ExecProject):
     specs: str | None = None
     # A study session's input plots, None outside a study.
     inputs: StudyInputs | None = None
+    # Each run with two or more solved scenarios, set side by side.
+    comparisons: list[RunComparisons] = Field(default_factory=list)
 
     def record_paths(self) -> list[Path]:
         """The project's network records, as host paths for a VM's

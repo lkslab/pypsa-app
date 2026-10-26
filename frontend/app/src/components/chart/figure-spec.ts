@@ -331,7 +331,8 @@ function fitFewBars(option: Record<string, unknown>, width: number): void {
   const y = yAxis as AxisEntry | undefined
   if (x?.type !== "category" || !isValueAxis(y)) return
   const series = asList<SeriesEntry>(option.series)
-  if (!series.length || !series.every((s) => s.type === "bar")) return
+  // a comparison's net totals ride on the bars and take no room of their own
+  if (!series.length || !series.every((s) => s.type === "bar" || s.role === "total")) return
   const categories = asList<unknown>((x as { data?: unknown }).data).length
   if (!categories) return
   const wanted = VALUE_LABELS + categories * BAR_SLOT
@@ -601,8 +602,10 @@ function collectDimensions(option: Record<string, unknown>, encoding: FigureSpec
   // Heatmaps carry time on x and the series on y; every other chart's category
   // axis holds x's members, on whichever axis (horizontal bars use y).
   const categories = encoding?.time ? undefined : encoding?.x
-  for (const axis of asList<AxisEntry>(option.xAxis)) members(axis, heatmap ? undefined : categories)
-  for (const axis of asList<AxisEntry>(option.yAxis)) members(axis, heatmap ? encoding?.series : categories)
+  // an axis may name its own dimension (a comparison's scenarios, a scorecard's indicators)
+  const own = (axis: AxisEntry) => (typeof axis.dimension === "string" ? axis.dimension : undefined)
+  for (const axis of asList<AxisEntry>(option.xAxis)) members(axis, own(axis) ?? (heatmap ? undefined : categories))
+  for (const axis of asList<AxisEntry>(option.yAxis)) members(axis, own(axis) ?? (heatmap ? encoding?.series : categories))
   return dims
 }
 
@@ -630,6 +633,14 @@ function materialisePie(series: SeriesEntry, spec: FigureSpec) {
   series.data = bound.rows.map((row) => ({ name: String(row[nameCol]), value: row[valueCol] }))
   delete series.datasetId
   delete series.encode
+}
+
+/** A waterfall step's label: its change with its sign, or a total's amount. */
+export function stepLabel(data: unknown, divisor: number, format: (value: number) => string = formatCompact): string {
+  const item = (data && typeof data === "object" ? data : {}) as { delta?: unknown; total?: unknown }
+  if (typeof item.delta !== "number" || !Number.isFinite(item.delta)) return ""
+  if (item.total === true) return format(item.delta / divisor)
+  return `${item.delta < 0 ? "−" : "+"}${format(Math.abs(item.delta) / divisor)}`
 }
 
 /** A short stable name for a map's content, so identical maps share one ECharts registration. */
@@ -701,9 +712,10 @@ function pointValues(p: TooltipParams, axisTriggered = false): unknown[] {
 function itemName(p: TooltipParams): string {
   if (p.name) return p.name
   const value = p.value
-  const dims = p.encode?.x ?? p.encode?.y ?? []
-  if (Array.isArray(value) && dims.length) {
-    const named = value[dims[0]]
+  if (!Array.isArray(value)) return ""
+  // the category a point sits on: its x, or its y when x is the value (a dot row)
+  for (const dims of [p.encode?.x, p.encode?.y]) {
+    const named = dims?.length ? value[dims[0]] : undefined
     if (typeof named === "string") return named
   }
   return ""
@@ -758,6 +770,7 @@ function tooltipFormatter(
   unitFor: (p: TooltipParams) => string,
   nameFor: FigureStyle["nameFor"],
   noteFor: (value: string) => string = () => "",
+  roleOf: (p: TooltipParams) => string | undefined = () => undefined,
 ) {
   const muted = (text: string) => `<span style="opacity:.65;font-size:.9em">${escapeHtml(text)}</span>`
   // The display name, with the network's own id after it in muted type when
@@ -768,7 +781,11 @@ function tooltipFormatter(
     return display === raw || !raw ? escapeHtml(display) : `${escapeHtml(display)} ${muted(raw)}`
   }
   const fill = (p: TooltipParams, axisTriggered = false) => {
-    const values = pointValues(p, axisTriggered)
+    const role = roleOf(p)
+    const data = (p.data && typeof p.data === "object" ? p.data : {}) as Record<string, unknown>
+    if (role === "scorecard") return scorecardTip(data, shown)
+    // a waterfall step reads its signed change, not the height it is drawn with
+    const values = role === "step" && typeof data.delta === "number" ? [data.delta] : pointValues(p, axisTriggered)
     const number = values.map(formatNumber).join(" / ")
     // 1,060,000,000 t_co2 reads 1,060 Mt CO₂ at the tooltip's own precision; a
     // unit the prefix cannot move keeps its plain number
@@ -780,7 +797,7 @@ function tooltipFormatter(
       }
       return `<b>${number}</b>${unit ? ` ${escapeHtml(displayUnit(unit))}` : ""}`
     }
-    const series = shown(p.seriesName ?? "")
+    const series = role === "step" ? "" : shown(p.seriesName ?? "")
     const name = shown(itemName(p))
     if (template) {
       return template
@@ -800,6 +817,8 @@ function tooltipFormatter(
   }
   return (params: TooltipParams | TooltipParams[]) => {
     if (!Array.isArray(params)) return fill(params)
+    // a footing or a range rule is drawing, not data
+    params = params.filter((p) => !SILENT_ROLES.has(roleOf(p) ?? ""))
     if (!params.length) return ""
     const first = params[0]
     const raw = first.axisValueLabel ?? ""
@@ -812,6 +831,24 @@ function tooltipFormatter(
       .join("<br/>")
   }
 }
+
+/** A scorecard cell's hover: the indicator, the scenario, its value and its change against the reference. */
+function scorecardTip(data: Record<string, unknown>, shown: (raw: string) => string): string {
+  const row = typeof data.indicator === "string" ? data.indicator : ""
+  const scenario = typeof data.network === "string" ? data.network : ""
+  const raw = typeof data.raw === "number" ? data.raw : undefined
+  const unit = typeof data.unit === "string" ? data.unit : ""
+  const change = typeof data.change === "number" ? data.change : undefined
+  const amount = raw === undefined ? "" : `<b>${escapeHtml(formatQuantity(raw, unit))}</b>`
+  const delta =
+    change === undefined ? "" : `<br/>${change >= 0 ? "+" : "−"}${formatNumber(Math.abs(change))}% against the reference`
+  return `${escapeHtml(row)} · ${shown(scenario)}<br/>${amount}${delta}`
+}
+
+/** Series roles the palette never colours: the house style inks them. */
+const UNCOLOURED_ROLES = new Set(["total", "base", "range"])
+/** Series roles an axis tooltip leaves out. */
+const SILENT_ROLES = new Set(["base", "range"])
 
 type Styled = Record<string, unknown>
 
@@ -1234,6 +1271,8 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   for (const [index, entry] of series.entries()) {
     if (entry.type === "map" && entry.map && renamed.has(entry.map)) entry.map = renamed.get(entry.map)
     if (shaded.has(index)) continue
+    // a comparison's totals, footings and range rules take the house style's ink, never a palette hue
+    if (typeof entry.role === "string" && UNCOLOURED_ROLES.has(entry.role)) continue
     if (entry.type === "pie") materialisePie(entry, spec)
     const perItem =
       entry.type === "pie" ||
@@ -1413,7 +1452,11 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   const tooltip = option.tooltip as { formatter?: unknown; [key: string]: unknown } | undefined
   if (tooltip && typeof tooltip.formatter !== "function") {
     const template = typeof tooltip.formatter === "string" ? tooltip.formatter : undefined
-    tooltip.formatter = tooltipFormatter(template, unitFor, nameFor, noteFor)
+    const roleOf = (p: TooltipParams) => {
+      const role = p.seriesIndex === undefined ? undefined : series[p.seriesIndex]?.role
+      return typeof role === "string" ? role : undefined
+    }
+    tooltip.formatter = tooltipFormatter(template, unitFor, nameFor, noteFor, roleOf)
   }
 
   formatVisualMaps(option)
@@ -1424,11 +1467,33 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   attachRenderers(option, style.theme)
   // The value a labelled bar prints (the house style switched the label on), in its axis' tick scale.
   for (const entry of series) {
-    if (entry.type !== "bar" || entry.label?.show !== true || entry.label.formatter !== undefined) continue
+    const totals = entry.type === "scatter" && entry.role === "total"
+    if ((entry.type !== "bar" && !totals) || entry.label?.show !== true || entry.label.formatter !== undefined) continue
     const y = yAxes[axisIndex(entry.yAxisIndex)]
     const x = xAxes[axisIndex(entry.xAxisIndex)]
     const own = isValue(y) ? y : isValue(x) ? x : undefined
     const divisor = (own && scales.get(own)?.divisor) || 1
+    // a unit no prefix moves (money) letters its large amounts in words, as its ticks do
+    const unit = own ? (rawUnits.get(own) ?? "") : ""
+    const words = !(unit && isScalable(unit)) && (own ? (magnitudes.get(own) ?? 0) : 0) >= WORD_TICKS
+    if (words) {
+      entry.label = {
+        ...entry.label,
+        formatter:
+          entry.role === "step"
+            ? (p: { data?: unknown }) => stepLabel(p.data, 1, formatTickWords)
+            : (p: { value?: unknown }) => {
+                const v = itemNumber(p.value)
+                return v === undefined ? "" : formatTickWords(v)
+              },
+      }
+      continue
+    }
+    if (entry.role === "step") {
+      // a step letters its signed change; the totals at either end their amount
+      entry.label = { ...entry.label, formatter: (p: { data?: unknown }) => stepLabel(p.data, divisor) }
+      continue
+    }
     entry.label = {
       ...entry.label,
       formatter: (p: { value?: unknown }) => {

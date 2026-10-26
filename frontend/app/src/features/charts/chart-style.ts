@@ -54,6 +54,13 @@ function humanize(id: string): string {
   return id.replace(/(^|\s)(\p{L})/gu, (_, space: string, letter: string) => space + letter.toUpperCase())
 }
 
+/** The colour of step `index` of `count` along `ramp`, skipping its palest steps (they vanish on the page). */
+export function rampStep(ramp: string[], index: number, count: number): string {
+  const usable = ramp.slice(Math.min(2, Math.max(0, ramp.length - count)))
+  const at = count <= 1 ? usable.length - 1 : Math.round((index * (usable.length - 1)) / (count - 1))
+  return usable[Math.min(usable.length - 1, Math.max(0, at))]!
+}
+
 export function chartStyle(chart: Pick<ChartRenderResponse, "networks" | "spec">, isDark: boolean): FigureStyle {
   const theme = chartTheme(isDark)
   const records = chart.spec.carriers ?? {}
@@ -69,10 +76,13 @@ export function chartStyle(chart: Pick<ChartRenderResponse, "networks" | "spec">
     if (!slots.has(key)) slots.set(key, slots.size)
     return palette[slots.get(key)! % palette.length]
   }
-  // Networks colour by their order in the chart, not by when a series is met.
+  // Networks colour by their order in the chart, not by when a series is met;
+  // planning horizons in rising order (`spec.ordinal`) step along the sequential ramp.
+  const ordinal = chart.spec.ordinal === true && chart.networks.length > 1
   const networkSlot = (value: string) => {
     const index = chart.networks.findIndex((n) => n.id === value || n.name === value)
-    return index < 0 ? undefined : palette[index % palette.length]
+    if (index < 0) return undefined
+    return ordinal ? rampStep(theme.sequential, index, chart.networks.length) : palette[index % palette.length]
   }
 
   // One lookup for every carrier-shaped colorKey, so a carrier is one colour in every chart.

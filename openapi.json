@@ -1381,7 +1381,8 @@
       "enum": [
        "network",
        "run",
-       "planned"
+       "planned",
+       "compare"
       ],
       "title": "Scope Kind",
       "type": "string"
@@ -1678,7 +1679,8 @@
        "emissions",
        "resource_map",
        "price_map",
-       "plant_fleet"
+       "plant_fleet",
+       "compare"
       ],
       "title": "Source",
       "type": "string"
@@ -2109,6 +2111,17 @@
       "additionalProperties": true,
       "title": "Option",
       "type": "object"
+     },
+     "ordinal": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ordinal"
      },
      "source": {
       "title": "Source",
@@ -2979,7 +2992,8 @@
       "default": "results",
       "enum": [
        "results",
-       "inputs"
+       "inputs",
+       "compare"
       ],
       "title": "Family",
       "type": "string"
@@ -3011,7 +3025,7 @@
     "type": "object"
    },
    "LedgerRow": {
-    "description": "One (scope, catalogue plot) pair: drawable with `definition`, or not,\nwith the reason. `row_id` is `<network path>#<plot slug>` for a results\nplot and `inputs/<scope kind>/<scope id>#<plot slug>` for an input plot.\n`version` is what the chart draws from: the record version, or the\ndataset version of an input plot.",
+    "description": "One (scope, catalogue plot) pair: drawable with `definition`, or not,\nwith the reason. `row_id` is `<network path>#<plot slug>` for a results\nplot, `inputs/<scope kind>/<scope id>#<plot slug>` for an input plot and\n`compare/<run id>#<plot slug>` for a comparison of a run's scenarios.\n`version` is what the chart draws from: the record version, the dataset\nversion of an input plot, or a digest of a comparison's record versions.",
     "properties": {
      "available": {
       "title": "Available",
@@ -3109,7 +3123,8 @@
       "enum": [
        "network",
        "run",
-       "planned"
+       "planned",
+       "compare"
       ],
       "title": "Kind",
       "type": "string"
@@ -12063,7 +12078,8 @@
        "enum": [
         "network",
         "run",
-        "planned"
+        "planned",
+        "compare"
        ],
        "title": "Kind",
        "type": "string"
@@ -12421,7 +12437,8 @@
        "enum": [
         "network",
         "run",
-        "planned"
+        "planned",
+        "compare"
        ],
        "title": "Kind",
        "type": "string"

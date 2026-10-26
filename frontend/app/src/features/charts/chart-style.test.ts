@@ -4,7 +4,7 @@ import type { ChartRenderResponse } from "@/lib/api/client"
 import { CARRIER_TOKENS, chartTheme } from "@/lib/registry/chart-tokens"
 import { liftForDark } from "@/lib/registry/colour"
 import { hashColor } from "@/lib/registry/carriers"
-import { chartStyle } from "./chart-style"
+import { chartStyle, rampStep } from "./chart-style"
 
 const NET_A = "results/networks/base.record"
 const NET_B = "results/networks/net-zero.record"
@@ -201,5 +201,18 @@ describe("chartStyle through bindFigure", () => {
     expect(o.geo.itemStyle.areaColor).toBe(chartTheme(true).land)
     expect(o.yAxis.axisLabel.formatter(1.1e-13)).toBe("1.1e-13")
     expect(o.yAxis.axisLabel.formatter(150000)).toBe("150,000")
+  })
+})
+
+describe("rampStep", () => {
+  const ramp = ["#0", "#1", "#2", "#3", "#4", "#5", "#6"]
+  it("steps along the ramp past its palest steps, the last at the darkest", () => {
+    expect(rampStep(ramp, 0, 3)).toBe("#2")
+    expect(rampStep(ramp, 2, 3)).toBe("#6")
+    expect(rampStep(ramp, 1, 3)).toBe("#4")
+  })
+  it("keeps every step distinct when there are more scenarios than dark steps", () => {
+    const steps = Array.from({ length: 7 }, (_, i) => rampStep(ramp, i, 7))
+    expect(new Set(steps).size).toBe(7)
   })
 })

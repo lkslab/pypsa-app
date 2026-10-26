@@ -6,13 +6,16 @@ A network's rows are the results catalogue over its record
 cached per record state and the catalogue is pure over it. A run's or a
 planned run's rows are the input catalogue (#496), drawable when the app's
 dataset store holds the dataset at the version the pinned workflow asks for.
-The agent names a row by its id when it asks for a plot (`<network path>#
-<plot slug>`, `inputs/<run|planned>/<id>#<plot slug>`); the ranker scores
-rows; the boards keep the ones that were drawn.
+A run's comparison rows are the comparison catalogue over its scenario
+networks, side by side. The agent names a row by its id when it asks for a
+plot (`<network path>#<plot slug>`, `inputs/<run|planned>/<id>#<plot slug>`,
+`compare/<run id>#<plot slug>`); the ranker scores rows; the boards keep the
+ones that were drawn.
 """
 
 from __future__ import annotations
 
+import hashlib
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import NotFoundError
@@ -25,6 +28,7 @@ from pypsa_app.backend.schemas.boards import (
     LedgerScope,
 )
 from pypsa_app.backend.services.charts.catalogue import PLOTS, Plot, catalogue
+from pypsa_app.backend.services.charts.comparisons import comparisons
 from pypsa_app.backend.services.charts.inputs.catalogue import (
     INPUT_PLOTS,
     input_definition,
@@ -44,17 +48,22 @@ from pypsa_app.backend.services.networks.store import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Sequence
     from pathlib import Path
 
     from pypsa_app.backend.models import Project
     from pypsa_app.backend.schemas.network import NetworkEntry
 
 __all__ = [
+    "COMPARE_ROW_PREFIX",
     "INPUT_ROW_PREFIX",
     "LedgerRowNotFoundError",
+    "compare_ledger",
+    "compare_scope",
+    "compare_version",
     "input_ledger",
     "input_row_prefix",
+    "is_compare_row",
     "is_input_row",
     "ledger_for_path",
     "network_ledger",
@@ -69,6 +78,7 @@ __all__ = [
 
 _SEPARATOR = "#"
 INPUT_ROW_PREFIX = "inputs/"
+COMPARE_ROW_PREFIX = "compare/"
 
 
 class LedgerRowNotFoundError(NotFoundError):
@@ -100,6 +110,55 @@ def input_row_prefix(scope: LedgerScope) -> str:
 def is_input_row(value: str) -> bool:
     """Whether a row id names an input plot."""
     return value.startswith(INPUT_ROW_PREFIX)
+
+
+def is_compare_row(value: str) -> bool:
+    """Whether a row id names a comparison of a run's scenarios."""
+    return value.startswith(COMPARE_ROW_PREFIX)
+
+
+def compare_scope(run_id: str, name: str) -> LedgerScope:
+    """The scope of a run's Compare board."""
+    return LedgerScope(kind="compare", id=run_id, name=name)
+
+
+def compare_version(members: Sequence[NetworkEntry], records: Sequence[Path]) -> str:
+    """A digest of a comparison's members and their record versions: what a
+    comparison draws from, so a re-converted or another scenario redraws."""
+    versions = ",".join(
+        f"{e.path}={record_version(r)}" for e, r in zip(members, records, strict=True)
+    )
+    return f"compare:{hashlib.sha256(versions.encode()).hexdigest()[:16]}"
+
+
+def compare_ledger(
+    project: Project, scope: LedgerScope, members: Sequence[NetworkEntry]
+) -> list[LedgerRow]:
+    """Every comparison over `members`, in the order given (the reference
+    first), in catalogue order. Its version is a digest of the members' record
+    versions, so a re-converted scenario redraws."""
+    records = [require_network(project, e.path) for e in members]
+    profiles = [record_profile(r) for r in records]
+    version = compare_version(members, records)
+    prefix = f"{COMPARE_ROW_PREFIX}{scope.id}"
+    return [
+        LedgerRow(
+            row_id=f"{prefix}{_SEPARATOR}{item.plot.slug}",
+            scope=scope,
+            plot=LedgerPlot(
+                slug=item.plot.slug,
+                number=item.plot.number,
+                name=item.plot.name,
+                role=item.plot.role,
+                family="compare",
+            ),
+            available=item.definition is not None,
+            reason=item.skipped,
+            definition=item.definition,
+            version=version,
+        )
+        for item in comparisons(profiles, [e.path for e in members])
+    ]
 
 
 def network_scope(path: str, name: str) -> LedgerScope:

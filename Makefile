@@ -127,12 +127,15 @@ chart-corpus:
 # CHART_CORPUS_DIR) into one contact sheet per case under data/chart-sweep/
 # (gitignored). A refusal is a row of the sheet; a missing record fails it.
 # The maps take their OSM context from the pinned tile build, cached in
-# CHART_SWEEP_TILES (empty draws them on bare land, offline).
+# CHART_SWEEP_TILES (empty draws them on bare land, offline). The comparison
+# plots run over scenario sets (tests/charts/test_compare_sweep.py), plus the
+# real runs a YAML of `name: [record paths]` in CHART_SWEEP_COMPARE_SETS names.
 CHART_CORPUS_DIR ?= $(CURDIR)/data/chart-corpus
 CHART_SWEEP_TILES ?= $(HOME)/.local/share/pypsa-app/cache/osm-tiles/20261004_113936_pt
+CHART_SWEEP_COMPARE_SETS ?=
 chart-sweep:
 	rm -rf data/chart-sweep
-	CHART_CORPUS_DIR=$(CHART_CORPUS_DIR) CHART_CORPUS_REQUIRED=1 CHART_SWEEP_TILES=$(CHART_SWEEP_TILES) CHART_GALLERY_DIR=$(CURDIR)/data/chart-sweep/specs uv run pytest tests/charts/test_gallery.py -q -k sweep
+	CHART_CORPUS_DIR=$(CHART_CORPUS_DIR) CHART_CORPUS_REQUIRED=1 CHART_SWEEP_TILES=$(CHART_SWEEP_TILES) CHART_SWEEP_COMPARE_SETS=$(CHART_SWEEP_COMPARE_SETS) CHART_GALLERY_DIR=$(CURDIR)/data/chart-sweep/specs uv run pytest tests/charts/test_gallery.py tests/charts/test_compare_sweep.py -q -k sweep
 	cd frontend/app && GALLERY_IN=$(CURDIR)/data/chart-sweep/specs GALLERY_OUT=$(CURDIR)/data/chart-sweep npm run gallery
 	@echo "open data/chart-sweep/index.html"
 

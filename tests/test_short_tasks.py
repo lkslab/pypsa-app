@@ -216,5 +216,6 @@ def test_every_task_kind_has_a_body() -> None:
         "convert",
         "annotate",
         "seed_figures",
+        "seed_comparisons",
         "sync_datasets",
     }

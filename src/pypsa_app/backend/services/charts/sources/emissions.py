@@ -59,6 +59,8 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
+    from recordstats.vocabulary import SnapshotWindow
+
 OTHER_SOURCES: Final = "other sources"
 OTHER_REMOVALS: Final = "other removals"
 # What tonnes of CO2 are called when the record's buses declare no unit.
@@ -69,6 +71,10 @@ _NOISE: Final = 1e-9
 _SINKS: Final = ("Store", "StorageUnit")
 _BOOKED: Final = tuple(c for c in COMPONENTS if c not in _SINKS)
 _PREFIXES: Final = ("", "k", "M", "G", "T")
+NO_EMISSIONS: Final = (
+    "the network books no emissions: no CO2 atmosphere bus and no carrier "
+    "with an emission factor"
+)
 
 # `{period: {carrier: tonnes}}`, the period None on a single-period record.
 Buckets = dict[str | None, dict[str, float]]
@@ -106,11 +112,7 @@ class EmissionsSource:
         elif profile.emission_factors:
             buckets, unit = _from_factors(profile, params, records, network_ids, notes)
         else:
-            msg = (
-                "the network books no emissions: no CO2 atmosphere bus and no "
-                "carrier with an emission factor"
-            )
-            raise ChartRenderError(msg)
+            raise ChartRenderError(NO_EMISSIONS)
         periods = (
             [str(p) for p in profile.periods if params.period in (None, p)]
             if profile.multi_period
@@ -175,6 +177,26 @@ class EmissionsSource:
             encoding=Encoding(x="carrier"),
             data=ChartData(columns=columns, rows=cast("list[list[object]]", data_rows)),
         )
+
+
+def read_emissions(
+    profile: RecordProfile,
+    record: Path,
+    network_id: str,
+    window: SnapshotWindow | None = None,
+) -> tuple[Buckets, str, list[str]]:
+    """One network's emissions per period and carrier in tonnes, its unit and
+    the notes on how they were read: off the atmosphere bus when the record
+    has one, else from the carriers' emission factors."""
+    notes: list[str] = []
+    params = EmissionsQuery(window=window)
+    if profile.atmosphere is not None:
+        buckets, unit = _booked(profile, params, [record], [network_id], notes)
+    elif profile.emission_factors:
+        buckets, unit = _from_factors(profile, params, [record], [network_id], notes)
+    else:
+        raise ChartRenderError(NO_EMISSIONS)
+    return buckets, unit, notes
 
 
 def _booked(

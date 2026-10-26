@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from recordstats.vocabulary import SnapshotWindow, StatisticsParams
+from recordstats.vocabulary import Metric, SnapshotWindow, StatisticsParams
 
 __all__ = [
     "AttributeQuery",
@@ -21,6 +21,7 @@ __all__ = [
     "ChartSourceInfo",
     "ChartSpec",
     "ColorKey",
+    "CompareQuery",
     "ConversionGraphQuery",
     "ConversionSankeyQuery",
     "CostTreemapQuery",
@@ -52,6 +53,7 @@ Source = Literal[
     "resource_map",
     "price_map",
     "plant_fleet",
+    "compare",
 ]
 
 
@@ -408,6 +410,116 @@ class EmissionsQuery(BaseModel):
     )
 
 
+# What a comparison measures: any statistic, or the emissions the
+# `emissions` source reads off the atmosphere bus or the emission factors.
+CompareMetric = Metric | Literal["emissions"]
+# The sectors a comparison may keep, as `sectors.SECTOR_OPTIONS` names them.
+CompareSector = Literal[
+    "Power", "Heat", "Transport", "Industry", "Hydrogen", "Fuels", "Carbon", "Other"
+]
+
+
+class CompareQuery(BaseModel):
+    """One statistic over several scenarios: what is measured, how each
+    scenario's total splits, and how the scenarios are set against each other.
+
+    Every field has a default, so a catalogue plot's query with a few fields
+    changed is still a whole query.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    metric: CompareMetric = Field(
+        default="system_cost",
+        description=(
+            "The statistic compared: any statistics metric (system_cost, capex, "
+            "opex, optimal_capacity, expanded_capacity, energy_balance, supply, "
+            "curtailment, prices, capacity_factor, market_value, ...) or "
+            "emissions, tonnes of CO2 by source."
+        ),
+    )
+    by: Literal["sector", "carrier", "bus_carrier", "cost_type", "none"] = Field(
+        default="sector",
+        description=(
+            "What each scenario's bar stacks, or what the dots form lists: the "
+            "sector (by the record's classification), the carrier, the bus "
+            "carrier, capex against opex (system_cost only), or one total."
+        ),
+    )
+    panels: Literal["sector", "bus_carrier"] | None = Field(
+        default=None,
+        description=(
+            "Small multiples, one panel per sector or bus carrier, each with its "
+            "own value axis. A flow's panel is its bus carrier's sector."
+        ),
+    )
+    bus_carrier: str | list[str] | None = Field(
+        default=None,
+        description="Count only these bus carriers (a name, a pattern or a list).",
+    )
+    carrier: str | list[str] | None = Field(
+        default=None, description="Count only these carriers."
+    )
+    sector: list[CompareSector] | None = Field(
+        default=None, description="Keep only these sectors."
+    )
+    components: list[str] | None = Field(
+        default=None,
+        description="Count only these component types (Generator, Link, Store, ...).",
+    )
+    direction: Literal["supply", "withdrawal", "both"] | None = Field(
+        default=None,
+        description="energy_balance only: supply, withdrawal or both (the default).",
+    )
+    storage: bool = Field(
+        default=False,
+        description="Capacity metrics only: count storage energy (MWh), not power.",
+    )
+    relative: Literal["absolute", "share", "change", "percent_change"] = Field(
+        default="absolute",
+        description=(
+            "absolute values; share of each scenario's own total (stacked); the "
+            "change against the reference scenario (delta, dots); or that change "
+            "in percent of the reference total."
+        ),
+    )
+    reference: str | None = Field(
+        default=None,
+        max_length=512,
+        description=(
+            "The scenario changes are taken against: a network path or display "
+            "name of the chart; unset takes the first."
+        ),
+    )
+    fold: int = Field(
+        default=8,
+        ge=2,
+        le=MAX_SERIES - 1,
+        description=(
+            "Keep the N largest groups (by their size over all scenarios) and sum "
+            "the rest as Other; the dots form keeps the N largest and leaves the "
+            "rest out."
+        ),
+    )
+    curve: Literal["duration", "monthly"] = Field(
+        default="duration",
+        description=(
+            "lines only: each scenario's values sorted into a duration curve, or "
+            "averaged per calendar month."
+        ),
+    )
+    window: SnapshotWindow | None = Field(
+        default=None, description="Restrict a time-resolved metric to a snapshot range."
+    )
+    period: int | None = Field(
+        default=None,
+        description=(
+            "Multi-period networks: compare this investment period; unset "
+            "compares each network's last."
+        ),
+    )
+
+
 class ColorKey(BaseModel):
     """A dimension and a raw id: what the client resolves colour and name from."""
 
@@ -462,6 +574,9 @@ class ChartSpec(BaseModel):
     # node it did not draw): the agent's lint reads it, the card does not.
     details: list[str] = Field(default_factory=list)
     carriers: dict[str, CarrierStyle] = Field(default_factory=dict)
+    # The networks are planning horizons in rising order: the client colours
+    # them on a ramp instead of a palette.
+    ordinal: bool | None = None
     encoding: Encoding | None = None
     data: ChartData | None = None
 

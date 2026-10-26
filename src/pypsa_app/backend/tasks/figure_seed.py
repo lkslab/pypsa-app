@@ -20,13 +20,14 @@ from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import record_version
-from pypsa_app.backend.models import Task, TaskStatus
+from pypsa_app.backend.models import Run, Task, TaskStatus
 from pypsa_app.backend.services.networks.store import optional_network
 from pypsa_app.backend.services.tasks.queue import enqueue_task
 from recordstats.views import has_results
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from uuid import UUID
 
     from sqlalchemy.orm import Session
 
@@ -63,13 +64,17 @@ def _due(project: Project, entry: NetworkEntry) -> Path | None:
 
 def queue_due_seeds(db: Session, project: Project, entries: list[NetworkEntry]) -> int:
     """Queue a seeding for each ready, solved record not yet seeded at its
-    version, returning how many were queued. A failed seeding is queued again
-    after `RETRY_AFTER`."""
+    version, and for the Compare board of each run with two or more solved
+    scenarios at their versions, returning how many were queued. A failed
+    seeding is queued again after `RETRY_AFTER`."""
     queued = 0
+    runs: dict[UUID, list[str]] = {}
     for entry in entries:
         record = _due(project, entry)
         if record is None:
             continue
+        if entry.run_id is not None:
+            runs.setdefault(entry.run_id, []).append(f"{entry.path}={entry.version}")
         key = seed_key(project.id, entry.path, record_version(record))
         task = _existing(db, key)
         if task is None:
@@ -85,6 +90,42 @@ def queue_due_seeds(db: Session, project: Project, entries: list[NetworkEntry]) 
             if _existing(db, retry) is None:
                 _enqueue(db, project, entry, retry)
                 queued += 1
+    return queued + _queue_compare_seeds(db, project, runs)
+
+
+def _queue_compare_seeds(
+    db: Session, project: Project, runs: dict[UUID, list[str]]
+) -> int:
+    """Queue each run's Compare board seeding, once per state of its solved
+    records: the key is read off the listing, so a run already seeded at
+    that state costs one lookup, not a reading of its networks."""
+    # imported here: the comparison's members read the bundle and the run
+    # store, which import this module's callers
+    from pypsa_app.backend.services.agent.figures.compare_seed import (  # noqa: PLC0415
+        compare_seed_key,
+        queue_compare_seed,
+    )
+    from pypsa_app.backend.services.agent.planned_run import (  # noqa: PLC0415
+        compare_members,
+    )
+
+    queued = 0
+    for run_id, states in sorted(runs.items(), key=lambda kv: str(kv[0])):
+        state = hashlib.sha256(",".join(sorted(states)).encode()).hexdigest()[:16]
+        if _existing(db, compare_seed_key(project.id, run_id, state)) is not None:
+            continue
+        run = db.get(Run, run_id)
+        if run is None or run.project_id != project.id:
+            continue
+        try:
+            members = compare_members(db, project, run)
+        except Exception:  # noqa: BLE001 - an unreadable run seeds nothing
+            logger.debug("run %s not readable for a comparison", run_id)
+            continue
+        if len(members) < 2:  # noqa: PLR2004 a comparison is of two or more
+            continue
+        if queue_compare_seed(db, project, run_id, state) is not None:
+            queued += 1
     return queued
 
 

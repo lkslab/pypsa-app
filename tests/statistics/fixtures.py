@@ -21,6 +21,7 @@ import pypsa
 
 from pypsa_app.backend.kernel.record import write_network_record
 from tests.helpers.networks import example_network, solved
+from tests.statistics.scenarios import CO2_PRICES, HORIZONS, sector_scenario
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -543,6 +544,12 @@ class FixtureStore:
             members = (
                 self._member(_scaled_ac_dc_meshed(1.0)),
                 self._member(_scaled_ac_dc_meshed(1.25)),
+            )
+        elif name == "scenarios":
+            members = tuple(self._member(sector_scenario(p)) for p in CO2_PRICES)
+        elif name == "horizons":
+            members = tuple(
+                self._member(sector_scenario(p, horizon=h)) for h, p in HORIZONS
             )
         else:
             members = (self._member(BUILDERS[name]()),)

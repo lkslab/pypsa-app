@@ -309,6 +309,17 @@ function styleBar(series: Obj, theme: ChartTheme, place: BarPlace): void {
         }
       : { silent: true, symbol: "none", animation: false, label: { show: false }, lineStyle: { type: "solid" }, data: ground }
   }
+  if (series.role === "base") {
+    // a waterfall's footing: carries the ground strip, draws nothing
+    series.itemStyle = { color: "transparent", borderWidth: 0 }
+    return
+  }
+  if (series.role === "step") {
+    // a waterfall step stands alone on its footing: edged and softened like a bar
+    set(series, "itemStyle", { borderWidth: EDGE, borderRadius: CORNER_RADIUS })
+    set(series, "label", { fontFamily: CHART_FONT, fontSize: AMOUNT_SIZE, color: theme.muted })
+    return
+  }
   if (!place.labelled) return
   const outward = place.horizontal ? "right" : "top"
   const inward = place.horizontal ? "left" : "bottom"
@@ -410,6 +421,54 @@ function styleGraph(series: Obj, theme: ChartTheme): void {
   }
 }
 
+/** The diamond of a comparison's net total, ringed in the page ground. */
+export const DIAMOND_RING = 1.5
+/** A scenario's dot on a comparison's row, ringed so overlapping dots part. */
+export const DOT_RING = 1.5
+
+/**
+ * A comparison's marks: the net totals as ink diamonds lettered in medium
+ * weight over a halo, each scenario's dot ringed in the page ground, the rule
+ * from a row's lowest to its highest dot in the pale steel of the grid, and a
+ * zero line in the axis colour, dashed.
+ */
+function styleCompare(series: Obj, theme: ChartTheme): void {
+  if (series.role === "total") {
+    series.itemStyle = { color: theme.ink, borderColor: theme.surface, borderWidth: DIAMOND_RING }
+    set(series, "label", {
+      fontFamily: CHART_FONT,
+      fontSize: AMOUNT_SIZE,
+      fontWeight: EMPHASIS,
+      color: theme.ink,
+      textBorderColor: theme.surface,
+      textBorderWidth: HALO,
+    })
+  } else if (series.role === "scenario" && series.type === "scatter") {
+    set(series, "itemStyle", { borderColor: theme.surface, borderWidth: DOT_RING })
+  } else if (series.role === "scenario" && series.type === "line") {
+    set(series, "lineStyle", { width: 2 })
+  } else if (series.role === "range") {
+    const marks = (series.markLine ?? {}) as Obj
+    marks.label = { show: false }
+    marks.lineStyle = { color: theme.steelLight, width: 3, type: "solid", opacity: 0.9 }
+    marks.data = asList<Obj>(marks.data).map((item) =>
+      !Array.isArray(item) && item.role === "zero"
+        ? { ...item, lineStyle: { color: theme.axis, width: 1, type: "dashed" } }
+        : item,
+    )
+    series.markLine = marks
+  } else if (series.role === "scorecard") {
+    set(series, "label", {
+      fontFamily: CHART_FONT,
+      fontSize: FONT_SIZE,
+      color: theme.ink,
+      textBorderColor: theme.surface,
+      textBorderWidth: 2,
+    })
+    set(series, "itemStyle", { borderColor: theme.surface, borderWidth: 2, borderRadius: 3 })
+  }
+}
+
 /** Where each bar series sits, read off the axes it is bound to. */
 function placeBars(option: Obj): Map<Obj, BarPlace> {
   const xAxes = asList<Obj>(option.xAxis)
@@ -461,6 +520,7 @@ export function applyHouseStyle(option: Obj, theme: ChartTheme): void {
     else if (series.type === "graph") styleGraph(series, theme)
     else if (series.type === "line") styleStackedArea(series, theme)
     else if (series.type === "treemap") styleTreemap(series, theme)
+    if (typeof series.role === "string") styleCompare(series, theme)
   }
   // the ground strip stands in for the category axis' spine
   for (const [series, place] of places) {

@@ -1,5 +1,5 @@
-"""The seven short task bodies: clone, upload, upload from URL, convert,
-annotate, seed_figures, sync_datasets.
+"""The eight short task bodies: clone, upload, upload from URL, convert,
+annotate, seed_figures, seed_comparisons, sync_datasets.
 
 Each body takes the task's payload and returns the JSON-safe data
 ``execute_task`` stores in the result envelope. A body raises to fail its task.
@@ -15,6 +15,7 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import drop_staged_upload
 from pypsa_app.backend.models import Project, TaskKind
 from pypsa_app.backend.schemas.turn import ModelConfig
+from pypsa_app.backend.services.agent.figures.compare_seed import seed_comparisons
 from pypsa_app.backend.services.agent.figures.provider import Decider, jev_decider
 from pypsa_app.backend.services.agent.figures.rank import RankRequest, rank_and_commit
 from pypsa_app.backend.services.agent.llm import (
@@ -144,6 +145,18 @@ def _seed_figures(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _seed_comparisons(payload: dict[str, Any]) -> dict[str, Any]:
+    """Seed one run's Compare board with its fixed comparisons."""
+    project = _load_project(payload["project_id"])
+    run_id = uuid.UUID(payload["run_id"])
+    with new_session() as db:
+        entries = seed_comparisons(db, project, run_id)
+        return {
+            "run_id": str(run_id),
+            "entries": [str(entry.id) for entry in entries],
+        }
+
+
 def _sync_datasets(payload: dict[str, Any]) -> dict[str, Any]:
     """Fetch each named dataset version into the store."""
     fetched: dict[str, Any] = {}
@@ -164,5 +177,6 @@ TASK_BODIES: dict[TaskKind, TaskBody] = {
     "convert": _convert,
     "annotate": _annotate,
     "seed_figures": _seed_figures,
+    "seed_comparisons": _seed_comparisons,
     "sync_datasets": _sync_datasets,
 }

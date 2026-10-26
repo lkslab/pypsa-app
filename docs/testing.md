@@ -130,6 +130,15 @@ writes `<plot slug>--<slug>.json` carrying `plot` (`number`, `name`), the record
 does not apply to that record, a grey row) or `error` (a refusal of the source, a red row). A red
 row is a bug to look at; a grey one is the catalogue's decision.
 
+The **comparison sweep** (`tests/charts/test_compare_sweep.py`) draws every plot of
+`services/charts/comparisons.py` (C1 to C17, sheet sections numbered from 101) over scenario
+sets: the synthetic sector network solved at ten CO2 prices (`synthetic-10`, and two of them as
+`synthetic-2`), the same network as a 2030-2050 pathway (`pathway-3`), and pairs and groups of
+corpus records. `CHART_SWEEP_COMPARE_SETS` names a YAML file of further sets, `name: [record
+paths]`, read in place (a real run's scenario records, say); each set is a sheet row
+`set-<name>`. The synthetic sets come from `tests/statistics/scenarios.py` through the
+`scenarios` and `horizons` fixtures.
+
 Maps (the capacity map) take their OSM context from the app's pinned tile build, cached under
 `CHART_SWEEP_TILES` (the target's default is the app's own tile cache,
 `~/.local/share/pypsa-app/cache/osm-tiles/<build>`); a tile missing there is fetched once.

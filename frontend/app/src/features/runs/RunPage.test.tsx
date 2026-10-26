@@ -522,12 +522,19 @@ describe("RunPage sections", () => {
     expect(screen.queryByText("Bundle")).not.toBeInTheDocument()
   })
 
-  it("renders the section tabs, Inputs after Overview, in order", async () => {
+  it("renders the section tabs, Inputs and Compare after Overview, in order", async () => {
     setup()
     await loaded()
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-    expect(tabs).toEqual(["Overview", "Inputs", "Jobs", "Logs", "Outputs", "Config"])
+    expect(tabs).toEqual(["Overview", "Inputs", "Compare", "Jobs", "Logs", "Outputs", "Config"])
     expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
+  })
+
+  it("shows the run's Compare board, asked for by its compare scope", async () => {
+    http.route(`/api/v1/projects/${PROJECT_ID}/board`, [])
+    http.route(`/api/v1/projects/${PROJECT_ID}/ledger`, [])
+    setup({ state: { section: "compare" } })
+    expect(await screen.findByText("Nothing to compare")).toBeInTheDocument()
   })
 
   it("shows the run's Inputs board, asked for by the run's scope", async () => {

@@ -400,6 +400,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 The figure ranker's pure core: which result charts to show unasked, and when.
 
 - `candidates.py`: Layer 0: the deterministic prior over the figures a decision can show. Pure.
+- `compare_seed.py`: A run's first Compare board: a fixed set of comparisons, no ranker.
 - `context.py`: The database reader of the ranker: everything a decision needs, read once into plain values for the pure core (lkslab/pypsa-app#495).
 - `digest.py`: Layer 1's state: the digest the figure questions are asked over. Pure.
 - `gate.py`: Layer 2: the expected-utility gate over scored figure candidates. Pure.
@@ -419,6 +420,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
 - `catalogue.py`: The plot catalogue: the thirteen result plots of #412 as data over the profile.
+- `comparisons.py`: The comparison catalogue: fixed plots that set 2 to 12 scenarios side by side.
 - `currency.py`: Lettering a chart's money unit with the records' currency.
 - `definition.py`: A chart definition: which source draws which form of what query on which networks.
 - `directive.py`: The inline `::chart{...}` report directive: write and parse.
@@ -440,6 +442,7 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 
 - `axes.py`: Axes, grid, legend and tooltip shared by the cartesian compilers.
 - `bars.py`: Bar charts: one bar per x category, one series per series value.
+- `compare.py`: Scenario comparisons: bars per scenario, waterfalls, dot rows, scenario lines, a scorecard and the panels that hold them.
 - `dispatch.py`: Dispatch panels: one carrier's operation over a shared, zoomable time axis.
 - `duration.py`: Duration curves: each series sorted descending over the share of snapshots, with the mean and threshold shares marked on request.
 - `facets.py`: Facets: one frame fanned out into panels on ECharts grids with shared axes.
@@ -463,6 +466,7 @@ Input sources: charts of the files a run reads, not of the networks it writes.
 - `files.py`: Which run files each input layer reads, resolved inside the project workdir.
 - `forest.py`: The bundled forest mask: forests for a map context whose tiles have none.
 - `grid.py`: The grid a run starts from: the lines, DC links and substations of its base network, and the model bus each substation folds into.
+- `industry.py`: Today's industrial sites, from the app's dataset store.
 - `netcdf.py`: One reader at a time for a run's netCDF files.
 - `osm.py`: The map context of a window from OpenStreetMap: coast and water, forest, built-up land, rivers, roads, rail, borders and towns.
 - `plant_fleet.py`: The existing capacity by fuel: the plant map's companion in numbers.
@@ -479,6 +483,9 @@ Sources: one module per chart source, each exposing a `SOURCE` instance.
 
 - `attribute.py`: The `attribute` source: any component attribute, over its members or over time.
 - `capacity_map.py`: The `capacity_map` source: the network on a map, a capacity pie per site.
+- `compare.py`: The `compare` source: one statistic across 2 to 12 scenarios, side by side.
+- `compare_measure.py`: Measuring one network for a comparison: its statistic as rows of panel, group and sector, in units it states, read with its own profile.
+- `compare_scorecard.py`: The comparison scorecard: headline indicators by scenario, each read through the comparison's own `measure`, shaded by its change against the reference.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
 - `conversion_sankey.py`: The `conversion_sankey` source: what converts into what, as a flow diagram.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by sector, then carrier.
@@ -600,7 +607,7 @@ Background work: the short task bodies and the job bodies of tasks and runs.
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating, prune finished jobs.
 - `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
-- `short_tasks.py`: The seven short task bodies: clone, upload, upload from URL, convert, annotate, seed_figures, sync_datasets.
+- `short_tasks.py`: The eight short task bodies: clone, upload, upload from URL, convert, annotate, seed_figures, seed_comparisons, sync_datasets.
 - `task_job.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
 - `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
 

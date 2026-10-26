@@ -1085,6 +1085,7 @@ TaskKind = Literal[
     "convert",
     "annotate",
     "seed_figures",
+    "seed_comparisons",
     "sync_datasets",
 ]
 

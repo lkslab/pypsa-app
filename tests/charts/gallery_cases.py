@@ -140,7 +140,40 @@ _DISPATCH_CASES: tuple[GalleryCase, ...] = (
     GalleryCase("dispatch-storage", "dispatch", "storage", "model_energy", {}),
     GalleryCase("dispatch-generator", "dispatch", "generator", "ac_dc_meshed", {}),
 )
-GALLERY_CASES = (*GALLERY_CASES, *_DISPATCH_CASES)
+# The compare source over the ten-price scenario set, every form.
+_COMPARE_CASES: tuple[GalleryCase, ...] = (
+    GalleryCase(
+        "compare-stacked",
+        "compare",
+        "stacked",
+        "scenarios",
+        {"metric": "system_cost", "by": "sector"},
+    ),
+    GalleryCase(
+        "compare-delta",
+        "compare",
+        "delta",
+        "scenarios",
+        {"metric": "emissions", "by": "carrier"},
+    ),
+    GalleryCase(
+        "compare-dots",
+        "compare",
+        "dots",
+        "scenarios",
+        {"metric": "prices", "by": "bus_carrier"},
+    ),
+    GalleryCase(
+        "compare-lines",
+        "compare",
+        "lines",
+        "scenarios",
+        {"metric": "prices", "by": "none", "bus_carrier": "AC"},
+    ),
+    GalleryCase("compare-scorecard", "compare", "scorecard", "scenarios", {}),
+)
+
+GALLERY_CASES = (*GALLERY_CASES, *_DISPATCH_CASES, *_COMPARE_CASES)
 
 
 class InputCase(NamedTuple):

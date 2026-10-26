@@ -12,7 +12,7 @@ import { useNavigate } from "react-router"
 import { ChartColumn } from "lucide-react"
 import type { ChartRefPart } from "@/lib/api/client"
 import { postSeen } from "@/lib/api/queries"
-import { scopeSection, scopeTab } from "@/lib/board-scope"
+import { SECTION_LABELS, scopeSection, scopeTab } from "@/lib/board-scope"
 import { projectPath } from "@/lib/open"
 import { requestBoardFocus } from "@/stores/board-focus"
 import { openTab, setFocusedTabState, useTabStore } from "@/stores/tabs"
@@ -51,7 +51,7 @@ export function ChartRefCard({ part }: { part: ChartRefPart }) {
       <span className="flex min-w-0 flex-col">
         <span className="text-sm font-medium">{part.title}</span>
         {part.gist && <span className="line-clamp-2 text-xs text-muted-foreground">{part.gist}</span>}
-        <span className="sr-only">{scope.kind === "network" ? "Open in Results" : "Open in Inputs"}</span>
+        <span className="sr-only">{`Open in ${SECTION_LABELS[section] ?? "Inputs"}`}</span>
       </span>
     </a>
   )

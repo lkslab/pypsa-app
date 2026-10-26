@@ -55,9 +55,12 @@ def show_plots_action(
                 project,
                 resolve_any_row(db, project, item.row_id),
                 query=item.query,
+                networks=item.networks,
                 replace_entry_id=item.replace_entry_id,
             ),
-            "adjusted" if item.query or item.replace_entry_id else "asked",
+            "adjusted"
+            if item.query or item.networks or item.replace_entry_id
+            else "asked",
         )
         for item in items
     ]

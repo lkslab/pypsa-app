@@ -156,10 +156,11 @@ def delete_run(db: Session, run: Run, registry: BackendRegistry) -> MessageRespo
     _best_effort_backend_delete(run, registry)
     delete_run_storage(run.id)
 
-    # The run's Inputs board goes with it (lkslab/pypsa-app#496).
+    # The run's Inputs and Compare boards go with it (lkslab/pypsa-app#496).
     db.execute(
         delete(BoardChart).where(
-            BoardChart.scope_kind == "run", BoardChart.scope_id == str(run.id)
+            BoardChart.scope_kind.in_(("run", "compare")),
+            BoardChart.scope_id == str(run.id),
         )
     )
     db.delete(run)

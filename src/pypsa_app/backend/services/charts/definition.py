@@ -16,6 +16,7 @@ from pypsa_app.backend.schemas.charts import (
     AttributeQuery,
     CapacityMapQuery,
     ChartDefinition,
+    CompareQuery,
     ConversionGraphQuery,
     ConversionSankeyQuery,
     CostTreemapQuery,
@@ -32,7 +33,12 @@ from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, VALUE
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.vocabulary import MAX_NETWORKS
 
+# The scenarios a comparison draws at most: past a dozen neither a bar per
+# scenario nor a colour per scenario reads.
+COMPARE_MAX = 12
+
 __all__ = [
+    "COMPARE_MAX",
     "FORMS",
     "AttributeForm",
     "FormRule",
@@ -188,6 +194,35 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             needs_networks=False,
         )
     },
+    "compare": {
+        "stacked": FormRule(
+            "One bar per scenario stacked by `by`, negatives below zero, a "
+            "diamond at each scenario's net total; relative=share draws 100% bars.",
+            COMPARE_MAX,
+        ),
+        "delta": FormRule(
+            "Each scenario's change against the reference, stacked by `by`, with "
+            "the net change; over two scenarios a waterfall from one total to the "
+            "other.",
+            COMPARE_MAX,
+        ),
+        "dots": FormRule(
+            "A dot per scenario on each carrier or bus carrier's row, for a "
+            "quantity that does not add up (prices, capacity factors, market "
+            "values).",
+            COMPARE_MAX,
+        ),
+        "lines": FormRule(
+            "One line per scenario: a duration curve, or a mean per calendar "
+            "month, of one time-resolved quantity.",
+            COMPARE_MAX,
+        ),
+        "scorecard": FormRule(
+            "Headline indicators by scenario, each cell the value, shaded by its "
+            "change against the reference.",
+            COMPARE_MAX,
+        ),
+    },
 }
 
 _QUERY_MODELS: dict[Source, type[BaseModel]] = {
@@ -203,6 +238,7 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "resource_map": ResourceMapQuery,
     "price_map": PriceMapQuery,
     "plant_fleet": PlantFleetQuery,
+    "compare": CompareQuery,
 }
 
 

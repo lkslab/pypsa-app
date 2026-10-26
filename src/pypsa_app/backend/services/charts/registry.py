@@ -10,6 +10,7 @@ from pypsa_app.backend.services.charts.inputs import plant_fleet, resource_map
 from pypsa_app.backend.services.charts.sources import (
     attribute,
     capacity_map,
+    compare,
     conversion_graph,
     conversion_sankey,
     cost_treemap,
@@ -38,6 +39,7 @@ _BUILTIN: tuple[ChartSource, ...] = (
     dispatch.SOURCE,
     emissions.SOURCE,
     price_map.SOURCE,
+    compare.SOURCE,
 )
 
 SOURCES: dict[Source, ChartSource] = {source.name: source for source in _BUILTIN}

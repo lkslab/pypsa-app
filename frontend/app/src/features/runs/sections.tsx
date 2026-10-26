@@ -1,5 +1,5 @@
 /**
- * The run tab's kind descriptor, six sections, each a thin adapter from the
+ * The run tab's kind descriptor, seven sections, each a thin adapter from the
  * tab's entity (the run RunPage fetches and keeps polling while live) and the
  * tab's own state onto a section body's props; and the planned run's, whose
  * one section is its Inputs board (lkslab/pypsa-app#496).
@@ -49,6 +49,22 @@ function InputsSection({ entity: run }: { entity: RunResponse }) {
   )
 }
 
+/** The run's Compare board: its scenarios side by side, one statistic each. */
+function CompareSection({ entity: run }: { entity: RunResponse }) {
+  const scope = useMemo(() => ({ kind: "compare" as const, id: run.id }), [run.id])
+  return (
+    <Suspense fallback={<Spinner />}>
+      <BoardView
+        projectId={run.project_id}
+        scope={scope}
+        name={`${runLabel(run.configfile, run.workflow)}, its scenarios`}
+        subject="this run's scenarios"
+        emptyTitle="Nothing to compare"
+      />
+    </Suspense>
+  )
+}
+
 function JobsSection({ entity: run }: { entity: RunResponse }) {
   // The job a viewer asked to see, e.g. from the failure banner's "Show job".
   const [selectedJob, setSelectedJob] = useTabField("job", "")
@@ -78,6 +94,7 @@ export const RUN_KIND: TabKindDescriptor<RunResponse> = {
   sections: [
     { id: "overview", label: "Overview", component: OverviewSection },
     { id: "inputs", label: "Inputs", component: InputsSection },
+    { id: "compare", label: "Compare", component: CompareSection },
     { id: "jobs", label: "Jobs", component: JobsSection },
     { id: "logs", label: "Logs", component: LogsSection },
     { id: "outputs", label: "Outputs", component: OutputsSection },

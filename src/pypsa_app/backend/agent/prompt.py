@@ -37,11 +37,13 @@ from pypsa_app.backend.schemas.turn import (
     BackendInfo,
     ProjectDirInfo,
     ProjectNetwork,
+    RunComparisons,
     Stage,
     StudyInputs,
     WorkflowStatus,
 )
 from pypsa_app.backend.services.charts.catalogue import PLOTS
+from pypsa_app.backend.services.charts.comparisons import COMPARE_PLOTS
 from pypsa_app.backend.services.charts.inputs.catalogue import INPUT_PLOTS
 
 _STAGE_FRAGMENTS: dict[Stage, str] = {
@@ -210,6 +212,38 @@ def inputs_text(inputs: StudyInputs | None) -> list[str]:
     return lines
 
 
+COMPARE_HEADING = (
+    "Comparisons set a run's scenarios side by side, one statistic each (row "
+    "id `<head>#<slug>`); `query` changes what is compared (metric: any "
+    "statistic or emissions; by: sector, carrier, bus_carrier, cost_type; "
+    "panels; bus_carrier, carrier, sector filters; relative: share, change, "
+    "percent_change; reference), and `networks` swaps in other networks of "
+    "the project (2 to 12, in order); they show on the run's Compare section:"
+)
+
+
+def compare_roles_text() -> str:
+    """The comparison legend, one line per plot, off `COMPARE_PLOTS`."""
+    return "\n".join(f"{p.slug} ({p.form}): {p.role}" for p in COMPARE_PLOTS)
+
+
+def comparisons_text(comparisons: Sequence[RunComparisons]) -> list[str]:
+    """The comparisons block of the landing text, empty without a run that
+    has two scenarios to compare."""
+    if not comparisons:
+        return []
+    lines = [COMPARE_HEADING]
+    for c in comparisons:
+        numbers = " ".join(_number(s) for s in c.plots) or "none"
+        line = f"- {c.name} (head {c.row_head}): " + "; ".join(c.networks)
+        line += f"; drawable: {numbers}"
+        if c.board:
+            line += "; on the board: " + " ".join(_number(s) for s in c.board)
+        lines.append(line)
+    lines.append(compare_roles_text())
+    return lines
+
+
 def landing_text(project: ProjectDirInfo) -> str:
     """The project as Bob finds it: its networks, the plots they can draw,
     the specs' settled keys and a State line saying how they got there."""
@@ -217,6 +251,7 @@ def landing_text(project: ProjectDirInfo) -> str:
     lines += [_network_line(n) for n in project.networks] or ["- none yet"]
     lines += plots_text(project.networks)
     lines += inputs_text(project.inputs)
+    lines += comparisons_text(project.comparisons)
     lines.append(SPECS_HEADING)
     lines.append(
         render_specs(project.specs)
