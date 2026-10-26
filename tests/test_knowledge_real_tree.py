@@ -6,6 +6,7 @@ need, fails here before it ships. Skipped when the submodule is not fetched,
 and a failure instead under REQUIRE_KNOWLEDGE_TESTS=1 (see tests/conftest.py).
 """
 
+from pathlib import Path
 from typing import get_args
 
 import pytest
@@ -13,12 +14,15 @@ import pytest
 from agent_contract import knowledge
 from agent_contract.knowledge import Model
 from pypsa_app.backend.agent import registry
+from pypsa_app.backend.agent.question_tools import check_card
 from pypsa_app.backend.agent.study_types import STUDY_TYPES
+from pypsa_app.backend.schemas.agent import QuestionOption
 from pypsa_app.backend.settings import KNOWLEDGE_ROOT
 
 pytestmark = pytest.mark.knowledge
 
 MODELS: tuple[Model, ...] = get_args(Model)
+FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 
 def test_every_topic_parses_with_a_section():
@@ -63,3 +67,29 @@ def test_policy_registry_reads_from_the_policy_tree():
     verdicts = registry.coverage(KNOWLEDGE_ROOT, "DE")
 
     assert set(verdicts) == set(registry.TABLES)
+
+
+@pytest.mark.parametrize(
+    "root", [KNOWLEDGE_ROOT, FIXTURE_ROOT], ids=["pinned", "fixture"]
+)
+def test_every_topic_question_is_a_card_the_client_draws(root: Path) -> None:
+    """A topic's questions[] are asked as written, so each must pass the checks
+    `ask_user` applies to a card and cite only methods its section names. The
+    fixture tree carries one, so the check runs before the pin carries any."""
+    seen = 0
+    for topic in knowledge.list_topics(root):
+        for section in topic.models:
+            named = {m.id for m in section.methods}
+            for q in section.questions:
+                seen += 1
+                options = [
+                    QuestionOption(
+                        value=o.value, label=o.label, detail=o.detail, default=o.default
+                    )
+                    for o in q.options
+                ]
+                check_card(kind=q.kind, options=options, presets=[], fields=[])
+                for o in q.options:
+                    assert set(o.methods) <= named, (topic.id, q.key, o.value)
+    if root == FIXTURE_ROOT:
+        assert seen == 1

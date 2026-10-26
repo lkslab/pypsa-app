@@ -168,6 +168,7 @@ def test_the_consultant_answers_with_cases_and_the_model_it_has() -> None:
     mechanism the cards lack is said so, with the nearest solved number."""
     scoping = STUDY_STAGES["scoping"]
     assert "Asked, never inferred" in scoping
+    assert "the topic's own, one card each" in scoping
     assert "never by\n   arithmetic" in scoping
     assert "the model has none" in STUDY_MANNER
     assert "never promise an extension" in STUDY_MANNER

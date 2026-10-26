@@ -106,6 +106,7 @@ async def test_scope_question_returns_the_brief_as_a_dict(deps: TurnDeps) -> Non
     # The approach is the card's text, copied by the code from the tool result.
     assert result["topic"]["approach"] == BRIEF["topic"]["approach"]
     assert result["topic"]["trade_offs"] == BRIEF["topic"]["trade_offs"]
+    assert result["topic"]["questions"] == BRIEF["topic"]["questions"]
     assert "can_scope" not in result
     assert result["plain_summary"]
 

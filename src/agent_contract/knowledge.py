@@ -79,6 +79,28 @@ class MethodRef(_Card):
     role: str = ""
 
 
+class TopicQuestionOption(_Card):
+    """One choice on a topic's own question card: `methods` are the method
+    ids the choice cites, none for the treatment the model ships with."""
+
+    value: str
+    label: str
+    detail: str = ""
+    default: bool = False
+    methods: list[str] = []
+
+
+class TopicQuestion(_Card):
+    """A choice only this topic raises, in the shape of the consultant's
+    question card so it is asked as written: `default` marks the topic's
+    recommendation, which may differ from what the model ships."""
+
+    key: str
+    question: str
+    kind: Literal["single", "multi"] = "single"
+    options: list[TopicQuestionOption]
+
+
 class _Sectioned(_Card):
     """A card with one `models[]` section per model it covers."""
 
@@ -104,6 +126,7 @@ class TopicSection(_Card):
     trade_offs: list[str]
     limitations: list[str]
     methods: list[MethodRef] = []
+    questions: list[TopicQuestion] = []
     defaults: list[dict[str, Any]] = []
     plots: list[dict[str, Any]] = []
     version_anchor: VersionAnchor | None = None

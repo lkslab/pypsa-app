@@ -92,6 +92,7 @@ def topic_card(root: Path, model: Model, slug: str) -> dict[str, Any]:
         "question": topic.question,
         "when_to_use": topic.when_to_use,
         "methods": dump["methods"],
+        "questions": dump["questions"],
         "defaults": dump["defaults"],
         "plots": dump["plots"],
         "version_anchor": dump["version_anchor"],

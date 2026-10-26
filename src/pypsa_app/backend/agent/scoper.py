@@ -29,7 +29,14 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.usage import RunUsage
 
-from agent_contract.knowledge import ALL_SECTORS, CarrierBook, Countries, Model, Sectors
+from agent_contract.knowledge import (
+    ALL_SECTORS,
+    CarrierBook,
+    Countries,
+    Model,
+    Sectors,
+    TopicQuestion,
+)
 from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
@@ -77,6 +84,9 @@ class TopicVerdict(BaseModel):
     # What the model does not represent or gets wrong out of the box, carried
     # as written: what the consultant states once, at the end of the interview.
     limitations: list[str] = Field(default_factory=list)
+    # The topic's own interview cards, carried as written: the consultant asks
+    # each with `ask_user` once the topic card settles.
+    questions: list[TopicQuestion] = Field(default_factory=list)
     # The card's version anchor ref for this model, the citation's version.
     version_anchor: str = ""
 
@@ -378,6 +388,9 @@ def _topic_verdict(deps: ScoperDeps, topic_id: str) -> TopicVerdict:
         approach=str(card.get("approach", "")),
         trade_offs=[str(t) for t in card.get("trade_offs") or []],
         limitations=[str(t) for t in card.get("limitations") or []],
+        questions=[
+            TopicQuestion.model_validate(q) for q in card.get("questions") or []
+        ],
         version_anchor=str(anchor.get("ref", "")) if isinstance(anchor, dict) else "",
     )
 

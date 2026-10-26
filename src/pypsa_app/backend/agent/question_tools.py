@@ -62,7 +62,7 @@ def position_of(key: str) -> int | None:
     return INTERVIEW_KEYS.index(key) + 1 if key in INTERVIEW_KEYS else None
 
 
-def _check(
+def check_card(
     *,
     kind: QuestionKind,
     options: list[QuestionOption],
@@ -130,7 +130,9 @@ async def ask_user(  # noqa: PLR0913 the card's whole shape, keyword-only
 
     Args:
         key: The specs key the question settles (`sectors`,
-            `temporal_resolution`, ...), which the card's eyebrow names.
+            `temporal_resolution`, ...), which the card's eyebrow names; a
+            topic's own question keeps the key the brief gives it, shown
+            without a place in the fourteen.
         question: The question in one line, as the card's title.
         kind: `single` for one answer among options; `multi` for a set of
             them, sent together; `number` for a count or a per-horizon value,
@@ -159,7 +161,7 @@ async def ask_user(  # noqa: PLR0913 the card's whole shape, keyword-only
     opts = options or []
     chips = presets or []
     flds = fields or []
-    _check(kind=kind, options=opts, presets=chips, fields=flds)
+    check_card(kind=kind, options=opts, presets=chips, fields=flds)
     part = QuestionPart(
         type="question",
         id=ctx.tool_call_id or f"question-{key}",

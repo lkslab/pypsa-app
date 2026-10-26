@@ -120,6 +120,32 @@ BRIEF = {
             "Siting detail costs nodes; a national total is fine at few nodes."
         ],
         "limitations": ["Land eligibility is a documented assumption, not data."],
+        "questions": [
+            {
+                "key": "wind_siting",
+                "question": "How should the model site onshore wind?",
+                "kind": "single",
+                "options": [
+                    {
+                        "value": "density",
+                        "label": "From the carrier card's capacity density",
+                        "detail": (
+                            "the shipped siting, compared flat between the solved "
+                            "networks"
+                        ),
+                        "default": True,
+                        "methods": ["flat"],
+                    },
+                    {
+                        "value": "national",
+                        "label": "A national total, no siting",
+                        "detail": "fewer nodes, no map",
+                        "default": False,
+                        "methods": [],
+                    },
+                ],
+            }
+        ],
         "version_anchor": "308c7397",
     },
     "carriers": [

@@ -41,6 +41,7 @@ def test_topic_card_leads_with_approach_trade_offs_and_limitations():
         "question",
         "when_to_use",
         "methods",
+        "questions",
         "defaults",
         "plots",
         "version_anchor",

@@ -105,6 +105,24 @@ async def test_ask_user_emits_the_part_halts_and_names_the_key() -> None:
     assert "never restate the question" in monitor_notice(deps)
 
 
+async def test_a_topics_own_card_keeps_its_key_without_a_place() -> None:
+    deps = bare_deps()
+
+    await ask_user(
+        _Ctx(deps, "c9"),
+        "industry_heat",
+        "How is process heat treated?",
+        "single",
+        options=SECTORS,
+    )
+
+    event = deps.events.get_nowait()
+    assert isinstance(event, NewPart)
+    part = event.part
+    assert isinstance(part, QuestionPart)
+    assert (part.key, part.position, part.total) == ("industry_heat", None, 14)
+
+
 async def test_a_second_card_in_one_turn_is_refused() -> None:
     deps = bare_deps()
     await ask_user(_Ctx(deps), "sectors", "Which?", "single", options=SECTORS)

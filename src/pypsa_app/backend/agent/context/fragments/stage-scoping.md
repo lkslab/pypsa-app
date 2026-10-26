@@ -45,7 +45,13 @@ brief's trade-off that bears on it, on the option it bears on:
    rungs execute as config, higher ones as code, data or rule changes.
 6. topic_card: the brief's card; one the user agreed to is settled and never
    asked again. Offer or cite a method only when the brief
-   lists it; a cited method goes under the methods key.
+   lists it; a cited method goes under the methods key. Then the brief's
+   questions, the topic's own, one card each in its order with key, question
+   and options as the brief gives them, the default flagged as given even
+   where the model ships otherwise: the chosen option's methods go under
+   methods with its label as the why, an option naming none is one notes
+   sentence in the label's words; a question the user's words already
+   settle is written, not asked.
 7. planning_horizons: the study years. The techno-economics the run will
    use (investment, storage, fuel cost and efficiency per technology and
    year) are the cards' defaults; an accepted default gets no specs entry.

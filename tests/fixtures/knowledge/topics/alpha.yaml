@@ -16,6 +16,18 @@ models:
   methods:
   - id: flat
     role: compare optimal capacity between two solved networks
+  questions:
+  - key: wind_siting
+    question: How should the model site onshore wind?
+    options:
+    - value: density
+      label: From the carrier card's capacity density
+      detail: the shipped siting, compared flat between the solved networks
+      default: true
+      methods: [flat]
+    - value: national
+      label: A national total, no siting
+      detail: fewer nodes, no map
   defaults:
   - aspect: carrier
     is: onwind
