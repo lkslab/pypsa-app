@@ -173,7 +173,19 @@ async def make_backend(
             shell = _microvm_shell(
                 tmp_path, pixi, request.getfixturevalue("guest_image")
             )
-            return await _http_backend(shell)
+            backend = await _http_backend(shell)
+
+            async def _reap() -> None:
+                # A detached run VM is released only when a status poll sees
+                # the run exit, and its name is the job id every test shares,
+                # so a run left behind is the next test's idempotent duplicate.
+                try:
+                    await backend.delete(JOB_ID, str(tmp_path / "workdir"))
+                except NotFoundError:
+                    pass
+
+            teardowns.append(_reap)
+            return backend
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
