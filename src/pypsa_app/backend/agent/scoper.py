@@ -10,6 +10,14 @@ relays. Every topic can be modelled; the brief says how and what to design
 around. The rules that keep model claims tied to cards live here, in the
 one place that reads cards, and the brief's fields are the citations.
 
+The model decides, the code copies. Its final answer is a `ScopingDecision`:
+the ids of the topic, carriers and methods it read, a sentence per carrier,
+the data flags and the plain summary. Every tool records what it returned
+on `ScoperDeps`, and `assemble_brief` joins the decision to those records,
+so the card text in the brief (approach, trade-offs, limitations, the
+methods' what and notes) is the card's own, never retyped by the model. An
+id the decision names that no tool returned is a retry naming the known ones.
+
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
 retrieval call forwarded to the outer stream tagged "scoper".
 """
@@ -26,6 +34,7 @@ from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.knowledge_tools import (
+    family_grades,
     get_carrier_impl,
     get_method_impl,
     get_topic_card_impl,
@@ -83,6 +92,8 @@ class CarrierNote(BaseModel):
     # True when the ladder holds any rung: L0/L1 execute as config, the rest
     # as code, data or rule changes.
     executable: bool = False
+    # The scoper's one sentence on why this carrier bears on the question.
+    why: str = ""
 
 
 class MethodNote(BaseModel):
@@ -115,6 +126,62 @@ class ScopingBrief(BaseModel):
     alternatives: list[str] = Field(default_factory=list)
 
 
+class CarrierPick(BaseModel):
+    """One carrier card the scoper opened and keeps in the brief."""
+
+    id: str = Field(description="The card's id, as get_carrier returned it.")
+    book: CarrierBook | None = Field(
+        default=None, description="The card's book; only needed when an id is in both."
+    )
+    why: str = Field(
+        default="",
+        description="One sentence on why this carrier bears on the question.",
+    )
+
+
+class ScopingDecision(BaseModel):
+    """The scoper's judgements; the brief is assembled from them and the cards read.
+
+    Every id names a card a tool of this run returned. The card's text is
+    copied into the brief by the code, so none of it is repeated here.
+    """
+
+    topic_id: str = Field(description="The id of the topic card opened for the study.")
+    carriers: list[CarrierPick] = Field(
+        default_factory=list,
+        description="The carrier cards opened with get_carrier, one entry each.",
+    )
+    carriers_needed: bool = Field(
+        default=False,
+        description="True when neither the dispatch nor the question named a carrier.",
+    )
+    carrier_options: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Up to five list_carriers titles that fit the topic, when carriers_needed."
+        ),
+    )
+    method_ids: list[str] = Field(
+        default_factory=list,
+        description="The ids of the methods get_methods returned for the card.",
+    )
+    flags: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Absent (D) datasets the answer rests on, one sentence each; usually empty."
+        ),
+    )
+    plain_summary: str = Field(
+        description=(
+            "Two to four sentences for a lay reader on how the model treats "
+            "the question."
+        )
+    )
+    alternatives: list[str] = Field(
+        default_factory=list, description="The other topic ids considered."
+    )
+
+
 class ScopingFailure(BaseModel):
     """No topic covers the question, or the base could not be read."""
 
@@ -142,12 +209,21 @@ class ScoperDeps:
     # The method ids the opened card names for this model, filled by
     # get_topic_card; get_methods reads nothing outside them.
     card_methods: list[str] = field(default_factory=list)
+    # What the tools returned, keyed by id where the decision names one: the
+    # brief is assembled from these, never from the model's retelling.
+    quality: dict[str, Any] | None = None
+    topic_cards: dict[str, dict[str, Any]] = field(default_factory=dict)
+    carrier_cards: list[dict[str, Any]] = field(default_factory=list)
+    method_cards: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
-scoper_agent: Agent[ScoperDeps, ScopingBrief | ScopingFailure] = Agent(
+scoper_agent: Agent[ScoperDeps, ScopingDecision | ScopingFailure] = Agent(
     deps_type=ScoperDeps,
-    output_type=(ScopingBrief, ScopingFailure),
+    output_type=(ScopingDecision, ScopingFailure),
     instructions=SCOPER_INSTRUCTIONS,
+    # A decision naming an unopened card is cheap to fix: give the topic, a
+    # carrier and a method one retry each inside the run's request budget.
+    retries=3,
 )
 
 
@@ -157,11 +233,14 @@ async def get_data_quality(ctx: RunContext[ScoperDeps]) -> dict[str, Any]:
 
     A few countries come back one card each; many (or all) as a per-family
     roll-up with the worst grade and the countries at each grade. Call it
-    first, and carry its weak grades into the brief's flags.
+    first; the brief carries every family's worst grade from it, and its
+    absent datasets are what the flags name.
     """
-    return await study_data_quality_impl(
+    quality = await study_data_quality_impl(
         ctx.deps.turn, ctx.deps.model, ctx.deps.countries
     )
+    ctx.deps.quality = quality
+    return quality
 
 
 @effects.tool(scoper_agent, touches=frozenset())
@@ -178,7 +257,8 @@ async def list_topics(ctx: RunContext[ScoperDeps]) -> list[dict[str, Any]]:
 async def get_topic_card(ctx: RunContext[ScoperDeps], topic_id: str) -> dict[str, Any]:
     """Open one topic card as it applies to the study's model: approach and
     trade-offs and limitations first, then the methods, defaults and plots it
-    names.
+    names. The brief carries the card's text as written; the decision names
+    the card by id.
 
     Args:
         topic_id: The topic's id from list_topics, or the dispatch's Topic: line.
@@ -189,6 +269,7 @@ async def get_topic_card(ctx: RunContext[ScoperDeps], topic_id: str) -> dict[str
         for row in card.get("methods") or []
         if isinstance(row, dict) and row.get("id")
     ]
+    ctx.deps.topic_cards[str(card["id"])] = card
     return card
 
 
@@ -212,13 +293,17 @@ async def get_carrier(
     """Fetch one carrier card, reduced to the study's model.
 
     Its section's boundary ladder lists the rungs a change can take; the
-    result names the book the card lives in.
+    result names the book the card lives in. The brief carries the card's
+    title, summary and rungs from here; the decision names it by id.
 
     Args:
         carrier_id: The card's id from list_carriers or the dispatch.
         book: Optional; narrows the lookup when known, else both books are searched.
     """
-    return await get_carrier_impl(ctx.deps.turn, ctx.deps.model, carrier_id, book)
+    card = await get_carrier_impl(ctx.deps.turn, ctx.deps.model, carrier_id, book)
+    if _find_carrier(ctx.deps.carrier_cards, str(card["id"]), card["book"]) is None:
+        ctx.deps.carrier_cards.append(card)
+    return card
 
 
 @effects.tool(scoper_agent, touches=frozenset(), retries=2)
@@ -226,7 +311,8 @@ async def get_methods(
     ctx: RunContext[ScoperDeps], method_ids: list[str]
 ) -> list[dict[str, Any]]:
     """Fetch the methods the topic card names, reduced to the study's model,
-    in one call.
+    in one call. The brief carries each method's what and notes from here;
+    the decision names them by id.
 
     Only ids the opened card names are read; any other is refused, so open
     the card first and pass its methods' ids.
@@ -244,10 +330,132 @@ async def get_methods(
             f"it names {', '.join(ctx.deps.card_methods)}."
         )
         raise ModelRetry(msg)
-    return [
+    cards = [
         await get_method_impl(ctx.deps.turn, ctx.deps.model, method_id)
         for method_id in method_ids
     ]
+    for card in cards:
+        ctx.deps.method_cards[str(card["id"])] = card
+    return cards
+
+
+@scoper_agent.output_validator
+async def check_decision(
+    ctx: RunContext[ScoperDeps], output: ScopingDecision | ScopingFailure
+) -> ScopingDecision | ScopingFailure:
+    """A decision naming a card no tool returned goes back as a retry."""
+    if isinstance(output, ScopingDecision):
+        assemble_brief(ctx.deps, output)
+    return output
+
+
+def _find_carrier(
+    cards: list[dict[str, Any]], carrier_id: str, book: CarrierBook | None
+) -> dict[str, Any] | None:
+    for card in cards:
+        if card["id"] == carrier_id and (book is None or card["book"] == book):
+            return card
+    return None
+
+
+def _known(ids: list[str]) -> str:
+    return ", ".join(ids) if ids else "none"
+
+
+def _topic_verdict(deps: ScoperDeps, topic_id: str) -> TopicVerdict:
+    card = deps.topic_cards.get(topic_id)
+    if card is None:
+        known = _known(list(deps.topic_cards))
+        msg = (
+            f"No topic card {topic_id!r} was opened in this run (opened: {known}); "
+            "open the chosen topic with get_topic_card and name its id."
+        )
+        raise ModelRetry(msg)
+    anchor = card.get("version_anchor") or {}
+    return TopicVerdict(
+        id=str(card["id"]),
+        title=str(card.get("title", "")),
+        approach=str(card.get("approach", "")),
+        trade_offs=[str(t) for t in card.get("trade_offs") or []],
+        limitations=[str(t) for t in card.get("limitations") or []],
+        version_anchor=str(anchor.get("ref", "")) if isinstance(anchor, dict) else "",
+    )
+
+
+def _carrier_note(deps: ScoperDeps, pick: CarrierPick) -> CarrierNote:
+    card = _find_carrier(deps.carrier_cards, pick.id, pick.book)
+    if card is None:
+        known = _known([c["id"] for c in deps.carrier_cards])
+        msg = (
+            f"No carrier card {pick.id!r} was opened in this run (opened: {known}); "
+            "open it with get_carrier first, or leave it out."
+        )
+        raise ModelRetry(msg)
+    section = card.get("section") or {}
+    rungs: list[str] = []
+    for row in section.get("boundary") or []:
+        rung = str(row.get("rung", "")) if isinstance(row, dict) else ""
+        if rung and rung not in rungs:
+            rungs.append(rung)
+    return CarrierNote(
+        book=card["book"],
+        id=str(card["id"]),
+        title=str(card.get("title", "")),
+        summary=str(card.get("summary", "")),
+        rungs=rungs,
+        executable=bool(rungs),
+        why=pick.why,
+    )
+
+
+def _method_note(deps: ScoperDeps, method_id: str) -> MethodNote:
+    card = deps.method_cards.get(method_id)
+    if card is None:
+        known = _known(list(deps.method_cards))
+        msg = (
+            f"No method {method_id!r} was fetched in this run (fetched: {known}); "
+            "fetch it with get_methods first, or leave it out."
+        )
+        raise ModelRetry(msg)
+    return MethodNote(
+        id=str(card["id"]),
+        family=str(card.get("family", "")),
+        what=str(card.get("what", "")),
+        notes=str(card.get("notes", "")),
+    )
+
+
+def assemble_brief(deps: ScoperDeps, decision: ScopingDecision) -> ScopingBrief:
+    """The brief: the decision's judgements joined to the cards the tools returned.
+
+    Raises `ModelRetry` naming the known ids when the decision names a topic,
+    carrier or method no tool of this run returned.
+    """
+    topic = _topic_verdict(deps, decision.topic_id)
+    carriers: list[CarrierNote] = []
+    for pick in decision.carriers:
+        note = _carrier_note(deps, pick)
+        if all((c.book, c.id) != (note.book, note.id) for c in carriers):
+            carriers.append(note)
+    methods = [
+        _method_note(deps, method_id)
+        for method_id in dict.fromkeys(decision.method_ids)
+    ]
+    return ScopingBrief(
+        model=deps.model,
+        countries=deps.countries,
+        data_quality=DataQuality(
+            families=family_grades(deps.quality) if deps.quality else {},
+            flags=decision.flags,
+        ),
+        topic=topic,
+        carriers=carriers,
+        carriers_needed=decision.carriers_needed,
+        carrier_options=decision.carrier_options,
+        methods=methods,
+        plain_summary=decision.plain_summary,
+        alternatives=decision.alternatives,
+    )
 
 
 def _dispatch_prompt(deps: ScoperDeps) -> str:
@@ -310,7 +518,7 @@ async def run_scoper(  # noqa: PLR0913 the dispatch's full framing, keyword-only
         topic_id=(topic_id or "").strip() or None,
         follow_up=follow_up,
     )
-    return await run_nested(
+    outcome = await run_nested(
         scoper_agent,
         _dispatch_prompt(scoper_deps),
         deps=deps,
@@ -320,7 +528,11 @@ async def run_scoper(  # noqa: PLR0913 the dispatch's full framing, keyword-only
         parent_id=parent_id,
         on_failure=lambda message: ScopingFailure(error=message),
         # Data quality, the topic list, the card, the carrier list, up to three
-        # cards, the methods in one call, the brief, plus a retry or two:
+        # cards, the methods in one call, the decision, plus a retry or two:
         # more calls than the default budget.
         request_limit=TREE.nested("scoper").request_limit,
     )
+    if isinstance(outcome, ScopingDecision):
+        # The validator already joined it once; a second join cannot retry.
+        return assemble_brief(scoper_deps, outcome)
+    return outcome

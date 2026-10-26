@@ -12,7 +12,7 @@ from pypsa_app.backend.agent.scope_tools import research_policy, scope_question
 from pypsa_app.backend.agent.scoper import ScopingBrief, scoper_agent
 from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
 from tests.helpers.agent import bare_deps, tool_names
-from tests.test_agent_scoper import BRIEF
+from tests.test_agent_scoper import BRIEF, DECISION
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 DISPATCHES = {"scope_question", "research_policy"}
@@ -86,13 +86,26 @@ class _Ctx:
 async def test_scope_question_returns_the_brief_as_a_dict(deps: TurnDeps) -> None:
     deps.model = object()  # type: ignore[assignment]  overridden below, never called
 
+    calls = {"n": 0}
+
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        return _final(info, "ScopingBrief", BRIEF)
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(tool_name="get_topic_card", args={"topic_id": "alpha"})
+                ]
+            )
+        return _final(
+            info, "ScopingDecision", DECISION | {"carriers": [], "method_ids": []}
+        )
 
     with scoper_agent.override(model=FunctionModel(model_fn)):
         result = await scope_question(_Ctx(deps), "wind?", ["DE"])
 
-    assert result["topic"]["approach"] == "Covered end to end."
+    # The approach is the card's text, copied by the code from the tool result.
+    assert result["topic"]["approach"] == BRIEF["topic"]["approach"]
+    assert result["topic"]["trade_offs"] == BRIEF["topic"]["trade_offs"]
     assert "can_scope" not in result
     assert result["plain_summary"]
 

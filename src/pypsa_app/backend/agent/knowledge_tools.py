@@ -267,6 +267,26 @@ async def study_data_quality_impl(
     return {"countries": codes, "families": families}
 
 
+def family_grades(quality: dict[str, Any]) -> dict[str, str]:
+    """The worst grade per data family in a `study_data_quality_impl` result,
+    whichever form it took: one card per country, or the per-family roll-up."""
+    families = quality.get("families")
+    if isinstance(families, dict):
+        return {
+            str(name): str(entry.get("worst", "")) if isinstance(entry, dict) else ""
+            for name, entry in families.items()
+        }
+    worst: dict[str, str] = {}
+    cards = quality.get("cards")
+    for card in (cards or {}).values() if isinstance(cards, dict) else []:
+        grades = card.get("families") if isinstance(card, dict) else None
+        for name, grade in (grades or {}).items():
+            current = worst.get(str(name))
+            if current is None or _grade_rank(str(grade)) > _grade_rank(current):
+                worst[str(name)] = str(grade)
+    return worst
+
+
 # pypsa-eur is the default model in the interview text too; pypsa-earth is
 # for geographies outside Europe. Without a default the model has been
 # calling `list_topics` bare and burning a retry on the validation error.
