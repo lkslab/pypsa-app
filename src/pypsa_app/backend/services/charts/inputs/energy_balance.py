@@ -54,6 +54,8 @@ CARRIER_STYLES: Final[dict[str, CarrierStyle]] = {
 }
 # Not in the Eurostat balances, and where the model reads them instead.
 _NOT_IN_EUROSTAT: Final = {"CH": "the model reads the Swiss BFE balances"}
+# A year holds a whole balance from this share of the country's median on.
+_WHOLE: Final = 0.5
 
 
 def _read(path: Path) -> pd.DataFrame:
@@ -73,33 +75,61 @@ class Balance:
     """One year's final energy use of the window's countries."""
 
     def __init__(
-        self, table: pd.DataFrame, year: int, missing: list[str], latest: int
+        self,
+        table: pd.DataFrame,
+        year: int,
+        missing: list[str],
+        latest: int,
+        last_full: dict[str, int],
     ) -> None:
         self.table = table
         """country, sector, carrier, twh of `year`."""
         self.year = year
         self.missing = missing
-        """Countries of the window with no figure for `year`."""
+        """Countries of the window with no balance for `year`."""
         self.latest = latest
+        self.last_full = last_full
+        """Each country's last year with a whole balance."""
+
+
+def _full_years(frame: pd.DataFrame) -> pd.Series:
+    """Whether each (country, year) holds a whole balance: Eurostat carries a
+    stub on after a country stops reporting (GB after 2019, UA after 2020:
+    a few TWh of filled-in aviation), under half its usual total."""
+    totals = frame.groupby(["country", "year"])["twh"].sum()
+    usual = totals.groupby(level="country").transform("median")
+    return totals >= _WHOLE * usual
 
 
 def balance(path: Path, countries: tuple[str, ...], year: int | None) -> Balance:
-    """The final energy use of `countries` in `year` (unset: the latest year
-    any of them has)."""
+    """The final energy use of `countries` in `year`; unset, the latest year
+    in which most of them have a whole balance. A country without one that
+    year is left out and named."""
     frame = _read(path)
     frame = frame[frame["country"].isin(countries)]
     if frame.empty:
         msg = f"the Eurostat balances have no figure for {', '.join(countries)}"
         raise ChartRenderError(msg)
-    latest = int(frame["year"].max())
-    chosen = latest if year is None else year
-    part = frame[frame["year"] == chosen]
+    full = _full_years(frame)
+    held = full[full]
+    last_full = {
+        str(c): int(y)
+        for c, y in held.reset_index().groupby("country")["year"].max().items()
+    }
+    latest = int(held.index.get_level_values("year").max())
+    if year is None:
+        counts = held.groupby(level="year").size()
+        chosen = int(counts[counts >= counts.max() / 2].index.max())
+    else:
+        chosen = year
+    whole = {c for c, y in held.index if y == chosen}
+    part = frame[(frame["year"] == chosen) & frame["country"].isin(whole)]
     if part.empty:
         first = int(frame["year"].min())
         msg = f"the Eurostat balances run from {first} to {latest}, not {chosen}"
         raise ChartRenderError(msg)
-    missing = [c for c in countries if c not in set(part["country"])]
-    return Balance(part, chosen, missing, latest)
+    missing = [c for c in countries if c not in whole]
+    return Balance(part, chosen, missing, latest, last_full)
 
 
 class EnergyBalanceSource:
@@ -175,9 +205,19 @@ def _notes(found: Balance, label: str, settings: dict) -> list[str]:
     )
     if found.year < found.latest:
         notes.append(f"the balances run to {found.latest}")
-    plain = [c for c in found.missing if c not in _NOT_IN_EUROSTAT]
+    ended = [c for c in found.missing if c in found.last_full]
+    if ended:
+        notes.append(
+            f"no Eurostat balance in {found.year}, left out: "
+            + ", ".join(f"{c} (last {found.last_full[c]})" for c in ended)
+        )
+    plain = [
+        c
+        for c in found.missing
+        if c not in _NOT_IN_EUROSTAT and c not in found.last_full
+    ]
     if plain:
-        notes.append(f"no Eurostat balance for {', '.join(plain)} in {found.year}")
+        notes.append(f"no Eurostat balance for {', '.join(plain)}")
     notes.extend(
         f"no Eurostat balance for {c}: {_NOT_IN_EUROSTAT[c]}"
         for c in found.missing

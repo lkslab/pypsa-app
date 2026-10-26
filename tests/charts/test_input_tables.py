@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pytest
 
 from pypsa_app.backend.schemas.charts import (
@@ -231,6 +232,23 @@ def test_balance_by_country_and_by_year() -> None:
     assert any("run to 2024" in n for n in spec["notes"])
     with pytest.raises(ChartRenderError, match="not 1999"):
         _balance(window={"countries": ["DE"]}, year=1999)
+
+
+def test_balance_leaves_out_a_country_whose_reporting_stopped(tmp_path: Path) -> None:
+    rows = [
+        ("DE", y, "Industry", "Electricity", 500.0) for y in (2018, 2019, 2023, 2024)
+    ] + [("GB", y, "Industry", "Electricity", 400.0) for y in (2018, 2019)]
+    # Eurostat's stub after GB stopped reporting
+    rows += [("GB", y, "Domestic aviation", "Oil", 3.0) for y in (2023, 2024)]
+    path = tmp_path / "energy_balance_summary.csv"
+    pd.DataFrame(rows, columns=["country", "year", "sector", "carrier", "twh"]).to_csv(
+        path, index=False
+    )
+    both = energy_balance.balance(path, ("DE", "GB"), None)
+    assert both.year == 2024
+    assert both.missing == ["GB"]
+    assert set(both.table["country"]) == {"DE"}
+    assert energy_balance.balance(path, ("GB",), None).year == 2019
 
 
 def test_balance_names_switzerland_outside_eurostat() -> None:
