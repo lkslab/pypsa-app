@@ -16,7 +16,7 @@ class ExecConfig(BaseModel):
     dryrun_timeout: int
     report_run_timeout: int
     # The `pixi_path` setting: what a dry run spawns; a bare name is resolved
-    # on the host (`pypsa_app.backend.process.pixi`).
+    # on the host (`runner.percall.pixi`).
     pixi_path: str = "pixi"
 
 
