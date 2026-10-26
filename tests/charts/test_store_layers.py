@@ -414,3 +414,10 @@ def test_industry_sites_in_a_bbox_take_gb_from_the_naei() -> None:
 def test_industry_sites_name_the_countries_outside_the_ets() -> None:
     spec = _render(layer="industry_sites", window={"countries": ["DE", "AL"]})
     assert any("no site data for AL" in n for n in spec["notes"])
+
+
+def test_industry_sites_in_a_bbox_name_no_country_totals() -> None:
+    spec = _render(layer="industry_sites", window=SH)
+    notes = " ".join(spec["notes"])
+    assert "power and heat plants left out;" in notes
+    assert "9.0 Mt" not in notes

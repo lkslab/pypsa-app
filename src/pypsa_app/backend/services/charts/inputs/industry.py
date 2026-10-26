@@ -96,7 +96,8 @@ class IndustrySurvey:
     years: dict[str, int]
     """The emissions year per source: `{"EU ETS": 2025, "NAEI": 2024}`."""
     left_out: dict[str, float]
-    """Tonnes the build left out of the countries, by reason."""
+    """Tonnes the build left out of the countries, by reason; none for a
+    window that is no country list."""
     countries: set[str]
 
 
@@ -225,6 +226,7 @@ def survey(
         float(frame["co2_t"].sum()),
         len(frame),
         years,
-        _left_out(left_out, present),
+        # the build counts per country: a bbox holds parts of them
+        _left_out(left_out, present) if countries is not None else {},
         present,
     )
