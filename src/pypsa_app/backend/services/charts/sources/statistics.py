@@ -48,6 +48,14 @@ _FLOWS: Final = frozenset({"energy_balance", "supply", "withdrawal", "transmissi
 # `Bus.unit` blank): the axis can then step it to GWh or TWh.
 ASSUMED_UNIT: Final = "MWh"
 ASSUMED_NOTE: Final = "the buses carry no unit: MWh assumed, as PyPSA does"
+# An area over more snapshots than this blurs into noise (a year at three
+# hours is 2,920): the refusal names the step or window that thins it.
+MAX_AREA_POINTS: Final = 1000
+# An energy unit, as the buses carry it: the power unit of a time-resolved
+# flow swaps `Wh` for `W` and keeps the prefix and whatever follows (`_el`).
+_ENERGY_UNIT: Final = re.compile(r"^([kMGTP]?)Wh(.*)$")
+# Time modes that leave a flow as power: raw dispatch, or its weighted mean.
+_POWER_MODES: Final = frozenset({"none", "mean"})
 
 
 def compute_encoded(
@@ -57,11 +65,13 @@ def compute_encoded(
     *,
     require_time: bool = False,
     facet: str | None = None,
+    stacked: bool = False,
 ) -> tuple[StatisticsFrame, pd.DataFrame, Encoding, list[str]]:
     """Run the statistics query `params` names and encode its frame.
 
     `require_time` refuses a frame with no time column before encoding; `facet`
-    names the column to split into panels.
+    names the column to split into panels; `stacked` says the form stacks its
+    series, so a structural dimension takes x (see `assign_encoding`).
     """
     query = StatisticsQuery(
         networks=list(network_ids),
@@ -72,8 +82,41 @@ def compute_encoded(
         raise StatisticsResultTooLargeError(len(result.frame), MAX_ROWS)
     if require_time and not set(TIME_COLUMNS) & set(result.frame.columns):
         raise ChartRenderError(NO_TIME_AXIS)
-    frame, enc, notes = assign_encoding(result, query, facet=facet, fold=params.fold)
+    frame, enc, notes = assign_encoding(
+        result, query, facet=facet, fold=params.fold, stacked=stacked
+    )
     return result, frame, enc, notes
+
+
+def power_unit(
+    unit: str | None, params: StatisticsChartQuery, enc: Encoding
+) -> str | None:
+    """`unit` as a time-resolved flow carries it: the buses' energy unit names
+    what a snapshot's dispatch adds up to over a step (`groupby_time` "sum",
+    the flows' default), while "none" keeps the dispatch as it is and "mean"
+    averages it, both power. Any other unit, or no time axis, passes through.
+    """
+    if unit is None or not enc.time or params.groupby_time not in _POWER_MODES:
+        return unit
+    match = _ENERGY_UNIT.match(unit.strip())
+    if match is None:
+        return unit
+    prefix, rest = match.groups()
+    return f"{prefix}W{rest}"
+
+
+def check_area_points(form: str, frame: pd.DataFrame, enc: Encoding) -> None:
+    """Refuse an area over more snapshots than a chart can show as bands."""
+    if form != "area" or not enc.time or enc.x is None:
+        return
+    points = int(frame[enc.x].nunique())
+    if points > MAX_AREA_POINTS:
+        msg = (
+            f"an area over {points:,} snapshots blurs into noise (at most "
+            f'{MAX_AREA_POINTS:,}); average it with groupby_time "mean" and a '
+            'step of "D" or "W", or cut a window of a week or two'
+        )
+        raise ChartRenderError(msg)
 
 
 def _wanted(carriers: set[str], bus_carrier: str | list[str] | None) -> set[str]:
@@ -160,7 +203,9 @@ class StatisticsSource:
     description = (
         "Any statistic. Dimensions map to axes by one rule: time (or the first "
         "groupby column) on x, the next dimension as series; more than two is "
-        "refused."
+        "refused. A stacked_bar over several networks puts the networks on x, "
+        "one stacked bar each. A time-resolved flow reads in power (MW) with "
+        'groupby_time "none" or "mean", in energy per step when summed.'
     )
     query_model = StatisticsChartQuery
 
@@ -188,14 +233,21 @@ class StatisticsSource:
             )
             raise ChartRenderError(msg)
         result, frame, enc, notes = compute_encoded(
-            params, records, network_ids, require_time=needs_time, facet=facet
+            params,
+            records,
+            network_ids,
+            require_time=needs_time,
+            facet=facet,
+            stacked=form == "stacked_bar",
         )
+        check_area_points(form, frame, enc)
         # the engine reads a blank bus unit as "": no unit either
         unit = result.unit or None
         if unit is None:
             unit = flow_unit(params.metric, params.filters.bus_carrier, records)
             if unit == ASSUMED_UNIT:
                 notes = [*notes, ASSUMED_NOTE]
+        unit = power_unit(unit, params, enc)
         drawn = _draw(form, frame, enc, unit, network_ids, params.marks)
         notes = [*notes, *drawn.notes]
         used = {

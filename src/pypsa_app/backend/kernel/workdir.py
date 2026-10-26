@@ -830,9 +830,12 @@ class NetworkScan:
 
 # A record path two sources share goes to the first suffix in this order.
 _SOURCE_PRIORITY = (".nc", ".h5", ".xlsx")
-# pypsa-eur's base network (`resources/**/networks/base.nc`): the OSM grid the
-# input maps draw, not a model to convert; it has no carriers to speak of.
-_INPUT_NETWORKS = frozenset({"base.nc"})
+# A workflow's `resources/` holds what it builds on the way to a result: the
+# OSM base network the input maps draw, the clustered and composed networks
+# before the solve. None is a model to list, so the scan offers none of them
+# for conversion; a workflow's networks come from `results/`, a user's from
+# the uploads folder or wherever they put them.
+_WORKFLOW_INPUTS_DIR = "resources/"
 
 NETWORK_STATE_FILE = "network-state.json"
 _NETWORK_STATE_LOCK = "network-state.lock"
@@ -869,7 +872,7 @@ def _scan_dir(
             elif (
                 Path(child.name).suffix.lower() in SUPPORTED_SOURCE_SUFFIXES
                 and child.is_file()
-                and not (child.name in _INPUT_NETWORKS and rel.startswith("resources/"))
+                and not rel.startswith(_WORKFLOW_INPUTS_DIR)
             ):
                 candidates.append(rel)
         except OSError:

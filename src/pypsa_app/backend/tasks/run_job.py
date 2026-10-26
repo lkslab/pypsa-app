@@ -30,6 +30,7 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import exclude_app_dir, project_dir
 from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
+from pypsa_app.backend.services.agent.bundle import scenario_network_names
 from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.callback import send_pending
@@ -606,8 +607,10 @@ def _convert_outputs(spec: RunSpec) -> None:
             if run is None:
                 return
             project = run.project
+            # a bundle run's scenario networks list under their scenario's name
+            names = scenario_network_names(db, run)
             db.expunge_all()
-        convert_due(project, run=run)
+        convert_due(project, run=run, names=names)
     except Exception:
         logger.warning(
             "Converting networks for run %s failed",

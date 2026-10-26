@@ -859,3 +859,95 @@ def test_a_duration_curve_asks_for_a_plot_as_wide_as_its_detail() -> None:
         return duration(frame, enc, "EUR/MWh").option["plotWidth"]
 
     assert width([50.0] * 48) < width([60.0] * 25 + [0.0] * 23) < width(list(smooth))
+
+
+def test_a_stacked_bar_over_networks_puts_the_networks_on_x() -> None:
+    """A stack of networks adds up nothing: the structural column takes x and
+    the carriers stack, one bar per network. A plain bar keeps carriers on x
+    with a bar per network beside each other."""
+    frame = pd.DataFrame(
+        {
+            "network": ["a", "a", "b", "b"],
+            "carrier": ["wind", "gas"] * 2,
+            "value": [5.0, 3.0, 6.0, 2.0],
+        }
+    )
+    query: dict[str, Any] = {"metric": "system_cost", "groupby": ["carrier"]}
+    _, stacked, _ = assign_encoding(*synthetic(frame, **query), stacked=True)
+    assert (stacked.x, stacked.series) == ("network", "carrier")
+    _, plain, _ = assign_encoding(*synthetic(frame, **query))
+    assert (plain.x, plain.series) == ("carrier", "network")
+    # one network: nothing structural is left, the rule is the plain one
+    one = frame[frame["network"] == "a"].drop(columns="network")
+    _, enc, _ = assign_encoding(*synthetic(one, **query), stacked=True)
+    assert (enc.x, enc.series) == ("carrier", None)
+
+
+def test_a_stacked_bar_over_two_networks_is_one_bar_per_network(
+    stats_fixtures: FixtureStore,
+) -> None:
+    f = stats_fixtures.get("comparison")
+    spec = render(
+        stats_fixtures,
+        "comparison",
+        {"metric": "installed_capacity", "groupby": ["carrier"], "kind": "stacked_bar"},
+    )
+    assert spec["encoding"] == {"x": "network", "series": "carrier", "time": False}
+    categories = spec["option"]["yAxis"]["data"]
+    assert set(categories) == set(f.networks)
+    assert {s["stack"] for s in spec["option"]["series"]} == {"total"}
+    assert {s["colorKey"]["dimension"] for s in spec["option"]["series"]} == {"carrier"}
+
+
+def test_a_time_resolved_flow_reads_in_power_unless_summed(
+    stats_fixtures: FixtureStore,
+) -> None:
+    """The buses carry an energy unit; raw or averaged dispatch is power."""
+
+    def unit(**time: Any) -> str | None:
+        spec = render(
+            stats_fixtures,
+            "ac_dc_meshed",
+            {
+                "metric": "energy_balance",
+                "groupby": ["carrier"],
+                "filters": {"bus_carrier": "AC"},
+                "kind": "line",
+                **time,
+            },
+        )
+        return spec["unit"]
+
+    assert unit(groupby_time="none") == "MW"
+    assert unit(groupby_time="mean", step="D") == "MW"
+    assert unit(step="D") == "MWh"
+    assert unit(groupby_time="sum", step="D") == "MWh"
+
+
+def test_the_power_unit_keeps_the_prefix_and_the_suffix() -> None:
+    from pypsa_app.backend.schemas.charts import StatisticsChartQuery
+    from pypsa_app.backend.services.charts.sources.statistics import power_unit
+
+    timed = Encoding(x="snapshot", series="carrier", time=True)
+    raw = StatisticsChartQuery(metric="energy_balance", groupby_time="none")
+    assert power_unit("GWh_el", raw, timed) == "GW_el"
+    assert power_unit("MWh", raw, timed) == "MW"
+    assert power_unit("currency / MWh", raw, timed) == "currency / MWh"
+    assert power_unit(None, raw, timed) is None
+    summed = StatisticsChartQuery(metric="energy_balance", step="D")
+    assert power_unit("MWh", summed, timed) == "MWh"
+    assert power_unit("MWh", raw, Encoding(x="carrier")) == "MWh"
+
+
+def test_an_area_over_too_many_snapshots_is_refused_naming_the_cure(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.services.charts.sources import statistics as module
+
+    monkeypatch.setattr(module, "MAX_AREA_POINTS", 2)
+    with pytest.raises(ChartRenderError, match="blurs") as raised:
+        render(stats_fixtures, "ac_dc_meshed", {**BALANCE, "kind": "area"})
+    assert 'groupby_time "mean"' in raised.value.detail
+    assert "window" in raised.value.detail
+    # a line over the same snapshots is fine, and so is the averaged area
+    render(stats_fixtures, "ac_dc_meshed", {**BALANCE, "kind": "line"})

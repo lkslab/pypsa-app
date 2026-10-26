@@ -357,9 +357,13 @@ def convert_to_record(  # noqa: PLR0913
     run_id: uuid.UUID | None,
     display_name: str,
     replace: bool,
+    name: str | None = None,
 ) -> ConversionStamp:
     """Convert the network file `source` into a stamped record at `dest`.
 
+    The record lists under `name` when given (a bundle run names each
+    scenario's network after the scenario), else under the network's own name,
+    else under the file's stem.
     The record is written and stamped under `staging_root`, then published by
     rename, so `dest` is either absent, the old record, or the whole new one.
     `staging_root` must share a filesystem with `dest`. With `replace` an
@@ -376,7 +380,7 @@ def convert_to_record(  # noqa: PLR0913
     n, renames = load_source_network(source, display_name=display_name)
     stamp = ConversionStamp(
         format=RECORD_FORMAT,
-        name=_own_name(n.name) or Path(display_name).stem,
+        name=name or _own_name(n.name) or Path(display_name).stem,
         origin=origin,
         source_path=source_path,
         source_size=stat.st_size,

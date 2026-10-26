@@ -68,6 +68,7 @@ from pypsa_app.backend.services.agent.bundle import (
     oracle_run_ids,
     preview_submission,
     read_manifest,
+    scenario_network_names,
     settle_bundle_run,
     stage_bundle,
     submit_bundle,
@@ -2332,6 +2333,35 @@ def test_settle_bundle_run_project_gone_settles_infra_error(
 
     assert "Bundle verdict: infra-error (submission 1)" in text
     assert "runs/1/manifest.json" in text
+
+
+def test_scenario_network_names_label_each_scenarios_solved_network(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """The conversion lists a scenario's solved network under the scenario's
+    name: the first `solved` verify path of each manifest entry, so a
+    method's own variant network (listed first) wins over the base solve."""
+    user, project, session = _system_session(db, tmp_path)
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[],
+        scenarios={
+            "hourly-90": [
+                {"stage": "prepared", "path": "resources/h90/networks/composed.nc"},
+                {"stage": "solved", "path": "results/h90/cfe/solved.nc"},
+                {"stage": "solved", "path": "results/h90/networks/solved.nc"},
+            ],
+            "no-matching": [{"stage": "collected", "path": "results/nm/summary.csv"}],
+        },
+    )
+
+    assert scenario_network_names(db, run) == {"results/h90/cfe/solved.nc": "hourly-90"}
+
+    run.kind = "workflow"
+    assert scenario_network_names(db, run) == {}
 
 
 def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(

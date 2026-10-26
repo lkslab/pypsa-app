@@ -44,11 +44,13 @@ exactly, `title` a short chart heading, `caption` one line naming the
 scenario(s) and the quantity. A refused call names what to fix; call
 again and the chart under that anchor is replaced. The four, in this
 order:
-1. fig-result: source statistics, form bar, facet "network" with more
-   than one scenario, query the extraction quantity (metric
+1. fig-result: source statistics, form stacked_bar with more than one
+   scenario, no facet, query the extraction quantity (metric
    optimal_capacity when the framing names none) grouped by carrier, the
-   networks in scenario order so the panels read left to right; with one
-   scenario, the chart that answers the question on it.
+   networks in scenario order: the app draws one stacked bar per
+   scenario with the carriers as its stack, so the scenarios compare
+   side by side; with one scenario, the chart that answers the question
+   on it.
 2. fig-capacity-map: source capacity_map on the primary scenario's
    network, its optimised power fleet as one pie per site (buses at one
    location merged), its lines and links between the sites.
@@ -57,16 +59,20 @@ order:
    bus_carrier the question is about (heat: the heat bus carriers;
    aviation: kerosene for aviation), a power-only study passes none.
 4. fig-dispatch-weeks: source statistics, form area, query {"metric":
-   "energy_balance", "groupby_time": "none", "step": "3h"} grouped by
-   carrier on the primary scenario's network, supply above and withdrawal
-   below a shared time axis; a window of two representative weeks when
-   the lint says the year was thinned.
+   "energy_balance", "groupby": ["carrier"], "filters": {"bus_carrier":
+   the electricity bus carrier, "AC" in pypsa-eur}, "groupby_time":
+   "none", "window": {"start", "end"} of one or two representative
+   weeks} on the primary scenario's network, supply above and withdrawal
+   below a shared time axis in MW; the whole horizon instead takes
+   {"groupby_time": "mean", "step": "W"}, weekly averages. The app refuses
+   an area over more than a thousand snapshots, so a year is never drawn
+   snapshot by snapshot.
 When the prompt carries a request instead, draw that one chart at anchor
 fig-extra: the source whose description fits (cost_treemap for one
 scenario's cost split by sector, conversion_graph for the model's
 structure), else statistics with the metric that answers it and the form
-that fits: stacked_bar faceted by network for system_cost by carrier
-across scenarios (revenues stack below zero), duration_curve for marginal
+that fits: stacked_bar for system_cost by carrier across scenarios, one
+stacked bar per scenario (revenues stack below zero), duration_curve for marginal
 prices sorted over the share of hours (metric prices, one series per
 scenario), line over time for the same prices resampled to days, heatmap
 for a per-snapshot statistic by carrier. Series that compare scenarios

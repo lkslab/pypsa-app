@@ -1369,6 +1369,41 @@ def _manifest_scenarios(
     return results
 
 
+def scenario_network_names(db: Session, run: Run) -> dict[str, str]:
+    """Each scenario's name keyed by the workdir path of its solved network,
+    the first `solved` verify path its manifest entry declares (a bundle's own
+    verify networks lead the profile's, so a method's variant network wins
+    over the base solve it builds on). Empty for any run that is not a
+    bundle run or whose manifest cannot be read.
+
+    The conversion lists those records under the scenario's name, so a study's
+    networks read as its scenarios wherever the app names them.
+    """
+    if run.kind != "bundle" or run.configfile is None:
+        return {}
+    key = bundle_run_key(run.configfile)
+    if key is None:
+        return {}
+    resolved = _resolve_manifest(db, run, key.submission)
+    if isinstance(resolved, Verdict):
+        return {}
+    _project, _session_id, manifest = resolved
+    names: dict[str, str] = {}
+    for entry in _scenario_entries(manifest):
+        name = str(entry.get("name") or DEFAULT_SCENARIO)
+        solved = next(
+            (
+                str(v.get("path", ""))
+                for v in entry.get("verify") or []
+                if isinstance(v, dict) and v.get("stage") == "solved"
+            ),
+            None,
+        )
+        if solved and solved not in names:
+            names[solved] = name
+    return names
+
+
 def bundle_run_submission(db: Session, run: Run) -> BundleRunSubmission | None:
     """The submission a bundle run executes, from its manifest, or None when
     the run is not a bundle run or its manifest cannot be read."""
@@ -1477,6 +1512,7 @@ __all__ = [
     "oracle_run_ids",
     "preview_submission",
     "read_manifest",
+    "scenario_network_names",
     "session_bundle_runs",
     "settle_bundle_run",
     "stage_for",

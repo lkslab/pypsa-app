@@ -74,7 +74,10 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             facets=True,
         ),
         "stacked_bar": FormRule(
-            "Bars with the series stacked.", MAX_NETWORKS, facets=True
+            "Bars with the series stacked; over several networks each network "
+            "is one bar and the groupby splits its stack.",
+            MAX_NETWORKS,
+            facets=True,
         ),
         "line": FormRule("Lines of the statistic.", MAX_NETWORKS, facets=True),
         "area": FormRule("Stacked areas of the statistic.", MAX_NETWORKS, facets=True),

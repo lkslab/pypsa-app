@@ -55,7 +55,7 @@ from pypsa_app.backend.utils.uploads import (
 from pypsa_app.backend.utils.validation import validate_external_url
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from sqlalchemy.orm import Session
 
@@ -320,7 +320,11 @@ def _record_failure(
 
 
 def convert_project_source(
-    project: Project, source_rel: str, *, run: Run | None = None
+    project: Project,
+    source_rel: str,
+    *,
+    run: Run | None = None,
+    names: Mapping[str, str] | None = None,
 ) -> None:
     """Convert one source file into its record next to it, or record why it failed.
 
@@ -328,6 +332,9 @@ def convert_project_source(
     current stat and removes any stale record, so a ready record always matches
     its source. The producing run is stamped only when the file was written
     after the run started, so a source that predates it is not credited to it.
+    `names` maps a source path to the name its record lists under (a bundle
+    run's scenario networks carry their scenario's name); any other record is
+    named after its network or file.
     """
     source = workdir.resolve_workdir_file(project, source_rel)
     try:
@@ -347,6 +354,7 @@ def convert_project_source(
             run_id=run_id,
             display_name=PurePosixPath(source_rel).name,
             replace=True,
+            name=names.get(source_rel) if names else None,
         )
     except (RecordError, OSError) as exc:
         logger.warning(
@@ -381,10 +389,18 @@ def _queue_followups(project: Project, path: str) -> None:
     queue_record_followups(project, path)
 
 
-def convert_due(project: Project, *, run: Run | None = None) -> None:
-    """Convert every source the workdir holds that is new or changed, in place."""
+def convert_due(
+    project: Project,
+    *,
+    run: Run | None = None,
+    names: Mapping[str, str] | None = None,
+) -> None:
+    """Convert every source the workdir holds that is new or changed, in place.
+
+    `names` is passed on to each conversion (see `convert_project_source`).
+    """
     for source in scan_project_networks(project, live=False).to_queue:
-        convert_project_source(project, source.path, run=run)
+        convert_project_source(project, source.path, run=run, names=names)
 
 
 def mark_interrupted(project: Project, source: ScannedSource) -> None:

@@ -771,18 +771,35 @@ def test_a_placed_upload_source_is_invisible_until_published(env) -> None:
     assert [s.path for s in scan_networks(project).sources] == ["networks/up.nc"]
 
 
-def test_the_base_network_of_a_run_is_an_input_not_a_source(env) -> None:
-    """pypsa-eur's `resources/<run>/networks/base.nc` feeds the grid map; the
-    scan never offers it for conversion, while a base.nc elsewhere still is."""
+def test_a_workflows_resources_are_inputs_not_sources(env) -> None:
+    """pypsa-eur's `resources/<run>/networks/` holds the base network the grid
+    map draws and the clustered and composed networks before the solve; the
+    scan offers none of them for conversion, while the same names elsewhere
+    still convert and a result network always does."""
     _, project, root = env
     write_nc(tiny("base"), root / "resources" / "demo" / "networks" / "base.nc")
     write_nc(tiny("base"), root / "networks" / "base.nc")
     write_nc(tiny("composed"), root / "resources" / "demo" / "networks" / "composed.nc")
+    write_nc(tiny("composed"), root / "results" / "demo" / "networks" / "solved.nc")
 
     assert [s.path for s in scan_networks(project).sources] == [
         "networks/base.nc",
-        "resources/demo/networks/composed.nc",
+        "results/demo/networks/solved.nc",
     ]
+
+
+def test_a_source_named_by_its_run_lists_under_that_name(env) -> None:
+    """A bundle run names each scenario's solved network after the scenario
+    (`names`); any other record keeps its network's own name."""
+    app, project, root = env
+    write_nc(tiny("solved"), root / "results" / "s1" / "networks" / "solved.nc")
+    write_nc(tiny("solved"), root / "results" / "s2" / "networks" / "solved.nc")
+
+    store.convert_due(project, names={"results/s1/networks/solved.nc": "hourly-90"})
+
+    by_path = listing(TestClient(app), project)
+    assert by_path["results/s1/networks/solved.record"]["name"] == "hourly-90"
+    assert by_path["results/s2/networks/solved.record"]["name"] == "solved"
 
 
 def test_a_non_dict_stamp_with_an_existing_source_is_not_swept(env) -> None:

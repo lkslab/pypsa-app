@@ -30,6 +30,7 @@ def assign_encoding(
     *,
     facet: str | None = None,
     fold: int | None = None,
+    stacked: bool = False,
 ) -> tuple[pd.DataFrame, Encoding, list[str]]:
     """The frame to draw, its encoding and a `<column>: <value>` note per dropped
     column.
@@ -38,6 +39,11 @@ def assign_encoding(
     time column or the first candidate and the series the next. A `facet`
     column is set aside first, so the rule applies per panel. With `fold`, the
     series beyond the `fold` largest are summed into one `FOLDED` series.
+
+    A `stacked` form stacks its series, and a stack of networks, scenarios or
+    periods adds up nothing: with such a structural column among the
+    candidates it takes x, so each network (scenario, period) is one bar whose
+    stack is the categorical split, and the bars compare.
     """
     data = frame.frame
     if data.empty:
@@ -75,6 +81,11 @@ def assign_encoding(
     data = data.drop(columns=dropped)
 
     x = time[0] if time else None
+    if x is None and stacked:
+        on_x = next((c for c in candidates if c in _STRUCTURAL), None)
+        if on_x is not None:
+            candidates.remove(on_x)
+            x = on_x
     if x is None and candidates:
         x = candidates.pop(0)
     series = candidates.pop(0) if candidates else None

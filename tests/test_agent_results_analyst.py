@@ -567,7 +567,11 @@ def test_the_instructions_name_the_anchors_and_their_sources() -> None:
         "fig-extra",
     ]:
         assert anchor in text
-    assert 'facet "network"' in text
+    assert "stacked_bar" in text
+    assert "one stacked bar per" in text
+    # a year at snapshot resolution is never an area: the window or the step
+    assert '"window"' in text
+    assert '"step": "W"' in text
     assert "capacity_map" in text
     assert "sankey" in text
     assert "energy_balance" in text
