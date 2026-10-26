@@ -25,9 +25,10 @@ from typing import TYPE_CHECKING, Any, TypedDict
 from sqlalchemy import func, select
 
 from pypsa_app.backend.kernel import workdir
-from pypsa_app.backend.models import AgentMessage, MessageStatus
+from pypsa_app.backend.models import AgentMessage
 from pypsa_app.backend.schemas.boards import BoardScope
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
+from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.charts.board import board_slugs
 from pypsa_app.backend.services.charts.ledger import network_ledger
 from pypsa_app.backend.services.networks.info import record_info
@@ -188,15 +189,16 @@ def project_networks(
 
 def last_reply_at(db: Session, session_id: uuid.UUID) -> datetime | None:
     """When the session's latest completed assistant reply ended, None before
-    any did. The turn's own streaming row is excluded by status; a row that
-    never streamed (created complete) counts from its creation."""
+    any did. The turn's own row is excluded by status, queued or streaming
+    (the input is built before the row moves to streaming); a row that never
+    streamed (created complete) counts from its creation."""
     ended = func.coalesce(AgentMessage.completed_at, AgentMessage.created_at)
     return db.scalar(
         select(ended)
         .where(
             AgentMessage.session_id == session_id,
             AgentMessage.role == "assistant",
-            AgentMessage.status != MessageStatus.STREAMING,
+            AgentMessage.status.not_in(OPEN_STATUSES),
         )
         .order_by(ended.desc())
         .limit(1)

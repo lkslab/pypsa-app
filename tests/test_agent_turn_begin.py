@@ -14,7 +14,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent import llm
+from pypsa_app.backend.services.agent import llm, turn_begin
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from tests.helpers.agent import seed_turn
@@ -71,6 +71,29 @@ def test_a_queued_turn_returns_its_input_and_reads_streaming(
     row = _row(engine_db, message)
     assert row.status == MessageStatus.STREAMING
     assert not _job_done(engine_db, message)
+
+
+def test_the_input_is_built_before_the_row_leaves_queued(
+    engine_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Building the input lists the project's records from disk, which can
+    take tens of seconds; under SQLite the move to STREAMING would hold the
+    one write lock for all of it and starve the worker's own heartbeat."""
+    _ready(engine_db, monkeypatch)
+    message = _queued(engine_db)
+    seen: list[MessageStatus] = []
+    real = turn_begin.build_turn_input
+
+    def spying(db: Session, row: AgentMessage) -> TurnInput:
+        seen.append(db.get(AgentMessage, row.id).status)
+        return real(db, row)
+
+    monkeypatch.setattr(turn_begin, "build_turn_input", spying)
+
+    assert isinstance(begin_turn(message.id), TurnInput)
+
+    assert seen == [MessageStatus.QUEUED]
+    assert _row(engine_db, message).status == MessageStatus.STREAMING
 
 
 def test_a_streaming_turn_is_interrupted_with_its_parts_kept(

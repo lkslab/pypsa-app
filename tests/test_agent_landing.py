@@ -106,12 +106,15 @@ def test_landing_state_marks_networks_added_since_the_last_reply(
         n["new_since_reply"] for n in landing_state(db, project, session.id).networks
     ] == [False]
 
-    # The turn's own streaming row never counts as a reply.
-    db.add(
-        AgentMessage(
-            session_id=session.id, role="assistant", parts={}, status="streaming"
-        )
+    # The turn's own row never counts as a reply: queued while its input is
+    # built, streaming once it runs (one open row per session).
+    own = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="queued"
     )
+    db.add(own)
+    db.commit()
+    assert last_reply_at(db, session.id) is None
+    own.status = "streaming"
     db.commit()
     assert last_reply_at(db, session.id) is None
 

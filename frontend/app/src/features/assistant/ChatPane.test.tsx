@@ -580,7 +580,7 @@ describe("ChatPane live turn", () => {
     )
     setup({ messages: [userMessage("hi"), streamingMessage] })
 
-    expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
+    expect(await screen.findByText(/interrupted before it finished/i)).toBeTruthy()
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
   })
 
@@ -608,7 +608,7 @@ describe("ChatPane live turn", () => {
     await waitFor(() => expect(messageGets()).toBeGreaterThan(before))
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
     expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy()
-    expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
+    expect(await screen.findByText(/interrupted before it finished/i)).toBeTruthy()
   })
 })
 
@@ -681,7 +681,7 @@ describe("ChatPane persisted turn states", () => {
       ],
     })
 
-    expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
+    expect(await screen.findByText(/interrupted before it finished/i)).toBeTruthy()
     await userEvent.click(screen.getByRole("button", { name: /retry/i }))
 
     await waitFor(() => expect(http.requests.some(isRegenerate("m2"))).toBe(true))

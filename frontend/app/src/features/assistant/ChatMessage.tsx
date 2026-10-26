@@ -176,7 +176,7 @@ function AssistantMessage({
         {view.status === "interrupted" && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Unplug className="size-3.5 shrink-0" />
-            Interrupted by a server restart
+            Interrupted before it finished
             {onRegenerate && (
               <Button variant="outline" size="xs" onClick={onRegenerate}>
                 <RotateCw />

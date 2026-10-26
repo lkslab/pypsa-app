@@ -50,7 +50,8 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
 
     None when there is nothing to run, a re-claimed STREAMING row being settled
     interrupted. A QUEUED row that cannot run settles ERROR and returns
-    ``TurnRefused``, otherwise the row moves to STREAMING and the input returns.
+    ``TurnRefused``, otherwise the input is built and the row then moves to
+    STREAMING, in that order (see the note below), and the input returns.
     """
     with new_session() as db:
         row = db.get(AgentMessage, message_id)
@@ -72,6 +73,19 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
         except DomainError as e:
             return _refuse(db, message_id, e.detail)
 
+        # The input is built while the row is still QUEUED: it lists the
+        # project's records from disk, which grows with the project (tens of
+        # seconds at a few dozen records), and under SQLite a write already
+        # issued would hold the database's one write lock for that long,
+        # starving the lease renewals and the instance heartbeat until the
+        # reaper read the stalled heartbeat as a dead worker and interrupted
+        # this very turn. The move to STREAMING is the transaction's first
+        # write, so the lock is held for the monitor claim and the commit only.
+        try:
+            turn = build_turn_input(db, row)
+        except DomainError as e:
+            db.rollback()
+            return _refuse(db, message_id, e.detail)
         moved = cast(
             "CursorResult[Any]",
             db.execute(
@@ -87,11 +101,5 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
         if not moved.rowcount:
             db.rollback()
             return None
-        db.refresh(row)
-        try:
-            turn = build_turn_input(db, row)
-        except DomainError as e:
-            db.rollback()
-            return _refuse(db, message_id, e.detail)
         db.commit()
         return turn
