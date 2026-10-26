@@ -27,8 +27,7 @@ from pypsa_app.backend.services.runs.backends_file import (
     SlurmSshBackendSpec,
 )
 from pypsa_app.backend.services.runs.compute import compute_backend_for
-from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
-from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
+from pypsa_app.backend.services.runs.compute.adapter import ComputeAdapter
 from pypsa_app.backend.settings import settings
 
 
@@ -172,7 +171,7 @@ def test_is_local_backend_true_only_for_the_local_type(
 def test_compute_backend_for_local_returns_the_local_adapter() -> None:
     row = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=True)
 
-    assert isinstance(compute_backend_for(row), LocalComputeBackend)
+    assert isinstance(compute_backend_for(row), ComputeAdapter)
 
 
 def test_compute_backend_for_refuses_an_inactive_row_with_503() -> None:
@@ -216,7 +215,7 @@ backends:
 
     backend = compute_backend_for(row)
 
-    assert isinstance(backend, SlurmSshComputeBackend)
+    assert isinstance(backend, ComputeAdapter)
 
 
 # --- load_configured_backends ---------------------------------------------------

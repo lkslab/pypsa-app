@@ -5,8 +5,8 @@ assembled. It captures the run's pid and exit code into the control
 directory, then probes for the logger plugin (installed alongside the wrapper
 under `<control_dir>/plugin`) as a hard gate, failing the run with
 `REASON_LOGGER_UNAVAILABLE` before snakemake starts. Every `pixi run` here is
-`--no-install`. Without a `setup_script` (the local backends) a default
-`pixi install` runs before the probe, failing with `REASON_PIXI_INSTALL_FAILED`.
+`--no-install`. Without an `env_manifest` a default `pixi install` runs before
+the probe, failing with `REASON_PIXI_INSTALL_FAILED`.
 `--rerun-incomplete` is always appended after the caller's own
 `snakemake_args`, runner-owned the same way `--cache` is, so a cancelled run's
 `.snakemake/incomplete` markers never block the next one. With `cache_dir`
@@ -28,6 +28,7 @@ taking it down first. Its mtime is what a backend reads as the liveness signal.
 
 from __future__ import annotations
 
+import posixpath
 import shlex
 import textwrap
 
@@ -47,6 +48,7 @@ from runner.control import (
     REASON_FILE,
 )
 
+ENV_LINE = "[pypsa-app] environment {manifest_dir}"
 PLUGIN_NAME = "pypsa-app"
 PLUGIN_MODULE = "snakemake_logger_plugin_pypsa_app"
 
@@ -70,7 +72,6 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     job_id: str,
     heartbeat_interval: int,
     cache_dir: str | None = None,
-    setup_script: str | None = None,
     env_manifest: str | None = None,
 ) -> str:
     """Build the run's `run.sh` wrapper script.
@@ -96,20 +97,10 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     exit status can ever overwrite it, and both happen before the exit-code
     file is written (still the script's last write).
 
-    `setup_script` is an optional bash fragment run as a function in the
-    workdir before any `pixi` invocation, output going to the console log. On
-    failure it writes its reason to `$CTL/reason` and `return`s non-zero, so
-    the wrapper still stops the heartbeat and writes the exit-code file. It
-    must never call `exit`, which would skip both. Without a `setup_script`
-    a default `pixi install` (not `--locked`, so a moved lock re-syncs) runs
-    in its place. `env_manifest` (a pre-installed shared env) replaces the
-    install block with `pixi run --manifest-path` and excludes `setup_script`,
-    raising `ValueError`. The plugin probe follows,
-    and a failed install or probe writes its reason file and exits 1.
+    Without `env_manifest` a plain `pixi install` runs before the plugin probe.
+    With it, a pre-installed shared env replaces the install and `ENV_LINE` is
+    echoed to the console log. A failed install or probe writes its reason and exits 1.
     """
-    if env_manifest is not None and setup_script is not None:
-        msg = "env_manifest and setup_script are mutually exclusive"
-        raise ValueError(msg)
     pixi = shlex.quote(pixi_path)
     pixi_run = (
         '"${PIXI_RUN[@]}"' if env_manifest is not None else f"{pixi} run --no-install"
@@ -132,22 +123,12 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
             f"    exit {code}\n"
         )
 
-    setup_exit = '"$SETUP_EXIT"'
     if env_manifest is not None:
+        env_line = ENV_LINE.format(manifest_dir=posixpath.dirname(env_manifest))
         setup_block = (
             f"PIXI_RUN=({pixi} run --manifest-path {shlex.quote(env_manifest)} "
             "--no-install)\n"
-        )
-    elif setup_script is not None:
-        setup_block = (
-            "pypsa_app_setup() {\n"
-            f"{textwrap.indent(setup_script.rstrip(chr(10)), '    ')}\n"
-            "}\n"
-            f'pypsa_app_setup >> "$CTL/{CONSOLE_LOG}" 2>&1\n'
-            "SETUP_EXIT=$?\n"
-            'if [ "$SETUP_EXIT" -ne 0 ]; then\n'
-            f"{fail_and_exit(setup_exit)}"
-            "fi\n"
+            f'echo {shlex.quote(env_line)} >> "$CTL/{CONSOLE_LOG}"\n'
         )
     else:
         setup_block = (

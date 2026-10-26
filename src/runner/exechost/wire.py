@@ -9,7 +9,7 @@ from runner.backend import (
     RunnerBusyError,
     WorkdirBusyError,
 )
-from runner.envstore import EnvInstallError, NoLockfileError
+from runner.envstore import EnvBusyError, EnvInstallError, NoLockfileError
 from runner.percall.executor import (
     ExecutorError,
     JobClass,
@@ -71,6 +71,7 @@ ERROR_STATUS: dict[type[Exception], int] = {
     PathOutsideRootError: 403,
     WorkdirReadonlyError: 403,
     NoLockfileError: 400,
+    EnvBusyError: 503,
     EnvInstallError: 400,
     ExecutorError: 400,
 }

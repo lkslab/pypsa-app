@@ -51,7 +51,7 @@ binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` f
 | `key_path` | no | Private key file used to authenticate. Absent, ssh's own config and default known_hosts decide, under `BatchMode`. A leading `~` expands on the app host, alongside `${VAR}`. |
 | `known_hosts` | no | A `known_hosts` file the connection is verified against (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection rather than prompting or trusting it. The hostname recorded in this file must match `host` exactly, since that is the name ssh looks up in it (for an ssh config alias, its `HostName`, see Local mode). Absent, ssh's own config and default known_hosts decide, under `BatchMode`. A leading `~` expands on the app host, alongside `${VAR}`. |
 | `remote_root` | no (default `~/pypsa-app`) | Directory on the login node under which each project workdir is mirrored, one subdirectory per workdir named `<basename>-<8 hex digest of the hub path>`, so two checkouts sharing a name never collide and a directory registered again at the same path reuses its mirror. A moved directory gets a fresh mirror, and the app never prunes the old one. An absolute path writable by the cluster account, or one starting with `~`: `~` is resolved once against the login node's home, and every command the app sends then quotes the resolved path. A relative path fails the file load. |
-| `pixi_cache_dir` | no | Package cache for the install job. Absent, `<remote_root>/.cache/pixi`, on the same filesystem as the mirrors so pixi hardlinks packages into each environment. Override it only when that filesystem misbehaves with pixi's cache file locks. Absolute or `~`-rooted like `remote_root`. |
+| `pixi_cache_dir` | no | Package cache for the install job. Absent, `<remote_root>/.cache/pixi`, on the same filesystem as the env store so pixi hardlinks packages into each environment. Override it only when that filesystem misbehaves with pixi's cache file locks. Absolute or `~`-rooted like `remote_root`. |
 | `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments merged with the run's own. Sticky flags (`--set-resources`, `--set-threads`, `--set-scatter`, `--set-resource-scopes`, `--config`) merge per key, the run's value winning; everything else is passed through in order, the backend's ahead of the run's, after `--profile <name>`. The backend never injects `--executor slurm`, `--jobs N` or a partition or account itself; those come from the profile. A destructive or state-faking flag (`--unlock`, `--delete-*-output`, `--cleanup-*`, `--touch`, `--dry-run`, `--directory`) fails the file load; `--profile`, `--workflow-profile`, `--executor`, `--configfile` and `--logger`, which a run request may not carry, stay the backend's to set here. |
 | `profile` | no (default `slurm`) | Name of the Snakemake profile on the cluster account, passed to Snakemake as `--profile <name>`. Resolved on the login node as `~/.config/snakemake/<name>` (honouring `XDG_CONFIG_HOME`), then `/etc/xdg/snakemake/<name>`; the first directory holding a `config.v8+.yaml` or `config.yaml` wins, `config.v8+.yaml` first as Snakemake 8 does. A profile shipped in the workflow goes through `snakemake_args: ["--workflow-profile", ...]` instead. See Snakemake profile below. |
 | `default` | no (default `false`) | Marks the backend a run lands on when the request names none, on at most one entry. Without it, a run with several non-local backends must name one (see Choosing a backend from chat). |
@@ -111,63 +111,69 @@ list entirely, including its other keys. The app merges only its own two layers 
 
 ### Environment bootstrap
 
-The cluster account needs no pixi. Each run's setup step, in the same wrapper script that
-launches Snakemake, makes the environment ready first:
+The cluster account needs no pixi. A `slurm-ssh` backend is a `SlurmSshTransport`
+(`src/runner/transports/slurm_ssh.py`, over one ssh session) under the same `ShellBackend` the
+local runtimes use, so `create` runs one sequence and the environment is made ready there, before
+the job starts:
 
-1. **pixi.** The binary lives at `<remote_root>/.pixi/bin/pixi`, pinned to the same version
-   as the app's Docker image. When it is missing or reports a different version, it is
-   downloaded from the pixi GitHub release (`curl` to a temp file, then `tar`, no thread pool) for
-   the node's architecture (`x86_64` or `aarch64`), so a version bump in the app replaces
-   it on the next run.
-2. **Lockfile.** The workflow must ship a `pixi.lock`; the backend installs from the
-   lockfile only.
-3. **Environment.** `pixi install --locked` runs as a Slurm job, inside
-   `srun --ntasks=1 --cpus-per-task=2 --time=60 --job-name=pypsa-app-env`, on the
-   profile's partition and account. It is skipped while the marker
-   `.pypsa-app/env-lock.sha256` in the mirror holds the hash of `pixi.lock` and the
-   manifests (`pixi.toml`, `pyproject.toml`) and `.pixi/envs` exists.
-4. **Readiness barrier.** After a fresh install, the login node runs
-   `pixi run python -c pass` until it succeeds, every 5 seconds for at most 90 seconds
-   (18 attempts), and only then writes the marker. The install job writes the environment
-   from a compute node, and a parallel filesystem (BeeGFS on zecm) can take a moment to
-   show it to the login node. If the window runs out, the marker stays unwritten, so the
-   next run reinstalls instead of warm-starting into a broken environment.
+1. **Home probe.** Under the default `~/pypsa-app` root, the first ssh call of a backend is
+   `printf %s "$HOME"` on the login node, once per transport, to resolve the `~`. When it prints
+   nothing the run fails with `could not resolve the home directory on <host>`.
+2. **Push.** The workdir goes onto its mirror (see Sync excludes below).
+3. **Profile lookup.** The Snakemake profile is resolved on the login node, so a missing profile
+   fails the run before anything is installed.
+4. **pixi version check.** The binary lives at `<remote_root>/.pixi/bin/pixi`, pinned to the same
+   version as the app's Docker image. When it is missing or reports a different version, it is
+   downloaded from the pixi GitHub release (`curl` to a temp file, then `tar`) for the node's
+   architecture (`x86_64` or `aarch64`), so a version bump in the app replaces it on the next run.
+5. **Env store.** The workflow must ship a `pixi.lock`; environments install from the lockfile
+   only. Each distinct lockfile-and-manifest hash gets one directory,
+   `<remote_root>/envs/<hash>`, shared by every mirror and run with that hash. A `ready` file in
+   it marks a finished install, and a run that finds it skips the install.
+6. **Install.** Otherwise the run takes the lock by `mkdir` of `<remote_root>/envs/<hash>.lock`
+   and stamps it with an owner token. The waiters poll until the `ready` file appears. The lock
+   holder copies the lock files into the env directory and runs
+   `pixi install --locked` as a Slurm job, inside
+   `srun --ntasks=1 --cpus-per-task=2 --time=60 --job-name=pypsa-app-env`, on the profile's
+   partition and account, under a remote `timeout` so an expired install is killed on the cluster
+   and not only on the local ssh end. It writes `ready` only while its token still owns the lock.
+   A lock older than the install deadline is reclaimed atomically by one waiter, and a failed
+   install removes its half-built env directory. A failed install reports one short reason
+   (`pixi install --locked failed for the workflow environment (exit N)` or `(timed out after N s)`)
+   and logs the pixi output tail. A lock that stays held past the deadline, or is reclaimed
+   mid-install, and an ssh failure during the pixi bootstrap are transient and retried; a
+   symlinked lock file, a missing `pixi.lock`, a failed bootstrap command and a failed or
+   timed-out install fail the run.
+7. **Control files.** The git state, the logger plugin, the optional configfile and the wrapper
+   script are written onto the mirror, under its `.pypsa-app/` control directory.
+8. **Detach.** The wrapper starts under `setsid`, in the mirror.
 
 The install is a job because a warm `pixi install` spawns enough threads to hit the login
-node's per-user task cap (`TasksMax=500` on zecm) and crash. The install itself only runs
-inside `srun`; the barrier's validating `pixi run` (no `--no-install`) is the one call allowed
-to revalidate the env from the login node.
+node's per-user task cap (`TasksMax=500` on zecm) and crash. Every `pixi run` in the wrapper
+passes `--no-install` against `<remote_root>/envs/<hash>`, so nothing after the install step
+mutates the environment. A remote environment mutated by hand is outside the contract.
 
-Warm-start runs skip revalidation: every later `pixi run` in the wrapper passes
-`--no-install`, and the barrier never runs when the marker matches. A remote environment
-mutated by hand is outside the contract.
-
-The install job points `PIXI_CACHE_DIR` at `<remote_root>/.cache/pixi`, which the job
-creates before `pixi install` runs. Slurm gives each job an empty `/tmp`, so a node-local
+The install job points `PIXI_CACHE_DIR` at `<remote_root>/.cache/pixi`, which `create` makes
+before `pixi install` runs. Slurm gives each job an empty `/tmp`, so a node-local
 cache would be downloaded afresh on every install. The cache also has to share a
-filesystem with the mirrors, or pixi copies packages into each environment instead of
+filesystem with the env store, or pixi copies packages into each environment instead of
 hardlinking them. `pixi_cache_dir` overrides the path for a shared filesystem whose file
-locks misbehave with pixi's cache. A reinstall removes the old `.pixi/envs` first, so a
-hardlinked environment replaces a copied one.
+locks misbehave with pixi's cache.
 
-The run log carries these lines:
+The run log carries one line for the environment, from the wrapper:
 
 ```
-[pypsa-app] installing pixi <version> to <remote_root>/.pixi/bin/pixi
-[pypsa-app] pixi <version> ready at <remote_root>/.pixi/bin/pixi
-[pypsa-app] installing the environment from the lockfile as a Slurm job
-[pypsa-app] checking the installed environment is usable from the login node
-[pypsa-app] environment matches the lockfile, skipping install
+[pypsa-app] environment <remote_root>/envs/<hash>
 ```
 
-The first appears only when pixi is downloaded. The install line and the last line are
-alternatives, and the check line follows the install line. A setup
-failure ends the run as failed with one of these reasons:
+A setup failure raises at `create` and ends the run as failed with one of these reasons:
 
-- `pixi <version> could not be installed under the cluster account (see the run log)`
+- `pixi <version> could not be installed under the cluster account`
 - `the workflow has no pixi.lock; environments are installed from the lockfile only`
-- `pixi install --locked exited with code <n> in the environment install job (see the run log)`
-- `the freshly installed environment was not usable from the login node within <n> seconds after the install job (see the run log)`
+- `pixi install --locked failed for the workflow environment (exit <n>): <output tail>`
+- `pixi install --locked failed for the workflow environment (timed out after <n> s)`
+- `the environment install lock was reclaimed by another install`
+- `another install of this environment did not finish in time`
 
 ### Sync excludes, both directions
 

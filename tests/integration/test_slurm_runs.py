@@ -7,6 +7,7 @@ submission through the executor plugin, remote console/event tailing back
 over ssh, and `collect` pulling results home, including after a cancel.
 """
 
+import re
 import time
 from typing import Any
 
@@ -30,6 +31,19 @@ from tests.integration.conftest import (
 # parameter name alone, no import needed or possible without shadowing it.
 
 pytestmark = pytest.mark.slurm
+
+
+# The shared env store lives under remote_root (compose/backends.slurm.yaml).
+_ENV_LINE_RE = re.compile(
+    r"^\[pypsa-app\] environment (/scratch/pypsa-app/envs/[0-9a-f]+)$", re.MULTILINE
+)
+
+
+def _environment_line(log: str) -> str:
+    """The run's `[pypsa-app] environment <remote_root>/envs/<hash>` line."""
+    found = _ENV_LINE_RE.search(log)
+    assert found, log[-2000:]
+    return found.group(0)
 
 
 def test_round_trip_and_rerun_are_both_clean(
@@ -59,11 +73,9 @@ def test_round_trip_and_rerun_are_both_clean(
     assert body["pull"] == ["/results/**", "/logs/**"], body
     assert body["keep"] == ["/benchmarks/", "/.snakemake/"], body
 
-    # "installing pixi" is not asserted: a warm stack already holds the binary.
     first_logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
     assert first_logs.status_code == 200, first_logs.text
-    assert "ready at" in first_logs.text, first_logs.text[-2000:]
-    assert "installing the environment" in first_logs.text, first_logs.text[-2000:]
+    env_line = _environment_line(first_logs.text)
 
     missing = f"missing job counts on a completed run: {body}"
     assert body["total_job_count"] is not None, missing
@@ -125,10 +137,34 @@ def test_round_trip_and_rerun_are_both_clean(
     # Nothing to be done also proves the kept benchmarks/ and .snakemake/
     # survived the second push's --delete.
     assert "Nothing to be done" in logs.text, logs.text[-2000:]
-    # The workdir is already installed, so the rerun skips the install job.
-    assert "skipping install" in logs.text, logs.text[-2000:]
-    assert "ready at" in logs.text, logs.text[-2000:]
-    assert "installing the environment" not in logs.text, logs.text[-2000:]
+    # The same lockfile resolves to the same shared environment on the rerun.
+    assert _environment_line(logs.text) == env_line, logs.text[-2000:]
+
+
+def test_a_second_project_of_the_same_workflow_shares_the_environment(
+    api: httpx.Client, project: dict[str, Any], slurm_backend_id: str
+) -> None:
+    """The env store is keyed by lockfile content, so a second project reuses it."""
+    ensure_workflow(api, project)
+    first = submit_run(api, project, slurm_backend_id, "config/config.yaml")
+    assert poll_run(api, first["id"], until=TERMINAL, timeout=RUN_TIMEOUT) == (
+        "COMPLETED"
+    )
+    first_logs = api.get(f"/api/v1/runs/{first['id']}/logs", params={"format": "text"})
+    env_line = _environment_line(first_logs.text)
+
+    created = api.post("/api/v1/projects/", json={"name": f"{project['name']}-second"})
+    assert created.status_code == 201, created.text
+    second_project = created.json()
+    try:
+        ensure_workflow(api, second_project)
+        second = submit_run(api, second_project, slurm_backend_id, "config/config.yaml")
+        status = poll_run(api, second["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
+        assert status == "COMPLETED", status
+        logs = api.get(f"/api/v1/runs/{second['id']}/logs", params={"format": "text"})
+        assert _environment_line(logs.text) == env_line, logs.text[-2000:]
+    finally:
+        api.delete(f"/api/v1/projects/{second_project['id']}")
 
 
 def test_failed_job_carries_the_rule_log_tail_from_the_mirror(

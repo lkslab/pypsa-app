@@ -1,4 +1,7 @@
-"""`ComputeBackend` over runner's `JobSurface`.
+"""`ComputeBackend` over any `JobSurface` plus a `Mirror`.
+
+The jobs surface is the exec-host client, the in-process shell, or a shell over a
+mirroring transport.
 
 The only module under `pypsa_app` allowed to import runner's forbidden internals.
 """
@@ -14,9 +17,11 @@ from pypsa_app.backend.errors import (
     ConflictError,
     NotFoundError,
     UnavailableError,
+    UnprocessableError,
 )
 from pypsa_app.backend.services.runs.compute import (
     BackendBusyError,
+    ProfileError,
     require_valid_job_id,
     require_valid_workdir,
 )
@@ -28,10 +33,12 @@ from runner.backend import (
     LaunchError,
     LocalRunsDisabledError,
     RunnerBusyError,
+    ShellBackend,
     WorkdirBusyError,
     build_backend,
 )
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
+from runner.envstore import EnvBusyError, EnvInstallError, NoLockfileError
 from runner.exechost.client import ExecHostClient
 from runner.models import HealthResponse
 from runner.percall.executor import ExecutorError, VmBusyError
@@ -42,7 +49,12 @@ from runner.vmhost import VmHostError, VmImageError
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from pypsa_app.backend.services.runs.compute import CollectResult, Mirror
+    from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
+    from pypsa_app.backend.services.runs.compute import (
+        CollectResult,
+        ComputeBackend,
+        Mirror,
+    )
     from pypsa_app.backend.settings import Settings
     from runner.control import Stream
     from runner.envstore import EnvRef
@@ -52,8 +64,14 @@ if TYPE_CHECKING:
         TailResponse,
     )
     from runner.protocols import JobSurface
+    from runner.transports.slurm_ssh import SlurmSshTransport
 
-__all__ = ["LocalComputeBackend", "runner_config_from_settings"]
+__all__ = [
+    "ComputeAdapter",
+    "runner_config_from_settings",
+    "slurm_backend",
+    "slurm_runner_config",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -70,14 +88,30 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
     )
 
 
+def slurm_runner_config(spec: SlurmSshBackendSpec) -> RunnerConfig:
+    """Runner's config for a `slurm-ssh` backend, its state under the remote root."""
+    return RunnerConfig(
+        local_runtime="slurm",
+        pixi_path=f"{spec.remote_root}/.pixi/bin/pixi",
+        cache_dir=f"{spec.remote_root}/.cache",
+        # Client args come after these, so an explicit --cores wins.
+        default_snakemake_args=["--profile", spec.profile, *spec.snakemake_args],
+    )
+
+
+def slurm_backend(
+    transport: SlurmSshTransport, spec: SlurmSshBackendSpec
+) -> ComputeBackend:
+    """The `ComputeBackend` for a `slurm-ssh` spec, the transport also its `Mirror`."""
+    shell = ShellBackend(transport, slurm_runner_config(spec), envs=transport)
+    return ComputeAdapter(shell, mirror=transport)
+
+
 @contextmanager
 def _map_errors() -> Iterator[None]:
     """Translate runner's own exceptions to the error kinds.
 
-    A `ValueError` here is a runner-side failure such as a corrupt control file,
-    since `job_id` and `workdir` are validated before this is entered. Busy
-    errors become `BackendBusyError` so `run_job.launch` can poll, and the rest
-    of the unavailable cases are retried there as `UnavailableError`.
+    A `ValueError` here is a runner-side failure such as a corrupt control file.
     `VmHostError` and `VmImageError` can name a filesystem path, so they are
     logged at WARNING and replaced by a fixed client-facing detail.
     """
@@ -101,11 +135,16 @@ def _map_errors() -> Iterator[None]:
         raise BackendBusyError(str(exc)) from exc
     except TransportError as exc:
         raise UnavailableError(str(exc)) from exc
+    except EnvBusyError as exc:
+        raise UnavailableError(str(exc)) from exc
+    except (ProfileError, NoLockfileError, EnvInstallError) as exc:
+        # Refusals a retry cannot fix, their detail is the run's reason.
+        raise UnprocessableError(str(exc)) from exc
     except (ValueError, ExecutorError) as exc:
         raise UnavailableError(str(exc)) from exc
 
 
-class LocalComputeBackend:
+class ComputeAdapter:
     """`ComputeBackend` over a `JobSurface` and a `Mirror`.
 
     Starts the shell on the first verb, which probes the exec host's `/health`.
@@ -118,7 +157,7 @@ class LocalComputeBackend:
         self._started = False
 
     @classmethod
-    def from_settings(cls) -> LocalComputeBackend:
+    def from_settings(cls) -> ComputeAdapter:
         """Build over the exec host when `EXEC_HOST_URL` is set, else in process."""
         if settings.exec_host_url:
             secret = settings.exec_host_secret
@@ -146,10 +185,7 @@ class LocalComputeBackend:
         self._started = True
 
     async def stop(self) -> None:
-        """Stop the shell, also after a failed or in-flight start.
-
-        Every shell tolerates a stop without a start, so this always calls it.
-        """
+        """Stop the shell, also after a failed or in-flight start."""
         task, self._start_task = self._start_task, None
         self._started = False
         if task is not None:
@@ -212,10 +248,7 @@ class LocalComputeBackend:
             await self._shell.delete(job_id, workdir)
 
     async def health(self) -> HealthResponse:
-        """The surface's health payload, `degraded` when it cannot be reached.
-
-        Never raises.
-        """
+        """The surface's health payload, `degraded` when unreachable, never raises."""
         try:
             await self.start()
             return await self._shell.health()
@@ -231,12 +264,15 @@ class LocalComputeBackend:
     async def collect(
         self, job_id: str, workdir: str, pull: list[str] | None
     ) -> CollectResult:
-        return await self._mirror.collect(job_id, workdir, pull)
+        with _map_errors():
+            return await self._mirror.collect(job_id, workdir, pull)
 
     async def workdir_relative(self, workdir: str, path: str) -> str | None:
-        return await self._mirror.workdir_relative(workdir, path)
+        with _map_errors():
+            return await self._mirror.workdir_relative(workdir, path)
 
     async def read_workdir_tail(
         self, workdir: str, path: str, limit: int
     ) -> str | None:
-        return await self._mirror.read_workdir_tail(workdir, path, limit)
+        with _map_errors():
+            return await self._mirror.read_workdir_tail(workdir, path, limit)

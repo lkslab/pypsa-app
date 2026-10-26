@@ -30,7 +30,12 @@ from pypsa_app.backend.services.runs.backends_file import (
     SlurmSshBackendSpec,
     load_backends_file,
 )
-from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
+from pypsa_app.backend.services.runs.compute import (
+    ProfileError,
+    resolve_profile,
+    slurm_transport,
+)
+from pypsa_app.backend.services.runs.compute.adapter import slurm_backend
 from pypsa_app.backend.settings import settings
 
 __all__ = ["AddBackendResult", "add_backend"]
@@ -95,18 +100,19 @@ async def add_backend(
         )
         raise ConflictError(msg)
 
-    backend = SlurmSshComputeBackend.from_spec(spec)
+    transport = slurm_transport(spec)
+    backend = slurm_backend(transport, spec)
     health = await backend.health()
     if health.status != "ok":
-        step = f"ssh {alias}" if not health.transport else f"sinfo on {alias}"
-        msg = f"{step} failed: {health.detail}"
+        # The transport's probe answers one detail for ssh and for sinfo alike.
+        msg = f"ssh or sinfo on {alias} failed: {health.detail}"
         raise UnprocessableError(msg)
 
     profile_hint: str | None = None
     try:
-        await backend.resolve_profile()
-    except UnprocessableError as exc:
-        profile_hint = exc.detail
+        await resolve_profile(transport)
+    except ProfileError as exc:
+        profile_hint = str(exc)
 
     entry: dict[str, str] = {"name": name, "type": "slurm-ssh", "host": alias}
     if remote_root is not None:

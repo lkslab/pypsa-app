@@ -1,7 +1,7 @@
 """runner's one config model.
 
 `RunnerConfig` is a plain `pydantic.BaseModel`: the app builds one from its
-own `Settings` fields (see `compute/local.py`'s `runner_config_from_settings`),
+own `Settings` fields (see `compute/adapter.py`'s `runner_config_from_settings`),
 so the library carries no env or YAML loading of its own. Every VM host
 knob (image, sizing, shared caches) lives on `vm`, a `runner.settings.VmSettings`
 instance the app builds from its own `VM_*` env, not duplicated here.
@@ -34,7 +34,8 @@ class RunnerConfig(BaseModel):
         description=(
             "The confinement a run executes under: 'disabled' refuses to "
             "launch runs at all, 'unsafe-process' runs them unconfined on "
-            "this machine, 'microvm' runs them in an ephemeral microVM."
+            "this machine, 'microvm' runs them in an ephemeral microVM, "
+            "'slurm' hands them to a SlurmSshTransport built by the caller."
         ),
     )
     pixi_path: str = Field(default="pixi", description="Path to the `pixi` binary.")
@@ -58,8 +59,9 @@ class RunnerConfig(BaseModel):
     cache_dir: str | None = Field(
         default=None,
         description=(
-            "Absolute path to Snakemake's shared output cache and local "
-            "storage prefix. Unset disables the shared cache."
+            "Absolute path to Snakemake's shared output cache and local storage "
+            "prefix, `~`-rooted only when `local_runtime` is `slurm`. Unset "
+            "disables the shared cache."
         ),
     )
     max_vms: int = Field(
@@ -87,17 +89,14 @@ class RunnerConfig(BaseModel):
         if (
             self.cache_dir is not None
             and not PurePosixPath(self.cache_dir).is_absolute()
+            and not (
+                self.local_runtime == "slurm"
+                and (self.cache_dir == "~" or self.cache_dir.startswith("~/"))
+            )
         ):
-            msg = "cache_dir must be an absolute path"
-            raise ValueError(msg)
-        return self
-
-    @model_validator(mode="after")
-    def _reject_slurm_as_local_runtime(self) -> RunnerConfig:
-        if self.local_runtime == "slurm":
             msg = (
-                "local_runtime cannot be 'slurm': slurm-ssh is a compute "
-                "backend, not a runner runtime"
+                "cache_dir must be an absolute path "
+                "(or ~-rooted when local_runtime is 'slurm')"
             )
             raise ValueError(msg)
         return self

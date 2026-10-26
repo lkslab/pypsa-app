@@ -10,8 +10,9 @@ directory itself.
 
 from __future__ import annotations
 
+import posixpath
 import re
-from pathlib import PurePosixPath
+from pathlib import PurePath, PurePosixPath
 from typing import Literal
 
 APP_DIR = ".pypsa-app"
@@ -61,3 +62,27 @@ def control_dir(workdir: str, job_id: str) -> PurePosixPath:
 def control_file(workdir: str, job_id: str, name: str) -> PurePosixPath:
     """One named file inside a run's control directory."""
     return control_dir(workdir, job_id) / name
+
+
+def split_app_path(path: str) -> tuple[str, str] | None:
+    """`path` split at its last `.pypsa-app` segment into `(workdir, rel)`.
+
+    `rel` starts with `APP_DIR`. `None` when no segment is `.pypsa-app`.
+    """
+    parts = PurePosixPath(path).parts
+    for i in range(len(parts) - 1, -1, -1):
+        if parts[i] == APP_DIR:
+            workdir = str(PurePosixPath(*parts[:i])) if i else ""
+            return workdir, "/".join(parts[i:])
+    return None
+
+
+def contained_path(root: str, path: str) -> str | None:
+    """`path` resolved lexically against `root`, `None` if it leaves the root."""
+    if ".." in PurePath(path).parts:
+        return None
+    root = posixpath.normpath(root)
+    resolved = posixpath.normpath(posixpath.join(root, path))
+    if resolved != root and not resolved.startswith(root.rstrip("/") + "/"):
+        return None
+    return resolved

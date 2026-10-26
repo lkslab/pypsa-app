@@ -7,8 +7,10 @@ import pytest
 from runner.control import (
     APP_DIR,
     RUNS_DIR,
+    contained_path,
     control_dir,
     control_file,
+    split_app_path,
     validate_job_id,
 )
 
@@ -61,3 +63,28 @@ class TestControlFile:
     def test_rejects_invalid_job_id(self):
         with pytest.raises(ValueError, match="invalid job id"):
             control_file("/work/project", "a/b", "run.sh")
+
+
+class TestSplitAppPath:
+    def test_splits_at_the_app_dir(self):
+        assert split_app_path(
+            "/home/u/.pypsa-app/projects/x/.pypsa-app/runs/j/run.sh"
+        ) == ("/home/u/.pypsa-app/projects/x", ".pypsa-app/runs/j/run.sh")
+
+    def test_a_workdir_itself_is_none(self):
+        assert split_app_path("/work/project") is None
+
+    def test_the_app_dir_alone_splits_to_an_empty_rel_tail(self):
+        assert split_app_path("/work/.pypsa-app") == ("/work", ".pypsa-app")
+
+    def test_a_lookalike_segment_is_not_a_split(self):
+        assert split_app_path("/work/x.pypsa-app/y") is None
+
+
+class TestContainedPath:
+    def test_resolves_inside_the_root(self):
+        assert contained_path("/r", "a/b") == "/r/a/b"
+
+    def test_escape_is_none(self):
+        assert contained_path("/r", "../x") is None
+        assert contained_path("/r", "/etc/passwd") is None

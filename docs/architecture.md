@@ -77,9 +77,13 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vmlifecycle`, `runner.vmguest`, `runner.vmimage`, `runner.percall.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
 - Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.settings`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
 - Ignored imports:
-  - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
-  - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
-  - `pypsa_app.backend.services.runs.compute.local -> runner.config`
+  - `pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh`
+  - `pypsa_app.backend.services.runs.compute -> runner.transports.ssh`
+  - `pypsa_app.backend.services.runs.compute -> runner.transport`
+  - `pypsa_app.backend.services.runs.compute.adapter -> runner.backend`
+  - `pypsa_app.backend.services.runs.compute.adapter -> runner.transport`
+  - `pypsa_app.backend.services.runs.compute.adapter -> runner.config`
+  - `pypsa_app.backend.services.runs.compute.adapter -> runner.transports.slurm_ssh`
 
 ### agent-above-services
 
@@ -461,11 +465,8 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 `ComputeBackend` is the seam between run orchestration and where a job runs.
 
-- `local.py`: `ComputeBackend` over runner's `JobSurface`.
+- `adapter.py`: `ComputeBackend` over any `JobSurface` plus a `Mirror`.
 - `mirror.py`: `Mirror` is how a backend's workdir reaches the hub after a run.
-- `slurm_env.py`: The `slurm-ssh` backend's environment setup: pixi bootstrap and a Slurm install job.
-- `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
-- `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
 
 ### src/pypsa_app/backend/services/statistics
 
@@ -601,6 +602,8 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 
 - `microvm.py`: Transport that runs each job's wrapper as a named, detached microVM.
 - `process.py`: Transport that runs commands and touches files on the local machine.
+- `slurm_ssh.py`: `SlurmSshTransport`: a slurm-ssh login node as a runner `Transport`.
+- `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh login node.
 
 ## src/recordstats
 

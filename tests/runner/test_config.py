@@ -38,9 +38,8 @@ class TestLocalRuntime:
         with pytest.raises(ValidationError):
             RunnerConfig(local_runtime="gvisor")
 
-    def test_slurm_is_rejected_as_a_local_runtime(self):
-        with pytest.raises(ValidationError):
-            RunnerConfig(local_runtime="slurm")
+    def test_slurm_validates_as_a_local_runtime(self):
+        assert RunnerConfig(local_runtime="slurm").local_runtime == "slurm"
 
 
 class TestCacheDir:
@@ -52,6 +51,20 @@ class TestCacheDir:
     def test_relative_value_fails_validation(self):
         with pytest.raises(ValidationError):
             RunnerConfig(cache_dir="relative/cache")
+
+    def test_tilde_rooted_value_is_accepted_for_slurm(self):
+        config = RunnerConfig(local_runtime="slurm", cache_dir="~/x")
+
+        assert config.cache_dir == "~/x"
+
+    @pytest.mark.parametrize("runtime", ["unsafe-process", "disabled"])
+    def test_tilde_rooted_value_fails_for_other_runtimes(self, runtime):
+        with pytest.raises(ValidationError):
+            RunnerConfig(local_runtime=runtime, cache_dir="~/x")
+
+    def test_bare_name_fails_validation(self):
+        with pytest.raises(ValidationError):
+            RunnerConfig(cache_dir="x")
 
     def test_absolute_value_is_accepted(self):
         config = RunnerConfig(cache_dir="/data/cache")
