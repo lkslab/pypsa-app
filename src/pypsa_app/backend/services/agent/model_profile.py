@@ -370,11 +370,15 @@ def run_targets(profile: ModelProfile, invocation: Invocation | None) -> list[st
 def verify_pairs(
     profile: ModelProfile, invocation: Invocation | None
 ) -> list[tuple[str, str]]:
-    """(stage, template) pairs to verify, the profile's verify networks in
-    `("prepared", "solved")` order by default, replaced wholesale by the
-    invocation's `replace_verify_networks` when set, then extended by its
-    `verify_networks`. `collected` entries are recorded only, never
-    asserted, by the post-run checkers.
+    """(stage, template) pairs to verify: the invocation's `verify_networks`
+    first, then the profile's verify networks in `("prepared", "solved")`
+    order, or the invocation's `replace_verify_networks` in their place when
+    set. The bundle's own entries lead because a method that declares a
+    solved network of its own puts the study's answer there (a clean
+    procurement variant beside the model's plain solve), and the settlement
+    takes the first existing solved path as the scenario's network; behind
+    the profile's generic head it would never be read. `collected` entries
+    are recorded only, never asserted, by the post-run checkers.
     """
     base: list[tuple[str, str]]
     if invocation is not None and invocation.replace_verify_networks is not None:
@@ -390,4 +394,4 @@ def verify_pairs(
         if invocation is not None
         else []
     )
-    return base + extra
+    return extra + base

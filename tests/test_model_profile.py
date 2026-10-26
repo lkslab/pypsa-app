@@ -191,20 +191,35 @@ def test_verify_pairs_default_is_profile_in_prepared_solved_order() -> None:
     ]
 
 
-def test_verify_pairs_appends_verify_networks() -> None:
+def test_verify_pairs_puts_the_bundles_verify_networks_first() -> None:
     profile = _profile()
     invocation = Invocation(
         verify_networks=[VerifyNetwork(stage="collected", path="results/extra.nc")]
     )
 
     assert verify_pairs(profile, invocation) == [
+        ("collected", "results/extra.nc"),
         ("prepared", "resources/base.nc"),
         ("solved", "results/base.nc"),
-        ("collected", "results/extra.nc"),
     ]
 
 
-def test_verify_pairs_replaces_wholesale_then_appends() -> None:
+def test_a_methods_own_solved_network_leads_the_profiles() -> None:
+    """The settlement picks the first existing solved path as the scenario's
+    network, so a method's variant network must come before the profile's
+    plain solve."""
+    profile = _profile()
+    invocation = Invocation(
+        verify_networks=[VerifyNetwork(stage="solved", path="results/cfe/v.nc")]
+    )
+
+    assert [p for s, p in verify_pairs(profile, invocation) if s == "solved"] == [
+        "results/cfe/v.nc",
+        "results/base.nc",
+    ]
+
+
+def test_verify_pairs_replaces_wholesale_behind_the_bundles_own() -> None:
     profile = _profile()
     invocation = Invocation(
         replace_verify_networks=[VerifyNetwork(stage="solved", path="results/only.nc")],
@@ -212,8 +227,8 @@ def test_verify_pairs_replaces_wholesale_then_appends() -> None:
     )
 
     assert verify_pairs(profile, invocation) == [
-        ("solved", "results/only.nc"),
         ("collected", "results/extra.nc"),
+        ("solved", "results/only.nc"),
     ]
 
 
