@@ -214,11 +214,12 @@ def inputs_text(inputs: StudyInputs | None) -> list[str]:
 
 COMPARE_HEADING = (
     "Comparisons set a run's scenarios side by side, one statistic each (row "
-    "id `<head>#<slug>`, the full slug from the list below); `query` changes what is compared (metric: any "
-    "statistic or emissions; by: sector, carrier, bus_carrier, cost_type; "
-    "panels; bus_carrier, carrier, sector filters; relative: share, change, "
-    "percent_change; reference), and `networks` swaps in other networks of "
-    "the project (2 to 12, in order); they show on the run's Compare section:"
+    "id `<head>#<slug>`, the full slug from the list below); `query` changes "
+    "what is compared (metric: any statistic or emissions; by: sector, "
+    "carrier, bus_carrier, cost_type; panels; bus_carrier, carrier, sector "
+    "filters; relative: share, change, percent_change; reference), and "
+    "`networks` swaps in other networks of the project (2 to 12, in order); "
+    "they show on the run's Compare section:"
 )
 
 
