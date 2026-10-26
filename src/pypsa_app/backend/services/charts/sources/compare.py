@@ -131,10 +131,8 @@ class CompareSource:
         if form == "lines":
             return _lines(self.name, params, profiles, records, networks)
         measured = [
-            measure(params, profile, record, network)
-            for profile, record, network in zip(
-                profiles, records, networks, strict=True
-            )
+            measure(params, record, network)
+            for record, network in zip(records, networks, strict=True)
         ]
         notes = _network_notes(measured, networks)
         frame, units = _assemble(measured, networks, notes)

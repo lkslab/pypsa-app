@@ -458,15 +458,19 @@ function styleCompare(series: Obj, theme: ChartTheme): void {
     )
     series.markLine = marks
   } else if (series.role === "scorecard") {
-    set(series, "label", {
-      fontFamily: CHART_FONT,
-      fontSize: FONT_SIZE,
-      color: theme.ink,
-      textBorderColor: theme.surface,
-      textBorderWidth: 2,
-    })
+    set(series, "label", { fontFamily: CHART_FONT, fontSize: FONT_SIZE, color: theme.ink })
     set(series, "itemStyle", { borderColor: theme.surface, borderWidth: 2, borderRadius: 3 })
   }
+}
+
+/** How much page ground a scorecard's ramp is washed with, so ink reads on every cell. */
+export const SCORE_WASH = 0.45
+
+/** A scorecard's ramp: the diverging one washed toward the page ground. */
+function styleScoreRamp(map: Obj, theme: ChartTheme): void {
+  const soft = theme.diverging.map((color) => mix(color, theme.surface, SCORE_WASH))
+  map.inRange = { color: soft }
+  map.controller = { inRange: { color: soft } }
 }
 
 /** Where each bar series sits, read off the axes it is bound to. */
@@ -512,6 +516,7 @@ export function applyHouseStyle(option: Obj, theme: ChartTheme): void {
   for (const item of asList<Obj>(option.graphic)) if (item?.role === "credit") styleCredit(item, theme)
   if (option.tooltip && typeof option.tooltip === "object") styleTooltip(option.tooltip as Obj, theme)
   for (const zoom of asList<Obj>(option.dataZoom)) if (isSlider(zoom)) styleSlider(zoom, theme)
+  for (const map of asList<Obj>(option.visualMap)) if (map.role === "scorecard") styleScoreRamp(map, theme)
   const places = placeBars(option)
   for (const series of asList<Obj>(option.series)) {
     styleMarkLine(series, theme)

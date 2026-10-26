@@ -11,12 +11,17 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 import pandas as pd
 
+from pypsa_app.backend.kernel.record import record_state
+from pypsa_app.backend.schemas.charts import CompareQuery
 from pypsa_app.backend.services.charts.aggregate import UNASSIGNED
 from pypsa_app.backend.services.charts.currency import priced
+from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.quantity import format_quantity
 from pypsa_app.backend.services.charts.sources.emissions import (
     MASS_UNIT,
@@ -38,9 +43,7 @@ from recordstats.vocabulary import StatisticsFilters
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
-    from pypsa_app.backend.schemas.charts import CompareQuery
     from pypsa_app.backend.services.charts.profile import RecordProfile
 
 __all__ = [
@@ -89,6 +92,9 @@ TOTAL_GROUP: Final = "total"
 _EMPTY: Final = pd.DataFrame(
     {"panel": [], "group": [], "sector": [], "value": []}
 ).astype({"value": float})
+# How many measured networks the process keeps: a scorecard of twelve
+# networks reads eight indicators each.
+_MEASURES_KEPT: Final = 512
 # Relative floor under which a value is float noise, not an amount.
 NOISE: Final = 1e-9
 # An energy unit with its prefix and qualifier (`MWh_th`, `GWh_LHV`).
@@ -114,10 +120,32 @@ class Measured:
 # Measuring one network.
 
 
-def measure(
+def measure(params: CompareQuery, record: Path, network: str) -> Measured:
+    """One network's statistic as `[panel, group, value]` rows and their units.
+
+    Kept per query, network and record state: a scorecard reads the same
+    indicators on every view, and an adjusted comparison re-measures only the
+    networks its change touches. Each caller gets its own copy.
+    """
+    kept = _measured(
+        params.model_dump_json(), str(record), record_state(record), network
+    )
+    return Measured(
+        kept.rows.copy(), dict(kept.units), list(kept.notes), set(kept.carriers)
+    )
+
+
+@lru_cache(maxsize=_MEASURES_KEPT)
+def _measured(query: str, record: str, _state: str, network: str) -> Measured:
+    path = Path(record)
+    return _measure(
+        CompareQuery.model_validate_json(query), record_profile(path), path, network
+    )
+
+
+def _measure(
     params: CompareQuery, profile: RecordProfile, record: Path, network: str
 ) -> Measured:
-    """One network's statistic as `[panel, group, value]` rows and their units."""
     if not profile.solved and params.metric not in UNSOLVED_OK:
         msg = f"{network}: the network is not solved; {params.metric} reads its results"
         raise ChartRenderError(msg)

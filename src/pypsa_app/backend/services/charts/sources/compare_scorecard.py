@@ -117,20 +117,18 @@ class _IndicatorSpec:
 
 
 def _total(
-    query: CompareQuery, profile: RecordProfile, record: Path, network: str
+    query: CompareQuery, record: Path, network: str
 ) -> tuple[float | None, str | None]:
-    measured = measure(query, profile, record, network)
+    measured = measure(query, record, network)
     if measured.rows.empty:
         return None, None
     return float(measured.rows["value"].sum()), next(iter(measured.units.values()))
 
 
 def _system_cost(
-    profile: RecordProfile, record: Path, network: str
+    _profile: RecordProfile, record: Path, network: str
 ) -> tuple[float | None, str | None]:
-    return _total(
-        CompareQuery(metric="system_cost", by="none"), profile, record, network
-    )
+    return _total(CompareQuery(metric="system_cost", by="none"), record, network)
 
 
 def _net_emissions(
@@ -138,7 +136,7 @@ def _net_emissions(
 ) -> tuple[float | None, str | None]:
     if profile.atmosphere is None and not profile.emission_factors:
         return None, None
-    return _total(CompareQuery(metric="emissions", by="none"), profile, record, network)
+    return _total(CompareQuery(metric="emissions", by="none"), record, network)
 
 
 def _electricity(profile: RecordProfile) -> str | None:
@@ -158,7 +156,6 @@ def _power_price(
         return None, None
     measured = measure(
         CompareQuery(metric="prices", by="bus_carrier", bus_carrier=bus),
-        profile,
         record,
         network,
     )
@@ -180,7 +177,6 @@ def _renewable_share(
             bus_carrier=bus,
             components=["Generator", "StorageUnit"],
         ),
-        profile,
         record,
         network,
     )
@@ -203,7 +199,6 @@ def _expanded(
             components=["Generator"],
             bus_carrier=bus,
         ),
-        profile,
         record,
         network,
     )
@@ -221,7 +216,6 @@ def _storage_energy(
             storage=True,
             components=["StorageUnit", "Store"],
         ),
-        profile,
         record,
         network,
     )
@@ -241,18 +235,16 @@ def _hydrogen(
             direction="supply",
             components=["Link", "Generator"],
         ),
-        profile,
         record,
         network,
     )
 
 
 def _curtailed(
-    profile: RecordProfile, record: Path, network: str
+    _profile: RecordProfile, record: Path, network: str
 ) -> tuple[float | None, str | None]:
     return _total(
         CompareQuery(metric="curtailment", by="none", components=["Generator"]),
-        profile,
         record,
         network,
     )

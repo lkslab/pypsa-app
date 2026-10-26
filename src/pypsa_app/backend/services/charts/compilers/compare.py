@@ -494,7 +494,7 @@ def scorecard(
         "yAxis": y_axis,
         "tooltip": {"trigger": "item"},
         "visualMap": {
-            "role": "diverging",
+            "role": "scorecard",
             "type": "continuous",
             "show": False,
             "dimension": 2,

@@ -16,6 +16,7 @@ plots appear from the turn after the load.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from typing import TYPE_CHECKING, Any, Final
 
@@ -222,17 +223,27 @@ def compare_members(db: Session, project: Project, run: Run) -> list[NetworkEntr
     """The networks a run's comparisons set side by side, in order: its
     solved scenario networks when it names two or more (a study's variants),
     else every solved network it wrote (a pathway's horizons). Ordered as the
-    run's manifest lists its scenarios, else by planning horizon, else by
-    name."""
+    run's manifest lists its scenarios, else by planning horizon (the
+    profile's, else a year in the record's path), else by name."""
     solved = [e for e in run_networks(project, run.id) if _solved(project, e)]
     named = [e for e in solved if e.role == "scenario"]
     members = named if len(named) >= 2 else solved  # noqa: PLR2004 a pair
     manifest = list(dict.fromkeys(scenario_network_names(db, run).values()))
     if members and all(e.name in manifest for e in members):
         return sorted(members, key=lambda e: manifest.index(e.name))
-    members = sorted(members, key=lambda e: (e.name, e.path))
+    members = sorted(members, key=lambda e: (_path_year(e.path), e.name, e.path))
     profiles = [record_profile(require_network(project, e.path)) for e in members]
     return [members[i] for i in order_networks(profiles, [e.path for e in members])]
+
+
+_YEAR: Final = re.compile(r"(?<!\d)(20\d\d)(?!\d)")
+
+
+def _path_year(path: str) -> int:
+    """The year a record's path names (`solved_2040.record`), else a year past
+    any, so a set without years keeps its name order."""
+    found = _YEAR.findall(path)
+    return int(found[-1]) if found else 9999
 
 
 def _solved(project: Project, entry: NetworkEntry) -> bool:

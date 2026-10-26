@@ -223,3 +223,17 @@ def test_the_landing_lists_the_run_comparisons(
     assert f"head compare/{run.id}" in text
     assert "c02" in text
     assert "c02-system-cost-by-sector (stacked)" in text
+
+
+def test_a_pathway_orders_its_networks_by_the_year_in_their_paths(
+    engine_db: Session,
+    project: Project,
+    run: Run,
+    low: pypsa.Network,
+    high: pypsa.Network,
+) -> None:
+    for year, network in ((2040, high), (2030, low)):
+        rel = add_record_network(project, f"results/p/solved_{year}.record", network)
+        stamp_record(project, rel, name=f"solved_{year}", run_id=run.id)
+    members = compare_members(engine_db, project, run)
+    assert [m.name for m in members] == ["solved_2030", "solved_2040"]
