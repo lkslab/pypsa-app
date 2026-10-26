@@ -57,6 +57,7 @@ def test_packaged_pypsa_eur_profile_carries_the_catalog_values() -> None:
     assert profile.display_name == "PyPSA-Eur"
     assert profile.repo_url == "https://github.com/lkslab/pypsa-eur"
     assert profile.retrieved_inputs == ("data/", "cutouts/")
+    assert profile.currency == "EUR"
     assert profile.knowledge_model == "pypsa-eur"
     assert profile.config == GENERIC_CONFIG.model_copy(
         update={"schema_file": "config/schema.default.json"}
@@ -139,6 +140,7 @@ def _earth_dir(tmp_path: Path) -> Path:
                 "pinned_ref: abc123"
             ),
             "knowledge_model: pypsa-eur": "knowledge_model: pypsa-earth",
+            "currency: EUR": "currency: USD",
         },
     )
     return directory
@@ -150,6 +152,7 @@ def test_a_second_model_is_added_by_data_alone(
     loaded = load_profiles(_earth_dir(tmp_path))
     assert set(loaded) == {"pypsa-eur", "pypsa-earth"}
     assert loaded["pypsa-earth"].knowledge_model == "pypsa-earth"
+    assert loaded["pypsa-earth"].currency == "USD"
 
     monkeypatch.setattr(profile_module, "PROFILES", loaded)
     assert resolve_workflow_selection("pypsa-earth", None) == (
@@ -164,6 +167,18 @@ def test_load_profiles_rejects_a_stem_that_differs_from_the_id(
     (tmp_path / "other.yaml").write_text(PACKAGED_EUR.read_text())
     with pytest.raises(ValueError, match="expected 'other'"):
         load_profiles(tmp_path)
+
+
+@pytest.mark.parametrize("currency", ["", "currency: eur\n", "currency: Euro\n"])
+def test_load_profiles_requires_an_iso_currency_code(
+    tmp_path: Path, currency: str
+) -> None:
+    directory = tmp_path / "profiles"
+    directory.mkdir()
+    text = PACKAGED_EUR.read_text().replace("currency: EUR\n", currency)
+    (directory / "pypsa-eur.yaml").write_text(text)
+    with pytest.raises(ValueError, match=r"invalid workflow profile pypsa-eur\.yaml"):
+        load_profiles(directory)
 
 
 def test_load_profiles_rejects_an_unknown_field(tmp_path: Path) -> None:

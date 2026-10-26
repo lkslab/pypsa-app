@@ -14,6 +14,7 @@ from pypsa_app.backend.schemas.charts import AttributeQuery, ChartSpec, Encoding
 from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
+from pypsa_app.backend.services.charts.currency import priced
 from pypsa_app.backend.services.charts.spec import ChartRenderError, chart_data
 from pypsa_app.backend.services.statistics.sources import (
     ResolvedSource,
@@ -379,6 +380,7 @@ class AttributeSource:
         params = cast("AttributeQuery", query)  # parse_definition validated it
         with record_sql(records[0]) as sql:
             frame, enc, unit, steps = _attribute_frame(sql, params, form)
+        unit = priced(unit, records)
         if form == "bar":
             drawn = bars(frame, enc, unit, stacked=False)
         elif form == "line":

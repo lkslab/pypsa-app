@@ -17,6 +17,7 @@ from pypsa_app.backend.services.charts.compilers.duration import duration
 from pypsa_app.backend.services.charts.compilers.facets import facet_panels
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
+from pypsa_app.backend.services.charts.currency import priced
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, assign_encoding
 from pypsa_app.backend.services.charts.profile import record_profile
@@ -247,7 +248,7 @@ class StatisticsSource:
             unit = flow_unit(params.metric, params.filters.bus_carrier, records)
             if unit == ASSUMED_UNIT:
                 notes = [*notes, ASSUMED_NOTE]
-        unit = power_unit(unit, params, enc)
+        unit = priced(power_unit(unit, params, enc), records)
         drawn = _draw(form, frame, enc, unit, network_ids, params.marks)
         notes = [*notes, *drawn.notes]
         used = {

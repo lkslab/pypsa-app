@@ -21,6 +21,7 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.models import Project, TaskStatus
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
+from pypsa_app.backend.services.networks.currency import backfill_currency
 from pypsa_app.backend.services.networks.store import (
     drop_orphans,
     mark_interrupted,
@@ -106,6 +107,8 @@ async def list_networks(db: Session, project: Project) -> ProjectNetworkListResp
         listing = scan_project_networks(project, live=live)
         if not live:
             drop_orphans(project, listing)
+        # records converted before stamps carried a currency gain theirs, once
+        backfill_currency(project, listing.entries)
         return listing.entries, listing.to_queue
 
     entries, to_queue = await run_in_threadpool(_scan)

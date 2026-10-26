@@ -39,6 +39,8 @@ describe("formatQuantity", () => {
   it("steps other units and bare numbers in words", () => {
     expect(formatQuantity(1234567, "EUR")).toBe("1.23 M EUR")
     expect(formatQuantity(2.5e9, "currency")).toBe("2.5 bn currency")
+    expect(formatQuantity(2.5e9, "EUR")).toBe("2.5 bn EUR")
+    expect(formatQuantity(45.25, "EUR / MWh")).toBe("45.3 EUR / MWh")
     expect(formatQuantity(999, "EUR/MWh")).toBe("999 EUR/MWh")
     expect(formatQuantity(42, null)).toBe("42")
     expect(formatQuantity(0, "MWh")).toBe("0 MWh")

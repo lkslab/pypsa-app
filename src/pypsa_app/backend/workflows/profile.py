@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agent_contract.knowledge import Model
 
@@ -62,6 +62,9 @@ class WorkflowProfile(_Frozen):
     display_name: str
     repo_url: str
     pinned_ref: str
+    # The ISO 4217 code the model's costs are in: pypsa labels every cost
+    # `currency`, and a chart over the model's records letters it with this.
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
     retrieved_inputs: tuple[str, ...] = ()
     knowledge_model: Model | None = None
     config: ConfigLayout = GENERIC_CONFIG

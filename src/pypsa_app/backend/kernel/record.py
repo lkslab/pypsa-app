@@ -26,6 +26,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import re
 import shutil
 import tempfile
@@ -204,6 +205,9 @@ class ConversionStamp(BaseModel):
     source_mtime_ns: int | None = None
     run_id: str | None = None
     rename_note: str | None = None
+    # The ISO 4217 code the record's costs are in, the producing workflow's;
+    # none for an upload, or a record converted before stamps carried one.
+    currency: str | None = None
 
 
 def _read_manifest(record_dir: Path) -> dict[str, Any] | None:
@@ -336,6 +340,27 @@ def _stamp_manifest(record_dir: Path, stamp: ConversionStamp) -> None:
     (record_dir / _MANIFEST).write_text(json.dumps(manifest))
 
 
+def restamp(record_dir: Path, stamp: ConversionStamp) -> None:
+    """Replace a published record's stamp, keeping the record's version.
+
+    For a stamp that gains a fact about an unchanged record (its currency):
+    the manifest is swapped in whole, so a concurrent read sees the old or
+    the new one, and keeps its mtime, so nothing keyed on `record_version`
+    (summaries, annotations, seeds) is redone. An `OSError` is the caller's.
+    """
+    path = record_dir / _MANIFEST
+    before = path.stat()
+    manifest = json.loads(path.read_text())
+    manifest.setdefault("meta", {})[_STAMP_KEY] = stamp.model_dump()
+    staged = path.with_name(f".{_MANIFEST}.{uuid.uuid4().hex}")
+    try:
+        staged.write_text(json.dumps(manifest))
+        os.utime(staged, ns=(before.st_atime_ns, before.st_mtime_ns))
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 # pypsa's default `Network.name`, what a file whose author never set one
 # carries; a literal in pypsa, not a constant it exports.
 _PYPSA_UNNAMED = "Unnamed Network"
@@ -358,12 +383,14 @@ def convert_to_record(  # noqa: PLR0913
     display_name: str,
     replace: bool,
     name: str | None = None,
+    currency: str | None = None,
 ) -> ConversionStamp:
     """Convert the network file `source` into a stamped record at `dest`.
 
     The record lists under `name` when given (a bundle run names each
     scenario's network after the scenario), else under the network's own name,
-    else under the file's stem.
+    else under the file's stem. `currency` is the ISO code the producing
+    workflow costs in, kept for the charts; an upload has none.
     The record is written and stamped under `staging_root`, then published by
     rename, so `dest` is either absent, the old record, or the whole new one.
     `staging_root` must share a filesystem with `dest`. With `replace` an
@@ -387,6 +414,7 @@ def convert_to_record(  # noqa: PLR0913
         source_mtime_ns=stat.st_mtime_ns,
         run_id=str(run_id) if run_id else None,
         rename_note=rename_note(renames),
+        currency=currency,
     )
     token = uuid.uuid4().hex
     staged = staging_root / token

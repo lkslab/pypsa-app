@@ -16,6 +16,7 @@ from pypsa_app.backend.schemas.charts import ChartSpec, CostTreemapQuery
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.treemap import treemap
+from pypsa_app.backend.services.charts.currency import priced
 from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.sectors import SECTOR_OPTIONS
 from pypsa_app.backend.services.charts.spec import chart_data
@@ -50,6 +51,7 @@ class CostTreemapSource:
         raw, unit = pair_frame(
             "system_cost", ("bus_carrier", "carrier"), records, network_ids
         )
+        unit = priced(unit, records)
         profile = record_profile(records[0])
         raw["sector"] = [
             profile.carrier_sector(str(c), str(b))

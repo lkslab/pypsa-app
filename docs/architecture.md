@@ -418,6 +418,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
 - `catalogue.py`: The plot catalogue: the thirteen result plots of #412 as data over the profile.
+- `currency.py`: Lettering a chart's money unit with the records' currency.
 - `definition.py`: A chart definition: which source draws which form of what query on which networks.
 - `directive.py`: The inline `::chart{...}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
@@ -510,6 +511,7 @@ The map lens: what is lens-specific and nothing shared.
 
 Network records: the store, loading, statistics, export and the query door.
 
+- `currency.py`: The currency a project's records are costed in: its workflow profile's.
 - `export.py`: Exporting a network record back to a netCDF file on demand.
 - `info.py`: A network record's headline facts: axes, component counts, `n.meta` and facets.
 - `load.py`: Loading a `pypsa.Network` back out of a record, cached and collected.

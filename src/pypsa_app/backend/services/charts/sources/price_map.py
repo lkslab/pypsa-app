@@ -21,6 +21,7 @@ from pypsa_app.backend.services.charts.compilers.price_map import (
     price_map,
     regions_window,
 )
+from pypsa_app.backend.services.charts.currency import priced
 from pypsa_app.backend.services.charts.inputs import osm
 from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.sources.capacity_map import (
@@ -120,6 +121,7 @@ class PriceMapSource:
         if bus_carrier is None:
             raise ChartRenderError(NO_BUS_CARRIER)
         prices, unit = _bus_prices(records, network_ids, bus_carrier)
+        unit = priced(unit, records)
         with record_sql(records[0]) as sql:
             buses = _buses(sql)
             site_of, position, _foreign = sites_of(buses)

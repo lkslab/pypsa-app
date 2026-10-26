@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from pypsa_app.backend.kernel.record import convert_to_record
 from pypsa_app.backend.schemas.charts import DurationMarks, Encoding
 from pypsa_app.backend.services.charts.compilers.duration import (
     _mark_line,
@@ -35,6 +36,8 @@ from recordstats.query import StatisticsFrame, StatisticsQuery
 from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.statistics.fixtures import FixtureStore
 
 
@@ -69,6 +72,55 @@ def synthetic(
         StatisticsFrame(frame=frame, unit="MW", dimensions=dims),
         StatisticsQuery(metric=metric, networks=["n"], **query),
     )
+
+
+def _stamped(
+    store: FixtureStore, fixture: str, tmp_path: Path, currency: str | None
+) -> Path:
+    """The fixture's first network as a record the app converted, stamped
+    with `currency` (None: converted before stamps carried one)."""
+    member = store.get(fixture).members[0]
+    source = tmp_path / f"{member.id}.nc"
+    member.network.export_to_netcdf(source)
+    dest = tmp_path / f"{member.id}.record"
+    convert_to_record(
+        source,
+        dest,
+        staging_root=tmp_path / "staging",
+        origin="converted",
+        source_path=source.name,
+        run_id=None,
+        display_name=source.name,
+        replace=False,
+        currency=currency,
+    )
+    return dest
+
+
+COST = {"metric": "system_cost", "groupby": ["carrier"]}
+
+
+def test_a_stamped_records_costs_read_in_its_currency(
+    stats_fixtures: FixtureStore, tmp_path: Path
+) -> None:
+    record = _stamped(stats_fixtures, "ac_dc_meshed", tmp_path, "EUR")
+    spec = render_spec("statistics", COST, [record], ["n"], "bar").model_dump()
+    assert spec["unit"] == "EUR"
+    assert spec["option"]["yAxis"]["name"] == "EUR"
+    prices = {"metric": "prices", "groupby": ["name"], "groupby_time": "mean"}
+    spec = render_spec("statistics", prices, [record], ["n"], "bar").model_dump()
+    assert spec["unit"] == "EUR / MWh"
+
+
+def test_an_unstamped_record_keeps_pypsas_placeholder(
+    stats_fixtures: FixtureStore, tmp_path: Path
+) -> None:
+    f = stats_fixtures.get("ac_dc_meshed")
+    spec = render_spec("statistics", COST, f.records, f.networks, "bar").model_dump()
+    assert spec["unit"] == "currency"
+    older = _stamped(stats_fixtures, "ac_dc_meshed", tmp_path, None)
+    spec = render_spec("statistics", COST, [older], ["n"], "bar").model_dump()
+    assert spec["unit"] == "currency"
 
 
 def test_capacity_bar_has_carrier_on_x_and_no_series(
@@ -462,7 +514,7 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "35"
+    assert ENGINE_SALT == "36"
 
 
 def test_registry_lists_statistics_with_its_six_forms() -> None:
