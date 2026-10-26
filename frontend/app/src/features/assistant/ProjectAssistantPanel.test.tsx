@@ -256,7 +256,7 @@ describe("ProjectAssistantPanel", () => {
         http.requests.find(
           (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
         )?.body,
-      ).toEqual({ content: "Into the new one", skill: null }),
+      ).toEqual({ content: "Into the new one" }),
     )
   })
 
@@ -569,7 +569,7 @@ describe("ProjectAssistantPanel", () => {
     routes({ sessions: [session("s9", "New session", ALPHA)] })
     http.route("/api/v1/agent/sessions/s9/messages", [])
     useFirstChatHandoff.setState({
-      handoff: { projectId: ALPHA, sessionId: "s9", message: { content: "Kick things off", skill: null } },
+      handoff: { projectId: ALPHA, sessionId: "s9", message: { content: "Kick things off" } },
     })
 
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
@@ -580,7 +580,7 @@ describe("ProjectAssistantPanel", () => {
         http.requests.find(
           (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
         )?.body,
-      ).toEqual({ content: "Kick things off", skill: null }),
+      ).toEqual({ content: "Kick things off" }),
     )
     expect(useFirstChatHandoff.getState().handoff).toBeNull()
   })
@@ -595,7 +595,7 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() =>
       expect(
         http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/messages")?.body,
-      ).toEqual({ content: 'Adjust the figure "Energy balance": only winter', skill: null }),
+      ).toEqual({ content: 'Adjust the figure "Energy balance": only winter' }),
     )
     expect(useChatMessageIntent.getState().intent).toBeNull()
     expect(http.requests.some((r) => r.method === "POST" && r.path === SESSIONS_PATH)).toBe(false)
@@ -634,7 +634,7 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() =>
       expect(
         http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/messages")?.body,
-      ).toEqual({ content: "Adjust the figure", skill: null }),
+      ).toEqual({ content: "Adjust the figure" }),
     )
   })
 
@@ -653,7 +653,7 @@ describe("ProjectAssistantPanel", () => {
   it("ignores a first-chat handoff meant for a different project", async () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     useFirstChatHandoff.setState({
-      handoff: { projectId: BETA, sessionId: "s9", message: { content: "Kick things off", skill: null } },
+      handoff: { projectId: BETA, sessionId: "s9", message: { content: "Kick things off" } },
     })
 
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
@@ -662,7 +662,7 @@ describe("ProjectAssistantPanel", () => {
     expect(useFirstChatHandoff.getState().handoff).toEqual({
       projectId: BETA,
       sessionId: "s9",
-      message: { content: "Kick things off", skill: null },
+      message: { content: "Kick things off" },
     })
   })
 

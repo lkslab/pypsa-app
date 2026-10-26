@@ -12,7 +12,7 @@ import { createAgentSession, showApiError, useCreateProject } from "@/lib/api/qu
 import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
 import { NewChatComposer } from "./NewChatComposer"
-import { STUDY_TYPES } from "./study-types"
+import { STUDY_TYPES, studyType } from "./study-types"
 
 let agentModels: string[] = ["model-a", "model-b"]
 let canConfigureModels = false
@@ -72,7 +72,7 @@ describe("NewChatComposer", () => {
     expect(screen.getByRole("heading", { name: "Where would you like to start?" })).toBeTruthy()
     expect(screen.getByPlaceholderText(/ask/i)).toBeTruthy()
     for (const t of STUDY_TYPES) {
-      expect(screen.getByRole("button", { name: t.label, pressed: false })).toBeTruthy()
+      expect(screen.getByRole("button", { name: t.label })).toBeTruthy()
     }
 
     expect(
@@ -124,8 +124,8 @@ describe("NewChatComposer", () => {
     await userEvent.type(box, "First question")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, null))
-    expect(onStarted).toHaveBeenCalledWith("s9", { content: "First question", skill: null }, PROJECT)
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null))
+    expect(onStarted).toHaveBeenCalledWith("s9", { content: "First question" }, PROJECT)
     expect(createProjectMutateAsync).not.toHaveBeenCalled()
   })
 
@@ -139,18 +139,7 @@ describe("NewChatComposer", () => {
     await userEvent.type(box, "Hello")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, "model-b", null))
-  })
-
-  it("hands an armed skill back with the first message, even with no text", async () => {
-    const onStarted = vi.fn()
-    renderComposer({ projectId: PROJECT, onStarted })
-    await userEvent.click(screen.getByRole("button", { name: "Study" }))
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() =>
-      expect(onStarted).toHaveBeenCalledWith("s9", { content: "", skill: "study" }, PROJECT),
-    )
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, "model-b"))
   })
 
   it("keeps the text and skips onStarted when the create fails", async () => {
@@ -167,45 +156,37 @@ describe("NewChatComposer", () => {
     expect(box).toHaveValue("Kept text")
   })
 
-  it("selects a tile, shows its chip in the toolbar and sends it with the session", async () => {
-    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+  it("a tile seeds its sentence into the composer and nothing of it reaches the session", async () => {
+    const onStarted = vi.fn()
+    renderComposer({ projectId: PROJECT, onStarted })
+    const box = screen.getByPlaceholderText(/ask/i)
+    // The draft store outlives a test: start from an empty box.
+    await userEvent.clear(box)
 
     await userEvent.click(screen.getByRole("button", { name: "Capacity expansion" }))
 
-    expect(screen.getByRole("button", { name: "Capacity expansion", pressed: true })).toBeTruthy()
-    const chip = document.querySelector('[data-slot="study-type-chip"]')
-    expect(chip?.textContent).toContain("Capacity expansion")
-    expect(screen.getByRole("button", { name: "Clear study type" })).toBeTruthy()
-    // A tile alone starts nothing, the reader still writes the first message.
+    const seed = studyType("capacity-expansion")!.seed
+    expect(box).toHaveValue(seed)
+    expect(box).toHaveFocus()
+    expect(document.querySelector('[data-slot="study-type-chip"]')).toBeNull()
+    // A tile alone starts nothing, the reader still sends the first message.
     expect(created).not.toHaveBeenCalled()
 
-    await userEvent.type(screen.getByPlaceholderText(/ask/i), "Plan the mix")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, "capacity-expansion"))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null))
+    expect(onStarted).toHaveBeenCalledWith("s9", { content: seed }, PROJECT)
   })
 
-  it("clicking the selected tile again deselects it", async () => {
+  it("a tile picked after some text appends its sentence on a new line", async () => {
     renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
-
-    await userEvent.click(screen.getByRole("button", { name: "Storage dispatch" }))
-    await userEvent.click(screen.getByRole("button", { name: "Storage dispatch" }))
-
-    expect(screen.getByRole("button", { name: "Storage dispatch", pressed: false })).toBeTruthy()
-    expect(document.querySelector('[data-slot="study-type-chip"]')).toBeNull()
-  })
-
-  it("the chip's clear button drops the selection without touching the text", async () => {
-    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
-
     const box = screen.getByPlaceholderText(/ask/i)
-    await userEvent.type(box, "Keep me")
-    await userEvent.click(screen.getByRole("button", { name: "Import own network" }))
-    await userEvent.click(screen.getByRole("button", { name: "Clear study type" }))
+    await userEvent.clear(box)
+    await userEvent.type(box, "For Spain.")
 
-    expect(document.querySelector('[data-slot="study-type-chip"]')).toBeNull()
-    expect(screen.getByRole("button", { name: "Import own network", pressed: false })).toBeTruthy()
-    expect(box).toHaveValue("Keep me")
+    await userEvent.click(screen.getByRole("button", { name: "Storage dispatch" }))
+
+    expect(box).toHaveValue(`For Spain.\n${studyType("storage-dispatch")!.seed}`)
   })
 
   it("shows the Manage models… footer only when canConfigureModels", async () => {
@@ -277,8 +258,8 @@ describe("NewChatComposer with no project yet", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() => expect(createProjectMutateAsync).toHaveBeenCalledWith({}))
-    await waitFor(() => expect(created).toHaveBeenCalledWith(NEW_PROJECT, null, null))
-    expect(onStarted).toHaveBeenCalledWith("s9", { content: "First question", skill: null }, NEW_PROJECT)
+    await waitFor(() => expect(created).toHaveBeenCalledWith(NEW_PROJECT, null))
+    expect(onStarted).toHaveBeenCalledWith("s9", { content: "First question" }, NEW_PROJECT)
   })
 
   it("reports a failed project create without also trying to create a session", async () => {
@@ -326,8 +307,8 @@ describe("NewChatComposer with no project yet", () => {
     // The retry reuses the project the first attempt already made.
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(onStarted).toHaveBeenCalledWith("s9", { content: "Kept text", skill: null }, NEW_PROJECT))
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith("s9", { content: "Kept text" }, NEW_PROJECT))
     expect(createProjectMutateAsync).toHaveBeenCalledTimes(1)
-    expect(created).toHaveBeenNthCalledWith(2, NEW_PROJECT, null, null)
+    expect(created).toHaveBeenNthCalledWith(2, NEW_PROJECT, null)
   })
 })

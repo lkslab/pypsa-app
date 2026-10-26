@@ -1,4 +1,4 @@
-/** The tile grid: one pressed-state button per study type, single select, re-click clears. */
+/** The tile grid: one plain button per study type, a click hands the parent its id. */
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
@@ -7,7 +7,7 @@ import { StudyTypeTiles } from "./StudyTypeTiles"
 
 describe("StudyTypeTiles", () => {
   it("renders the sixteen tiles in order, each with an icon", () => {
-    render(<StudyTypeTiles value={null} onChange={vi.fn()} />)
+    render(<StudyTypeTiles onPick={vi.fn()} />)
 
     const group = screen.getByRole("group", { name: "Study type" })
     const buttons = group.querySelectorAll("button")
@@ -16,17 +16,19 @@ describe("StudyTypeTiles", () => {
     for (const b of buttons) expect(b.querySelector("svg")).toBeTruthy()
   })
 
-  it("marks the selected tile pressed and toggles it off on a second click", async () => {
-    const onChange = vi.fn()
-    render(<StudyTypeTiles value="transmission-planning" onChange={onChange} />)
-
-    expect(screen.getByRole("button", { name: "Transmission planning", pressed: true })).toBeTruthy()
-    expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1)
+  it("hands the picked tile's id to the parent and keeps no selection", async () => {
+    const onPick = vi.fn()
+    render(<StudyTypeTiles onPick={onPick} />)
 
     await userEvent.click(screen.getByRole("button", { name: "Transmission planning" }))
-    expect(onChange).toHaveBeenLastCalledWith(null)
+    expect(onPick).toHaveBeenLastCalledWith("transmission-planning")
+    expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0)
 
     await userEvent.click(screen.getByRole("button", { name: "Asset cost-benefit" }))
-    expect(onChange).toHaveBeenLastCalledWith("asset-cost-benefit")
+    expect(onPick).toHaveBeenLastCalledWith("asset-cost-benefit")
+  })
+
+  it("every tile carries a seed sentence for the composer", () => {
+    for (const tile of STUDY_TYPES) expect(tile.seed.trim().length).toBeGreaterThan(10)
   })
 })

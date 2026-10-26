@@ -6,11 +6,9 @@ import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { MonitorCard } from "./MonitorCard"
-import { PLAYGROUND } from "./study-types"
-import { StudyTypeChip } from "./StudyTypeChip"
 import { liveStatus, useCachedTurnViews, type TurnFailure } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
-import type { AgentMessageResponse, SkillName } from "@/lib/api/client"
+import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   keys,
   useAgentMessages,
@@ -68,7 +66,6 @@ export function ChatPane({
   // Selecting the default stores null, so the session follows a later change of
   // the instance default.
   const sessionModel = agentSession?.model ?? agentModels[0]
-  const studyType = agentSession?.study_type ?? null
   // Memoized so the drop-detection effect below only reruns on an actual new
   // monitors array from the query, not the `?? []` fallback's fresh identity
   // on every render while agentSession is still undefined.
@@ -78,7 +75,6 @@ export function ChatPane({
   const turn = useAgentTurn(sessionId, liveMessageId, toolEffectCtx)
   const draftKey = sessionDraftKey(sessionId)
   const [input, setInput] = useState(() => peekChatDraft(draftKey) ?? "")
-  const [skill, setSkill] = useState<SkillName | null>(null)
   const changeInput = (text: string) => {
     setInput(text)
     stashChatDraft(draftKey, text)
@@ -185,15 +181,11 @@ export function ChatPane({
   // The stash is cleared at send start so a pane that unmounts mid-flight leaves
   // none behind; only a rejected send puts it back, and the input is cleared only
   // when one lands.
-  // The armed skill likewise stays armed until a send lands.
   const submit = (message: OutgoingMessage) => {
     clearChatDraft(draftKey)
     startTurn(
       message,
-      () => {
-        setInput("")
-        setSkill(null)
-      },
+      () => setInput(""),
       () => {
         if (peekChatDraft(draftKey) === undefined) stashChatDraft(draftKey, input)
       },
@@ -287,9 +279,6 @@ export function ChatPane({
       value={input}
       onChange={changeInput}
       onSubmit={submit}
-      skill={skill}
-      onSkillChange={setSkill}
-      loadedSkills={agentSession?.skills}
       status={streaming ? "streaming" : "ready"}
       onStop={() =>
         cancel.mutate(undefined, {
@@ -305,17 +294,8 @@ export function ChatPane({
         })
       }
       disabled={send.isPending || regenerate.isPending || noWorkingModel}
-      placeholder={
-        noWorkingModel
-          ? "No working model yet"
-          : studyType === PLAYGROUND
-            ? "Ask about a concept…"
-            : "Ask about your networks…"
-      }
+      placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
       autoFocus={fill}
-      chipSlot={
-        studyType ? <StudyTypeChip id={studyType} /> : undefined
-      }
       modelSlot={
         <ModelPicker
           value={sessionModel}

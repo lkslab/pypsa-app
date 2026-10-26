@@ -155,7 +155,7 @@ export default function ProjectAssistantPanel({
     if (chatIntent?.projectId !== projectId || !sessions) return
     clearChatIntent()
     if (!canStartSession) return
-    const message: OutgoingMessage = { content: chatIntent.message, skill: null }
+    const message: OutgoingMessage = { content: chatIntent.message }
     if (active) {
       setQueuedMessage(message)
       return

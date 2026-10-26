@@ -1,21 +1,20 @@
 import { useEffect, useRef, useState } from "react"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { createAgentSession, showApiError, useCreateProject, type OutgoingMessage } from "@/lib/api/queries"
-import type { SkillName } from "@/lib/api/client"
 import { useAuth } from "@/stores/auth"
 import { clearChatDraft, newChatDraftKey, peekChatDraft, stashChatDraft } from "@/stores/chat-drafts"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
-import { PLAYGROUND } from "./study-types"
-import { StudyTypeChip } from "./StudyTypeChip"
+import { studyType } from "./study-types"
 import { StudyTypeTiles } from "./StudyTypeTiles"
 
 /**
  * The no-session hero (Direction A): a centered heading, the composer, the
  * study-type tiles and the model picker. There is no session yet, so the first
- * send creates one with the model and the tile chosen here, then hands both
- * back to the parent, which swaps in the conversation. Picking a tile only
- * marks the composer with its chip, the reader still writes and sends.
+ * send creates one with the model chosen here, then hands the message back to
+ * the parent, which swaps in the conversation. A tile is a way of asking:
+ * picking one seeds its sentence into the composer (after any text already
+ * there), the reader edits and sends, and the session learns nothing of it.
  * Without a `projectId` (the zero-projects landing), the first send creates
  * the project too, before the session. `onStarted`'s third argument names
  * whichever project the session landed in, so a caller that never passed one
@@ -43,10 +42,14 @@ export function NewChatComposer({
     setInput(text)
     if (draftKey) stashChatDraft(draftKey, text)
   }
-  const [skill, setSkill] = useState<SkillName | null>(null)
   const [pendingModel, setPendingModel] = useState<string | null>(null)
-  const [studyType, setStudyType] = useState<string | null>(null)
+  const [focusSignal, setFocusSignal] = useState(0)
   const [sending, setSending] = useState(false)
+  const pickTile = (id: string) => {
+    const seed = studyType(id)?.seed ?? ""
+    changeInput(input.trim() ? `${input.trimEnd()}\n${seed}` : seed)
+    setFocusSignal((n) => n + 1)
+  }
   useEffect(() => {
     onSendingChange?.(sending)
   }, [sending, onSendingChange])
@@ -65,9 +68,8 @@ export function NewChatComposer({
         createdProjectId.current = resolvedProjectId
       }
       const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
-      const session = await createAgentSession(resolvedProjectId, model, studyType)
+      const session = await createAgentSession(resolvedProjectId, model)
       setInput("")
-      setSkill(null)
       if (draftKey) clearChatDraft(draftKey)
       onStarted(session.id, message, resolvedProjectId)
     } catch (error) {
@@ -89,22 +91,12 @@ export function NewChatComposer({
           value={input}
           onChange={changeInput}
           onSubmit={submit}
-          skill={skill}
-          onSkillChange={setSkill}
           status="ready"
           onStop={() => {}}
           disabled={sending || noWorkingModel}
-          placeholder={
-            noWorkingModel
-              ? "No working model yet"
-              : studyType === PLAYGROUND
-                ? "Ask about a concept…"
-                : "Ask about your networks…"
-          }
+          placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
           autoFocus
-          chipSlot={
-            studyType ? <StudyTypeChip id={studyType} onClear={() => setStudyType(null)} /> : undefined
-          }
+          focusSignal={focusSignal}
           modelSlot={
             <ModelPicker value={pendingModel ?? agentModels[0]} onChange={setPendingModel} />
           }
@@ -114,7 +106,7 @@ export function NewChatComposer({
             <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />
           </p>
         )}
-        <StudyTypeTiles value={studyType} onChange={setStudyType} />
+        <StudyTypeTiles onPick={pickTile} />
       </div>
     </div>
   )

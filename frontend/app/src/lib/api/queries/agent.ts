@@ -10,7 +10,6 @@ import {
   unwrapVoid,
   type AgentSessionCreate,
   type AgentSessionResponse,
-  type SkillName,
   type ProjectListResponse,
   type ProjectResponse,
 } from "../client"
@@ -205,22 +204,20 @@ export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessi
  * id once the project exists, so it cannot hand one to the hook above. A model
  * chosen before the first message is passed at create time. A null (the default)
  * is left off, so the session follows a later change of the instance default.
- * The study-type tile picked under the composer travels the same way, left off
- * when none was. A session binds no report: the assistant's report writes go
+ * A tile picked under the composer seeds its text and travels no further: the
+ * assistant scopes from the words. A session binds no report: the assistant's report writes go
  * to the project's one Project report (lkslab/pypsa-app#495). Errors reach
  * the caller, which decides what to do with a project it cannot fill.
  */
 export async function createAgentSession(
   projectId: string,
   model?: string | null,
-  studyType?: string | null,
 ): Promise<AgentSessionResponse> {
   const session = unwrap(
     await api.POST("/api/v1/agent/sessions/", {
       body: {
         project_id: projectId,
         ...(model ? { model } : {}),
-        ...(studyType ? { study_type: studyType } : {}),
       } as AgentSessionCreate,
     }),
   )
@@ -272,20 +269,19 @@ export function useDeleteAgentSession() {
   })
 }
 
-/** One user message, with the skill invoked alongside it, or null. */
+/** One user message: its text. Skills are the assistant's to load, nothing rides along. */
 export interface OutgoingMessage {
   content: string
-  skill: SkillName | null
 }
 
 export function useSendAgentMessage(sessionId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ content, skill }: OutgoingMessage) =>
+    mutationFn: async ({ content }: OutgoingMessage) =>
       unwrap(
         await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
           params: { path: { session_id: sessionId } },
-          body: { content, skill },
+          body: { content },
         }),
       ),
     onSuccess: (result) => {

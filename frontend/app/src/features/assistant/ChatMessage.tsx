@@ -36,8 +36,10 @@ import { ChartRefCard } from "./ChartRefCard"
 import { dispatchedAgent, subagentLabel } from "./context"
 import { CompactionMarker } from "./CompactionMarker"
 import { TaskChip } from "./TaskChip"
-import { SKILLS } from "./skills"
 import { partsText, type TurnView } from "./turn"
+
+/** Labels for the `skill` parts older transcripts carry (user-invoked skills, gone since the composer lost its buttons). */
+const SKILL_LABELS: Record<string, string> = { study: "Study", playground: "Playground" }
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
 function tokenTooltip(usage: TokenUsage): string {
@@ -77,7 +79,7 @@ export const ChatMessage = memo(function ChatMessage({
           {skills.map((name) => (
             <Badge key={name} variant="secondary">
               /{name}
-              <span className="text-muted-foreground">{SKILLS[name].label}</span>
+              <span className="text-muted-foreground">{SKILL_LABELS[name] ?? name}</span>
             </Badge>
           ))}
           {text && <MessageContent className="max-w-full whitespace-pre-wrap">{text}</MessageContent>}
