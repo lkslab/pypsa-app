@@ -159,7 +159,7 @@ def test_callback_rejects_a_state_with_no_matching_cookie(
     The callback route treats a missing, mismatched, or already-consumed
     state identically (`auth_oidc.py::callback`), so this one case stands in
     for all three, the browser never gets an IdP error mid-flow, it always
-    lands on `/login?error=oidc`.
+    lands on `/login?error=oidc_failed`.
     """
     response = anon.get(
         _CALLBACK,
@@ -167,7 +167,7 @@ def test_callback_rejects_a_state_with_no_matching_cookie(
         follow_redirects=False,
     )
     assert response.status_code == 307, response.text
-    assert response.headers["location"] == "/login?error=oidc"
+    assert response.headers["location"] == "/login?error=oidc_failed"
 
 
 def test_oidc_login_provisions_then_approval_grants_a_working_session(
@@ -178,7 +178,7 @@ def test_oidc_login_provisions_then_approval_grants_a_working_session(
     Split into three actions rather than one linear flow, since a warm stack
     may already have the fixture user approved from a prior run, the first
     login below then just logs it straight in instead of landing on
-    `error=pending`. Either way, by the end a fresh login carries a session
+    `error=account_pending`. Either way, by the end a fresh login carries a session
     that authenticates as role `member`, status `active`. JIT-provisioned
     users never get the admin role.
     """
@@ -188,7 +188,8 @@ def test_oidc_login_provisions_then_approval_grants_a_working_session(
     # Freshly JIT-provisioned (still pending) or already approved (session
     # cookie set) are the only two legal outcomes here.
     assert (
-        first_location == "/login?error=pending" or _SESSION_COOKIE in first.cookies
+        first_location == "/login?error=account_pending"
+        or _SESSION_COOKIE in first.cookies
     ), f"unexpected first-login redirect: {first_location!r}"
 
     approved = _ensure_oidc_user_approved(api)

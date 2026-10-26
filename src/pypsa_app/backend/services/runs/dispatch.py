@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from pypsa_app.backend import jobs
 from pypsa_app.backend.errors import ConflictError, UnprocessableError
 from pypsa_app.backend.models import ComputeBackendRow, ProjectRole, Run, RunStatus
-from pypsa_app.backend.policy import require
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.runs.access import (
     get_user_backends,
     select_backend,
@@ -32,9 +32,9 @@ from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project, User
-    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.models import Project
     from pypsa_app.backend.schemas.run import RunKind
+    from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +57,7 @@ class RunCreateParams:
 def resolve_run_target(
     db: Session,
     *,
-    user: User,
-    project: Project,
+    access: Access,
     backend_id: uuid.UUID | None = None,
     backend_name: str | None = None,
 ) -> tuple[ComputeBackendRow, str]:
@@ -69,8 +68,11 @@ def resolve_run_target(
     down to the error details. Returns the workflow as ``project.path`` for a
     registered project (its own checkout, run in place) or
     ``project.workflow_url`` for a provisioned one (its cloned workflow).
-    The human route picks a backend by id, the assistant by name.
+    The human route picks a backend by id, the assistant by name. The EDITOR
+    gate runs first, so a viewer is refused before any 409 or 422.
     """
+    require(access, ProjectRole.EDITOR)
+    user, project = access.user, access.project
     backend = select_backend(
         get_user_backends(user, db), backend_id=backend_id, name=backend_name
     )

@@ -1,11 +1,9 @@
 """Project-membership policy, who can do what on a project and why.
 
 Pure, no database session, no FastAPI, and ``project.members`` must already
-be loaded. ``api/deps.py``'s ``require_project`` and
-``api/backchannel_deps.py`` are the two callers that turn a refusal into HTTP.
-``audit.py``'s ``audit_admin_delete`` (behind the admin run and session
-deletes) consults ``satisfies`` only to decide whether to log an admin
-override; every other module treats the returned ``Access`` as final.
+be loaded. ``services/access/resolve.py`` is the one caller that turns a
+refusal into HTTP-shaped errors; every other module treats the returned
+``Access`` as final.
 """
 
 from __future__ import annotations
@@ -16,8 +14,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ColumnElement, or_
 
 from pypsa_app.backend.errors import ForbiddenError
-from pypsa_app.backend.models import Project, ProjectMember, ProjectRole
-from pypsa_app.backend.permissions import is_admin
+from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, UserRole
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import User
@@ -41,6 +38,14 @@ class Access:
     project: Project
     role: ProjectRole | None
     via_admin: bool = False
+
+
+def is_admin(user: User) -> bool:
+    """Whether ``user`` holds the instance admin role.
+
+    The single bypass that ownership and project-role checks defer to.
+    """
+    return user.role == UserRole.ADMIN
 
 
 def membership_role(user: User, project: Project) -> ProjectRole | None:
@@ -126,6 +131,7 @@ __all__ = [
     "ROLE_RANK",
     "Access",
     "effective_role",
+    "is_admin",
     "membership_role",
     "require",
     "resolved_role",

@@ -2,16 +2,19 @@
 
 touch() slides a session's TTL back to the full window, but only once it has
 passed the half-life, so a busy session is not re-written on every request.
-resolve_current_user caches the user id (not the ORM row) so a route always
-sees a live row from its own session.
+resolve_current_user answers from the session id alone.
 """
 
 import uuid
-from types import SimpleNamespace
+from typing import Annotated
 
 import pytest
+from fastapi import Depends, FastAPI, Request
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.api.deps import get_current_user_optional, get_db
 from pypsa_app.backend.auth import authenticate
 from pypsa_app.backend.auth.session import SessionStore
 from pypsa_app.backend.database import new_session
@@ -19,15 +22,6 @@ from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
 from tests.helpers.settings import settings_override
-
-
-class FakeRequest:
-    """Just the surface resolve_current_user reads."""
-
-    def __init__(self, cookies: dict[str, str]) -> None:
-        self.cookies = cookies
-        self.headers: dict[str, str] = {}
-        self.state = SimpleNamespace()
 
 
 class _FakeRedis:
@@ -198,7 +192,7 @@ def test_delete_session_prunes_the_user_index(
     assert store.delete_user_sessions(uid) == 0
 
 
-# --- resolve_current_user over a cookie session -----------------------------
+# --- resolve_current_user over a session id ---------------------------------
 
 
 def test_authenticated_request_slides_expiry(
@@ -210,8 +204,7 @@ def test_authenticated_request_slides_expiry(
     fake_session_store.set_ttl(session_id, 10)  # well under the half-life
 
     with new_session() as db:
-        req = FakeRequest({SESSION_COOKIE_NAME: session_id})
-        resolved = authenticate.resolve_current_user(req, db)
+        resolved = authenticate.resolve_current_user(db, session_id)
 
     assert resolved is not None
     assert resolved.username == "alice"
@@ -226,8 +219,7 @@ def test_authenticated_request_does_not_slide_a_fresh_session(
     session_id = fake_session_store.create_session(uid)  # starts at full TTL
 
     with new_session() as db:
-        req = FakeRequest({SESSION_COOKIE_NAME: session_id})
-        authenticate.resolve_current_user(req, db)
+        authenticate.resolve_current_user(db, session_id)
 
     assert fake_session_store.expire_calls == 0
 
@@ -240,9 +232,7 @@ def test_role_change_is_visible_on_the_next_request(
     session_id = fake_session_store.create_session(uid)
 
     with new_session() as db:
-        first = authenticate.resolve_current_user(
-            FakeRequest({SESSION_COOKIE_NAME: session_id}), db
-        )
+        first = authenticate.resolve_current_user(db, session_id)
         assert first is not None
         assert first.role == UserRole.MEMBER
 
@@ -251,14 +241,47 @@ def test_role_change_is_visible_on_the_next_request(
         s.commit()
 
     with new_session() as db:
-        second = authenticate.resolve_current_user(
-            FakeRequest({SESSION_COOKIE_NAME: session_id}), db
-        )
+        second = authenticate.resolve_current_user(db, session_id)
         assert second is not None
         assert second.role == UserRole.ADMIN
 
 
-def test_second_resolve_uses_the_callers_session_not_a_cached_row(
+def test_session_store_needs_redis() -> None:
+    settings_override(mode="local")
+
+    with pytest.raises(RuntimeError, match="needs Redis"):
+        SessionStore()
+
+
+def test_no_session_id_is_signed_out(
+    migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
+    with new_session() as db:
+        assert authenticate.resolve_current_user(db, None) is None
+
+
+def test_unknown_session_id_is_signed_out(
+    migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
+    with new_session() as db:
+        assert authenticate.resolve_current_user(db, "no-such-session") is None
+
+
+def test_auth_off_resolves_the_system_user_whatever_the_id(
+    migrated_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    system = _make_user("system", UserRole.ADMIN)
+    with new_session() as s:
+        expected = s.get(User, system)
+    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: expected)
+    with new_session() as db:
+        assert authenticate.resolve_current_user(db, None) is expected
+        assert authenticate.resolve_current_user(db, "junk") is expected
+
+
+def test_dependency_caches_the_id_and_rereads_the_row(
     migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The middleware resolves first and closes its db; the route dep resolves
@@ -267,21 +290,29 @@ def test_second_resolve_uses_the_callers_session_not_a_cached_row(
     monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
     uid = _make_user("carol", UserRole.MEMBER)
     session_id = fake_session_store.create_session(uid)
-    req = FakeRequest({SESSION_COOKIE_NAME: session_id})
+    seen: list[User | None] = []
+    states: list[object] = []
 
-    with new_session() as mw_db:
-        first = authenticate.resolve_current_user(req, mw_db)
-        assert first is not None
+    app = FastAPI()
 
-    with new_session() as route_db:
-        second = authenticate.resolve_current_user(req, route_db)
-        assert second is not None
-        assert second in route_db
-        assert second.username == "carol"
+    @app.get("/who")
+    def who(
+        request: Request, db: Annotated[Session, Depends(get_db)]
+    ) -> dict[str, str]:
+        user = get_current_user_optional(request, db)
+        states.append(request.state.user_id)
+        with new_session() as other_db:
+            again = get_current_user_optional(request, other_db)
+            seen.extend([user, again])
+            assert again is not None
+            assert other_db.get(User, again.id) is again
+        return {}
 
-
-def test_session_store_needs_redis() -> None:
-    settings_override(mode="local")
-
-    with pytest.raises(RuntimeError, match="needs Redis"):
-        SessionStore()
+    client = TestClient(app, cookies={SESSION_COOKIE_NAME: session_id})
+    assert client.get("/who").status_code == 200
+    assert states == [uid]
+    first, second = seen
+    assert first is not None
+    assert second is not first
+    assert second.id == first.id
+    assert second.username == "carol"

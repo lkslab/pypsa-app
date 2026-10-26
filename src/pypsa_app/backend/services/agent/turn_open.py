@@ -21,9 +21,11 @@ from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
     MessageStatus,
+    ProjectRole,
     utcnow,
 )
 from pypsa_app.backend.schemas.agent import TurnStartedResponse
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.llm import agent_capability
 from pypsa_app.backend.services.agent.session import derive_title
 from pypsa_app.backend.services.agent.skills import invoke_skill
@@ -35,6 +37,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import AgentSession
     from pypsa_app.backend.schemas.agent import SkillName
+    from pypsa_app.backend.services.access.policy import Access
 
 
 def _require_ready(db: Session) -> None:
@@ -177,9 +180,15 @@ def start_turn(open_fn: OpenFn) -> uuid.UUID | None:
 
 
 def start_interactive_turn(
-    db: Session, session: AgentSession, content: str, *, skill: SkillName | None
+    db: Session,
+    access: Access,
+    session: AgentSession,
+    content: str,
+    *,
+    skill: SkillName | None,
 ) -> TurnStartedResponse:
     """Post a chat message and queue its turn."""
+    require(access, ProjectRole.EDITOR)
     message_id = start_turn(
         partial(open_interactive_turn, db, session, content, skill=skill)
     )
@@ -188,9 +197,10 @@ def start_interactive_turn(
 
 
 def start_regenerate_turn(
-    db: Session, session: AgentSession, message_id: uuid.UUID
+    db: Session, access: Access, session: AgentSession, message_id: uuid.UUID
 ) -> TurnStartedResponse:
     """Answer the session's last prompt again and queue the new reply's turn."""
+    require(access, ProjectRole.EDITOR)
     new_id = start_turn(partial(open_regenerate_turn, db, session, message_id))
     assert new_id is not None  # noqa: S101 - a regenerate always opens
     return TurnStartedResponse(message_id=new_id)

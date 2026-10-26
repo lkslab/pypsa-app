@@ -8,13 +8,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from sqlalchemy import ColumnElement, Select
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.schemas.common import FilteredListParams
 
 from sqlalchemy import select
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from pypsa_app.backend.listing import (
     FieldMap,
@@ -34,12 +36,6 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
-from pypsa_app.backend.policy import (
-    Access,
-    effective_role,
-    resolved_role,
-    visible_projects_clause,
-)
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.run import (
     RunJobFailure,
@@ -48,10 +44,36 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
     RunSummary,
 )
+from pypsa_app.backend.services.access.policy import (
+    Access,
+    effective_role,
+    resolved_role,
+    visible_projects_clause,
+)
 from pypsa_app.backend.services.agent.monitor_subjects import armed_subject_ids
 from pypsa_app.backend.services.runs import record
 from pypsa_app.backend.services.runs.callback import redacted_callback_url
 from pypsa_app.backend.settings import settings
+
+
+def load_run(db: Session, run_id: UUID) -> Run | None:
+    """A run with everything RunResponse serializes, in one query.
+
+    ``Project.members`` is loaded too, so ``effective_role`` runs no extra query.
+    """
+    return (
+        db.scalars(
+            select(Run)
+            .options(
+                joinedload(Run.backend),
+                joinedload(Run.project).selectinload(Project.members),
+                selectinload(Run.jobs),
+            )
+            .where(Run.id == run_id)
+        )
+        .unique()
+        .first()
+    )
 
 
 def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
@@ -242,10 +264,16 @@ def list_all_runs_page(
     """List every run, for the admin management route alone.
 
     Distinct from ``list_runs_page``, this is the one place a caller's reach
-    isn't bounded by ``visible_projects_clause``, gated instead by the
-    ``PROJECTS_MANAGE_ALL`` permission at the route.
+    isn't bounded by ``visible_projects_clause``, gated instead by
+    ``require_admin`` at the route.
     """
     return _list_runs(db, admin, filters, restrict=False)
 
 
-__all__ = ["list_all_runs_page", "list_runs_page", "run_response", "run_summary"]
+__all__ = [
+    "list_all_runs_page",
+    "list_runs_page",
+    "load_run",
+    "run_response",
+    "run_summary",
+]

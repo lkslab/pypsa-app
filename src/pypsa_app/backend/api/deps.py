@@ -1,34 +1,35 @@
 """FastAPI dependencies"""
 
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
 
 from fastapi import Depends, Path, Request
-from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session
 
-from pypsa_app.backend.audit import admin_override
+from pypsa_app.backend.api.cookies import request_session_id
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError
 from pypsa_app.backend.models import (
     AgentSession,
     ComputeBackendRow,
-    Permission,
     Project,
-    ProjectRole,
     Report,
     Run,
     User,
 )
-from pypsa_app.backend.permissions import has_permission
-from pypsa_app.backend.policy import Access, effective_role, require
+from pypsa_app.backend.services.access.policy import Access, is_admin
+from pypsa_app.backend.services.access.resolve import (
+    load_project_for_access,
+    resolve_access,
+)
 from pypsa_app.backend.services.accounts.auth import require_active
 from pypsa_app.backend.services.agent.session import get_own_session
 from pypsa_app.backend.services.agent.turn_log import TurnLog
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.services.reports.report import load_report
+from pypsa_app.backend.services.runs.queries import load_run
 
 
 def get_db() -> Generator[Session]:
@@ -53,9 +54,19 @@ def get_current_user_optional(
     """Return the authenticated user, or None when there is no valid identity.
 
     Passes through the 503 `UnavailableError` resolve_current_user raises on a
-    session store outage.
+    session store outage. Identity is resolved once per request and only the
+    user *id* is cached on request.state, so a second call (a route dependency
+    after the rate-limit middleware) re-reads the row from its own session
+    rather than handing back a detached one from a session that has since
+    closed.
     """
-    return resolve_current_user(request, db)
+    if hasattr(request.state, "user_id"):
+        user_id = request.state.user_id
+        return db.get(User, user_id) if user_id is not None else None
+
+    user = resolve_current_user(db, request_session_id(request))
+    request.state.user_id = user.id if user is not None else None
+    return user
 
 
 def get_active_user(
@@ -65,26 +76,15 @@ def get_active_user(
     return require_active(user)
 
 
-def _require_user_with_permission(user: User | None, permission: Permission) -> User:
-    """Validate user is authenticated and has permission. Raises 401/403."""
+def require_admin(
+    user: User | None = Depends(get_current_user_optional),
+) -> User:
+    """Require an active instance admin. Raises 401/403."""
     user = require_active(user)
-    if not has_permission(user, permission):
+    if not is_admin(user):
         msg = "You don't have permission to perform this action."
         raise ForbiddenError(msg)
     return user
-
-
-def require_permission(
-    permission: Permission,
-) -> Callable[..., User]:
-    """Require a specific permission for the endpoint."""
-
-    def checker(
-        user: User | None = Depends(get_current_user_optional),
-    ) -> User:
-        return _require_user_with_permission(user, permission)
-
-    return checker
 
 
 @dataclass
@@ -96,86 +96,32 @@ class Authorized[T]:
     access: Access
 
 
-def load_project(db: Session, project_id: UUID) -> Project | None:
-    """A project by id, with its membership rows eager-loaded for policy checks."""
-    return db.scalars(
-        select(Project)
-        .options(selectinload(Project.members))
-        .where(Project.id == project_id)
-    ).first()
-
-
-def audit_admin_override(user: User, project: Project, action: str) -> None:
-    """Log an admin resolving access to a project through the admin capability
-    alone, with no membership row of their own on it.
-
-    Delegates to the dedicated audit logger (``pypsa_app.backend.audit``)
-    rather than logging here, so this and every other admin-override call
-    site land in the same stream as membership events.
-    """
-    admin_override(user, project, action)
-
-
-def resolve_access(
-    user: User,
-    project: Project | None,
-    minimum: ProjectRole,
-    *,
-    not_found: str,
-    request: Request,
+def _http_access(
+    request: Request, user: User, project: Project | None, *, not_found: str
 ) -> Access:
-    """The project ladder every project-scoped route dependency shares.
+    """The project ladder under this request, audited as ``METHOD path``.
 
-    404 when the caller holds no role at all on the project, so a refused
-    project cannot be told apart from a missing one. An admin who resolved
-    access purely through the admin capability is audited, unless the request
-    is a plain read of a project already open to everyone.
+    Every method but GET, HEAD and OPTIONS counts as a write.
     """
-    if project is None:
-        raise NotFoundError(not_found)
-
-    instance_visible_enabled = settings.sharing_instance_visible_enabled
-    access = effective_role(
+    return resolve_access(
         user,
         project,
-        instance_visible_enabled=instance_visible_enabled,
+        not_found=not_found,
+        action=f"{request.method} {request.url.path}",
+        write=request.method not in {"GET", "HEAD", "OPTIONS"},
     )
-    if access.role is None:
-        raise NotFoundError(not_found)
-    require(access, minimum)
-
-    # The GET exemption below only holds while the setting is on: with it off,
-    # effective_role granted no implicit viewer, so an admin's read is a
-    # genuine override on a project nobody else can see, not a plain read of
-    # something already open to everyone.
-    project_open_to_everyone = instance_visible_enabled and project.instance_visible
-    if access.via_admin and (request.method != "GET" or not project_open_to_everyone):
-        audit_admin_override(
-            user, project, action=f"{request.method} {request.url.path}"
-        )
-
-    return access
 
 
 def require_project(
-    minimum: ProjectRole = ProjectRole.VIEWER,
-) -> Callable[..., Authorized[Project]]:
-    """Authenticate, fetch project, resolve access at ``minimum`` role or above."""
-
-    def _dep(
-        request: Request,
-        project_id: UUID = Path(..., description="Project UUID"),
-        db: Session = Depends(get_db),
-        user: User = Depends(get_active_user),
-    ) -> Authorized[Project]:
-        project = load_project(db, project_id)
-        access = resolve_access(
-            user, project, minimum, not_found="Project not found", request=request
-        )
-        # resolve_access already raised if project were None, so the cast is safe.
-        return Authorized(model=cast("Project", project), user=user, access=access)
-
-    return _dep
+    request: Request,
+    project_id: UUID = Path(..., description="Project UUID"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_active_user),
+) -> Authorized[Project]:
+    """Authenticate, fetch the project, resolve the caller's access to it."""
+    project = load_project_for_access(db, project_id)
+    access = _http_access(request, user, project, not_found="Project not found")
+    return Authorized(model=cast("Project", project), user=user, access=access)
 
 
 def require_editable_session(
@@ -183,196 +129,98 @@ def require_editable_session(
     session_id: UUID = Path(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_active_user),
-) -> AgentSession:
-    """The caller's own session, with EDITOR on its project (403 if demoted)."""
+) -> Authorized[AgentSession]:
+    """The caller's own session with their access to its project."""
     session = get_own_session(db, user, session_id)
-    resolve_access(
-        user,
-        session.project,
-        ProjectRole.EDITOR,
-        not_found="Session not found",
-        request=request,
-    )
-    return session
+    access = _http_access(request, user, session.project, not_found="Session not found")
+    return Authorized(model=session, user=user, access=access)
 
 
 def resolve_body_project(
-    db: Session,
-    user: User,
-    project_id: UUID,
-    minimum: ProjectRole,
-    *,
-    request: Request,
-) -> Project:
-    """The project a required body field names, through the same ladder
-    ``require_project`` uses for a path-bound one.
-    """
-    project = load_project(db, project_id)
-    resolve_access(
-        user, project, minimum, not_found="Project not found", request=request
-    )
-    return cast("Project", project)
-
-
-def load_report(db: Session, report_id: UUID) -> Report | None:
-    """A report with its project's membership rows."""
-    return (
-        db.scalars(
-            select(Report)
-            .options(joinedload(Report.project).selectinload(Project.members))
-            .where(Report.id == report_id)
-        )
-        .unique()
-        .first()
-    )
+    db: Session, user: User, project_id: UUID, *, request: Request
+) -> Access:
+    """The access to the project a required body field names."""
+    project = load_project_for_access(db, project_id)
+    return _http_access(request, user, project, not_found="Project not found")
 
 
 def require_report(
-    minimum: ProjectRole = ProjectRole.VIEWER,
-) -> Callable[..., Authorized[Report]]:
-    """Authenticate, fetch report, resolve access on its project.
+    request: Request,
+    report_id: UUID = Path(..., description="Report UUID"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_active_user),
+) -> Authorized[Report]:
+    """Authenticate, fetch the report, resolve access on its project.
 
-    A report always lives in a project (``ReportCreate.project_id`` is
-    required), so its role follows that project's alone rather than the
-    networks it references.
+    Its role follows its project's alone, not the networks it references.
     """
-
-    def _dep(
-        request: Request,
-        report_id: UUID = Path(..., description="Report UUID"),
-        db: Session = Depends(get_db),
-        user: User = Depends(get_active_user),
-    ) -> Authorized[Report]:
-        report = load_report(db, report_id)
-        if report is None:
-            msg = "Report not found"
-            raise NotFoundError(msg)
-        access = resolve_access(
-            user, report.project, minimum, not_found="Report not found", request=request
-        )
-        return Authorized(model=report, user=user, access=access)
-
-    return _dep
+    report = load_report(db, report_id)
+    if report is None:
+        msg = "Report not found"
+        raise NotFoundError(msg)
+    access = _http_access(request, user, report.project, not_found="Report not found")
+    return Authorized(model=report, user=user, access=access)
 
 
-def load_run(db: Session, run_id: UUID) -> Run | None:
-    """A run with everything RunResponse serializes, in one query.
+def require_run(
+    request: Request,
+    run_id: UUID = Path(..., description="Run UUID"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_active_user),
+) -> Authorized[Run]:
+    """Authenticate, fetch the run, resolve access on its project.
 
-    Shared with the admin routes, which authorize differently but need the same
-    row and the same eager loads. ``Project.members`` is loaded alongside it so
-    ``effective_role`` never triggers a second query for the run's own role.
+    404 for a missing run and for one whose project the caller has no role on.
     """
-    return (
-        db.scalars(
-            select(Run)
-            .options(
-                joinedload(Run.backend),
-                joinedload(Run.project).selectinload(Project.members),
-                selectinload(Run.jobs),
-            )
-            .where(Run.id == run_id)
-        )
-        .unique()
-        .first()
-    )
-
-
-def get_run_or_404(db: Session, run_id: UUID) -> Run:
-    """`load_run`, or a 404 for an unknown id."""
     run = load_run(db, run_id)
     if run is None:
         msg = "Run not found"
         raise NotFoundError(msg)
-    return run
+    access = _http_access(request, user, run.project, not_found="Run not found")
+    return Authorized(model=run, user=user, access=access)
 
 
-def require_run(
-    minimum: ProjectRole = ProjectRole.VIEWER,
-) -> Callable[..., Authorized[Run]]:
-    """Authenticate, fetch run, resolve access on its project.
+def admin_backend(
+    backend_id: UUID = Path(..., description="Backend UUID"),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_admin),  # noqa: ARG001 admin gate runs before the lookup
+) -> ComputeBackendRow:
+    """Fetch a backend by ID for an admin. 404 if missing.
 
-    A run always lives in a project (``Run.project_id`` is NOT NULL), so its
-    role follows that project's alone. 404 on both a missing run and one whose
-    project the caller holds no role on, so a probe cannot tell them apart.
+    The admin gate runs first, so a non-admin gets 403 whether or not it exists.
     """
-
-    def _dep(
-        request: Request,
-        run_id: UUID = Path(..., description="Run UUID"),
-        db: Session = Depends(get_db),
-        user: User = Depends(get_active_user),
-    ) -> Authorized[Run]:
-        run = get_run_or_404(db, run_id)
-        access = resolve_access(
-            user, run.project, minimum, not_found="Run not found", request=request
-        )
-        return Authorized(model=run, user=user, access=access)
-
-    return _dep
+    backend = db.get(ComputeBackendRow, backend_id)
+    if not backend:
+        msg = "Backend not found"
+        raise NotFoundError(msg)
+    return backend
 
 
-def get_backend(
-    permission: Permission,
-) -> Callable[..., ComputeBackendRow]:
-    """Fetch a backend by ID for a caller holding `permission`. 404 if missing.
-
-    The permission is checked here, not left to a sibling route dependency, so a
-    caller without it cannot tell an existing backend from a missing one by
-    whether the request 404s ahead of a 403.
-    """
-
-    def _dep(
-        backend_id: UUID = Path(..., description="Backend UUID"),
-        db: Session = Depends(get_db),
-        actor: User | None = Depends(get_current_user_optional),
-    ) -> ComputeBackendRow:
-        _require_user_with_permission(actor, permission)
-        backend = db.get(ComputeBackendRow, backend_id)
-        if not backend:
-            msg = "Backend not found"
-            raise NotFoundError(msg)
-        return backend
-
-    return _dep
-
-
-def get_user(
-    permission: Permission,
-) -> Callable[..., User]:
-    """Fetch a user by ID for a caller holding `permission`. 404 if missing.
-
-    Same explicit, order-independent authorization as get_backend.
-    """
-
-    def _dep(
-        user_id: UUID = Path(..., description="User UUID"),
-        db: Session = Depends(get_db),
-        actor: User | None = Depends(get_current_user_optional),
-    ) -> User:
-        _require_user_with_permission(actor, permission)
-        user = db.get(User, user_id)
-        if not user:
-            msg = "User not found"
-            raise NotFoundError(msg)
-        return user
-
-    return _dep
+def admin_user(
+    user_id: UUID = Path(..., description="User UUID"),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_admin),  # noqa: ARG001 admin gate runs before the lookup
+) -> User:
+    """Fetch a user by ID for an admin. 404 if missing."""
+    user = db.get(User, user_id)
+    if not user:
+        msg = "User not found"
+        raise NotFoundError(msg)
+    return user
 
 
 __all__ = [
     "Authorized",
-    "audit_admin_override",
+    "admin_backend",
+    "admin_user",
     "get_active_user",
-    "get_backend",
     "get_current_user_optional",
     "get_db",
-    "get_user",
-    "load_project",
+    "get_turn_log",
+    "require_admin",
     "require_editable_session",
-    "require_permission",
     "require_project",
     "require_report",
     "require_run",
-    "resolve_access",
     "resolve_body_project",
 ]

@@ -2,7 +2,7 @@
 
 A small table a local user (or, for the password-login override, an admin)
 edits from the UI. Server mode keeps most of these env-only, aside from the
-password login override. `auth/password_login.py` reads and sets that
+password login override. `services/accounts/password_login.py` reads and sets that
 override on behalf of the auth route, the version service and the CLI;
 `services/agent/llm.py` reads the agent connection keys, the decision model
 and the bootstrap refusal.

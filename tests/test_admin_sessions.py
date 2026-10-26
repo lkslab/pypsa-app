@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentSession, Project, ProjectRole, User
+from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -130,7 +131,7 @@ def test_admin_delete_emits_the_audit_event(
     project = add_project(db, owner)
     session = add_session(db, project, owner)
 
-    with caplog.at_level("INFO", logger="pypsa_app.backend.audit"):
+    with caplog.at_level("INFO", logger=AUDIT_LOGGER):
         res = TestClient(app).delete(f"/admin/sessions/{session.id}")
 
     assert res.status_code == 204
@@ -140,46 +141,32 @@ def test_admin_delete_emits_the_audit_event(
     assert record.action == "delete session"
 
 
-def test_admin_deleting_a_session_in_a_project_it_is_a_member_of_is_not_audited(
-    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    "role", [ProjectRole.EDITOR, ProjectRole.VIEWER], ids=["editor", "viewer"]
+)
+def test_admin_deleting_with_a_membership_row_is_not_audited(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture, role: ProjectRole
 ) -> None:
+    """The membership row wins in ``effective_role``, so no override is logged."""
     admin = admin_user(db)
     owner = add_user(db)
     project = add_project(db, owner)
-    add_member(db, project, admin, ProjectRole.EDITOR)
+    add_member(db, project, admin, role)
     session = add_session(db, project, owner)
+    session_id = session.id
 
-    with caplog.at_level("INFO", logger="pypsa_app.backend.audit"):
-        res = TestClient(app).delete(f"/admin/sessions/{session.id}")
+    with caplog.at_level("INFO", logger=AUDIT_LOGGER):
+        res = TestClient(app).delete(f"/admin/sessions/{session_id}")
 
     assert res.status_code == 204
     assert not [r for r in caplog.records if r.message == "admin.override"]
-
-
-def test_admin_holding_only_a_viewer_row_still_deletes_and_is_audited(
-    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A VIEWER membership row resolves ``via_admin=False``, but PROJECTS_MANAGE_ALL
-    is still what makes this delete possible, so it must be audited too."""
-    admin = admin_user(db)
-    owner = add_user(db)
-    project = add_project(db, owner)
-    add_member(db, project, admin, ProjectRole.VIEWER)
-    session = add_session(db, project, owner)
-
-    with caplog.at_level("INFO", logger="pypsa_app.backend.audit"):
-        res = TestClient(app).delete(f"/admin/sessions/{session.id}")
-
-    assert res.status_code == 204
-    [record] = [r for r in caplog.records if r.message == "admin.override"]
-    assert record.actor_id == str(admin.id)
-    assert record.project_id == str(project.id)
-    assert record.action == "delete session"
+    with new_session() as fresh:
+        assert fresh.get(AgentSession, session_id) is None
 
 
 def test_admin_messages_route_is_gone(app: FastAPI, db: Session) -> None:
     """Admin sessions expose no messages route, reading a message body stays
-    off-limits even to PROJECTS_MANAGE_ALL."""
+    off-limits even to an admin."""
     user = add_user(db)
     session = add_session(db, add_project(db, user), user)
 

@@ -206,7 +206,6 @@ export const ME: components["schemas"]["UserResponse"] = {
   role: "member",
   status: "active",
   created_at: "2026-01-01T00:00:00Z",
-  permissions: [],
 }
 
 /** Pagination meta for an empty first page; spread and override `total`/`count`. */

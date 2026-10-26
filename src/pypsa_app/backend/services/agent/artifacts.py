@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import ProjectRole, RunStatus
-from pypsa_app.backend.policy import require
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.config_static import check_config_static
 from pypsa_app.backend.referee.specs import (
@@ -22,6 +21,7 @@ from pypsa_app.backend.referee.specs import (
 )
 from pypsa_app.backend.schemas.agent import AgentArtifactCheckResponse
 from pypsa_app.backend.schemas.artifacts import ArtifactContent
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.stage import (
     latest_bundle_run_id,
     session_stage,
@@ -38,8 +38,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession
-    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.referee.verdict import Verdict
+    from pypsa_app.backend.services.access.policy import Access
 
 ARTIFACT_NAMES: frozenset[str] = frozenset({"specs.yaml", "bundle.yaml"})
 

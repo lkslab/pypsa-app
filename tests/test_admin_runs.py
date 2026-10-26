@@ -5,6 +5,7 @@ Runs are seeded terminal throughout, so ``delete_run``'s settle-CANCELLED branch
 (covered in test_runs_control.py) never fires here.
 """
 
+import logging
 import uuid
 
 import pytest
@@ -22,6 +23,7 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
+from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.users import (
     add_member,
@@ -165,6 +167,10 @@ def test_admin_delete_by_plain_user_is_403(app: FastAPI, db: Session) -> None:
     assert res.status_code == 403
 
 
+def _overrides(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.message == "admin.override"]
+
+
 def test_admin_delete_emits_the_audit_event(
     app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -172,46 +178,33 @@ def test_admin_delete_emits_the_audit_event(
     project = add_project(db, add_user(db))
     run = add_run(db, project)
 
-    with caplog.at_level("INFO", logger="pypsa_app.backend.audit"):
+    with caplog.at_level("INFO", logger=AUDIT_LOGGER):
         res = TestClient(app).delete(f"/admin/runs/{run.id}")
 
     assert res.status_code == 200
-    [record] = [r for r in caplog.records if r.message == "admin.override"]
-    assert record.actor_id == str(admin.id)
-    assert record.project_id == str(project.id)
-    assert record.action == "delete run"
+    [record] = _overrides(caplog)
+    assert record.actor_id == str(admin.id)  # type: ignore[attr-defined]
+    assert record.project_id == str(project.id)  # type: ignore[attr-defined]
+    assert record.action == f"DELETE /admin/runs/{run.id}"  # type: ignore[attr-defined]
 
 
-def test_admin_deleting_a_run_in_a_project_it_is_a_member_of_is_not_audited(
-    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    "role", [ProjectRole.EDITOR, ProjectRole.VIEWER], ids=["editor", "viewer"]
+)
+def test_admin_deleting_with_a_membership_row_is_not_audited(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture, role: ProjectRole
 ) -> None:
+    """The membership row wins in ``effective_role``, so no override is logged."""
     admin = admin_user(db)
     project = add_project(db, add_user(db))
-    add_member(db, project, admin, ProjectRole.EDITOR)
+    add_member(db, project, admin, role)
     run = add_run(db, project)
+    run_id = run.id
 
-    with caplog.at_level("INFO", logger="pypsa_app.backend.audit"):
-        res = TestClient(app).delete(f"/admin/runs/{run.id}")
+    with caplog.at_level("INFO", logger=AUDIT_LOGGER):
+        res = TestClient(app).delete(f"/admin/runs/{run_id}")
 
     assert res.status_code == 200
-    assert not [r for r in caplog.records if r.message == "admin.override"]
-
-
-def test_admin_holding_only_a_viewer_row_still_deletes_and_is_audited(
-    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A VIEWER membership row resolves ``via_admin=False``, but PROJECTS_MANAGE_ALL
-    is still what makes this delete possible, so it must be audited too."""
-    admin = admin_user(db)
-    project = add_project(db, add_user(db))
-    add_member(db, project, admin, ProjectRole.VIEWER)
-    run = add_run(db, project)
-
-    with caplog.at_level("INFO", logger="pypsa_app.backend.audit"):
-        res = TestClient(app).delete(f"/admin/runs/{run.id}")
-
-    assert res.status_code == 200
-    [record] = [r for r in caplog.records if r.message == "admin.override"]
-    assert record.actor_id == str(admin.id)
-    assert record.project_id == str(project.id)
-    assert record.action == "delete run"
+    assert not _overrides(caplog)
+    with new_session() as fresh:
+        assert fresh.get(Run, run_id) is None

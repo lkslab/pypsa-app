@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from pypsa_app.backend.errors import NotFoundError, UnprocessableError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import AgentSession, ProjectRole, Report
-from pypsa_app.backend.policy import require
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.errors import (
     ReportConflictError,
 )
@@ -25,12 +25,10 @@ from pypsa_app.backend.workdir.paths import read_report_file, write_report_file
 
 if TYPE_CHECKING:
     from datetime import datetime
-    from uuid import UUID
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project
-    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.access.policy import Access
 
 
 REPORT_NAME = "Findings"
@@ -44,19 +42,6 @@ def _current_body(report: Report) -> dict[str, Any]:
         markdown=read_report_file(report.project, report.id),
         updated_at=report.updated_at,
     ).model_dump(mode="json")
-
-
-def bound_report_id(db: Session, project: Project, report_id: UUID) -> UUID:
-    """Validate a session-creation ``report_id`` belongs to ``project``.
-
-    An unknown id and one from another project both raise
-    ``NotFoundError``, so a report id never leaks across projects.
-    """
-    report = db.get(Report, report_id)
-    if report is None or report.project_id != project.id:
-        msg = "Report not found"
-        raise NotFoundError(msg)
-    return report.id
 
 
 def session_report(db: Session, session: AgentSession) -> Report | None:

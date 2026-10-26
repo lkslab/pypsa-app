@@ -17,7 +17,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.policy import Access
+from pypsa_app.backend.services.access.policy import Access
 
 if TYPE_CHECKING:
     from fastapi import FastAPI

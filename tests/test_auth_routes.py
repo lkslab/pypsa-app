@@ -16,21 +16,20 @@ from limits.aio.storage import MemoryStorage
 import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
+from pypsa_app.backend.api.ratelimit import build_rate_limiter
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.auth.password import hash_password
-from pypsa_app.backend.auth.password_login import (
-    password_login_enabled,
-    set_password_login_override,
-)
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
-from pypsa_app.backend.permissions import permission_names_for_role
-from pypsa_app.backend.ratelimit import build_rate_limiter
 from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.accounts.password_login import (
+    password_login_enabled,
+    set_password_login_override,
+)
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
 
 GOOD_PASSWORD = "correct-horse"
@@ -178,7 +177,7 @@ def test_setup_cookie_authenticates_me(build_app: Callable[..., FastAPI]) -> Non
     assert me.json()["username"] == "root"
 
 
-def test_me_carries_the_permissions_of_the_role(
+def test_me_carries_the_role_and_no_permissions(
     build_app: Callable[..., FastAPI],
 ) -> None:
     app = build_app()
@@ -194,8 +193,8 @@ def test_me_carries_the_permissions_of_the_role(
 
         me = client.get("/auth/me")
 
-    assert me.json()["permissions"] == permission_names_for_role(UserRole.ADMIN)
-    assert me.json()["permissions"]
+    assert me.json()["role"] == UserRole.ADMIN.value
+    assert "permissions" not in me.json()
 
 
 def test_setup_too_short_password_is_422(build_app: Callable[..., FastAPI]) -> None:

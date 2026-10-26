@@ -99,7 +99,7 @@ interface SetupOptions {
   projectId?: string
   initialMessage?: { content: string; skill: "study" | null }
   onInitialSent?: () => void
-  permissions?: string[]
+  role?: "admin" | "member"
   agent?: "ready" | "unconfigured"
 }
 
@@ -126,11 +126,11 @@ const setup = ({
   projectId = "p1",
   initialMessage,
   onInitialSent,
-  permissions,
+  role,
   agent = "ready",
 }: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent, agent_models: agentModels })
-  http.route("/api/v1/auth/me", permissions ? { ...ME, permissions } : ME)
+  http.route("/api/v1/auth/me", role ? { ...ME, role } : ME)
   // `sessions` historically held the whole list; every caller passes at most
   // one entry for "s1" (or none, meaning the default). The session-detail
   // route - not the list - is what ChatPane itself reads. Absent an explicit
@@ -897,8 +897,8 @@ describe("ChatPane stream teardown", () => {
   describe("a provider refusal of the model settings", () => {
     const REFUSAL = "status_code: 400, model_name: gpt-x, body: {'error': 'no such model'}"
 
-    const failTurn = async (permissions?: string[]) => {
-      setup({ messages: [userMessage("hi"), streamingMessage], permissions })
+    const failTurn = async (role?: "admin") => {
+      setup({ messages: [userMessage("hi"), streamingMessage], role })
       await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
       http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })], 200)
       act(() => {
@@ -909,20 +909,13 @@ describe("ChatPane stream teardown", () => {
     }
 
     it("shows the provider's message with no Retry and links an admin to the model settings", async () => {
-      await failTurn(["system:manage"])
+      await failTurn("admin")
 
       expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
       const link = await screen.findByRole("link", { name: "Check model settings" })
       expect(link).toHaveAttribute("href", "/admin/models")
       expect(link.className).toContain("border")
       expect(link.className).not.toContain("underline")
-    })
-
-    it("does not link a user who holds only users:manage", async () => {
-      await failTurn(["users:manage"])
-
-      expect(screen.getByText("Ask an admin to check the assistant's model settings")).toBeTruthy()
-      expect(screen.queryByRole("link", { name: "Check model settings" })).toBeNull()
     })
 
     it("tells anyone else to ask an admin, with no link", async () => {
@@ -964,7 +957,7 @@ describe("ChatPane stream teardown", () => {
 
   describe("with no working model", () => {
     it("disables the composer and says so, linking an admin to the model settings", async () => {
-      setup({ agent: "unconfigured", permissions: ["system:manage"] })
+      setup({ agent: "unconfigured", role: "admin" })
 
       const box = await screen.findByPlaceholderText("No working model yet")
       expect(box).toBeDisabled()
@@ -1507,7 +1500,7 @@ describe("ChatPane model selector", () => {
   })
 
   it("shows the Manage models… footer for an admin", async () => {
-    setup({ agentModels: ["model-a", "model-b"], permissions: ["system:manage"] })
+    setup({ agentModels: ["model-a", "model-b"], role: "admin" })
 
     await userEvent.click(await screen.findByRole("button", { name: "model-a" }))
     expect(await screen.findByRole("link", { name: "Manage models…" })).toHaveAttribute(

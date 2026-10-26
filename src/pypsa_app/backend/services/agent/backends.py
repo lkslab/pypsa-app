@@ -22,7 +22,7 @@ from pypsa_app.backend.errors import (
     UnprocessableError,
 )
 from pypsa_app.backend.models import ProjectRole
-from pypsa_app.backend.policy import Access, require
+from pypsa_app.backend.services.access.policy import Access, require
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.services.runs.backends_file import (
     DEFAULT_REMOTE_ROOT,

@@ -11,14 +11,15 @@ from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.errors import ConflictError, UnprocessableError
 from pypsa_app.backend.listing import FieldSpec, apply_filter_to_query, project_coercer
-from pypsa_app.backend.models import Project, Report, ReportCellRun, utcnow
-from pypsa_app.backend.policy import (
+from pypsa_app.backend.models import Project, ProjectRole, Report, ReportCellRun, utcnow
+from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
+from pypsa_app.backend.services.access.policy import (
     effective_role,
+    require,
     resolved_role,
     visible_projects_clause,
 )
-from pypsa_app.backend.schemas.common import MessageResponse
-from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
 from pypsa_app.backend.services.charts.directive import (
     directive_networks,
     parse_chart_directives,
@@ -41,7 +42,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import User
-    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
 
@@ -147,13 +148,28 @@ def is_current(report: Report, token: datetime) -> bool:
     return token == report.updated_at
 
 
-def create_report(db: Session, project: Project, name: str, markdown: str) -> Report:
+def load_report(db: Session, report_id: uuid.UUID) -> Report | None:
+    """A report with its project's membership rows."""
+    return (
+        db.scalars(
+            select(Report)
+            .options(joinedload(Report.project).selectinload(Project.members))
+            .where(Report.id == report_id)
+        )
+        .unique()
+        .first()
+    )
+
+
+def create_report(db: Session, access: Access, name: str, markdown: str) -> Report:
     """Create a report row and its markdown file as one unit.
 
     Flushes first to assign the id inside the still-open transaction, writes
     the file, then commits — a file-write failure rolls the row back with it
     instead of leaving a committed row with no file behind it.
     """
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     report = Report(project_id=project.id, name=name)
     db.add(report)
     db.flush()
@@ -228,6 +244,7 @@ def save_report_checked(
     markdown: str | None,
 ) -> ReportResponse:
     """`save_report` for the HTTP route, returning the saved report's response."""
+    require(access, ProjectRole.EDITOR)
     saved = save_report(
         db,
         report,
@@ -265,11 +282,12 @@ def edit_report(db: Session, report: Report, old: str, new: str) -> Report:
     return _write_locked(db, locked, name=None, markdown=text.replace(old, new, 1))
 
 
-def delete_report(db: Session, report: Report) -> MessageResponse:
+def delete_report(db: Session, access: Access, report: Report) -> MessageResponse:
     """Delete a report's row and run rows, commit, then its file and sidecar.
 
     File removal is best-effort, a failure is logged and not raised.
     """
+    require(access, ProjectRole.EDITOR)
     project = report.project
     report_id = report.id
     fence_report(db, report_id)

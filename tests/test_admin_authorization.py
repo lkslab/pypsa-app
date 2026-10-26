@@ -1,7 +1,7 @@
 """Admin routes reject before they look anything up.
 
-Two defects motivate this. Handlers in admin/backends.py declared no permission
-at all and were protected only by a check buried in get_backend. And in
+Two defects motivate this. Handlers in admin/backends.py declared no admin
+gate at all and were protected only by a check buried in get_backend. And in
 admin/users.py the resource lookup resolved first, so an unauthenticated caller
 got 404 for an id that does not exist and 401 for one that does — a way to test
 whether a user id is real without being allowed to read it.
@@ -15,7 +15,13 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.models import (
+    BackendType,
+    ComputeBackendRow,
+    User,
+    UserRole,
+    UserStatus,
+)
 from tests.helpers.users import anonymous, authenticate_as
 
 
@@ -81,7 +87,7 @@ def test_backend_routes_refuse_a_signed_in_non_admin(
 def test_unauthorized_callers_cannot_tell_real_user_ids_from_invented_ones(
     app: FastAPI, real_user_id: uuid.UUID
 ) -> None:
-    """The whole point of resolving the permission before the lookup."""
+    """The whole point of resolving the admin gate before the lookup."""
     anonymous(app)
     client = TestClient(app)
 
@@ -89,3 +95,47 @@ def test_unauthorized_callers_cannot_tell_real_user_ids_from_invented_ones(
     invented = client.get(f"/admin/users/{uuid.uuid4()}")
 
     assert existing.status_code == invented.status_code == 401
+
+
+def test_admin_user_is_403_for_a_member_on_a_real_and_an_invented_id(
+    app: FastAPI, real_user_id: uuid.UUID
+) -> None:
+    as_plain_user(app)
+    client = TestClient(app)
+
+    existing = client.get(f"/admin/users/{real_user_id}")
+    invented = client.get(f"/admin/users/{uuid.uuid4()}")
+
+    assert existing.status_code == invented.status_code == 403
+
+
+def test_admin_backend_is_403_for_a_member_on_a_real_and_an_invented_id(
+    app: FastAPI,
+) -> None:
+    with new_session() as db:
+        backend = ComputeBackendRow(name="probe", type=BackendType.LOCAL)
+        db.add(backend)
+        db.commit()
+        real_id = backend.id
+    as_plain_user(app)
+    client = TestClient(app)
+
+    existing = client.get(f"/admin/backends/{real_id}")
+    invented = client.get(f"/admin/backends/{uuid.uuid4()}")
+
+    assert existing.status_code == invented.status_code == 403
+
+
+def test_an_admin_gets_404_for_an_invented_user_or_backend_id(app: FastAPI) -> None:
+    with new_session() as db:
+        admin = User(
+            username="the-admin", role=UserRole.ADMIN, status=UserStatus.ACTIVE
+        )
+        db.add(admin)
+        db.commit()
+        db.refresh(admin)
+    authenticate_as(app, admin)
+    client = TestClient(app)
+
+    assert client.get(f"/admin/users/{uuid.uuid4()}").status_code == 404
+    assert client.get(f"/admin/backends/{uuid.uuid4()}").status_code == 404

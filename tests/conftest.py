@@ -227,9 +227,11 @@ def fake_session_store(
     """Patch get_session_store everywhere it is looked up to a fresh fake."""
     store = FakeSessionStore()
     monkeypatch.setattr(session_module, "get_session_store", lambda: store)
+    import pypsa_app.backend.api.cookies as cookies_module
     import pypsa_app.backend.auth.authenticate as authenticate_module
 
     monkeypatch.setattr(authenticate_module, "get_session_store", lambda: store)
+    monkeypatch.setattr(cookies_module, "get_session_store", lambda: store)
     monkeypatch.setattr(oidc_module, "get_session_store", lambda: store)
     return store
 

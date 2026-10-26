@@ -240,11 +240,11 @@ def _prepare_db() -> None:
 
 
 def _set_password_login_override(*, enabled: bool) -> None:
-    from pypsa_app.backend.auth.password_login import (  # noqa: PLC0415
+    from pypsa_app.backend.database import new_session  # noqa: PLC0415
+    from pypsa_app.backend.services.accounts.password_login import (  # noqa: PLC0415
         password_login_enabled,
         set_password_login_override,
     )
-    from pypsa_app.backend.database import new_session  # noqa: PLC0415
 
     _prepare_db()
     with new_session() as db:

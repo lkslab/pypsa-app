@@ -57,6 +57,7 @@ from tests.helpers.users import (
     add_user,
     admin_user,
     authenticate_as,
+    editor_access,
 )
 from tests.helpers.workdir import add_live_run
 
@@ -616,7 +617,7 @@ def test_a_nul_in_a_file_name_is_a_domain_error(db: Session) -> None:
     project = add_project(db, admin_user(db))
 
     with pytest.raises(DomainError, match="NUL"):
-        store.stage_upload_file(db, project, "a\x00b.nc", iter([b"x"]))
+        store.stage_upload_file(db, editor_access(project), "a\x00b.nc", iter([b"x"]))
 
     assert not list_staged_uploads(project)
 

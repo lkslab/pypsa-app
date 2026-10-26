@@ -1,59 +1,103 @@
-"""The EDITOR gate lives in each write service, not only at the route.
+"""Every service that takes an ``Access`` states its role gate, and a census proves it.
 
-Every service takes an ``Access`` built by ``effective_role`` over real rows. A
-viewer's is refused before any write, an editor's gets past the gate (the later,
-unrelated refusal each test expects proves it did).
+A walk over ``pypsa_app.backend.services`` collects each public function with an
+``Access`` parameter and refuses one that is in neither table below: ``GATED``
+(a write, with the least role it needs) or ``READS`` (touches nothing a viewer may
+not). A sqlite write tracer and a workdir snapshot then check the tables against
+behaviour. A viewer's call to a gated service is refused with the role sentence
+before any statement or file write, and the call at the minimum role gets past the
+gate. A viewer's call to a read leaves no trace at all.
+
+The route half asserts the dependencies answer "may see" only (no ``minimum``)
+and that the 403 and 404 a route gives come from the service and the ladder.
 """
 
 from __future__ import annotations
 
+import importlib
+import inspect
+import pkgutil
 import uuid
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Self
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import event
 
+import pypsa_app.backend.services as services_pkg
+from pypsa_app.backend.api import deps
+from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.api.routes.project_members import router as members_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
-from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
+from pypsa_app.backend.api.routes.reports import router as reports_router
+from pypsa_app.backend.api.routes.runs import router as runs_router
+from pypsa_app.backend.database import get_engine
+from pypsa_app.backend.errors import DomainError, ForbiddenError
 from pypsa_app.backend.models import (
-    AgentMonitor,
     BackendType,
     ComputeBackendRow,
-    Job,
     Project,
     ProjectRole,
     Report,
     Run,
-    Task,
     User,
 )
-from pypsa_app.backend.policy import Access, effective_role
-from pypsa_app.backend.services.agent import monitors
+from pypsa_app.backend.schemas.agent import AgentSessionCreate
+from pypsa_app.backend.schemas.project import ProjectUpdate
+from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
+from pypsa_app.backend.services.access.policy import Access, effective_role
+from pypsa_app.backend.services.agent import monitors, turn_actions, turn_open, versions
 from pypsa_app.backend.services.agent.artifacts import edit_artifact, write_artifact
-from pypsa_app.backend.services.agent.backends import (
-    add_backend,
-)
+from pypsa_app.backend.services.agent.backends import add_backend
 from pypsa_app.backend.services.agent.bundle import submit_bundle
+from pypsa_app.backend.services.agent.session import create_session
 from pypsa_app.backend.services.agent.session_report import (
     edit_session_report,
     save_session_report,
 )
 from pypsa_app.backend.services.agent.skills import close_study_for_run
+from pypsa_app.backend.services.networks import store
+from pypsa_app.backend.services.projects import members, workdir
+from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.workflow import clone_project_workflow
-from pypsa_app.backend.services.runs import control
-from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.reports import cell_runs
+from pypsa_app.backend.services.reports import report as report_service
+from pypsa_app.backend.services.runs import control, dispatch
+from pypsa_app.backend.services.runs.dispatch import RunCreateParams
+from pypsa_app.backend.services.runs.queries import load_run, run_response, run_summary
+from pypsa_app.backend.workdir.paths import ensure_app_dir, project_dir
 from tests.helpers.agent import mint_turn
-from tests.helpers.users import add_member, add_project, add_user, authenticate_as
+from tests.helpers.agent_monitors import add_run
+from tests.helpers.users import (
+    add_member,
+    add_project,
+    add_user,
+    admin_user,
+    authenticate_as,
+    editor_access,
+)
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+    from sqlalchemy.engine import Connection
     from sqlalchemy.orm import Session
+
+OWNER, EDITOR = ProjectRole.OWNER, ProjectRole.EDITOR
+WRITE_VERBS = {"INSERT", "UPDATE", "DELETE"}
 
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((projects_router, "/projects"))
+    return app_factory(
+        (projects_router, "/projects"),
+        (members_router, "/projects"),
+        (reports_router, "/reports"),
+        (runs_router, "/runs"),
+        (agent_router, "/agent"),
+    )
 
 
 def _access(db: Session, project: Project, user: User) -> Access:
@@ -62,198 +106,593 @@ def _access(db: Session, project: Project, user: User) -> Access:
 
 
 class Setup:
-    """A project with an owner, a viewer, an editor, and a session of the owner's."""
+    """A project with an owner, a viewer, an editor, a session and a report."""
 
     def __init__(self, db: Session) -> None:
         self.db = db
-        self.owner = add_user(db)
-        self.project = add_project(db, self.owner)
+        owner = add_user(db)
+        self.project = add_project(db, owner)
         viewer = add_user(db)
         editor = add_user(db)
         add_member(db, self.project, viewer, ProjectRole.VIEWER)
         add_member(db, self.project, editor, ProjectRole.EDITOR)
+        ensure_app_dir(self.project)
         self.viewer = _access(db, self.project, viewer)
         self.editor = _access(db, self.project, editor)
-        self.session = mint_turn(db, self.owner, self.project)
+        self.owner = _access(db, self.project, owner)
+        self.session = mint_turn(db, owner, self.project)
+        self.report = report_service.create_report(db, self.owner, "R", "")
+        backend = ComputeBackendRow(name="stored", type=BackendType.SLURM_SSH)
+        db.add(backend)
+        db.flush()
+        stored = add_run(db, project=self.project)
+        stored.backend_id = backend.id
+        db.commit()
+        self.stored_run_id = stored.id
 
-    def count(self) -> dict[str, int]:
-        return {
-            model.__name__: self.db.scalar(select(func.count()).select_from(model))
-            for model in (Run, Task, Report, AgentMonitor, Job)
-        }
+    def run(self) -> Run:
+        """A run that exists only in memory, for the writes that refuse first."""
+        return Run(id=uuid.uuid4(), project_id=self.project.id, workflow="wf")
 
-
-@pytest.fixture
-def setup(db: Session) -> Setup:
-    return Setup(db)
+    def stored_run(self) -> Run:
+        run = load_run(self.db, self.stored_run_id)
+        assert run is not None
+        return run
 
 
 def _remote_backend() -> ComputeBackendRow:
     return ComputeBackendRow(name="remote", type=BackendType.SLURM_SSH)
 
 
-async def _dispatch(s: Setup, access: Access) -> None:
-    await dispatch_run(
-        s.db,
-        access=access,
-        backend=_remote_backend(),
-        params=RunCreateParams(workflow="wf", snakemake_args=["--touch"]),
-    )
+Call = Callable[[Setup, Access], Any]
 
 
-async def _bundle(s: Setup, access: Access) -> None:
-    await submit_bundle(
-        s.db, access=access, session=s.session, backend=_remote_backend()
-    )
+def _id() -> uuid.UUID:
+    return uuid.uuid4()
 
 
-async def _clone(s: Setup, access: Access) -> None:
-    await clone_project_workflow(s.db, access, "not-a-workflow", None)
-
-
-def _cancel(s: Setup, access: Access) -> None:
-    run = Run(project_id=s.project.id, workflow="wf")
-    control.cancel_run(s.db, access, run)
-
-
-def _cancel_follow_up(s: Setup, access: Access) -> None:
-    run = Run(project_id=s.project.id, workflow="wf")
-    control.cancel_and_follow_up(s.db, access, run, add_task=lambda *_a, **_k: None)
-
-
-def _cancel_session(s: Setup, access: Access) -> None:
-    run = Run(project_id=s.project.id, workflow="wf")
-    control.cancel_session_run(s.db, access, run, s.session.id)
-
-
-def _close_study(s: Setup, access: Access) -> None:
-    close_study_for_run(s.db, access, uuid.uuid4())
-
-
-def _save_report(s: Setup, access: Access) -> None:
-    save_session_report(s.db, access, s.session, expected=None, markdown="x")
-
-
-def _edit_report(s: Setup, access: Access) -> None:
-    edit_session_report(s.db, access, s.session, "", "x")
-
-
-def _write_artifact(s: Setup, access: Access) -> None:
-    write_artifact(s.db, access, s.session, "nope.yaml", "x")
-
-
-def _edit_artifact(s: Setup, access: Access) -> None:
-    edit_artifact(s.db, access, s.session, "nope.yaml", "a", "b")
-
-
-def _arm(s: Setup, access: Access) -> None:
-    monitors.arm_by_subject(
-        s.db, access=access, session=s.session, subject_id=uuid.uuid4(), timeout=None
-    )
-
-
-async def _add_backend(s: Setup, access: Access) -> None:
-    await add_backend(s.db, access, alias="z3")
-
-
-SYNC_CASES = {
-    "cancel_run": (_cancel,),
-    "cancel_and_follow_up": (_cancel_follow_up,),
-    "cancel_session_run": (_cancel_session,),
-    "close_study_for_run": (_close_study,),
-    "save_session_report": (_save_report,),
-    "edit_session_report": (_edit_report,),
-    "write_artifact": (_write_artifact,),
-    "edit_artifact": (_edit_artifact,),
-    "arm_by_subject": (_arm,),
+# name -> (call, least role). Keys are "module.function".
+GATED: dict[str, tuple[Call, ProjectRole]] = {
+    "members.add_member": (
+        lambda s, a: members.add_member(
+            s.db, a, user_id=_id(), role=ProjectRole.VIEWER
+        ),
+        OWNER,
+    ),
+    "members.change_role": (
+        lambda s, a: members.change_role(
+            s.db, a, user_id=_id(), role=ProjectRole.VIEWER
+        ),
+        OWNER,
+    ),
+    "members.remove_member": (
+        lambda s, a: members.remove_member(s.db, a, user_id=_id()),
+        OWNER,
+    ),
+    "members.lookup_users": (lambda s, a: members.lookup_users(s.db, a, "x"), OWNER),
+    "project.update_project": (
+        lambda s, a: project_service.update_project(
+            s.db, a, ProjectUpdate(name="renamed")
+        ),
+        OWNER,
+    ),
+    "project.delete_project_cascade": (
+        lambda s, a: project_service.delete_project_cascade(s.db, a),
+        OWNER,
+    ),
+    "store.stage_upload_file": (
+        lambda s, a: store.stage_upload_file(s.db, a, "a.nc", iter([b"x"])),
+        EDITOR,
+    ),
+    "store.stage_upload_url": (
+        lambda s, a: store.stage_upload_url(s.db, a, "http://127.0.0.1/a.nc"),
+        EDITOR,
+    ),
+    "store.delete_network": (lambda _s, a: store.delete_network(a, "n.record"), EDITOR),
+    "workdir.upload_workdir_file": (
+        lambda s, a: workdir.upload_workdir_file(s.db, a, "a.txt", iter([b"x"])),
+        EDITOR,
+    ),
+    "report.create_report": (
+        lambda s, a: report_service.create_report(s.db, a, "R2", ""),
+        EDITOR,
+    ),
+    "report.save_report_checked": (
+        lambda s, a: report_service.save_report_checked(
+            s.db, s.report, a, expected=None, name="x", markdown=None
+        ),
+        EDITOR,
+    ),
+    "report.delete_report": (
+        lambda s, a: report_service.delete_report(s.db, a, s.report),
+        EDITOR,
+    ),
+    "cell_runs.start_run": (
+        lambda s, a: cell_runs.start_run(s.db, a, s.report, None),
+        EDITOR,
+    ),
+    "cell_runs.stop_run": (lambda s, a: cell_runs.stop_run(s.db, a, s.report), EDITOR),
+    "cell_runs.clear_outputs": (
+        lambda s, a: cell_runs.clear_outputs(s.db, a, s.report),
+        EDITOR,
+    ),
+    "control.cancel_run": (lambda s, a: control.cancel_run(s.db, a, s.run()), EDITOR),
+    "control.cancel_and_follow_up": (
+        lambda s, a: control.cancel_and_follow_up(
+            s.db, a, s.run(), add_task=lambda *_a, **_k: None
+        ),
+        EDITOR,
+    ),
+    "control.cancel_session_run": (
+        lambda s, a: control.cancel_session_run(s.db, a, s.run(), s.session.id),
+        EDITOR,
+    ),
+    "control.delete_run": (
+        lambda s, a: control.delete_run(s.db, a, s.run()),
+        EDITOR,
+    ),
+    "dispatch.dispatch_run": (
+        lambda s, a: dispatch.dispatch_run(
+            s.db,
+            access=a,
+            backend=_remote_backend(),
+            params=RunCreateParams(workflow="wf", snakemake_args=["--touch"]),
+        ),
+        EDITOR,
+    ),
+    "dispatch.resolve_run_target": (
+        lambda s, a: dispatch.resolve_run_target(s.db, access=a),
+        EDITOR,
+    ),
+    "workflow.clone_project_workflow": (
+        lambda s, a: clone_project_workflow(s.db, a, "not-a-workflow", None),
+        EDITOR,
+    ),
+    "session.create_session": (
+        lambda s, a: create_session(
+            s.db,
+            a,
+            AgentSessionCreate(project_id=s.project.id, report_id=_id()),
+        ),
+        EDITOR,
+    ),
+    "turn_open.start_interactive_turn": (
+        lambda s, a: turn_open.start_interactive_turn(
+            s.db, a, s.session, "hi", skill=None
+        ),
+        EDITOR,
+    ),
+    "turn_open.start_regenerate_turn": (
+        lambda s, a: turn_open.start_regenerate_turn(s.db, a, s.session, _id()),
+        EDITOR,
+    ),
+    "versions.set_active_version": (
+        lambda s, a: versions.set_active_version(s.db, a, s.session, _id(), 1),
+        EDITOR,
+    ),
+    "skills.close_study_for_run": (
+        lambda s, a: close_study_for_run(s.db, a, _id()),
+        EDITOR,
+    ),
+    "session_report.save_session_report": (
+        lambda s, a: save_session_report(
+            s.db, a, s.session, expected=None, markdown="x"
+        ),
+        EDITOR,
+    ),
+    "session_report.edit_session_report": (
+        lambda s, a: edit_session_report(s.db, a, s.session, "", "x"),
+        EDITOR,
+    ),
+    "artifacts.write_artifact": (
+        lambda s, a: write_artifact(s.db, a, s.session, "nope.yaml", "x"),
+        EDITOR,
+    ),
+    "artifacts.edit_artifact": (
+        lambda s, a: edit_artifact(s.db, a, s.session, "nope.yaml", "a", "b"),
+        EDITOR,
+    ),
+    "monitors.arm_by_subject": (
+        lambda s, a: monitors.arm_by_subject(
+            s.db, access=a, session=s.session, subject_id=_id(), timeout=None
+        ),
+        EDITOR,
+    ),
+    "backends.add_backend": (
+        lambda s, a: add_backend(s.db, a, alias="z3"),
+        EDITOR,
+    ),
+    "bundle.submit_bundle": (
+        lambda s, a: submit_bundle(
+            s.db, access=a, session=s.session, backend=_remote_backend()
+        ),
+        EDITOR,
+    ),
+    "turn_actions.read_report_action": (
+        lambda s, a: turn_actions.read_report_action(s.db, a, s.session),
+        EDITOR,
+    ),
+    "turn_actions.save_report_action": (
+        lambda s, a: turn_actions.save_report_action(
+            s.db, a, s.session, expected=None, markdown="x"
+        ),
+        EDITOR,
+    ),
+    "turn_actions.edit_report_action": (
+        lambda s, a: turn_actions.edit_report_action(s.db, a, s.session, "", "x"),
+        EDITOR,
+    ),
+    "turn_actions.start_session_run": (
+        lambda s, a: turn_actions.start_session_run(
+            s.db,
+            a,
+            s.session,
+            configfile="c.yaml",
+            targets=None,
+            snakemake_args=None,
+            pull=None,
+            backend=None,
+        ),
+        EDITOR,
+    ),
+    "turn_actions.cancel_session_run_action": (
+        lambda s, a: turn_actions.cancel_session_run_action(s.db, a, s.session, _id()),
+        EDITOR,
+    ),
+    "turn_actions.clone_session_workflow": (
+        lambda s, a: turn_actions.clone_session_workflow(
+            s.db, a, s.session, workflow=None, ref=None
+        ),
+        EDITOR,
+    ),
+    "turn_actions.submit_session_bundle": (
+        lambda s, a: turn_actions.submit_session_bundle(
+            s.db, a, s.session, backend=None
+        ),
+        EDITOR,
+    ),
+    "turn_actions.arm_session_monitor": (
+        lambda s, a: turn_actions.arm_session_monitor(
+            s.db, a, s.session, subject_id=_id(), timeout=None
+        ),
+        EDITOR,
+    ),
 }
-# The refusal an editor meets once past the gate. The services missing here
-# succeed for an editor, which their own suites cover.
-SYNC_EDITOR_REFUSALS: dict[str, type[Exception]] = {
-    "cancel_session_run": ForbiddenError,
-    "close_study_for_run": UnprocessableError,
-    "write_artifact": UnprocessableError,
-    "edit_artifact": UnprocessableError,
-    "arm_by_subject": NotFoundError,
+
+READS: dict[str, Call] = {
+    "project.project_response": lambda s, a: project_service.project_response(
+        s.project, a
+    ),
+    "report.report_response": lambda s, a: report_service.report_response(s.report, a),
+    "report.report_list_item": lambda s, a: report_service.report_list_item(
+        s.report, a
+    ),
+    "queries.run_response": lambda s, a: run_response(s.stored_run(), a),
+    "queries.run_summary": lambda s, a: run_summary(s.stored_run(), a),
+    "store.network_detail": lambda s, a: store.network_detail(
+        s.db, s.project, "n.record", a
+    ),
+    "turn_actions.session_run_view": lambda s, a: turn_actions.session_run_view(
+        s.db, a, s.session, _id(), log_lines=1
+    ),
 }
-ASYNC_CASES = {
-    "dispatch_run": (_dispatch, UnprocessableError),
-    "submit_bundle": (_bundle, UnprocessableError),
-    "clone_project_workflow": (_clone, UnprocessableError),
-    "add_backend": (_add_backend, UnprocessableError),
-}
+
+# ``access.policy`` is the gate itself (``require``, ``satisfies``, ``resolved_role``),
+# not a service that acts under one.
+CENSUS_SKIPPED_MODULES = {"pypsa_app.backend.services.access.policy"}
 
 
-@pytest.mark.parametrize("name", sorted(SYNC_CASES))
-def test_a_viewer_is_refused_before_any_write(name: str, setup: Setup) -> None:
-    (call,) = SYNC_CASES[name]
-    before = setup.count()
+def _takes_access(func: Callable[..., object]) -> bool:
+    for param in inspect.signature(func).parameters.values():
+        annotation = param.annotation
+        text = (
+            annotation
+            if isinstance(annotation, str)
+            else getattr(annotation, "__name__", "")
+        )
+        if text.endswith("Access"):
+            return True
+    return False
 
-    with pytest.raises(ForbiddenError) as exc:
-        call(setup, setup.viewer)
 
-    assert exc.value.status_code == 403
-    assert exc.value.detail == "You need the editor role on this project."
-    assert setup.count() == before
+def _census() -> set[str]:
+    found: set[str] = set()
+    for info in pkgutil.walk_packages(
+        services_pkg.__path__, services_pkg.__name__ + "."
+    ):
+        if info.name in CENSUS_SKIPPED_MODULES:
+            continue
+        module = importlib.import_module(info.name)
+        for name, func in vars(module).items():
+            if (
+                inspect.isfunction(func)
+                and not name.startswith("_")
+                and func.__module__ == info.name
+                and _takes_access(func)
+            ):
+                found.add(f"{info.name.rsplit('.', 1)[-1]}.{name}")
+    return found
 
 
-@pytest.mark.parametrize("name", sorted(ASYNC_CASES))
-async def test_a_viewer_is_refused_before_any_async_write(
-    name: str, setup: Setup
+def test_every_service_taking_an_access_is_in_exactly_one_table() -> None:
+    census = _census()
+
+    unlisted = sorted(census - GATED.keys() - READS.keys())
+    both = sorted(GATED.keys() & READS.keys())
+    stale = sorted((GATED.keys() | READS.keys()) - census)
+
+    assert not unlisted, f"classify these in GATED or READS: {unlisted}"
+    assert not both, f"in both tables: {both}"
+    assert not stale, f"listed but not in the census: {stale}"
+
+
+class WriteTrace:
+    """Statements that write, and a snapshot of the project's workdir."""
+
+    def __init__(self, project: Project) -> None:
+        self.project = project
+        self.statements: list[str] = []
+
+    def _snapshot(self) -> frozenset[tuple[str, int, int]]:
+        root = project_dir(self.project)
+        if not root.exists():
+            return frozenset()
+        return frozenset(
+            (str(path.relative_to(root)), path.stat().st_mtime_ns, path.stat().st_size)
+            for path in root.rglob("*")
+        )
+
+    def __enter__(self) -> Self:
+        self.before = self._snapshot()
+        event.listen(get_engine(), "before_cursor_execute", self._record)
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        event.remove(get_engine(), "before_cursor_execute", self._record)
+
+    def _record(
+        self,
+        _conn: Connection,
+        _cursor: object,
+        statement: str,
+        *_rest: object,
+    ) -> None:
+        verb = statement.lstrip().split(None, 1)[0].upper() if statement.strip() else ""
+        if verb in WRITE_VERBS:
+            self.statements.append(statement)
+
+    @property
+    def files_changed(self) -> bool:
+        return self._snapshot() != self.before
+
+
+async def _call(call: Call, setup: Setup, access: Access) -> object:
+    result = call(setup, access)
+    if inspect.isawaitable(result):
+        return await result  # type: ignore[no-any-return]
+    return result
+
+
+def _sentence(minimum: ProjectRole) -> str:
+    return f"You need the {minimum.value} role on this project."
+
+
+@pytest.mark.parametrize("name", sorted(GATED))
+async def test_a_gated_service_refuses_below_its_role_before_any_write(
+    name: str, db: Session
 ) -> None:
-    call, _ = ASYNC_CASES[name]
-    before = setup.count()
+    call, minimum = GATED[name]
+    setup = Setup(db)
+    below = [setup.viewer] if minimum == EDITOR else [setup.viewer, setup.editor]
 
-    with pytest.raises(ForbiddenError):
-        await call(setup, setup.viewer)
+    for access in below:
+        with WriteTrace(setup.project) as trace, pytest.raises(ForbiddenError) as exc:
+            await _call(call, setup, access)
 
-    assert setup.count() == before
-
-
-@pytest.mark.parametrize("name", sorted(SYNC_EDITOR_REFUSALS))
-def test_an_editor_gets_past_the_gate(name: str, setup: Setup) -> None:
-    (call,) = SYNC_CASES[name]
-
-    with pytest.raises(SYNC_EDITOR_REFUSALS[name]):
-        call(setup, setup.editor)
+        assert exc.value.status_code == 403
+        assert exc.value.detail == _sentence(minimum)
+        assert trace.statements == []
+        assert not trace.files_changed
 
 
-@pytest.mark.parametrize("name", sorted(ASYNC_CASES))
-async def test_an_editor_gets_past_the_async_gate(name: str, setup: Setup) -> None:
-    call, refusal = ASYNC_CASES[name]
+@pytest.mark.parametrize("name", sorted(GATED))
+async def test_a_gated_service_lets_its_minimum_role_past_the_gate(
+    name: str, db: Session
+) -> None:
+    call, minimum = GATED[name]
+    setup = Setup(db)
+    access = setup.owner if minimum == OWNER else setup.editor
 
-    with pytest.raises(refusal):
-        await call(setup, setup.editor)
+    refusal: Exception | None = None
+    try:
+        await _call(call, setup, access)
+    except Exception as exc:  # noqa: BLE001 - any refusal but the gate's got past it
+        refusal = exc
+
+    assert not (
+        isinstance(refusal, ForbiddenError) and refusal.detail == _sentence(minimum)
+    )
 
 
-# --- public routes: the same 403 for a viewer, 404 for a stranger -----------
+@pytest.mark.parametrize("name", sorted(READS))
+async def test_a_read_writes_nothing_for_a_viewer(name: str, db: Session) -> None:
+    setup = Setup(db)
+
+    with WriteTrace(setup.project) as trace:
+        try:
+            await _call(READS[name], setup, setup.viewer)
+        except DomainError:
+            pass
+
+    assert trace.statements == []
+    assert not trace.files_changed
 
 
-def _route_calls(project: Project):
+def test_the_tracer_sees_a_write_and_the_snapshot_a_file(db: Session) -> None:
+    setup = Setup(db)
+
+    with WriteTrace(setup.project) as trace:
+        setup.report = report_service.create_report(db, setup.editor, "T", "x")
+
+    assert any(s.lstrip().upper().startswith("INSERT") for s in trace.statements)
+    assert trace.files_changed
+
+
+# --- dependencies answer "may see" only ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "dependency",
+    [
+        deps.require_project,
+        deps.require_report,
+        deps.require_run,
+        deps.require_editable_session,
+        deps.resolve_body_project,
+    ],
+)
+def test_a_dependency_takes_no_minimum_role(dependency: Callable[..., Any]) -> None:
+    assert "minimum" not in inspect.signature(dependency).parameters
+
+
+def test_the_loaders_return_none_for_an_unknown_id_and_load_members(
+    db: Session,
+) -> None:
+    setup = Setup(db)
+    run = add_run(db, project=setup.project)
+
+    assert report_service.load_report(db, uuid.uuid4()) is None
+    assert load_run(db, uuid.uuid4()) is None
+    report = report_service.load_report(db, setup.report.id)
+    loaded_run = load_run(db, run.id)
+    assert report is not None
+    assert loaded_run is not None
+    assert "members" in report.project.__dict__
+    assert "members" in loaded_run.project.__dict__
+
+
+def test_require_editable_session_loads_the_projects_members(db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    session = mint_turn(db, owner, project)
+    db.expire_all()
+
+    request = Request({"type": "http", "method": "GET", "path": "/x", "headers": []})
+    result = deps.require_editable_session(request, session.id, db, owner)
+
+    assert "members" in result.model.project.__dict__
+    assert result.access.role == ProjectRole.OWNER
+
+
+# --- routes: the same 403 for a viewer, 404 for a stranger -----------------------
+
+
+def _route_calls(project: Project, report: Report):
+    editor_sentence = _sentence(EDITOR)
+    owner_sentence = _sentence(OWNER)
     return [
-        ("post", f"/projects/{project.id}/workflow", {}),
-        ("post", f"/projects/{project.id}/close-study", {"run_id": str(uuid.uuid4())}),
+        (
+            "post",
+            f"/projects/{project.id}/workflow",
+            {},
+            editor_sentence,
+            "Project not found",
+        ),
+        (
+            "post",
+            f"/projects/{project.id}/close-study",
+            {"run_id": str(uuid.uuid4())},
+            editor_sentence,
+            "Project not found",
+        ),
+        (
+            "patch",
+            f"/projects/{project.id}",
+            {"name": "renamed"},
+            owner_sentence,
+            "Project not found",
+        ),
+        (
+            "post",
+            f"/projects/{project.id}/members",
+            {"user_id": str(uuid.uuid4()), "role": "viewer"},
+            owner_sentence,
+            "Project not found",
+        ),
+        (
+            "put",
+            f"/reports/{report.id}",
+            {"updated_at": datetime(2020, 1, 1, tzinfo=UTC).isoformat(), "name": "x"},
+            editor_sentence,
+            "Report not found",
+        ),
     ]
 
 
 def test_routes_answer_403_for_a_viewer_and_404_for_a_stranger(
-    app: FastAPI, db: Session
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
     owner = add_user(db)
     project = add_project(db, owner)
+    report = report_service.create_report(
+        db, editor_access(project, owner, OWNER), "R", ""
+    )
     viewer = add_user(db)
     add_member(db, project, viewer, ProjectRole.VIEWER)
     stranger = add_user(db)
     client = TestClient(app)
+    trace = WriteTrace(project)
 
     authenticate_as(app, viewer)
-    for method, url, body in _route_calls(project):
-        res = getattr(client, method)(url, json=body)
-        assert res.status_code == 403, url
-        assert res.json()["detail"] == "You need the editor role on this project."
+    with trace:
+        for method, url, body, sentence, _ in _route_calls(project, report):
+            res = getattr(client, method)(url, json=body)
+            assert res.status_code == 403, url
+            assert res.json()["detail"] == sentence
+    assert trace.statements == []
+    assert not trace.files_changed
 
     authenticate_as(app, stranger)
-    for method, url, body in _route_calls(project):
-        res = getattr(client, method)(url, json=body)
-        assert res.status_code == 404, url
-        assert res.json()["detail"] == "Project not found"
+    with caplog.at_level("INFO", logger=AUDIT_LOGGER):
+        for method, url, body, _, not_found in _route_calls(project, report):
+            res = getattr(client, method)(url, json=body)
+            assert res.status_code == 404, url
+            assert res.json()["detail"] == not_found
+    assert not [r for r in caplog.records if r.message == "admin.override"]
+
+
+def test_a_stranger_gets_404_on_every_read_and_leaves_no_audit_line(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    report = report_service.create_report(
+        db, editor_access(project, owner, OWNER), "R", ""
+    )
+    session = mint_turn(db, owner, project)
+    run = add_run(db, project=project)
+    authenticate_as(app, add_user(db))
+    client = TestClient(app)
+
+    with caplog.at_level("INFO", logger=AUDIT_LOGGER):
+        for url in (
+            f"/projects/{project.id}",
+            f"/reports/{report.id}",
+            f"/runs/{run.id}",
+            f"/agent/sessions/{session.id}",
+        ):
+            assert client.get(url).status_code == 404, url
+    assert not [r for r in caplog.records if r.message == "admin.override"]
+
+
+def test_an_admin_non_member_reads_a_closed_project_with_one_audit_line(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    project = add_project(db, add_user(db))
+    authenticate_as(app, admin_user(db))
+
+    with caplog.at_level("INFO", logger=AUDIT_LOGGER):
+        res = TestClient(app).get(f"/projects/{project.id}")
+
+    assert res.status_code == 200
+    assert len([r for r in caplog.records if r.message == "admin.override"]) == 1

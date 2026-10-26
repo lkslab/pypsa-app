@@ -22,10 +22,11 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.policy import (
+from pypsa_app.backend.services.access.policy import (
     ROLE_RANK,
     Access,
     effective_role,
+    is_admin,
     membership_role,
     require,
     resolved_role,
@@ -463,3 +464,14 @@ def test_require_editor_refuses_viewer_and_none_with_403(
 
     assert exc.value.status_code == 403
     assert exc.value.detail == "You need the editor role on this project."
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [(UserRole.ADMIN, True), (UserRole.MEMBER, False)],
+    ids=["admin", "member"],
+)
+def test_is_admin_is_true_for_the_admin_role_only(
+    role: UserRole, *, expected: bool
+) -> None:
+    assert is_admin(user(role=role)) is expected

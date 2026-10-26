@@ -29,10 +29,15 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.models import NetworkSourceVerdict, SourceOrigin, VerdictKind
-from pypsa_app.backend.policy import resolved_role
+from pypsa_app.backend.models import (
+    NetworkSourceVerdict,
+    ProjectRole,
+    SourceOrigin,
+    VerdictKind,
+)
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import NetworkDetail, NetworkEntry
+from pypsa_app.backend.services.access.policy import require, resolved_role
 from pypsa_app.backend.services.networks.info import record_info
 from pypsa_app.backend.services.networks.verdicts import (
     db_clock,
@@ -68,7 +73,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project, Run
-    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
 
@@ -476,8 +481,10 @@ def network_detail(
     )
 
 
-def delete_network(project: Project, path: str) -> MessageResponse:
+def delete_network(access: Access, path: str) -> MessageResponse:
     """Remove the uploaded network's record at `path`."""
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     record_dir = require_network(project, path)
     stamp = read_stamp(record_dir)
     if stamp is None or stamp.origin != "upload":
@@ -526,7 +533,7 @@ def check_source_url(scheme: str, path: str | None) -> str:
 
 def stage_upload_file(
     db: Session,
-    project: Project,
+    access: Access,
     filename: str,
     chunks: Iterable[bytes],
 ) -> str:
@@ -535,6 +542,8 @@ def stage_upload_file(
     The suffix is checked and a live run refuses the upload before any byte is
     written. A failed receive takes the staging back down.
     """
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     name = PurePosixPath(filename).name
     check_source_suffix(name)
     workdir_uploads.check_ingest_name(name)
@@ -548,8 +557,10 @@ def stage_upload_file(
     return upload_id
 
 
-def stage_upload_url(db: Session, project: Project, url: str) -> str:
+def stage_upload_url(db: Session, access: Access, url: str) -> str:
     """Open an empty staging for the file `url` names and return its upload id."""
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     try:
         validate_external_url(url)
     except ValueError as exc:

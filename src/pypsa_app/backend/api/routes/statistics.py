@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_body_project
-from pypsa_app.backend.models import ProjectRole, User
-from pypsa_app.backend.ratelimit import rate_limit_expensive
+from pypsa_app.backend.api.ratelimit import rate_limit_expensive
+from pypsa_app.backend.models import User
 from pypsa_app.backend.schemas.statistics import (
     StatisticsRequest,
     StatisticsResponse,
@@ -33,9 +33,7 @@ def post_statistics(
     404 for an unknown project, one the caller may not view, or a network path
     that is no record in it.
     """
-    project = resolve_body_project(
-        db, user, body.project_id, ProjectRole.VIEWER, request=request
-    )
+    project = resolve_body_project(db, user, body.project_id, request=request).project
     query = statistics_query(body.networks, body.query)
     records = [require_network(project, path) for path in query.networks]
     return statistics_response(query, records)

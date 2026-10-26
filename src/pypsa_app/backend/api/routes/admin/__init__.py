@@ -10,7 +10,6 @@ from pypsa_app.backend.api.routes.admin import (
     backends,
     cache,
     feedback,
-    meta,
     projects,
     runs,
     sessions,
@@ -18,7 +17,6 @@ from pypsa_app.backend.api.routes.admin import (
 )
 
 router = APIRouter()
-router.include_router(meta.router)
 router.include_router(users.router)
 router.include_router(projects.router)
 router.include_router(runs.router)

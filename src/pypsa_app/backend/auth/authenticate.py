@@ -4,7 +4,6 @@ import logging
 from functools import lru_cache
 from uuid import UUID
 
-from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,7 +11,7 @@ from pypsa_app.backend.auth.session import STORE_TRANSIENT_ERRORS, get_session_s
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import User, UserRole, UserStatus
-from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
+from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -70,62 +69,39 @@ def ensure_system_user(db: Session) -> User:
     return system_user
 
 
-def resolve_current_user(request: Request, db: Session) -> User | None:
-    """Return the authenticated user, or None when there is no valid identity.
+def resolve_current_user(db: Session, session_id: str | None) -> User | None:
+    """Return the signed-in user, or None when there is no valid identity.
 
-    Raises 503 in one case only: the session store itself is unreachable. An
-    outage there cannot be told apart from a signed-out user, and answering None
+    Raises `UnavailableError` when the session store is unreachable, since None
     would silently log everyone out.
-
-    Identity is resolved once per request and only the user *id* is cached on
-    request.state, so a second call (a route dependency after the rate-limit
-    middleware) re-reads the row from its own session rather than handing back a
-    detached one from a session that has since closed.
-    """
-    if hasattr(request.state, "user_id"):
-        user_id = request.state.user_id
-        return db.get(User, user_id) if user_id is not None else None
-
-    user = _resolve_identity(request, db)
-    request.state.user_id = user.id if user is not None else None
-    return user
-
-
-def _resolve_identity(request: Request, db: Session) -> User | None:
-    """Resolve identity from the auth-disabled user or a session cookie.
-
-    An Authorization header is no identity.
     """
     disabled_user = get_auth_disabled_user()
     if disabled_user is not None:
         return disabled_user
 
-    session_id = request.cookies.get(SESSION_COOKIE_NAME)
-    if session_id:
-        try:
-            session_store = get_session_store()
-            user_id = session_store.get_user_id(session_id)
+    if not session_id:
+        return None
 
-            if user_id:
-                user = db.get(User, user_id)
-                if user:
-                    session_store.touch(session_id)
-                    logger.debug(
-                        "User authenticated: %s (role: %s)",
-                        user.username,
-                        user.role,
-                    )
-                    return user
-                logger.warning("Session references non-existent user: %s", user_id)
-            else:
-                logger.debug("Session not found or expired")
+    try:
+        session_store = get_session_store()
+        user_id = session_store.get_user_id(session_id)
 
-        # redis-py's ConnectionError descends from RedisError, not from the
-        # builtin of the same name, so catching the builtin caught nothing and a
-        # Redis outage surfaced as a 500 instead of the 503 below.
-        except STORE_TRANSIENT_ERRORS as e:
-            logger.exception("Session store connection error")
-            msg = "Authentication service temporarily unavailable. Please try again."
-            raise UnavailableError(msg) from e
+        if user_id:
+            user = db.get(User, user_id)
+            if user:
+                session_store.touch(session_id)
+                logger.debug(
+                    "User authenticated: %s (role: %s)", user.username, user.role
+                )
+                return user
+            logger.warning("Session references non-existent user: %s", user_id)
+        else:
+            logger.debug("Session not found or expired")
+
+    # redis-py's ConnectionError is not the builtin, so catch the store errors.
+    except STORE_TRANSIENT_ERRORS as e:
+        logger.exception("Session store connection error")
+        msg = "Authentication service temporarily unavailable. Please try again."
+        raise UnavailableError(msg) from e
 
     return None

@@ -21,9 +21,9 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.policy import Access, effective_role
 from pypsa_app.backend.schemas.agent import AgentArtifactCheckResponse
 from pypsa_app.backend.schemas.artifacts import ArtifactContent, ArtifactVerdict
+from pypsa_app.backend.services.access.policy import Access, effective_role
 from pypsa_app.backend.services.agent.artifacts import (
     check_artifacts,
     edit_artifact,

@@ -199,7 +199,7 @@ async def test_delete_run_in_local_mode_fires_the_backend_delete(
     run = _local_run(db)
     run_id = run.id
 
-    await control.delete_run(db, run)
+    await control.delete_run(db, editor_access(run.project), run)
 
     assert fake.deleted == [str(run_id)]
 
@@ -211,7 +211,7 @@ async def test_delete_run_settles_an_active_run_cancelled_and_closes_its_job(
     run = _local_run(db)
     run_id = run.id
 
-    await control.delete_run(db, run)
+    await control.delete_run(db, editor_access(run.project), run)
 
     assert db.get(Run, run_id) is None
     assert jobs.open_job(db, "run", run_id) is None

@@ -34,7 +34,6 @@ from pypsa_app.backend.models import (
     RunJobCauseClass,
     RunStatus,
 )
-from pypsa_app.backend.policy import require
 from pypsa_app.backend.referee.bundle import Bundle, ConfigChange, check_bundle, fold
 from pypsa_app.backend.referee.citations import CARRIER_BOOKS
 from pypsa_app.backend.referee.config_static import check_config_static
@@ -48,6 +47,7 @@ from pypsa_app.backend.referee.network_asserts import (
 )
 from pypsa_app.backend.referee.specs import check_specs, settled_entries
 from pypsa_app.backend.referee.verdict import Verdict
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.artifacts import read_artifact
 from pypsa_app.backend.services.agent.model_profile import (
     deep_set,
@@ -93,7 +93,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import ComputeBackendRow
-    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.access.policy import Access
     from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 logger = logging.getLogger(__name__)

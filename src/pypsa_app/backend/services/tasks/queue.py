@@ -18,7 +18,6 @@ from starlette.concurrency import run_in_threadpool
 from pypsa_app.backend import jobs
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import Task, TaskKind, TaskStatus, utcnow
-from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.schemas.common import ListMeta, MessageResponse
 from pypsa_app.backend.schemas.task import (
     TaskListItem,
@@ -27,6 +26,7 @@ from pypsa_app.backend.schemas.task import (
     TaskState,
     TaskStatusResponse,
 )
+from pypsa_app.backend.services.access.policy import is_admin
 from pypsa_app.backend.services.agent.monitor_subjects import (
     armed_subject_ids,
     clear_subject_monitors,

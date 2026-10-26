@@ -4,16 +4,13 @@ import logging
 import secrets
 from functools import lru_cache
 from typing import Any, cast
-from urllib.parse import urlparse
 from uuid import UUID
 
 import redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
-from starlette.requests import Request
-from starlette.responses import Response
 
-from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
+from pypsa_app.backend.settings import settings
 
 # A store outage that a caller may choose to tolerate. redis-py's ConnectionError
 # descends from RedisError, not the builtin, so the builtin would catch nothing.
@@ -156,42 +153,3 @@ def get_session_store() -> SessionStore:
     and anything that skipped the lifespan got a RuntimeError.
     """
     return SessionStore()
-
-
-def _cookie_secure(base_url: str) -> bool:
-    """Whether the session cookie must be Secure. Off only for localhost dev."""
-    is_localhost = urlparse(base_url).hostname in ("localhost", "127.0.0.1", "::1")
-    return not is_localhost
-
-
-def request_session_id(request: Request) -> str | None:
-    """The session id the request's cookie carries, if any."""
-    return request.cookies.get(SESSION_COOKIE_NAME)
-
-
-def attach_session_cookie[R: Response](
-    response: R, user_id: UUID, *, base_url: str | None = None
-) -> R:
-    """Set the session cookie, with no Max-Age so the Redis TTL is the sole expiry."""
-    store = get_session_store()
-    session_id = store.create_session(user_id)
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=session_id,
-        httponly=True,
-        secure=_cookie_secure(base_url or settings.base_url),
-        samesite="lax",
-    )
-    return response
-
-
-def clear_session_cookie[R: Response](response: R, *, base_url: str | None = None) -> R:
-    """Delete the session cookie with the same attributes attach set."""
-    response.delete_cookie(
-        key=SESSION_COOKIE_NAME,
-        path="/",
-        httponly=True,
-        secure=_cookie_secure(base_url or settings.base_url),
-        samesite="lax",
-    )
-    return response

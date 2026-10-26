@@ -81,22 +81,21 @@ interface SetupOptions {
   agent?: "unconfigured" | "ready"
   mode?: "local" | "server"
   sessions?: ReturnType<typeof session>[]
-  permissions?: string[]
+  role?: "admin" | "member"
 }
 
 const routes = ({
   agent = "ready",
   mode = "server",
   sessions = [],
-  permissions = [],
+  role = "member",
 }: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, mode, agent })
   http.route("/api/v1/auth/me", {
     id: ME,
     username: "alice",
-    role: "member",
+    role,
     status: "active",
-    permissions,
     created_at: "2025-01-01T00:00:00Z",
   })
   http.route("/api/v1/projects/", {
@@ -607,7 +606,7 @@ describe("ProjectAssistantPanel", () => {
     routes({
       agent: "unconfigured",
       mode: "server",
-      permissions: ["system:manage"],
+      role: "admin",
       sessions: [session("s1", "Grid capacity", ALPHA)],
     })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
@@ -620,7 +619,7 @@ describe("ProjectAssistantPanel", () => {
   })
 
   it("shows the same gate, linked to Admin > Models, for a server admin", async () => {
-    routes({ agent: "unconfigured", mode: "server", permissions: ["system:manage"] })
+    routes({ agent: "unconfigured", mode: "server", role: "admin" })
     renderUi(
       <>
         <ProjectAssistantPanel projectId={ALPHA} />
