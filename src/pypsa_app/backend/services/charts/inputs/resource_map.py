@@ -74,6 +74,7 @@ from pypsa_app.backend.services.charts.inputs.raster import (
     landcover_image,
 )
 from pypsa_app.backend.services.charts.inputs.shapes import (
+    COUNTRY_NAMES,
     feature,
     fit,
     fitted_features,
@@ -159,6 +160,10 @@ _UNNAMED_BUS = "#7d7d7d"
 # pypsa-eur leaves out (under its minimum capacity factor or potential).
 _SEAM_AT: Final[dict[int, float]] = {5: 0.5, 7: 0.7, 9: 1.0}
 _NOT_IN_MODEL = "Not in the model"
+_NO_FIGURE = "No figure"
+# The year build_nuts3_shapes reads ARDECO's population for (its POP_YEAR).
+_POP_YEAR: Final = 2019
+_ADM1_COUNTRIES: Final = ("BA", "MD", "UA", "XK")
 _NATURA_LABEL = "Natura 2000, excluded"
 # CORINE's artificial surfaces as pypsa-eur's onshore wind distance rule reads
 # them (grid codes 1 to 6); the colours mirror the map tokens `urban` and
@@ -1083,6 +1088,114 @@ def _built_up(files: StoreFiles, window: Window, focus: windows.Focus) -> _Drawn
     )
 
 
+def _people(count: float) -> str:
+    """A head count as a tooltip reads it: millions from one million on."""
+    if count >= 1e6:  # noqa: PLR2004
+        return f"{count / 1e6:.1f} million people"
+    return f"{round(count, -3):,.0f} people"
+
+
+def _density(value: float) -> str:
+    return f"{value:,.0f}" if value >= 10 else f"{value:.1f}"  # noqa: PLR2004
+
+
+def _population(
+    files: StoreFiles, window: Window, zoom: int, focus: windows.Focus
+) -> _Drawn:
+    """The NUTS3 regions filled by their people per km², the weights the
+    model splits each country's demand onto its regions by."""
+    frame = read_shapes(files.data)
+    if focus.codes:
+        frame = frame[frame["country"].isin(focus.codes)]
+    fitted, _ = fit(frame.geometry.to_numpy(), window)
+    frame = frame.assign(geometry=fitted).dropna(subset=["geometry"])
+    if frame.empty:
+        msg = "no NUTS3 region lies inside the window"
+        raise ChartRenderError(msg)
+    totals = frame.groupby("country")["pop"].sum()
+    regions: list[Region] = []
+    rows: list[list[Any]] = []
+    for row in frame.itertuples(index=False):
+        title = f"{row.name} ({row.id})"
+        pop, area = row.pop, float(row.area_km2)
+        if pd.isna(pop) or area <= 0:
+            regions.append(Region(row.id, row.geometry, None, f"{title}: no figure"))
+            rows.append([row.id, row.country, row.name, None, round(area, 1), None])
+            continue
+        density = float(pop) / area
+        country = COUNTRY_NAMES.get(row.country, row.country)
+        share = float(pop) / float(totals[row.country]) * 100
+        tip = (
+            f"{title}: {_people(float(pop))}, {_density(density)} per km², "
+            f"{_share(share)} of {country}"
+        )
+        regions.append(Region(row.id, row.geometry, density, tip))
+        rows.append(
+            [
+                row.id,
+                row.country,
+                row.name,
+                int(pop),
+                round(area, 1),
+                round(density, 1),
+            ]
+        )
+    drawn = [r.value for r in regions if r.value is not None]
+    if not drawn:
+        msg = "no NUTS3 region in the window has a population figure"
+        raise ChartRenderError(msg)
+    left_out = len(regions) - len(drawn)
+    overlay = Choropleth(
+        name="people per km²",
+        regions=regions,
+        bands=Bands(
+            edges=cells.quantile_bands(drawn),
+            ramp="population",
+            unit="",
+            missing=_NO_FIGURE if left_out else None,
+            title="People per km²",
+        ),
+        seam=_SEAM_AT[max((z for z in _SEAM_AT if z <= zoom), default=5)],
+    )
+    people = float(totals.sum())
+    # build_nuts3_shapes' own regions where NUTS has none
+    others = [c for c in _ADM1_COUNTRIES if c in totals.index]
+    source = "JRC ARDECO"
+    if others:
+        source += f"; OSM regions with WorldPop for {', '.join(others)}"
+    notes = [
+        (
+            f"{len(regions)} NUTS3 regions, {people / 1e6:,.1f} million people in "
+            f"{_POP_YEAR} ({source})"
+        )
+    ]
+    if left_out:
+        notes.append(f"{left_out} regions have no population figure")
+    key = files.distribution_key
+    if key and "population" in key and "gdp" in key:
+        notes.append(
+            "the model splits each country's electricity demand onto its "
+            f"regions {key['population'] * 100:.0f}% by population, "
+            f"{key['gdp'] * 100:.0f}% by GDP"
+        )
+    return _Drawn(
+        (overlay,),
+        notes,
+        {},
+        ChartData(
+            columns=[
+                "region",
+                "country",
+                "name",
+                "population",
+                "area_km2",
+                "people_per_km2",
+            ],
+            rows=rows,
+        ),
+    )
+
+
 def _cell_capacity_factor(
     files: StoreFiles, tech: str, window: Window, zoom: int, focus: windows.Focus
 ) -> _Drawn:
@@ -1163,6 +1276,8 @@ def _store_overlay(
 ) -> _Drawn:
     if query.layer == "built_up":
         return _built_up(files, window, focus)
+    if query.layer == "population":
+        return _population(files, window, zoom, focus)
     if query.layer == "cell_capacity_factor":
         return _cell_capacity_factor(files, query.tech, window, zoom, focus)
     if query.layer == "existing_plants":
@@ -1203,6 +1318,7 @@ def main(argv: list[str] | None = None) -> None:
             "cell_capacity_factor",
             "existing_plants",
             "existing_grid",
+            "population",
         ],
     )
     parser.add_argument("--by", default="cell", choices=["cell", "region"])

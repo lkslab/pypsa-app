@@ -8,7 +8,9 @@ the demo run's plants in Germany plus two in Denmark; the prebuilt grid has a
 German 380 kV line with its own WKT, a German 220 kV line without one (the
 straight segment then), a German-Danish 400 kV line, a Danish-only line and a
 DC link to Sweden, its lengths in metres; the capacity factor per cell rises
-from west to east onshore and is flat at sea.
+from west to east onshore and is flat at sea; the NUTS3 regions are boxes,
+four in Germany (Hamburg the densest, one without a figure), two in Denmark
+and one in Sweden.
 """
 
 from __future__ import annotations
@@ -16,15 +18,17 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
+import shapely
 import xarray as xr
 from pyproj import Transformer
 
-from tests.helpers.datasets import seed_pinned, write_dataset
+from tests.helpers.datasets import NUTS3_VERSION, seed_pinned, write_dataset
 from tests.helpers.rundata import PLANTS, XS, YS
 
-__all__ = ["CUTOUT", "DK_PLANTS", "write_demo_store"]
+__all__ = ["CUTOUT", "DK_PLANTS", "NUTS3_REGIONS", "write_demo_store"]
 
 CUTOUT = "europe-2013-sarah3-era5"
 # CORINE grid codes: 1 continuous urban, 3 industrial or commercial, 12 arable.
@@ -38,6 +42,16 @@ DK_PLANTS = [
     ("Far out", "Wind", "Offshore", "PP", 1000.0, 2020, 56.6, 3.0),
     # the pinned powerplants_filter leaves out a plant not yet in service
     ("Next year", "Natural Gas", "CCGT", "PP", 800.0, 2030, 55.70, 12.50),
+]
+NUTS3_REGIONS = [
+    # id, name, country, people (None: no figure), box west south east north
+    ("DE600", "Hamburg", "DE", 1_850_000, (9.75, 53.40, 10.30, 53.75)),
+    ("DEF02", "Kiel", "DE", 247_000, (10.00, 54.25, 10.30, 54.45)),
+    ("DEF0C", "Schleswig-Flensburg", "DE", 200_000, (9.00, 54.45, 10.00, 54.85)),
+    ("DEF0X", "Nowhere", "DE", None, (8.60, 54.00, 9.00, 54.40)),
+    ("DK032", "Sydjylland", "DK", 730_000, (8.20, 54.90, 9.80, 55.70)),
+    ("DK011", "Byen Kobenhavn", "DK", 1_850_000, (12.40, 55.60, 12.70, 55.75)),
+    ("SE224", "Skane", "SE", 1_400_000, (13.00, 55.35, 14.50, 56.10)),
 ]
 _GRID_BUSES = [
     # bus_id, voltage, x, y, country
@@ -161,6 +175,23 @@ def _cell_cf(tech: str, folder: Path) -> Path:
     return path
 
 
+def _nuts3() -> bytes:
+    boxes = [shapely.box(*box) for *_, box in NUTS3_REGIONS]
+    frame = gpd.GeoDataFrame(
+        {
+            "id": [r[0] for r in NUTS3_REGIONS],
+            "name": [r[1] for r in NUTS3_REGIONS],
+            "country": [r[2] for r in NUTS3_REGIONS],
+            "pop": [r[3] for r in NUTS3_REGIONS],
+            "gdp": [40_000.0] * len(NUTS3_REGIONS),
+        },
+        geometry=boxes,
+        crs="EPSG:4326",
+    )
+    frame["area_km2"] = frame.geometry.to_crs("EPSG:3035").area / 1e6
+    return frame.to_json().encode()
+
+
 def write_demo_store() -> None:
     """Seed the pinned files and write one version of every kept dataset."""
     seed_pinned()
@@ -176,3 +207,9 @@ def write_demo_store() -> None:
         write_dataset("cell_capacity_factor", CUTOUT, cf, origin="backend:z3")
     write_dataset("powerplants", "0.8.1", {"powerplants.csv": _plants().encode()})
     write_dataset("osm", "0.7", {k: v.encode() for k, v in _grid().items()})
+    write_dataset(
+        "nuts3_population",
+        NUTS3_VERSION,
+        {"nuts3_population.geojson": _nuts3()},
+        origin="backend:z3",
+    )

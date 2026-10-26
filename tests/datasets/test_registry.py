@@ -19,10 +19,12 @@ from pypsa_app.backend.services.datasets.versions import (
     parse_defaults,
     parse_versions,
     pinned_defaults,
+    resolve_version,
     select_version,
 )
 from tests.helpers.datasets import (
     CONFIG_YAML,
+    NUTS3_VERSION,
     PIN,
     VERSIONS_CSV,
     seed_pinned,
@@ -76,6 +78,20 @@ def test_defaults_carry_countries_cutout_and_one_row_per_dataset() -> None:
     assert "cell_capacity_factor" not in defaults.versions
     assert defaults.powerplants_filter is not None
     assert "DateIn < 2026" in defaults.powerplants_filter
+    assert defaults.distribution_key == {"gdp": 0.6, "population": 0.4}
+
+
+def test_a_derived_dataset_is_named_by_the_rows_it_is_built_from() -> None:
+    defaults = parse_defaults(PIN, VERSIONS_CSV, CONFIG_YAML)
+    spec = dataset_spec("nuts3_population")
+    assert spec is not None
+    assert resolve_version(spec, None, defaults) == NUTS3_VERSION
+    assert resolve_version(spec, "other", defaults) == "other"
+    # the rows it is derived from are selected though the store keeps neither
+    assert defaults.versions["jrc_ardeco"].version == "2021"
+    cells = dataset_spec("cell_capacity_factor")
+    assert cells is not None
+    assert resolve_version(cells, None, defaults) == defaults.default_cutout
 
 
 def test_archive_url_takes_a_file_url_or_a_folder() -> None:

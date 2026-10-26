@@ -79,8 +79,9 @@ class PinnedDefaults:
 
     pin: str
     versions: Mapping[str, VersionRow]
-    """The selected row per kept, non-synthetic dataset; a dataset whose
-    configured source and version match no row is absent."""
+    """The selected row per kept, non-synthetic dataset and per dataset a
+    synthetic one is derived from; a dataset whose configured source and
+    version match no row is absent."""
     countries: tuple[str, ...]
     """The default config's country list."""
     default_cutout: str
@@ -88,6 +89,10 @@ class PinnedDefaults:
     """The default config's `electricity.powerplants_filter`: the pandas
     query build_powerplants keeps the plant list's units by (in service
     in the base year)."""
+    distribution_key: Mapping[str, float] | None = None
+    """The default config's `load.distribution_key`: the weights of GDP and
+    population each country's electricity demand is split onto its regions
+    by."""
 
 
 def parse_versions(text: str) -> list[VersionRow]:
@@ -134,27 +139,33 @@ def parse_defaults(pin: str, versions_text: str, config_text: str) -> PinnedDefa
         raise DatasetError(msg) from exc
     data = config.get("data") or {}
     selected: dict[str, VersionRow] = {}
-    for spec in DATASETS.values():
-        if spec.synthetic:
-            continue
-        chosen = data.get(spec.name) or {}
+    names = [spec.name for spec in DATASETS.values() if not spec.synthetic]
+    names += [name for spec in DATASETS.values() for name in spec.derived_from]
+    for name in names:
+        chosen = data.get(name) or {}
         row = select_version(
             rows,
-            spec.name,
+            name,
             source=str(chosen.get("source", "archive")),
             version=str(chosen.get("version", "latest")),
         )
         if row is not None:
-            selected[spec.name] = row
+            selected[name] = row
     countries = tuple(str(c) for c in config.get("countries") or ())
     cutout = str((config.get("atlite") or {}).get("default_cutout") or "")
     plant_filter = (config.get("electricity") or {}).get("powerplants_filter")
+    key = (config.get("load") or {}).get("distribution_key")
     return PinnedDefaults(
         pin=pin,
         versions=selected,
         countries=countries,
         default_cutout=cutout,
         powerplants_filter=plant_filter if isinstance(plant_filter, str) else None,
+        distribution_key=(
+            {str(k): float(v) for k, v in key.items()}
+            if isinstance(key, dict)
+            else None
+        ),
     )
 
 
@@ -171,10 +182,20 @@ def archive_url(row: VersionRow, file_name: str, archive_files: tuple[str, ...])
 def resolve_version(
     spec: DatasetSpec, version: str | None, defaults: PinnedDefaults
 ) -> str:
-    """The version to fetch: the one asked for, else the pinned default (the
-    default cutout for a synthetic dataset)."""
+    """The version to fetch: the one asked for, else the pinned default (for
+    a synthetic dataset the versions it is derived from, or the default
+    cutout)."""
     if version:
         return version
+    if spec.derived_from:
+        parts = []
+        for name in spec.derived_from:
+            row = defaults.versions.get(name)
+            if row is None:
+                msg = f"the pinned workflow names no version of {name}"
+                raise DatasetError(msg)
+            parts.append(f"{name}-{row.version}")
+        return "_".join(parts)
     if spec.synthetic:
         if not defaults.default_cutout:
             msg = "the pinned workflow names no default cutout"

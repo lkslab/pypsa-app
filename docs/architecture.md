@@ -287,6 +287,7 @@ The kernel layer below the service domains: workdir paths, layout, record.
 ### src/pypsa_app/backend/process
 
 - `command.py`: The one place a one-shot subprocess runs from in the backend.
+- `pixi.py`: Where the `pixi` binary is, for the processes the app starts itself.
 
 ### src/pypsa_app/backend/referee
 

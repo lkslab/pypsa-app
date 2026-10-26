@@ -3,9 +3,10 @@
 Each spec names the files the store keeps for one version, what the archive
 serves to make them (a zip is unpacked to the members named in `unpack`), and
 a byte cap per download. A synthetic dataset has no versions.csv row: the app
-precomputes it on a backend (`scripts/precompute_cell_cf.py`), its version is
-the weather cutout it was computed from, and the only place to fetch it from
-is that backend's `.datasets/` folder.
+precomputes it on a backend (`scripts/precompute_cell_cf.py`,
+`scripts/precompute_nuts3_population.py`), its version is the weather cutout
+it was computed from or the versions of the rows it is derived from, and the
+only place to fetch it from is that backend's `.datasets/` folder.
 """
 
 from __future__ import annotations
@@ -51,6 +52,9 @@ class DatasetSpec:
     unpack: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     """Per downloaded zip, its members to keep and the names they get."""
     synthetic: bool = False
+    derived_from: tuple[str, ...] = ()
+    """The versions.csv datasets a synthetic one is built from; its version
+    names theirs (`<name>-<version>` joined by `_`), else it is a cutout."""
 
     @property
     def archive_files(self) -> tuple[str, ...]:
@@ -92,6 +96,14 @@ DATASETS: Final[Mapping[str, DatasetSpec]] = {
             title="the WorldPop 1 km population raster",
             files=("ppp_2019_1km_Aggregated.tif",),
             byte_cap=40 * _MB,
+        ),
+        DatasetSpec(
+            name="nuts3_population",
+            title="the population per NUTS3 region",
+            files=("nuts3_population.geojson",),
+            byte_cap=30 * _MB,
+            synthetic=True,
+            derived_from=("eu_nuts2021", "jrc_ardeco"),
         ),
         DatasetSpec(
             name="cell_capacity_factor",

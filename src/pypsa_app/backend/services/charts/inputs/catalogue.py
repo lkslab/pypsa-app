@@ -106,6 +106,14 @@ INPUT_PLOTS: Final = (
         "existing_plants",
         source="plant_fleet",
     ),
+    InputPlot(
+        8,
+        "i08-population-by-region",
+        "Population by region",
+        "Where people live in the countries under discussion, region by "
+        "region: the weights the model splits each country's demand by.",
+        "population",
+    ),
 )
 
 

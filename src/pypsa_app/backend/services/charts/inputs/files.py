@@ -193,8 +193,10 @@ STORE_LAYERS: dict[str, str] = {
     "cell_capacity_factor": "cell_capacity_factor",
     "existing_plants": "powerplants",
     "existing_grid": "osm",
+    "population": "nuts3_population",
 }
 _CORINE = "corine.tif"
+_NUTS3 = "nuts3_population.geojson"
 _GRID = {"lines": "lines.csv", "links": "links.csv", "buses": "buses.csv"}
 
 
@@ -210,6 +212,9 @@ class StoreFiles:
     query: str | None = None
     """The pinned workflow's filter on the rows (the plant list's units in
     service); its config copy is among `extra`, so the cache key follows it."""
+    distribution_key: dict[str, float] | None = None
+    """The pinned workflow's `load.distribution_key` (the population map's
+    note), its config copy among `extra` as for `query`."""
 
     def all(self) -> list[Path]:
         return [self.data, *self.extra.values()]
@@ -245,6 +250,18 @@ def store_files(layer: str, tech: str, cutout: str | None) -> StoreFiles:
     files = state.files
     if layer == "built_up":
         return StoreFiles(dataset, version, files[_CORINE])
+    if layer == "population":
+        # the config copy carries the distribution key the notes name
+        config = pinned_copy(defaults.pin)
+        return StoreFiles(
+            dataset,
+            version,
+            files[_NUTS3],
+            {"config": config} if config.is_file() else {},
+            distribution_key=(
+                dict(defaults.distribution_key) if defaults.distribution_key else None
+            ),
+        )
     if layer == "existing_plants":
         config = pinned_copy(defaults.pin)
         return StoreFiles(

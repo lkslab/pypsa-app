@@ -31,7 +31,11 @@ powerplants,0.8.1,archive,latest supported,2026-02-12,,https://data.pypsa.org/wo
 powerplants,0.7.0,archive,deprecated not-supported,2026-01-20,,https://data.pypsa.org/workflows/eur/powerplants/0.7.0
 corine,v18_5,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/corine/v18_5/corine.zip
 population_count,2018-11-01,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/population_count/2018-11-01/ppp_2019_1km_Aggregated.tif
+eu_nuts2021,2021-01-01,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/eu_nuts2021/2021-01-01/ref-nuts-2021-01m.geojson.zip
+jrc_ardeco,2021,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/jrc_ardeco/2021
 """
+# The version the population per NUTS3 region is named by under these rows.
+NUTS3_VERSION = "eu_nuts2021-2021-01-01_jrc_ardeco-2021"
 
 CONFIG_YAML = """\
 countries: ['AL', 'AT', 'DE', 'DK', 'ES', 'FR', 'NO', 'PT']
@@ -50,6 +54,16 @@ data:
   population_count:
     source: archive
     version: latest
+  eu_nuts2021:
+    source: archive
+    version: latest
+  jrc_ardeco:
+    source: archive
+    version: latest
+load:
+  distribution_key:
+    gdp: 0.6
+    population: 0.4
 electricity:
   powerplants_filter: >-
     (DateOut > 2025 or DateOut != DateOut)

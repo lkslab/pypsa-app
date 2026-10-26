@@ -323,6 +323,15 @@ STORE_CASES: tuple[InputCase, ...] = (
         "map",
         {"layer": "existing_grid", "window": _DE},
     ),
+    InputCase(
+        "store-population-countries",
+        "resource_map",
+        "map",
+        {"layer": "population", "window": {"countries": ["DE", "DK"]}},
+    ),
+    InputCase(
+        "store-population-europe", "resource_map", "map", {"layer": "population"}
+    ),
 )
 
 

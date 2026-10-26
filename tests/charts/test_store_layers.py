@@ -22,9 +22,10 @@ from pypsa_app.backend.services.charts.inputs import resource_map, windows
 from pypsa_app.backend.services.charts.inputs.resource_map import SOURCE
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.datasets.store import dataset_state
+from tests.helpers.datasets import NUTS3_VERSION
 from tests.helpers.rundata import FIXTURE
 from tests.helpers.settings import settings_override
-from tests.helpers.storedata import CUTOUT, write_demo_store
+from tests.helpers.storedata import CUTOUT, NUTS3_REGIONS, write_demo_store
 from tests.helpers.tiles import SyntheticTileStore
 
 REPO = Path(__file__).resolve().parents[2]
@@ -217,3 +218,58 @@ def test_a_run_layer_frames_a_country_list_on_the_runs_shapes() -> None:
     assert spec["option"]
     with pytest.raises(ChartRenderError, match="none of FR"):
         _render(layer="co2_storage", run="demo", window={"countries": ["FR"]})
+
+
+def test_population_fills_each_region_by_its_people_per_km2() -> None:
+    spec = _render(layer="population", window={"countries": ["DE", "DK"]})
+    assert spec["data"]["columns"] == [
+        "region",
+        "country",
+        "name",
+        "population",
+        "area_km2",
+        "people_per_km2",
+    ]
+    rows = {row[0]: row for row in spec["data"]["rows"]}
+    assert set(rows) == {r[0] for r in NUTS3_REGIONS if r[2] in ("DE", "DK")}
+    hamburg = rows["DE600"]
+    assert hamburg[5] == pytest.approx(hamburg[3] / hamburg[4], rel=1e-3)
+    # the densest of the German boxes, and the one without a figure kept
+    densities = {k: r[5] for k, r in rows.items() if r[5] is not None}
+    assert max(densities, key=densities.get) in ("DE600", "DK011")  # type: ignore[arg-type]
+    assert rows["DEF0X"][3] is None
+    visual = spec["option"]["visualMap"]
+    assert visual["colorKey"] == {"dimension": "value", "value": "ramp:population"}
+    assert visual["text"][-1] == "People per km²"
+    labels = [p["label"] for p in visual["pieces"]]
+    assert labels[0] == "No figure"
+    edges = [p["gte"] for p in visual["pieces"] if "gte" in p and "lt" in p]
+    assert edges == sorted(edges)
+    [regions] = [s for s in _series(spec) if s["type"] == "map" and s.get("data")]
+    tips = {d["name"]: d for d in regions["data"]}
+    assert set(tips) >= {"DE600", "DK011"}
+    notes = " ".join(spec["notes"])
+    assert "6 NUTS3 regions" in notes
+    assert "JRC ARDECO" in notes
+    assert "1 regions have no population figure" in notes
+    assert "40% by population, 60% by GDP" in notes
+
+
+def test_population_tooltips_give_the_share_of_the_country() -> None:
+    spec = _render(layer="population", window={"countries": ["DE"]})
+    rows = {row[0]: row for row in spec["data"]["rows"]}
+    assert set(rows) == {"DE600", "DEF02", "DEF0C", "DEF0X"}
+    people = 1_850_000 + 247_000 + 200_000
+    tips = json.dumps(spec["option"])
+    assert "Hamburg (DE600): 1.9 million people" in tips
+    assert f"{1_850_000 / people * 100:.0f}% of Germany" in tips
+    # a bbox keeps every country's regions inside it
+    box = _render(layer="population", window={"bbox": [8.0, 53.2, 12.0, 56.0]})
+    assert {row[1] for row in box["data"]["rows"]} == {"DE", "DK"}
+
+
+def test_population_cache_key_follows_the_store_files() -> None:
+    query = ResourceMapQuery(layer="population")
+    shapes, config = SOURCE.files(query, FIXTURE)
+    assert f"cache/datasets/nuts3_population/{NUTS3_VERSION}" in str(shapes)
+    assert config.name == "config.default.yaml"

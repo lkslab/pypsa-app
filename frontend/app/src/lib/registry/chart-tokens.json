@@ -1689,7 +1689,8 @@
    "offwind": ["#d6ecf7", "#a3d3ee", "#62afdc", "#2a83bd", "#0f5585"],
    "solar": ["#fdf0c4", "#f8d872", "#efb92c", "#c98a06", "#8a5a00"],
    "solarHsat": ["#fde6c8", "#f9c27e", "#f09a36", "#cc6d0c", "#8c4300"],
-   "price": ["#efe6f7", "#d3bde9", "#ad8bd4", "#8058b5", "#4f2c80"]
+   "price": ["#efe6f7", "#d3bde9", "#ad8bd4", "#8058b5", "#4f2c80"],
+   "population": ["#fbe3dc", "#f2b3a2", "#e27d64", "#c8553d", "#8a2f1d"]
   },
   "surface": "#ffffff",
   "steel": "#9aa9b7",
@@ -1782,7 +1783,8 @@
    "offwind": ["#173444", "#1f5a78", "#2a86ad", "#5db4dc", "#a3dcf3"],
    "solar": ["#4a3b10", "#7d5f0c", "#b58a14", "#e0b53a", "#f8dc85"],
    "solarHsat": ["#4a2c0f", "#7f4a12", "#b8711e", "#e49a46", "#f6c48a"],
-   "price": ["#2f1f47", "#4f3378", "#7a52ad", "#a983d8", "#d9c4f3"]
+   "price": ["#2f1f47", "#4f3378", "#7a52ad", "#a983d8", "#d9c4f3"],
+   "population": ["#4a1b12", "#7d2e1e", "#b1462f", "#dd6f55", "#f3a893"]
   },
   "surface": "#18181b",
   "steel": "#6b7a8a",
