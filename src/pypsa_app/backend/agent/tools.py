@@ -8,7 +8,7 @@ no project or exec gate. `analyse` is a filtered view of the run toolset,
 the results analyst alone; a view yields to its full toolset once both are
 in effect. `study` holds the study skill's own tools (a run's output
 networks need no handing over: finalize converts them into records in
-place).
+place), `question` the interview's `ask_user` card.
 
 `_visible` is the one gate every toolset is wrapped in: a tool shows only
 while the turn has not halted and Bob's config or a skill in effect
@@ -42,6 +42,7 @@ from pypsa_app.backend.agent.nested_agents import SUBAGENTS
 from pypsa_app.backend.agent.network_tools import network_toolset
 from pypsa_app.backend.agent.project_tools import project_toolset
 from pypsa_app.backend.agent.prompt import compose, monitor_notice
+from pypsa_app.backend.agent.question_tools import question_toolset
 from pypsa_app.backend.agent.run_tools import run_toolset
 from pypsa_app.backend.agent.runner_tools import runner_toolset
 from pypsa_app.backend.agent.runs_tools import DIAGNOSE_TOOL_NAME, runs_toolset
@@ -92,6 +93,7 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "chart": chart_toolset,
     "toy": toy_toolset,
     "study": study_toolset,
+    "question": question_toolset,
 }
 
 if TOOLSETS.keys() != TOOLSET_NAMES:

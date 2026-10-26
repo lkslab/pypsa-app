@@ -46,6 +46,16 @@ class UnknownVersionError(DomainError):
         super().__init__("No such version of this reply")
 
 
+class NoOpenQuestionError(DomainError):
+    """Refused: the answer names no question card open on the session's
+    last reply, so there is nothing for it to settle."""
+
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__("No open question card to answer in this session")
+
+
 class TurnInProgressError(DomainError):
     """Refused: another message in this session is still streaming."""
 

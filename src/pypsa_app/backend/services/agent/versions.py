@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import IntegrityError
 
@@ -31,9 +31,33 @@ def text_of(message: AgentMessage) -> str:
     )
 
 
+def answer_text(part: dict[str, Any], text: str) -> str:
+    """How an `answer` part reads to the model, as the user's reply to the
+    card's key: the chosen values, or the words they typed instead."""
+    key = part.get("key") or "open"
+    values = [str(v) for v in part.get("values") or []]
+    if values:
+        head = f"Answer to the {key} question: {', '.join(values)}"
+        return f"{head}\n{text}" if text else head
+    if text:
+        return f"Answer to the {key} question, in their own words:\n{text}"
+    return f"Answer to the {key} question: none given"
+
+
 def prompt_text(message: AgentMessage) -> str:
-    """A user row's prompt, `/<skill>` for a bare invocation."""
+    """A user row's prompt: an answer card's reply rendered for the model,
+    else its text, else `/<skill>` for a bare invocation."""
     text = text_of(message)
+    answer = next(
+        (
+            p
+            for p in (message.parts or {}).get("parts", [])
+            if p.get("type") == "answer"
+        ),
+        None,
+    )
+    if answer is not None:
+        return answer_text(answer, text)
     if text:
         return text
     skill = next(

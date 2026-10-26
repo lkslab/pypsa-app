@@ -3,12 +3,14 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "./ai-elements/conversation"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
+import { questionOf } from "./question"
+import type { QuestionCardActions } from "./QuestionCard"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { MonitorCard } from "./MonitorCard"
 import { liveStatus, useCachedTurnViews, type TurnFailure } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
-import type { AgentMessageResponse } from "@/lib/api/client"
+import type { AgentMessageResponse, AnswerPart } from "@/lib/api/client"
 import {
   keys,
   useAgentMessages,
@@ -79,6 +81,8 @@ export function ChatPane({
     setInput(text)
     stashChatDraft(draftKey, text)
   }
+  // Bumped when a card hands the composer a lead-in, so the caret lands after it.
+  const [focusSignal, setFocusSignal] = useState(0)
   // Ids the client has already seen through to a terminal state. The session
   // detail poll can still answer with a stale live_message_id for one this
   // client already ran to done/error/cancelled (a beat before the server
@@ -159,6 +163,28 @@ export function ChatPane({
 
   const persisted = (messages ?? []).filter((m) => m.id !== liveMessageId)
   const streaming = liveMessageId !== null && turn.status === "streaming"
+  // Each question card's answer, from the user message that followed it: the
+  // card compacts to it, keyed by the card's id (the tool call's).
+  const answers = useMemo(() => {
+    const byQuestion = new Map<string, AnswerPart>()
+    for (const m of messages ?? []) {
+      if (m.role !== "user") continue
+      for (const part of m.parts.parts ?? []) if (part.type === "answer") byQuestion.set(part.question_id, part)
+    }
+    return byQuestion
+  }, [messages])
+  const answerFor = (m: AgentMessageResponse): AnswerPart | undefined => {
+    const question = m.role === "assistant" ? questionOf(m.parts.parts ?? []) : undefined
+    return question ? answers.get(question.id) : undefined
+  }
+  // The card still waiting for an answer: on the last reply, its turn
+  // complete, nothing in flight. A typed message then answers it too.
+  const lastPersisted = persisted.at(-1)
+  const liveQuestion =
+    !liveMessageId && lastPersisted?.role === "assistant" && lastPersisted.status === "complete"
+      ? questionOf(lastPersisted.parts.parts ?? [])
+      : undefined
+  const openQuestion = liveQuestion && !answers.has(liveQuestion.id) ? liveQuestion : undefined
   // Keeps each persisted message's TurnView identity stable across the ~100ms
   // stream flush ticks, so the memoized ChatMessage below only re-renders the
   // live turn.
@@ -180,11 +206,13 @@ export function ChatPane({
 
   // The stash is cleared at send start so a pane that unmounts mid-flight leaves
   // none behind; only a rejected send puts it back, and the input is cleared only
-  // when one lands.
+  // when one lands. Typed while a card waits, the text answers that card.
   const submit = (message: OutgoingMessage) => {
     clearChatDraft(draftKey)
+    const outgoing: OutgoingMessage =
+      openQuestion && !message.answer ? { ...message, answer: { question_id: openQuestion.id, values: [] } } : message
     startTurn(
-      message,
+      outgoing,
       () => setInput(""),
       () => {
         if (peekChatDraft(draftKey) === undefined) stashChatDraft(draftKey, input)
@@ -259,6 +287,29 @@ export function ChatPane({
     return callback
   }
 
+  // The open card's actions, one object per card id so the memoized ChatMessage
+  // keeps its identity while the card waits. Choosing posts the values as an
+  // answer-only message; the objection path hands the composer a lead-in.
+  const questionActionsRef = useRef<{ id: string; actions: QuestionCardActions } | null>(null)
+  const getQuestionActions = (message: AgentMessageResponse): QuestionCardActions | undefined => {
+    if (busy || !openQuestion || message.id !== lastPersisted?.id) return undefined
+    if (questionActionsRef.current?.id !== openQuestion.id) {
+      const questionId = openQuestion.id
+      questionActionsRef.current = {
+        id: questionId,
+        actions: {
+          onAnswer: (values) => startTurnRef.current({ content: "", answer: { question_id: questionId, values } }),
+          onTypeInstead: (leadIn) => {
+            setInput(leadIn)
+            stashChatDraft(draftKey, leadIn)
+            setFocusSignal((n) => n + 1)
+          },
+        },
+      }
+    }
+    return questionActionsRef.current.actions
+  }
+
   // Version arrows sit on the same last reply and stay mounted, disabled through
   // `versionPending`, while a request is in flight. `index` is the 1-based target.
   const setVersionRef = useRef(setVersion)
@@ -294,8 +345,15 @@ export function ChatPane({
         })
       }
       disabled={send.isPending || regenerate.isPending || noWorkingModel}
-      placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
+      placeholder={
+        noWorkingModel
+          ? "No working model yet"
+          : openQuestion
+            ? "Your answer, in your own words…"
+            : "Ask about your networks…"
+      }
       autoFocus={fill}
+      focusSignal={focusSignal}
       modelSlot={
         <ModelPicker
           value={sessionModel}
@@ -320,6 +378,8 @@ export function ChatPane({
                   onSetVersion={getSetVersion(m, i)}
                   versionPending={i === persisted.length - 1 && busy}
                   isLast={!liveMessageId && i === persisted.length - 1}
+                  answer={answerFor(m)}
+                  questionActions={getQuestionActions(m)}
                 />
               )),
               liveMessageId && (

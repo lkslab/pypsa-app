@@ -23,8 +23,14 @@ from pypsa_app.backend.models import (
     MessageStatus,
     utcnow,
 )
-from pypsa_app.backend.schemas.agent import TurnStartedResponse
+from pypsa_app.backend.schemas.agent import (
+    AnswerCreate,
+    AnswerPart,
+    QuestionPart,
+    TurnStartedResponse,
+)
 from pypsa_app.backend.services.agent.errors import (
+    NoOpenQuestionError,
     NotLastReplyError,
     TurnInProgressError,
 )
@@ -104,17 +110,51 @@ def _flush_pending(db: Session, session: AgentSession) -> None:
         raise TurnInProgressError from exc
 
 
+def open_question(session: AgentSession) -> QuestionPart | None:
+    """The question card waiting on the session's last reply, if any: the
+    `question` part of the active, completed reply to the last prompt."""
+    reply = last_reply(session)
+    if reply is None or reply.status != MessageStatus.COMPLETE:
+        return None
+    for part in (reply.parts or {}).get("parts", []):
+        if isinstance(part, dict) and part.get("type") == "question":
+            return QuestionPart.model_validate(part)
+    return None
+
+
+def _answer_part(session: AgentSession, answer: AnswerCreate) -> AnswerPart:
+    """The `answer` part a message carries, checked against the open card."""
+    question = open_question(session)
+    if question is None or question.id != answer.question_id:
+        raise NoOpenQuestionError
+    return AnswerPart(
+        type="answer",
+        question_id=question.id,
+        key=question.key,
+        values=list(answer.values),
+    )
+
+
 def open_interactive_turn(
     db: Session,
     session: AgentSession,
     content: str,
     message_id: uuid.UUID,
+    answer: AnswerCreate | None = None,
 ) -> bool:
     """Validate and persist a chat message, ``start_turn``'s open step, always opening.
 
-    Refuses a disabled assistant or a session already mid-turn.
+    ``answer`` is the user's reply to the open question card, stored as an
+    `answer` part ahead of the text (which may be empty when they chose on
+    the card). Refuses a disabled assistant, a session already mid-turn, or
+    an answer to a card that is not the one waiting.
     """
     _require_ready(db)
+    parts: list[dict[str, object]] = []
+    if answer is not None:
+        parts.append(_answer_part(session, answer).model_dump(mode="json"))
+    if content.strip():
+        parts.append({"type": "text", "text": content})
 
     if not session.messages and session.name == DEFAULT_SESSION_NAME:
         session.name = derive_title(content) or DEFAULT_SESSION_NAME
@@ -122,7 +162,7 @@ def open_interactive_turn(
     prompt_row = AgentMessage(
         session_id=session.id,
         role="user",
-        parts={"version": 1, "parts": [{"type": "text", "text": content}]},
+        parts={"version": 1, "parts": parts},
     )
     open_spec(db, session, prompt_row, message_id=message_id)
     db.commit()
@@ -166,10 +206,15 @@ def start_turn(open_fn: OpenFn) -> uuid.UUID | None:
 
 
 def start_interactive_turn(
-    db: Session, session: AgentSession, content: str
+    db: Session,
+    session: AgentSession,
+    content: str,
+    answer: AnswerCreate | None = None,
 ) -> TurnStartedResponse:
-    """Post a chat message and queue its turn."""
-    message_id = start_turn(partial(open_interactive_turn, db, session, content))
+    """Post a chat message, with the user's card answer if any, and queue its turn."""
+    message_id = start_turn(
+        partial(open_interactive_turn, db, session, content, answer=answer)
+    )
     assert message_id is not None  # noqa: S101 - an interactive turn always opens
     return TurnStartedResponse(message_id=message_id)
 
@@ -185,8 +230,10 @@ def start_regenerate_turn(
 
 __all__ = [
     "AssistantUnavailableError",
+    "NoOpenQuestionError",
     "TurnInProgressError",
     "open_interactive_turn",
+    "open_question",
     "open_regenerate_turn",
     "open_spec",
     "start_interactive_turn",

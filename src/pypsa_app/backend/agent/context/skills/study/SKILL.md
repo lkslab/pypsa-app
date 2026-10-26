@@ -9,6 +9,7 @@ allowed-tools:
 - check
 - runs
 - study
+- question
 ---
 The study is open. From your next step on, your instructions carry its
 method: the specs contract every stage shares and the block for the stage

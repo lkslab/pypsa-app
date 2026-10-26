@@ -170,6 +170,70 @@ class ChartRefPart(BaseModel):
     gist: str
 
 
+# The kinds of question card the consultant can put in the chat.
+QuestionKind = Literal["single", "multi", "number", "confirm", "open"]
+
+
+class QuestionOption(BaseModel):
+    """One choice on a question card: the value the specs key takes, the
+    label the row shows, one line on what it costs, and whether it is the
+    default the card marks."""
+
+    value: str = Field(min_length=1, max_length=120)
+    label: str = Field(min_length=1, max_length=160)
+    detail: str = Field(default="", max_length=400)
+    default: bool = False
+
+
+class QuestionPreset(BaseModel):
+    """One preset chip on a number card: a value and the tag it carries."""
+
+    value: float
+    tag: Literal["default", "floor"] | None = None
+
+
+class NumberField(BaseModel):
+    """One row of a number card asked per horizon: the field's name (the
+    year), its label and the shipped default shown beside the input."""
+
+    name: str = Field(min_length=1, max_length=40)
+    label: str = Field(min_length=1, max_length=80)
+    default: float | None = None
+
+
+class QuestionPart(BaseModel):
+    """A scoping question the consultant asked as a card (`ask_user`): one
+    specs key, its options, and the kind of answer the card takes. `id` is
+    the tool call's id; the user's `answer` part names it. `position` is the
+    key's 1-based place among the interview's `total` keys, null for a key
+    outside the interview."""
+
+    type: Literal["question"]
+    id: str
+    key: str
+    position: int | None
+    total: int
+    question: str
+    kind: QuestionKind
+    options: list[QuestionOption] = Field(default_factory=list)
+    presets: list[QuestionPreset] = Field(default_factory=list)
+    fields: list[NumberField] = Field(default_factory=list)
+    unit: str | None = None
+    hint: str | None = None
+
+
+class AnswerPart(BaseModel):
+    """The user's answer to a question card, on their message row. `values`
+    are the chosen option values (a number as its string, a per-horizon
+    value as `<field>=<number>`); empty when the user typed instead, the
+    text then being the row's text part."""
+
+    type: Literal["answer"]
+    question_id: str
+    key: str
+    values: list[str] = Field(default_factory=list)
+
+
 class CompactionPart(BaseModel):
     """Marks the turn that compacted the history. The summary stays on the row."""
 
@@ -186,6 +250,8 @@ MessagePart = Annotated[
     | ChangeCardPart
     | ChartPart
     | ChartRefPart
+    | QuestionPart
+    | AnswerPart
     | CompactionPart,
     Field(discriminator="type"),
 ]
@@ -330,12 +396,22 @@ class AgentMessageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AnswerCreate(BaseModel):
+    """The user's answer to the session's open question card: the card's
+    id and the values chosen on it. Empty values with text means the user
+    typed the answer instead."""
+
+    question_id: str = Field(min_length=1, max_length=120)
+    values: list[str] = Field(default_factory=list, max_length=64)
+
+
 class AgentMessageCreate(BaseModel):
     content: str = Field(max_length=32_000)
+    answer: AnswerCreate | None = None
 
     @model_validator(mode="after")
     def _content_not_blank(self) -> Self:
-        if not self.content.strip():
+        if not self.content.strip() and not (self.answer and self.answer.values):
             msg = "content must not be blank"
             raise ValueError(msg)
         return self

@@ -10,6 +10,7 @@ import {
   unwrapVoid,
   type AgentSessionCreate,
   type AgentSessionResponse,
+  type AnswerCreate,
   type ProjectListResponse,
   type ProjectResponse,
 } from "../client"
@@ -269,19 +270,24 @@ export function useDeleteAgentSession() {
   })
 }
 
-/** One user message: its text. Skills are the assistant's to load, nothing rides along. */
+/**
+ * One user message: its text, and the answer to the open question card when
+ * it replies to one (values chosen on the card, or none when the text is the
+ * answer). Skills are the assistant's to load, nothing else rides along.
+ */
 export interface OutgoingMessage {
   content: string
+  answer?: AnswerCreate
 }
 
 export function useSendAgentMessage(sessionId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ content }: OutgoingMessage) =>
+    mutationFn: async ({ content, answer }: OutgoingMessage) =>
       unwrap(
         await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
           params: { path: { session_id: sessionId } },
-          body: { content },
+          body: answer ? { content, answer } : { content },
         }),
       ),
     onSuccess: (result) => {

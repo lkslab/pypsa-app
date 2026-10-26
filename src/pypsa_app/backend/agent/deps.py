@@ -95,6 +95,10 @@ class TurnDeps:
     # chart-ref beneath the reply (the notice `prompt.instruction_blocks` adds).
     figures_possible: bool = False
     halt: str | None = None
+    # The specs key a question card of this turn asks about (`ask_user`),
+    # which halted the turn: the halt notice names it, and a second card is
+    # refused.
+    asked: str | None = None
     run_reads: set[str] = field(default_factory=set)
     events: asyncio.Queue[TurnEvent | StreamEnd] = field(default_factory=asyncio.Queue)
     budget: TreeBudget = field(default_factory=lambda: TreeBudget(TREE_REQUEST_BUDGET))

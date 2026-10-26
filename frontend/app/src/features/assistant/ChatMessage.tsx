@@ -24,7 +24,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
 import { ReferenceChip } from "@/components/references/ReferenceChip"
-import type { MessagePart, TokenUsage } from "@/lib/api/client"
+import type { AnswerPart, MessagePart, TokenUsage } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
 import { ChangeCard } from "@/features/changes"
@@ -35,6 +35,7 @@ import { ChatChart } from "./ChatChart"
 import { ChartRefCard } from "./ChartRefCard"
 import { dispatchedAgent, subagentLabel } from "./context"
 import { CompactionMarker } from "./CompactionMarker"
+import { QuestionCard, type QuestionCardActions, type QuestionCardState } from "./QuestionCard"
 import { TaskChip } from "./TaskChip"
 import { partsText, type TurnView } from "./turn"
 
@@ -58,6 +59,8 @@ export const ChatMessage = memo(function ChatMessage({
   onSetVersion,
   versionPending,
   isLast,
+  answer,
+  questionActions,
 }: {
   view: TurnView
   /** Another reply to the same prompt: the Retry button on a failed or stopped
@@ -67,12 +70,20 @@ export const ChatMessage = memo(function ChatMessage({
   onSetVersion?: (index: number) => void
   versionPending?: boolean
   isLast?: boolean
+  /** The user's answer to this reply's question card, from the message that
+   * followed it: the card compacts to it. */
+  answer?: AnswerPart
+  /** Set on the last reply while its card can still be answered. */
+  questionActions?: QuestionCardActions
 }) {
   if (view.role === "event") return <EventMessage view={view} />
 
   if (view.role === "user") {
     const text = partsText(view.parts)
     const skills = view.parts.flatMap((p) => (p.type === "skill" ? [p.name] : []))
+    // An answer chosen on a card is shown by the card itself, compacted, so
+    // the row repeats nothing; a typed answer still shows as the bubble.
+    if (!text && view.parts.some((p) => p.type === "answer")) return null
     return (
       <Message from="user">
         <div className="group flex max-w-80p flex-col items-end gap-1">
@@ -96,9 +107,21 @@ export const ChatMessage = memo(function ChatMessage({
       onSetVersion={onSetVersion}
       versionPending={versionPending}
       isLast={isLast}
+      answer={answer}
+      questionActions={questionActions}
     />
   )
 })
+
+/** How a reply's card draws: answered once the next message answered it,
+ * live while it is the last reply and its turn is complete, pending while
+ * that turn still streams, stale once the conversation moved on past it. */
+function questionState(view: TurnView, isLast: boolean | undefined, answer: AnswerPart | undefined, live: boolean): QuestionCardState {
+  if (answer) return "answered"
+  if (live) return "live"
+  if (isLast && view.status === "streaming") return "pending"
+  return isLast ? "pending" : "stale"
+}
 
 /** An assistant turn: its parts, then the tools it used, folded. The header
  * names every subagent the turn dispatched in-process; a tag unfolds the tool
@@ -109,17 +132,22 @@ function AssistantMessage({
   onSetVersion,
   versionPending,
   isLast,
+  answer,
+  questionActions,
 }: {
   view: TurnView
   onRegenerate?: () => void
   onSetVersion?: (index: number) => void
   versionPending?: boolean
   isLast?: boolean
+  answer?: AnswerPart
+  questionActions?: QuestionCardActions
 }) {
   const [toolsOpen, setToolsOpen] = useState(false)
   const tools = toolCalls(view)
   const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
   const thinking = view.status === "streaming" && !view.parts.some((p) => p.type !== "tool-call")
+  const cardState = questionState(view, isLast, answer, questionActions !== undefined && view.status === "complete")
 
   return (
     <Message from="assistant">
@@ -132,6 +160,17 @@ function AssistantMessage({
         </div>
         {view.parts.map((part, i) => {
           if (part.type === "tool-call") return null
+          if (part.type === "question") {
+            return (
+              <QuestionCard
+                key={part.id}
+                part={part}
+                state={cardState}
+                answer={answer}
+                actions={cardState === "live" ? questionActions : undefined}
+              />
+            )
+          }
           return (
             <PartView
               key={i}
@@ -412,7 +451,7 @@ function PartView({
   part,
   hideTrailing,
 }: {
-  part: Exclude<MessagePart, { type: "tool-call" }>
+  part: Exclude<MessagePart, { type: "tool-call" | "question" }>
   /** While the turn is still streaming, hides a trailing fragment of the last text part
    * that could still turn into a reference chip once more tokens arrive. */
   hideTrailing?: boolean
@@ -437,6 +476,9 @@ function PartView({
       return null
     case "skill":
       // Only a user row carries one, and its own branch renders it as a chip.
+      return null
+    case "answer":
+      // A user row's reply to a card: the card compacts to it, the row shows its text alone.
       return null
     default:
       return null

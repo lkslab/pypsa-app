@@ -242,6 +242,81 @@ const eventMessage = (overrides: Partial<TestMessage> = {}): TestMessage => ({
   ...overrides,
 })
 
+describe("ChatPane question cards", () => {
+  const question: MessagePart = {
+    type: "question",
+    id: "c1",
+    key: "sectors",
+    position: 4,
+    total: 14,
+    question: "Which sectors does the study couple?",
+    kind: "single",
+    options: [
+      { value: "all", label: "All sectors coupled", detail: "", default: true },
+      { value: "electricity", label: "Electricity only", detail: "", default: false },
+    ],
+    presets: [],
+    fields: [],
+    unit: null,
+    hint: null,
+  }
+  const cardReply = () =>
+    setup({
+      messages: [
+        userMessage("Spain?"),
+        assistantMessage({ parts: { version: 1, parts: [{ type: "text", text: "First, the sectors." }, question] } }),
+      ],
+    })
+
+  it("posts a chosen option as an answer-only message and arms its turn", async () => {
+    cardReply()
+    const row = await screen.findByRole("button", { name: /Electricity only/ })
+    http.reply({ message_id: "m-next" })
+    await userEvent.click(row)
+
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    expect(http.requests.filter(isSend)[0].body).toEqual({
+      content: "",
+      answer: { question_id: "c1", values: ["electricity"] },
+    })
+    await waitFor(() => expect(ScriptedEventSource.instances).toHaveLength(1))
+  })
+
+  it("sends a typed reply as that card's answer, with the card's placeholder up", async () => {
+    cardReply()
+    const box = await screen.findByPlaceholderText("Your answer, in your own words…")
+    http.reply({ message_id: "m-next" })
+    await userEvent.type(box, "Heat plus industry{Enter}")
+
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    expect(http.requests.filter(isSend)[0].body).toEqual({
+      content: "Heat plus industry",
+      answer: { question_id: "c1", values: [] },
+    })
+  })
+
+  it("shows the answered card compacted and no bubble for the answer row", async () => {
+    const { view } = setup({
+      messages: [
+        userMessage("Spain?"),
+        assistantMessage({ parts: { version: 1, parts: [question] } }),
+        userMessage("", {
+          id: "m3",
+          parts: { version: 1, parts: [{ type: "answer", question_id: "c1", key: "sectors", values: ["electricity"] }] },
+          created_at: "2026-08-17T09:31:00Z",
+        }),
+        assistantMessage({ id: "m4", parts: { version: 1, parts: [{ type: "text", text: "Written." }] }, created_at: "2026-08-17T09:32:00Z" }),
+      ],
+    })
+
+    expect(await screen.findByText("Written.")).toBeInTheDocument()
+    expect(screen.getByText("Electricity only")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /All sectors/ })).not.toBeInTheDocument()
+    expect(view.container.querySelectorAll('[data-from="user"]')).toHaveLength(1)
+    expect(screen.getByPlaceholderText("Ask about your networks…")).toBeInTheDocument()
+  })
+})
+
 describe("ChatPane first message", () => {
   const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
   const tabsOf = () => useTabStore.getState().projects[PROJECT_ID]?.groups[0].entries.map((e) => e.desc) ?? []

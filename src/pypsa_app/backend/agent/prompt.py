@@ -281,7 +281,9 @@ def monitor_notice(deps: TurnDeps) -> str:
         if monitors.notes:
             lines.append(TREE.render("since-last-turn"))
             lines += [f"- {note}" for note in monitors.notes]
-    if deps.halt is not None:
+    if deps.asked is not None:
+        lines.append(TREE.render("halt-question", key=deps.asked))
+    elif deps.halt is not None:
         lines.append(TREE.render("halt", reason=deps.halt))
     return "\n".join(lines)
 

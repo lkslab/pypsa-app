@@ -2138,3 +2138,95 @@ def test_session_title_source_follows_how_the_name_was_set(
     assert r.status_code == 200
     db.expire_all()
     assert db.get(AgentSession, default_id).title_source == TitleSource.USER
+
+
+def _card_reply(db: Session, session_id: str, card_id: str = "c1") -> None:
+    """A complete reply carrying a sectors question card, as `ask_user` leaves it."""
+    prompt = AgentMessage(
+        session_id=uuid.UUID(session_id),
+        role="user",
+        parts={"version": 1, "parts": [{"type": "text", "text": "Spain?"}]},
+    )
+    db.add(prompt)
+    db.flush()
+    db.add(
+        AgentMessage(
+            session_id=uuid.UUID(session_id),
+            prompt_id=prompt.id,
+            role="assistant",
+            status="complete",
+            parts={
+                "version": 1,
+                "parts": [
+                    {
+                        "type": "question",
+                        "id": card_id,
+                        "key": "sectors",
+                        "position": 4,
+                        "total": 14,
+                        "question": "Which sectors?",
+                        "kind": "single",
+                        "options": [
+                            {"value": "all", "label": "All", "default": True},
+                            {"value": "electricity", "label": "Electricity only"},
+                        ],
+                    }
+                ],
+            },
+        )
+    )
+    db.commit()
+
+
+def test_post_message_with_an_answer_stores_the_answer_part(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    _card_reply(db, session_id)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
+        json={
+            "content": "",
+            "answer": {"question_id": "c1", "values": ["electricity"]},
+        },
+    )
+    assert r.status_code == 200, r.text
+
+    messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").json()
+    user_row = messages[-2]
+    assert user_row["role"] == "user"
+    assert user_row["parts"]["parts"] == [
+        {
+            "type": "answer",
+            "question_id": "c1",
+            "key": "sectors",
+            "values": ["electricity"],
+        }
+    ]
+    assert messages[-1]["status"] == "queued"
+
+
+def test_post_message_answering_a_card_that_is_not_open_is_409(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    _card_reply(db, session_id)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
+        json={"content": "", "answer": {"question_id": "other", "values": ["all"]}},
+    )
+    assert r.status_code == 409
+    assert "No open question" in r.json()["detail"]
+
+
+def test_post_message_blank_without_an_answer_is_422(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "  "}
+    )
+    assert r.status_code == 422

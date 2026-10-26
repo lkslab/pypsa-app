@@ -424,6 +424,16 @@
    },
    "AgentMessageCreate": {
     "properties": {
+     "answer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AnswerCreate"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "content": {
       "maxLength": 32000,
       "title": "Content",
@@ -454,10 +464,12 @@
       "items": {
        "discriminator": {
         "mapping": {
+         "answer": "#/components/schemas/AnswerPart",
          "change-card": "#/components/schemas/ChangeCardPart",
          "chart": "#/components/schemas/ChartPart",
          "chart-ref": "#/components/schemas/ChartRefPart",
          "compaction": "#/components/schemas/CompactionPart",
+         "question": "#/components/schemas/QuestionPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "skill": "#/components/schemas/SkillPart",
@@ -494,6 +506,12 @@
         },
         {
          "$ref": "#/components/schemas/ChartRefPart"
+        },
+        {
+         "$ref": "#/components/schemas/QuestionPart"
+        },
+        {
+         "$ref": "#/components/schemas/AnswerPart"
         },
         {
          "$ref": "#/components/schemas/CompactionPart"
@@ -1074,6 +1092,62 @@
      }
     },
     "title": "AgentSessionUpdate",
+    "type": "object"
+   },
+   "AnswerCreate": {
+    "description": "The user's answer to the session's open question card: the card's\nid and the values chosen on it. Empty values with text means the user\ntyped the answer instead.",
+    "properties": {
+     "question_id": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Question Id",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 64,
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "question_id"
+    ],
+    "title": "AnswerCreate",
+    "type": "object"
+   },
+   "AnswerPart": {
+    "description": "The user's answer to a question card, on their message row. `values`\nare the chosen option values (a number as its string, a per-horizon\nvalue as `<field>=<number>`); empty when the user typed instead, the\ntext then being the row's text part.",
+    "properties": {
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "question_id": {
+      "title": "Question Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "answer",
+      "title": "Type",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "type",
+     "question_id",
+     "key"
+    ],
+    "title": "AnswerPart",
     "type": "object"
    },
    "ArtifactContent": {
@@ -4421,6 +4495,40 @@
     "title": "NetworkUploadUrlRequest",
     "type": "object"
    },
+   "NumberField": {
+    "description": "One row of a number card asked per horizon: the field's name (the\nyear), its label and the shipped default shown beside the input.",
+    "properties": {
+     "default": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Default"
+     },
+     "label": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "label"
+    ],
+    "title": "NumberField",
+    "type": "object"
+   },
    "Outcome": {
     "enum": [
      "complete",
@@ -4446,10 +4554,12 @@
      "part": {
       "discriminator": {
        "mapping": {
+        "answer": "#/components/schemas/AnswerPart",
         "change-card": "#/components/schemas/ChangeCardPart",
         "chart": "#/components/schemas/ChartPart",
         "chart-ref": "#/components/schemas/ChartRefPart",
         "compaction": "#/components/schemas/CompactionPart",
+        "question": "#/components/schemas/QuestionPart",
         "report-ref": "#/components/schemas/ReportRefPart",
         "run-ref": "#/components/schemas/RunRefPart",
         "skill": "#/components/schemas/SkillPart",
@@ -4486,6 +4596,12 @@
        },
        {
         "$ref": "#/components/schemas/ChartRefPart"
+       },
+       {
+        "$ref": "#/components/schemas/QuestionPart"
+       },
+       {
+        "$ref": "#/components/schemas/AnswerPart"
        },
        {
         "$ref": "#/components/schemas/CompactionPart"
@@ -5108,6 +5224,171 @@
      }
     },
     "title": "ProjectUpdate",
+    "type": "object"
+   },
+   "QuestionOption": {
+    "description": "One choice on a question card: the value the specs key takes, the\nlabel the row shows, one line on what it costs, and whether it is the\ndefault the card marks.",
+    "properties": {
+     "default": {
+      "default": false,
+      "title": "Default",
+      "type": "boolean"
+     },
+     "detail": {
+      "default": "",
+      "maxLength": 400,
+      "title": "Detail",
+      "type": "string"
+     },
+     "label": {
+      "maxLength": 160,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+     },
+     "value": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "value",
+     "label"
+    ],
+    "title": "QuestionOption",
+    "type": "object"
+   },
+   "QuestionPart": {
+    "description": "A scoping question the consultant asked as a card (`ask_user`): one\nspecs key, its options, and the kind of answer the card takes. `id` is\nthe tool call's id; the user's `answer` part names it. `position` is the\nkey's 1-based place among the interview's `total` keys, null for a key\noutside the interview.",
+    "properties": {
+     "fields": {
+      "items": {
+       "$ref": "#/components/schemas/NumberField"
+      },
+      "title": "Fields",
+      "type": "array"
+     },
+     "hint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hint"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "single",
+       "multi",
+       "number",
+       "confirm",
+       "open"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "options": {
+      "items": {
+       "$ref": "#/components/schemas/QuestionOption"
+      },
+      "title": "Options",
+      "type": "array"
+     },
+     "position": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Position"
+     },
+     "presets": {
+      "items": {
+       "$ref": "#/components/schemas/QuestionPreset"
+      },
+      "title": "Presets",
+      "type": "array"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     },
+     "type": {
+      "const": "question",
+      "title": "Type",
+      "type": "string"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "key",
+     "position",
+     "total",
+     "question",
+     "kind"
+    ],
+    "title": "QuestionPart",
+    "type": "object"
+   },
+   "QuestionPreset": {
+    "description": "One preset chip on a number card: a value and the tag it carries.",
+    "properties": {
+     "tag": {
+      "anyOf": [
+       {
+        "enum": [
+         "default",
+         "floor"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tag"
+     },
+     "value": {
+      "title": "Value",
+      "type": "number"
+     }
+    },
+    "required": [
+     "value"
+    ],
+    "title": "QuestionPreset",
     "type": "object"
    },
    "RatingRequest": {
@@ -6859,10 +7140,12 @@
       "items": {
        "discriminator": {
         "mapping": {
+         "answer": "#/components/schemas/AnswerPart",
          "change-card": "#/components/schemas/ChangeCardPart",
          "chart": "#/components/schemas/ChartPart",
          "chart-ref": "#/components/schemas/ChartRefPart",
          "compaction": "#/components/schemas/CompactionPart",
+         "question": "#/components/schemas/QuestionPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "skill": "#/components/schemas/SkillPart",
@@ -6899,6 +7182,12 @@
         },
         {
          "$ref": "#/components/schemas/ChartRefPart"
+        },
+        {
+         "$ref": "#/components/schemas/QuestionPart"
+        },
+        {
+         "$ref": "#/components/schemas/AnswerPart"
         },
         {
          "$ref": "#/components/schemas/CompactionPart"
@@ -10515,7 +10804,7 @@
     ]
    },
    "post": {
-    "description": "Queue a turn for the message, the worker runs it.\n\nDemands EDITOR on the session's project, so a demoted owner gets 403.",
+    "description": "Queue a turn for the message, the worker runs it.\n\nDemands EDITOR on the session's project, so a demoted owner gets 403.\n``body.answer`` is the user's reply to the open question card.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {

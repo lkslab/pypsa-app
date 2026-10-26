@@ -181,6 +181,91 @@ describe("ChatMessage parts", () => {
   })
 })
 
+const QUESTION: MessagePart = {
+  type: "question",
+  id: "c1",
+  key: "sectors",
+  position: 4,
+  total: 14,
+  question: "Which sectors does the study couple?",
+  kind: "single",
+  options: [
+    { value: "all", label: "All sectors coupled", detail: "", default: true },
+    { value: "electricity", label: "Electricity only", detail: "", default: false },
+  ],
+  presets: [],
+  fields: [],
+  unit: null,
+  hint: null,
+}
+
+describe("ChatMessage question cards", () => {
+  it("renders a reply's question part as a live card that posts the chosen value", async () => {
+    stubFetch()
+    const onAnswer = vi.fn()
+    render(
+      <ChatMessage
+        view={assistantTurn([{ type: "text", text: "First, the sectors." }, QUESTION])}
+        isLast
+        questionActions={{ onAnswer, onTypeInstead: vi.fn() }}
+      />,
+      { wrapper: wrapper(testQueryClient()) },
+    )
+
+    expect(screen.getByText("First, the sectors.")).toBeInTheDocument()
+    expect(screen.getByText("4 / 14 · sectors")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /Electricity only/ }))
+    expect(onAnswer).toHaveBeenCalledWith(["electricity"])
+  })
+
+  it("compacts the card to the answer the next message carried", () => {
+    stubFetch()
+    render(
+      <ChatMessage
+        view={assistantTurn([QUESTION])}
+        answer={{ type: "answer", question_id: "c1", key: "sectors", values: ["electricity"] }}
+      />,
+      { wrapper: wrapper(testQueryClient()) },
+    )
+
+    expect(screen.getByText("Electricity only")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /All sectors/ })).not.toBeInTheDocument()
+  })
+
+  it("draws an older unanswered card inert", () => {
+    stubFetch()
+    renderTurn(assistantTurn([QUESTION]))
+    expect(screen.getByText("Not answered here; the conversation moved on below.")).toBeInTheDocument()
+  })
+
+  it("renders nothing for a user row that only carries a card answer", () => {
+    stubFetch()
+    const { container } = renderTurn({
+      id: "u3",
+      sessionId: "s1",
+      role: "user",
+      status: "complete",
+      parts: [{ type: "answer", question_id: "c1", key: "sectors", values: ["electricity"] }],
+    })
+    expect(container.querySelector('[data-from="user"]')).toBeNull()
+  })
+
+  it("keeps a typed answer's bubble", () => {
+    stubFetch()
+    renderTurn({
+      id: "u4",
+      sessionId: "s1",
+      role: "user",
+      status: "complete",
+      parts: [
+        { type: "answer", question_id: "c1", key: "sectors", values: [] },
+        { type: "text", text: "Heat plus industry" },
+      ],
+    })
+    expect(screen.getByText("Heat plus industry")).toBeInTheDocument()
+  })
+})
+
 describe("reply logo", () => {
   const streamingTurn: TurnView = { ...assistantTurn([]), status: "streaming" }
 

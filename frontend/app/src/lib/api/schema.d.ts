@@ -610,6 +610,7 @@ export interface paths {
          * @description Queue a turn for the message, the worker runs it.
          *
          *     Demands EDITOR on the session's project, so a demoted owner gets 403.
+         *     ``body.answer`` is the user's reply to the open question card.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
         delete?: never;
@@ -2353,6 +2354,7 @@ export interface components {
         };
         /** AgentMessageCreate */
         AgentMessageCreate: {
+            answer?: components["schemas"]["AnswerCreate"] | null;
             /** Content */
             content: string;
         };
@@ -2364,7 +2366,7 @@ export interface components {
             /** Error */
             error?: string | null;
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["QuestionPart"] | components["schemas"]["AnswerPart"] | components["schemas"]["CompactionPart"])[];
             /**
              * Version
              * @default 1
@@ -2563,6 +2565,38 @@ export interface components {
             model?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * AnswerCreate
+         * @description The user's answer to the session's open question card: the card's
+         *     id and the values chosen on it. Empty values with text means the user
+         *     typed the answer instead.
+         */
+        AnswerCreate: {
+            /** Question Id */
+            question_id: string;
+            /** Values */
+            values?: string[];
+        };
+        /**
+         * AnswerPart
+         * @description The user's answer to a question card, on their message row. `values`
+         *     are the chosen option values (a number as its string, a per-horizon
+         *     value as `<field>=<number>`); empty when the user typed instead, the
+         *     text then being the row's text part.
+         */
+        AnswerPart: {
+            /** Key */
+            key: string;
+            /** Question Id */
+            question_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "answer";
+            /** Values */
+            values?: string[];
         };
         /** ArtifactContent */
         ArtifactContent: {
@@ -3824,6 +3858,19 @@ export interface components {
              */
             url: string;
         };
+        /**
+         * NumberField
+         * @description One row of a number card asked per horizon: the field's name (the
+         *     year), its label and the shipped default shown beside the input.
+         */
+        NumberField: {
+            /** Default */
+            default?: number | null;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+        };
         /** @enum {string} */
         Outcome: "complete" | "error" | "cancelled" | "interrupted";
         /**
@@ -3839,7 +3886,7 @@ export interface components {
             /** Index */
             index: number;
             /** Part */
-            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"];
+            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["QuestionPart"] | components["schemas"]["AnswerPart"] | components["schemas"]["CompactionPart"];
         };
         /**
          * PasswordChangeRequest
@@ -4131,6 +4178,78 @@ export interface components {
             instance_visible?: boolean | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * QuestionOption
+         * @description One choice on a question card: the value the specs key takes, the
+         *     label the row shows, one line on what it costs, and whether it is the
+         *     default the card marks.
+         */
+        QuestionOption: {
+            /**
+             * Default
+             * @default false
+             */
+            default: boolean;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /**
+         * QuestionPart
+         * @description A scoping question the consultant asked as a card (`ask_user`): one
+         *     specs key, its options, and the kind of answer the card takes. `id` is
+         *     the tool call's id; the user's `answer` part names it. `position` is the
+         *     key's 1-based place among the interview's `total` keys, null for a key
+         *     outside the interview.
+         */
+        QuestionPart: {
+            /** Fields */
+            fields?: components["schemas"]["NumberField"][];
+            /** Hint */
+            hint?: string | null;
+            /** Id */
+            id: string;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "single" | "multi" | "number" | "confirm" | "open";
+            /** Options */
+            options?: components["schemas"]["QuestionOption"][];
+            /** Position */
+            position: number | null;
+            /** Presets */
+            presets?: components["schemas"]["QuestionPreset"][];
+            /** Question */
+            question: string;
+            /** Total */
+            total: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "question";
+            /** Unit */
+            unit?: string | null;
+        };
+        /**
+         * QuestionPreset
+         * @description One preset chip on a number card: a value and the tag it carries.
+         */
+        QuestionPreset: {
+            /** Tag */
+            tag?: ("default" | "floor") | null;
+            /** Value */
+            value: number;
         };
         /**
          * RatingRequest
@@ -4791,7 +4910,7 @@ export interface components {
              */
             event: "snapshot";
             /** Parts */
-            parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"])[];
+            parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["QuestionPart"] | components["schemas"]["AnswerPart"] | components["schemas"]["CompactionPart"])[];
         };
         /**
          * SnapshotWindow

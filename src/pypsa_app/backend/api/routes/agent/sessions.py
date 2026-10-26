@@ -249,8 +249,9 @@ def post_message(
 ) -> TurnStartedResponse:
     """Queue a turn for the message, the worker runs it.
 
-    Demands EDITOR on the session's project, so a demoted owner gets 403."""
-    return start_interactive_turn(db, session, body.content)
+    Demands EDITOR on the session's project, so a demoted owner gets 403.
+    ``body.answer`` is the user's reply to the open question card."""
+    return start_interactive_turn(db, session, body.content, body.answer)
 
 
 @router.post("/sessions/{session_id}/messages/{message_id}/regenerate")

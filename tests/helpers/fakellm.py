@@ -2,9 +2,9 @@
 
 Drives the assistant black-box over HTTP in the integration suite. It reads
 the `tools` a request carries only to spot an emulated decision's
-`final_result`, and otherwise scripts eight of the tools the agent registers
+`final_result`, and otherwise scripts nine of the tools the agent registers
 (`run_shell`, `run_python`, `snakemake`, `clone_workflow`, `run_config`,
-`load_skill`, `write_artifact`, `submit_bundle`), picked from a directive in
+`load_skill`, `write_artifact`, `submit_bundle`, `ask_user`), picked from a directive in
 the last user message. `!hold <seconds>` streams one text chunk, sleeps, then
 streams the rest, so a turn can be cancelled mid-stream. A tool result always
 ends a turn in plain text, so exactly one tool call happens per turn. A
@@ -56,7 +56,8 @@ def parse_directive(text: str) -> ToolCall | None:
     `!run <configfile> [<backend>]` -> `run_config`, `backend` left out when
     not given. `!skill <name>` -> `load_skill`. `!artifact <name>` (content on
     the following lines) -> `write_artifact`. `!submit` -> `submit_bundle`.
-    Anything else is not a directive.
+    `!ask <key> [<kind>] <question>` (options on the following lines) ->
+    `ask_user`. Anything else is not a directive.
     """
     first_line, _, rest = text.partition("\n")
     first_line = first_line.strip()
@@ -103,7 +104,42 @@ def parse_directive(text: str) -> ToolCall | None:
     if first_line == "!submit":
         return ToolCall(name="submit_bundle", arguments={})
 
+    if first_line.startswith("!ask "):
+        return parse_ask(first_line.removeprefix("!ask "), rest)
+
     return None
+
+
+def parse_ask(head: str, rest: str) -> ToolCall:
+    """`!ask <key> [<kind>] <question>` with one option per following line,
+    `value|label[|detail[|default]]`, -> `ask_user`."""
+    key, _, tail = head.strip().partition(" ")
+    kind = "single"
+    for candidate in ("single", "multi", "number", "confirm", "open"):
+        if tail.startswith(candidate + " ") or tail == candidate:
+            kind = candidate
+            tail = tail.removeprefix(candidate).strip()
+            break
+    options: list[dict[str, object]] = []
+    for line in rest.splitlines():
+        if not line.strip():
+            continue
+        value, label, *more = [f.strip() for f in line.split("|")]
+        option: dict[str, object] = {"value": value, "label": label or value}
+        if more and more[0]:
+            option["detail"] = more[0]
+        if len(more) > 1 and more[1] == "default":
+            option["default"] = True
+        options.append(option)
+    return ToolCall(
+        name="ask_user",
+        arguments={
+            "key": key,
+            "question": tail or key,
+            "kind": kind,
+            "options": options,
+        },
+    )
 
 
 def parse_hold(text: str) -> float | None:

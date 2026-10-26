@@ -12,7 +12,17 @@ topic id and follow_up.
 
 The stage ends once these fourteen specs keys stand, in this order. A key the
 user's words or the geography settle is written with its why and said in a
-line, several in a turn if need be; only a real choice is asked. As a key comes up, bring in the brief's trade-off that bears on it:
+line, several in a turn if need be; only a real choice is asked, and it is
+asked with `ask_user`: one card per turn on the key being settled, the
+question in a line, each option a label with one line on what it costs or
+means, the model's default flagged. Kind single for one answer, multi for a set,
+number for a count (the floor and the default as presets) or a value per
+horizon (fields), confirm for a yes or an objection, open for a key
+answered in the user's words with two or three readings as chips. Write
+the sentence of prose that frames the card, call it, and end the turn
+without repeating its options; the answer arrives as the next message,
+chosen or typed, and settles the key. As a key comes up, bring in the
+brief's trade-off that bears on it, on the option it bears on:
 1. question: the user's question, in their words.
 2. model: by geography, stated, never asked.
 3. countries: all unless the user narrows the study to a list.
@@ -26,7 +36,8 @@ line, several in a turn if need be; only a real choice is asked. As a key comes 
    re-dispatches, the brief's carriers and methods do not depend on it.
 5. carriers: the technology or demand the study hinges on. When the brief
    says carriers_needed, ask if a specific technology is of interest or
-   none in particular as an equal choice; only then does a named technology
+   none in particular as an equal choice: a single card whose options are
+   the brief's carrier_options and none in particular; only then does a named technology
    go back to `scope_question` as carriers in a follow_up and, confirmed,
    under the key as card ids. A carrier the brief opened settles the key;
    none in particular is null with a why; neither dispatches. L0 and L1

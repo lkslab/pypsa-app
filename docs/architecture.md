@@ -183,6 +183,7 @@ The assistant loop for pypsa-app.
 - `project_tools.py`: The project floor: networks, the workflow clone, files.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `prompt.py`: The instruction text a turn hands the model, composed from the context tree.
+- `question_tools.py`: The consultant's question card: `ask_user` puts one scoping question in the chat as a typed card the client renders (lkslab/pypsa-app, the interview widgets designed 2026-10-12) and ends the turn waiting for the answer.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `results_analyst.py`: The results analyst: a nested agent that reads a settled scenario set and charts it.
 - `run_tools.py`: The post-oracle results analysis, a nested `results_analyst` dispatch.

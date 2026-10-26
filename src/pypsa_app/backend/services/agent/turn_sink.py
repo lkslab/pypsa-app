@@ -28,6 +28,7 @@ from pypsa_app.backend.schemas.agent import (
     ChartRefPart,
     CompactionPart,
     MessagePart,
+    QuestionPart,
     ReportRefPart,
     TextPart,
     ToolCallPart,
@@ -156,6 +157,11 @@ def place(parts: Sequence[MessagePart], part: MessagePart) -> int:
                 isinstance(part, ChartRefPart)
                 and isinstance(existing, ChartRefPart)
                 and existing.entry_id == part.entry_id
+            )
+            or (
+                isinstance(part, QuestionPart)
+                and isinstance(existing, QuestionPart)
+                and existing.id == part.id
             )
         ):
             return i
