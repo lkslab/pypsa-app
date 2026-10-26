@@ -46,6 +46,7 @@ from pypsa_app.backend.kernel.workdir import (
 from pypsa_app.backend.policy import resolved_role
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import NetworkDetail, NetworkEntry
+from pypsa_app.backend.services.networks.currency import workflow_currency
 from pypsa_app.backend.services.networks.info import record_info
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.uploads import (
@@ -103,6 +104,17 @@ def _display_name(stamp: ConversionStamp | None, path: str) -> str:
     return (stamp.name if stamp else "") or PurePosixPath(path).stem
 
 
+def _role(
+    stamp: ConversionStamp | None, path: str
+) -> Literal["scenario", "intermediate"] | None:
+    """A run's record is a scenario network when the run named it (its name
+    differs from the file's), else an intermediate; no run, no role."""
+    if stamp is None or not stamp.run_id:
+        return None
+    named = bool(stamp.name) and stamp.name != PurePosixPath(path).stem
+    return "scenario" if named else "intermediate"
+
+
 def _ready_entry(record: ScannedRecord) -> NetworkEntry:
     stamp = record.stamp
     return NetworkEntry(
@@ -110,6 +122,7 @@ def _ready_entry(record: ScannedRecord) -> NetworkEntry:
         state="ready",
         name=_display_name(stamp, record.path),
         run_id=UUID(stamp.run_id) if stamp and stamp.run_id else None,
+        role=_role(stamp, record.path),
         source_path=stamp.source_path if stamp else None,
         version=record.version,
         origin=stamp.origin if stamp else "workflow",
@@ -344,6 +357,12 @@ def convert_project_source(
     workdir.exclude_records(project)
     origin = _known_origin(project, source_rel)
     run_id = run.id if run and stat.st_mtime_ns >= (_started_ns(run) or 0) else None
+    # A workflow's output is costed in its model's currency; an upload's is unknown.
+    currency = (
+        workflow_currency(run.workflow if run else project.workflow_url)
+        if origin == "converted"
+        else None
+    )
     try:
         convert_to_record(
             source,
@@ -355,6 +374,7 @@ def convert_project_source(
             display_name=PurePosixPath(source_rel).name,
             replace=True,
             name=names.get(source_rel) if names else None,
+            currency=currency,
         )
     except (RecordError, OSError) as exc:
         logger.warning(

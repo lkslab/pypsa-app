@@ -223,6 +223,11 @@ class NetworkEntry(BaseModel):
 
     `path` is the record path, or the source file's path while the network is
     converting or failed and has no record yet.
+
+    `role` places a run's record among the run's outputs: a `scenario` network
+    is one the run named after its scenario (the solved network of a bundle
+    run's scenario), an `intermediate` one keeps its file's name (the base
+    solve a scenario builds on). Unset on a network no run produced.
     """
 
     path: str
@@ -230,6 +235,7 @@ class NetworkEntry(BaseModel):
     name: str
     error: str | None = None
     run_id: UUID | None = None
+    role: Literal["scenario", "intermediate"] | None = None
     source_path: str | None = None
     version: str | None = None
     origin: Literal["converted", "upload", "workflow"]

@@ -802,6 +802,26 @@ def test_a_source_named_by_its_run_lists_under_that_name(env) -> None:
     assert by_path["results/s2/networks/solved.record"]["name"] == "solved"
 
 
+def test_a_runs_record_carries_its_role(env, db: Session) -> None:
+    """Among a run's records, the one the run named after its scenario is the
+    scenario network and the one keeping its file's name an intermediate; a
+    record no run produced has no role."""
+    app, project, root = env
+    run = add_live_run(db, project, RunStatus.COMPLETED)
+    write_nc(tiny("solved"), root / "results" / "s1" / "cfe" / "solved.nc")
+    write_nc(tiny("solved"), root / "results" / "s1" / "networks" / "solved.nc")
+    add_record_network(project, "results/base.record", tiny("base"))
+
+    store.convert_due(project, run=run, names={"results/s1/cfe/solved.nc": "hourly-90"})
+
+    by_path = listing(TestClient(app), project)
+    scenario = by_path["results/s1/cfe/solved.record"]
+    assert (scenario["run_id"], scenario["role"]) == (str(run.id), "scenario")
+    base = by_path["results/s1/networks/solved.record"]
+    assert (base["run_id"], base["role"]) == (str(run.id), "intermediate")
+    assert by_path["results/base.record"]["role"] is None
+
+
 def test_a_non_dict_stamp_with_an_existing_source_is_not_swept(env) -> None:
     app, project, root = env
     write_nc(tiny(), root / "study.nc")

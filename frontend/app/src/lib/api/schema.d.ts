@@ -3757,6 +3757,8 @@ export interface components {
             path: string;
             /** Rename Note */
             rename_note?: string | null;
+            /** Role */
+            role?: ("scenario" | "intermediate") | null;
             /** Run Id */
             run_id?: string | null;
             /** Source Path */
@@ -3779,6 +3781,11 @@ export interface components {
          *
          *     `path` is the record path, or the source file's path while the network is
          *     converting or failed and has no record yet.
+         *
+         *     `role` places a run's record among the run's outputs: a `scenario` network
+         *     is one the run named after its scenario (the solved network of a bundle
+         *     run's scenario), an `intermediate` one keeps its file's name (the base
+         *     solve a scenario builds on). Unset on a network no run produced.
          */
         NetworkEntry: {
             /** Error */
@@ -3792,6 +3799,8 @@ export interface components {
             origin: "converted" | "upload" | "workflow";
             /** Path */
             path: string;
+            /** Role */
+            role?: ("scenario" | "intermediate") | null;
             /** Run Id */
             run_id?: string | null;
             /** Source Path */

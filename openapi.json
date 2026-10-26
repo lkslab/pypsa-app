@@ -4214,6 +4214,21 @@
       ],
       "title": "Rename Note"
      },
+     "role": {
+      "anyOf": [
+       {
+        "enum": [
+         "scenario",
+         "intermediate"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
+     },
      "run_id": {
       "anyOf": [
        {
@@ -4291,7 +4306,7 @@
     "type": "object"
    },
    "NetworkEntry": {
-    "description": "One network in a project's listing.\n\n`path` is the record path, or the source file's path while the network is\nconverting or failed and has no record yet.",
+    "description": "One network in a project's listing.\n\n`path` is the record path, or the source file's path while the network is\nconverting or failed and has no record yet.\n\n`role` places a run's record among the run's outputs: a `scenario` network\nis one the run named after its scenario (the solved network of a bundle\nrun's scenario), an `intermediate` one keeps its file's name (the base\nsolve a scenario builds on). Unset on a network no run produced.",
     "properties": {
      "error": {
       "anyOf": [
@@ -4320,6 +4335,21 @@
      "path": {
       "title": "Path",
       "type": "string"
+     },
+     "role": {
+      "anyOf": [
+       {
+        "enum": [
+         "scenario",
+         "intermediate"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
      },
      "run_id": {
       "anyOf": [

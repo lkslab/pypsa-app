@@ -402,14 +402,14 @@ describe("SidebarExplorer network states", () => {
   const grouped = [
     network("networks/upload.record", "upload", { origin: "upload" }),
     network("resources/networks/base_s.record", "base_s"),
-    network("results/networks/base_s_39.record", "base_s_39", { run_id: "r1" }),
+    network("results/networks/base_s_39.record", "base_s_39"),
     network("results/networks/solved.record", "solved"),
   ]
 
   const folderHeadings = () =>
     [...document.querySelectorAll("div.font-mono")].map((el) => el.textContent)
 
-  it("groups rows by folder, results/networks then resources/networks then networks, labelled by file name", async () => {
+  it("groups the rows no run produced by folder, results/networks then resources/networks then networks, labelled by file name", async () => {
     routeNetworks(grouped)
     renderExplorer()
 
@@ -784,18 +784,26 @@ describe("SidebarExplorer links", () => {
     Object.fromEntries(
       ["Net one", "Net two", "Net three", "Rep one", "Rep two", "one.yaml", "two.yaml"].map((n) => [
         n,
-        screen.getByTitle(new RegExp(n)).getAttribute("data-link"),
+        screen.getByTitle(n).getAttribute("data-link"),
       ]),
     )
   const ready = async () => {
     await screen.findByText("Net one")
-    await screen.findByTitle(/two.yaml/)
+    await screen.findByTitle("two.yaml")
+    // r2 is the older run, so its group starts folded; the link checks need its row. The
+    // click leaves the pointer and focus on the group row, which no link check expects.
+    const group = screen.getByTitle("two.yaml · 1 network")
+    await userEvent.click(group)
+    await userEvent.unhover(group)
+    act(() => group.blur())
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }))
+    await screen.findByText("Net two")
   }
 
   it("hovering a run fills it and its networks, fades the other networks", async () => {
     setup()
     await ready()
-    await userEvent.hover(screen.getByTitle(/one.yaml/))
+    await userEvent.hover(screen.getByTitle("one.yaml"))
     expect(states()).toEqual({
       "Net one": "fill", "Net two": "fade", "Net three": "fade",
       "Rep one": null, "Rep two": null, "one.yaml": "fill", "two.yaml": null,
@@ -805,7 +813,7 @@ describe("SidebarExplorer links", () => {
   it("pinning a hovered run and moving the pointer away leaves no link highlight", async () => {
     setup()
     await ready()
-    const run = screen.getByTitle(/two.yaml/)
+    const run = screen.getByTitle("two.yaml")
     await userEvent.hover(run)
     await userEvent.click(within(run).getByRole("button", { name: "Pin" }))
     await userEvent.unhover(run)
@@ -981,6 +989,148 @@ describe("SidebarExplorer links", () => {
   })
 })
 
+describe("SidebarExplorer run groups", () => {
+  const SESSION = ".pypsa-app/sessions/743517b8/runs"
+  const bundleRun = (id: string, n: number, created_at: string) => runRow(id, `${SESSION}/${n}/config.yaml`, created_at)
+  const results = (n: number) => `results/sessions/743517b8/runs/${n}`
+  /** Run 6's records as the backend lists them: each scenario's named network plus the base solve it builds on. */
+  const run6 = [
+    network(`${results(6)}/annual-100/cfe/annual-100/solved_2030.record`, "annual-100", { run_id: "r6", role: "scenario" }),
+    network(`${results(6)}/annual-100/networks/solved_2030.record`, "solved_2030", { run_id: "r6", role: "intermediate" }),
+    network(`${results(6)}/hourly-90/cfe/hourly-090/solved_2030.record`, "hourly-90", { run_id: "r6", role: "scenario" }),
+    network(`${results(6)}/hourly-90/networks/solved_2030.record`, "solved_2030", { run_id: "r6", role: "intermediate" }),
+  ]
+  /** Run 5 converted before scenario naming: every record keeps its file's name. */
+  const run5 = ["annual-100", "hourly-90"].flatMap((s) => [
+    network(`${results(5)}/${s}/cfe/solved_2030.record`, "solved_2030", { run_id: "r5", role: "intermediate" }),
+    network(`${results(5)}/${s}/networks/solved_2030.record`, "solved_2030", { run_id: "r5", role: "intermediate" }),
+  ])
+  const RUNS = [bundleRun("r6", 6, "2026-10-26T12:13:04Z"), bundleRun("r5", 5, "2026-10-26T11:55:50Z")]
+
+  const folderHeadings = () => [...document.querySelectorAll("div.font-mono")].map((el) => el.textContent)
+  const groupRow = (title: string) => screen.getByTitle(title)
+
+  beforeEach(() => {
+    useWorkspaceLayout.setState({ pins: {} })
+  })
+
+  it("opens the newest run and folds the older ones to a labelled row with their count", async () => {
+    routeNetworks([...run5, ...run6])
+    renderWithRuns(RUNS)
+
+    await screen.findByText("hourly-90")
+    expect(groupRow("Run 6 · 4 networks")).toHaveAttribute("aria-expanded", "true")
+    expect(groupRow("Run 5 · 4 networks")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryAllByTitle("solved_2030")).toHaveLength(0)
+    expect(folderHeadings()).toEqual([])
+    const order = ["Run 6 · 4 networks", "annual-100", "hourly-90", "Run 5 · 4 networks"]
+    expect(titlesInOrder(order)).toEqual(order)
+  })
+
+  it("unfolds an older run on click and folds the newest, without opening a tab", async () => {
+    routeNetworks([...run5, ...run6])
+    renderWithRuns(RUNS)
+
+    await screen.findByText("hourly-90")
+    await userEvent.click(groupRow("Run 5 · 4 networks"))
+    expect(groupRow("Run 5 · 4 networks")).toHaveAttribute("aria-expanded", "true")
+    // Run 5 has no scenario row to lead with, so all four of its base solves list.
+    expect(screen.getAllByTitle("solved_2030")).toHaveLength(4)
+    expect(screen.queryByTitle(/more networks of Run 5/)).toBeNull()
+
+    await userEvent.click(groupRow("Run 6 · 4 networks"))
+    expect(groupRow("Run 6 · 4 networks")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("hourly-90")).toBeNull()
+    expect(groupsOf(useTabStore.getState()).flatMap((g) => g.entries)).toEqual([])
+  })
+
+  it("leads an open run with its scenario rows and folds the base solves under N more", async () => {
+    routeNetworks(run6)
+    renderWithRuns(RUNS)
+
+    await screen.findByText("hourly-90")
+    const more = screen.getByTitle("2 more networks of Run 6")
+    expect(more).toHaveTextContent("2 more")
+    expect(screen.queryAllByTitle("solved_2030")).toHaveLength(0)
+
+    await userEvent.click(more)
+    expect(screen.queryByTitle("2 more networks of Run 6")).toBeNull()
+    const order = ["annual-100", "hourly-90", "solved_2030", "solved_2030"]
+    expect(titlesInOrder(order)).toEqual(order)
+    await userEvent.click(screen.getAllByTitle("solved_2030")[0])
+    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual([
+      `network:${results(6)}/annual-100/networks/solved_2030.record`,
+    ])
+  })
+
+  it("lists the records no run produced first, under their folders, then the run groups", async () => {
+    routeNetworks([
+      ...run6,
+      network("networks/upload.record", "upload", { origin: "upload" }),
+      network("results/networks/solved.record", "solved"),
+    ])
+    renderWithRuns(RUNS)
+
+    await screen.findByText("hourly-90")
+    expect(folderHeadings()).toEqual(["results/networks", "networks"])
+    const order = ["solved", "upload", "Run 6 · 4 networks", "annual-100", "hourly-90"]
+    expect(titlesInOrder(order)).toEqual(order)
+  })
+
+  it("floats a pinned scenario network above the separator and takes it out of its run's count", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { network: [run6[2].path] } } })
+    routeNetworks(run6)
+    renderWithRuns(RUNS)
+
+    await screen.findByText("annual-100")
+    expect(screen.getByRole("separator")).toBeInTheDocument()
+    const order = ["hourly-90", "Run 6 · 3 networks", "annual-100"]
+    expect(titlesInOrder(order)).toEqual(order)
+    expect(within(screen.getByTitle("hourly-90")).getByRole("button", { name: "Unpin" })).toBeInTheDocument()
+  })
+
+  it("labels a run the runs list does not know by its id, after the known runs", async () => {
+    routeNetworks([...run6, network("results/other/solved.record", "other", { run_id: "0123456789ab" })])
+    renderWithRuns(RUNS)
+
+    await screen.findByText("hourly-90")
+    const order = ["Run 6 · 4 networks", "Run 01234567 · 1 network"]
+    expect(titlesInOrder(order)).toEqual(order)
+    expect(screen.queryByText("other")).toBeNull()
+  })
+
+  it("shows no run group until the runs list is in, the loose rows meanwhile", async () => {
+    routeNetworks([...run6, network("networks/upload.record", "upload", { origin: "upload" })])
+    fetchStub.route("/api/v1/runs/", () => new Promise<never>(() => {}))
+    renderExplorer("/projects/A", true, true)
+
+    await screen.findByText("upload")
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText("hourly-90")).toBeNull()
+    expect(screen.queryByTitle(/ · \d+ networks?$/)).toBeNull()
+  })
+
+  it("groups by run without a runs list, labelling the run by its id", async () => {
+    routeNetworks([network("results/r/solved.record", "solved", { run_id: "abcdef0123456789" })])
+    renderExplorer()
+
+    await screen.findByText("solved")
+    expect(groupRow("Run abcdef01 · 1 network")).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("hovering a run's group row lights the run in Runs", async () => {
+    routeNetworks(run6)
+    renderWithRuns(RUNS)
+
+    await screen.findByText("hourly-90")
+    await screen.findByTitle("Run 6")
+    await userEvent.hover(groupRow("Run 6 · 4 networks"))
+    expect(screen.getByTitle("Run 6")).toHaveAttribute("data-link", "fill")
+    expect(screen.getByTitle("Run 5")).not.toHaveAttribute("data-link")
+    expect(screen.getByTitle("annual-100")).toHaveAttribute("data-link", "fill")
+  })
+})
+
 describe("SidebarExplorer pins", () => {
   const pinNetworks = [network("n1", "Net one"), network("n2", "Net two"), network("n3", "Net three")]
 
@@ -1072,10 +1222,10 @@ describe("SidebarExplorer pins", () => {
     renderWithRuns([runRow("r1", "config/one.yaml"), runRow("r2", "config/two.yaml")])
     await screen.findByText("Net one")
     await screen.findByTitle(/two.yaml/)
-    await userEvent.click(within(screen.getByTitle(/two.yaml/)).getByRole("button", { name: "Unpin" }))
-    await userEvent.click(within(screen.getByTitle(/one.yaml/)).getByRole("button", { name: "Pin" }))
+    await userEvent.click(within(screen.getByTitle("two.yaml")).getByRole("button", { name: "Unpin" }))
+    await userEvent.click(within(screen.getByTitle("one.yaml")).getByRole("button", { name: "Pin" }))
 
-    await userEvent.hover(screen.getByTitle(/one.yaml/))
+    await userEvent.hover(screen.getByTitle("one.yaml"))
     expect(screen.getByTitle("Net one")).toHaveAttribute("data-link", "fill")
     expect(screen.getByTitle("Net two")).toHaveAttribute("data-link", "fade")
   })

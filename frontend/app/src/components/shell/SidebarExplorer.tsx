@@ -1,9 +1,12 @@
 /**
  * The current project's explorer: three foldable categories, Reports,
  * Networks and Runs, all uncapped and listed in API order (newest created
- * first). Runs reads the runs list rather than the project contents, so status
- * follows the runs polling. Renders nothing off a project route or while the
- * sidebar is collapsed.
+ * first). Networks groups a run's records under the run (newest open, older
+ * runs folded to one row), so a study resubmitted several times reads as its
+ * latest scenarios rather than every record every run produced. Runs reads
+ * the runs list rather than the project contents, so status follows the runs
+ * polling. Renders nothing off a project route or while the sidebar is
+ * collapsed.
  */
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react"
 import {
@@ -12,6 +15,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  Ellipsis,
   FileText,
   NotebookText,
   Plus,
@@ -164,6 +168,50 @@ function orderNetworks(entries: NetworkEntry[]): NetworkEntry[] {
   })
 }
 
+/** The networks one run produced, in listing order. */
+interface RunGroup {
+  runId: string
+  label: string
+  rows: NetworkEntry[]
+}
+
+/**
+ * Entries split into the ones no run produced (`loose`, in folder order) and
+ * one group per run, in the runs list's order (newest first); a run the list
+ * does not know, because it is still loading or the run is gone, trails under
+ * a label from its id.
+ */
+function groupByRun(entries: NetworkEntry[], runs: { run: { id: string }; label: string }[]) {
+  const byRun = new Map<string, NetworkEntry[]>()
+  for (const n of entries) {
+    if (!n.run_id) continue
+    const rows = byRun.get(n.run_id) ?? []
+    rows.push(n)
+    byRun.set(n.run_id, rows)
+  }
+  const groups: RunGroup[] = []
+  for (const { run, label } of runs) {
+    const rows = byRun.get(run.id)
+    if (rows) {
+      groups.push({ runId: run.id, label, rows })
+      byRun.delete(run.id)
+    }
+  }
+  for (const [runId, rows] of byRun) groups.push({ runId, label: `Run ${runId.slice(0, 8)}`, rows })
+  return { loose: orderNetworks(entries.filter((n) => !n.run_id)), groups }
+}
+
+/**
+ * A run group's rows in reading order: the scenario networks (and any row of
+ * unknown role) first, then the intermediates, which fold under "N more"
+ * while the run has scenario rows to lead with.
+ */
+function splitRunRows(rows: NetworkEntry[]) {
+  const leading = rows.filter((n) => n.role !== "intermediate")
+  const folded = leading.length > 0 ? rows.filter((n) => n.role === "intermediate") : []
+  return { leading: folded.length > 0 ? leading : rows, folded }
+}
+
 /** The open study's planned run (lkslab/pypsa-app#496): its Inputs board, before the study submits. */
 function PlannedRow({ planned, activeKey }: { planned: PlannedRun; activeKey: string | undefined }) {
   const desc: TabDescriptor = { kind: "planned", sessionId: planned.session_id }
@@ -196,6 +244,10 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const activeDesc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
   const [hovered, setHovered] = useState<LinkRef | null>(null)
   const [focused, setFocused] = useState<LinkRef | null>(null)
+  // Run groups the user folded or unfolded, by run id; unset means the newest run is open, the rest folded.
+  const [openRuns, setOpenRuns] = useState<Record<string, boolean>>({})
+  // Runs whose "N more" intermediates are shown.
+  const [moreShown, setMoreShown] = useState<Record<string, boolean>>({})
   const pins = useWorkspaceLayout((s) => (projectId ? s.pins[projectId] : undefined))
   const togglePin = useWorkspaceLayout((s) => s.togglePin)
   const prunePins = useWorkspaceLayout((s) => s.prunePins)
@@ -222,7 +274,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
 
   if (!expanded || !projectId) return null
 
-  const networks = orderNetworks(networksQuery.data?.data ?? [])
+  const networks = networksQuery.data?.data ?? []
   // The Project report has its own fixed row, so the list leaves it out.
   const projectReportId = project?.report_id ?? null
   const reports = (data?.reports ?? []).filter((r) => r.id !== projectReportId)
@@ -270,12 +322,124 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
     ]
   }
 
-  // Over unpinned rows only: a pinned row carries no heading, so the folder's first unpinned row must.
+  // Pinned networks float above every group; the rest split into the loose
+  // records (no run) and one group per run.
   const pinnedNetworks = pinnedSet("network")
+  const pinnedNetworkRows = networks.filter((n) => pinnedNetworks.has(n.path))
+  // Run groups wait for the runs list (their labels and order), so a run never flashes
+  // under an id label; with runs disabled or the list failed they go by id.
+  const runsSettled = !runsEnabled || !!runsQuery.data || runsQuery.isError
+  const { loose, groups: runGroups } = groupByRun(
+    networks.filter((n) => !pinnedNetworks.has(n.path)),
+    runs,
+  )
+  const groups = runsSettled ? runGroups : []
+  // Over loose rows only: a pinned row carries no heading, so the folder's first unpinned row must.
   const firstOfFolder = new Map<string, string>()
-  for (const n of networks.filter((n) => !pinnedNetworks.has(n.path))) if (!firstOfFolder.has(networkFolder(n.path))) firstOfFolder.set(networkFolder(n.path), n.path)
+  for (const n of loose) if (!firstOfFolder.has(networkFolder(n.path))) firstOfFolder.set(networkFolder(n.path), n.path)
+  const newestRun = groups[0]?.runId
+  const runOpen = (runId: string) => openRuns[runId] ?? runId === newestRun
 
   const editable = !!project && canEdit(project.effective_role)
+
+  /** One network's row, with a folder heading over the first loose row of each folder. */
+  const networkRow = (n: NetworkEntry, pin: ReturnType<typeof pinProps>, indent = false) => {
+    const desc: TabDescriptor = { kind: "network", path: n.path }
+    const key = tabKey(desc)
+    const folder = networkFolder(n.path)
+    // Headings go only on loose unpinned rows: pinned rows float above every group, a run's rows sit under the run.
+    const heading = !pin.pin.pinned && firstOfFolder.get(folder) === n.path && (
+      <div
+        key={`folder-${folder}`}
+        className="truncate px-3 pt-1 font-mono text-2xs text-muted-foreground"
+        title={folder || "project root"}
+      >
+        {folder || "/"}
+      </div>
+    )
+    const deletable = editable && n.origin === "upload"
+    const menu = deletable
+      ? [deleteItem(() => showDialog({ kind: "deleteNetwork", projectId, path: n.path, label: n.name }))]
+      : undefined
+    const className = indent ? "pl-8" : undefined
+    const row =
+      n.state === "ready" ? (
+        <ExplorerRow
+          key={key}
+          {...linkProps({ kind: "network", id: n.path })}
+          {...pin}
+          active={key === activeKey}
+          onClick={() => open(desc)}
+          menu={menu}
+          className={className}
+          icon={<PypsaIcon className="size-3.5 shrink-0 text-muted-foreground" />}
+          label={n.name}
+          title={n.name}
+        />
+      ) : (
+        <ExplorerRow
+          key={key}
+          disabled
+          menu={n.state === "failed" ? menu : undefined}
+          className={className}
+          icon={
+            n.state === "converting" ? (
+              <Spinner delay={0} className="size-3.5" />
+            ) : (
+              <CircleAlert className="size-3.5 shrink-0 text-destructive" />
+            )
+          }
+          label={n.name}
+          subtitle={n.state === "converting" ? "Converting…" : (n.error ?? "Conversion failed")}
+          title={n.state === "failed" ? (n.error ?? n.path) : n.path}
+        />
+      )
+    return (
+      <Fragment key={key}>
+        {heading}
+        {row}
+      </Fragment>
+    )
+  }
+
+  /** A run's group: its header row folds the group; open, the scenario rows lead and the intermediates sit under "N more". */
+  const runGroup = (g: RunGroup) => {
+    const isOpen = runOpen(g.runId)
+    const { leading, folded } = splitRunRows(g.rows)
+    const more = folded.length > 0 && !moreShown[g.runId]
+    const count = `${g.rows.length} ${g.rows.length === 1 ? "network" : "networks"}`
+    return (
+      <Fragment key={`run-${g.runId}`}>
+        <ExplorerRow
+          {...linkProps({ kind: "run", id: g.runId })}
+          onClick={() => setOpenRuns((o) => ({ ...o, [g.runId]: !isOpen }))}
+          ariaExpanded={isOpen}
+          icon={
+            isOpen ? (
+              <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+            ) : (
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+            )
+          }
+          label={g.label}
+          title={`${g.label} · ${count}`}
+          trailing={<span className="text-2xs text-muted-foreground">{count}</span>}
+        />
+        {isOpen && leading.map((n) => networkRow(n, pinProps("network", n.path, false), true))}
+        {isOpen && more && (
+          <ExplorerRow
+            key="more"
+            onClick={() => setMoreShown((m) => ({ ...m, [g.runId]: true }))}
+            className="pl-8 text-muted-foreground"
+            icon={<Ellipsis className="size-3.5 shrink-0" />}
+            label={`${folded.length} more`}
+            title={`${folded.length} more ${folded.length === 1 ? "network" : "networks"} of ${g.label}`}
+          />
+        )}
+        {isOpen && !more && folded.map((n) => networkRow(n, pinProps("network", n.path, false), true))}
+      </Fragment>
+    )
+  }
 
   return (
     // A row the pointer last entered can unmount without its own leave firing; leaving the
@@ -352,66 +516,14 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
         {networksQuery.isError ? (
           <EmptyList>Could not load networks.</EmptyList>
         ) : (
-          section(
-            "network",
-            networks,
-            (n) => n.path,
-            (n, pin) => {
-              const desc: TabDescriptor = { kind: "network", path: n.path }
-              const key = tabKey(desc)
-              const folder = networkFolder(n.path)
-              // Headings go only on unpinned rows: pinned rows float above every group.
-              const heading = !pin.pin.pinned && firstOfFolder.get(folder) === n.path && (
-                <div
-                  key={`folder-${folder}`}
-                  className="truncate px-3 pt-1 font-mono text-2xs text-muted-foreground"
-                  title={folder || "project root"}
-                >
-                  {folder || "/"}
-                </div>
-              )
-              const deletable = editable && n.origin === "upload"
-              const menu = deletable
-                ? [deleteItem(() => showDialog({ kind: "deleteNetwork", projectId, path: n.path, label: n.name }))]
-                : undefined
-              const row =
-                n.state === "ready" ? (
-                  <ExplorerRow
-                    key={key}
-                    {...linkProps({ kind: "network", id: n.path })}
-                    {...pin}
-                    active={key === activeKey}
-                    onClick={() => open(desc)}
-                    menu={menu}
-                    icon={<PypsaIcon className="size-3.5 shrink-0 text-muted-foreground" />}
-                    label={n.name}
-                    title={n.name}
-                  />
-                ) : (
-                  <ExplorerRow
-                    key={key}
-                    disabled
-                    menu={n.state === "failed" ? menu : undefined}
-                    icon={
-                      n.state === "converting" ? (
-                        <Spinner delay={0} className="size-3.5" />
-                      ) : (
-                        <CircleAlert className="size-3.5 shrink-0 text-destructive" />
-                      )
-                    }
-                    label={n.name}
-                    subtitle={n.state === "converting" ? "Converting…" : (n.error ?? "Conversion failed")}
-                    title={n.state === "failed" ? (n.error ?? n.path) : n.path}
-                  />
-                )
-              return (
-                <Fragment key={key}>
-                  {heading}
-                  {row}
-                </Fragment>
-              )
-            },
-          )
+          [
+            ...pinnedNetworkRows.map((n) => networkRow(n, pinProps("network", n.path, true))),
+            pinnedNetworkRows.length > 0 && (loose.length > 0 || groups.length > 0) && (
+              <Separator key="pinned-separator" className="my-0.5" />
+            ),
+            ...loose.map((n) => networkRow(n, pinProps("network", n.path, false))),
+            ...groups.map(runGroup),
+          ]
         )}
       </Category>
 
