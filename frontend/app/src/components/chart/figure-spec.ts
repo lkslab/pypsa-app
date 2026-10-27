@@ -6,6 +6,7 @@
 import type { ECharts, EChartsOption } from "echarts"
 import { inkOn, shade, withAlpha } from "@/lib/registry/colour"
 import { axisScale, displayUnit, formatCompact, formatQuantity, formatTickWords, formatWords, isScalable } from "./format"
+import { hoverStateFor, SERIES_ROW } from "./hover-row"
 import { AMOUNT_SIZE, applyHouseStyle, CREDIT_SIZE, FONT_SIZE, SANKEY_NODE_WIDTH, textWidth } from "./house-style"
 import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, legendNames, type LegendBox } from "./legend-layout"
 
@@ -736,11 +737,6 @@ const formatNumber = (value: unknown): string => {
   return value.toLocaleString("en-US", { maximumFractionDigits: 2 })
 }
 
-/** Where `formatWords` takes its first step, `k`. */
-const WORD_STEP_FLOOR = 999.5
-/** A hover's amount in a unit no prefix moves: a word step from a thousand up (15.6 bn), the plain number under it (120.5). */
-const wordAmount = (value: number) => (Math.abs(value) >= WORD_STEP_FLOOR ? formatWords(value) : formatNumber(value))
-
 interface TooltipParams {
   dataType?: string
   seriesIndex?: number
@@ -850,13 +846,26 @@ function viaText(data: unknown, nameFor: (raw: string) => string): string {
   return names.length ? `via ${names.join(", ")}` : ""
 }
 
-/** A tooltip with display names and the value axis unit beside each number; a figure-carried template keeps its own unit. */
+/** What a hover card knows of its chart beyond each point's own params. */
+interface TooltipContext {
+  /** The series under the pointer, lettered bold in an axis card. */
+  hovered?: () => number | undefined
+  /** Whether the point is a segment of a stacked bar, whose card names it alone. */
+  stacked?: (p: TooltipParams) => boolean
+}
+
+/**
+ * A tooltip with display names and the value axis unit beside each number. A
+ * figure-carried template keeps its own wording: `{c}` the plain number,
+ * `{q}` the amount in the chart's unit, scaled as every other hover's.
+ */
 function tooltipFormatter(
   template: string | undefined,
   unitFor: (p: TooltipParams) => string,
   nameFor: FigureStyle["nameFor"],
   noteFor: (value: string) => string = () => "",
   roleOf: (p: TooltipParams) => string | undefined = () => undefined,
+  context: TooltipContext = {},
 ) {
   const muted = (text: string) => `<span style="opacity:.65;font-size:.9em">${escapeHtml(text)}</span>`
   // Each name once, as the chart letters it: the raw id stays in the Source view.
@@ -868,17 +877,18 @@ function tooltipFormatter(
     // a waterfall step reads its signed change, not the height it is drawn with
     const values = role === "step" && typeof data.delta === "number" ? [data.delta] : pointValues(p, axisTriggered)
     const number = values.map(formatNumber).join(" / ")
-    // 1,060,000,000 t_co2 reads 1,060 Mt CO₂ at the tooltip's own precision; a
-    // unit the prefix cannot move (money) takes a word step, 15.6 bn EUR, as
-    // the chart's own labels do
+    // an amount reads under four digits, three significant ones as the
+    // chart's own labels letter it: 12,345 MW is 12.3 GW, 1.06e9 t_co2 is
+    // 1.06 Gt CO₂, and a unit the prefix cannot move (money) takes a word
+    // step, 15.6 bn EUR
     const amountOf = (unit: string) => {
       const numbers = values.every((v) => typeof v === "number") ? (values as number[]) : undefined
       if (unit && numbers && isScalable(unit)) {
         const scale = axisScale(Math.max(...numbers.map((v) => Math.abs(v))), unit)
-        const scaled = numbers.map((v) => formatNumber(v / scale.divisor)).join(" / ")
+        const scaled = numbers.map((v) => formatCompact(v / scale.divisor)).join(" / ")
         return `<b>${scaled}</b> ${escapeHtml(scale.unit)}`
       }
-      if (unit && numbers) return `<b>${numbers.map(wordAmount).join(" / ")}</b> ${escapeHtml(displayUnit(unit))}`
+      if (unit && numbers) return `<b>${numbers.map(formatWords).join(" / ")}</b> ${escapeHtml(displayUnit(unit))}`
       return `<b>${number}</b>${unit ? ` ${escapeHtml(displayUnit(unit))}` : ""}`
     }
     // a treemap's, pie's, sankey's or graph's series name is its panel's title, drawn already
@@ -887,9 +897,11 @@ function tooltipFormatter(
     const name = ends ? `${shown(ends[0])} → ${shown(ends[1])}` : shown(itemName(p))
     if (template) {
       return template
-        .replace(/\{a\}/g, series)
+        // a template names its series where it asks to: a map pie's site
+        .replace(/\{a\}/g, shown(p.seriesName ?? ""))
         .replace(/\{b\}/g, name)
         .replace(/\{c\}/g, number)
+        .replace(/\{q\}/g, () => amountOf(unitFor(p)))
         .replace(/\{d\}/g, p.percent == null ? "" : formatNumber(p.percent))
         .replace(/\n/g, "<br/>")
     }
@@ -899,8 +911,17 @@ function tooltipFormatter(
     const tail = [detail, via].filter(Boolean).map((line) => `<br/>${muted(line)}`).join("")
     if (p.percent != null) return `${p.marker ?? ""}${name} ${amount} (${formatNumber(p.percent)}%)${tail}`
     const share = shareText(p.data, " (", ")")
+    // a stack's segment: its bar's category over the segment alone
+    if (!axisTriggered && series && name && context.stacked?.(p)) return `${name}<br/>${p.marker ?? ""}${series} ${amount}${share}${tail}`
     const label = !axisTriggered && series && name && series !== name ? `${series} · ${name}` : series || name
     return `${p.marker ?? ""}${label ? `${label} ` : ""}${amount}${share}${tail}`
+  }
+  // a row of an axis card, bold while its series is under the pointer
+  const row = (p: TooltipParams) => {
+    const text = fill(p, true)
+    if (!text || p.seriesIndex === undefined) return text && `<div>${text}</div>`
+    const bold = context.hovered?.() === p.seriesIndex ? ` style="font-weight:600"` : ""
+    return `<div ${SERIES_ROW}="${p.seriesIndex}"${bold}>${text}</div>`
   }
   return (params: TooltipParams | TooltipParams[]) => {
     if (!Array.isArray(params)) return fill(params)
@@ -913,9 +934,7 @@ function tooltipFormatter(
     const category = first.axisType?.includes("category") ?? false
     const note = category ? noteFor(raw) : ""
     const header = category ? shown(raw) : escapeHtml(raw)
-    return [note ? `${header} ${muted(`for ${note}`)}` : header, ...params.map((p) => fill(p, true))]
-      .filter(Boolean)
-      .join("<br/>")
+    return [note ? `${header} ${muted(`for ${note}`)}` : header, ...params.map(row)].filter(Boolean).join("")
   }
 }
 
@@ -1509,9 +1528,13 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       if (axis.axisLabel?.formatter === undefined) {
         // a unit no prefix moves (money, none) letters its large ticks in words
         const words = !(unit && isScalable(unit)) && magnitude >= WORD_TICKS
+        const format = words ? formatTickWords : (value: number) => formatTick(value / scale.divisor)
         axis.axisLabel = {
           ...axis.axisLabel,
-          formatter: words ? formatTickWords : (value: number) => formatTick(value / scale.divisor),
+          // a broken axis (a waterfall of small steps) letters where the scale
+          // resumes; the foot the break starts from is no value worth reading
+          formatter: (value: number, _index?: number, extra?: { break?: { type?: string } }) =>
+            extra?.break?.type === "start" ? "" : format(value),
         }
       }
     }
@@ -1549,8 +1572,10 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   }
   const unitFor = (p: TooltipParams) => {
     if (p.seriesType === "treemap" || p.seriesType === "sankey") return spec.unit ?? ""
-    if (p.seriesType === "pie") return ""
     const entry = p.seriesIndex === undefined ? undefined : series[p.seriesIndex]
+    // a map's pies, regions and points read the map's own unit
+    if (entry?.coordinateSystem === "geo" || entry?.type === "map") return spec.unit ?? ""
+    if (p.seriesType === "pie") return ""
     if (entry) {
       const y = yAxes[axisIndex(entry.yAxisIndex)]
       const x = xAxes[axisIndex(entry.xAxisIndex)]
@@ -1568,7 +1593,21 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       const role = p.seriesIndex === undefined ? undefined : series[p.seriesIndex]?.role
       return typeof role === "string" ? role : undefined
     }
-    tooltip.formatter = tooltipFormatter(template, unitFor, nameFor, noteFor, roleOf)
+    // a line or area emphasised by hover reports the hover too, so its row of
+    // the axis card can bold (ECharts keeps a line's events off by default)
+    for (const entry of series) {
+      const focus = (entry.emphasis as { focus?: unknown } | undefined)?.focus
+      if (entry.type === "line" && focus === "series") entry.triggerLineEvent = true
+    }
+    const hover = hoverStateFor(option)
+    const itemTriggered = tooltip.trigger === "item"
+    tooltip.formatter = tooltipFormatter(template, unitFor, nameFor, noteFor, roleOf, {
+      hovered: () => hover.series,
+      stacked: (p) => {
+        const entry = p.seriesIndex === undefined ? undefined : series[p.seriesIndex]
+        return itemTriggered && entry?.type === "bar" && entry.stack !== undefined
+      },
+    })
   }
 
   formatVisualMaps(option)

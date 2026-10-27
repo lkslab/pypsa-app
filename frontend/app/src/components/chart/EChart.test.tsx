@@ -8,7 +8,9 @@ const setOption = vi.fn()
 const dispose = vi.fn()
 const resize = vi.fn()
 const on = vi.fn()
-const init = vi.fn(() => ({ setOption, dispose, resize, on }))
+const off = vi.fn()
+const getDom = vi.fn(() => document.createElement("div"))
+const init = vi.fn(() => ({ setOption, dispose, resize, on, off, getDom }))
 
 vi.mock("echarts", () => ({ init }))
 vi.mock("echarts/theme/dark", () => ({}))
@@ -66,6 +68,15 @@ describe("EChart", () => {
 
     expect(dispose).toHaveBeenCalled()
     expect(onInit).toHaveBeenLastCalledWith(null)
+  })
+
+  it("follows the pointer over the series for the hover card, and lets go on unmount", async () => {
+    const { unmount } = render(<EChart option={{ series: [] }} />)
+    await waitFor(() => expect(on).toHaveBeenCalledWith("mouseover", expect.any(Function)))
+
+    unmount()
+
+    expect(off).toHaveBeenCalledWith("mouseover", expect.any(Function))
   })
 
   it("fires onOptionSet only after setOption has applied the option", async () => {

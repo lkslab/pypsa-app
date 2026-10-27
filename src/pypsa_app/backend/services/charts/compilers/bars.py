@@ -8,6 +8,7 @@ from pypsa_app.backend.schemas.charts import DEFAULT_HEIGHT
 from pypsa_app.backend.services.charts.compilers.axes import (
     BAR_MAX_WIDTH,
     BAR_TOOLTIP,
+    STACK_TOOLTIP,
     TOTAL,
     Drawn,
     category_axis,
@@ -111,7 +112,7 @@ def bars(
         "grid": grid(horizontal=horizontal),
         "xAxis": val if horizontal else cat,
         "yAxis": cat if horizontal else val,
-        "tooltip": BAR_TOOLTIP,
+        "tooltip": STACK_TOOLTIP if stacked and enc.series is not None else BAR_TOOLTIP,
         "series": series,
     }
     if enc.series is not None:

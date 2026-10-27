@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from pypsa_app.backend.schemas.charts import CompareQuery
+from pypsa_app.backend.services.charts.compilers import compare as compare_compiler
 from pypsa_app.backend.services.charts.definition import (
     COMPARE_MAX,
     FORMS,
@@ -74,6 +75,8 @@ def test_stacked_keeps_the_given_order_and_sums_to_the_system_cost(
 ) -> None:
     spec = render(scenarios, "stacked", metric="system_cost", by="sector")
     assert spec["option"]["xAxis"]["data"] == scenarios.networks
+    # a segment's hover is that sector alone
+    assert spec["option"]["tooltip"] == {"trigger": "item"}
     assert spec["option"]["xAxis"]["dimension"] == "network"
     stacks = bars(spec)
     assert set(stacks) <= {"Power", "Heat", "Hydrogen", "Fuels", "Other"}
@@ -164,6 +167,41 @@ def test_delta_over_two_is_a_waterfall_landing_on_the_other_total(
     for footing, item in zip(base["data"][1:-1], steps, strict=True):
         assert footing == pytest.approx(min(running, running + item["delta"]))
         running += item["delta"]
+
+
+def _bridge(start: float, steps: list[float], end: float) -> dict[str, Any]:
+    drawn = compare_compiler.waterfall(
+        ("a", start),
+        [(f"g{i}", d) for i, d in enumerate(steps)],
+        ("b", end),
+        compare_compiler.Groups([f"g{i}" for i in range(len(steps))], "sector"),
+        "EUR",
+    )
+    assert drawn is not None
+    return drawn.option
+
+
+def test_a_waterfall_of_small_steps_breaks_its_axis_under_them() -> None:
+    # project 6: 164.19 bn to 160.81 bn in steps of a few bn
+    option = _bridge(164.19e9, [-2.07e9, -1.01e9, -0.33e9, 0.03e9], 160.81e9)
+    (cut,) = option["yAxis"]["breaks"]
+    base = option["series"][0]["data"]
+    assert 0 < cut["start"] < cut["end"] < 160.81e9
+    # the break never swallows a step's foot, so every step is drawn whole
+    assert all(foot > cut["end"] for foot in base[1:-1])
+
+
+@pytest.mark.parametrize(
+    ("start", "steps", "end"),
+    [
+        (10.0, [15.0, 5.0], 30.0),  # the steps are the story: zero stays
+        (2.0, [-1.0, -0.5], 0.5),  # a total near zero
+    ],
+)
+def test_a_waterfall_keeps_zero_when_its_steps_are_not_small(
+    start: float, steps: list[float], end: float
+) -> None:
+    assert "breaks" not in _bridge(start, steps, end)["yAxis"]
 
 
 def test_reference_by_network_id(scenarios: Fixture) -> None:

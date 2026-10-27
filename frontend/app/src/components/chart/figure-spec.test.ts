@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
 import { bindFigure, breakAtHyphens, wrapLabel, figureColorings, LABELS_AT_REST, pieceFor, probeTooltip, stepLabel, type FigureSpec, type FigureStyle, fitBandKeys, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
 import { formatQuantity } from "./format"
+import { hoverStateFor } from "./hover-row"
 import { AMOUNT_SIZE, CREDIT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
 const plain: FigureStyle = { colorFor: () => undefined, nameFor: (name) => name }
@@ -364,7 +365,7 @@ describe("bindFigure display names, item colours and maps", () => {
     ])
     expect(html).toContain("Solar")
     expect(html).toContain("Onshore Wind")
-    expect(html).toContain("12.35")
+    expect(html).toContain("12.3")
     expect(html).toContain("GW")
     // each name once, by its display name: the raw id is the Source view's
     expect(html).not.toContain("onwind")
@@ -399,13 +400,14 @@ describe("bindFigure display names, item colours and maps", () => {
       marker: "",
     })
     const html = out.tooltip.formatter([point(0, "DE", 1), point(1, "load", 2)])
-    expect(html).toContain("<b>120.5</b> EUR/MWh")
+    // three significant digits, as the chart's own labels letter it
+    expect(html).toContain("<b>121</b> EUR/MWh")
     expect(html).toContain("<b>60</b> GW")
     expect(html).not.toContain("Share of hours")
     expect(html).not.toContain("/ 0")
     // An item-triggered point (a scatter) still shows both of its numbers.
     const single = out.tooltip.formatter({ ...point(0, "DE", 1), seriesIndex: undefined })
-    expect(single).toContain("120.5 / 0")
+    expect(single).toContain("121 / 0")
   })
 
   it("names only the series on an axis-triggered line, since the header carries the axis value", () => {
@@ -432,10 +434,11 @@ describe("bindFigure display names, item colours and maps", () => {
       axisType: "xAxis.time",
       marker: "",
     })
-    const lines = out.tooltip.formatter([point(0, "upper", 1), point(1, "lower", 2)]).split("<br/>")
-    expect(lines[0]).toBe("2025-04-21 21:00:00")
-    expect(lines[1]).toBe("upper <b>-0.02</b> EUR/MWh")
-    expect(lines[2]).toBe("lower <b>-0.01</b> EUR/MWh")
+    expect(out.tooltip.formatter([point(0, "upper", 1), point(1, "lower", 2)])).toBe(
+      "2025-04-21 21:00:00" +
+        `<div data-series="0">upper <b>-0.02</b> EUR/MWh</div>` +
+        `<div data-series="1">lower <b>-0.01</b> EUR/MWh</div>`,
+    )
     // An item-triggered point has no header, so it keeps the item name.
     expect(out.tooltip.formatter({ ...point(0, "upper", 1), name: "Apr 21" })).toContain("upper · Apr 21")
   })
@@ -833,11 +836,11 @@ describe("bindFigure colorKey and layout", () => {
     expect(out.series[0].label.show).toBe(true)
     expect(out.series[0].label.formatter({ value: 1.06e8 })).toBe("106")
     expect(out.series[0].label.formatter({ value: -1.25e7 })).toBe("-12.5")
-    // the tooltip keeps the raw unit and its own precision, scaled on its own
+    // the tooltip keeps the raw unit, scaled on its own to three significant digits
     const html = out.tooltip.formatter([
       { seriesName: "total", name: "oil", value: 1.0612e8, marker: "", axisValueLabel: "oil", axisType: "xAxis.category", seriesType: "bar" },
     ])
-    expect(html).toContain("<b>106.12</b> Mt CO₂")
+    expect(html).toContain("<b>106</b> Mt CO₂")
   })
 
   it("keeps a few vertical bars together on a centred grid and leaves full rows alone", () => {
@@ -1888,19 +1891,40 @@ describe("hovers and names by the naming convention", () => {
       what: "a bar, axis-triggered",
       option: { ...valueAxis("EUR"), tooltip: { trigger: "axis" }, series: [{ type: "bar", name: "onwind", data: [2.5e9] }] },
       params: [{ seriesIndex: 0, seriesName: "onwind", seriesType: "bar", value: 2.5e9, axisValueLabel: "DE", axisType: "xAxis.category" }],
-      shows: "DE<br/>Onshore wind <b>2.5 bn</b> EUR",
+      shows: `DE<div data-series="0">Onshore wind <b>2.5 bn</b> EUR</div>`,
     },
     {
       what: "a line in energy, axis-triggered",
       option: { ...valueAxis("MWh"), tooltip: { trigger: "axis" }, series: [{ type: "line", name: "onwind", data: [1.5e6] }] },
       params: [{ seriesIndex: 0, seriesName: "onwind", seriesType: "line", value: 1.5e6, axisValueLabel: "DE", axisType: "xAxis.category" }],
-      shows: "DE<br/>Onshore wind <b>1.5</b> TWh",
+      shows: `DE<div data-series="0">Onshore wind <b>1.5</b> TWh</div>`,
     },
     {
       what: "a price under a thousand",
       option: { ...valueAxis("EUR/MWh"), tooltip: { trigger: "item" }, series: [{ type: "bar", name: "onwind", data: [120.456] }] },
       params: { seriesIndex: 0, seriesName: "onwind", seriesType: "bar", name: "DE", value: 120.456 },
-      shows: "Onshore wind · DE <b>120.46</b> EUR/MWh",
+      shows: "Onshore wind · DE <b>120</b> EUR/MWh",
+    },
+    {
+      what: "a segment of a stacked bar",
+      option: {
+        ...valueAxis("EUR"),
+        tooltip: { trigger: "item" },
+        series: ["onwind", "solar"].map((name) => ({ type: "bar", name, stack: "total", data: [2.5e9] })),
+      },
+      params: { seriesIndex: 1, seriesName: "solar", seriesType: "bar", name: "DE", value: 1.234e10, marker: "●" },
+      shows: "DE<br/>●solar <b>12.3 bn</b> EUR",
+    },
+    {
+      what: "a map's pie slice, through its template",
+      option: {
+        geo: {},
+        tooltip: { trigger: "item", formatter: "{b} · {a}: {q}" },
+        series: [{ type: "pie", name: "DE0 1", coordinateSystem: "geo", data: [{ name: "solar", value: 12345 }] }],
+      },
+      unit: "MW",
+      params: { seriesIndex: 0, seriesName: "DE0 1", seriesType: "pie", name: "solar", value: 12345, percent: 40 },
+      shows: "solar · DE0 1: <b>12.3</b> GW",
     },
     {
       what: "a pie slice",
@@ -1919,9 +1943,49 @@ describe("hovers and names by the naming convention", () => {
       params: { seriesIndex: 0, seriesName: "2030", seriesType: "scatter", value: ["onwind", 61.5], encode: { x: [1], y: [0] } },
       shows: "2030 · Onshore wind <b>61.5</b> EUR/MWh",
     },
-  ])("names $what once, with its amount scaled", ({ option, params, shows }) => {
-    const out = bindFigure(spec({ option, datasets: {} }), convention).option as unknown as Tip
-    expect(out.tooltip.formatter(params)).toBe(shows)
+  ] as { what: string; option: Record<string, unknown>; params: unknown; shows: string; unit?: string }[])(
+    "names $what once, with its amount scaled",
+    ({ option, params, shows, unit }) => {
+      const out = bindFigure({ ...spec({ option, datasets: {} }), unit }, convention).option as unknown as Tip
+      expect(out.tooltip.formatter(params)).toBe(shows)
+    },
+  )
+
+  it("letters a broken axis where its scale resumes, not the foot the break starts from", () => {
+    const option = { xAxis: { type: "category", data: ["a"] }, yAxis: { type: "value", name: "EUR" }, series: [{ type: "bar", data: [1.6e11] }] }
+    const bound = bindFigure(spec({ option, datasets: {} }), convention).option as unknown as {
+      yAxis: { axisLabel: { formatter: (v: number, i?: number, extra?: { break?: { type: string } }) => string } }
+    }
+    const tick = bound.yAxis.axisLabel.formatter
+    expect(tick(1e9, 1, { break: { type: "start" } })).toBe("")
+    expect(tick(1.59e11, 2, { break: { type: "end" } })).toBe("159bn")
+    expect(tick(1.6e11, 3)).toBe("160bn")
+  })
+
+  it("bolds the row of the series under the pointer in an axis card", () => {
+    const option = {
+      ...valueAxis("MWh"),
+      tooltip: { trigger: "axis" },
+      series: ["onwind", "solar"].map((name) => ({ type: "line", name, stack: "s", areaStyle: {}, emphasis: { focus: "series" }, data: [1e6] })),
+    }
+    const bound = bindFigure(spec({ option, datasets: {} }), convention).option as unknown as Tip & {
+      series: Array<{ triggerLineEvent?: boolean }>
+    }
+    // an area reports the hover, which ECharts keeps off for a line by default
+    expect(bound.series.map((s) => s.triggerLineEvent)).toEqual([true, true])
+    const rows = ["onwind", "solar"].map((name, seriesIndex) => ({
+      seriesIndex,
+      seriesName: name,
+      seriesType: "line",
+      value: 1e6,
+      axisValueLabel: "DE",
+      axisType: "xAxis.category",
+    }))
+    hoverStateFor(bound).series = 1
+    expect(bound.tooltip.formatter(rows)).toBe(
+      `DE<div data-series="0">Onshore wind <b>1</b> TWh</div>` +
+        `<div data-series="1" style="font-weight:600">solar <b>1</b> TWh</div>`,
+    )
   })
 
   const sankey = (width?: number) => {

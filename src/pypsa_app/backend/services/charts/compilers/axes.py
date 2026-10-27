@@ -30,6 +30,8 @@ _GRID: dict[str, Any] = {
 # Where the legend sits; its swatches are the client's house style.
 LEGEND: dict[str, Any] = {"bottom": 0, "left": 0, "type": "plain"}
 BAR_TOOLTIP: dict[str, Any] = {"trigger": "axis", "axisPointer": {"type": "shadow"}}
+# A stacked bar's hover names the segment under the pointer, not the whole stack.
+STACK_TOOLTIP: dict[str, Any] = {"trigger": "item"}
 LINE_TOOLTIP: dict[str, Any] = {
     "trigger": "axis",
     "axisPointer": {"type": "cross", "animation": False},

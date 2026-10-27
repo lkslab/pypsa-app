@@ -17,6 +17,7 @@ carries a `role`:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
@@ -25,6 +26,7 @@ from pypsa_app.backend.services.charts.compilers.axes import (
     BAR_MAX_WIDTH,
     BAR_TOOLTIP,
     LINE_TOOLTIP,
+    STACK_TOOLTIP,
     Drawn,
     category_axis,
     clamp_height,
@@ -71,6 +73,11 @@ PANEL_LABEL_PX: Final = 48
 PANEL_TILTED_PX: Final = 96
 _PANEL_PLOT_PX: Final = PANEL_TITLE_PX + PANEL_UNIT_PX + PANEL_PX + PANEL_TICKS_PX
 PANELS_MAX_PX: Final = 1600
+# A waterfall whose running totals all sit within this share of the lowest
+# breaks its value axis, so steps of a few percent are not dwarfed by the
+# totals; the gap the break takes, as a share of the axis.
+BREAK_SHARE: Final = 0.25
+BREAK_GAP: Final = "6%"
 LEGEND_ROW_PX: Final = 20
 LEGEND_SWATCH_PX: Final = 30
 LEGEND_CHAR_PX: Final = 6.4
@@ -157,7 +164,7 @@ def stacked(
                 "boundaryGap": [TOTALS_ROOM if below else 0, TOTALS_ROOM],
             }
         ),
-        "tooltip": BAR_TOOLTIP,
+        "tooltip": STACK_TOOLTIP if len(groups.names) > 1 else BAR_TOOLTIP,
         "series": series,
     }
     names = [s["name"] for s in series if s.get("role") != "total" or below]
@@ -290,10 +297,15 @@ def waterfall(
         }
     )
     axis = category_axis(categories, horizontal=False)
+    # every running total, each step's foot and top among them
+    feet = bases[1:-1]
+    tops = [b + h for b, h in zip(feet, heights[1:-1], strict=True)]
+    reached = [first_total, last_total, *feet, *tops]
+    cut = _axis_break(min(reached), max(reached))
     option: dict[str, Any] = {
         "grid": grid(horizontal=False),
         "xAxis": axis,
-        "yAxis": value_axis(unit),
+        "yAxis": {**value_axis(unit), **({"breaks": [cut]} if cut else {})},
         "tooltip": {"trigger": "item"},
         "series": [
             {
@@ -319,6 +331,19 @@ def waterfall(
         ],
     }
     return Drawn(option, clamp_height(DEFAULT_HEIGHT))
+
+
+def _axis_break(low: float, high: float) -> dict[str, Any] | None:
+    """The value axis' break for a waterfall running between `low` and
+    `high`: from a short foot over zero to a round value under `low`, when
+    every total sits within `BREAK_SHARE` of the lowest; None otherwise."""
+    span = high - low
+    if low <= 0 or span <= 0 or span >= BREAK_SHARE * low:
+        return None
+    step = 10 ** math.floor(math.log10(span))
+    # half the span of room under the lowest total, rounded down to the step
+    end = math.floor((low - span / 2) / step) * step
+    return {"start": number(step), "end": number(end), "gap": BREAK_GAP}
 
 
 def dots(

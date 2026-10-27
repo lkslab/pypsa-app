@@ -514,7 +514,7 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "45"
+    assert ENGINE_SALT == "46"
 
 
 def test_registry_lists_statistics_with_its_six_forms() -> None:
@@ -949,6 +949,14 @@ def test_a_stacked_bar_over_two_networks_is_one_bar_per_network(
     assert set(categories) == set(f.networks)
     assert {s["stack"] for s in spec["option"]["series"]} == {"total"}
     assert {s["colorKey"]["dimension"] for s in spec["option"]["series"]} == {"carrier"}
+    # hovering a segment names that carrier alone, not the whole stack
+    assert spec["option"]["tooltip"] == {"trigger": "item"}
+    grouped = render(
+        stats_fixtures,
+        "comparison",
+        {"metric": "installed_capacity", "groupby": ["carrier"], "kind": "bar"},
+    )
+    assert grouped["option"]["tooltip"]["trigger"] == "axis"
 
 
 def test_a_time_resolved_flow_reads_in_power_unless_summed(

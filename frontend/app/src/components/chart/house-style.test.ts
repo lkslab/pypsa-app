@@ -52,6 +52,17 @@ describe("applyHouseStyle", () => {
     expect(HOUSE_DEFAULTS.textStyle).toEqual({ fontFamily: CHART_FONT, fontSize: FONT_SIZE })
   })
 
+  it("grounds a broken axis' gap in the card colour, never the theme's solid grey", () => {
+    const option: Obj = {
+      yAxis: [{ type: "value", breaks: [{ start: 1, end: 159, gap: "6%" }] }, { type: "value" }],
+      series: [],
+    }
+    applyHouseStyle(option, theme)
+    const [broken, whole] = option.yAxis as Obj[]
+    expect((broken.breakArea as { itemStyle: Obj }).itemStyle).toMatchObject({ color: theme.surface, borderType: "dashed" })
+    expect(whole.breakArea).toBeUndefined()
+  })
+
   it("gives the value axis the pale grid and the category axis the ink spine", () => {
     const option: Obj = {
       xAxis: { type: "category", data: ["a"], axisLabel: { interval: 0, width: 56 }, axisTick: { alignWithLabel: true } },

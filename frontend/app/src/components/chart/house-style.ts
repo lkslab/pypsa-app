@@ -122,6 +122,13 @@ function styleAxis(axis: Obj, theme: ChartTheme): void {
     axis.axisLine = { show: false }
     axis.axisTick = { show: false }
     set(axis, "splitLine", { show: true, lineStyle: { color: theme.pale, width: SEAM, type: "solid" } })
+    // a broken axis' gap: the card ground edged in dashes, the bars it cuts
+    // showing faintly through (ECharts' dark theme fills it solid grey)
+    if (Array.isArray(axis.breaks) && axis.breaks.length) {
+      set(axis, "breakArea", {
+        itemStyle: { color: theme.surface, borderColor: theme.steel, borderType: "dashed", borderWidth: 1, opacity: 0.6 },
+      })
+    }
     return
   }
   const tick = (axis.axisTick ?? {}) as Obj

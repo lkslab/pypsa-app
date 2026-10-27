@@ -1125,7 +1125,6 @@ def polygons(
         else:
             under, over = _context_series(context, frame, maps)
     series = [_layer_series(layer, frame, maps) for layer in layers]
-    suffix = f" {unit}" if unit else ""
     legend_names: list[str | dict[str, Any]] = [layer.name for layer in layers]
     drawn, on_top, keys, banded_at = _overlay_series(overlays, window, frame, maps)
     legend_names.extend(keys)
@@ -1135,7 +1134,9 @@ def polygons(
     option: dict[str, Any] = {
         "tooltip": {
             "trigger": "item",
-            "formatter": "{b} · {a}: {c}" + suffix,
+            # `{q}` is the amount in the chart's unit, its prefix moved by
+            # the client so it reads under four digits (12.3 GW, not 12,345 MW)
+            "formatter": "{b} · {a}: {q}",
             # a map fills its column: the hover card stays inside it
             "confine": True,
         },

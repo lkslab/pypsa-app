@@ -16,6 +16,7 @@ import { HOUSE_DEFAULTS } from "./house-style"
 import { layoutOption } from "./layout"
 import { loadEcharts, type EchartsModule } from "./load-echarts"
 import { detailLabels, overlayGraphSectors } from "./graph-sectors"
+import { hoverStateFor, trackHoveredSeries } from "./hover-row"
 import { overlaySankeyReturns } from "./sankey-returns"
 
 export type EChartsOption = FullEChartsOption
@@ -128,6 +129,8 @@ export function EChart({
       return
     }
     onOptionSetRef.current?.(chart)
+    // the axis card bolds the row of the series under the pointer
+    return trackHoveredSeries(chart, hoverStateFor(option))
   }, [option, maps, isDark, echarts, layout])
 
   // Nothing to draw into until the module has loaded and the init effect above has run.
