@@ -46,7 +46,6 @@ from microsandbox import (
     MicrosandboxError,
     MountConfig,
     Network,
-    NetworkProfile,
     Sandbox,
 )
 
@@ -81,6 +80,7 @@ from runner.vmguest import (
     env_store_mounts,
     guest_env,
     isolated_workdir_mounts,
+    public_network,
     readonly_mount,
     tool_env,
     workdir_mount,
@@ -537,7 +537,7 @@ class MicroVMExecutor:
                 cpus=vm.install_cpus,
                 memory_mib=vm.install_memory_mib,
                 rootfs_mib=vm.install_rootfs_mib,
-                network=Network.from_profiles(NetworkProfile.PUBLIC),
+                network=public_network(),
                 env=guest_env(),
             )
         if job == "dryrun":
@@ -546,7 +546,7 @@ class MicroVMExecutor:
                 cpus=vm.dryrun_cpus,
                 memory_mib=vm.dryrun_memory_mib,
                 rootfs_mib=vm.dryrun_rootfs_mib,
-                network=Network.from_profiles(NetworkProfile.PUBLIC),
+                network=public_network(),
                 env=guest_env(),
             )
         return VmSpec(

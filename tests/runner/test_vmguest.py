@@ -10,11 +10,30 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from microsandbox import Action, DestGroup, Destination
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 from runner import vmguest
+
+
+def test_public_network_allows_only_public_egress_and_fails_denied_connections() -> (
+    None
+):
+    network = vmguest.public_network()
+
+    assert network.policy.default_egress == Action.DENY
+    allowed = {
+        rule.destination
+        for rule in network.policy.rules
+        if rule.action == Action.ALLOW and rule.port is None
+    }
+    assert allowed == {Destination.group(DestGroup.PUBLIC)}
+    # A denied connection must fail, never get the SDK's own HTTP denial page,
+    # which a `curl` probe would read as the address being reachable.
+    assert network.http is not None
+    assert network.http.deny_response is False
 
 
 def test_guest_env_has_exactly_four_keys_with_home_the_guest_home() -> None:

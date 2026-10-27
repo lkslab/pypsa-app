@@ -15,7 +15,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from microsandbox import HostPermissions, MountConfig, MountKind
+from microsandbox import (
+    HostPermissions,
+    HttpConfig,
+    MountConfig,
+    MountKind,
+    Network,
+    NetworkProfile,
+)
 
 from runner.control import APP_DIR
 
@@ -38,6 +45,18 @@ GIT_DIR = ".git"
 # How long stop()/kill()/destroy() wait for a guest to shut down cleanly
 # before the SDK gives up and forces it.
 STOP_TIMEOUT = 30.0
+
+
+def public_network() -> Network:
+    """Egress to the public internet only, for the install, dry-run and run
+    VMs. The SDK answers a denied HTTP connection with its own denial page by
+    default, so a probe of a private address would see a response; turning
+    that off keeps every denied destination a failed connection.
+    """
+    return Network(
+        policy=Network.from_profiles(NetworkProfile.PUBLIC).policy,
+        http=HttpConfig(deny_response=False),
+    )
 
 
 def guest_env() -> dict[str, str]:

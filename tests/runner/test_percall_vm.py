@@ -916,8 +916,7 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_env_sto
     [call] = exec_sdk.create_calls
     assert runtime.image is not None
     assert call["image"] == f"oci:{runtime.image.ref}"
-    expected_network = fake_network.from_profiles(vm_module.NetworkProfile.PUBLIC)
-    assert call["network"] == expected_network
+    assert call["network"] == vm_module.public_network()
     assert call["env"] == vm_module.guest_env()
     assert "PIXI_CACHE_DIR" not in call["env"]
     layout = runtime.vm.pixi_layout
@@ -951,9 +950,7 @@ async def test_install_run_boots_with_public_network_install_sizing_and_the_pixi
     assert result.exit_code == 0
     [call] = exec_sdk.create_calls
     vm = runtime.vm
-    assert call["network"] == fake_network.from_profiles(
-        vm_module.NetworkProfile.PUBLIC
-    )
+    assert call["network"] == vm_module.public_network()
     assert call["cpus"] == vm.install_cpus
     assert call["memory"] == vm.install_memory_mib
     assert call["env"] == vm_module.guest_env()

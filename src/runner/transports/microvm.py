@@ -39,8 +39,6 @@ from microsandbox import (
     MicrosandboxError,
     MountConfig,
     MountKind,
-    Network,
-    NetworkProfile,
     Sandbox,
     SandboxAlreadyExistsError,
     SandboxHandle,
@@ -60,6 +58,7 @@ from runner.vmguest import (
     env_store_mounts,
     guest_env,
     isolated_workdir_mounts,
+    public_network,
 )
 from runner.vmhost import check_vm_host, host_memory_mib, kvm_available
 from runner.vmlifecycle import (
@@ -310,7 +309,7 @@ class MicroVMTransport(ProcessTransport):
             cpus=vm.resolved_run_cpus,
             memory_mib=vm.resolved_run_memory_mib(self._cap.max_vms),
             rootfs_mib=vm.run_rootfs_mib,
-            network=Network.from_profiles(NetworkProfile.PUBLIC),
+            network=public_network(),
             env=run_env(vm),
         )
         return await create_vm(
