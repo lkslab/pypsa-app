@@ -446,14 +446,25 @@ async def test_a_drain_past_the_grace_interrupts_the_turn_and_propagates(
 
 
 def _fake_ranker(
-    monkeypatch: pytest.MonkeyPatch, *, delay: float = 0.0, ref: bool = True
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    delay: float = 0.0,
+    ref: bool = True,
+    empty: bool = False,
+    board_scope: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
-    """A figure plan that resolves after `delay` and commits one ref entry."""
+    """A figure plan that resolves after `delay` and commits one entry on a
+    network (the ref one unless `ref` is off), plus a board-tier entry on
+    `board_scope` when given; `empty` commits nothing."""
     import uuid as _uuid
 
     from pypsa_app.backend.services.agent.figures.rank import Committed, RankRequest
 
-    seen: dict[str, Any] = {"entry_id": _uuid.uuid4(), "committed": 0}
+    seen: dict[str, Any] = {
+        "entry_id": _uuid.uuid4(),
+        "board_entry_id": _uuid.uuid4(),
+        "committed": 0,
+    }
 
     def fake_request(turn: Any) -> RankRequest:
         return RankRequest(
@@ -474,9 +485,18 @@ def _fake_ranker(
             title="Annual energy flows — opt",
             gist="How much energy each carrier supplies over the year.",
         )
+        entries: list[Any] = [] if empty else [entry]
+        if board_scope is not None:
+            entries.append(
+                SimpleNamespace(
+                    id=seen["board_entry_id"],
+                    scope_kind=board_scope[0],
+                    scope_id=board_scope[1],
+                )
+            )
         return Committed(
-            entries=[entry],  # type: ignore[list-item]
-            ref=None if not ref else entry,  # type: ignore[arg-type]
+            entries=entries,
+            ref=None if not ref or empty else entry,  # type: ignore[arg-type]
             decision_id=_uuid.uuid4(),
         )
 
@@ -502,8 +522,15 @@ async def test_a_fired_figure_lands_as_a_chart_ref_part_before_finish(
     assert cards[0]["title"] == "Annual energy flows — opt"
     assert seen["committed"] == 1
     assert seen["suppress_ref"] is False
-    events = [e.event for e in await log.read_after(reply.id, 0)]
-    assert events.index("part") < events.index("done")
+    frames = await log.read_after(reply.id, 0)
+    events = [e.event for e in frames]
+    assert events.index("board") < events.index("part") < events.index("done")
+    board = json.loads(frames[events.index("board")].data)
+    assert (board["scope_kind"], board["scope_id"], board["entry_ids"]) == (
+        "network",
+        "networks/opt.record",
+        [str(seen["entry_id"])],
+    )
 
 
 async def test_a_late_figure_plan_is_skipped_and_the_turn_stays_complete(
@@ -519,6 +546,7 @@ async def test_a_late_figure_plan_is_skipped_and_the_turn_stays_complete(
     assert row.status == MessageStatus.COMPLETE
     assert [p for p in row.parts["parts"] if p["type"] == "chart-ref"] == []
     assert seen["committed"] == 0
+    assert "board" not in [e.event for e in await log.read_after(reply.id, 0)]
 
 
 async def test_a_board_only_decision_adds_no_card(
@@ -532,3 +560,37 @@ async def test_a_board_only_decision_adds_no_card(
 
     assert seen["committed"] == 1
     assert [p for p in row.parts["parts"] if p["type"] == "chart-ref"] == []
+    # The board still gained the entry, and the frontend hears of it.
+    frames = await log.read_after(reply.id, 0)
+    boards = [json.loads(f.data) for f in frames if f.event == "board"]
+    assert [b["entry_ids"] for b in boards] == [[str(seen["entry_id"])]]
+
+
+async def test_an_empty_commit_puts_no_board_event(
+    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _fake_ranker(monkeypatch, empty=True)
+    reply = _enqueue(ready, "How much does it cost?")
+
+    async with _worker(log):
+        await _settled(reply.id)
+
+    assert seen["committed"] == 1
+    assert "board" not in [e.event for e in await log.read_after(reply.id, 0)]
+
+
+async def test_entries_on_two_scopes_put_one_board_event_each(
+    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _fake_ranker(monkeypatch, board_scope=("planned", "s1"))
+    reply = _enqueue(ready, "How much does it cost?")
+
+    async with _worker(log):
+        await _settled(reply.id)
+
+    frames = await log.read_after(reply.id, 0)
+    boards = [json.loads(f.data) for f in frames if f.event == "board"]
+    assert [(b["scope_kind"], b["scope_id"], b["entry_ids"]) for b in boards] == [
+        ("network", "networks/opt.record", [str(seen["entry_id"])]),
+        ("planned", "s1", [str(seen["board_entry_id"])]),
+    ]

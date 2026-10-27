@@ -33,6 +33,7 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.schemas.turn_events import (
     WIRE_EVENT,
+    BoardEvent,
     DoneEvent,
     FailureEvent,
     PartEvent,
@@ -343,6 +344,27 @@ async def test_usage_history_and_delegations_land_on_the_row_not_the_log(
         (3, "usage"),
         (6, "done"),
     ]
+
+
+async def test_a_board_event_passes_through_to_the_log_and_leaves_the_row(
+    turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
+) -> None:
+    board = BoardEvent(
+        project_id=uuid.uuid4(),
+        scope_kind="planned",
+        scope_id="s1",
+        entry_ids=[uuid.uuid4()],
+    )
+    sink.put(TextDeltaEvent(delta="answer"))
+    sink.put(board)
+
+    await sink.finish("complete")
+
+    assert await _events(log, turn) == [(1, "text-delta"), (2, "board"), (4, "done")]
+    (_seq, wired) = (await _wire(log, turn))[1]
+    assert wired == board
+    row = turn.row(engine_db)
+    assert [getattr(p, "text", None) for p in _stored(row)] == ["answer"]
 
 
 async def test_a_failure_is_logged(

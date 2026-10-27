@@ -2747,6 +2747,32 @@ export interface components {
             version_drawn: string;
         };
         /**
+         * BoardEvent
+         * @description Entries the figure ranker put on one board this turn, the ref tier and
+         *     the board tier alike: the board is stale and its tab has something new.
+         */
+        BoardEvent: {
+            /** Entry Ids */
+            entry_ids: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "board";
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Scope Id */
+            scope_id: string;
+            /**
+             * Scope Kind
+             * @enum {string}
+             */
+            scope_kind: "network" | "run" | "planned" | "compare";
+        };
+        /**
          * BoardSentResponse
          * @description A "Send to project report" receipt: the report and the stamp.
          */
@@ -5636,7 +5662,7 @@ export interface components {
             /** Version */
             version: string;
         };
-        WireEvent: components["schemas"]["SnapshotEvent"] | components["schemas"]["TextDeltaEvent"] | components["schemas"]["PartEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["UsageEvent"] | components["schemas"]["TitleEvent"] | components["schemas"]["FailureEvent"] | components["schemas"]["DoneEvent"];
+        WireEvent: components["schemas"]["SnapshotEvent"] | components["schemas"]["TextDeltaEvent"] | components["schemas"]["PartEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["UsageEvent"] | components["schemas"]["TitleEvent"] | components["schemas"]["BoardEvent"] | components["schemas"]["FailureEvent"] | components["schemas"]["DoneEvent"];
         /**
          * WorkdirEntryResponse
          * @description One child of a listed workdir directory, keyed by its relative path.

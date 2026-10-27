@@ -1435,6 +1435,52 @@
     "title": "BoardEntry",
     "type": "object"
    },
+   "BoardEvent": {
+    "description": "Entries the figure ranker put on one board this turn, the ref tier and\nthe board tier alike: the board is stale and its tab has something new.",
+    "properties": {
+     "entry_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "Entry Ids",
+      "type": "array"
+     },
+     "event": {
+      "const": "board",
+      "default": "board",
+      "title": "Event",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "scope_id": {
+      "title": "Scope Id",
+      "type": "string"
+     },
+     "scope_kind": {
+      "enum": [
+       "network",
+       "run",
+       "planned",
+       "compare"
+      ],
+      "title": "Scope Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "project_id",
+     "scope_kind",
+     "scope_id",
+     "entry_ids"
+    ],
+    "title": "BoardEvent",
+    "type": "object"
+   },
    "BoardSentResponse": {
     "description": "A \"Send to project report\" receipt: the report and the stamp.",
     "properties": {
@@ -9007,6 +9053,7 @@
    "WireEvent": {
     "discriminator": {
      "mapping": {
+      "board": "#/components/schemas/BoardEvent",
       "done": "#/components/schemas/DoneEvent",
       "failure": "#/components/schemas/FailureEvent",
       "part": "#/components/schemas/PartEvent",
@@ -9036,6 +9083,9 @@
      },
      {
       "$ref": "#/components/schemas/TitleEvent"
+     },
+     {
+      "$ref": "#/components/schemas/BoardEvent"
      },
      {
       "$ref": "#/components/schemas/FailureEvent"

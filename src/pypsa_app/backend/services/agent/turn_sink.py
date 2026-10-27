@@ -34,6 +34,7 @@ from pypsa_app.backend.schemas.agent import (
     ToolCallPart,
 )
 from pypsa_app.backend.schemas.turn_events import (
+    BoardEvent,
     DoneEvent,
     FailureEvent,
     Outcome,
@@ -420,7 +421,7 @@ class TurnSink:
             case FailureEvent():
                 self._error = event.message
                 wire = event
-            case UsageEvent():
+            case UsageEvent() | BoardEvent():
                 wire = event
             case ToolReturn():
                 self._results[event.id] = event.result
@@ -604,6 +605,7 @@ class TurnSink:
                 | SnapshotEvent()
                 | DoneEvent()
                 | TitleEvent()
+                | BoardEvent()
             ):
                 pass
             case _:

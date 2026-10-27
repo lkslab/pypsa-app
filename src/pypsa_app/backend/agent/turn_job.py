@@ -25,7 +25,11 @@ from pypsa_app.backend.agent.loop import to_history, turn_deps, turn_events
 from pypsa_app.backend.agent.title import title_turn
 from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn import SummaryEntry
-from pypsa_app.backend.schemas.turn_events import FailureEvent, TextDeltaEvent
+from pypsa_app.backend.schemas.turn_events import (
+    BoardEvent,
+    FailureEvent,
+    TextDeltaEvent,
+)
 from pypsa_app.backend.services.agent.figures.rank import (
     Plan,
     commit_plan,
@@ -45,6 +49,8 @@ from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.runtime import ExecRuntime
 
 if TYPE_CHECKING:
+    import uuid
+
     from pypsa_app.backend.schemas.turn_events import Outcome
 
 logger = logging.getLogger(__name__)
@@ -185,8 +191,9 @@ async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
 
 
 async def _figures(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
-    """Commit the figure plan that began at turn start and put the chart-ref
-    part it fired, before the sink finishes. A late plan is dropped; nothing
+    """Commit the figure plan that began at turn start and put, before the sink
+    finishes, a `board` event per board that gained entries (either tier) and
+    the chart-ref part the ref tier fired. A late plan is dropped; nothing
     here fails the turn."""
     if run.figures is None:
         return
@@ -215,6 +222,18 @@ async def _figures(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
             exc_info=True,
         )
         return
+    boards: dict[tuple[str, str], list[uuid.UUID]] = {}
+    for entry in committed.entries:
+        boards.setdefault((entry.scope_kind, entry.scope_id), []).append(entry.id)
+    for (scope_kind, scope_id), entry_ids in boards.items():
+        sink.put(
+            BoardEvent(
+                project_id=turn.project_id,
+                scope_kind=scope_kind,
+                scope_id=scope_id,
+                entry_ids=entry_ids,
+            )
+        )
     if committed.ref is None:
         return
     ref = committed.ref

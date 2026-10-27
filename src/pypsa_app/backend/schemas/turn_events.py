@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, TypeAdapter
 
 from pypsa_app.backend.schemas.agent import MessagePart
+from pypsa_app.backend.schemas.boards import ScopeKind
 
 type Resource = Literal[
     "runs",
@@ -63,6 +64,17 @@ class TitleEvent(BaseModel):
     project_id: UUID
 
 
+class BoardEvent(BaseModel):
+    """Entries the figure ranker put on one board this turn, the ref tier and
+    the board tier alike: the board is stale and its tab has something new."""
+
+    event: Literal["board"] = "board"
+    project_id: UUID
+    scope_kind: ScopeKind
+    scope_id: str
+    entry_ids: list[UUID]
+
+
 class FailureEvent(BaseModel):
     event: Literal["failure"] = "failure"
     kind: FailureKind
@@ -82,6 +94,7 @@ type WireEvent = Annotated[
     | ToolResultEvent
     | UsageEvent
     | TitleEvent
+    | BoardEvent
     | FailureEvent
     | DoneEvent,
     Field(discriminator="event"),

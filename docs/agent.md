@@ -270,9 +270,12 @@ session, enforced by a partial unique index. Cancel is a flag on the turn's job:
 unclaimed job `cancelled` at once and leaves a held one to its worker, which sees the flag within
 seconds. The reaper interrupts a turn whose job heartbeat is older than 30 s.
 
-The turn stream is typed. `schemas/turn_events.py` defines the eight wire events (`snapshot`,
-`text-delta`, `part`, `tool-result`, `usage`, `title`, `failure`, `done`) and `WireEvent`, their
-discriminated union. The agent yields wire events plus signals only the sink reads (`History`,
+The turn stream is typed. `schemas/turn_events.py` defines the nine wire events (`snapshot`,
+`text-delta`, `part`, `tool-result`, `usage`, `title`, `board`, `failure`, `done`) and `WireEvent`,
+their discriminated union. `title` lands at turn start on a first exchange (the session and a
+default-named project are named from the prompt alone, `agent/title.py`) and after the reply on a
+drift check; `board` names a board the figure ranker added entries to, either tier, so the
+frontend opens or flags that board's tab. The agent yields wire events plus signals only the sink reads (`History`,
 `DelegationEnd`, `TitleProposed`, `Compacted`, `NewPart`, defined in `services/agent/turn_sink.py`);
 `TurnSink` is the one fold over the message's parts and the only writer of `title` and `done`. A
 failure's `message` is user-facing, built where the exception is caught (`loop.failure_message`),
