@@ -403,9 +403,9 @@ class Settings(BaseSettings):
     pixi_path: str = Field(
         default="pixi",
         description=(
-            "Pixi executable the local compute backend uses to run snakemake "
-            "in-process. A bare name is resolved via PATH; a full path "
-            "bypasses PATH lookup."
+            "Pixi executable the local compute backend and the assistant's "
+            "snakemake dry run use in-process. A bare name is resolved via "
+            "PATH; a full path bypasses PATH lookup."
         ),
         json_schema_extra={"category": "Runs"},
     )

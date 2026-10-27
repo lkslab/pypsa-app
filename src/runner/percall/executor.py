@@ -58,6 +58,10 @@ class ExecResult(BaseModel):
 
 
 class Executor(Protocol):
+    # The head of a `pixi run` argv, a host path for the local executor and a
+    # PATH lookup inside a guest.
+    pixi: str
+
     async def run(
         self,
         argv: list[str],
@@ -124,6 +128,11 @@ def stage_path(suffix: str) -> str:
     backing emulates that with a real file it unlinks after the call.
     """
     return f"{APP_DIR}/.stage-{uuid4().hex}{suffix}"
+
+
+def _spawn_failure(argv: list[str], error: OSError) -> str:
+    """The stderr of a command the OS could not start, naming the binary."""
+    return f"could not start {argv[0]}: {error.strerror or error}"
 
 
 def workdir_lock(cwd: Path) -> asyncio.Lock:
@@ -313,6 +322,9 @@ def _staged_files(cwd: Path, stage: Mapping[str, str] | None) -> Iterator[None]:
 class LocalExecutor:
     """Runs commands as host subprocesses, serialized per working directory."""
 
+    def __init__(self, pixi_path: str = "pixi") -> None:
+        self.pixi = pixi_path
+
     async def run(
         self,
         argv: list[str],
@@ -363,7 +375,11 @@ class LocalExecutor:
         except OSError as e:
             # a missing binary is a tool result the caller reports, not a turn failure
             return ExecResult(
-                stdout="", stderr=str(e), exit_code=-1, truncated=False, timed_out=False
+                stdout="",
+                stderr=_spawn_failure(argv, e),
+                exit_code=-1,
+                truncated=False,
+                timed_out=False,
             )
         stdout_buf = bytearray()
         stderr_buf = bytearray()
@@ -456,7 +472,7 @@ class LocalExecutor:
         except OSError as e:
             yield ExecResult(
                 stdout="",
-                stderr=str(e),
+                stderr=_spawn_failure(argv, e),
                 exit_code=-1,
                 truncated=False,
                 timed_out=False,

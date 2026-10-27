@@ -57,6 +57,8 @@ class ExecRuntime(Protocol):
 class DisabledExecutor:
     """The `disabled` runtime's executor: every call reports exec is off."""
 
+    pixi = "pixi"
+
     async def run(
         self,
         argv: list[str],  # noqa: ARG002 Executor protocol, unused when disabled
@@ -137,7 +139,7 @@ class ProcessRuntime:
         return RuntimeHealth(runtime="unsafe-process", kvm_available=None)
 
     def executor(self) -> Executor:
-        return LocalExecutor()
+        return LocalExecutor(self._pixi_path)
 
     def envs(self) -> EnvSurface:
         if self._envs is None:

@@ -74,6 +74,9 @@ def _parse_line(raw: str) -> str | ExecResult | Exception:
 class ExecHostClient:
     """Talks to `exec-host`, surfacing every failure as a runner exception."""
 
+    # The exec host resolves pixi on its own PATH.
+    pixi = "pixi"
+
     def __init__(
         self,
         base_url: str,
