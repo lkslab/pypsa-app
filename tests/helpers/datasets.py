@@ -40,6 +40,8 @@ limberger_temperature,2026,primary,latest supported,2026-10-10,,https://zenodo.o
 eurostat_balances,2026-02,archive,latest supported,2026-02-09,,https://data.pypsa.org/workflows/eur/eurostat_balances/2026-02/nrg_bal_c
 eea_ghg_inventory,v33,primary,latest supported,2026-10-26,,https://sdi.eea.europa.eu/datashare/s/fcKN2f9KK2AsARD/download?path=%2F&files=UNFCCC_33_csv.zip
 ghg_emissions,v23,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/ghg_emissions/v23/UNFCCC_v23.csv
+costs,v0.15.0,archive,latest supported,2026-06-09,,https://data.pypsa.org/workflows/eur/costs/v0.15.0
+costs,v0.14.0,archive,supported,2026-02-13,,https://data.pypsa.org/workflows/eur/costs/v0.14.0
 """
 # The version the population per NUTS3 region is named by under these rows.
 NUTS3_VERSION = "eu_nuts2021-2021-01-01_jrc_ardeco-2021"
@@ -50,6 +52,8 @@ DH_VERSION = "dh_areas-341.5"
 TEMPERATURE_VERSION = "limberger_temperature-2026"
 BALANCE_VERSION = "eurostat_balances-2026-02"
 EMISSION_VERSION = "eea_ghg_inventory-v33_ghg_emissions-v23"
+# ... and technology-data's cost tables.
+COSTS_VERSION = "v0.15.0"
 
 CONFIG_YAML = """\
 countries: ['AL', 'AT', 'DE', 'DK', 'ES', 'FR', 'NO', 'PT']
@@ -93,6 +97,9 @@ data:
     source: primary
     version: latest
   ghg_emissions:
+    source: archive
+    version: latest
+  costs:
     source: archive
     version: latest
 sector:

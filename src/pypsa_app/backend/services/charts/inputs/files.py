@@ -28,12 +28,13 @@ from pypsa_app.backend.services.datasets.versions import (
 
 if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import ResourceLayer, ResourceTech
-    from pypsa_app.backend.services.datasets.versions import LandRule
+    from pypsa_app.backend.services.datasets.versions import LandRule, PinnedDefaults
 
 __all__ = [
     "STORE_LAYERS",
     "LayerFiles",
     "StoreFiles",
+    "dataset_files",
     "layer_files",
     "store_files",
     "store_tech",
@@ -264,14 +265,13 @@ def store_tech(tech: str) -> str:
     return "offwind-ac" if tech in ("offwind", "offwind-dc") else tech
 
 
-def store_files(  # noqa: PLR0911, PLR0912 - one branch and return per layer
-    layer: str, tech: str, cutout: str | None
-) -> StoreFiles:
-    """The files of a store-backed `layer` at the version the pinned workflow
-    asks for (the `cutout` for the capacity factor per cell)."""
-    dataset = STORE_LAYERS[layer]
+def _stored(
+    dataset: str, cutout: str | None
+) -> tuple[PinnedDefaults, str, dict[str, Path]]:
+    """The pinned defaults, the version of `dataset` they ask for and its
+    files in the store, or a refusal naming what is missing."""
     spec = dataset_spec(dataset)
-    if spec is None:  # pragma: no cover - STORE_LAYERS names kept datasets
+    if spec is None:  # pragma: no cover - callers name kept datasets
         msg = f"the store keeps no dataset {dataset}"
         raise ChartRenderError(msg)
     try:
@@ -286,7 +286,25 @@ def store_files(  # noqa: PLR0911, PLR0912 - one branch and return per layer
             "is fetched on first use, or run `scripts/sync_datasets.py --fetch`"
         )
         raise ChartRenderError(msg)
-    files = state.files
+    return defaults, version, state.files
+
+
+def dataset_files(dataset: str) -> StoreFiles:
+    """Every file of a store dataset no layer draws (the technology-data cost
+    tables a network chart reads), at the pinned version; `data` is the first,
+    the rest are `extra` by file name."""
+    _, version, files = _stored(dataset, None)
+    first, *rest = sorted(files)
+    return StoreFiles(dataset, version, files[first], {n: files[n] for n in rest})
+
+
+def store_files(  # noqa: PLR0911 - one branch and return per layer
+    layer: str, tech: str, cutout: str | None
+) -> StoreFiles:
+    """The files of a store-backed `layer` at the version the pinned workflow
+    asks for (the `cutout` for the capacity factor per cell)."""
+    dataset = STORE_LAYERS[layer]
+    defaults, version, files = _stored(dataset, cutout)
     if layer == "built_up":
         return StoreFiles(dataset, version, files[_CORINE])
     if layer == "land_cover":

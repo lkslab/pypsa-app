@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CELL_CF_TECHS",
+    "COST_YEARS",
     "DATASETS",
     "DatasetSpec",
     "dataset_spec",
@@ -36,6 +37,10 @@ CELL_CF_TECHS: Final = (
     "solar",
     "solar-hsat",
 )
+
+
+# The years technology-data tabulates its costs for, one file each.
+COST_YEARS: Final = tuple(range(2020, 2051, 5))
 
 
 @dataclass(frozen=True)
@@ -99,6 +104,12 @@ DATASETS: Final[Mapping[str, DatasetSpec]] = {
             title="the WorldPop 1 km population raster",
             files=("ppp_2019_1km_Aggregated.tif",),
             byte_cap=40 * _MB,
+        ),
+        DatasetSpec(
+            name="costs",
+            title="the technology-data cost tables",
+            files=tuple(f"costs_{year}.csv" for year in COST_YEARS),
+            byte_cap=2 * _MB,
         ),
         DatasetSpec(
             name="nuts3_population",

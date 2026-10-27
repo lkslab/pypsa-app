@@ -65,7 +65,7 @@ def test_queue_missing_skips_present_and_synthetic_without_a_backend(
     write_dataset("powerplants", "0.8.1")
     tasks = queue_missing(db, defaults=DEFAULTS)
     names = {e["name"] for t in tasks for e in t.payload["datasets"]}
-    assert names == {"osm", "corine", "population_count"}
+    assert names == {"osm", "corine", "population_count", "costs"}
 
 
 def test_queue_missing_takes_the_synthetic_one_with_a_backend(

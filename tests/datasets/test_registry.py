@@ -25,6 +25,7 @@ from pypsa_app.backend.services.datasets.versions import (
 from tests.helpers.datasets import (
     BALANCE_VERSION,
     CONFIG_YAML,
+    COSTS_VERSION,
     DH_VERSION,
     EMISSION_VERSION,
     INDUSTRY_VERSION,
@@ -112,6 +113,7 @@ def test_a_derived_dataset_is_named_by_the_rows_it_is_built_from() -> None:
         ("geothermal_temperature", "limberger_temperature-2026"),
         ("energy_balance_summary", BALANCE_VERSION),
         ("emission_history", EMISSION_VERSION),
+        ("costs", COSTS_VERSION),
     ):
         spec = dataset_spec(name)
         assert spec is not None
@@ -143,6 +145,14 @@ def test_archive_url_takes_a_file_url_or_a_folder() -> None:
     )
     assert archive_url(rows["osm"], "lines.csv", osm.archive_files) == (
         "https://data.pypsa.org/workflows/eur/osm/0.7/lines.csv"
+    )
+    # technology-data: one table per year in the version's folder
+    costs = dataset_spec("costs")
+    assert costs is not None
+    assert costs.files[0] == "costs_2020.csv"
+    assert costs.files[-1] == "costs_2050.csv"
+    assert archive_url(rows["costs"], "costs_2030.csv", costs.archive_files) == (
+        "https://data.pypsa.org/workflows/eur/costs/v0.15.0/costs_2030.csv"
     )
 
 
