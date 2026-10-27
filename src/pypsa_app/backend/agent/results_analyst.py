@@ -263,7 +263,10 @@ async def network_statistics(
     carrier into named groups. `network_paths` narrows the set; absent, the
     whole set up to four records, else the primary alone. Answers per key
     with {"ok": the frame as {"index", "columns", "data", "carriers"},
-    "profile", "notes"} or an error saying what to change.
+    "profile", "notes"} or an error saying what to change. Over several
+    records the frame's network level is each scenario's label (its folder,
+    `shipped-pathway`), and "networks" maps every label to its record path:
+    read which number is whose from there, never from the order.
     """
     deps = ctx.deps
     if not deps.scenarios:

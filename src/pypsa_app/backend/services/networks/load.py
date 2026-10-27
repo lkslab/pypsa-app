@@ -88,7 +88,7 @@ class NetworkCollectionService:
     ) -> None:
         """Initialize service by loading networks and creating a collection"""
         record_paths = [Path(p) for p in record_paths]
-        names = self._generate_unique_names_from_paths(record_paths)
+        names = network_labels(record_paths)
 
         networks = {}
         for record_path, name in zip(record_paths, names, strict=True):
@@ -107,24 +107,35 @@ class NetworkCollectionService:
         for network in self.n.networks:
             sanitize_carriers_inplace(network)
 
-    @staticmethod
-    def _generate_unique_names_from_paths(record_paths: list[Path]) -> list[str]:
-        """Generate unique names for networks based on their record paths"""
-        names: list[str] = []
-        for path in record_paths:
-            # Use filename without extension as name
-            name = path.stem
-            # Handle duplicates by prepending parent directory
-            if name in names:
-                name = f"{path.parent.name}_{name}"
-            # Index suffix as last resort so no network is silently dropped
-            candidate = name
-            suffix = 2
-            while candidate in names:
-                candidate = f"{name}_{suffix}"
-                suffix += 1
-            names.append(candidate)
-        return names
+
+def network_labels(record_paths: list[Path] | list[str]) -> list[str]:
+    """A label per record that tells it from the others: the path segments
+    left once those every path shares at the front and the end are dropped.
+
+    Two scenarios' `<scenario>/networks/solved_2040.record` read
+    `shipped-pathway` and `faster-h2-dri`, two years of one scenario
+    `solved_2030` and `solved_2040`. A path that has nothing of its own left
+    takes its file name, and a clash a numeric suffix, so no network is
+    silently dropped.
+    """
+    parts = [Path(str(p).removesuffix(".record")).parts for p in record_paths]
+    shortest = min((len(p) for p in parts), default=0)
+    front = 0
+    while front < shortest and len({p[front] for p in parts}) == 1:
+        front += 1
+    back = 0
+    while back < shortest - front and len({p[-1 - back] for p in parts}) == 1:
+        back += 1
+    labels: list[str] = []
+    for segments in parts:
+        own = "/".join(segments[front : len(segments) - back])
+        name = own or segments[-1]
+        candidate, suffix = name, 2
+        while candidate in labels:
+            candidate = f"{name}_{suffix}"
+            suffix += 1
+        labels.append(candidate)
+    return labels
 
 
 def load_network_service(

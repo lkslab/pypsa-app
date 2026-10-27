@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.schemas.statistics import MAX_AGENT_STATISTICS_NETWORKS
 from pypsa_app.backend.services.charts.sectors import sector_of
-from pypsa_app.backend.services.networks.load import NetworkService
+from pypsa_app.backend.services.networks.load import NetworkService, network_labels
 from pypsa_app.backend.services.networks.statistics import (
     BatchSpec,
     get_statistics_batch,
@@ -34,7 +34,7 @@ MAX_STATISTIC_COLUMNS = 4000
 MAX_STATISTIC_ROWS = 400
 
 
-def _too_large(frame: dict[str, Any]) -> str | None:
+def _too_large(frame: dict[str, Any], parameters: dict[str, Any]) -> str | None:
     columns = len(frame.get("columns") or [])
     rows = len(frame.get("index") or [])
     if columns > MAX_STATISTIC_COLUMNS:
@@ -46,6 +46,12 @@ def _too_large(frame: dict[str, Any]) -> str | None:
         return (
             f"{rows} rows is more than the {MAX_STATISTIC_ROWS} an answer can carry; "
             "group coarser (groupby='carrier') or narrow with bus_carrier"
+            + (
+                ". groupby=False lists every component: for a total, sum a "
+                "groupby='carrier' answer or pass groups"
+                if parameters.get("groupby") is False
+                else ""
+            )
         )
     return None
 
@@ -263,6 +269,8 @@ def agent_network_statistics(
     frame, facts about it (size, top rows by share, flat rows, the use each
     carrier serves, the model's colour of each carrier) and what
     `drop`/`groups` did to it; a refused key is `{"error": what to change}`.
+    Over several networks the frame's network level holds a label per
+    network, and `networks` maps each label to the path it was asked by.
     """
     if len(paths) > MAX_AGENT_STATISTICS_NETWORKS:
         msg = f"at most {MAX_AGENT_STATISTICS_NETWORKS} networks per call"
@@ -280,6 +288,12 @@ def agent_network_statistics(
         resolved.append(ready)
         prelude[spec["key"]] = (notes, uses)
     results = get_statistics_batch(record_paths, resolved) if resolved else {}
+    parameters = {spec["key"]: spec.get("parameters") or {} for spec in specs}
+    labels = (
+        dict(zip(network_labels(record_paths), paths, strict=True))
+        if len(paths) > 1
+        else None
+    )
     answers: dict[str, dict[str, Any]] = dict(refused)
     for key, result in results.items():
         ok = result.get("ok")
@@ -287,7 +301,7 @@ def agent_network_statistics(
             answers[key] = result
             continue
         frame = {k: v for k, v in ok.items() if k != "notes"}
-        problem = _too_large(frame)
+        problem = _too_large(frame, parameters.get(key, {}))
         if problem:
             answers[key] = {"error": problem}
             continue
@@ -297,5 +311,6 @@ def agent_network_statistics(
             "ok": frame,
             "profile": _profile(frame, uses, colours),
             "notes": [*notes, *(ok.get("notes") or [])],
+            **({"networks": labels} if labels else {}),
         }
     return answers
