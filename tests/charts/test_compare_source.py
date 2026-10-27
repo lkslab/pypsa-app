@@ -17,7 +17,7 @@ from pypsa_app.backend.services.charts.encoding import FOLDED
 from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.quantity import format_number, scale_for
 from pypsa_app.backend.services.charts.registry import SOURCES
-from pypsa_app.backend.services.charts.sources import compare_measure
+from pypsa_app.backend.services.charts.sources import compare, compare_measure
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
@@ -375,3 +375,18 @@ def test_a_network_without_the_asked_capacity_compares_as_zero(
         query, profile, raw, "MW", scenarios.records[:1], []
     )
     assert measured.rows.empty
+
+
+def test_a_change_under_float_noise_is_no_step() -> None:
+    # a 4e-9 t difference on a 400 Mt total is the summation order
+    frame = pd.DataFrame(
+        {
+            "network": ["a", "a", "b", "b"],
+            "panel": [""] * 4,
+            "group": ["oil", "kerosene", "oil", "kerosene"],
+            "sector": ["Fuels"] * 4,
+            "value": [4e8, 2e6, 1e8, 2e6 + 3.7e-9],
+        }
+    )
+    out, _units = compare._changes(frame, {"": "t"}, ["a", "b"], "a", "change")
+    assert list(out["group"]) == ["oil"]

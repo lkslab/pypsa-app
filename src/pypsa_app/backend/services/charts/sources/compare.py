@@ -549,7 +549,10 @@ def _changes(
     out = pd.concat(parts, ignore_index=True)[
         ["network", "panel", "group", "sector", "value"]
     ]
-    out = out[out["value"].abs() > 0]
+    # a change under float noise of the largest value (or of 100 %) is
+    # summation order, not a difference: a 4e-9 t step on a 400 Mt bridge
+    scale = 100.0 if relative == "percent_change" else float(frame["value"].abs().max())
+    out = out[out["value"].abs() > NOISE * scale]
     if out.empty:
         msg = "no scenario differs from the reference in this statistic"
         raise ChartRenderError(msg)
