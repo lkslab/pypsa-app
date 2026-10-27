@@ -1,4 +1,4 @@
-"""decide(): Jev's request/response shape and the emulation fallback."""
+"""decide(): the Decisions-API request/response shape and the emulation fallback."""
 
 import json
 import logging
@@ -26,16 +26,16 @@ from pypsa_app.backend.agent.decide import (
 )
 from pypsa_app.backend.schemas.turn import ModelConfig
 
-
-def _config(kind: str = "decision") -> ModelConfig:
-    return ModelConfig(
-        model="jev-1", api_key="sk-x", base_url="https://or.example/api/v1/", kind=kind
-    )
+DECISION_URL = "https://decisions.example/v2/answer"
 
 
-def _request(kind: str = "decision") -> DecisionRequest:
+def _config(kind: str = "decision", api_key: str | None = "sk-x") -> ModelConfig:
+    return ModelConfig(model="jev-1", api_key=api_key, base_url=DECISION_URL, kind=kind)
+
+
+def _request(kind: str = "decision", api_key: str | None = "sk-x") -> DecisionRequest:
     return DecisionRequest(
-        model=_config(kind),
+        model=_config(kind, api_key),
         state="The user asked about storage.",
         questions={
             "stale": NoulQuestion(type="noul", instructions="Is the title stale?"),
@@ -52,7 +52,7 @@ def _request(kind: str = "decision") -> DecisionRequest:
     )
 
 
-_JEV_BODY: dict[str, Any] = {
+_DECISION_BODY: dict[str, Any] = {
     "id": "d1",
     "model": "jev-1",
     "provider": "x",
@@ -87,19 +87,19 @@ def _client(handler: Any) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
-async def test_jev_request_shape_and_answer_parsing() -> None:
+async def test_decision_request_shape_and_answer_parsing() -> None:
     seen: dict[str, Any] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["url"] = str(request.url)
         seen["auth"] = request.headers["authorization"]
         seen["body"] = json.loads(request.content)
-        return httpx.Response(200, json=_JEV_BODY)
+        return httpx.Response(200, json=_DECISION_BODY)
 
     async with _client(handler) as http:
         response = await decide(_request(), http=http)
 
-    assert seen["url"] == "https://or.example/api/alpha/decisions"
+    assert seen["url"] == DECISION_URL
     assert seen["auth"] == "Bearer sk-x"
     assert seen["body"] == {
         "model": "jev-1",
@@ -132,7 +132,7 @@ async def test_jev_request_shape_and_answer_parsing() -> None:
     assert response.answers["size"].position == "medium"
 
 
-async def test_jev_failure_falls_back_to_emulation_and_warns(
+async def test_decision_failure_falls_back_to_emulation_and_warns(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
@@ -150,7 +150,7 @@ async def test_jev_failure_falls_back_to_emulation_and_warns(
     assert record.subject_id == "session-1"  # type: ignore[attr-defined]
 
 
-async def test_jev_failure_emulates_on_the_fallback_config(
+async def test_decision_failure_emulates_on_the_fallback_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     built: list[ModelConfig] = []
@@ -210,7 +210,7 @@ async def test_invalid_url_falls_back_with_warning(
     assert record.subject_id == "session-1"  # type: ignore[attr-defined]
 
 
-async def test_jev_unparseable_answer_falls_back() -> None:
+async def test_decision_unparseable_answer_falls_back() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"answers": {}, "usage": {}})
 
@@ -263,3 +263,17 @@ async def test_emulation_failure_raises_decision_error() -> None:
             await decide(_request("chat"))
 
     assert str(exc.value)
+
+
+async def test_no_authorization_header_without_a_key() -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["headers"] = request.headers
+        return httpx.Response(200, json=_DECISION_BODY)
+
+    async with _client(handler) as http:
+        response = await decide(_request(api_key=None), http=http)
+
+    assert "authorization" not in seen["headers"]
+    assert response.cost == 0.0012

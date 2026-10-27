@@ -517,6 +517,23 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Agent"},
     )
+    agent_decision_url: str = Field(
+        default="https://openrouter.ai/api/alpha/decisions",
+        description=(
+            "Endpoint of the agent's decision role, which has its own "
+            "connection beside chat. Without its own key it reuses the chat "
+            "key when the host matches the chat base URL's."
+        ),
+        json_schema_extra={"server_only": True, "category": "Agent"},
+    )
+    agent_decision_api_key: str | None = Field(
+        default=None,
+        description=(
+            "API key for the decision endpoint. Falls back to the chat key "
+            "when both URLs share a host."
+        ),
+        json_schema_extra={"server_only": True, "category": "Agent"},
+    )
     agent_turn_timeout: int = Field(
         default=600,
         description="Wall clock limit in seconds for one agent turn.",

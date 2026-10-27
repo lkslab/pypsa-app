@@ -16,6 +16,7 @@ class ModelConfig(BaseModel):
 
     model: str
     api_key: str | None = None
+    # A `decision` kind carries the full endpoint URL here, used as given.
     base_url: str
     # A `decision` kind is legal only on the `decision` role.
     kind: ModelKind = "chat"

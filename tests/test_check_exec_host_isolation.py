@@ -94,6 +94,16 @@ def test_the_llm_key_on_the_exec_host_is_refused(tmp_path: Path) -> None:
     assert "exec-host: env AGENT_LLM_API_KEY" in result.stdout + result.stderr
 
 
+def test_the_decision_key_on_the_exec_host_is_refused(tmp_path: Path) -> None:
+    render = _compliant()
+    render["services"]["exec-host"]["environment"]["AGENT_DECISION_API_KEY"] = "sk-x"
+
+    result = _run(tmp_path, render)
+
+    assert result.returncode == 1
+    assert "exec-host: env AGENT_DECISION_API_KEY" in result.stdout + result.stderr
+
+
 def test_crafted_render_reports_each_violation_class(tmp_path: Path) -> None:
     render = _compliant()
     services = render["services"]

@@ -1732,7 +1732,7 @@ export interface paths {
         };
         /**
          * Get Agent Llm Settings
-         * @description The resolved connection. Never returns the key, only whether one is set.
+         * @description The resolved connections. Never returns a key, only whether one is set.
          */
         get: operations["get_agent_llm_settings_api_v1_settings_agent_llm_get"];
         /**
@@ -1741,10 +1741,32 @@ export interface paths {
          *     The decision model has no env default; clearing it unsets it.
          *
          *     A base URL change drops every curated model, since the enabled set only
-         *     ever describes one provider. A failing connection test never refuses the save.
+         *     ever describes one provider. A decision URL change drops the decision
+         *     model unless the same request sets one. The connection test covers the
+         *     chat connection only, and a failing one never refuses the save.
          */
         put: operations["update_agent_llm_settings_api_v1_settings_agent_llm_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/agent-llm/decision-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Agent Decision Connection
+         * @description Post one question to the decision endpoint without saving anything.
+         */
+        post: operations["test_agent_decision_connection_api_v1_settings_agent_llm_decision_test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2034,6 +2056,27 @@ export interface components {
             /** Status Code */
             status_code: number | null;
         };
+        /** AgentDecisionTestRequest */
+        AgentDecisionTestRequest: {
+            /** Decision Api Key */
+            decision_api_key?: string | null;
+            /** Decision Model */
+            decision_model?: string | null;
+            /** Decision Url */
+            decision_url?: string | null;
+        };
+        /** AgentDecisionTestResult */
+        AgentDecisionTestResult: {
+            /** Message */
+            message: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "ok" | "unreachable" | "key_rejected" | "unparseable";
+            /** Status Code */
+            status_code: number | null;
+        };
         /** AgentLLMSaveResponse */
         AgentLLMSaveResponse: {
             /** Base Url */
@@ -2042,8 +2085,12 @@ export interface components {
             configured: boolean;
             /** Decision Model */
             decision_model: string | null;
+            /** Decision Url */
+            decision_url: string;
             /** Has Api Key */
             has_api_key: boolean;
+            /** Has Decision Api Key */
+            has_decision_api_key: boolean;
             test: components["schemas"]["AgentConnectionTestResult"] | null;
         };
         /** AgentLLMSettingsResponse */
@@ -2054,8 +2101,12 @@ export interface components {
             configured: boolean;
             /** Decision Model */
             decision_model: string | null;
+            /** Decision Url */
+            decision_url: string;
             /** Has Api Key */
             has_api_key: boolean;
+            /** Has Decision Api Key */
+            has_decision_api_key: boolean;
         };
         /** AgentLLMSettingsUpdate */
         AgentLLMSettingsUpdate: {
@@ -2063,8 +2114,12 @@ export interface components {
             api_key?: string | null;
             /** Base Url */
             base_url?: string | null;
+            /** Decision Api Key */
+            decision_api_key?: string | null;
             /** Decision Model */
             decision_model?: string | null;
+            /** Decision Url */
+            decision_url?: string | null;
         };
         /** AgentMessageCreate */
         AgentMessageCreate: {
@@ -8129,6 +8184,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentLLMSaveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_agent_decision_connection_api_v1_settings_agent_llm_decision_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentDecisionTestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDecisionTestResult"];
                 };
             };
             /** @description Validation Error */

@@ -25,6 +25,8 @@ const settings = {
   base_url: "https://api.openai.com/v1",
   has_api_key: true,
   configured: true,
+  decision_url: "https://decide.example/v1",
+  has_decision_api_key: false,
   decision_model: "openai/gpt-4o-mini" as string | null,
 }
 
@@ -57,8 +59,8 @@ beforeEach(() => {
   http = stubFetch()
 })
 
-function setup(models: AgentModelsResponse = MODELS) {
-  http.route(LLM_PATH, settings)
+function setup(models: AgentModelsResponse = MODELS, override: Partial<typeof settings> = {}) {
+  http.route(LLM_PATH, { ...settings, ...override })
   http.route(MODELS_PATH, models)
   const client = testQueryClient()
   const Wrapper = wrapper(client)
@@ -113,15 +115,95 @@ describe("AgentModelsPanel connection form", () => {
 })
 
 describe("AgentModelsPanel decision model", () => {
-  it("renders the saved value and a blank save clears it with null", async () => {
+  const DECISION_TEST_PATH = "/api/v1/settings/agent-llm/decision-test"
+  const decisionTestButton = () => screen.getByRole("button", { name: "Test decision model" })
+
+  it("renders the three fields with the saved URL and a blank key showing Saved", async () => {
     setup()
-    const field = (await screen.findByLabelText("Decision model (optional)")) as HTMLInputElement
+    const url = (await screen.findByLabelText("Decision endpoint URL")) as HTMLInputElement
+    await waitFor(() => expect(url.value).toBe("https://decide.example/v1"))
+    const key = screen.getByLabelText("Decision API key") as HTMLInputElement
+    expect(key.value).toBe("")
+    expect(key.placeholder).toBe("sk-…")
+    const model = screen.getByLabelText("Decision model") as HTMLInputElement
+    await waitFor(() => expect(model.value).toBe("openai/gpt-4o-mini"))
+    expect(model.placeholder).toBe("typesafe/jev-1.14")
+    expect(screen.getByText("Empty inherits the chat key while both endpoints share a host.")).toBeInTheDocument()
+    expect(
+      screen.getByText("Any model served behind a Decisions-API endpoint. Empty means the chat model emulates decisions."),
+    ).toBeInTheDocument()
+  })
+
+  it("shows Saved as the key placeholder when a decision key is stored", async () => {
+    setup(MODELS, { has_decision_api_key: true })
+    await waitFor(() =>
+      expect((screen.getByLabelText("Decision API key") as HTMLInputElement).placeholder).toBe("Saved"),
+    )
+  })
+
+  it("saves a blank model as null", async () => {
+    setup()
+    const field = (await screen.findByLabelText("Decision model")) as HTMLInputElement
     await waitFor(() => expect(field.value).toBe("openai/gpt-4o-mini"))
     await userEvent.clear(field)
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
     expect(http.requests.find((r) => r.method === "PUT")?.body).toEqual({ decision_model: null })
+  })
+
+  it("saves a changed URL and key with no chat fields", async () => {
+    setup()
+    const url = await screen.findByLabelText("Decision endpoint URL")
+    await waitFor(() => expect((url as HTMLInputElement).value).toBe("https://decide.example/v1"))
+    await userEvent.type(url, "x")
+    await userEvent.type(screen.getByLabelText("Decision API key"), " sk-d ")
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
+    expect(http.requests.find((r) => r.method === "PUT")?.body).toEqual({
+      decision_url: "https://decide.example/v1x",
+      decision_api_key: "sk-d",
+    })
+  })
+
+  it("disables the test button without a model id and posts the shown values when enabled", async () => {
+    setup()
+    http.route(DECISION_TEST_PATH, { outcome: "ok", status_code: null, message: null })
+    const model = await screen.findByLabelText("Decision model")
+    await waitFor(() => expect((model as HTMLInputElement).value).toBe("openai/gpt-4o-mini"))
+    await userEvent.clear(model)
+    expect(decisionTestButton()).toBeDisabled()
+    await userEvent.type(model, " typesafe/jev-1.14 ")
+    expect(decisionTestButton()).toBeEnabled()
+    await userEvent.type(screen.getByLabelText("Decision API key"), "sk-t")
+    await userEvent.click(decisionTestButton())
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Decision answered")
+    const post = http.requests.find((r) => r.path === DECISION_TEST_PATH)
+    expect(post?.method).toBe("POST")
+    expect(post?.body).toEqual({
+      decision_url: "https://decide.example/v1",
+      decision_model: "typesafe/jev-1.14",
+      decision_api_key: "sk-t",
+    })
+  })
+
+  it.each([
+    [{ outcome: "unreachable", status_code: null, message: "timed out" }, "Unreachable: timed out"],
+    [{ outcome: "key_rejected", status_code: 401, message: "bad key" }, "Key rejected (401): bad key"],
+    [{ outcome: "unparseable", status_code: 200, message: "no answer" }, "Not a decision answer: no answer"],
+  ] as const)("renders the %# failure line and clears it on edit", async (result, line) => {
+    setup()
+    http.route(DECISION_TEST_PATH, result)
+    const model = await screen.findByLabelText("Decision model")
+    await waitFor(() => expect((model as HTMLInputElement).value).toBe("openai/gpt-4o-mini"))
+    await userEvent.click(decisionTestButton())
+    const status = await screen.findByRole("status")
+    expect(status).toHaveTextContent(line)
+    expect(status).toHaveClass("text-warning")
+    await userEvent.type(model, "x")
+    expect(screen.queryByRole("status")).toBeNull()
   })
 })
 
