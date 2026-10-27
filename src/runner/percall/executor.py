@@ -149,7 +149,7 @@ async def _drain(
 
 # bounds the drain wait and the post-kill reap, both of which can otherwise
 # stall forever on a grandchild that escaped the process group
-_DRAIN_TIMEOUT = 2
+DRAIN_TIMEOUT = 2
 
 
 def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
@@ -167,9 +167,8 @@ def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
 
 @dataclass
 class _LineStreamOutcome:
-    """Out-parameter `_stream_lines_bounded` fills in, mirroring
-    `runner.percall.vmstream._StreamOutcome`'s shape for the same reason: an async
-    generator can't also return a value."""
+    """Out-parameter `_stream_lines_bounded` fills in, an async generator can't return a
+    value."""
 
     timed_out: bool = False
     truncated: bool = False
@@ -183,14 +182,14 @@ async def _drain_buffered_lines(
     fast child with a slow consumer still gets its whole tail streamed out
     instead of it being discarded.
 
-    Bounded by one absolute `_DRAIN_TIMEOUT`, computed once for the whole
+    Bounded by one absolute `DRAIN_TIMEOUT`, computed once for the whole
     drain rather than re-armed per read, so a grandchild that kept writing
     until the moment it died can't hold this open past the bound. The process
     group is already dead by the time this runs, so reaching EOF is the
     expected, common case; the bound is a safety net, not the usual exit.
     """
     loop = asyncio.get_running_loop()
-    drain_deadline = loop.time() + _DRAIN_TIMEOUT
+    drain_deadline = loop.time() + DRAIN_TIMEOUT
     while True:
         remaining = drain_deadline - loop.time()
         if remaining <= 0:
@@ -219,10 +218,10 @@ async def _stream_lines_bounded(
 
     The latter arms a timer against whatever task is currently driving the
     generator, so a slow consumer working between yields would get cancelled
-    instead of the child (`MicroVMExecutor`'s stream has the same fix, one
-    event read at a time). Time spent between yields still counts against the
-    deadline. `timeout` bounds the child's wall clock: at expiry it is killed
-    immediately - reaping any grandchild still holding the pipe, so EOF then
+    instead of the child (`runner.vm.executor.MicroVMExecutor`'s stream has the
+    same fix, one event read at a time). Time spent between yields still counts
+    against the deadline. `timeout` bounds the child's wall clock: at expiry it is
+    killed immediately - reaping any grandchild still holding the pipe, so EOF then
     follows promptly - and `timed_out` is true iff the child had not already
     finished; either way, whatever it had already produced is flushed next
     (`_drain_buffered_lines`), under its own short absolute bound, before the
@@ -380,11 +379,11 @@ class LocalExecutor:
             if timed_out:
                 _kill_process_group(proc)
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
+                    await asyncio.wait_for(proc.wait(), timeout=DRAIN_TIMEOUT)
 
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
-                    asyncio.gather(stdout_task, stderr_task), timeout=_DRAIN_TIMEOUT
+                    asyncio.gather(stdout_task, stderr_task), timeout=DRAIN_TIMEOUT
                 )
         finally:
             stdout_task.cancel()
@@ -479,10 +478,10 @@ class LocalExecutor:
             if timed_out or truncated:
                 _kill_process_group(proc)
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
+                    await asyncio.wait_for(proc.wait(), timeout=DRAIN_TIMEOUT)
 
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stderr_task, timeout=_DRAIN_TIMEOUT)
+                await asyncio.wait_for(stderr_task, timeout=DRAIN_TIMEOUT)
         finally:
             stderr_task.cancel()
             if proc.returncode is None:
@@ -490,7 +489,7 @@ class LocalExecutor:
                 # reap it here: on an early aclose or a cancel nobody else
                 # awaits the process, leaving a zombie until the loop runs
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(proc.wait(), timeout=_DRAIN_TIMEOUT)
+                    await asyncio.wait_for(proc.wait(), timeout=DRAIN_TIMEOUT)
 
         returncode = proc.returncode
         exit_code = -1 if (timed_out or truncated or returncode is None) else returncode

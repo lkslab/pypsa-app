@@ -401,37 +401,26 @@ class ShellBackend:
 
     @property
     def image_digest(self) -> str | None:
-        """The transport's resolved guest image digest, set by `start()`.
-
-        `None` for every transport but the microVM one. A cheap attribute
-        read, unlike `health()`, which also probes the transport itself.
-        Callers that only want the digest (the boot log) should read this
-        instead.
-        """
-        return self._transport.image_digest
+        """The transport's guest image digest, `None` without a microVM transport."""
+        report = self._transport.vm_health()
+        return report.image_digest if report else None
 
     async def health(self) -> HealthResponse:
-        """This backend's transport reachability plus its configured runtime.
-
-        `image_digest` and `kvm_available` come from the transport, `None`
-        for every transport but the microVM one. `vm_cpus`, `vm_memory_mib`,
-        `max_vms` and `host_memory_mib` come from the transport's `vm_sizing`,
-        `None` for every transport that has none.
-        """
+        """This backend's transport reachability plus its configured runtime."""
         detail = await self._transport.probe()
         transport_ok = detail is None
-        sizing = self._transport.vm_sizing()
+        report = self._transport.vm_health()
         return HealthResponse(
             status="ok" if transport_ok else "degraded",
             transport=transport_ok,
             runtime=self._config.local_runtime,
             detail=detail,
-            image_digest=self._transport.image_digest,
-            kvm_available=self._transport.kvm_available,
-            vm_cpus=sizing.cpus if sizing else None,
-            vm_memory_mib=sizing.memory_mib if sizing else None,
-            max_vms=sizing.max_vms if sizing else None,
-            host_memory_mib=sizing.host_memory_mib if sizing else None,
+            image_digest=report.image_digest if report else None,
+            kvm_available=report.kvm_available if report else None,
+            vm_cpus=report.vm_cpus if report else None,
+            vm_memory_mib=report.vm_memory_mib if report else None,
+            max_vms=report.max_vms if report else None,
+            host_memory_mib=report.host_memory_mib if report else None,
         )
 
 

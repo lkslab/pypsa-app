@@ -64,7 +64,7 @@ certificates, no app code, no python interpreter on the default PATH, plus a bak
 tarball; `make dev` picks the overlay up automatically when `/dev/kvm` exists (`KVM_GID` in the
 `Makefile`); everywhere else the base stack is unchanged. Force it off on a KVM host with
 `KVM_GID= make dev`.
-`tests/runner/test_transport_microvm_kvm.py` boots the guest image in the `kvm` test suite.
+`tests/runner/vm/test_transport_kvm.py` boots the guest image in the `kvm` test suite.
 
 The exec host's pixi directory and download cache (`VM_PIXI_DIR`/`VM_DOWNLOAD_CACHE_DIR`,
 bind-mounted from `data-exec/runner` on the host) should be warm before the first VM run: a

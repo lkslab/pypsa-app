@@ -1,6 +1,6 @@
 """A separate process that starts one microVM run and then just sits there.
 
-`tests/runner/test_transport_microvm_kvm.py`'s runner-SIGKILL test
+`tests/runner/vm/test_transport_kvm.py`'s runner-SIGKILL test
 needs a *second* OS process holding a live `MicroVMTransport` to kill, since
 killing the test process itself would also end the test. Run as:
 
@@ -28,8 +28,7 @@ from runner.exechost.settings import VmSettings
 from runner.models import JobCreate
 from runner.percall.executor import LocalExecutor
 from runner.pixi import PixiLayout
-from runner.transports.microvm import MicroVMTransport
-from runner.vmlifecycle import VmCap
+from runner.vm import MicroVMTransport, VmCap, VmHost
 
 
 def _parse_args() -> argparse.Namespace:
@@ -58,7 +57,9 @@ async def _main() -> None:
     )
     assert config.pixi is not None
     envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
-    backend = ShellBackend(MicroVMTransport(config, vm, VmCap(1, 0.0)), config, envs)
+    host = VmHost(vm, VmCap(1, 0.0))
+    await host.start()
+    backend = ShellBackend(MicroVMTransport(config, host), config, envs)
     await backend.start()
     await backend.create(args.job_id, JobCreate(workdir_path=args.workdir))
 

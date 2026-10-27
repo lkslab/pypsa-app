@@ -57,11 +57,13 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `recordstats`
 - Forbidden: `pypsa_app`, `agent_contract`, `runner`, `fastapi`, `sqlalchemy`, `httpx`, `pydantic_ai`
 
-### only-runner-imports-microsandbox
+### only-runner-vm-imports-microsandbox
 
 - Type: `forbidden`
-- Source: `pypsa_app`
+- Source: `pypsa_app`, `agent_contract`, `runner`, `recordstats`
 - Forbidden: `microsandbox`
+- Ignored imports:
+  - `runner.vm.** -> microsandbox`
 
 ### runner-standalone
 
@@ -73,8 +75,8 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent_contract`
-- Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vmlifecycle`, `runner.vmguest`, `runner.vmimage`, `runner.percall.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
-- Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
+- Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
+- Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.snakemake_args`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh`
   - `pypsa_app.backend.services.runs.compute -> runner.transports.ssh`
@@ -556,10 +558,6 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `protocols.py`: The job surface a compute backend drives, SDK-free.
 - `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, refuse the denied flags everywhere and the app-owned reserved flags at the client boundary.
 - `transport.py`: The abstract execution boundary every runner command runs through.
-- `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the per-call runtime (`runner.percall.vm`).
-- `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
-- `vmimage.py`: Guest image resolution shared by the exec host's tool runtime and runner's microVM transport, over the microsandbox SDK.
-- `vmlifecycle.py`: The VM lifecycle module, the only one under `src/runner/` calling `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
 ### src/runner/exechost
@@ -586,8 +584,6 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 - `policy.py`: The mount policy of a per-call request and the path checks enforcing it.
 - `runtime.py`: The tool-call execution runtime seam.
 - `script_run.py`: The generic script-running seam: `stream_script` streams one script's stdout line by line, handing it `input_text` as `sys.argv[1]` to read - the shape the IPython cell driver needs. The runner never inspects the script's content, so the same seam works for any model-authored script.
-- `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
-- `vmstream.py`: The per-call microVM exec event pump: draining a handle's event stream into buffers, or into a line queue under a deadline and a backlog cap.
 
 ### src/runner/plugin/snakemake_logger_plugin_pypsa_app
 
@@ -597,12 +593,25 @@ Standalone Snakemake logger plugin, turns log records into JSONL events.
 
 ### src/runner/transports
 
-Transport implementations, process execution exposed eagerly.
+Transport implementations, local files and process execution exposed eagerly.
 
-- `microvm.py`: Transport that runs each job's wrapper as a named, detached microVM.
+- `local_files.py`: Host-side files, commands and the launch window shared by local transports.
 - `process.py`: Transport that runs commands and touches files on the local machine.
 - `slurm_ssh.py`: `SlurmSshTransport`: a slurm-ssh login node as a runner `Transport`.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh login node.
+
+### src/runner/vm
+
+The microVM substrate, the one package importing `microsandbox`.
+
+- `executor.py`: The microVM call runtime: `ExecRuntime` and `Executor` over a `VmHost`.
+- `handle.py`: `Vm` and `VmExec`, the handles `VmHost` hands out.
+- `host.py`: The VM host: host checks, labels and kinds, the one slot cap, `VmHost`.
+- `image.py`: Guest image resolution and the boot probe, over the microsandbox SDK.
+- `mounts.py`: The guest env dicts, mount constructors and per-job-class mount tables.
+- `spec.py`: The one sizing table, what each of the four job classes boots.
+- `stream.py`: The microVM exec event pump, draining a `VmExec`'s events into buffers or a line queue.
+- `transport.py`: Transport that runs each job's wrapper as a named, detached microVM.
 
 ## src/recordstats
 

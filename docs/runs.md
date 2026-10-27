@@ -72,7 +72,7 @@ run job's monitor, which fails that run.
 ## Concurrency
 
 `EXEC_HOST_MAX_VMS` (`runner.exechost.settings`, default 4) caps run and call VMs together on the
-exec host, through one `VmCap` (`runner/vmlifecycle.py`; VMs carry the label `pypsa-app.kind`
+exec host, through one `VmCap` (`runner/vm/host.py`; VMs carry the label `pypsa-app.kind`
 `run` or `call`). The two surfaces handle a full cap
 differently: a tool call (`/calls/*`) waits up to `EXEC_HOST_BUSY_WAIT` (default 30 s) for a slot
 and then answers 503; the job surface answers 503 at once, which surfaces as `BackendBusyError`,

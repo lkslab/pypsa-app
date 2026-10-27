@@ -10,6 +10,7 @@ import pytest
 
 from runner import control
 from runner.errors import TransportError
+from runner.transports.local_files import LocalFiles
 from runner.transports.process import ProcessTransport
 
 JOB_ID = "job-1"
@@ -197,3 +198,9 @@ class TestIsAliveWithoutPidFile:
 class TestProbe:
     async def test_local_execution_is_healthy(self, transport):
         assert await transport.probe() is None
+
+
+def test_is_a_local_files_subclass_defining_none_of_its_names() -> None:
+    assert issubclass(ProcessTransport, LocalFiles)
+    shared = set(vars(ProcessTransport)) & set(vars(LocalFiles))
+    assert {n for n in shared if not n.startswith(("__", "_abc"))} == set()

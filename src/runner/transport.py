@@ -28,11 +28,13 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class VmSizing:
-    """What a microVM transport boots a run VM with, and the host it shares."""
+class VmHealth:
+    """What a microVM transport reports of its guest image, sizing and host."""
 
-    cpus: int
-    memory_mib: int
+    kvm_available: bool
+    image_digest: str | None
+    vm_cpus: int
+    vm_memory_mib: int
     max_vms: int
     host_memory_mib: int
 
@@ -53,12 +55,6 @@ class Transport(ABC):
     timeout or remote failures. A command that ran and exited non-zero comes
     back as a `CommandResult`, never an exception.
     """
-
-    # Overridden by the microVM transport's `start()`, once it has actually
-    # resolved and started the guest image. Every other transport reports
-    # both as `None` (see `runner.models.HealthResponse`).
-    image_digest: str | None = None
-    kvm_available: bool | None = None
 
     @abstractmethod
     async def run(
@@ -153,8 +149,8 @@ class Transport(ABC):
         """
         ...
 
-    def vm_sizing(self) -> VmSizing | None:
-        """The VM sizing this transport boots with, `None` for one without VMs."""
+    def vm_health(self) -> VmHealth | None:
+        """The `VmHealth` a VM transport reports, `None` for one without VMs."""
         return None
 
     async def target_path(self, path: str) -> str:
@@ -173,12 +169,11 @@ class Transport(ABC):
     async def start(self) -> None:  # noqa: B027 deliberately concrete, most transports need no startup
         """Prepare whatever this transport needs before it runs anything.
 
-        A no-op by default. The microVM transport resolves and loads its
-        guest image here.
+        A no-op by default, the microVM transport reattaches its VMs here.
         """
 
     async def stop(self) -> None:  # noqa: B027 deliberately concrete, see `start`
-        """Release whatever `start` acquired. A no-op by default."""
+        """Release whatever `start` acquired, a no-op by default."""
 
     async def read_pid(self, job_id: str, workdir: str) -> int | None:
         """The pid the wrapper wrote for this run, or `None` before it has.

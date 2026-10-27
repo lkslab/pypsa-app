@@ -16,7 +16,7 @@ from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.models import vm_headroom_mib
 from runner.pixi import PixiLayout
-from runner.vmhost import host_cpu_count, host_memory_mib
+from runner.vm.host import host_cpu_count, host_memory_mib
 
 _CATEGORY = "Exec host"
 _VM_CATEGORY = "VM host"

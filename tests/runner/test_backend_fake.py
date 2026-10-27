@@ -30,7 +30,7 @@ from runner.errors import (
 from runner.models import JobCreate
 from runner.pixi import PixiLayout
 from runner.plugin import plugin_files
-from runner.transport import CommandResult, VmSizing
+from runner.transport import CommandResult, VmHealth
 from tests.runner.fakes import FakeTransport
 
 WORKDIR = "/work/project"
@@ -800,36 +800,17 @@ class TestHealth:
 
         assert result.runtime == "disabled"
 
-    async def test_fills_image_digest_and_kvm_available_from_the_transport(
-        self,
-    ) -> None:
+    async def test_reports_all_six_fields_from_vm_health(self) -> None:
         transport = FakeTransport()
-        transport.image_digest = "sha256:x"
-        transport.kvm_available = True
-        backend = ShellBackend(
-            transport,
-            RunnerConfig(local_runtime="unsafe-process"),
+        transport.health_report = VmHealth(
+            kvm_available=True,
+            image_digest="sha256:x",
+            vm_cpus=4,
+            vm_memory_mib=8192,
+            max_vms=2,
+            host_memory_mib=65536,
         )
-
-        result = await backend.health()
-
-        assert result.image_digest == "sha256:x"
-        assert result.kvm_available is True
-        # No VM sizing leaves the fields None.
-        assert result.vm_cpus is None
-        assert result.vm_memory_mib is None
-        assert result.max_vms is None
-        assert result.host_memory_mib is None
-
-    async def test_transport_sizing_fills_vm_sizing_fields(self) -> None:
-        transport = FakeTransport()
-        transport.sizing = VmSizing(4, 8192, 2, 65536)
-        transport.image_digest = "sha256:x"
-        transport.kvm_available = True
-        backend = ShellBackend(
-            transport,
-            RunnerConfig(local_runtime="microvm"),
-        )
+        backend = ShellBackend(transport, RunnerConfig(local_runtime="microvm"))
 
         result = await backend.health()
 
@@ -839,6 +820,22 @@ class TestHealth:
         assert result.vm_memory_mib == 8192
         assert result.max_vms == 2
         assert result.host_memory_mib == 65536
+        assert backend.image_digest == "sha256:x"
+
+    async def test_no_vm_health_leaves_all_six_fields_none(self) -> None:
+        backend = ShellBackend(
+            FakeTransport(), RunnerConfig(local_runtime="unsafe-process")
+        )
+
+        result = await backend.health()
+
+        assert result.image_digest is None
+        assert result.kvm_available is None
+        assert result.vm_cpus is None
+        assert result.vm_memory_mib is None
+        assert result.max_vms is None
+        assert result.host_memory_mib is None
+        assert backend.image_digest is None
 
 
 class TestStartAndStop:

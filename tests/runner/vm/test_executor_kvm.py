@@ -1,16 +1,6 @@
-"""Behavioral tests for MicroVMExecutor, run against a real libkrun VM.
+"""Behavioral tests for `runner.vm.executor.MicroVMExecutor`, against a real libkrun VM.
 
-Mirrors `tests/runner/test_percall_executor.py`'s coverage of `LocalExecutor` so the
-two share the same `Executor` seam guarantees, plus the microVM-specific
-isolation guarantees (workdir visibility, the hidden app dir, no network, no
-inherited env or fds) and, for the `dryrun` job class, the shared image's own
-guarantees (PUBLIC network, the workdir still visible, `pixi` on PATH, no
-`/opt/tools`); the `tool` job class instead gets no network and the image's
-baked `/opt/tools` pixi env ahead of PATH. Every test is `kvm`-marked and
-skips on a host without a usable `/dev/kvm` and a guest image (see
-`tests/conftest.py`'s `pytest_runtest_setup`). The dedicated KVM CI job is
-where these run for real. The `microvm_runtime` fixture is defined in
-conftest.py.
+They mirror `LocalExecutor`'s `Executor` seam coverage plus the microVM isolation guarantees, and skip without a usable `/dev/kvm` and guest image.
 """
 
 import asyncio
@@ -24,6 +14,7 @@ from runner.control import APP_DIR
 from runner.errors import VmBusyError, WriteRefusedError
 from runner.percall.executor import ExecResult, stage_path
 from runner.percall.policy import MountPolicy
+from runner.vm import VmCap
 from tests.helpers.vm_env import NO_NESTED_EGRESS
 from tests.helpers.waiting import async_wait_for
 
@@ -144,8 +135,7 @@ async def test_workdir_visible_at_real_path_with_correct_ownership(
 async def test_tool_job_file_write_is_mirror_permissions_on_host(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """MIRROR host permissions. A guest write lands with the same mode a host
-    process creating the file would get (0o644 for a plain redirect)."""
+    """MIRROR host permissions, a guest write landing with the mode a host process would get."""
     executor = microvm_runtime.executor()
 
     write = await executor.run(
@@ -182,11 +172,7 @@ async def test_dryrun_job_boots_the_runner_image_and_sees_the_workdir(
 async def test_tool_job_has_the_baked_tool_stack_with_no_network(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """The tool job's `tool_env` puts /opt/tools ahead of the base guest
-    PATH, so its baked pixi env's own python resolves under it and imports
-    the scientific stack; the job still has no network (`test_no_network`
-    and `test_tool_job_has_no_network_but_dryrun_job_does` cover that
-    generally, unaffected by which python3 answers)."""
+    """The tool job's `tool_env` puts `/opt/tools` ahead of PATH, so its baked pixi python imports the scientific stack."""
     executor = microvm_runtime.executor()
 
     which = await executor.run(
@@ -208,9 +194,7 @@ async def test_tool_job_has_the_baked_tool_stack_with_no_network(
 async def test_dryrun_job_has_no_stray_python3_on_path(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """The dry-run job's `guest_env` never puts /opt/tools on PATH, so
-    nothing stray from the tool stack leaks into a project's own pixi.lock
-    resolution."""
+    """The dry-run job never puts `/opt/tools` on PATH, so nothing leaks into a project's own pixi.lock resolution."""
     executor = microvm_runtime.executor()
 
     which = await executor.run(
@@ -322,7 +306,7 @@ async def test_guest_cannot_plant_a_git_dir_before_the_clone(
         output_cap=1024,
     )
     assert result.exit_code != 0
-    # The mount point itself may get created on the host; nothing inside it may.
+    # The mount point itself may be created on the host, nothing inside it.
     git_dir = tmp_path / ".git"
     assert not git_dir.exists() or list(git_dir.iterdir()) == []
 
@@ -372,15 +356,14 @@ async def test_canary_env_var_and_stray_fds_are_not_inherited(
     )
     lines = result.stdout.splitlines()
     assert lines[0] == "0"
-    # 0/1/2 plus whatever fd the shell itself opened to list /proc/self/fd --
-    # never a double-digit fd, which would mean something host-side leaked in.
+    # Only 0/1/2 plus the shell's own listing fd, never a double-digit one.
     assert all(int(fd) < 10 for fd in lines[1:])
 
 
 async def test_full_cap_raises_busy_across_different_workdirs(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(microvm_runtime, "cap", type(microvm_runtime.cap)(1, 0.5))
+    monkeypatch.setattr(microvm_runtime.host, "cap", VmCap(1, 0.5))
     cwd_a = tmp_path / "a"
     cwd_b = tmp_path / "b"
     cwd_a.mkdir()
@@ -391,7 +374,7 @@ async def test_full_cap_raises_busy_across_different_workdirs(
         executor.run(["/bin/sh", "-c", "sleep 3"], cwd_a, timeout=10, output_cap=1024)
     )
     await async_wait_for(
-        lambda: len(microvm_runtime.cap._reserved) == 1 or None,
+        lambda: len(microvm_runtime.host.cap._reserved) == 1 or None,
         timeout=10,
         interval=0.05,
         message="task_a never claimed the slot",
@@ -431,10 +414,8 @@ async def test_same_cwd_runs_are_serialized(microvm_runtime, tmp_path: Path) -> 
 async def test_queued_same_cwd_call_holds_no_slot_while_waiting(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With one slot in total, a second call on the same workdir must queue
-    on the workdir lock and take the slot only once the first is done, not
-    hold the slot while waiting (which would make it busy out instead)."""
-    monkeypatch.setattr(microvm_runtime, "cap", type(microvm_runtime.cap)(1, 0.5))
+    """With one slot, a second call on the same workdir queues on the workdir lock instead of holding the slot and busying out."""
+    monkeypatch.setattr(microvm_runtime.host, "cap", VmCap(1, 0.5))
     executor = microvm_runtime.executor()
 
     results = await asyncio.gather(
@@ -555,7 +536,7 @@ async def test_remount_and_mount_attempts_inside_the_workdir_are_rejected(
 async def test_quota_flood_is_capped_on_the_host(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(microvm_runtime.vm, "workdir_quota_mib", 32)
+    monkeypatch.setattr(microvm_runtime.host.settings, "workdir_quota_mib", 32)
     executor = microvm_runtime.executor()
 
     result = await executor.run(
@@ -591,9 +572,7 @@ async def test_output_cap_holds_under_an_output_flood(
 async def test_readonly_record_path_is_mounted_and_readable_but_not_writable(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """A network record outside the workdir (the common case: it lives under
-    the app's own `data/networks`) is bound read-only at its real host path,
-    readable through pyarrow like the API's own record door reads it."""
+    """A network record outside the workdir is bound read-only at its real host path and readable through pyarrow."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -635,9 +614,7 @@ async def test_readonly_record_path_is_mounted_and_readable_but_not_writable(
 async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """A record promoted into `<workdir>/.pypsa-app/networks/<id>` still
-    surfaces despite the app-dir shadow, since the nested read-only bind
-    layers on top of it. The rest of `.pypsa-app` stays empty."""
+    """A record under `<workdir>/.pypsa-app/networks/<id>` still surfaces despite the app-dir shadow, the rest staying empty."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -696,11 +673,7 @@ async def test_stream_yields_lines_then_terminal_result(
 async def test_stream_slow_consumer_of_fast_exited_child_is_not_timed_out(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """Mirrors `LocalExecutor`'s same-shape regression test: a consumer
-    slower than the deadline must not see a command that already exited
-    reported as timed out just because the consumer's own pace ran past the
-    deadline; the already-queued EXITED event (and trailing stdout) is
-    drained instead."""
+    """A consumer slower than the deadline must not see an already-exited command reported as timed out."""
     executor = microvm_runtime.executor()
     items: list[str | ExecResult] = []
     async for item in executor.stream(
@@ -722,9 +695,7 @@ async def test_stream_slow_consumer_of_fast_exited_child_is_not_timed_out(
 async def test_stream_chatty_overrunning_command_times_out_within_bound(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """A command that keeps emitting output faster than `_DRAIN_TIMEOUT`
-    must not hold the drain open forever: it used to, since each event read
-    got a fresh bound instead of one absolute cutoff for the whole drain."""
+    """A command emitting faster than `DRAIN_TIMEOUT` must not hold the drain open, which needs one absolute cutoff."""
     executor = microvm_runtime.executor()
     start = time.monotonic()
     items: list[str | ExecResult] = [
@@ -756,21 +727,20 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     )
     first = await anext(gen)
     assert first == "line1"
-    assert len(microvm_runtime.cap._reserved) == 1
+    assert len(microvm_runtime.host.cap._reserved) == 1
 
     start = time.monotonic()
     await gen.aclose()
     elapsed = time.monotonic() - start
     assert elapsed < 15
     # aclosing runs the stream's finally, which destroys the VM and releases the cap slot.
-    assert not microvm_runtime.cap._reserved
+    assert not microvm_runtime.host.cap._reserved
 
 
 async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """A `stage` entry under `.pypsa-app` lands in the guest's shadow. The
-    command reads it, the host never carries it - during or after the call."""
+    """A `stage` entry under `.pypsa-app` lands in the guest's shadow, the host never carrying it during or after the call."""
     executor = microvm_runtime.executor()
     rel = stage_path(".txt")
 
@@ -800,9 +770,7 @@ async def test_write_text_lands_on_the_host_at_the_right_path(
 async def test_write_text_into_git_fails_and_the_host_file_is_unchanged(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """The read-only `.git` bind is the write policy, locking for the
-    file-tool path the guarantee that the api's later git run never executes
-    planted configuration."""
+    """The read-only `.git` bind is the write policy, so planted config never reaches the api's later git run."""
     git_dir = tmp_path / ".git"
     git_dir.mkdir()
     config = git_dir / "config"
@@ -820,8 +788,7 @@ async def test_write_text_into_git_fails_and_the_host_file_is_unchanged(
 async def test_write_text_into_the_app_dir_never_reaches_the_host(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """`.pypsa-app` is the throwaway shadow. The write lands there and
-    vanishes with the VM, so the app's own state file is untouched."""
+    """`.pypsa-app` is the throwaway shadow, so the write vanishes with the VM and the app's state file is untouched."""
     app_dir = tmp_path / APP_DIR
     app_dir.mkdir()
     project_json = app_dir / "project.json"
@@ -836,9 +803,7 @@ async def test_write_text_into_the_app_dir_never_reaches_the_host(
 async def test_workdir_readonly_refuses_workdir_writes_but_not_snakemake_dir(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """A live run's read-only workdir: a shell write fails and leaves the
-    host unchanged, while `.snakemake/` (the dry-run lock dir) stays
-    writable."""
+    """A live run's read-only workdir refuses a shell write, while `.snakemake/` stays writable."""
     executor = microvm_runtime.executor()
 
     refused = await executor.run(

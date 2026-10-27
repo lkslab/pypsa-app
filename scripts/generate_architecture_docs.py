@@ -145,7 +145,7 @@ def _open_surface(root: Path, forbidden: list[str]) -> list[str] | None:
     The parent is the shallowest forbidden module's parent package. None
     unless every other forbidden module sits at or below it, that package is
     internal and found under `src/`. A forbidden module deeper in that package
-    (`runner.percall.vm`) is a private submodule of an otherwise open child:
+    (`runner.exechost.app`) is a private submodule of an otherwise open child:
     the child stays in the surface, only the shared-parent children that are
     themselves forbidden drop out.
     """
