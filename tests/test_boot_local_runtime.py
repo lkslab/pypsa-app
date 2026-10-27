@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from pypsa_app.backend import boot
-from runner.percall.executor import ExecutorError
+from runner.errors import ExecutorError
 from tests.runner.fakes import write_fake_pixi
 
 

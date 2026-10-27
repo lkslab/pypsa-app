@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import MonitorKind, ProjectRole
-from pypsa_app.backend.policy import require
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.bundle import read_manifest, submit_bundle
 from pypsa_app.backend.services.agent.monitors import (
     arm_by_subject,
@@ -59,8 +59,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession, Report
-    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.schemas.agent import MonitorResponse
+    from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
 
@@ -162,8 +162,7 @@ async def start_session_run(  # noqa: PLR0913 - the run tool's own arguments
     args = ((snakemake_args or []) + (["--", *targets] if targets else [])) or None
     run_backend, workflow = resolve_run_target(
         db,
-        user=access.user,
-        project=access.project,
+        access=access,
         backend_name=backend,
     )
     params = RunCreateParams(

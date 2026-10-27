@@ -157,10 +157,13 @@ describe("LoginPage", () => {
   })
 
   it.each([
-    ["pending", /awaiting approval/i],
+    ["oidc_failed", /sign-in failed/i],
+    ["provisioning_disabled", /sign-ups via sso are disabled/i],
     ["email_conflict", /already exists/i],
-    ["jit_disabled", /sign-ups via sso are disabled/i],
-    ["oidc", /sign-in failed/i],
+    ["account_pending", /awaiting approval/i],
+    ["account_disabled", /your account is disabled/i],
+    ["something_new", /sign-in failed/i],
+    ["__proto__", /sign-in failed/i],
   ])("renders the inline error for ?error=%s", async (code, expected) => {
     setup([`/login?error=${code}`])
     expect(await screen.findByText(expected)).toBeInTheDocument()

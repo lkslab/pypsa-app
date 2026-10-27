@@ -17,16 +17,8 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 from runner.control import APP_DIR
-from runner.percall.errors import ExecutorError
-from runner.percall.policy import (
-    MountPolicy,
-    WriteRefusedError,
-    check_stage,
-    check_write_path,
-)
-
-# Re-exported: the seam's errors are imported from here.
-__all__ = ["ExecutorError", "WriteRefusedError"]
+from runner.errors import WorkdirReadonlyError
+from runner.percall.policy import MountPolicy, check_stage, check_write_path
 
 # "dryrun" jobs run in the runner image with network and the shared pixi
 # cache. "install" jobs do too, and may also write the shared environment
@@ -58,6 +50,10 @@ class ExecResult(BaseModel):
 
 
 class Executor(Protocol):
+    # The head of a `pixi run` argv, a host path for the local executor and a
+    # PATH lookup inside a guest.
+    pixi: str
+
     async def run(
         self,
         argv: list[str],
@@ -92,18 +88,6 @@ class Executor(Protocol):
     ) -> None: ...
 
 
-class VmBusyError(ExecutorError):
-    """Admission could not get a VM slot within the configured wait."""
-
-
-class VmStartError(ExecutorError):
-    """A VM failed to start."""
-
-
-class WorkdirReadonlyError(ExecutorError):
-    """The workdir is read-only (a run is live) and the call cannot be confined."""
-
-
 def _check_exec(stage: Mapping[str, str] | None, policy: MountPolicy) -> None:
     """Refuse a call `LocalExecutor` cannot confine, before anything spawns."""
     check_stage(stage)
@@ -124,6 +108,11 @@ def stage_path(suffix: str) -> str:
     backing emulates that with a real file it unlinks after the call.
     """
     return f"{APP_DIR}/.stage-{uuid4().hex}{suffix}"
+
+
+def _spawn_failure(argv: list[str], error: OSError) -> str:
+    """The stderr of a command the OS could not start, naming the binary."""
+    return f"could not start {argv[0]}: {error.strerror or error}"
 
 
 def workdir_lock(cwd: Path) -> asyncio.Lock:
@@ -313,6 +302,9 @@ def _staged_files(cwd: Path, stage: Mapping[str, str] | None) -> Iterator[None]:
 class LocalExecutor:
     """Runs commands as host subprocesses, serialized per working directory."""
 
+    def __init__(self, pixi_path: str = "pixi") -> None:
+        self.pixi = pixi_path
+
     async def run(
         self,
         argv: list[str],
@@ -363,7 +355,11 @@ class LocalExecutor:
         except OSError as e:
             # a missing binary is a tool result the caller reports, not a turn failure
             return ExecResult(
-                stdout="", stderr=str(e), exit_code=-1, truncated=False, timed_out=False
+                stdout="",
+                stderr=_spawn_failure(argv, e),
+                exit_code=-1,
+                truncated=False,
+                timed_out=False,
             )
         stdout_buf = bytearray()
         stderr_buf = bytearray()
@@ -456,7 +452,7 @@ class LocalExecutor:
         except OSError as e:
             yield ExecResult(
                 stdout="",
-                stderr=str(e),
+                stderr=_spawn_failure(argv, e),
                 exit_code=-1,
                 truncated=False,
                 timed_out=False,

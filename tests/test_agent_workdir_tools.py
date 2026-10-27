@@ -3,11 +3,13 @@
 import re
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
+from pypsa_app.backend import boot
 from pypsa_app.backend.agent import calls, exec_tools, tools
 from pypsa_app.backend.agent.calls import workflow_not_ready
 from pypsa_app.backend.agent.project_dir import LiveRun
@@ -38,13 +40,8 @@ from pypsa_app.backend.services.agent.results import (
 )
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
-from runner.envstore import EnvInstallError
-from runner.percall.executor import (
-    ExecResult,
-    LocalExecutor,
-    VmBusyError,
-    WriteRefusedError,
-)
+from runner.errors import EnvInstallError, VmBusyError, WriteRefusedError
+from runner.percall.executor import ExecResult, LocalExecutor
 from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
 from tests.helpers.agent import (
@@ -55,6 +52,7 @@ from tests.helpers.agent import (
     tool_names,
 )
 from tests.helpers.agent_services import Stub, stub_service
+from tests.runner.fakes import write_fake_pixi
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 LIVE_ID = "22222222-2222-2222-2222-222222222222"
@@ -468,6 +466,8 @@ PIXI_PREFIX = ["pixi", "run", "--manifest-path", MANIFEST, "--no-install"]
 class RecordingExecutor:
     """Records every run call and returns a canned success result."""
 
+    pixi = "pixi"
+
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
@@ -500,6 +500,8 @@ class RecordingExecutor:
 
 class BusyExecutor:
     """Always raises VmBusyError, simulating admission exhaustion."""
+
+    pixi = "pixi"
 
     async def run(
         self,
@@ -651,6 +653,55 @@ async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
     argv = rec.calls[0]["argv"]
     assert argv[:7] == [*PIXI_PREFIX, "snakemake", "-n"]
     assert argv == [*PIXI_PREFIX, "snakemake", "-n", "--forceall", "--cores", "8"]
+
+
+async def test_snakemake_dry_run_spawns_the_executors_pixi(deps: TurnDeps) -> None:
+    rec = RecordingExecutor()
+    rec.pixi = "/opt/pixi/bin/pixi"
+    deps.executor = rec
+
+    await tools.snakemake_impl(deps)
+
+    assert rec.calls[0]["argv"][:2] == ["/opt/pixi/bin/pixi", "run"]
+
+
+async def test_snakemake_dry_run_names_a_pixi_it_cannot_start(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `env` and `sh` resolve, a bare `pixi` does not.
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+
+    result = await tools.snakemake_impl(deps)
+
+    assert result["exit_code"] == -1
+    assert result["stderr"].startswith("could not start pixi")
+
+
+async def test_local_runtime_dry_runs_with_the_configured_pixi(
+    deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    (tmp_path / "bin").mkdir()
+    log = tmp_path / "argv.log"
+    pixi = write_fake_pixi(tmp_path / "bin", argv_log=log)
+    monkeypatch.setattr(
+        boot, "settings", SimpleNamespace(exec_active=True, pixi_path=str(pixi))
+    )
+    monkeypatch.setattr(boot, "pixi_store_dir", lambda: tmp_path / "store")
+    workdir = _project_path(deps)
+    (workdir / "pixi.lock").write_text("version: 6\n")
+    (workdir / "pixi.toml").write_text("[project]\nname = 'x'\n")
+    runtime = boot._local_runtime()
+    deps.executor = runtime.executor()
+    deps.envs = runtime.envs()
+
+    result = await tools.snakemake_impl(deps)
+
+    assert result["exit_code"] == 0, result
+    # Only a `run snakemake` call logs the manifest and the workdir it ran in.
+    logged = log.read_text().splitlines()
+    assert any(line.startswith("MANIFEST=") for line in logged)
+    assert f"PWD={workdir}" in logged
 
 
 async def test_snakemake_dry_run_merges_repeated_sticky_flags(

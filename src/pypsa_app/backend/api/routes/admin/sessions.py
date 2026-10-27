@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
     get_db,
-    require_permission,
+    require_admin,
 )
-from pypsa_app.backend.models import Permission, User
+from pypsa_app.backend.models import User
 from pypsa_app.backend.schemas.agent import AgentSessionListResponse
 from pypsa_app.backend.schemas.common import FilteredListParams
 from pypsa_app.backend.services.agent.session import (
@@ -31,7 +31,7 @@ router = APIRouter()
 def list_all_sessions(
     filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],  # noqa: ARG001 auth dependency gates the route
+    admin: Annotated[User, Depends(require_admin)],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentSessionListResponse:
     """List every assistant session (admin only), across every user and project.
 
@@ -44,7 +44,7 @@ def list_all_sessions(
 def delete_session_admin(
     session_id: UUID,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
+    admin: Annotated[User, Depends(require_admin)],
 ) -> None:
     """Delete any assistant session (admin only)."""
     admin_delete_session(db, admin, get_session_for_admin(db, session_id))

@@ -12,6 +12,9 @@ class AgentLLMSettingsResponse(BaseModel):
     has_api_key: bool
     # True when a connection resolves and at least one model is allowed.
     configured: bool
+    decision_url: str
+    # Its own key only, never the chat key it may inherit.
+    has_decision_api_key: bool
     # The model id assigned to the decision role, None while unset.
     decision_model: str | None
 
@@ -21,6 +24,8 @@ class AgentLLMSettingsUpdate(BaseModel):
     # override back to the env default.
     base_url: str | None = None
     api_key: str | None = None
+    decision_url: str | None = None
+    decision_api_key: str | None = None
     # Not validated against the endpoint's model list.
     decision_model: str | None = None
 
@@ -34,6 +39,19 @@ class AgentConnectionTestRequest(BaseModel):
 class AgentConnectionTestResult(BaseModel):
     outcome: Literal["unreachable", "key_rejected", "ok"]
     model_count: int | None
+    status_code: int | None
+    message: str | None
+
+
+class AgentDecisionTestRequest(BaseModel):
+    # A blank or missing field falls back to the saved (or env) value.
+    decision_url: str | None = None
+    decision_api_key: str | None = None
+    decision_model: str | None = None
+
+
+class AgentDecisionTestResult(BaseModel):
+    outcome: Literal["ok", "unreachable", "key_rejected", "unparseable"]
     status_code: int | None
     message: str | None
 

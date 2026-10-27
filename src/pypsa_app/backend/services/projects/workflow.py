@@ -16,8 +16,8 @@ from starlette.concurrency import run_in_threadpool
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError, ErrorCode, UnprocessableError
 from pypsa_app.backend.models import Project, ProjectRole
-from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.tasks.queue import latest_task, queue_task, task_status
@@ -35,8 +35,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.schemas.task import TaskQueuedResponse, TaskStatusResponse
+    from pypsa_app.backend.services.access.policy import Access
     from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 logger = logging.getLogger(__name__)

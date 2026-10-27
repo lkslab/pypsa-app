@@ -15,9 +15,12 @@ from sqlalchemy import update
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import AgentMessage, MessageStatus, ProjectRole
-from pypsa_app.backend.policy import require
-from pypsa_app.backend.services.agent.access import resolve_turn_access
+from pypsa_app.backend.models import AgentMessage, MessageStatus, ProjectRole, User
+from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.access.resolve import (
+    load_project_for_access,
+    resolve_access,
+)
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
 from pypsa_app.backend.services.agent.turn_input import (
     TurnInput,
@@ -69,8 +72,12 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
 
         session = row.session
         try:
-            access = resolve_turn_access(
-                db, session.user_id, session.project_id, action="turn", write=True
+            access = resolve_access(
+                db.get(User, session.user_id),
+                load_project_for_access(db, session.project_id),
+                not_found="Project not found",
+                action="turn",
+                write=True,
             )
             require(access, ProjectRole.EDITOR)
         except DomainError as e:

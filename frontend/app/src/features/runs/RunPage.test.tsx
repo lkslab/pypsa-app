@@ -182,7 +182,6 @@ function renderPage(state: Record<string, unknown> = {}, activeProjectId = PROJE
 const setup = ({
   username = "alice",
   runsEnabled = true,
-  permissions = [] as string[],
   runOverrides = {} as Partial<typeof RUN>,
   runMissing = false,
   runsList = [] as Partial<typeof RUN>[],
@@ -191,7 +190,7 @@ const setup = ({
   activeProjectId = PROJECT_ID,
 } = {}) => {
   http.route("/api/v1/version/", { ...VERSION, mode, runs_enabled: runsEnabled })
-  http.route("/api/v1/auth/me", { ...ME, username, permissions })
+  http.route("/api/v1/auth/me", { ...ME, username })
   if (runMissing) {
     http.route(`/api/v1/runs/${RUN_ID}`, { detail: "Run not found" }, 404)
   } else {

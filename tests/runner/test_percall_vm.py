@@ -6,9 +6,7 @@ and `boot_probe` live in) is replaced with an in-process fake, and the shared
 host/image helpers (`runner.vmhost.check_vm_host`, `runner.vmimage.prepare_image`)
 are monkeypatched directly rather than the lower-level pieces they wrap.
 Their own behaviour is covered by tests/runner/test_vmhost.py and
-test_vmimage.py. Still skipped entirely (via importorskip) when the `microvm`
-extra isn't installed, since `runner.percall.vm` imports microsandbox at module
-level.
+test_vmimage.py.
 """
 
 import tempfile
@@ -16,22 +14,23 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-pytest.importorskip("microsandbox")
-
 from microsandbox import ExecEventType, MicrosandboxError, PullPolicy
 
 import runner.percall.vm as vm_module
 from runner import vmlifecycle
 from runner.caching import output_cache_path
 from runner.control import APP_DIR
-from runner.percall.executor import ExecutorError, WriteRefusedError
+from runner.errors import (
+    ExecutorError,
+    RuntimeUnavailableError,
+    VmHostError,
+    VmImageError,
+    WriteRefusedError,
+)
+from runner.exechost.settings import VmSettings
 from runner.percall.policy import MountPolicy
-from runner.percall.runtime import RuntimeUnavailableError
 from runner.percall.vm import MicroVMRuntime
-from runner.settings import VmSettings
 from runner.vmguest import HostPermissions
-from runner.vmhost import VmHostError, VmImageError
 from runner.vmimage import PreparedImage
 from runner.vmlifecycle import VmCap
 from tests.helpers.git import mark_checkout
@@ -625,18 +624,6 @@ def test_install_volumes_are_exactly_the_pixi_root_read_write(tmp_path: Path) ->
     assert root.quota_mib == vm.cache_quota_mib
 
 
-def test_install_volumes_for_a_legacy_cache_dir_bind_only_that_dir(
-    tmp_path: Path,
-) -> None:
-    legacy = tmp_path / "data" / "pixi-cache"
-    vm = _vm(pixi_dir=None, pixi_cache_dir=str(legacy))
-
-    volumes = vm_module.install_volumes(vm)
-
-    assert list(volumes) == [str(legacy)]
-    assert volumes[str(legacy)].readonly is not True
-
-
 def test_every_job_class_table_binds_host_path_to_itself_with_mirror(
     tmp_path: Path,
 ) -> None:
@@ -929,8 +916,7 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_env_sto
     [call] = exec_sdk.create_calls
     assert runtime.image is not None
     assert call["image"] == f"oci:{runtime.image.ref}"
-    expected_network = fake_network.from_profiles(vm_module.NetworkProfile.PUBLIC)
-    assert call["network"] == expected_network
+    assert call["network"] == vm_module.public_network()
     assert call["env"] == vm_module.guest_env()
     assert "PIXI_CACHE_DIR" not in call["env"]
     layout = runtime.vm.pixi_layout
@@ -964,9 +950,7 @@ async def test_install_run_boots_with_public_network_install_sizing_and_the_pixi
     assert result.exit_code == 0
     [call] = exec_sdk.create_calls
     vm = runtime.vm
-    assert call["network"] == fake_network.from_profiles(
-        vm_module.NetworkProfile.PUBLIC
-    )
+    assert call["network"] == vm_module.public_network()
     assert call["cpus"] == vm.install_cpus
     assert call["memory"] == vm.install_memory_mib
     assert call["env"] == vm_module.guest_env()

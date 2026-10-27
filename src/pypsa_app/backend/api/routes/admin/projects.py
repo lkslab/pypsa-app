@@ -9,8 +9,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db, require_permission
-from pypsa_app.backend.models import Permission, User
+from pypsa_app.backend.api.deps import get_db, require_admin
+from pypsa_app.backend.models import User
 from pypsa_app.backend.schemas.common import FilteredListParams
 from pypsa_app.backend.schemas.project import AdminProjectListResponse
 from pypsa_app.backend.services.projects.project import list_all_projects_page
@@ -22,7 +22,7 @@ router = APIRouter()
 def list_all_projects(
     filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],  # noqa: ARG001 auth dependency gates the route
+    admin: Annotated[User, Depends(require_admin)],  # noqa: ARG001 auth dependency gates the route
 ) -> AdminProjectListResponse:
     """List every project (admin only), regardless of membership.
 

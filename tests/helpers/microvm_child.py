@@ -21,13 +21,14 @@ import asyncio
 import os
 import sys
 
-from runner.backend import build_backend
+from runner.backend import ShellBackend
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
+from runner.exechost.settings import VmSettings
 from runner.models import JobCreate
 from runner.percall.executor import LocalExecutor
 from runner.pixi import PixiLayout
-from runner.settings import VmSettings
+from runner.transports.microvm import MicroVMTransport
 from runner.vmlifecycle import VmCap
 
 
@@ -48,15 +49,16 @@ async def _main() -> None:
         pixi_path=f"{args.workdir}/pixi",
         cache_dir=args.cache,
         pixi=PixiLayout.from_root(args.pixi_dir),
-        vm=VmSettings(
-            image=args.image,
-            run_cpus=1,
-            run_memory_mib=1024,
-        ),
+    )
+    vm = VmSettings(
+        image=args.image,
+        pixi_dir=args.pixi_dir,
+        run_cpus=1,
+        run_memory_mib=1024,
     )
     assert config.pixi is not None
     envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
-    backend = build_backend(config, VmCap(config.max_vms, 0.0), envs)
+    backend = ShellBackend(MicroVMTransport(config, vm, VmCap(1, 0.0)), config, envs)
     await backend.start()
     await backend.create(args.job_id, JobCreate(workdir_path=args.workdir))
 

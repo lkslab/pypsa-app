@@ -13,12 +13,11 @@ from typing import TYPE_CHECKING, NamedTuple
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError
 from pypsa_app.backend.models import ProjectRole, Run, RunStatus
-from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import compute_backend_for
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
@@ -32,7 +31,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import ComputeBackendRow, User
-    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.access.policy import Access
     from pypsa_app.backend.services.runs.callback import PendingCallback
 
 logger = logging.getLogger(__name__)
@@ -161,7 +160,7 @@ def _remove_row(db: Session, run: Run) -> None:
     db.commit()
 
 
-async def delete_run(db: Session, run: Run) -> MessageResponse:
+async def _delete_run(db: Session, run: Run) -> MessageResponse:
     """Delete a run, settling it CANCELLED first if still active, then removing its
     backend job and log directory.
 
@@ -176,11 +175,16 @@ async def delete_run(db: Session, run: Run) -> MessageResponse:
     return MessageResponse(message="Run removed")
 
 
+async def delete_run(db: Session, access: Access, run: Run) -> MessageResponse:
+    """`_delete_run` for an editor of the run's project."""
+    require(access, ProjectRole.EDITOR)
+    return await _delete_run(db, run)
+
+
 async def admin_delete_run(db: Session, admin: User, run: Run) -> MessageResponse:
-    """Delete any run on an admin's behalf, auditing an override."""
-    audit_admin_delete(admin, run.project, "delete run")
+    """Delete any run on an admin's behalf; the route's access ladder audited it."""
     run_id = run.id
-    response = await delete_run(db, run)
+    response = await _delete_run(db, run)
     logger.info("Run deleted by admin: %s by %s", run_id, admin.username)
     return response
 

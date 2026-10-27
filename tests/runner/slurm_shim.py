@@ -144,6 +144,42 @@ exec "$@"
 """
 
 
+# Stands in for coreutils `timeout [--kill-after=N] DURATION cmd...`, absent on Darwin.
+_TIMEOUT_SCRIPT = """#!/bin/bash
+kill_after=0
+while [ "${1#--}" != "$1" ]; do
+    case "$1" in
+        --kill-after=*) kill_after="${1#*=}" ;;
+    esac
+    shift
+done
+duration="$1"
+shift
+marker="$(mktemp)"
+"$@" &
+pid=$!
+(
+    sleep "$duration"
+    echo fired > "$marker"
+    kill -TERM "$pid" 2>/dev/null
+    sleep "$kill_after"
+    kill -KILL "$pid" 2>/dev/null
+) >/dev/null 2>&1 &
+watchdog=$!
+wait "$pid"
+status=$?
+# Stop the subshell first, else killing its `sleep` lets it carry on and fire.
+kill -STOP "$watchdog" 2>/dev/null
+pkill -P "$watchdog" 2>/dev/null
+kill -KILL "$watchdog" 2>/dev/null
+if [ -s "$marker" ]; then
+    status=124
+fi
+rm -f "$marker"
+exit "$status"
+"""
+
+
 def _ssh_script(directory: Path) -> str:
     log_path = shlex.quote(str(directory / "calls.log"))
     return _SSH_SCRIPT.replace("__CALLS_LOG__", log_path)
@@ -168,7 +204,7 @@ def _write_executable(path: Path, content: str) -> None:
 
 
 def write_slurm_shims(directory: Path) -> Path:
-    """Write executable `ssh`, `srun`, `scancel`, `squeue` and `sinfo` into `directory`.
+    """Write executable `ssh`, `srun`, `scancel`, `squeue`, `sinfo` and `timeout` into `directory`.
 
     `ssh` (the remote command it was handed), `scancel`, `squeue` and `sinfo`
     append their argv, one call per line, to `<directory>/calls.log`.
@@ -182,6 +218,7 @@ def write_slurm_shims(directory: Path) -> Path:
     _write_executable(directory / "sinfo", _log_script("sinfo", directory))
     _write_executable(directory / "squeue", _squeue_script(directory))
     _write_executable(directory / "srun", _srun_script(directory))
+    _write_executable(directory / "timeout", _TIMEOUT_SCRIPT)
     return directory
 
 

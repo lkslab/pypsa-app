@@ -14,27 +14,33 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from runner.backend import LaunchError, build_backend
+from runner.backend import ShellBackend, build_backend
 from runner.control import Stream
 from runner.envstore import EnvRef
+from runner.errors import (
+    ExecutorError,
+    LaunchError,
+    PathOutsideRootError,
+    TransportError,
+)
 from runner.exechost.auth import UnauthorizedError, bearer_dependency
-from runner.exechost.settings import ExecHostSettings
+from runner.exechost.settings import ExecHostSettings, VmSettings
 from runner.exechost.wire import (
     ERROR_STATUS,
     STREAM_NO_RESULT,
     CallRequest,
     EnsureEnvRequest,
     ErrorBody,
-    PathOutsideRootError,
     WriteTextRequest,
     error_body,
 )
 from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
-from runner.percall.executor import ExecResult, ExecutorError
+from runner.percall.executor import ExecResult
 from runner.percall.runtime import ExecRuntime, build_runtime
+from runner.percall.vm import MicroVMRuntime
 from runner.protocols import JobSurface
-from runner.settings import VmSettings
-from runner.transport import TransportError
+from runner.transports.microvm import MicroVMTransport
+from runner.vmlifecycle import VmCap
 
 logger = logging.getLogger(__name__)
 
@@ -51,22 +57,19 @@ class ClientGoneError(Exception):
 def build_surfaces(settings: ExecHostSettings) -> tuple[JobSurface, ExecRuntime]:
     """The shell and runtime for `settings`, sharing one `VmCap` under `microvm`."""
     vm = VmSettings()
-    cap = None
-    if settings.runtime == "microvm":
-        # Lazy, `runner.vmlifecycle` imports the optional microvm extra.
-        from runner.vmlifecycle import VmCap  # noqa: PLC0415
-
-        cap = VmCap(settings.max_vms, settings.busy_wait)
     config = settings.runner_config(vm)
+    if settings.runtime == "microvm":
+        cap = VmCap(settings.max_vms, settings.busy_wait)
+        microvm = MicroVMRuntime(vm, cap)
+        shell = ShellBackend(MicroVMTransport(config, vm, cap), config, microvm.envs())
+        return shell, microvm
     runtime = build_runtime(
         settings.runtime,
-        vm,
-        cap,
         pixi=config.pixi,
         pixi_path=settings.pixi_path,
-        install_timeout=vm.install_timeout,
+        install_timeout=config.install_timeout,
     )
-    return build_backend(config, cap, runtime.envs()), runtime
+    return build_backend(config, runtime.envs()), runtime
 
 
 async def _until_disconnect[T](request: Request, awaitable: Awaitable[T]) -> T:

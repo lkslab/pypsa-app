@@ -14,21 +14,23 @@ from runner import control
 from runner.backend import (
     HEARTBEAT_STALE,
     REASON_NEVER_STARTED,
-    JobNotFoundError,
-    LaunchError,
-    LocalRunsDisabledError,
-    RunnerBusyError,
     ShellBackend,
-    WorkdirBusyError,
+    build_backend,
 )
 from runner.caching import storage_prefix_path
 from runner.config import RunnerConfig
 from runner.envstore import EnvRef
+from runner.errors import (
+    JobNotFoundError,
+    LaunchError,
+    LocalRunsDisabledError,
+    RunnerBusyError,
+    WorkdirBusyError,
+)
 from runner.models import JobCreate
 from runner.pixi import PixiLayout
 from runner.plugin import plugin_files
-from runner.settings import VmSettings
-from runner.transport import CommandResult
+from runner.transport import CommandResult, VmSizing
 from tests.runner.fakes import FakeTransport
 
 WORKDIR = "/work/project"
@@ -293,6 +295,32 @@ class TestCreate:
             )
 
         assert transport.files == {}
+
+    async def test_empty_app_dir_configfile_is_still_staged(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        source = ".pypsa-app/sessions/s1/runs/1/config.yaml"
+        transport.files[f"{WORKDIR}/{source}"] = b""
+        backend = ShellBackend(transport, _config())
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR, configfile=source))
+
+        staged = control.control_file(WORKDIR, JOB_ID, control.CONFIG_FILE)
+        assert transport.files[str(staged)] == b""
+
+    async def test_oversized_app_dir_configfile_raises_launch_error(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        source = ".pypsa-app/sessions/s1/runs/1/config.yaml"
+        transport.files[f"{WORKDIR}/{source}"] = b"x" * ((1 << 20) + 1)
+        backend = ShellBackend(transport, _config())
+
+        with pytest.raises(LaunchError, match="too large"):
+            await backend.create(
+                JOB_ID, JobCreate(workdir_path=WORKDIR, configfile=source)
+            )
 
     async def test_git_probe_failure_raises_launch_error(self) -> None:
         transport = _RecordingTransport()
@@ -787,32 +815,20 @@ class TestHealth:
 
         assert result.image_digest == "sha256:x"
         assert result.kvm_available is True
-        # unsafe-process never reports VM sizing fields, even with a
-        # transport that happens to carry image/kvm data.
+        # No VM sizing leaves the fields None.
         assert result.vm_cpus is None
         assert result.vm_memory_mib is None
         assert result.max_vms is None
         assert result.host_memory_mib is None
 
-    async def test_microvm_runtime_fills_vm_sizing_fields(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr("runner.backend.host_memory_mib", lambda: 65536)
+    async def test_transport_sizing_fills_vm_sizing_fields(self) -> None:
         transport = FakeTransport()
+        transport.sizing = VmSizing(4, 8192, 2, 65536)
         transport.image_digest = "sha256:x"
         transport.kvm_available = True
         backend = ShellBackend(
             transport,
-            RunnerConfig(
-                local_runtime="microvm",
-                max_vms=2,
-                pixi=PixiLayout.from_root("/data/pixi"),
-                vm=VmSettings(
-                    image="ghcr.io/example/runner:latest",
-                    run_cpus=4,
-                    run_memory_mib=8192,
-                ),
-            ),
+            RunnerConfig(local_runtime="microvm"),
         )
 
         result = await backend.health()
@@ -842,3 +858,84 @@ class TestStartAndStop:
         await backend.stop()
 
         assert calls == ["start", "stop"]
+
+
+class _MirrorTransport(FakeTransport):
+    """A transport whose target sees `/work` as `/mirror`."""
+
+    async def target_path(self, path: str) -> str:
+        return path.replace("/work", "/mirror", 1)
+
+
+class TestTargetPath:
+    async def test_the_default_leaves_the_wrapper_paths_alone(self) -> None:
+        transport = FakeTransport()
+        backend = ShellBackend(
+            transport, _config(pixi_path="/opt/pixi", cache_dir="/work/cache")
+        )
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        script = transport.files[_marker()].decode()
+        assert f"CTL={control.control_dir(WORKDIR, JOB_ID)}\n" in script
+        assert "/opt/pixi" in script
+        assert "/mirror" not in script
+
+    async def test_a_mirroring_transport_rewrites_ctl_pixi_and_cache(self) -> None:
+        transport = _MirrorTransport()
+        backend = ShellBackend(
+            transport, _config(pixi_path="/work/pixi", cache_dir="/work/cache")
+        )
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        script = transport.files[_marker()].decode()
+        mirrored_ctl = str(control.control_dir(WORKDIR, JOB_ID)).replace(
+            "/work", "/mirror", 1
+        )
+        assert f"CTL={mirrored_ctl}\n" in script
+        assert "/mirror/pixi " in script
+        assert "/mirror/cache" in script
+        assert "/work/" not in script
+
+    async def test_file_verbs_still_get_hub_paths(self) -> None:
+        transport = _MirrorTransport()
+        backend = ShellBackend(transport, _config())
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert _marker() in transport.files
+        assert not any(key.startswith("/mirror") for key in transport.files)
+
+
+class TestBuildBackendRefusals:
+    def test_refuses_slurm(self) -> None:
+        with pytest.raises(LaunchError, match="caller-built transport"):
+            build_backend(RunnerConfig(local_runtime="slurm"))
+
+    def test_refuses_microvm(self) -> None:
+        with pytest.raises(LaunchError, match="caller-built transport"):
+            build_backend(
+                RunnerConfig(
+                    local_runtime="microvm",
+                    pixi=PixiLayout.from_root("/p"),
+                )
+            )
+
+
+class TestReadTextIsOneCall:
+    async def test_a_sibling_scan_reads_without_a_size_probe(self) -> None:
+        sized: list[str] = []
+
+        class _Recording(FakeTransport):
+            async def file_size(self, path: str) -> int | None:
+                sized.append(path)
+                return await super().file_size(path)
+
+        transport = _Recording()
+        transport.files[_exit_path()] = b"0\n"
+        backend = ShellBackend(transport, _config())
+
+        assert await backend._read_text(_exit_path()) == "0\n"
+        assert await backend._read_text(_exit_path("nope")) is None
+        assert sized == []

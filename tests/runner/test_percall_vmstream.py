@@ -1,16 +1,13 @@
 """Unit tests for the per-call event pump in `runner.percall.vmstream`.
 
 No KVM and no VM: a fake decoded-line iterator stands in for
-`_stream_events` and a kill-counting handle for the SDK's `ExecHandle`. Gated
-on `importorskip("microsandbox")` since the module imports it eagerly.
+`_stream_events` and a kill-counting handle for the SDK's `ExecHandle`.
 """
 
 import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
-
-pytest.importorskip("microsandbox")
 
 import runner.percall.vmstream as vmstream
 

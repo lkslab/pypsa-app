@@ -6,7 +6,7 @@
 
 name: pypsa-app
 
-# The same VM_* env surface as compose.microvm.yaml (runner.settings.VmSettings),
+# The same VM_* env surface as compose.microvm.yaml (runner.exechost.settings.VmSettings),
 # over ghcr image refs instead of local tarballs.
 x-vm-env: &vm-env
   VM_IMAGE: ghcr.io/lkslab/pypsa-app-vm:${SANDBOX_TAG:?short sha of the app image}

@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from runner.control import Stream
 from runner.envstore import EnvRef, EnvSurface
+from runner.errors import TransportError
 from runner.exechost.wire import (
     STREAM_NO_RESULT,
     CallRequest,
@@ -26,7 +27,6 @@ from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResp
 from runner.percall.executor import ExecResult, JobClass
 from runner.percall.policy import MountPolicy
 from runner.percall.runtime import Runtime, RuntimeHealth
-from runner.transport import TransportError
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +73,9 @@ def _parse_line(raw: str) -> str | ExecResult | Exception:
 
 class ExecHostClient:
     """Talks to `exec-host`, surfacing every failure as a runner exception."""
+
+    # The exec host resolves pixi on its own PATH.
+    pixi = "pixi"
 
     def __init__(
         self,

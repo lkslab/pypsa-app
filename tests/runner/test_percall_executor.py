@@ -10,15 +10,17 @@ from pathlib import Path
 
 import pytest
 
-from runner.percall.executor import (
-    STREAM_LINE_CAP,
-    ExecResult,
+from runner.errors import (
     ExecutorError,
-    LocalExecutor,
     VmBusyError,
     VmStartError,
     WorkdirReadonlyError,
     WriteRefusedError,
+)
+from runner.percall.executor import (
+    STREAM_LINE_CAP,
+    ExecResult,
+    LocalExecutor,
     decode_capped,
     stage_path,
     workdir_lock,
@@ -303,8 +305,26 @@ async def test_missing_binary_is_reported_not_raised(tmp_path: Path) -> None:
 
     assert result.exit_code == -1
     assert result.stdout == ""
-    assert "definitely-not-a-real-binary" in result.stderr
+    assert result.stderr.startswith("could not start definitely-not-a-real-binary: ")
     assert result.timed_out is False
+
+
+async def test_stream_reports_a_missing_binary_as_its_terminal_result(
+    tmp_path: Path,
+) -> None:
+    executor = LocalExecutor()
+
+    items = [
+        item
+        async for item in executor.stream(
+            ["definitely-not-a-real-binary"], tmp_path, timeout=5, output_cap=1024
+        )
+    ]
+
+    (result,) = items
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == -1
+    assert result.stderr.startswith("could not start definitely-not-a-real-binary: ")
 
 
 async def test_stream_yields_lines_in_order_then_terminal_result(

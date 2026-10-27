@@ -74,6 +74,8 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.44,<2",
     # runner/percall/cell_driver.py's execution shell for report cells.
     "ipython>=9,<10",
+    # Pinned exactly: the `kvm` CI job gates every bump of this pin.
+    "microsandbox==0.7.11",
 ]
 
 [project.optional-dependencies]
@@ -86,12 +88,6 @@ server = [
     # extra) over httpx, which respx (pinned to httpx) cannot intercept.
     "authlib>=1.6,<1.8",
     "sentry-sdk[fastapi]>=2.30,<3",
-]
-
-microvm = [
-    # Pinned exactly: the KVM CI job is the only one that runs microsandbox
-    # against real hardware, so it gates every bump of this pin.
-    "microsandbox==0.6.18",
 ]
 
 dev = [
@@ -151,9 +147,8 @@ override-dependencies = [
     "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",
 ]
 exclude-newer = "7 days"
-# microsandbox 0.6.18 lands after the rolling 7-day cutoff above; pin its own
-# cutoff instead of moving the shared one for one package.
-exclude-newer-package = { microsandbox = "2026-09-15T00:00:00Z" }
+# microsandbox 0.7.11 is newer than the 7-day cutoff, so it gets its own.
+exclude-newer-package = { microsandbox = "2026-10-25T00:00:00Z" }
 
 [tool.check-wheel-contents]
 # W002: the knowledge tree ships the same card payload per model on purpose.
@@ -224,10 +219,11 @@ type = "layers"
 layers = [
     "pypsa_app.backend.api : pypsa_app.backend.agent",
     "pypsa_app.backend.services : pypsa_app.backend.tasks",
-    "pypsa_app.backend.workdir : pypsa_app.backend.schemas",
+    "pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth",
     "pypsa_app.backend.jobs : pypsa_app.backend.liveness",
     "pypsa_app.backend.database | pypsa_app.backend.models",
     "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge",
+    "pypsa_app.backend.errors",
 ]
 
 [[tool.importlinter.contracts]]
@@ -235,6 +231,7 @@ name = "lower-layers-never-see-fastapi"
 type = "forbidden"
 source_modules = [
     "pypsa_app.backend.services",
+    "pypsa_app.backend.auth",
     "pypsa_app.backend.tasks",
     "pypsa_app.backend.listing",
     "pypsa_app.backend.utils",
@@ -263,8 +260,6 @@ forbidden_modules = [
     "pypsa_app.backend.api",
     "pypsa_app.backend.workdir",
     "pypsa_app.backend.auth",
-    "pypsa_app.backend.permissions",
-    "pypsa_app.backend.policy",
     "pypsa_app.backend.settings",
     "pypsa_app.backend.database",
     "pypsa_app.backend.jobs",
@@ -288,10 +283,6 @@ forbidden_modules = [
 # Direct imports only: a route reaches the workdir package, settings and the filesystem
 # through a service.
 allow_indirect_imports = true
-ignore_imports = [
-    # OIDC reads settings directly (#287).
-    "pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings",
-]
 
 [[tool.importlinter.contracts]]
 name = "record-doors"
@@ -349,12 +340,14 @@ forbidden_modules = [
     "runner.exechost.__main__",
 ]
 # Direct imports only, the public exec-host client reaches these through the percall runtimes.
-# Only the local ComputeBackend adapter may import them.
+# Only the compute adapter and the slurm-ssh wiring in `compute` may import them.
 allow_indirect_imports = true
 ignore_imports = [
-    "pypsa_app.backend.services.runs.compute.local -> runner.backend",
-    "pypsa_app.backend.services.runs.compute.local -> runner.transport",
-    "pypsa_app.backend.services.runs.compute.local -> runner.config",
+    "pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh",
+    "pypsa_app.backend.services.runs.compute -> runner.transports.ssh",
+    "pypsa_app.backend.services.runs.compute.adapter -> runner.backend",
+    "pypsa_app.backend.services.runs.compute.adapter -> runner.config",
+    "pypsa_app.backend.services.runs.compute.adapter -> runner.transports.slurm_ssh",
 ]
 
 

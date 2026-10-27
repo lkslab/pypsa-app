@@ -37,8 +37,9 @@ repos:
     # statics is pypsa-app's own word for a component's non-time-varying
     # attributes, e.g. `statics = static_table(...)` in services/map/geo.py, not a typo
     # of statistics. bloc/blocs is the agent registry's own term for a policy
-    # bloc (e.g. the EU), not a typo of block/blocks.
-    args: ['--ignore-regex=(\b[A-Z]+\b)', "--ignore-words-list=fom,statics,bloc,blocs"]
+    # bloc (e.g. the EU), not a typo of block/blocks. unparseable is an outcome
+    # literal of the decision connection test API, not a typo of unparsable.
+    args: ['--ignore-regex=(\b[A-Z]+\b)', "--ignore-words-list=fom,statics,bloc,blocs,unparseable"]
     types_or: [python, rst, markdown]
 
     # Do YAML formatting

@@ -24,6 +24,7 @@ from tests.helpers.users import (
     add_user,
     admin_user,
     authenticate_as,
+    editor_access,
 )
 
 
@@ -329,14 +330,14 @@ def test_a_save_carrying_an_aware_current_token_wins(
 def test_is_current_treats_an_aware_token_as_the_naive_stored_value(
     db: Session, project: Project
 ) -> None:
-    report = report_service.create_report(db, project, "R", "")
+    report = report_service.create_report(db, editor_access(project), "R", "")
     aware = report.updated_at.replace(tzinfo=UTC)
 
     assert report_service.is_current(report, aware)
 
 
 def test_is_current_rejects_a_mismatched_token(db: Session, project: Project) -> None:
-    report = report_service.create_report(db, project, "R", "")
+    report = report_service.create_report(db, editor_access(project), "R", "")
     stale = report.updated_at - timedelta(seconds=1)
 
     assert not report_service.is_current(report, stale)

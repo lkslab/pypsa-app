@@ -2,7 +2,7 @@
 
 Environment variables for PyPSA App.
 
-The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable read directly by `runner.settings.VmSettings` (`VM_` prefix), shared by the exec host; `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls. Neither is set through the app's own env file.
+The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable that only the exec host reads (`VM_` prefix); `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls. Neither is set through the app's own env file.
 
 ## Application
 
@@ -70,7 +70,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `RUN_SYNC_INTERVAL` | Interval in seconds between background run-reconciliation cycles (the crash net that catches a run whose flow never got to report its own terminal status) | `10.0` | server |
-| `PIXI_PATH` | Pixi executable the local compute backend uses to run snakemake in-process. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
+| `PIXI_PATH` | Pixi executable the local compute backend and the assistant's snakemake dry run use in-process. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |
 | `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before the reconcile loop stops and fails the run | `259200` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
@@ -90,6 +90,8 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 |----------|-------------|---------|------|
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
 | `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | server |
+| `AGENT_DECISION_URL` | Endpoint of the agent's decision role, which has its own connection beside chat. Without its own key it reuses the chat key when the host matches the chat base URL's. | `https://openrouter.ai/api/alpha/decisions` | server |
+| `AGENT_DECISION_API_KEY` | API key for the decision endpoint. Falls back to the chat key when both URLs share a host. | - | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
 | `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
@@ -139,7 +141,6 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 |----------|-------------|---------|------|
 | `VM_IMAGE` | Guest image booted for every microvm job class - a snakemake dry-run, a real run, and the assistant's tool-call VM - a tarball path or a registry reference. Required wherever a microvm runtime boots any of them. | - | vm |
 | `VM_PIXI_DIR` | Absolute path to the pixi directory: `cache` holds the package cache shared across every VM, `envs` the one installed environment per lock hash. Required wherever a microvm runtime is configured. | - | vm |
-| `VM_PIXI_CACHE_DIR` | Deprecated, use VM_PIXI_DIR. | - | vm |
 | `VM_INSTALL_CPUS` | vCPUs allotted to each environment install VM. | `2` | vm |
 | `VM_INSTALL_MEMORY_MIB` | Memory in MiB allotted to each environment install VM. | `4096` | vm |
 | `VM_INSTALL_ROOTFS_MIB` | Root filesystem size in MiB for each environment install VM. | `2048` | vm |

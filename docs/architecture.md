@@ -10,15 +10,16 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `pypsa_app.backend.api : pypsa_app.backend.agent`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
-  3. `pypsa_app.backend.workdir : pypsa_app.backend.schemas`
+  3. `pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth`
   4. `pypsa_app.backend.jobs : pypsa_app.backend.liveness`
   5. `pypsa_app.backend.database | pypsa_app.backend.models`
   6. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge`
+  7. `pypsa_app.backend.errors`
 
 ### lower-layers-never-see-fastapi
 
 - Type: `forbidden`
-- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.listing`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.auth`, `pypsa_app.backend.tasks`, `pypsa_app.backend.listing`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`
 - Forbidden: `fastapi`, `pypsa_app.backend.api`
 
 ### settings-is-a-leaf
@@ -26,7 +27,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
 - Forbidden: `pypsa_app.backend.*`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workdir`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.process`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workdir`, `pypsa_app.backend.workflows`
 - Ignored imports:
   - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
@@ -34,15 +35,13 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.schemas`
-- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.workdir`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `pypsa_app.backend.database`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `fastapi`
+- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.workdir`, `pypsa_app.backend.auth`, `pypsa_app.backend.settings`, `pypsa_app.backend.database`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `fastapi`
 
 ### routes-stay-thin
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.api.routes`
 - Forbidden: `pypsa_app.backend.workdir`, `pypsa_app.backend.settings`, `pathlib`, `os`, `tempfile`
-- Ignored imports:
-  - `pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings`
 
 ### record-doors
 
@@ -75,18 +74,20 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent_contract`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vmlifecycle`, `runner.vmguest`, `runner.vmimage`, `runner.percall.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
-- Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.settings`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
 - Ignored imports:
-  - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
-  - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
-  - `pypsa_app.backend.services.runs.compute.local -> runner.config`
+  - `pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh`
+  - `pypsa_app.backend.services.runs.compute -> runner.transports.ssh`
+  - `pypsa_app.backend.services.runs.compute.adapter -> runner.backend`
+  - `pypsa_app.backend.services.runs.compute.adapter -> runner.config`
+  - `pypsa_app.backend.services.runs.compute.adapter -> runner.transports.slurm_ssh`
 
 ### agent-above-services
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.agent`
 - Forbidden: `pypsa_app.backend.database`, `pypsa_app.backend.models`, `pypsa_app.backend.auth`, `pypsa_app.backend.workdir`, `pypsa_app.backend.process`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 
 ### worker-above-backend
 
@@ -126,7 +127,6 @@ PyPSA App
 ### src/pypsa_app/backend
 
 - `__version__.py`: Package metadata from pyproject.toml
-- `audit.py`: The one logger every client-relevant security event goes through.
 - `boot.py`: The lifespan, what the process does between starting and stopping.
 - `cache.py`: Redis cache infrastructure
 - `database.py`: The engine, sessions, and the primitives that differ by dialect.
@@ -136,9 +136,6 @@ PyPSA App
 - `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.
 - `main.py`: The ASGI application factory.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
-- `permissions.py`: The instance-admin capability table.
-- `policy.py`: Project-membership policy, who can do what on a project and why.
-- `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `settings.py`: Application configuration using environment variables
 - `spa.py`: Serving the built frontend, its assets and the SPA fallback.
 
@@ -178,9 +175,12 @@ The assistant loop for pypsa-app.
 
 ### src/pypsa_app/backend/api
 
+- `cookies.py`: The session and OIDC state cookies, the HTTP face of identity.
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The exception handlers every deployment answers errors through.
+- `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `sse.py`: Response class for server-sent event streams.
+- `streaming.py`: Shared HTTP streaming helpers.
 
 ### src/pypsa_app/backend/api/routes
 
@@ -188,7 +188,7 @@ The assistant loop for pypsa-app.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
 - `charts.py`: Charts: stateless renders of an inline definition over a project's networks.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
-- `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
+- `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency; the owner gate sits in each service.
 - `project_networks.py`: A project's networks: the listing, and every read keyed by record path.
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
 - `reports.py`: Report CRUD.
@@ -205,7 +205,6 @@ Admin routes (users, projects, runs, backends, cache).
 - `backends.py`: Admin compute-backend management.
 - `cache.py`: Admin routes for inspecting and clearing the Redis cache.
 - `feedback.py`: Admin feedback listing: every rating and report, across every user.
-- `meta.py`: Admin meta endpoints (permission catalogue).
 - `projects.py`: Admin project listing (bypasses project-membership rules).
 - `runs.py`: Admin run management routes (bypasses project-membership rules).
 - `sessions.py`: Admin assistant-session management routes, bypassing session privacy.
@@ -217,10 +216,6 @@ Agent routes (chat sessions).
 
 - `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes.
 
-### src/pypsa_app/backend/api/utils
-
-- `streaming.py`: Shared HTTP streaming helpers.
-
 ### src/pypsa_app/backend/auth
 
 Authentication module
@@ -229,7 +224,6 @@ Authentication module
 - `federation.py`: JIT provisioning of a local user from a validated OIDC identity.
 - `oidc.py`: OIDC client adapter for discovery, PKCE code flow, and ID-token validation.
 - `password.py`: Argon2id password hashing for internal accounts.
-- `password_login.py`: Whether password login is offered, an auth decision over the runtime store.
 - `session.py`: Redis-based session management
 
 ### src/pypsa_app/backend/listing
@@ -244,7 +238,7 @@ Filtering, sorting and pagination for list endpoints, free of FastAPI imports.
 
 SQLAlchemy tables, their enums and the declarative base, one module per domain.
 
-- `accounts.py`: Users, roles, permissions and federated identities.
+- `accounts.py`: Users, roles and federated identities.
 - `agent.py`: Agent sessions, messages, runs, monitors, feedback and the model catalogue.
 - `base.py`: The declarative base and the column helpers every table module shares.
 - `infra.py`: The job queue, upload tasks, worker instances and runtime settings.
@@ -309,12 +303,22 @@ Backend services: the root holds only `execution.py`, the rest live in packages.
 - `settings.py`: The assistant connection and model catalogue settings, as the API reports them.
 - `version.py`: The bootstrap payload the frontend branches on.
 
+### src/pypsa_app/backend/services/access
+
+The one project-access ladder: policy, audit trail and resolution.
+
+- `audit.py`: The one logger every client-relevant security event goes through.
+- `policy.py`: Project-membership policy, who can do what on a project and why.
+- `resolve.py`: The one project-access ladder, shared by routes, the worker and admin deletes.
+
 ### src/pypsa_app/backend/services/accounts
 
 Accounts: authentication, user management and account emails.
 
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
 - `email.py`: Email notification service using SMTP.
+- `oidc_login.py`: The OIDC login as a service: begin at the IdP, complete into an active user.
+- `password_login.py`: Whether password login is offered, an auth decision over the runtime store.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 
 ### src/pypsa_app/backend/services/agent
@@ -328,7 +332,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `errors.py`: Agent-session errors shared across modules.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `history.py`: Turn a session's message log into the model's history entries.
-- `llm.py`: The instance-wide assistant connection and its curated model catalogue.
+- `llm.py`: The instance-wide assistant connections and the curated model catalogue.
 - `model_profile.py`: Generic mechanics of a bundle run's targets, verify networks and config.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
@@ -461,11 +465,8 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 `ComputeBackend` is the seam between run orchestration and where a job runs.
 
-- `local.py`: `ComputeBackend` over runner's `JobSurface`.
+- `adapter.py`: `ComputeBackend` over any `JobSurface` plus a `Mirror`.
 - `mirror.py`: `Mirror` is how a backend's workdir reaches the hub after a run.
-- `slurm_env.py`: The `slurm-ssh` backend's environment setup: pixi bootstrap and a Slurm install job.
-- `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
-- `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
 
 ### src/pypsa_app/backend/services/statistics
 
@@ -547,17 +548,17 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `config.py`: runner's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
 - `envstore.py`: One shared pixi environment per lock hash, installed once under an `flock`.
+- `errors.py`: The errors runner raises to the app and over the exec-host wire.
 - `events.py`: Parse the JSONL event stream the logger plugin writes.
 - `git.py`: Git hardening for every git call that touches a workdir.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, where its release assets are downloaded from, and the lock hash that identifies an installed environment.
 - `protocols.py`: The job surface a compute backend drives, SDK-free.
-- `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
 - `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, refuse the denied flags everywhere and the app-owned reserved flags at the client boundary.
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the per-call runtime (`runner.percall.vm`).
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
-- `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
+- `vmimage.py`: Guest image resolution shared by the exec host's tool runtime and runner's microVM transport, over the microsandbox SDK.
 - `vmlifecycle.py`: The VM lifecycle module, the only one under `src/runner/` calling `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
@@ -579,7 +580,6 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_events.py`: The events a report cell run yields, per-cell start and result then an end.
 - `cell_run.py`: Drives `cell_driver.py` through the generic `stream_script` seam.
-- `errors.py`: The base error of the executor seam, shared by the policy and the executors.
 - `executor.py`: Command execution seam for per-call execution.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.
 - `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
@@ -597,10 +597,12 @@ Standalone Snakemake logger plugin, turns log records into JSONL events.
 
 ### src/runner/transports
 
-Transport implementations, process execution exposed eagerly, microVM wired lazily behind its own optional dependency.
+Transport implementations, process execution exposed eagerly.
 
 - `microvm.py`: Transport that runs each job's wrapper as a named, detached microVM.
 - `process.py`: Transport that runs commands and touches files on the local machine.
+- `slurm_ssh.py`: `SlurmSshTransport`: a slurm-ssh login node as a runner `Transport`.
+- `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh login node.
 
 ## src/recordstats
 

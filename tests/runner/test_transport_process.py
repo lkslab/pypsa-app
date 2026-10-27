@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from runner import control
-from runner.transport import TransportError
+from runner.errors import TransportError
 from runner.transports.process import ProcessTransport
 
 JOB_ID = "job-1"

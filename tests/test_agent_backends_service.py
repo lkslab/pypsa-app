@@ -13,17 +13,22 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.errors import ConflictError, ForbiddenError, UnprocessableError
+from pypsa_app.backend.errors import (
+    ConflictError,
+    ForbiddenError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.models import ComputeBackendRow, Project
 from pypsa_app.backend.services.agent.backends import (
     add_backend,
 )
 from pypsa_app.backend.services.runs.backends_file import load_backends_file
 from pypsa_app.backend.services.runs.compute import compute_backend_for
-from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
+from pypsa_app.backend.services.runs.compute.adapter import ComputeAdapter
 from pypsa_app.backend.settings import settings
-from tests.helpers.slurm_shim import write_slurm_profile, write_slurm_shims
 from tests.helpers.users import editor_access
+from tests.runner.slurm_shim import write_slurm_profile, write_slurm_shims
 
 ACCESS = editor_access(Project(name="p"))
 
@@ -73,7 +78,7 @@ async def test_add_backend_writes_and_syncs(
     assert spec.host == "z3"
     row = _rows(db)["z3"]
     assert row.is_active is True
-    assert isinstance(compute_backend_for(row), SlurmSshComputeBackend)
+    assert isinstance(compute_backend_for(row), ComputeAdapter)
 
 
 async def test_add_backend_keeps_comments_and_existing_entries(
@@ -116,7 +121,9 @@ async def test_add_backend_refuses_with_the_ssh_error_and_writes_nothing(
     with pytest.raises(UnprocessableError) as exc:
         await add_backend(db, ACCESS, alias="z3")
 
-    assert "ssh z3 failed: Host key verification failed." == exc.value.detail
+    assert (
+        "ssh or sinfo on z3 failed: Host key verification failed." == exc.value.detail
+    )
     assert not settings.backends_file_path.exists()
     assert _rows(db) == {}
 
@@ -138,7 +145,31 @@ async def test_add_backend_refuses_when_sinfo_fails(
     with pytest.raises(UnprocessableError) as exc:
         await add_backend(db, ACCESS, alias="z3")
 
-    assert exc.value.detail == "sinfo on z3 failed: Unable to contact slurm controller"
+    assert (
+        exc.value.detail
+        == "ssh or sinfo on z3 failed: Unable to contact slurm controller"
+    )
+    assert not settings.backends_file_path.exists()
+
+
+async def test_add_backend_maps_a_profile_probe_transport_failure_to_unavailable(
+    app: FastAPI,
+    db: Session,
+    shim_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from runner.errors import TransportError
+    from runner.transports.slurm_ssh import SlurmSshTransport
+
+    async def _broken(self: SlurmSshTransport) -> None:
+        msg = "profile probe failed"
+        raise TransportError(msg)
+
+    monkeypatch.setattr(SlurmSshTransport, "resolve_profile", _broken)
+
+    with pytest.raises(UnavailableError, match="profile probe failed"):
+        await add_backend(db, ACCESS, alias="z3")
+
     assert not settings.backends_file_path.exists()
 
 

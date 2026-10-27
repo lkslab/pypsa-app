@@ -403,9 +403,9 @@ class Settings(BaseSettings):
     pixi_path: str = Field(
         default="pixi",
         description=(
-            "Pixi executable the local compute backend uses to run snakemake "
-            "in-process. A bare name is resolved via PATH; a full path "
-            "bypasses PATH lookup."
+            "Pixi executable the local compute backend and the assistant's "
+            "snakemake dry run use in-process. A bare name is resolved via "
+            "PATH; a full path bypasses PATH lookup."
         ),
         json_schema_extra={"category": "Runs"},
     )
@@ -514,6 +514,23 @@ class Settings(BaseSettings):
             "OpenAI-compatible API base URL. OpenRouter by default, which "
             "reaches every provider through one key. "
             "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
+        ),
+        json_schema_extra={"server_only": True, "category": "Agent"},
+    )
+    agent_decision_url: str = Field(
+        default="https://openrouter.ai/api/alpha/decisions",
+        description=(
+            "Endpoint of the agent's decision role, which has its own "
+            "connection beside chat. Without its own key it reuses the chat "
+            "key when the host matches the chat base URL's."
+        ),
+        json_schema_extra={"server_only": True, "category": "Agent"},
+    )
+    agent_decision_api_key: str | None = Field(
+        default=None,
+        description=(
+            "API key for the decision endpoint. Falls back to the chat key "
+            "when both URLs share a host."
         ),
         json_schema_extra={"server_only": True, "category": "Agent"},
     )

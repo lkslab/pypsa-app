@@ -35,7 +35,6 @@ const user = (id: string, username: string): UserResponse => ({
   email: `${username}@example.org`,
   role: "member",
   status: "active",
-  permissions: [],
   created_at: "2026-01-01T00:00:00Z",
   last_login: null,
 })

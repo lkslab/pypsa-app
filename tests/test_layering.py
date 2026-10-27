@@ -86,7 +86,7 @@ _ROUTES_ROOT = "pypsa_app.backend.api.routes"
 
 
 def test_routes_never_import_other_route_modules() -> None:
-    """A route delegates to a service or a shared `api/utils/` helper, never to
+    """A route delegates to a service or a shared `api/` helper, never to
     another route module. `__init__.py` aggregators, which wire sub-routers
     into one `router`, are the one sanctioned exception.
     """
@@ -454,13 +454,17 @@ def test_backend_layer_contracts_are_declared() -> None:
     assert contracts["backend-layers"]["layers"] == [
         "pypsa_app.backend.api : pypsa_app.backend.agent",
         "pypsa_app.backend.services : pypsa_app.backend.tasks",
-        "pypsa_app.backend.workdir : pypsa_app.backend.schemas",
+        (
+            "pypsa_app.backend.workdir : pypsa_app.backend.schemas"
+            " : pypsa_app.backend.auth"
+        ),
         "pypsa_app.backend.jobs : pypsa_app.backend.liveness",
         "pypsa_app.backend.database | pypsa_app.backend.models",
         (
             "pypsa_app.backend.observability : pypsa_app.backend.process"
             " : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge"
         ),
+        "pypsa_app.backend.errors",
     ]
     assert contracts["service-domains"]["layers"] == [
         "projects | map",
@@ -474,8 +478,6 @@ def test_backend_layer_contracts_are_declared() -> None:
         "pypsa_app.backend.api",
         "pypsa_app.backend.workdir",
         "pypsa_app.backend.auth",
-        "pypsa_app.backend.permissions",
-        "pypsa_app.backend.policy",
         "pypsa_app.backend.settings",
         "pypsa_app.backend.database",
         "pypsa_app.backend.jobs",
@@ -484,3 +486,4 @@ def test_backend_layer_contracts_are_declared() -> None:
     }
     fastapi_free = set(contracts["lower-layers-never-see-fastapi"]["source_modules"])
     assert "pypsa_app.backend.listing" in fastapi_free
+    assert "pypsa_app.backend.auth" in fastapi_free

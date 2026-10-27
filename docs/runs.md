@@ -46,7 +46,7 @@ without the container running as root or gaining capabilities. It refuses to boo
 
 ## Pixi store
 
-The `microvm` runtime keeps one pixi directory, `VM_PIXI_DIR` (`runner.settings.VmSettings`, plus
+The `microvm` runtime keeps one pixi directory, `VM_PIXI_DIR` (`runner.exechost.settings.VmSettings`, plus
 the optional `VM_DOWNLOAD_CACHE_DIR`), with two parts: `cache/`, the package cache, and `envs/`,
 one installed environment per lock hash. It points the `exec-host` container, the only one that
 holds it, at the host-side `data-exec/runner/pixi` bind mount. `data-exec/` (guest image and
@@ -62,10 +62,6 @@ for that install instead of repeating it. Waiters poll every 2 s and give up aft
 crashed install never blocks the hash, and the lock file stays in place. Once the environment is
 ready the store deletes the project's own `.pixi`. A cold cache measured 48x slower installing a
 workflow's conda env than a warm one.
-
-`VM_PIXI_CACHE_DIR` is deprecated. The app still reads it for one release and logs a warning;
-the store then nests inside it at `<VM_PIXI_CACHE_DIR>/envs`, so the install VM's read-write
-bind never covers the cache dir's parent. Set `VM_PIXI_DIR` instead.
 
 microsandbox keeps no state outside the `exec-host` container (`/home/appuser/.microsandbox`), so
 restarting the `exec-host` container ends every run and call VM (an in-container process restart, the
@@ -109,10 +105,11 @@ is one claimed `run` job. The worker spawns a child process (`python -m pypsa_ap
 for it, which loads the run row by id and executes four steps (prepare, launch, monitor,
 finalize) over an async `ComputeBackend` protocol (`services/runs/compute/`) whose vocabulary is
 runner's own pydantic models. The child runs the job under `asyncio.run`; SIGTERM cancels its task,
-which the job turns into `WorkerStopping`. `LocalComputeBackend` is an async adapter over a job surface and a mirror. In server mode the
+which the job turns into `WorkerStopping`. `ComputeAdapter` is the one async adapter over a job surface and a mirror. In server mode the
 surface is an `ExecHostClient`, so the run executes on the `exec-host` process (`PUT/GET/POST/DELETE
-/jobs/{id}`); in local mode it is an in-process `ShellBackend` over `ProcessTransport`. The slurm
-adapter conforms through `asyncio.to_thread`. The worker child's adapter does the run's calls. The
+/jobs/{id}`); in local mode it is an in-process `ShellBackend` over `ProcessTransport`, and a
+slurm-ssh backend is a `ShellBackend` over `SlurmSshTransport`. The runner has three transports
+(process, microVM, slurm-ssh) under that one `ShellBackend`. The worker child's adapter does the run's calls. The
 api builds a fresh adapter per call through `compute_backend_for(row)` to cancel, delete a run, and
 for the stuck sweep.
 
@@ -137,7 +134,7 @@ contract that the plugin and the backend share. A header with another schema ver
 telemetry for that run and marks it `telemetry_missing` while the run finishes on its exit code, and
 the parser logs and skips a single invalid line. The local backends resolve the environment through
 the store before the probe (an install failure ends the run with its own install reason), runs and
-dry runs use the store manifest with `--no-install`, slurm-ssh installs through its setup fragment,
+dry runs use the store manifest with `--no-install`, slurm-ssh resolves it in the remote env store,
 and every `pixi run` in the wrapper is `--no-install`, so nothing after the install step mutates the
 environment.
 

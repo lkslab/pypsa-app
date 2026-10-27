@@ -1,6 +1,6 @@
 """How a run executes in local mode, end to end through the real seam.
 
-`LocalComputeBackend` wraps a genuine `ShellBackend` over `ProcessTransport`, a real
+`ComputeAdapter` wraps a genuine `ShellBackend` over `ProcessTransport`, a real
 detached subprocess with only `pixi` faked (`tests/runner/fakes.py`'s
 `write_fake_pixi`). `POST /runs/` inserts the run and its job, and `drain_jobs` executes
 the job in-process the way the worker child does. Scripted cases (retries, transient
@@ -32,7 +32,7 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.runs import storage
-from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
+from pypsa_app.backend.services.runs.compute.adapter import ComputeAdapter
 from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.workdir.paths import project_dir, snakemake_cache_dir
@@ -170,16 +170,14 @@ def test_local_run_completes_end_to_end_through_the_api(
     route: the app-side console log holds its lines, and its events land as
     ``run_jobs`` rows. The pull-back runs while the row is still RUNNING."""
     seen_at_collect: list[RunStatus] = []
-    real_collect = LocalComputeBackend.collect
+    real_collect = ComputeAdapter.collect
 
-    async def _spy_collect(
-        self: LocalComputeBackend, job_id: str, *args: object
-    ) -> object:
+    async def _spy_collect(self: ComputeAdapter, job_id: str, *args: object) -> object:
         with new_session() as peek:
             seen_at_collect.append(peek.get(Run, uuid.UUID(job_id)).status)
         return await real_collect(self, job_id, *args)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(LocalComputeBackend, "collect", _spy_collect)
+    monkeypatch.setattr(ComputeAdapter, "collect", _spy_collect)
     write_fake_pixi(
         pixi_bin,
         lines=["snakemake starting", "snakemake done"],

@@ -45,13 +45,13 @@ COPY pyproject.toml uv.lock README.md ./
 ARG SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP
 RUN : "${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP:?required build arg, compute it on the host}" \
     && export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --extra microvm --no-dev --no-install-project
+    && uv sync --frozen --extra server --no-dev --no-install-project
 
 COPY src/ src/
 COPY MANIFEST.in ./
 
 RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --extra microvm --no-dev
+    && uv sync --frozen --extra server --no-dev
 
 # Stage 3: Runtime stage (pypsa-app backend)
 FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS backend
@@ -138,7 +138,7 @@ RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
 # The assistant's tool-call jobs' own interpreter and scientific stack,
 # resolved once from docker/guest/tools/pixi.lock (pinned to the same
 # PIXI_VERSION above) so the build never re-solves. World-readable: the guest
-# uid mirrors the host caller (`runner.vmlaunch.create_vm`), never this
+# uid mirrors the host caller (`runner.vmlifecycle.create_vm`), never this
 # stage's own `appuser`. Pixi's own package cache is cleaned in the same
 # layer so it never bloats the image.
 COPY docker/guest/tools/ /opt/tools/

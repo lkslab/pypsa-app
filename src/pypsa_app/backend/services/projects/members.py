@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import joinedload
 
-from pypsa_app.backend.audit import audit_event
 from pypsa_app.backend.errors import ConflictError, NotFoundError
 from pypsa_app.backend.models import (
     Project,
@@ -22,19 +21,22 @@ from pypsa_app.backend.models import (
     User,
     UserStatus,
 )
-from pypsa_app.backend.policy import ROLE_RANK
 from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.project import (
     MemberLookupResponse,
     ProjectMemberListResponse,
     ProjectMemberResponse,
 )
+from pypsa_app.backend.services.access.audit import audit_event
+from pypsa_app.backend.services.access.policy import ROLE_RANK, require
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     from uuid import UUID
 
     from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.services.access.policy import Access
 
 # Below this length, lookup only matches a query exactly, no substring scan.
 _MIN_AUTOCOMPLETE_QUERY_LEN = 2
@@ -86,7 +88,7 @@ def list_members(db: Session, project: Project) -> ProjectMemberListResponse:
 
 
 def add_member(
-    db: Session, project: Project, *, user_id: UUID, role: ProjectRole, actor: User
+    db: Session, access: Access, *, user_id: UUID, role: ProjectRole
 ) -> ProjectMemberResponse:
     """Add a user to a project at ``role``.
 
@@ -94,6 +96,8 @@ def add_member(
     of whether they can currently sign in; that gates at request time, not
     here.
     """
+    require(access, ProjectRole.OWNER)
+    project = access.project
     user = db.get(User, user_id)
     if user is None:
         msg = "User not found"
@@ -109,7 +113,7 @@ def add_member(
 
     audit_event(
         "member.added",
-        actor=actor,
+        actor=access.user,
         project=project,
         subject_id=str(user_id),
         role=role.value,
@@ -118,13 +122,15 @@ def add_member(
 
 
 def change_role(
-    db: Session, project: Project, *, user_id: UUID, role: ProjectRole, actor: User
+    db: Session, access: Access, *, user_id: UUID, role: ProjectRole
 ) -> ProjectMemberResponse:
     """Change an existing member's role.
 
     Refuses to demote a project's only owner. An owner may change their own
     role, subject to the same last-owner rule.
     """
+    require(access, ProjectRole.OWNER)
+    project = access.project
     member = _get_member(db, project, user_id)
     if member is None:
         msg = "Not a member"
@@ -145,7 +151,7 @@ def change_role(
 
     audit_event(
         "member.role_changed",
-        actor=actor,
+        actor=access.user,
         project=project,
         subject_id=str(user_id),
         role=role.value,
@@ -154,9 +160,11 @@ def change_role(
     return member_response(member)
 
 
-def remove_member(db: Session, project: Project, *, user_id: UUID, actor: User) -> None:
+def remove_member(db: Session, access: Access, *, user_id: UUID) -> None:
     """Remove a member. An owner may remove themselves, subject to the same
     last-owner rule as everyone else."""
+    require(access, ProjectRole.OWNER)
+    project = access.project
     member = _get_member(db, project, user_id)
     if member is None:
         msg = "Not a member"
@@ -171,15 +179,16 @@ def remove_member(db: Session, project: Project, *, user_id: UUID, actor: User) 
 
     audit_event(
         "member.removed",
-        actor=actor,
+        actor=access.user,
         project=project,
         subject_id=str(user_id),
         role=role.value,
     )
 
 
-def lookup_users(db: Session, q: str) -> MemberLookupResponse:
+def lookup_users(db: Session, access: Access, q: str) -> MemberLookupResponse:
     """Active users an owner can add, matched by username or email, capped at 10."""
+    require(access, ProjectRole.OWNER)
     q = q.strip()
     if not q:
         return MemberLookupResponse(data=[])

@@ -335,31 +335,101 @@ def test_build_turn_input_roles_carry_only_chat_without_a_decision_model(
     assert role_config(request.roles, "title") == request.roles["chat"]
 
 
-def test_build_turn_input_roles_add_the_decision_model_on_the_connection(
+def _decision_role(db: Session, monkeypatch: pytest.MonkeyPatch, **saved: str):
+    """The decision role of a seeded turn after saving the given settings keys."""
+    _ready_model(db, monkeypatch)
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
+    for key, value in saved.items():
+        runtime_settings.set_value(db, getattr(runtime_settings, key), value)
+    return _build(db, seed_turn(db)).roles["decision"]
+
+
+def test_build_turn_input_decision_role_defaults_to_the_decisions_url(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decision = _decision_role(db, monkeypatch)
+
+    assert decision.kind == "decision"
+    assert decision.model == "jev/decide"
+    assert decision.base_url == settings.agent_decision_url
+    assert decision.base_url == "https://openrouter.ai/api/alpha/decisions"
+
+
+def test_build_turn_input_decision_role_reuses_the_chat_key_on_the_chat_host(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decision = _decision_role(
+        db,
+        monkeypatch,
+        KEY_BASE_URL="http://a/v1",
+        KEY_DECISION_URL="http://a/alpha/decisions",
+    )
+
+    assert decision.base_url == "http://a/alpha/decisions"
+    assert decision.api_key == "sk-test"
+
+
+def test_build_turn_input_decision_role_has_no_key_on_another_host(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decision = _decision_role(
+        db,
+        monkeypatch,
+        KEY_BASE_URL="http://a/v1",
+        KEY_DECISION_URL="http://b/alpha/decisions",
+    )
+
+    assert decision.api_key is None
+
+
+def test_build_turn_input_decision_role_prefers_its_own_key(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decision = _decision_role(
+        db,
+        monkeypatch,
+        KEY_BASE_URL="http://a/v1",
+        KEY_DECISION_URL="http://b/alpha/decisions",
+        KEY_DECISION_API_KEY="sk-decide",
+    )
+
+    assert decision.api_key == "sk-decide"
+
+
+def test_build_turn_input_roles_drop_decision_for_an_empty_model(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _ready_model(db, monkeypatch)
-    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "")
 
     request = _build(db, seed_turn(db))
 
-    decision = request.roles["decision"]
-    assert decision.kind == "decision"
-    assert decision.model == "jev/decide"
-    assert decision.api_key == "sk-test"
-    assert decision.base_url == request.roles["chat"].base_url
+    assert list(request.roles) == ["chat"]
+    assert role_config(request.roles, "decision") == request.roles["chat"]
 
 
-def test_save_connection_clears_the_decision_model_on_a_base_url_change(
+def test_save_connection_keeps_the_decision_model_on_a_chat_base_url_change(
     db: Session,
 ) -> None:
     runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, "http://a/v1")
     runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
 
     llm.save_connection(db, {"api_key": "k"})
+    llm.save_connection(db, {"base_url": "http://b/v1"})
+
     assert llm.decision_model(db) == "jev/decide"
 
-    llm.save_connection(db, {"base_url": "http://b/v1"})
+
+def test_save_connection_clears_the_decision_model_on_a_decision_url_change(
+    db: Session,
+) -> None:
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_URL, "http://a/d")
+    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
+
+    llm.save_connection(db, {"decision_api_key": "k"})
+    assert llm.decision_model(db) == "jev/decide"
+
+    llm.save_connection(db, {"decision_url": "http://b/d"})
     assert llm.decision_model(db) is None
 
 
@@ -517,8 +587,8 @@ def test_build_turn_input_defaults_to_no_skills(
     assert _build(db, seed_turn(db)).skills == ()
 
 
-def test_jev_timeout_leaves_headroom_inside_the_title_budget() -> None:
-    from pypsa_app.backend.agent.decide import JEV_TIMEOUT_SECONDS
+def test_decision_timeout_leaves_headroom_inside_the_title_budget() -> None:
+    from pypsa_app.backend.agent.decide import DECISION_TIMEOUT_SECONDS
     from pypsa_app.backend.agent.turn_job import TITLE_TIMEOUT
 
-    assert JEV_TIMEOUT_SECONDS < TITLE_TIMEOUT / 2
+    assert DECISION_TIMEOUT_SECONDS < TITLE_TIMEOUT / 2

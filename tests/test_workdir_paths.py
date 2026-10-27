@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.models import Project
+from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.services.networks.store import convert_project_source
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.settings import settings
@@ -40,6 +40,7 @@ from pypsa_app.backend.workdir.paths import (
 )
 from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from tests.helpers.git import mark_checkout
+from tests.helpers.users import editor_access
 from tests.helpers.workdir import (
     put_file,
 )
@@ -280,7 +281,7 @@ async def test_cascade_delete_removes_the_workdir(nc_workdir_env) -> None:
     db.commit()
     workdir = project_dir(project)
 
-    await delete_project_cascade(project, db)
+    await delete_project_cascade(db, editor_access(project, role=ProjectRole.OWNER))
 
     assert not workdir.exists()
 
@@ -311,7 +312,7 @@ async def test_cascade_delete_keeps_a_registered_directory(
     db.commit()
     owned = Path(project.path)
 
-    await delete_project_cascade(project, db)
+    await delete_project_cascade(db, editor_access(project, role=ProjectRole.OWNER))
 
     assert owned.is_dir()  # noqa: ASYNC240 single cheap local-FS stat
     assert source.exists()

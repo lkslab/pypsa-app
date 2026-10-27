@@ -5,10 +5,12 @@ from __future__ import annotations
 import posixpath
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.schemas.project import (
     WorkdirEntryResponse,
     WorkdirListingResponse,
 )
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.runs.live import require_workdir_writable
 from pypsa_app.backend.utils.uploads import max_upload_bytes
 from pypsa_app.backend.workdir.tree import (
@@ -24,6 +26,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
+    from pypsa_app.backend.services.access.policy import Access
     from pypsa_app.backend.workdir.tree import WorkdirEntry
 
 
@@ -48,9 +51,11 @@ def workdir_file(project: Project, path: str) -> Path:
 
 
 def upload_workdir_file(
-    db: Session, project: Project, path: str, chunks: Iterable[bytes]
+    db: Session, access: Access, path: str, chunks: Iterable[bytes]
 ) -> WorkdirEntryResponse:
     """Stream `chunks` to the workdir-relative `path` under the upload size limit."""
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     require_workdir_writable(db, project)
     entry = write_workdir_file(project, path, chunks, max_upload_bytes())
     return _entry_response(entry)

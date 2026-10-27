@@ -23,6 +23,7 @@ from authlib.integrations.httpx_client import OAuth2Client
 from authlib.jose import JoseError, jwt
 
 from pypsa_app.backend.auth.session import get_session_store
+from pypsa_app.backend.errors import ErrorCode, UnprocessableError
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -52,8 +53,10 @@ class OIDCIdentity:
     name: str | None
 
 
-class OIDCError(Exception):
+class OIDCError(UnprocessableError):
     """A client-safe OIDC login failure. One message, no URLs or token material."""
+
+    code = ErrorCode.OIDC_FAILED
 
 
 class OIDCClient:

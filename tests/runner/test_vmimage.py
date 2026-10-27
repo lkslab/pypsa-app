@@ -1,23 +1,17 @@
 """Unit tests for `prepare_image`, the microsandbox SDK monkeypatched.
 
-`vmimage.py` imports `microsandbox` lazily inside `prepare_image` itself (the
-Global Constraint keeping the SDK out of a local-mode install), so these
-tests patch `microsandbox.Image` directly rather than a module-level binding
-in `vmimage.py`. Still gated on `pytest.importorskip("microsandbox")` since
-they exercise the real SDK types (`PullPolicy`, `MicrosandboxError`).
+These tests patch `runner.vmimage.Image` and exercise the real SDK types
+(`PullPolicy`, `MicrosandboxError`).
 """
 
 from pathlib import Path
 from typing import Any
 
 import pytest
-
-pytest.importorskip("microsandbox")
-
-import microsandbox
 from microsandbox import ImageNotFoundError, MicrosandboxError, PullPolicy
 
-from runner.vmhost import VmImageError
+from runner import vmimage
+from runner.errors import VmImageError
 from runner.vmimage import PreparedImage, prepare_image
 
 _LOADED_TAG = "pypsa-app-vm:loaded"
@@ -68,7 +62,7 @@ class _FailingLoadImage(_FakeImage):
 
 def _patch_image(monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> _FakeImage:
     fake_image = _FakeImage(**kwargs)
-    monkeypatch.setattr(microsandbox, "Image", fake_image)
+    monkeypatch.setattr(vmimage, "Image", fake_image)
     return fake_image
 
 
@@ -108,7 +102,7 @@ async def test_sdk_error_on_load_raises_vm_image_error_naming_the_setting(
 ) -> None:
     tarball = tmp_path / "guest.tar"
     tarball.write_bytes(b"not a real tarball")
-    monkeypatch.setattr(microsandbox, "Image", _FailingLoadImage())
+    monkeypatch.setattr(vmimage, "Image", _FailingLoadImage())
 
     with pytest.raises(
         VmImageError,

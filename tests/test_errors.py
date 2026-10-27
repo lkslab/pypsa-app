@@ -12,6 +12,11 @@ import pytest
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from pypsa_app.backend.auth.federation import (
+    EmailConflictError,
+    ProvisioningDisabledError,
+)
+from pypsa_app.backend.auth.oidc import OIDCError
 from pypsa_app.backend.errors import (
     KINDS,
     ConflictError,
@@ -186,13 +191,16 @@ def test_every_survivor_has_a_string_detail() -> None:
     }
 
 
-def test_the_error_code_has_exactly_the_five_members() -> None:
+def test_the_error_code_has_exactly_the_eight_members() -> None:
     assert {c.name for c in ErrorCode} == {
         "ACCOUNT_PENDING",
         "ACCOUNT_DISABLED",
         "WORKFLOW_READY",
         "WORKFLOW_NOT_READY",
         "REPORT_CONFLICT",
+        "OIDC_FAILED",
+        "PROVISIONING_DISABLED",
+        "EMAIL_CONFLICT",
     }
 
 
@@ -251,4 +259,34 @@ def test_the_error_class_tree_is_the_nine_kinds_plus_the_survivors() -> None:
         "ReportSaveConflictError",
         "AccountPendingError",
         "AccountDisabledError",
+        "OIDCError",
+        "ProvisioningDisabledError",
+        "EmailConflictError",
     }
+
+
+@pytest.mark.parametrize(
+    ("exc", "code", "detail"),
+    [
+        (
+            OIDCError("Could not reach it."),
+            ErrorCode.OIDC_FAILED,
+            "Could not reach it.",
+        ),
+        (
+            ProvisioningDisabledError(),
+            ErrorCode.PROVISIONING_DISABLED,
+            "Sign-ups via SSO are disabled.",
+        ),
+        (
+            EmailConflictError(),
+            ErrorCode.EMAIL_CONFLICT,
+            "An account with this email already exists.",
+        ),
+    ],
+)
+def test_oidc_errors_render_detail_and_code(
+    exc: UnprocessableError, code: ErrorCode, detail: str
+) -> None:
+    assert exc.status_code == 422
+    assert exc.body() == {"detail": detail, "code": code}

@@ -3,10 +3,10 @@
 Each test builds a fresh git checkout and a fake `pixi`
 (`tests.runner.fakes.write_fake_pixi`), then drives the same
 `ComputeBackend` surface through whichever adapter the `kind` fixture
-parametrizes: `LocalComputeBackend` over a real in-process
+parametrizes: `ComputeAdapter` over a real in-process
 `ShellBackend`/`ProcessTransport` (`local`), the same over an `ExecHostClient`
 and the exec-host app on an ASGI transport (`http`, and `microvm` in the KVM
-job), or `SlurmSshComputeBackend` over shimmed `ssh`/`rsync` binaries.
+job), or `ComputeAdapter` over a `SlurmSshTransport` and shimmed `ssh`/`rsync` binaries.
 Anything that passes for one adapter and not the
 other is a compliance gap in that adapter, not a test bug.
 """
@@ -23,25 +23,29 @@ import pytest
 
 from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
-from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
-from pypsa_app.backend.services.runs.compute.slurm_env import pixi_binary_path
-from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
-from pypsa_app.backend.services.runs.compute.ssh import SshSession
-from runner.backend import ShellBackend, build_backend
+from pypsa_app.backend.services.runs.compute import slurm_transport
+from pypsa_app.backend.services.runs.compute.adapter import (
+    ComputeAdapter,
+    slurm_backend,
+)
+from runner.backend import ShellBackend
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
 from runner.events import parse_events
+from runner.exechost.settings import VmSettings
 from runner.models import JobCreate
 from runner.percall.executor import LocalExecutor
 from runner.percall.runtime import ProcessRuntime
 from runner.pixi import PixiLayout
-from runner.settings import VmSettings
+from runner.transports.microvm import MicroVMTransport
 from runner.transports.process import ProcessTransport
+from runner.transports.slurm_ssh import SlurmSshTransport
+from runner.vmlifecycle import VmCap
 from tests.helpers.events import progress
 from tests.helpers.exec_host_asgi import exec_host_over_asgi, exec_host_settings
 from tests.helpers.git import git
-from tests.helpers.slurm_shim import write_slurm_profile, write_slurm_shims
 from tests.runner.fakes import write_fake_pixi
+from tests.runner.slurm_shim import write_slurm_profile, write_slurm_shims
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -50,6 +54,7 @@ if TYPE_CHECKING:
     from runner.models import JobStatusResponse
 
 JOB_ID = "job-1"
+MICROVM_LAUNCH_TIMEOUT = 60.0
 
 
 def _init_git_repo(path: Path) -> None:
@@ -105,31 +110,28 @@ def _build_slurm_backend(
         known_hosts=str(known_hosts),
         remote_root=str(tmp_path / "remote"),
     )
-    session = SshSession(spec, tmp_path / "ssh")
-    return SlurmSshComputeBackend(spec, session)
+    return slurm_backend(slurm_transport(spec), spec)
 
 
 def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend:
-    from runner.vmlifecycle import VmCap
-
-    pixi_cache_dir = tmp_path / "pixi-cache"
-    pixi_cache_dir.mkdir(exist_ok=True)
+    pixi_dir = tmp_path / "pixi-dir"
+    pixi_dir.mkdir(exist_ok=True)
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=str(pixi),
         cache_dir=str(tmp_path / "cache"),
-        launch_timeout=60.0,
-        max_vms=2,
-        pixi=PixiLayout.from_legacy_cache(str(pixi_cache_dir)),
-        vm=VmSettings(
-            image=guest_image,
-            run_cpus=1,
-            run_memory_mib=1024,
-        ),
+        launch_timeout=MICROVM_LAUNCH_TIMEOUT,
+        pixi=PixiLayout.from_root(str(pixi_dir)),
+    )
+    vm = VmSettings(
+        image=guest_image,
+        pixi_dir=str(pixi_dir),
+        run_cpus=1,
+        run_memory_mib=1024,
     )
     assert config.pixi is not None
     envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
-    return build_backend(config, VmCap(2, 0), envs)
+    return ShellBackend(MicroVMTransport(config, vm, VmCap(2, 0)), config, envs)
 
 
 @pytest.fixture
@@ -142,7 +144,7 @@ async def make_backend(
     teardowns: list[Callable[[], Awaitable[None]]] = []
 
     async def _http_backend(shell: ShellBackend) -> ComputeBackend:
-        """`LocalComputeBackend` over the exec-host app."""
+        """`ComputeAdapter` over the exec-host app."""
         host = exec_host_over_asgi(
             shell,
             ProcessRuntime(),
@@ -155,11 +157,11 @@ async def make_backend(
             await host.__aexit__(None, None, None)
 
         teardowns.append(_teardown)
-        return LocalComputeBackend(client)
+        return ComputeAdapter(client)
 
     async def _make(**pixi_kwargs: object) -> ComputeBackend:
         if kind == "slurm":
-            pixi_dir = Path(pixi_binary_path(str(tmp_path / "remote"))).parent
+            pixi_dir = tmp_path / "remote" / ".pixi" / "bin"
             pixi_dir.mkdir(parents=True, exist_ok=True)
             write_fake_pixi(pixi_dir, **pixi_kwargs)
             return _build_slurm_backend(tmp_path, monkeypatch)
@@ -171,7 +173,19 @@ async def make_backend(
             shell = _microvm_shell(
                 tmp_path, pixi, request.getfixturevalue("guest_image")
             )
-            return await _http_backend(shell)
+            backend = await _http_backend(shell)
+
+            async def _reap() -> None:
+                # A detached run VM is released only when a status poll sees
+                # the run exit, and its name is the job id every test shares,
+                # so a run left behind is the next test's idempotent duplicate.
+                try:
+                    await backend.delete(JOB_ID, str(tmp_path / "workdir"))
+                except NotFoundError:
+                    pass
+
+            teardowns.append(_reap)
+            return backend
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
@@ -186,15 +200,22 @@ async def make_backend(
         shell = ShellBackend(ProcessTransport(10.0), config, envs)
         if kind == "http":
             return await _http_backend(shell)
-        return LocalComputeBackend(shell)
+        return ComputeAdapter(shell)
 
     yield _make
     for teardown in reversed(teardowns):
         await teardown()
 
 
+@pytest.fixture
+def wait_budget(kind: str) -> float:
+    # `create` no longer waits for the pid file, so the poll after it
+    # covers the guest boot.
+    return MICROVM_LAUNCH_TIMEOUT if kind == "microvm" else 10.0
+
+
 async def _wait_for_exit(
-    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float = 10.0
+    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float
 ) -> JobStatusResponse:
     status = await backend.status(job_id, workdir)
     elapsed = 0.0
@@ -207,7 +228,7 @@ async def _wait_for_exit(
 
 
 async def _wait_for_running(
-    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float = 10.0
+    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float
 ) -> None:
     status = await backend.status(job_id, workdir)
     elapsed = 0.0
@@ -219,12 +240,14 @@ async def _wait_for_running(
 
 
 async def test_create_then_status_reaches_exited_with_console_tail(
-    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    wait_budget: float,
 ) -> None:
     backend = await make_backend(lines=["line one", "line two"], sleep=0.2)
 
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+    final = await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
 
     assert final.exit_code == 0
     tail = await backend.tail(JOB_ID, str(workdir), "console", 0)
@@ -239,7 +262,9 @@ async def test_create_is_idempotent_no_second_wrapper_spawn(
     spec = JobCreate(workdir_path=str(workdir))
 
     first, first_created = await backend.create(JOB_ID, spec)
-    run_sh = workdir / ".pypsa-app" / "runs" / JOB_ID / "run.sh"
+    run_sh = (
+        await _execution_root(backend, workdir) / ".pypsa-app" / "runs" / JOB_ID
+    ) / "run.sh"
     mtime = run_sh.stat().st_mtime
 
     second, second_created = await backend.create(JOB_ID, spec)
@@ -250,11 +275,13 @@ async def test_create_is_idempotent_no_second_wrapper_spawn(
 
 
 async def test_events_tail_returns_the_fakes_lines_and_advances_offset(
-    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    wait_budget: float,
 ) -> None:
     backend = await make_backend(events=[progress(1, 2)], sleep=0.1)
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_exit(backend, JOB_ID, str(workdir))
+    await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
 
     tail = await backend.tail(JOB_ID, str(workdir), "events", 0)
 
@@ -273,12 +300,14 @@ async def test_status_of_an_unknown_job_raises_job_not_found(
 
 
 async def test_cancel_of_a_sleeping_job_ends_exited_with_no_exit_code(
-    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    wait_budget: float,
 ) -> None:
     backend = await make_backend(sleep=30.0)
     status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
     assert status.state in ("queued", "running")
-    await _wait_for_running(backend, JOB_ID, str(workdir))
+    await _wait_for_running(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
 
     result = await backend.cancel(JOB_ID, str(workdir))
 
@@ -287,11 +316,13 @@ async def test_cancel_of_a_sleeping_job_ends_exited_with_no_exit_code(
 
 
 async def test_delete_removes_the_control_directory(
-    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    wait_budget: float,
 ) -> None:
     backend = await make_backend(sleep=0.1)
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_exit(backend, JOB_ID, str(workdir))
+    await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
 
     await backend.delete(JOB_ID, str(workdir))
 
@@ -299,15 +330,17 @@ async def test_delete_removes_the_control_directory(
 
 
 async def test_collect_returns_an_empty_result_after_a_clean_run(
-    make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    wait_budget: float,
 ) -> None:
-    """`LocalComputeBackend` already executes at the hub, so `collect` is a
-    no-op for it. `SlurmSshComputeBackend` pulls for real but a freshly
+    """`ComputeAdapter` already executes at the hub, so `collect` is a
+    no-op for it. The slurm transport pulls for real but a freshly
     finished run has nothing on the hub to conflict with, so it comes back
     empty here too."""
     backend = await make_backend(sleep=0.1)
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_exit(backend, JOB_ID, str(workdir))
+    await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
 
     result = await backend.collect(JOB_ID, str(workdir), None)
 
@@ -375,7 +408,7 @@ async def test_local_create_while_a_sibling_run_is_still_running_raises_409(
         pixi_path=str(pixi),
         launch_timeout=5.0,
     )
-    backend = LocalComputeBackend(ShellBackend(ProcessTransport(10.0), config))
+    backend = ComputeAdapter(ShellBackend(ProcessTransport(10.0), config))
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
     with pytest.raises(ConflictError) as exc:
@@ -388,7 +421,7 @@ async def test_local_create_while_a_sibling_run_is_still_running_raises_409(
 async def test_local_backend_survives_concurrent_calls(
     tmp_path: Path, workdir: Path
 ) -> None:
-    """One `LocalComputeBackend` is shared by every task in a process, so
+    """One `ComputeAdapter` is shared by every task in a process, so
     overlapping `status` and `health` calls must neither raise nor start the
     shell twice."""
     pixi_dir = tmp_path / "pixi_home"
@@ -399,7 +432,7 @@ async def test_local_backend_survives_concurrent_calls(
         pixi_path=str(pixi),
         launch_timeout=5.0,
     )
-    backend = LocalComputeBackend(ShellBackend(ProcessTransport(10.0), config))
+    backend = ComputeAdapter(ShellBackend(ProcessTransport(10.0), config))
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
     results = await asyncio.gather(
@@ -417,10 +450,11 @@ async def test_local_backend_survives_concurrent_calls(
     assert [r for r in results if isinstance(r, BaseException)] == []
 
 
-def _execution_root(backend: ComputeBackend, workdir: Path) -> Path:
+async def _execution_root(backend: ComputeBackend, workdir: Path) -> Path:
     """Where `read_workdir_tail` resolves: the mirror over ssh, else the workdir."""
-    if isinstance(backend, SlurmSshComputeBackend):
-        return Path(backend.mirror(str(workdir)))
+    mirror = getattr(backend, "_mirror", None)
+    if isinstance(mirror, SlurmSshTransport):
+        return Path(await mirror.mirror(str(workdir)))
     return workdir
 
 
@@ -428,7 +462,7 @@ async def test_read_workdir_tail_returns_the_last_bytes_of_a_file(
     make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
     backend = await make_backend()
-    root = _execution_root(backend, workdir)
+    root = await _execution_root(backend, workdir)
     (root / "logs").mkdir(parents=True, exist_ok=True)
     (root / "logs" / "rule.log").write_text("0123456789\nTraceback: boom\n")
 
@@ -445,7 +479,7 @@ async def test_read_workdir_tail_relative_and_in_root_absolute_paths_agree(
     make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
     backend = await make_backend()
-    root = _execution_root(backend, workdir)
+    root = await _execution_root(backend, workdir)
     root.mkdir(parents=True, exist_ok=True)
     (root / "a.log").write_text("hello")
 
@@ -468,7 +502,7 @@ async def test_read_workdir_tail_refuses_paths_leaving_the_root(
     tmp_path: Path,
 ) -> None:
     backend = await make_backend()
-    root = _execution_root(backend, workdir)
+    root = await _execution_root(backend, workdir)
     root.mkdir(parents=True, exist_ok=True)
     outside = root.parent / "secret.txt"
     outside.write_text("secret")
@@ -484,7 +518,7 @@ async def test_read_workdir_tail_of_a_directory_is_none(
     make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
     backend = await make_backend()
-    root = _execution_root(backend, workdir)
+    root = await _execution_root(backend, workdir)
     (root / "logs" / "dir.log").mkdir(parents=True, exist_ok=True)
 
     assert await backend.read_workdir_tail(str(workdir), "logs/dir.log", 100) is None
@@ -494,7 +528,7 @@ async def test_workdir_relative_maps_in_root_paths_and_refuses_others(
     make_backend: Callable[..., Awaitable[ComputeBackend]], workdir: Path
 ) -> None:
     backend = await make_backend()
-    root = _execution_root(backend, workdir)
+    root = await _execution_root(backend, workdir)
 
     assert await backend.workdir_relative(str(workdir), "logs/a.log") == "logs/a.log"
     assert await backend.workdir_relative(str(workdir), str(root / "logs/a.log")) == (

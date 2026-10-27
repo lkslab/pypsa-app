@@ -38,6 +38,9 @@ class ErrorCode(StrEnum):
     WORKFLOW_READY = "workflow_ready"
     WORKFLOW_NOT_READY = "workflow_not_ready"
     REPORT_CONFLICT = "report_conflict"
+    OIDC_FAILED = "oidc_failed"
+    PROVISIONING_DISABLED = "provisioning_disabled"
+    EMAIL_CONFLICT = "email_conflict"
 
 
 class DomainError(Exception):

@@ -22,7 +22,6 @@ PIXI_RELEASE_BASE = "https://github.com/prefix-dev/pixi/releases/download"
 
 # The files whose contents define an environment, hashed in this order.
 LOCK_FILES: tuple[str, ...] = ("pixi.lock", "pixi.toml", "pyproject.toml")
-ENV_MARKER_FILE = "env-lock.sha256"
 ENV_READY_FILE = "ready"
 REASON_NO_LOCKFILE = (
     "the workflow has no pixi.lock; environments are installed from the lockfile only"
@@ -30,10 +29,7 @@ REASON_NO_LOCKFILE = (
 
 
 def lock_hash(workdir: Path) -> str | None:
-    """Return the environment's lock hash, `None` without a `pixi.lock`.
-
-    Matches the hash the Slurm setup script computes in bash.
-    """
+    """Return the environment's lock hash, `None` without a `pixi.lock`."""
     if not (workdir / "pixi.lock").is_file():
         return None
     listing = "".join(
@@ -48,8 +44,7 @@ class PixiLayout(BaseModel):
     """Where the pixi package cache and the shared environments live.
 
     `cache_dir` holds pixi's package cache, `envs_dir` one environment per
-    lock hash. Both sit under `root`, except for a legacy cache directory,
-    which keeps its own path.
+    lock hash. Both sit under `root`.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -61,8 +56,3 @@ class PixiLayout(BaseModel):
     @classmethod
     def from_root(cls, root: str) -> PixiLayout:
         return cls(root=root, cache_dir=f"{root}/cache", envs_dir=f"{root}/envs")
-
-    @classmethod
-    def from_legacy_cache(cls, cache_dir: str) -> PixiLayout:
-        """The layout for a bare `VM_PIXI_CACHE_DIR`, whose parent holds other data."""
-        return cls(root=cache_dir, cache_dir=cache_dir, envs_dir=f"{cache_dir}/envs")

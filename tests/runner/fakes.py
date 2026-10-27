@@ -6,7 +6,7 @@ import shlex
 from typing import TYPE_CHECKING
 
 from runner.events import serialize
-from runner.transport import CommandResult, Transport
+from runner.transport import CommandResult, Transport, VmSizing
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -24,7 +24,8 @@ class FakeTransport(Transport):
 
     `now` is the fake's clock, set by tests. `write_file` and `touch` stamp
     `mtimes` with it and `age` reads the difference. `probe_detail` is what
-    `probe` reports, `None` for healthy, and `staged` records every `stage`.
+    `probe` reports, `None` for healthy, `staged` records every `stage` and
+    `sizing` is what `vm_sizing` reports.
     """
 
     def __init__(self) -> None:
@@ -39,6 +40,7 @@ class FakeTransport(Transport):
         self.mtimes: dict[str, float] = {}
         self.probe_detail: str | None = None
         self.staged: list[tuple[str, str, JobCreate]] = []
+        self.sizing: VmSizing | None = None
 
     async def run(
         self,
@@ -128,6 +130,9 @@ class FakeTransport(Transport):
 
     async def probe(self) -> str | None:
         return self.probe_detail
+
+    def vm_sizing(self) -> VmSizing | None:
+        return self.sizing
 
 
 def write_fake_pixi(

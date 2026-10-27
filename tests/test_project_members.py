@@ -18,7 +18,9 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.project_members import router as members_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import ProjectRole, UserStatus
+from pypsa_app.backend.models import Project, ProjectRole, UserStatus
+from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
+from pypsa_app.backend.services.access.policy import Access
 from pypsa_app.backend.services.projects.members import lookup_users
 from pypsa_app.backend.settings import settings
 from tests.helpers.users import (
@@ -27,7 +29,12 @@ from tests.helpers.users import (
     add_user,
     admin_user,
     authenticate_as,
+    editor_access,
 )
+
+
+def _owner_access() -> Access:
+    return editor_access(Project(name="p"), role=ProjectRole.OWNER)
 
 
 @pytest.fixture
@@ -96,7 +103,7 @@ def test_admin_without_membership_posts_and_both_events_are_logged(
     newcomer = add_user(db)
     authenticate_as(app, admin)
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         res = TestClient(app).post(
             f"/projects/{project.id}/members",
             json={"user_id": str(newcomer.id), "role": "viewer"},
@@ -287,7 +294,7 @@ def test_lookup_service_autocomplete_substring_capped_active_only(
     )
 
     with new_session() as session:
-        results = lookup_users(session, "finder").data
+        results = lookup_users(session, _owner_access(), "finder").data
 
     assert len(results) == 10
     assert disabled.id not in {u.id for u in results}
@@ -302,8 +309,8 @@ def test_lookup_service_autocomplete_off_returns_only_an_exact_match(
     target = add_user(db, email="onlysubstring@example.com")
 
     with new_session() as session:
-        substring = lookup_users(session, "onlysubstr")
-        exact = lookup_users(session, "onlysubstring@example.com")
+        substring = lookup_users(session, _owner_access(), "onlysubstr")
+        exact = lookup_users(session, _owner_access(), "onlysubstring@example.com")
 
     assert substring.data == []
     assert [u.id for u in exact.data] == [target.id]
@@ -342,7 +349,7 @@ def test_each_write_logs_exactly_one_event_with_expected_fields(
     authenticate_as(app, owner)
     client = TestClient(app)
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         added = client.post(
             f"/projects/{project.id}/members",
             json={"user_id": str(other.id), "role": "viewer"},

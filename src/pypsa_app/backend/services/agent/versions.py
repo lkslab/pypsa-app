@@ -7,13 +7,22 @@ from typing import TYPE_CHECKING
 from sqlalchemy.exc import IntegrityError
 
 from pypsa_app.backend.errors import ConflictError, UnprocessableError
-from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus, utcnow
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentSession,
+    MessageStatus,
+    ProjectRole,
+    utcnow,
+)
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 
 if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.services.access.policy import Access
 
 PROMPT_ROLES = {"user", "event"}
 
@@ -99,9 +108,14 @@ def version_fields(session: AgentSession) -> dict[uuid.UUID, tuple[int, int]]:
 
 
 def set_active_version(
-    db: Session, session: AgentSession, message_id: uuid.UUID, index: int
+    db: Session,
+    access: Access,
+    session: AgentSession,
+    message_id: uuid.UUID,
+    index: int,
 ) -> None:
     """Make the last reply's ``index``-th completed version the active one."""
+    require(access, ProjectRole.EDITOR)
     if any(m.status in OPEN_STATUSES for m in session.messages):
         msg = "A turn is already running in this session"
         raise ConflictError(msg)

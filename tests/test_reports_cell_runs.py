@@ -52,6 +52,7 @@ from tests.helpers.users import (
     admin_user,
     anonymous,
     authenticate_as,
+    editor_access,
 )
 from tests.helpers.waiting import async_wait_for
 from tests.helpers.worker import serving_worker
@@ -249,7 +250,7 @@ def project(db: Session) -> Project:
 
 
 def _new_report(db: Session, project: Project, markdown: str) -> uuid.UUID:
-    return report_service.create_report(db, project, "R", markdown).id
+    return report_service.create_report(db, editor_access(project), "R", markdown).id
 
 
 async def _start(
@@ -649,7 +650,7 @@ async def test_deleting_the_project_mid_run_ends_the_job_and_recreates_no_workdi
     await _running_cell(report_id)
     (run,) = _rows(report_id)
 
-    await delete_project_cascade(project, db)
+    await delete_project_cascade(db, editor_access(project, role=ProjectRole.OWNER))
 
     await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert not workdir.exists()

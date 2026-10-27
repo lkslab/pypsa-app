@@ -12,13 +12,14 @@ from pydantic import BaseModel
 
 from pypsa_app.backend.agent import calls
 from pypsa_app.backend.agent.calls import CallFailure, CallRefusal
-from pypsa_app.backend.audit import AUDIT_LOGGER
 from pypsa_app.backend.errors import DomainError, ErrorCode, UnavailableError
 from pypsa_app.backend.models import ProjectRole, User, UserRole, UserStatus
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
+from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
+from pypsa_app.backend.settings import settings
 from recordstats.errors import ComponentNotFoundError
 from tests.helpers.agent import deps_for
 from tests.helpers.agent_monitors import add_session
@@ -27,7 +28,7 @@ from tests.helpers.users import add_member, add_project, add_user
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.access.policy import Access
 
 
 class _CodedError(DomainError):
@@ -227,7 +228,7 @@ async def test_a_user_disabled_between_two_calls_has_the_second_refused(
     assert refused.value.detail == "Your account is disabled"
 
 
-async def test_an_admin_override_audits_a_write_once_and_not_a_read(
+async def test_an_admin_override_audits_each_call_on_a_closed_project(
     engine_db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
     admin = add_user(engine_db, role=UserRole.ADMIN)
@@ -239,14 +240,35 @@ async def test_an_admin_override_audits_a_write_once_and_not_a_read(
         await calls.call(
             deps, lambda _db, _access: _Body(value=1), action="read", write=False
         )
-        assert not [r for r in caplog.records if r.name == AUDIT_LOGGER]
+        (read,) = [r for r in caplog.records if r.name == AUDIT_LOGGER]
         await calls.call(
             deps, lambda _db, _access: _Body(value=1), action="save_report"
         )
 
-    (record,) = [r for r in caplog.records if r.name == AUDIT_LOGGER]
-    assert record.getMessage() == "admin.override"
-    assert record.action == "save_report"  # type: ignore[attr-defined]
+    written = [r for r in caplog.records if r.name == AUDIT_LOGGER]
+    assert len(written) == 2
+    assert read.getMessage() == "admin.override"
+    assert read.action == "read"  # type: ignore[attr-defined]
+    assert written[1].action == "save_report"  # type: ignore[attr-defined]
+
+
+async def test_an_admin_read_of_an_instance_visible_project_is_not_audited(
+    engine_db: Session,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", True)
+    admin = add_user(engine_db, role=UserRole.ADMIN)
+    project = add_project(engine_db, add_user(engine_db), instance_visible=True)
+    session = add_session(engine_db, admin, project)
+    deps = deps_for(engine_db, user=admin, project_row=project, session=session)
+
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
+        await calls.call(
+            deps, lambda _db, _access: _Body(value=1), action="read", write=False
+        )
+
+    assert not [r for r in caplog.records if r.name == AUDIT_LOGGER]
 
 
 # workflow_not_ready

@@ -21,11 +21,11 @@ from pypsa_app.backend.api.deps import (
     get_db,
     require_project,
 )
-from pypsa_app.backend.api.utils.streaming import (
+from pypsa_app.backend.api.streaming import (
     file_download_response,
     iter_upload_file,
 )
-from pypsa_app.backend.models import Project, ProjectRole, User
+from pypsa_app.backend.models import Project, User
 from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.project import (
     CloseStudyRequest,
@@ -103,7 +103,7 @@ def create_project_endpoint(
 
 @router.get("/{project_id}")
 def get_project(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
 ) -> ProjectResponse:
     """Get a project by ID."""
     return project_response(auth.model, auth.access)
@@ -111,7 +111,7 @@ def get_project(
 
 @router.get("/{project_id}/contents")
 def get_project_contents(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectContentsResponse:
     """Everything the project holds, as the delete dialog and outline need it."""
@@ -121,17 +121,17 @@ def get_project_contents(
 @router.patch("/{project_id}")
 def update_project_endpoint(
     body: ProjectUpdate,
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.OWNER))],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectResponse:
     """Update project properties. Owner (or admin) only."""
-    project = update_project(db, auth.model, body, actor=auth.user)
+    project = update_project(db, auth.access, body)
     return project_response(project, auth.access)
 
 
 @router.delete("/{project_id}")
 async def delete_project(
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.OWNER))],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Delete a project and everything in it.
@@ -139,7 +139,7 @@ async def delete_project(
     A registered project's directory is the user's, so deleting one only
     forgets it, the rows go and nothing inside the directory is touched.
     """
-    return await delete_project_cascade(auth.model, db)
+    return await delete_project_cascade(db, auth.access)
 
 
 @local_router.post("/register", status_code=201)
@@ -189,7 +189,7 @@ def browse_directories(
 @router.post("/{project_id}/workflow", status_code=202)
 async def clone_project_workflow(
     body: WorkflowCloneRequest,
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
     """Clone the project's workflow into its workdir in the background.
@@ -201,7 +201,7 @@ async def clone_project_workflow(
 
 @router.get("/{project_id}/workflow")
 async def get_project_workflow(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
 ) -> WorkflowStatusResponse:
     """Report the project's workflow status."""
@@ -214,7 +214,7 @@ async def get_project_workflow(
 )
 def close_project_study(
     body: CloseStudyRequest,
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
     """End a completed bundle run's study once its specs settle `solved_network`.
@@ -226,7 +226,7 @@ def close_project_study(
 
 @router.get("/{project_id}/workdir")
 def list_project_workdir(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     path: Annotated[
         str, Query(description="Workdir-relative directory, default the root")
     ] = "",
@@ -238,7 +238,7 @@ def list_project_workdir(
 @router.get("/{project_id}/workdir/{path:path}")
 def download_project_workdir_file(
     path: Annotated[str, PathParam(description="File path relative to the workdir")],
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for inline plain text"),
@@ -251,10 +251,10 @@ def download_project_workdir_file(
 
 @router.post("/{project_id}/workdir/files", status_code=201)
 def upload_project_workdir_file(
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     file: UploadFile,
     path: Annotated[str, Form(description="Workdir-relative destination")],
     db: Annotated[Session, Depends(get_db)],
 ) -> WorkdirEntryResponse:
     """Upload a file to a workdir-relative path. Needs a workflow checkout."""
-    return upload_workdir_file(db, auth.model, path, iter_upload_file(file))
+    return upload_workdir_file(db, auth.access, path, iter_upload_file(file))

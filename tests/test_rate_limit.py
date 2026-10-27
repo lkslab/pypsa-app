@@ -15,10 +15,7 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import boot
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
-from pypsa_app.backend.api.routes.statistics import router as statistics_router
-from pypsa_app.backend.main import create_app
-from pypsa_app.backend.migrations import run_migrations
-from pypsa_app.backend.ratelimit import (
+from pypsa_app.backend.api.ratelimit import (
     build_rate_limiter,
     get_client_ip,
     rate_limit_default,
@@ -26,6 +23,9 @@ from pypsa_app.backend.ratelimit import (
     rate_limit_key,
     rate_limit_login,
 )
+from pypsa_app.backend.api.routes.statistics import router as statistics_router
+from pypsa_app.backend.main import create_app
+from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from tests.helpers.settings import repatch_runs_enabled
 

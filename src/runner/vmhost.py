@@ -2,8 +2,8 @@
 CPU count and memory.
 
 No microsandbox import here, so these run unconditionally in the unit suite
-regardless of whether the host has KVM or the `microvm` extra installed.
-Shared by the agent's tool-call VM runtime and runner's microVM
+regardless of whether the host has KVM.
+Shared by the exec host's tool-call VM runtime and runner's microVM
 transport (`transports/microvm.py`), both of which refuse to start when
 `check_vm_host` raises.
 """
@@ -11,19 +11,13 @@ transport (`transports/microvm.py`), both of which refuse to start when
 import os
 from pathlib import Path
 
+from runner.errors import VmHostError
+
 # The microvm runtime needs kernel-level virtio-vsock and pidfd support that
 # only lands at 5.6. check_vm_host names this floor when a host fails it.
 KERNEL_FLOOR = (5, 6)
 
 _MEMINFO_PATH = Path("/proc/meminfo")
-
-
-class VmHostError(RuntimeError):
-    """This host cannot run a microVM. The message names which check failed."""
-
-
-class VmImageError(RuntimeError):
-    """The configured guest image could not be resolved or booted."""
 
 
 def kvm_available(device: Path = Path("/dev/kvm")) -> bool:

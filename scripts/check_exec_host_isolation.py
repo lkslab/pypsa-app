@@ -10,12 +10,13 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 EXEC_HOST = "exec-host"
-EXEC_ONLY_ENV = re.compile(r"^(VM_|KVM_GID$|PIXI_CACHE_DIR$)")
+EXEC_ONLY_ENV = re.compile(r"^(VM_|KVM_GID$)")
 EXEC_HOST_FORBIDDEN_ENV = (
     "DATABASE_URL",
     "REDIS_URL",
     "EXEC_HOST_URL",
     "AGENT_LLM_API_KEY",
+    "AGENT_DECISION_API_KEY",
     "BACKENDS_FILE",
 )
 FORBIDDEN_TARGET = "/etc/pypsa-app"

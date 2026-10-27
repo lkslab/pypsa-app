@@ -11,7 +11,7 @@ from typing import IO, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-from runner.percall.errors import ExecutorError
+from runner.errors import EnvBusyError, EnvInstallError, ExecutorError, NoLockfileError
 from runner.percall.executor import Executor
 from runner.pixi import (
     ENV_READY_FILE,
@@ -40,14 +40,6 @@ class EnvRef(BaseModel):
 
 class EnvSurface(Protocol):
     async def ensure_env(self, workdir: str) -> EnvRef: ...
-
-
-class NoLockfileError(ExecutorError):
-    """The workdir has no `pixi.lock` to install from."""
-
-
-class EnvInstallError(ExecutorError):
-    """The environment could not be installed."""
 
 
 class DisabledEnvs:
@@ -132,7 +124,7 @@ class EnvStore:
                 await asyncio.to_thread(self._unlock, fd)
             return await finish()
         msg = "another install of this environment did not finish in time"
-        raise EnvInstallError(msg)
+        raise EnvBusyError(msg)
 
     @staticmethod
     def _try_lock(lock: Path) -> IO[str] | None:
@@ -189,10 +181,12 @@ class EnvStore:
                 else f"exit {result.exit_code}"
             )
             tail = (result.stderr + result.stdout)[-_FAILURE_TAIL:]
-            msg = (
-                "pixi install --locked failed for the workflow environment "
-                f"({how}): {tail}"
+            logger.warning(
+                "pixi install failed: %s",
+                tail,
+                extra={"workdir": str(source), "env_hash": env_dir.name},
             )
+            msg = f"pixi install --locked failed for the workflow environment ({how})"
             raise EnvInstallError(msg)
 
     @staticmethod

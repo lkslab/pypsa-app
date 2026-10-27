@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from runner.errors import VmHostError
 from runner.vmhost import (
     KERNEL_FLOOR,
-    VmHostError,
     check_vm_host,
     host_memory_mib,
     kernel_version,

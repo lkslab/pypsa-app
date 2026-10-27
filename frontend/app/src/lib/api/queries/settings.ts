@@ -8,6 +8,7 @@ import {
   api,
   unwrap,
   type AgentConnectionTestRequest,
+  type AgentDecisionTestRequest,
   type AgentLLMSettingsUpdate,
   type AgentModelUpdate,
 } from "../client"
@@ -51,6 +52,15 @@ export function useTestAgentConnection() {
   return useMutation({
     mutationFn: async (body: AgentConnectionTestRequest) =>
       unwrap(await api.POST("/api/v1/settings/agent-llm/test", { body })),
+    onError: showApiError,
+  })
+}
+
+/** Ask the decision endpoint one question without saving anything, so nothing is invalidated and no toast is raised. */
+export function useTestAgentDecision() {
+  return useMutation({
+    mutationFn: async (body: AgentDecisionTestRequest) =>
+      unwrap(await api.POST("/api/v1/settings/agent-llm/decision-test", { body })),
     onError: showApiError,
   })
 }

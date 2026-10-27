@@ -21,7 +21,7 @@ from pypsa_app.backend.services.agent.versions import active_messages
 
 # Answered turns between checks.
 RETITLE_CADENCE = 3
-# Chars kept per message, and in total (well under Jev's 32k-token context).
+# Chars kept per message, and in total (well under a decision model's context).
 STATE_MESSAGE_BUDGET = 1500
 STATE_TOTAL_BUDGET = 24_000
 

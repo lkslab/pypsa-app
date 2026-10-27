@@ -2,33 +2,21 @@
 
 `build_runtime` takes the runtime name and returns the matching
 `ExecRuntime`: `unsafe-process` wraps the existing unconfined `LocalExecutor`,
-`disabled` refuses every call, and `microvm` lazily imports `runner.percall.vm` so
-importing this module never requires the `microvm` extra. The `microvm`
-runtime also needs `VmSettings` (`runner.settings`), the VM host image/sizing
-settings shared with the run transport, and the `VmCap` capping its VMs
-together with the run VMs.
+`disabled` refuses every call. `microvm` has no arm here: `runner.exechost.app`
+builds it, since only the exec host imports `runner.percall.vm`.
 """
 
 from collections.abc import AsyncGenerator, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
 from runner.envstore import DEFAULT_INSTALL_TIMEOUT, DisabledEnvs, EnvStore, EnvSurface
-from runner.percall.executor import (
-    ExecResult,
-    Executor,
-    ExecutorError,
-    JobClass,
-    LocalExecutor,
-)
+from runner.errors import ExecutorError, RuntimeUnavailableError
+from runner.percall.executor import ExecResult, Executor, JobClass, LocalExecutor
 from runner.percall.policy import MountPolicy
 from runner.pixi import PixiLayout
-
-if TYPE_CHECKING:
-    from runner.settings import VmSettings
-    from runner.vmlifecycle import VmCap
 
 Runtime = Literal["microvm", "disabled", "unsafe-process", "exec-host"]
 
@@ -37,10 +25,6 @@ class RuntimeHealth(BaseModel):
     runtime: Runtime
     image_digest: str | None = None
     kvm_available: bool | None = None
-
-
-class RuntimeUnavailableError(RuntimeError):
-    """The configured runtime cannot be started; the message names why."""
 
 
 class ExecRuntime(Protocol):
@@ -56,6 +40,8 @@ class ExecRuntime(Protocol):
 
 class DisabledExecutor:
     """The `disabled` runtime's executor: every call reports exec is off."""
+
+    pixi = "pixi"
 
     async def run(
         self,
@@ -137,7 +123,7 @@ class ProcessRuntime:
         return RuntimeHealth(runtime="unsafe-process", kvm_available=None)
 
     def executor(self) -> Executor:
-        return LocalExecutor()
+        return LocalExecutor(self._pixi_path)
 
     def envs(self) -> EnvSurface:
         if self._envs is None:
@@ -178,36 +164,18 @@ class DisabledRuntime:
 
 def build_runtime(
     name: Runtime,
-    vm: "VmSettings | None",
-    cap: "VmCap | None",
     *,
     pixi: PixiLayout | None = None,
     pixi_path: str = "pixi",
     install_timeout: int = DEFAULT_INSTALL_TIMEOUT,
 ) -> ExecRuntime:
-    """Build the `ExecRuntime` called `name`, `microvm` needing `vm` and `cap`."""
+    """Build the in-process `ExecRuntime` called `name`.
+
+    `microvm` is not built here, the exec host assembles it with its `VmCap`.
+    """
     if name == "unsafe-process":
         return ProcessRuntime(pixi, pixi_path, install_timeout)
     if name == "disabled":
         return DisabledRuntime()
-    if name != "microvm":
-        msg = f"no in-process runtime for {name!r}"
-        raise RuntimeUnavailableError(msg)
-    if cap is None:
-        msg = "a VmCap is required for the microvm runtime"
-        raise RuntimeUnavailableError(msg)
-    if vm is None:
-        msg = "VM settings are required for the microvm runtime"
-        raise RuntimeUnavailableError(msg)
-    try:
-        # Lazy: the microvm extra is optional.
-        from runner.percall import vm as vm_module  # noqa: PLC0415
-    except ModuleNotFoundError as e:
-        # Only the missing extra is a deployment fact worth translating; a
-        # renamed SDK symbol or a broken import inside runner.percall.vm is a
-        # bug and surfaces as itself.
-        if e.name != "microsandbox":
-            raise
-        msg = "microsandbox is not installed, install the microvm extra"
-        raise RuntimeUnavailableError(msg) from e
-    return vm_module.MicroVMRuntime(vm, cap)
+    msg = f"no in-process runtime for {name!r}"
+    raise RuntimeUnavailableError(msg)

@@ -24,12 +24,14 @@ from pypsa_app.backend.errors import (
 from pypsa_app.backend.models import (
     Job,
     Project,
+    ProjectRole,
     Report,
     ReportCellRun,
     ReportRunStatus,
 )
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.turn_input import (
     exec_payload,
     live_run_id,
@@ -50,6 +52,8 @@ from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
 if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
 
@@ -341,12 +345,15 @@ def begin_cell_run(run_id: uuid.UUID) -> BegunCellRun | None:
 
 
 # ── entry points ─────────────────────────────────────────────────────────────
-def start_run(db: Session, report: Report, upto: int | None) -> ReportRun:
+def start_run(
+    db: Session, access: Access, report: Report, upto: int | None
+) -> ReportRun:
     """Start a fresh run up to cell `upto` (all when None), superseding any running one.
 
     Inserts the row and its `cell_run` job and commits. The guarded write on the
     report row fences, so starts on one report serialise.
     """
+    require(access, ProjectRole.EDITOR)
     if exec_payload() is None:
         raise UnavailableError(_EXEC_DISABLED_REASON)
     report_id = report.id
@@ -404,18 +411,20 @@ def start_run(db: Session, report: Report, upto: int | None) -> ReportRun:
     return run
 
 
-def stop_run(db: Session, report: Report) -> ReportOutputs:
+def stop_run(db: Session, access: Access, report: Report) -> ReportOutputs:
     """Stop `report`'s running run, a no-op when nothing is running.
 
     A run on a held job stays running, `cancelling`, until its worker settles it.
     """
+    require(access, ProjectRole.EDITOR)
     _stop_running(db, report.id, status=ReportRunStatus.STOPPED)
     db.commit()
     return load_outputs(db, report)
 
 
-def clear_outputs(db: Session, report: Report) -> MessageResponse:
+def clear_outputs(db: Session, access: Access, report: Report) -> MessageResponse:
     """Stop any running run, delete every run row, then delete the sidecar."""
+    require(access, ProjectRole.EDITOR)
     project = report.project
     report_id = report.id
     fence_report(db, report_id)

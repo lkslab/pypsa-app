@@ -11,13 +11,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from runner import envstore
-from runner.envstore import (
-    DisabledEnvs,
-    EnvInstallError,
-    EnvStore,
-    NoLockfileError,
-)
-from runner.percall.executor import ExecResult, ExecutorError, LocalExecutor
+from runner.envstore import DisabledEnvs, EnvStore
+from runner.errors import EnvBusyError, EnvInstallError, ExecutorError, NoLockfileError
+from runner.percall.executor import ExecResult, LocalExecutor
 from runner.pixi import ENV_READY_FILE, REASON_NO_LOCKFILE, PixiLayout, lock_hash
 from tests.runner.fakes import write_fake_pixi
 
@@ -171,7 +167,7 @@ async def test_lock_held_by_another_fd_blocks_until_deadline(
     monkeypatch.setattr(envstore, "DEADLINE_GRACE", 0)
     with lock.open("a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        with pytest.raises(EnvInstallError, match="did not finish in time"):
+        with pytest.raises(EnvBusyError, match="did not finish in time"):
             await EnvStore(layout, ex, install_timeout=1).ensure_env(str(a))
     assert ex.calls == []
 
@@ -287,14 +283,19 @@ async def test_symlinked_project_pixi_dir_survives(
     ],
 )
 async def test_failed_install_leaves_nothing(
-    tmp_path: Path, layout: PixiLayout, result: ExecResult
+    tmp_path: Path,
+    layout: PixiLayout,
+    result: ExecResult,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     a = _project(tmp_path, "a")
     digest = lock_hash(a)
-    with pytest.raises(EnvInstallError) as err:
+    with caplog.at_level("WARNING"), pytest.raises(EnvInstallError) as err:
         await EnvStore(layout, RecordingExecutor(result)).ensure_env(str(a))
-    assert "boom-err" in err.value.detail
-    assert "pixi install --locked failed" in err.value.detail
+    assert "boom-err" not in err.value.detail
+    assert "\n" not in err.value.detail
+    assert err.value.detail.startswith("pixi install --locked failed")
+    assert "boom-err" in caplog.text
     envs = tmp_path / "pixi" / "envs"
     assert not (envs / digest).exists()
 

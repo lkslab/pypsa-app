@@ -1,6 +1,6 @@
-"""Unit tests for `LocalComputeBackend`: lazy start, config mapping, error mapping.
+"""Unit tests for `ComputeAdapter`: lazy start, config mapping, error mapping.
 
-`test_compute_contract.py` already exercises `LocalComputeBackend` end to end
+`test_compute_contract.py` already exercises `ComputeAdapter` end to end
 through a real `ProcessTransport`. These tests instead use a fake transport to
 pin down behavior a contract test cannot see directly: how many times the
 underlying shell's `start()` runs, and the exact mapping from `Settings` to
@@ -15,26 +15,39 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pypsa_app.backend.errors import NotFoundError, UnavailableError
+from pypsa_app.backend.errors import (
+    NotFoundError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs.compute import (
     BackendBusyError,
     compute_backend_for,
 )
-from pypsa_app.backend.services.runs.compute import local as local_module
-from pypsa_app.backend.services.runs.compute.local import (
-    LocalComputeBackend,
+from pypsa_app.backend.services.runs.compute import adapter as adapter_module
+from pypsa_app.backend.services.runs.compute.adapter import (
+    ComputeAdapter,
     runner_config_from_settings,
 )
 from pypsa_app.backend.settings import Settings
 from runner import control
-from runner.backend import RunnerBusyError, ShellBackend
+from runner.backend import ShellBackend
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
+from runner.errors import (
+    EnvBusyError,
+    EnvInstallError,
+    NoLockfileError,
+    RunnerBusyError,
+    TransportError,
+    VmHostError,
+    VmImageError,
+)
 from runner.exechost.client import ExecHostClient
 from runner.exechost.wire import ErrorBody
 from runner.models import JobCreate
-from runner.transport import CommandResult, TransportError
-from runner.vmhost import VmHostError, VmImageError
+from runner.transport import CommandResult
+from runner.transports.slurm_ssh import ProfileError
 from tests.runner.fakes import FakeTransport
 
 WORKDIR = "/work/project"
@@ -119,9 +132,9 @@ class _ImageBrokenTransport(FakeTransport):
 
 def _backend(
     transport: FakeTransport, local_runtime: str = "unsafe-process"
-) -> LocalComputeBackend:
+) -> ComputeAdapter:
     config = RunnerConfig(local_runtime=local_runtime)
-    return LocalComputeBackend(ShellBackend(transport, config))
+    return ComputeAdapter(ShellBackend(transport, config))
 
 
 async def test_first_create_starts_shell_once_later_calls_never_restart() -> None:
@@ -235,13 +248,13 @@ def test_runner_config_from_settings_maps_the_local_fields() -> None:
 
     assert config.local_runtime == "unsafe-process"
     assert config.pixi_path == "/usr/bin/pixi"
-    assert config.vm is None
+    assert not hasattr(config, "vm")
     assert config.cache_dir is not None
     assert config.default_snakemake_args == DEFAULT_SNAKEMAKE_ARGS
 
 
 def test_from_settings_builds_in_process_without_an_exec_host_url() -> None:
-    backend = LocalComputeBackend.from_settings()
+    backend = ComputeAdapter.from_settings()
 
     assert isinstance(backend._shell, ShellBackend)
 
@@ -257,9 +270,9 @@ def test_from_settings_picks_the_client_when_the_exec_host_url_is_set(
         exec_host_url="http://exec-host:8000",
         exec_host_secret="s" * 16,
     )
-    monkeypatch.setattr(local_module, "settings", settings)
+    monkeypatch.setattr(adapter_module, "settings", settings)
 
-    backend = LocalComputeBackend.from_settings()
+    backend = ComputeAdapter.from_settings()
 
     assert isinstance(backend._shell, ExecHostClient)
 
@@ -278,7 +291,7 @@ async def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error()
         "s" * 16,
         transport=httpx.MockTransport(_busy),
     )
-    backend = LocalComputeBackend(client)
+    backend = ComputeAdapter(client)
     backend._started = True  # skip the /health probe
 
     with pytest.raises(BackendBusyError) as exc:
@@ -295,7 +308,7 @@ async def test_path_outside_root_surfaces_as_unavailable() -> None:
     client = ExecHostClient(
         "http://exec-host:8000", "s" * 16, transport=httpx.MockTransport(_refused)
     )
-    backend = LocalComputeBackend(client)
+    backend = ComputeAdapter(client)
     backend._started = True
 
     with pytest.raises(UnavailableError):
@@ -310,7 +323,7 @@ async def test_unreachable_exec_host_surfaces_as_a_503_and_health_as_degraded() 
     client = ExecHostClient(
         "http://exec-host:8000", "s" * 16, transport=httpx.MockTransport(_down)
     )
-    backend = LocalComputeBackend(client)
+    backend = ComputeAdapter(client)
 
     with pytest.raises(UnavailableError) as exc:
         await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
@@ -332,6 +345,78 @@ async def test_runner_busy_error_surfaces_as_backend_busy() -> None:
         await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
     assert exc.value.detail
+
+
+async def test_profile_error_surfaces_as_unprocessable_with_its_prose() -> None:
+    class _NoProfile(FakeTransport):
+        async def probe(self) -> str | None:
+            return None
+
+    backend = _backend(_NoProfile())
+
+    async def _raise(workdir: str) -> None:
+        raise ProfileError("profile 'x' not found")
+
+    backend._shell.ensure_env = _raise  # type: ignore[method-assign]
+
+    with pytest.raises(UnprocessableError) as exc:
+        await backend.ensure_env(WORKDIR)
+
+    assert exc.value.detail == "profile 'x' not found"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        EnvInstallError("pixi install --locked failed (exit 1)"),
+        NoLockfileError("the workflow has no pixi.lock"),
+    ],
+    ids=["install", "no-lockfile"],
+)
+async def test_env_failures_surface_as_unprocessable_with_their_detail(
+    error: Exception,
+) -> None:
+    """The run's reason carries the text and `launch` does not retry it."""
+
+    class _Idle(FakeTransport):
+        async def probe(self) -> str | None:
+            return None
+
+    backend = _backend(_Idle())
+    calls = 0
+
+    async def _raise(workdir: str) -> None:
+        nonlocal calls
+        calls += 1
+        raise error
+
+    backend._shell.ensure_env = _raise  # type: ignore[method-assign]
+
+    with pytest.raises(UnprocessableError) as created:
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+    with pytest.raises(UnprocessableError) as ensured:
+        await backend.ensure_env(WORKDIR)
+
+    assert created.value.detail == str(error)
+    assert ensured.value.detail == str(error)
+    assert calls == 2
+
+
+async def test_env_busy_surfaces_as_unavailable_so_launch_retries() -> None:
+    class _Idle(FakeTransport):
+        async def probe(self) -> str | None:
+            return None
+
+    backend = _backend(_Idle())
+
+    async def _raise(workdir: str) -> None:
+        msg = "another install of this environment did not finish in time"
+        raise EnvBusyError(msg)
+
+    backend._shell.ensure_env = _raise  # type: ignore[method-assign]
+
+    with pytest.raises(UnavailableError):
+        await backend.ensure_env(WORKDIR)
 
 
 async def test_local_runs_disabled_error_surfaces_as_unavailable() -> None:

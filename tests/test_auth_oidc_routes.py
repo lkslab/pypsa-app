@@ -21,9 +21,9 @@ from sqlalchemy import func, select
 
 import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.api.cookies import STATE_COOKIE_NAME
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.auth import router as auth_router
-from pypsa_app.backend.api.routes.auth_oidc import STATE_COOKIE_NAME
 from pypsa_app.backend.api.routes.auth_oidc import router as oidc_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.migrations import run_migrations
@@ -145,6 +145,16 @@ def _login_and_get_state(client: TestClient, *, next_path: str | None = None) ->
     return res.cookies[STATE_COOKIE_NAME]
 
 
+def _assert_state_cookie_cleared(res: Any) -> None:
+    """The response expires the state cookie, whatever else it sets."""
+    cleared = [
+        h
+        for h in res.headers.get_list("set-cookie")
+        if h.startswith(f"{STATE_COOKIE_NAME}=") and "max-age=0" in h.lower()
+    ]
+    assert len(cleared) == 1, res.headers.get_list("set-cookie")
+
+
 def _flow_nonce(store: FakeSessionStore, state: str) -> str:
     raw = store.redis_client.get(f"oidc_state:{state}")
     assert raw is not None
@@ -190,7 +200,7 @@ def test_login_redirect_carries_state_cookie_and_idp_url(
 
 
 @respx.mock
-def test_login_with_unreachable_idp_redirects_error_oidc(
+def test_login_with_unreachable_idp_redirects_oidc_failed(
     build_app: Callable[..., FastAPI],
 ) -> None:
     """build_login_redirect's OIDCError must not escape as a raw 500.
@@ -204,7 +214,7 @@ def test_login_with_unreachable_idp_redirects_error_oidc(
     res = TestClient(app).get("/auth/oidc/login", follow_redirects=False)
 
     assert res.status_code == 307
-    assert res.headers["location"] == "/login?error=oidc"
+    assert res.headers["location"] == "/login?error=oidc_failed"
     assert SESSION_COOKIE_NAME not in res.cookies
 
 
@@ -230,6 +240,7 @@ def test_full_callback_signs_in_returning_user(
     assert res.status_code == 307
     assert res.headers["location"] == "/"
     assert SESSION_COOKIE_NAME in res.cookies
+    _assert_state_cookie_cleared(res)
 
     me = client.get("/auth/me")
     assert me.status_code == 200
@@ -237,7 +248,7 @@ def test_full_callback_signs_in_returning_user(
 
 
 @respx.mock
-def test_callback_for_a_disabled_user_redirects_with_error_disabled(
+def test_callback_for_a_disabled_user_redirects_with_account_disabled(
     build_app: Callable[..., FastAPI],
     fake_session_store: FakeSessionStore,
     rsa_key: Any,
@@ -258,12 +269,13 @@ def test_callback_for_a_disabled_user_redirects_with_error_disabled(
     res = _complete_callback(client, fake_session_store, state, rsa_key)
 
     assert res.status_code == 307
-    assert res.headers["location"] == "/login?error=disabled"
+    assert res.headers["location"] == "/login?error=account_disabled"
+    _assert_state_cookie_cleared(res)
     assert SESSION_COOKIE_NAME not in res.cookies
 
 
 @respx.mock
-def test_first_login_jit_provisions_pending_and_redirects_with_error_pending(
+def test_first_login_jit_provisions_pending_and_redirects_with_account_pending(
     build_app: Callable[..., FastAPI],
     fake_session_store: FakeSessionStore,
     rsa_key: Any,
@@ -278,7 +290,7 @@ def test_first_login_jit_provisions_pending_and_redirects_with_error_pending(
     res = _complete_callback(client, fake_session_store, state, rsa_key)
 
     assert res.status_code == 307
-    assert res.headers["location"] == "/login?error=pending"
+    assert res.headers["location"] == "/login?error=account_pending"
     assert SESSION_COOKIE_NAME not in res.cookies
 
     with new_session() as s:
@@ -308,7 +320,7 @@ def test_first_login_jit_provisions_pending_and_redirects_with_error_pending(
 
 
 @respx.mock
-def test_jit_disabled_redirects_error_jit_disabled(
+def test_jit_disabled_redirects_provisioning_disabled(
     build_app: Callable[..., FastAPI],
     fake_session_store: FakeSessionStore,
     rsa_key: Any,
@@ -324,7 +336,7 @@ def test_jit_disabled_redirects_error_jit_disabled(
     res = _complete_callback(client, fake_session_store, state, rsa_key)
 
     assert res.status_code == 307
-    assert res.headers["location"] == "/login?error=jit_disabled"
+    assert res.headers["location"] == "/login?error=provisioning_disabled"
     assert SESSION_COOKIE_NAME not in res.cookies
     assert _user_count() == before
 
@@ -398,9 +410,29 @@ def test_state_mismatch_rejected(
     )
 
     assert res.status_code == 307
-    assert res.headers["location"] == "/login?error=oidc"
+    assert res.headers["location"] == "/login?error=oidc_failed"
     assert SESSION_COOKIE_NAME not in res.cookies
     assert _user_count() == before
+    _assert_state_cookie_cleared(res)
+
+
+@respx.mock
+def test_idp_error_param_redirects_error_oidc_failed_and_clears_state(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    _mock_discovery()
+    app = build_app()
+
+    client = TestClient(app)
+    state = _login_and_get_state(client)
+    res = client.get(
+        f"/auth/oidc/callback?error=access_denied&state={state}",
+        follow_redirects=False,
+    )
+
+    assert res.status_code == 307
+    assert res.headers["location"] == "/login?error=oidc_failed"
+    _assert_state_cookie_cleared(res)
 
 
 @respx.mock

@@ -2,7 +2,8 @@
 
 `decide` serves a `noul` (yes/no probability), `choice` (one of several
 options) or `score` (a position on an ordered scale) question set. A
-`"decision"`-kind model is OpenRouter's Jev, called over HTTP; any failure
+`"decision"`-kind model is a Decisions-API endpoint (OpenRouter's Jev is one
+example), POSTed to its `base_url` as given; any failure
 there, and every `"chat"`-kind model, goes through emulation instead: one
 structured-output run of the module-level `decision_agent` per question, its
 answers carrying confidence 1.0 and a degenerate probability distribution.
@@ -30,9 +31,9 @@ from pypsa_app.backend.schemas.turn import ModelConfig
 
 logger = logging.getLogger(__name__)
 
-# Well under the retitle's shared TITLE_TIMEOUT (15s), so a hung Jev endpoint
+# Well under the retitle's shared TITLE_TIMEOUT (15s), so a hung decision endpoint
 # leaves room for the emulation fallback and the title request.
-JEV_TIMEOUT_SECONDS = 5.0
+DECISION_TIMEOUT_SECONDS = 5.0
 
 
 def _unique(values: list[str]) -> list[str]:
@@ -115,7 +116,7 @@ DecisionAnswer = Annotated[
 
 class DecisionResponse(BaseModel):
     answers: dict[str, DecisionAnswer]
-    # Jev's usage.cost, None when the answers were emulated.
+    # The endpoint's usage.cost, None when the answers were emulated.
     cost: float | None = None
 
 
@@ -126,11 +127,7 @@ class DecisionError(Exception):
 decision_agent: Agent[None, Any] = Agent(instructions=TREE.render("decision-emulation"))
 
 
-def _jev_url(base_url: str) -> str:
-    return f"{base_url.rstrip('/').removesuffix('/v1')}/alpha/decisions"
-
-
-def _jev_questions(questions: dict[str, DecisionQuestion]) -> dict[str, Any]:
+def _decision_questions(questions: dict[str, DecisionQuestion]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for name, question in questions.items():
         entry: dict[str, Any] = {
@@ -145,8 +142,8 @@ def _jev_questions(questions: dict[str, DecisionQuestion]) -> dict[str, Any]:
     return out
 
 
-def _parse_jev_answer(question: DecisionQuestion, raw: dict[str, Any]) -> Any:
-    """One Jev answer as ours; raises on a type or option mismatch."""
+def _parse_decision_answer(question: DecisionQuestion, raw: dict[str, Any]) -> Any:
+    """One decision-model answer as ours; raises on a type or option mismatch."""
     if raw["type"] != question.type:
         msg = "answer type does not match the question"
         raise ValueError(msg)
@@ -175,7 +172,7 @@ def _parse_jev_answer(question: DecisionQuestion, raw: dict[str, Any]) -> Any:
     )
 
 
-async def _ask_jev(
+async def _ask_decision_model(
     request: DecisionRequest, http: httpx.AsyncClient | None
 ) -> DecisionResponse:
     config = request.model
@@ -183,14 +180,12 @@ async def _ask_jev(
     body = {
         "model": config.model,
         "state": request.state,
-        "questions": _jev_questions(request.questions),
+        "questions": _decision_questions(request.questions),
     }
     owned = http is None
-    client = http or httpx.AsyncClient(timeout=JEV_TIMEOUT_SECONDS)
+    client = http or httpx.AsyncClient(timeout=DECISION_TIMEOUT_SECONDS)
     try:
-        response = await client.post(
-            _jev_url(config.base_url), json=body, headers=headers
-        )
+        response = await client.post(config.base_url, json=body, headers=headers)
     finally:
         if owned:
             await client.aclose()
@@ -198,7 +193,7 @@ async def _ask_jev(
     payload = response.json()
     raw_answers = payload["answers"]
     answers = {
-        name: _parse_jev_answer(question, raw_answers[name])
+        name: _parse_decision_answer(question, raw_answers[name])
         for name, question in request.questions.items()
     }
     cost = payload.get("usage", {}).get("cost")
@@ -263,7 +258,7 @@ async def decide(
     with telemetry.role_span("decision") as span:
         if request.model.kind == "decision":
             try:
-                response = await _ask_jev(request, http)
+                response = await _ask_decision_model(request, http)
             except (
                 httpx.HTTPError,
                 httpx.InvalidURL,

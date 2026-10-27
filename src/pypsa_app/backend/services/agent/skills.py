@@ -17,9 +17,9 @@ from pypsa_app.backend.models import (
     RunStatus,
     utcnow,
 )
-from pypsa_app.backend.policy import Access, require
 from pypsa_app.backend.referee.specs import settled_value
 from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
+from pypsa_app.backend.services.access.policy import Access, require
 from pypsa_app.backend.services.agent.artifacts import peek_artifact
 from pypsa_app.backend.services.networks.store import optional_network
 

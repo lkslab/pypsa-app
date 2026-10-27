@@ -17,8 +17,8 @@ from pypsa_app.backend.errors import (
     UnprocessableError,
 )
 from pypsa_app.backend.models import ComputeBackendRow, User, backend_allowlist
-from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.schemas.backend import BackendPublicResponse, BackendResponse
+from pypsa_app.backend.services.access.policy import is_admin
 from pypsa_app.backend.services.runs.backend_sync import is_local_backend
 
 if TYPE_CHECKING:

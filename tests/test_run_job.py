@@ -3,7 +3,7 @@
 `execute_run` is driven directly against the per-test SQLite database, with
 `FakeComputeBackend` (`tests/helpers/compute.py`) patched onto both
 `run_job.compute_backend_for` and `dispatch.compute_backend_for`. The real
-`LocalComputeBackend` cases live in `test_local_runs.py`.
+`ComputeAdapter` cases live in `test_local_runs.py`.
 """
 
 from __future__ import annotations

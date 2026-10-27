@@ -9,13 +9,7 @@ stale guest pid file cannot signal a host process, none of which a plain
 Every test is `kvm`-marked and skips on a host without a usable `/dev/kvm`
 (`tests/conftest.py`'s `pytest_runtest_setup`) or the guest image
 (`guest_image`, also in `tests/conftest.py`). The dedicated `Sandbox (KVM)`
-CI job is where these run for real. No import in this module touches
-`microsandbox` at module scope. `runner.backend` and
-`runner.config` are SDK-free, and `runner.transports.microvm`
-(which is not) is only ever reached once `build_backend` is actually called
-inside a running, already-gated test, so this file collects fine even
-without the `microvm` extra installed, exactly like
-`tests/runner/test_percall_vm_executor.py`.
+CI job is where these run for real.
 
 Every job here runs a fake `pixi` (`write_fake_pixi`) placed inside the
 workdir itself, at `<workdir>/pixi`. The guest only ever sees the paths
@@ -40,21 +34,20 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from microsandbox import Sandbox
 
 from runner import control
-from runner.backend import (
-    HEARTBEAT_STALE,
-    JobNotFoundError,
-    LaunchError,
-    RunnerBusyError,
-    build_backend,
-)
+from runner.backend import HEARTBEAT_STALE, ShellBackend
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
+from runner.errors import JobNotFoundError, LaunchError, RunnerBusyError
+from runner.exechost.settings import VmSettings
 from runner.models import JobCreate
 from runner.percall.executor import LocalExecutor
 from runner.pixi import PixiLayout
-from runner.settings import VmSettings
+from runner.transports import microvm
+from runner.transports.microvm import MicroVMTransport
+from runner.vmlifecycle import VmCap
 from tests.helpers.git import git
 from tests.helpers.vm_env import NO_NESTED_EGRESS
 from tests.runner.fakes import write_fake_pixi
@@ -62,7 +55,6 @@ from tests.runner.fakes import write_fake_pixi
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from runner.backend import ShellBackend
     from runner.models import JobStatusResponse
 
 pytestmark = pytest.mark.kvm
@@ -112,29 +104,25 @@ def _backend(
     guest_image: str,
     tmp_path: Path,
     *,
-    max_vms: int | None = None,
+    max_vms: int = 1,
     **vm_overrides: object,
 ) -> ShellBackend:
-    from runner.vmlifecycle import VmCap
-
     vm_overrides.setdefault("run_cpus", 1)
     vm_overrides.setdefault("run_memory_mib", 1024)
     # A bind mount needs its host path to exist. `cache_dir` stays absent
     # on purpose, the transport creates it.
     pixi_dir = tmp_path / "pixi"
     pixi_dir.mkdir(exist_ok=True)
-    vm = VmSettings(image=guest_image, **vm_overrides)  # type: ignore[arg-type]
+    vm = VmSettings(image=guest_image, pixi_dir=str(pixi_dir), **vm_overrides)  # type: ignore[arg-type]
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=str(pixi),
         cache_dir=str(tmp_path / "cache"),
         pixi=PixiLayout.from_root(str(pixi_dir)),
-        vm=vm,
-        **({"max_vms": max_vms} if max_vms is not None else {}),
     )
     assert config.pixi is not None
     envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
-    return build_backend(config, VmCap(config.max_vms, 1.0), envs)
+    return ShellBackend(MicroVMTransport(config, vm, VmCap(max_vms, 1.0)), config, envs)
 
 
 def _shim_pixi(workdir: Path, body: str) -> Path:
@@ -278,13 +266,31 @@ async def test_create_reaches_running_then_exited_with_owned_output(
             assert path.exists(), path
             assert path.stat().st_uid == os.getuid()
 
-        from microsandbox import Sandbox
-
-        from runner.transports import microvm
-
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
         names = {h.name for h in page.sandboxes}
         assert microvm.vm_name(JOB_ID) not in names
+    finally:
+        await backend.stop()
+
+
+async def test_workdir_reached_through_a_symlinked_parent_still_completes(
+    guest_image: str, tmp_path: Path
+) -> None:
+    """microsandbox refuses a bind whose source passes through a symlink, so
+    the mounts send the real path while the guest keeps the caller's."""
+    real_parent = tmp_path / "real-parent"
+    real_parent.mkdir()
+    link_parent = tmp_path / "link-parent"
+    link_parent.symlink_to(real_parent)
+    linked_workdir = link_parent / "workdir"
+    _init_git_repo(real_parent / "workdir")
+    pixi = write_fake_pixi(linked_workdir, lines=["via a symlink"], sleep=1.0)
+    backend = _backend(linked_workdir, pixi, guest_image, tmp_path)
+    await backend.start()
+    try:
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(linked_workdir)))
+        final = await _wait_for_exit(backend, JOB_ID, str(linked_workdir))
+        assert final.exit_code == 0
     finally:
         await backend.stop()
 
@@ -338,10 +344,6 @@ async def test_cancel_on_a_sleeping_run_leaves_no_sandbox_and_a_retry_succeeds(
         assert result.state == "exited"
         assert elapsed < CANCEL_TIMEOUT
 
-        from microsandbox import Sandbox
-
-        from runner.transports import microvm
-
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
         assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
 
@@ -378,10 +380,6 @@ async def test_cancel_right_after_create_leaves_no_sandbox_and_a_retry_succeeds(
 
         assert result.state == "exited"
         assert elapsed < CANCEL_TIMEOUT
-
-        from microsandbox import Sandbox
-
-        from runner.transports import microvm
 
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
         assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
@@ -428,10 +426,6 @@ async def test_cancel_during_boot_still_wins_the_race(
         with contextlib.suppress(LaunchError):
             await create_task
 
-        from microsandbox import Sandbox
-
-        from runner.transports import microvm
-
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
         assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
 
@@ -467,10 +461,6 @@ async def test_forged_pid_file_cannot_signal_the_test_process(
         assert result.state == "exited"
         # Still alive. A dead pid would raise ProcessLookupError here.
         os.kill(os.getpid(), 0)
-
-        from microsandbox import Sandbox
-
-        from runner.transports import microvm
 
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
         assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
@@ -525,10 +515,6 @@ async def test_a_new_start_stops_and_destroys_an_orphan_missing_its_control_dir(
     backend2 = _backend(workdir, pixi, guest_image, tmp_path)
     await backend2.start()
     try:
-        from microsandbox import Sandbox
-
-        from runner.transports import microvm
-
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
         assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
     finally:
@@ -772,10 +758,6 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
             elapsed = time.monotonic() - started
             assert result.state == "exited"
             assert elapsed < CANCEL_TIMEOUT
-
-            from microsandbox import Sandbox
-
-            from runner.transports import microvm
 
             page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
             assert microvm.vm_name(JOB_ID) not in {h.name for h in page.sandboxes}
