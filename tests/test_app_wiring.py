@@ -394,6 +394,21 @@ def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(
     assert task.exception() is None
 
 
+def test_lifespan_seeds_the_catalogue_from_an_env_connection(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An env-only connection is ready after boot, no admin visit to the models page."""
+    app_factory(agent_llm_api_key="sk-test")
+    calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "gpt-4o"}]})
+
+    with TestClient(create_app()) as client:
+        body = client.get(VERSION_PATH).json()
+
+    assert body["agent"] == "ready"
+    assert body["agent_models"] == ["gpt-4o"]
+    assert calls["n"] == 1
+
+
 def test_local_lifespan_installs_a_memory_nudge_and_hands_it_to_the_worker(
     app_factory, real_worker: None
 ) -> None:

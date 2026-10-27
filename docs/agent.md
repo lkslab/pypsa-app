@@ -20,6 +20,8 @@ device.
 `services/llm` owns the instance's model connections: `connection` resolves the saved and env
 settings and serves the settings page, `catalogue` curates the `AgentModel` rows every read uses
 (no read fetches `/models`), and `probe` holds the httpx calls (list, probe, the test buttons).
+Boot syncs an empty catalogue once from the resolved connection, so an env-configured instance is
+ready without an admin opening the models page.
 `backend/agent/model.py` builds the in-process model from a `ModelConfig`.
 
 A turn carries two roles. `chat` serves the conversation, titles and compaction. `decision`

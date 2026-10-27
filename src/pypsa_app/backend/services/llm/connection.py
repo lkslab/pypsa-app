@@ -200,6 +200,17 @@ def save_and_test(
     return probe.connection_test_result(*fetch, connection.api_key)
 
 
+def sync_on_boot(db: Session) -> None:
+    """Seed an empty catalogue from the resolved connection, so an env-configured
+    instance is ready without an admin opening the models page. No-op otherwise."""
+    if db.query(AgentModel).first() is not None:
+        return
+    connection = resolve_connection(db)
+    if connection is None:
+        return
+    catalogue.sync(db, connection)
+
+
 @dataclass
 class AgentCapability:
     state: AgentState
