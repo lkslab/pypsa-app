@@ -30,6 +30,7 @@ from pypsa_app.backend.schemas.charts import (
     SankeyQuery,
     Source,
     StatisticsChartQuery,
+    TechnologyCostsQuery,
 )
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, VALUE
 from pypsa_app.backend.services.charts.spec import ChartRenderError
@@ -161,6 +162,14 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             needs_time=True,
         ),
     },
+    "technology_costs": {
+        "bar": FormRule(
+            "What technology-data says a few comparable technologies of one "
+            "network cost: investment, fixed O&M, running cost, efficiency and "
+            "CO2 on site, one panel each, the reference technology first.",
+            1,
+        )
+    },
     "emissions": {
         "emissions": FormRule(
             "Carbon emissions of one network by source: sources as bars largest "
@@ -260,6 +269,7 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "compare": CompareQuery,
     "emission_history": EmissionHistoryQuery,
     "energy_balance": EnergyBalanceQuery,
+    "technology_costs": TechnologyCostsQuery,
 }
 
 

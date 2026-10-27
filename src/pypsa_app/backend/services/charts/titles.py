@@ -45,7 +45,7 @@ def _words(value: str) -> str:
     return value.replace("_", " ")
 
 
-def default_title(definition: ChartDefinition) -> str:
+def default_title(definition: ChartDefinition) -> str:  # noqa: PLR0911 - a return per source
     """`"Optimal capacity"`, `"Prices duration curve"`: what the chart shows."""
     layer = definition.query.get("layer")
     if definition.source == "resource_map" and layer in _LAYERS:
@@ -65,6 +65,9 @@ def default_title(definition: ChartDefinition) -> str:
             if gas == "co2"
             else ("Greenhouse gas emissions since 1990")
         )
+    if definition.source == "technology_costs":
+        family = definition.query.get("family")
+        return "Technology costs" + (f", {_words(str(family))}" if family else "")
     if definition.source == "energy_balance":
         return (
             "Final energy use by country"

@@ -1682,7 +1682,8 @@
        "plant_fleet",
        "compare",
        "emission_history",
-       "energy_balance"
+       "energy_balance",
+       "technology_costs"
       ],
       "title": "Source",
       "type": "string"

@@ -120,6 +120,10 @@ def _check_spec(spec: dict[str, Any], *, zero_ok: bool = False) -> str:
     return payload
 
 
+# The network sources that read the dataset store besides their record.
+STORE_READERS = frozenset({"technology_costs"})
+
+
 def _write_doc(out: str, stem: str, doc: dict[str, Any]) -> None:
     """Write `doc` as `<stem>.json` under `out`, the renderer's input."""
     Path(out).mkdir(parents=True, exist_ok=True)
@@ -127,7 +131,17 @@ def _write_doc(out: str, stem: str, doc: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("case", GALLERY_CASES, ids=lambda c: c.name)
-def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
+def test_case_renders(
+    case: GalleryCase,
+    stats_fixtures: FixtureStore,
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+) -> None:
+    if case.source in STORE_READERS:
+        # a network chart that reads the dataset store as well
+        request.getfixturevalue("_restore_installed_settings")
+        settings_override(data_dir=str(tmp_path))
+        write_demo_store()
     f = stats_fixtures.get(case.fixture)
     spec = render_spec(
         case.source, case.query, f.records, f.networks, case.form, case.facet

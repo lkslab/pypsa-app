@@ -117,6 +117,14 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
     # the specials
     GalleryCase("sankey", "sankey", "sankey", "storage_hvdc", {}),
     GalleryCase("cost-treemap", "cost_treemap", "cost_treemap", "storage_hvdc", {}),
+    # reads the synthetic dataset store's technology-data tables too
+    GalleryCase(
+        "technology-costs",
+        "technology_costs",
+        "bar",
+        "carbon_management",
+        {"family": "hydrogen_supply"},
+    ),
     GalleryCase("capacity-map", "capacity_map", "capacity_map", "ac_dc_meshed", {}),
     GalleryCase(
         "capacity-map-scigrid", "capacity_map", "capacity_map", "scigrid_de", {}
@@ -455,6 +463,7 @@ class SweepCase(NamedTuple):
 SWEEP_CASES: tuple[SweepCase, ...] = (
     SweepCase("sankey", "sankey", "sankey", {}),
     SweepCase("cost-treemap", "cost_treemap", "cost_treemap", {}),
+    SweepCase("technology-costs", "technology_costs", "bar", {}),
     SweepCase("capacity-map", "capacity_map", "capacity_map", {}),
     SweepCase("price-map", "price_map", "price_map", {}),
     SweepCase("conversion-graph", "conversion_graph", "conversion_graph", {}),

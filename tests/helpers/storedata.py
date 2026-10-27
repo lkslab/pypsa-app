@@ -32,6 +32,7 @@ from pyproj import Transformer
 
 from tests.helpers.datasets import (
     BALANCE_VERSION,
+    COSTS_VERSION,
     DH_VERSION,
     EMISSION_VERSION,
     INDUSTRY_VERSION,
@@ -44,6 +45,7 @@ from tests.helpers.rundata import PLANTS, XS, YS
 
 __all__ = [
     "BALANCE_ROWS",
+    "COST_ROWS",
     "CUTOUT",
     "DH_AREAS",
     "DK_PLANTS",
@@ -348,6 +350,58 @@ def _emissions() -> bytes:
     return frame.to_csv(index=False).encode()
 
 
+# technology-data rows (v0.15.0, 2030) the technology cost chart reads: the
+# four heating technologies, the hydrogen pair, two of wind and solar, the
+# fuel rows, and the units the chart converts or refuses. The 2050 table
+# halves the heat pump's investment.
+_DEA = "Danish Energy Agency, inputs/technologydata_heating_2018.xlsx"
+_OLD = " from old pypsa cost assumptions"
+_BOILER = "decentral gas boiler"
+_PUMP = "decentral air-sourced heat pump"
+_HEATER = "decentral resistive heater"
+_SOLAR = "decentral solar thermal"
+_SCHABER = "Schaber thesis"
+COST_ROWS: tuple[tuple[str, str, float, str, str, str], ...] = (
+    (_BOILER, "investment", 396.4958, "EUR/kW_th", _DEA, "202 gas boiler"),
+    (_BOILER, "FOM", 6.6924, "%/year", _DEA, ""),
+    (_BOILER, "efficiency", 0.98, "per unit", _DEA, ""),
+    (_BOILER, "lifetime", 20.0, "years", _DEA, ""),
+    (_BOILER, "discount rate", 0.04, "per unit", "Palzer thesis", _OLD),
+    (_PUMP, "investment", 1135.4326, "EUR/kW_th", _DEA, "207.3 Air to water"),
+    (_PUMP, "FOM", 3.0014, "%/year", _DEA, ""),
+    (_PUMP, "efficiency", 3.6, "per unit", _DEA, ""),
+    (_HEATER, "investment", 133.5803, "EUR/kWhth", _SCHABER, _OLD),
+    (_HEATER, "FOM", 2.0, "%/year", _SCHABER, _OLD),
+    (_HEATER, "efficiency", 0.9, "per unit", _SCHABER, _OLD),
+    (_SOLAR, "investment", 360666.8395, "EUR/1000m2", "HP", _OLD),
+    (_SOLAR, "FOM", 1.3, "%/year", "HP", _OLD),
+    ("SMR", "investment", 659179.2942, "EUR/MW_CH4", "Danish Energy Agency", ""),
+    ("SMR", "FOM", 5.0, "%/year", "Danish Energy Agency", ""),
+    ("SMR", "efficiency", 0.76, "per unit (in LHV)", "Danish Energy Agency", ""),
+    ("electrolysis", "investment", 1886.0019, "EUR/kW_e", "private communications", ""),
+    ("electrolysis", "FOM", 4.0, "%/year", "private communications", ""),
+    ("electrolysis", "efficiency", 0.6217, "per unit", "private communications", ""),
+    ("onwind", "investment", 1383.3059, "EUR/kW", "Danish Energy Agency", ""),
+    ("onwind", "FOM", 1.2167, "%/year", "Danish Energy Agency", ""),
+    ("onwind", "VOM", 1.8033, "EUR/MWh", "Danish Energy Agency", ""),
+    ("solar-utility", "investment", 482.4785, "EUR/kW_e", "Danish Energy Agency", ""),
+    ("solar-utility", "FOM", 2.4757, "%/year", "Danish Energy Agency", ""),
+    ("gas", "fuel", 28.4158, "EUR/MWh_th", "World Bank (2025) Commodity Markets", ""),
+    ("gas", "CO2 intensity", 0.198, "tCO2/MWh_th", "Stoichiometric calculation", ""),
+)
+_COST_COLUMNS = ["technology", "parameter", "value", "unit", "source"]
+
+
+def _costs(year: int) -> bytes:
+    rows = [
+        (t, p, v / 2 if (t, p, year) == (_PUMP, "investment", 2050) else v, u, s, d)
+        for t, p, v, u, s, d in COST_ROWS
+    ]
+    frame = pd.DataFrame(rows, columns=[*_COST_COLUMNS, "further description"])
+    frame["currency_year"] = 2020
+    return frame.to_csv(index=False).encode()
+
+
 def write_demo_store() -> None:
     """Seed the pinned files and write one version of every kept dataset."""
     seed_pinned()
@@ -404,4 +458,9 @@ def write_demo_store() -> None:
         EMISSION_VERSION,
         {"emission_history.csv": _emissions()},
         origin="backend:z3",
+    )
+    write_dataset(
+        "costs",
+        COSTS_VERSION,
+        {f"costs_{year}.csv": _costs(year) for year in range(2020, 2051, 5)},
     )

@@ -24,6 +24,7 @@ from pypsa_app.backend.services.charts.sources import (
     price_map,
     sankey,
     statistics,
+    technology_costs,
 )
 
 if TYPE_CHECKING:
@@ -45,6 +46,7 @@ _BUILTIN: tuple[ChartSource, ...] = (
     emissions.SOURCE,
     price_map.SOURCE,
     compare.SOURCE,
+    technology_costs.SOURCE,
 )
 
 SOURCES: dict[Source, ChartSource] = {source.name: source for source in _BUILTIN}

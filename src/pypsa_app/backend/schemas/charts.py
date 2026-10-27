@@ -37,6 +37,7 @@ __all__ = [
     "SankeyQuery",
     "Source",
     "StatisticsChartQuery",
+    "TechnologyCostsQuery",
     "WindowBox",
     "WindowCountries",
     "WindowRegion",
@@ -58,6 +59,7 @@ Source = Literal[
     "compare",
     "emission_history",
     "energy_balance",
+    "technology_costs",
 ]
 
 
@@ -388,6 +390,44 @@ class CostTreemapQuery(BaseModel):
     """The treemap takes no query fields."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+class TechnologyCostsQuery(BaseModel):
+    """Which technologies the cost comparison sets side by side."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    family: str | None = Field(
+        default=None,
+        description=(
+            "The trade-off to compare (building_heat, district_heat, "
+            "hydrogen_supply, firm_power, wind_solar, synthetic_fuels); default: "
+            "the family with the largest capital cost in the network."
+        ),
+    )
+    technologies: list[str] | None = Field(
+        default=None,
+        description=(
+            "technology-data rows to add to the family's own; a row of another "
+            "family or priced in another unit is refused."
+        ),
+    )
+    reference: str | None = Field(
+        default=None,
+        description="The row the others are measured against; default: the family's.",
+    )
+    n: int = Field(
+        default=4, ge=2, le=6, description="How many of the network's rows to show."
+    )
+    year: int | None = Field(
+        default=None,
+        ge=2020,
+        le=2050,
+        description=(
+            "The technology-data year; default: the network's planning horizon, "
+            "snapped to the tables' five-year steps."
+        ),
+    )
 
 
 class SankeyQuery(BaseModel):
