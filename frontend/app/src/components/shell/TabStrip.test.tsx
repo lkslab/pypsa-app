@@ -1,7 +1,7 @@
 /**
- * The tab strip's "new" badge on a network tab (lkslab/pypsa-app#495): shown
- * from the unseen store with a text label, fed by the board watch each
- * mounted network tab runs, which flags a hidden tab whose board grew and
+ * The tab strip's news on a network tab (lkslab/pypsa-app#495): a glow on the
+ * tab, a dot and a status label, from the unseen store, fed by the board watch
+ * each mounted network tab runs, which flags a hidden tab whose board grew and
  * leaves a visible one alone.
  */
 import { act, render, screen, waitFor } from "@testing-library/react"
@@ -66,15 +66,32 @@ function mount(activeKey: string, client: QueryClient = testQueryClient()) {
 
 const boardFetches = () => http.requests.filter((r) => r.path === BOARD_PATH && r.url.includes(encodeURIComponent(PATH)))
 
-describe("TabStrip network badge", () => {
-  it("shows a labelled new badge on a tab the unseen store flags, and none otherwise", async () => {
+describe("TabStrip board news", () => {
+  it("glows a tab the unseen store flags, with a status label, and none otherwise", async () => {
     http.route(BOARD_PATH, [])
     markUnseen(KEY)
     mount(`network:${OTHER}`)
 
-    const badge = await screen.findByRole("status", { name: "New results" })
-    expect(badge).toHaveTextContent("new")
+    const status = await screen.findByRole("status", { name: "New results" })
     expect(screen.getAllByRole("status")).toHaveLength(1)
+    expect(screen.queryByText("new")).not.toBeInTheDocument()
+    const tab = status.closest('[role="tab"]')
+    expect(tab).toHaveClass("shadow-tab-new", "text-warning")
+    expect(tab).not.toHaveClass("shadow-tab-active")
+    const other = screen.getAllByRole("tab").find((t) => t !== tab)
+    expect(other).not.toHaveClass("shadow-tab-new")
+  })
+
+  it("shows the glow in place of the active rule on a flagged active tab", async () => {
+    http.route(BOARD_PATH, [])
+    markUnseen(KEY)
+    mount(KEY)
+
+    const status = await screen.findByRole("status", { name: "New results" })
+    const tab = status.closest('[role="tab"]')
+    expect(tab).toHaveAttribute("aria-selected", "true")
+    expect(tab).toHaveClass("shadow-tab-new")
+    expect(tab).not.toHaveClass("shadow-tab-active")
   })
 
   it("watches each mounted network tab's board by its path", async () => {

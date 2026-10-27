@@ -274,6 +274,13 @@
 @utility shadow-tab-active {
   box-shadow: inset 0 1px 0 0 var(--primary);
 }
+/* A tab whose board gained a figure while it was off screen: a warning rule and
+   an inset glow, inset because the strip's overflow clip would cut an outer one. */
+@utility shadow-tab-new {
+  box-shadow:
+    inset 0 1px 0 0 var(--warning),
+    inset 0 0 10px 0 color-mix(in oklab, var(--warning) 40%, transparent);
+}
 /* A log's scrollbar: thin and arrowless on a clear track, so it reads as part of the panel. */
 @utility scrollbar-slim {
   scrollbar-width: thin;

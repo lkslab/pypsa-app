@@ -14,7 +14,6 @@ import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element"
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
-import { Badge } from "@/components/ui/badge"
 import { useBoardWatch, useProjectNetwork, useReport, useRun } from "@/lib/api/queries"
 import { useUnseenStore } from "@/stores/unseen"
 import { scopeTab, type BoardScope } from "@/lib/board-scope"
@@ -45,10 +44,11 @@ function NetworkName({ path }: { path: string }) {
 }
 
 /**
- * The "new" badge of a tab whose board gained a figure while the tab was off
- * screen: a network's Results, a run's or planned run's Inputs
- * (lkslab/pypsa-app#495, #496). Mounting the tab watches its board; the board
- * clears the flag when it is looked at.
+ * The news of a tab whose board gained a figure while the tab was off screen:
+ * a network's Results, a run's or planned run's Inputs (lkslab/pypsa-app#495,
+ * #496). The tab itself glows (`Tab` reads the same flag); this adds the dot
+ * and the status label a glow alone would not carry. Mounting the tab watches
+ * its board; the board clears the flag when it is looked at.
  */
 function BoardNews({ scope }: { scope: BoardScope }) {
   const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
@@ -57,9 +57,10 @@ function BoardNews({ scope }: { scope: BoardScope }) {
   useBoardWatch(projectId, scope)
   if (!unseen) return null
   return (
-    <Badge role="status" size="sm" variant="info" aria-label={scope.kind === "network" ? "New results" : "New inputs"}>
-      new
-    </Badge>
+    <>
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+      <span role="status" aria-label={scope.kind === "network" ? "New results" : "New inputs"} className="sr-only" />
+    </>
   )
 }
 
@@ -178,6 +179,8 @@ function Tab({
   // close/closeOthers go through the guard rather than the store, so a tab holding
   // edits that exist nowhere else cannot be closed by accident.
   const { activate, splitRight, moveToOtherGroup } = useTabStore.getState()
+  // Something new on this tab's board, unseen: the tab glows until it is looked at.
+  const unseen = useUnseenStore((s) => !!s.keys[entry.key])
   const data: TabDragData = { type: "tab", groupId, key: entry.key, index }
   const { ref, dragging, closestEdge } = useEdgeDraggable<HTMLDivElement>({
     dragData: data,
@@ -214,9 +217,11 @@ function Tab({
               "group relative flex h-full max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-chrome-border px-3 text-panel",
               active
                 ? focused
-                  ? "bg-editor text-foreground shadow-tab-active"
+                  ? "bg-editor text-foreground"
                   : "bg-editor text-muted-foreground"
                 : "bg-chrome text-muted-foreground hover:text-foreground",
+              // One box-shadow at a time: the glow outranks the active rule.
+              unseen ? "text-warning shadow-tab-new" : active && focused && "shadow-tab-active",
               dragging && "opacity-40",
             )}
           />
