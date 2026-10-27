@@ -341,7 +341,8 @@ def _placed(
             profile.carrier_sector(str(c), str(b)) == "Carbon"
             for b, c in zip(raw["bus_carrier"], raw["carrier"], strict=True)
         ]
-        raw = raw[[not x for x in carbon]]
+        # a mask, not a list: an empty list would select no columns at all
+        raw = raw[~pd.Series(carbon, index=raw.index, dtype=bool)]
     rows = pd.DataFrame(
         {
             "panel": [

@@ -4,16 +4,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
 import pytest
 
+from pypsa_app.backend.schemas.charts import CompareQuery
 from pypsa_app.backend.services.charts.definition import (
     COMPARE_MAX,
     FORMS,
     parse_definition,
 )
 from pypsa_app.backend.services.charts.encoding import FOLDED
+from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.quantity import format_number, scale_for
 from pypsa_app.backend.services.charts.registry import SOURCES
+from pypsa_app.backend.services.charts.sources import compare_measure
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
@@ -357,3 +361,17 @@ def test_a_network_without_the_filtered_carrier_counts_as_none(
         bus_carrier=["H2", "no such carrier"],
     )
     assert bars(spec)
+
+
+def test_a_network_without_the_asked_capacity_compares_as_zero(
+    scenarios: Fixture,
+) -> None:
+    # an earth network with no line at all: its capacity frame is empty, and
+    # the carbon filter keeps it a frame of no rows, not of no columns
+    raw = pd.DataFrame({"bus_carrier": [], "carrier": [], "value": []})
+    query = CompareQuery(metric="optimal_capacity", by="carrier")
+    profile = record_profile(scenarios.records[0])
+    measured = compare_measure._placed(
+        query, profile, raw, "MW", scenarios.records[:1], []
+    )
+    assert measured.rows.empty
