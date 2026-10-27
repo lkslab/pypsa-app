@@ -264,6 +264,23 @@ async def test_stream_places_staged_files_in_the_guest_before_the_exec(
     assert vm.destroy_calls == 1
 
 
+async def test_the_guest_exec_timeout_outlasts_the_call_deadline(
+    runtime: MicroVMRuntime, created: list[FakeSandbox], workdir: Path
+) -> None:
+    """The host deadline must fire first, else the guest ends an overrun exec as FAILED."""
+    await runtime.executor().run(["true"], workdir, timeout=5, output_cap=1024)
+    _ = [
+        item
+        async for item in runtime.executor().stream(
+            ["true"], workdir, timeout=5, output_cap=1024
+        )
+    ]
+
+    timeouts = [c["timeout"] for vm in created for c in vm.exec_calls]
+    assert len(timeouts) == 2
+    assert all(t > 5 for t in timeouts)
+
+
 async def test_run_workdir_readonly_records_a_read_only_workdir_volume(
     runtime: MicroVMRuntime, fake_sdk: FakeSandboxSDK, workdir: Path
 ) -> None:

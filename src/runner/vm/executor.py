@@ -96,6 +96,11 @@ async def _stage_into_guest(vm: Vm, cwd: Path, stage: Mapping[str, str]) -> None
         await vm.write_text(str(target), content)
 
 
+# The guest's own exec timeout is only a backstop past the host deadline. Its timer
+# starts before ours, so at the same value it ends an overrun exec as a plain FAILED
+# event and the call is never reported as timed out.
+_GUEST_TIMEOUT_SLACK = 10
+
 # Bounds a write_text VM's lifetime, generous since no command runs inside.
 _WRITE_TEXT_TIMEOUT = 60
 
@@ -216,7 +221,10 @@ class MicroVMExecutor:
                 return _staging_failed()
         try:
             return await vm.exec_stream(
-                argv[0], argv[1:], cwd=str(cwd), timeout=timeout
+                argv[0],
+                argv[1:],
+                cwd=str(cwd),
+                timeout=timeout + _GUEST_TIMEOUT_SLACK,
             )
         except MicrosandboxError as e:
             logger.warning(
