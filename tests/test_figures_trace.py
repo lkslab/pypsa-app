@@ -68,7 +68,8 @@ def _candidate(alias: str, slug: str, prior: float) -> Candidate:
 
 _CANDIDATES = [
     _candidate("f1", "01-energy-flow-graph", 0.9),
-    _candidate("f2", "06-cost-treemap", 0.7),
+    # under the second event slot (k_event 2), so its bar is drawn
+    _candidate("f2", "06-cost-treemap", 0.06),
     _candidate("f3", "03-emissions-by-source", 0.05),
 ]
 

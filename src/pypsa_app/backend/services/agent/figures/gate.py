@@ -59,22 +59,28 @@ _MAX_ENTROPY: Final = math.log(len(SCALE))
 class GateConstants:
     """Every number the gate uses, with why it starts where it does.
 
-    `base` is the cost of showing anything at all: high while scoping (the
-    user is still saying what they want; a figure of the wrong run is noise),
-    lower once a bundle exists, lowest once the oracle has run and results are
-    the subject. Seed and event moments are breakpoints (Iqbal & Bailey), so
-    their base is low and `breakpoint` takes most of it away again. The first
-    turns of a session add `early_extra`: nothing is settled yet.
-    `interrupt` follows the dialogue act: a user who is answering a question
-    or confused is mid-thought; one exploring welcomes a prompt. `reply_asks`
-    weights the model's probability that the reply ends on a question, where
-    a figure competes with it. Neither applies to an event: the event is the
-    break, and the act reads the user's last message, which by then is stale
-    (a card interview's every turn is an answer that a question follows).
-    `fatigue` decays over the turns since the last figure and grows with
-    every figure the user ignored. The k-th figure
-    costs `delta` more than the (k-1)-th, bounding a seed board. `margin`
-    grows with the entropy of the level distribution: an unsure score needs a
+    The terms sit on the scale of the values the decision model gives (a
+    turn's best plot scores 0.1-0.35, an event's up to 0.5; refitted on the
+    z3 sessions of 2026-10-27, where a turn's bar of ~0.9 let nothing fire).
+    `base` is the cost of showing anything at all, small on every stage: the
+    value carries the stage (`stage_fit`), and an interview should add a plot
+    whenever one clearly bears on the answer. Seed and event moments are
+    breakpoints (Iqbal & Bailey), so `breakpoint` takes their base away
+    again. The first turns of a session add `early_extra`: nothing is settled
+    yet. `interrupt` follows the dialogue act: a user who is confused or
+    deciding is mid-thought; one exploring welcomes a prompt. Answering costs
+    nothing extra: a card interview's every turn is an answer, and a plot of
+    what the answer is about helps it. `reply_asks` weights the model's
+    probability that the reply ends on a question, where a figure competes
+    with it; light, since an interview reply nearly always asks. Neither
+    applies to an event: the event is the break, and the act reads the
+    user's last message, which by then is stale. `fatigue` decays over the
+    turns since the last figure and grows with every figure the user
+    ignored; it keeps the turns after a figure quiet, so the interview adds
+    plots one at a time. The k-th figure costs `delta` more than the
+    (k-1)-th, bounding a seed board; an event fires at most `k_event` (the
+    opening of an interview shows one or two, not a board). `margin` grows
+    with the entropy of the level distribution: an unsure score needs a
     larger lead. `tau_ref` starts conservative: only a clear lead reaches the
     chat as a card. `none_floor` stands in for P(none) when no provider
     answered (layer 0).
@@ -82,18 +88,18 @@ class GateConstants:
 
     base_turn: Mapping[str, float] = field(
         default_factory=lambda: {
-            "scoping": 0.55,
-            "pre-bundle": 0.45,
-            "post-oracle": 0.35,
+            "scoping": 0.05,
+            "pre-bundle": 0.05,
+            "post-oracle": 0.05,
         }
     )
     base_seed: float = 0.25
     base_event: float = 0.20
     early_turns: int = 3
-    early_extra: float = 0.25
+    early_extra: float = 0.10
     interrupt: Mapping[str, float] = field(
         default_factory=lambda: {
-            "answering": 0.15,
+            "answering": 0.0,
             "confused": 0.25,
             "deciding": 0.10,
             "asking": 0.0,
@@ -101,20 +107,20 @@ class GateConstants:
             "off_topic": 0.10,
         }
     )
-    reply_asks: float = 0.15
-    f0: float = 0.30
+    reply_asks: float = 0.05
+    f0: float = 0.15
     tau: float = 3.0
     breakpoint_seed: float = 0.45
     breakpoint_event: float = 0.45
     new_network_bonus: float = 0.20
     delta_seed: float = 0.12
-    delta_event: float = 0.10
-    delta_turn: float = 0.08
+    delta_event: float = 0.15
+    delta_turn: float = 0.05
     margin_floor: float = 0.05
     margin_slope: float = 0.10
     tau_ref: float = 0.25
     k_seed: int = 6
-    k_event: int = 6
+    k_event: int = 2
     k_turn: int = 2
     none_floor: float = 0.15
 

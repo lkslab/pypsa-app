@@ -12,7 +12,6 @@ import pytest
 from pypsa_app.backend.services.agent.figures.gate import (
     DEFAULT_CONSTANTS,
     TOP_LEVEL,
-    GateConstants,
     GateContext,
     cost,
     expected_level,
@@ -129,14 +128,20 @@ def test_without_answers_the_prior_and_the_none_floor_stand_in() -> None:
 
 
 def test_the_cost_adds_its_named_terms() -> None:
-    answers = _answers({"f1": "supports"}, p_none=0.3, act="answering", asks=0.5)
+    answers = _answers({"f1": "supports"}, p_none=0.3, act="deciding", asks=0.5)
     total, terms = cost(POST_ORACLE_TURN, answers)
-    assert terms["base"] == 0.35
-    assert terms["interrupt"] == 0.15
-    assert terms["reply_asks"] == pytest.approx(0.075)
+    assert terms["base"] == 0.05
+    assert terms["interrupt"] == 0.10
+    assert terms["reply_asks"] == pytest.approx(0.025)
     assert terms["early"] == 0.0
     assert terms["breakpoint"] == 0.0
-    assert total == pytest.approx(0.35 + 0.15 + 0.075)
+    assert total == pytest.approx(0.05 + 0.10 + 0.025)
+
+
+def test_answering_a_question_costs_no_interruption() -> None:
+    answers = _answers({"f1": "supports"}, p_none=0.3, act="answering")
+    _, terms = cost(POST_ORACLE_TURN, answers)
+    assert terms["interrupt"] == 0.0
 
 
 def test_an_event_charges_neither_the_act_nor_the_question() -> None:
@@ -151,7 +156,7 @@ def test_an_event_charges_neither_the_act_nor_the_question() -> None:
 
 def test_the_first_turns_cost_extra_and_breakpoints_pay_back() -> None:
     early, _ = cost(replace(POST_ORACLE_TURN, turn_index=0), None)
-    assert early == pytest.approx(0.35 + 0.25)
+    assert early == pytest.approx(0.05 + 0.10)
     event, terms = cost(GateContext(mode="event", stage="post-oracle"), None)
     assert event == pytest.approx(0.20 - 0.45)
     assert terms["new_network"] == 0.0
@@ -166,13 +171,13 @@ def test_the_first_turns_cost_extra_and_breakpoints_pay_back() -> None:
 def test_fatigue_decays_over_the_turns_since_the_last_figure() -> None:
     assert fatigue(POST_ORACLE_TURN) == 0.0
     just_now = fatigue(replace(POST_ORACLE_TURN, turns_since_figure=0))
-    assert just_now == pytest.approx(0.30)
+    assert just_now == pytest.approx(0.15)
     later = fatigue(replace(POST_ORACLE_TURN, turns_since_figure=3))
-    assert later == pytest.approx(0.30 / math.e)
+    assert later == pytest.approx(0.15 / math.e)
     much_later = fatigue(replace(POST_ORACLE_TURN, turns_since_figure=9))
     assert much_later < 0.02
     ignored = fatigue(replace(POST_ORACLE_TURN, turns_since_figure=0, ignored=2))
-    assert ignored == pytest.approx(0.90)
+    assert ignored == pytest.approx(0.45)
 
 
 def test_the_margin_grows_with_the_entropy() -> None:
@@ -183,13 +188,20 @@ def test_the_margin_grows_with_the_entropy() -> None:
 # gate: worked examples
 
 
-def test_a_supporting_figure_while_the_user_answers_stays_silent() -> None:
+def test_a_supporting_figure_while_the_user_answers_fires() -> None:
     answers = _answers({"f1": "supports"}, p_none=0.3, act="answering")
     outcome = gate(score((SANKEY,), answers), POST_ORACLE_TURN, answers=answers)
-    # value .525 against cost .50 + delta .08: under the margin
-    assert outcome.fired == ()
-    assert outcome.cost == pytest.approx(0.50)
+    # value .525 against cost .05 + delta .05: well over the margin
+    assert [(f.alias, f.tier) for f in outcome.fired] == [("f1", "ref")]
+    assert outcome.cost == pytest.approx(0.05)
     assert outcome.skipped is None
+
+
+def test_a_figure_the_model_doubts_while_the_user_answers_stays_silent() -> None:
+    answers = _answers({"f1": "nice to have"}, p_none=0.75, act="answering")
+    outcome = gate(score((SANKEY,), answers), POST_ORACLE_TURN, answers=answers)
+    # value .125 against cost .05 + delta .05: under the margin .05
+    assert outcome.fired == ()
 
 
 def test_a_figure_the_user_asks_for_fires_as_a_chart_ref() -> None:
@@ -200,16 +212,15 @@ def test_a_figure_the_user_asks_for_fires_as_a_chart_ref() -> None:
 
 
 def test_a_lead_under_tau_ref_lands_on_the_board_only() -> None:
-    answers = _answers({"f1": "asked"}, p_none=0.3, act="asking")
-    # value .70 against cost .35: fires (lead .27) but .35 > tau_ref .25 is false? no:
-    # .70 - .35 = .35 > .25 -> ref; lower the vote to land on the board
-    answers = _answers({"f1": "asked"}, p_none=0.45, act="asking")
+    # value .25 against cost .05: fires (lead .15), but .20 is under tau_ref
+    answers = _answers({"f1": "nice to have"}, p_none=0.5, act="asking")
     outcome = gate(score((SANKEY,), answers), POST_ORACLE_TURN, answers=answers)
     assert [(f.alias, f.tier) for f in outcome.fired] == [("f1", "board")]
 
 
 def test_fatigue_right_after_a_figure_silences_what_fired_before() -> None:
-    answers = _answers({"f1": "asked"}, p_none=0.3, act="asking")
+    # value .26: clears cost .05 + delta .05 rested, not with fatigue .15 on top
+    answers = _answers({"f1": "supports"}, p_none=0.65, act="asking")
     rested = gate(score((SANKEY,), answers), POST_ORACLE_TURN, answers=answers)
     assert len(rested.fired) == 1
     tired = gate(
@@ -226,7 +237,7 @@ def test_fatigue_right_after_a_figure_silences_what_fired_before() -> None:
     assert len(recovered.fired) == 1
 
 
-def test_an_event_breakpoint_fires_board_entries_from_the_prior_with_one_ref() -> None:
+def test_an_event_breakpoint_fires_k_event_from_the_prior_with_one_ref() -> None:
     topic = replace(SANKEY, alias="f1", prior=0.75)
     first_look = replace(TREEMAP, alias="f2", prior=0.60)
     rest = [
@@ -236,13 +247,10 @@ def test_an_event_breakpoint_fires_board_entries_from_the_prior_with_one_ref() -
     ctx = GateContext(mode="event", stage="post-oracle")
     outcome = gate(score((topic, first_look, *rest), None), ctx)
     assert outcome.cost == pytest.approx(-0.25)
-    assert [f.alias for f in outcome.fired] == ["f1", "f2", "f3", "f4", "f5"]
-    assert [f.tier for f in outcome.fired] == [
-        "ref",
-        "board",
-        "board",
-        "board",
-        "board",
+    assert len(outcome.fired) == DEFAULT_CONSTANTS.k_event
+    assert [(f.alias, f.tier) for f in outcome.fired] == [
+        ("f1", "ref"),
+        ("f2", "board"),
     ]
     assert outcome.fired[0].value == pytest.approx(0.75 * 0.85)
 
@@ -282,14 +290,13 @@ def test_a_wide_distribution_raises_the_margin_and_holds_the_figure() -> None:
         "supports": 0.1,
         "asked": 0.6,
     }
-    sure = _answers({"f1": "supports"}, p_none=0.2, act="asking")
-    unsure = _answers({"f1": wide}, p_none=0.2, act="asking")
+    sure = _answers({"f1": "supports"}, p_none=0.72, act="asking")
+    unsure = _answers({"f1": wide}, p_none=0.72, act="asking")
     assert score((SANKEY,), unsure)[0].expected == pytest.approx(3.0)
-    # value .60 against cost .35 + delta .08: lead .17; a margin of .126 lets
-    # the unsure one through at the defaults, so steepen the slope
-    constants = GateConstants(margin_slope=0.20)
-    assert gate(score((SANKEY,), sure), POST_ORACLE_TURN, constants, sure).fired
-    held = gate(score((SANKEY,), unsure), POST_ORACLE_TURN, constants, unsure)
+    # value .21 against cost .05 + delta .05: lead .11 clears the floor .05
+    # but not the .126 the unsure answer's entropy asks for
+    assert gate(score((SANKEY,), sure), POST_ORACLE_TURN, answers=sure).fired
+    held = gate(score((SANKEY,), unsure), POST_ORACLE_TURN, answers=unsure)
     assert held.fired == ()
 
 
@@ -304,13 +311,14 @@ def test_the_reply_already_showing_plots_stops_the_gate() -> None:
 def test_candidates_fire_by_value_not_by_alias() -> None:
     answers = _answers({"f1": "nice to have", "f2": "asked"}, p_none=0.05, act="asking")
     outcome = gate(score((SANKEY, TREEMAP), answers), POST_ORACLE_TURN, answers=answers)
-    assert [f.alias for f in outcome.fired] == ["f2"]
+    assert [f.alias for f in outcome.fired] == ["f2", "f1"]
 
 
-def test_the_countries_event_of_a_card_interview_fires() -> None:
+def test_the_countries_event_of_a_card_interview_opens_on_one_plot() -> None:
     """Replays the :8010 decision of 2026-10-27 10:23 (DE gas-import study):
-    Jev read the act as answering and the reply as asking, which cost 0.25
-    and kept a nice-to-have plant map off the board."""
+    an event charges neither the act nor the question, so the nice-to-have
+    plant map fires; the fleet chart, nearly as good, does not clear the
+    second slot's delta, and the interview opens on one plot."""
     nice, supports, distracting = "nice to have", "supports", "distracting"
     plants = replace(SANKEY, alias="f1", novelty=1.0, inputs_open=0.0)
     fleet = replace(TREEMAP, alias="f2", novelty=1.0, inputs_open=0.0)
@@ -325,5 +333,4 @@ def test_the_countries_event_of_a_card_interview_fires() -> None:
     )
     ctx = GateContext(mode="event", stage="scoping", turn_index=1)
     outcome = gate(score((plants, fleet), answers), ctx, answers=answers)
-    assert [f.alias for f in outcome.fired] == ["f1", "f2"]
-    assert outcome.fired[0].tier == "ref"
+    assert [(f.alias, f.tier) for f in outcome.fired] == [("f1", "ref")]
