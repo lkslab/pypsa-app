@@ -146,8 +146,17 @@ version_scheme = "no-guess-dev"
 override-dependencies = [
     "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",
 ]
-exclude-newer = "7 days"
-# microsandbox 0.7.11 is newer than the 7-day cutoff, so it gets its own.
+# Age gate for every lock, transitives included: a freshly published
+# malicious release (as in the LiteLLM supply-chain attack) stays out until
+# it is 3 days old. For a critical security fix, add an
+# `exclude-newer-package = { <pkg> = "<RFC3339 timestamp>" }` entry just
+# after the fix's upload time and delete it once the window catches up.
+# A Dependabot security PR that drops or downgrades packages in uv.lock is
+# this window at work (dependabot/dependabot-core#14156): close it, don't
+# fix it.
+exclude-newer = "3 days"
+# microsandbox 0.7.11 (uploaded 2026-10-24T23:30Z) is newer than the 3-day
+# cutoff; drop this line after 2026-10-28.
 exclude-newer-package = { microsandbox = "2026-10-25T00:00:00Z" }
 
 [tool.check-wheel-contents]
