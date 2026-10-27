@@ -52,6 +52,7 @@ __all__ = [
     "Points",
     "Raster",
     "Region",
+    "SizeKey",
     "Strokes",
     "Window",
     "polygons",
@@ -69,6 +70,8 @@ _BAR_ROOM = 40
 _BANDS_ROOM = 48
 # The credit line sits this far inside the map's lower-right corner.
 _CREDIT_INSET = 4
+# a size key's label width per character in px, at the client's amount size
+_KEY_CHAR = 5.6
 _FEATURES = "FeatureCollection"
 
 # Drawing order, bottom to top: the areas, the lines, then the data layers.
@@ -359,6 +362,16 @@ class Points:
 
 
 @dataclass(frozen=True)
+class SizeKey:
+    """The key to circles sized by an amount: reference circles `(label,
+    diameter_px)` each, the largest first, under a `title`. A boxed group in
+    the map's lower-left corner; the client inks it (`role`)."""
+
+    title: str
+    items: list[tuple[str, float]]
+
+
+@dataclass(frozen=True)
 class Pie:
     """One pie at a site: its name, position, radius in px and its slices,
     `(carrier, value)` each, coloured by the carrier."""
@@ -425,6 +438,64 @@ def _credit(sources: tuple[str, ...], bottom: int) -> dict[str, Any]:
         "silent": True,
         "z": 100,
         "style": {"text": " · ".join(sources)},
+    }
+
+
+def _size_key(key: SizeKey, bottom: int) -> dict[str, Any]:
+    """The circles side by side on one baseline, each labelled under it, in a
+    box of the card ground so they read over land and sea."""
+    pad, gap, line = 6.0, 8.0, 12.0
+    widest = max(d for _, d in key.items)
+    baseline = pad + line + 4 + widest
+    children: list[dict[str, Any]] = []
+    x = pad
+    for label, diameter in key.items:
+        column = max(diameter, _KEY_CHAR * len(label))
+        middle = x + column / 2
+        children.append(
+            {
+                "type": "circle",
+                "role": "sizeKeyRing",
+                "shape": {
+                    "cx": round(middle, 1),
+                    "cy": round(baseline - diameter / 2, 1),
+                    "r": round(diameter / 2, 1),
+                },
+            }
+        )
+        children.append(
+            {
+                "type": "text",
+                "role": "sizeKeyText",
+                "x": round(middle, 1),
+                "y": round(baseline + 3, 1),
+                "style": {"text": label, "align": "center", "verticalAlign": "top"},
+            }
+        )
+        x += column + gap
+    width = max(x - gap + pad, 2 * pad + _KEY_CHAR * len(key.title))
+    height = baseline + 3 + line + pad
+    title: dict[str, Any] = {
+        "type": "text",
+        "role": "sizeKeyTitle",
+        "x": pad,
+        "y": pad,
+        "style": {"text": key.title, "align": "left", "verticalAlign": "top"},
+    }
+    ground: dict[str, Any] = {
+        "type": "rect",
+        "role": "sizeKeyGround",
+        "shape": {"x": 0, "y": 0, "width": round(width, 1), "height": height, "r": 3},
+    }
+    return {
+        "type": "group",
+        "id": "sizeKey",
+        "role": "sizeKey",
+        "left": _PAD + _CREDIT_INSET,
+        "bottom": bottom + _CREDIT_INSET,
+        "silent": True,
+        # a group's z does not reach its children: each carries its own
+        "children": [{**c, "z": 100} for c in (ground, title, *children)],
     }
 
 
@@ -933,7 +1004,7 @@ def _layer_series(
     return entry
 
 
-Overlay = Cells | Choropleth | Raster | Points | Strokes | Pies
+Overlay = Cells | Choropleth | Raster | Points | Strokes | Pies | SizeKey
 
 
 def _overlay_series(
@@ -971,6 +1042,8 @@ def _overlay_series(
         elif isinstance(overlay, Pies):
             legend_names.extend(overlay.legend)
             over.extend(_pies_series(overlay))
+        elif isinstance(overlay, SizeKey):
+            continue  # a graphic, not a series
         else:
             series.extend(_strokes_series(overlay))
     return series, over, legend_names, banded_index
@@ -1073,8 +1146,11 @@ def polygons(
         "windowAspect": window.aspect,
         "frame": {"top": _PAD, "bottom": bottom, "left": _PAD, "right": _PAD},
     }
+    graphic = [_size_key(o, bottom) for o in overlays if isinstance(o, SizeKey)]
     if context is not None and context.credits:
-        option["graphic"] = [_credit(context.credits, bottom)]
+        graphic.append(_credit(context.credits, bottom))
+    if graphic:
+        option["graphic"] = graphic
     if shaded:
         option["visualMap"] = _shaded_visual_map(layers, unit, len(under))
     elif banded_index is not None:

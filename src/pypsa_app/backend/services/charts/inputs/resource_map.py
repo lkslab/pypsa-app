@@ -47,6 +47,7 @@ from pypsa_app.backend.services.charts.compilers.polygons import (
     Points,
     Raster,
     Region,
+    SizeKey,
     Strokes,
     Window,
     polygons,
@@ -1478,7 +1479,7 @@ def _industry_sites(
     found = industry.survey(
         files.data, window, zoom, focus.codes, files.extra.get("left_out")
     )
-    overlays = tuple(
+    overlays: tuple[Overlay, ...] = tuple(
         Points(
             name=g.sector,
             items=[(p.lon, p.lat, p.size, p.tip) for p in g.points],
@@ -1489,6 +1490,7 @@ def _industry_sites(
         )
         for g in found.groups
     )
+    overlays = (*overlays, SizeKey("CO2 per site", found.key))
     carriers = {g.sector: industry.SECTOR_STYLES[g.sector] for g in found.groups}
     drawn = sum(len(g.points) for g in found.groups)
     floor = industry.min_kt(zoom)

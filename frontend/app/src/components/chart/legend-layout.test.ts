@@ -37,6 +37,7 @@ describe("layoutBottomLegends", () => {
       graphic: [
         { type: "text", role: "credit", bottom: 12 },
         { type: "text", bottom: 12 },
+        { type: "group", role: "sizeKey", bottom: 12 },
       ],
     }
     const extra = layoutBottomLegends(option, (n) => n, 720)
@@ -53,10 +54,11 @@ describe("layoutBottomLegends", () => {
     expect(bar.bottom).toBeUndefined()
     // a map series frames its own box like the geo it sits on, so the two stay aligned
     expect(map.bottom).toBe(8 + extra)
-    // the map's credit line keeps to the map's corner; other graphics stay put
-    const [credit, other] = option.graphic as { bottom: number }[]
+    // the map's credit line and size key keep to the map's corners; other graphics stay put
+    const [credit, other, key] = option.graphic as { bottom: number }[]
     expect(credit.bottom).toBe(12 + extra)
     expect(other.bottom).toBe(12)
+    expect(key.bottom).toBe(12 + extra)
   })
 
   it("keeps a two-grid energy balance both its grids when the legend wraps", () => {

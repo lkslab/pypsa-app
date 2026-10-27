@@ -392,6 +392,32 @@ def test_industry_sites_are_coloured_by_sector_and_sized_by_co2() -> None:
     assert "200 kt of combustion with no economic activity" in notes
 
 
+def _size_key(spec: dict[str, Any]) -> list[tuple[str, float]]:
+    (group,) = [g for g in spec["option"].get("graphic", []) if g["role"] == "sizeKey"]
+    rings = [c["shape"]["r"] for c in group["children"] if c["role"] == "sizeKeyRing"]
+    labels = [
+        c["style"]["text"] for c in group["children"] if c["role"] == "sizeKeyText"
+    ]
+    (title,) = [c for c in group["children"] if c["role"] == "sizeKeyTitle"]
+    assert title["style"]["text"] == "CO2 per site"
+    return list(zip(labels, rings, strict=True))
+
+
+def test_industry_sites_carry_a_key_to_their_circle_sizes() -> None:
+    spec = _render(layer="industry_sites", window={"countries": ["DE"]})
+    key = _size_key(spec)
+    # a decade apart, the largest under the 6 Mt steelworks, none under the
+    # 30 kt bakery
+    assert [label for label, _ in key] == ["5 Mt", "500 kt", "50 kt"]
+    radii = [r for _, r in key]
+    assert radii == sorted(radii, reverse=True)
+    (steel,) = _sites(spec)["Iron and steel"]
+    assert 2 * radii[0] < steel["symbolSize"]
+    # at continent scale the key reaches down to the 50 kt floor
+    continent = [label for label, _ in _size_key(_render(layer="industry_sites"))]
+    assert continent == ["5 Mt", "500 kt", "50 kt"]
+
+
 def test_industry_sites_at_continent_scale_drop_the_smallest() -> None:
     spec = _render(layer="industry_sites")
     sites = _sites(spec)

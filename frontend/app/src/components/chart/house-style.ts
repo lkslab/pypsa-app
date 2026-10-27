@@ -511,13 +511,28 @@ function styleCredit(item: Obj, theme: ChartTheme): void {
   })
 }
 
+/** A map's size key: hollow rings in the support ink on a box of the card ground, the
+ * labels in muted type, so it reads over land and sea and claims no series' hue. */
+function styleSizeKey(group: Obj, theme: ChartTheme): void {
+  const type = { fontFamily: CHART_FONT, fontSize: AMOUNT_SIZE, fontWeight: 400 }
+  for (const child of asList<Obj>(group.children)) {
+    if (child.role === "sizeKeyGround") set(child, "style", { fill: theme.surface, opacity: 0.88 })
+    else if (child.role === "sizeKeyRing") set(child, "style", { fill: "none", stroke: theme.muted, lineWidth: 1 })
+    else if (child.role === "sizeKeyTitle") set(child, "style", { ...type, fill: theme.ink, fontWeight: 500 })
+    else if (child.role === "sizeKeyText") set(child, "style", { ...type, fill: theme.muted })
+  }
+}
+
 /** Sets the house chrome on `option` for `theme`, in place. */
 export function applyHouseStyle(option: Obj, theme: ChartTheme): void {
   set(option, "textStyle", text(theme))
   for (const axis of [...asList<Obj>(option.xAxis), ...asList<Obj>(option.yAxis)]) styleAxis(axis, theme)
   for (const legend of asList<Obj>(option.legend)) styleLegend(legend, theme)
   for (const title of asList<Obj>(option.title)) styleTitle(title, theme)
-  for (const item of asList<Obj>(option.graphic)) if (item?.role === "credit") styleCredit(item, theme)
+  for (const item of asList<Obj>(option.graphic)) {
+    if (item?.role === "credit") styleCredit(item, theme)
+    else if (item?.role === "sizeKey") styleSizeKey(item, theme)
+  }
   if (option.tooltip && typeof option.tooltip === "object") styleTooltip(option.tooltip as Obj, theme)
   for (const zoom of asList<Obj>(option.dataZoom)) if (isSlider(zoom)) styleSlider(zoom, theme)
   for (const map of asList<Obj>(option.visualMap)) if (map.role === "scorecard") styleScoreRamp(map, theme)

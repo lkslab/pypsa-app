@@ -1276,6 +1276,38 @@ describe("bindFigure map context", () => {
     expect(phone.graphic[0].style).toMatchObject({ width: 340 - 24, overflow: "break" })
   })
 
+  it("inks a map's size key in the support greys on a box of the card ground", () => {
+    const keyed = spec({
+      option: {
+        geo: [{ map: "land", mapRole: "land" }],
+        series: [],
+        graphic: [
+          {
+            type: "group",
+            role: "sizeKey",
+            left: 12,
+            bottom: 12,
+            children: [
+              { type: "rect", role: "sizeKeyGround", shape: { x: 0, y: 0, width: 80, height: 40 } },
+              { type: "text", role: "sizeKeyTitle", style: { text: "CO2 per site" } },
+              { type: "circle", role: "sizeKeyRing", shape: { cx: 10, cy: 20, r: 6 } },
+              { type: "text", role: "sizeKeyText", style: { text: "5 Mt", align: "center" } },
+            ],
+          },
+        ],
+      },
+      datasets: {},
+      maps: { land: { type: "FeatureCollection", features: [] } },
+    })
+    type Keyed = { graphic: Array<{ children: Array<{ style: Record<string, unknown> }> }> }
+    const [ground, title, ring, label] = (bindFigure(keyed, { colorFor, nameFor: (n) => n, theme }, { width: 900 }).option as Keyed).graphic[0].children
+    expect(ground.style).toMatchObject({ fill: "#fafafa" })
+    expect(title.style).toMatchObject({ text: "CO2 per site", fill: theme.ink, fontWeight: 500 })
+    // hollow, so the key claims no sector's hue
+    expect(ring.style).toMatchObject({ fill: "none", stroke: "#888888", lineWidth: 1 })
+    expect(label.style).toMatchObject({ text: "5 Mt", align: "center", fill: "#888888", fontSize: AMOUNT_SIZE })
+  })
+
   it("rings a network map's pies in the card ground, colours their slices, and keeps a bare ground clear", () => {
     const network = spec({
       option: {

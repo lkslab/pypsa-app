@@ -31,6 +31,7 @@ __all__ = [
     "IndustrySurvey",
     "SectorGroup",
     "SitePoint",
+    "diameter",
     "min_kt",
     "survey",
 ]
@@ -64,6 +65,9 @@ _RADIUS: Final[dict[int, tuple[float, float]]] = {
     9: (2.2, 0.35),
 }
 _MIN_RADIUS = 1.5
+# The size key's amounts (t CO2) come off this 1-2-5 ladder: the largest at or
+# under the biggest site drawn, then a tenth and a hundredth of it.
+_KEY_LADDER: Final = tuple(m * 10**e for e in range(3, 8) for m in (1, 2, 5))
 _SOURCES: Final = {"eu_ets": "EU ETS", "uk_naei": "NAEI"}
 
 
@@ -99,6 +103,8 @@ class IndustrySurvey:
     """Tonnes the build left out of the countries, by reason; none for a
     window that is no country list."""
     countries: set[str]
+    key: list[tuple[str, float]]
+    """The size key: `(label, diameter_px)` each, the largest first."""
 
 
 def _at[T](zoom: int, table: dict[int, T]) -> T:
@@ -115,6 +121,27 @@ def co2_label(tonnes: float) -> str:
     if tonnes >= 1e6:  # noqa: PLR2004
         return f"{tonnes / 1e6:,.1f} Mt"
     return f"{tonnes / 1e3:,.0f} kt"
+
+
+def diameter(tonnes: float, zoom: int) -> float:
+    """A site's circle diameter in px at `zoom`."""
+    a, b = _at(zoom, _RADIUS)
+    return round(2 * max(a + b * math.sqrt(tonnes / 1e3), _MIN_RADIUS), 2)
+
+
+def _key_label(tonnes: float) -> str:
+    if tonnes >= 1e6:  # noqa: PLR2004
+        return f"{tonnes / 1e6:g} Mt"
+    return f"{tonnes / 1e3:g} kt"
+
+
+def _size_key(drawn: pd.Series, zoom: int, floor: float) -> list[tuple[str, float]]:
+    """Up to three reference sites a decade apart, down to the zoom's floor or
+    the smallest site drawn."""
+    largest, smallest = float(drawn.max()), min(float(drawn.min()), floor)
+    top = max((t for t in _KEY_LADDER if t <= largest), default=_KEY_LADDER[0])
+    amounts = [t for t in (top, top / 10, top / 100) if t >= smallest] or [top]
+    return [(_key_label(t), diameter(t, zoom)) for t in amounts]
 
 
 def _read(path: Path) -> pd.DataFrame:
@@ -143,12 +170,10 @@ def _inside(frame: pd.DataFrame, window: Window) -> pd.Series:
 
 
 def _points(part: pd.DataFrame, zoom: int) -> list[SitePoint]:
-    a, b = _at(zoom, _RADIUS)
     points: list[SitePoint] = []
     # the largest first, so small sites draw on top
     for row in part.sort_values("co2_t", ascending=False).itertuples(index=False):
         tonnes = float(row.co2_t)
-        radius = max(a + b * math.sqrt(tonnes / 1e3), _MIN_RADIUS)
         source = _SOURCES.get(str(getattr(row, "source", "")), "")
         when = f"{int(row.year)}, {source}" if source else f"{int(row.year)}"
         sector = SECTOR_STYLES[str(row.sector)].nice_name
@@ -157,7 +182,7 @@ def _points(part: pd.DataFrame, zoom: int) -> list[SitePoint]:
             SitePoint(
                 round(float(row.lon), 4),
                 round(float(row.lat), 4),
-                round(2 * radius, 2),
+                diameter(tonnes, zoom),
                 tip,
             )
         )
@@ -229,4 +254,5 @@ def survey(
         # the build counts per country: a bbox holds parts of them
         _left_out(left_out, present) if countries is not None else {},
         present,
+        _size_key(frame.loc[frame["co2_t"] >= floor, "co2_t"], zoom, floor),
     )
