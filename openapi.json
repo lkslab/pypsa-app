@@ -2849,6 +2849,272 @@
     "title": "FeedbackResponse",
     "type": "object"
    },
+   "FigureCandidateTrace": {
+    "description": "One candidate plot of a logged figure decision, as the Figure ranking\ntab plots it.\n\n`value` is the gate's score (relevance \u00b7 (1 - p_none) \u00b7 novelty \u00b7\nstage_fit \u00b7 (1 - inputs_open/2)); `bar` the value it had to beat to fire\nat its `rank` (cost + rank\u00b7delta + margin of its entropy), null past the\nmode's limit. `tier` is set on a candidate that fired.",
+    "properties": {
+     "alias": {
+      "title": "Alias",
+      "type": "string"
+     },
+     "bar": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bar"
+     },
+     "entropy": {
+      "title": "Entropy",
+      "type": "number"
+     },
+     "entry_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Entry Id"
+     },
+     "family": {
+      "title": "Family",
+      "type": "string"
+     },
+     "inputs_open": {
+      "title": "Inputs Open",
+      "type": "number"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "novelty": {
+      "title": "Novelty",
+      "type": "number"
+     },
+     "p_none": {
+      "title": "P None",
+      "type": "number"
+     },
+     "prior": {
+      "title": "Prior",
+      "type": "number"
+     },
+     "rank": {
+      "title": "Rank",
+      "type": "integer"
+     },
+     "relevance": {
+      "title": "Relevance",
+      "type": "number"
+     },
+     "row_id": {
+      "title": "Row Id",
+      "type": "string"
+     },
+     "slug": {
+      "title": "Slug",
+      "type": "string"
+     },
+     "stage_fit": {
+      "title": "Stage Fit",
+      "type": "number"
+     },
+     "tier": {
+      "anyOf": [
+       {
+        "enum": [
+         "ref",
+         "board"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tier"
+     },
+     "value": {
+      "title": "Value",
+      "type": "number"
+     }
+    },
+    "required": [
+     "row_id",
+     "alias",
+     "slug",
+     "label",
+     "family",
+     "rank",
+     "value",
+     "relevance",
+     "p_none",
+     "prior",
+     "novelty",
+     "stage_fit",
+     "inputs_open",
+     "entropy",
+     "bar",
+     "tier",
+     "entry_id"
+    ],
+    "title": "FigureCandidateTrace",
+    "type": "object"
+   },
+   "FigureDecisionTrace": {
+    "description": "One logged figure decision of a session, numbered from 1.\n\n`cost` is the gate's cost of interrupting, split into `terms`;\n`fire_bar` the bar of the top-ranked plot at zero entropy and `ref_bar`\nthe value a plot needs to reach the chat as a card, both null on a\ndecision that `skipped` before the gate. `model_cost` is what the\ndecision model charged, in dollars.",
+    "properties": {
+     "candidates": {
+      "items": {
+       "$ref": "#/components/schemas/FigureCandidateTrace"
+      },
+      "title": "Candidates",
+      "type": "array"
+     },
+     "cost": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "fire_bar": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fire Bar"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "index": {
+      "title": "Index",
+      "type": "integer"
+     },
+     "k": {
+      "title": "K",
+      "type": "integer"
+     },
+     "message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message Id"
+     },
+     "mode": {
+      "enum": [
+       "seed",
+       "event",
+       "turn"
+      ],
+      "title": "Mode",
+      "type": "string"
+     },
+     "model_cost": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Cost"
+     },
+     "provider": {
+      "title": "Provider",
+      "type": "string"
+     },
+     "ref_bar": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ref Bar"
+     },
+     "skipped": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Skipped"
+     },
+     "stage": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stage"
+     },
+     "terms": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "title": "Terms",
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "index",
+     "created_at",
+     "message_id",
+     "mode",
+     "provider",
+     "stage",
+     "skipped",
+     "cost",
+     "terms",
+     "fire_bar",
+     "ref_bar",
+     "k",
+     "model_cost",
+     "candidates"
+    ],
+    "title": "FigureDecisionTrace",
+    "type": "object"
+   },
    "Finding": {
     "description": "One reported line: a level, a stable code, and a human message.",
     "properties": {
@@ -10669,6 +10935,54 @@
      }
     },
     "summary": "Stream Events",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/figure-decisions": {
+   "get": {
+    "description": "The figure ranker's decisions in this session, oldest first: each\ncandidate plot's value against the bars it had to clear.",
+    "operationId": "list_figure_decisions_api_v1_agent_sessions__session_id__figure_decisions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/FigureDecisionTrace"
+         },
+         "title": "Response List Figure Decisions Api V1 Agent Sessions  Session Id  Figure Decisions Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Figure Decisions",
     "tags": [
      "agent"
     ]

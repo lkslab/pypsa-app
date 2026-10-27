@@ -32,6 +32,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionCreate,
     AgentSessionResponse,
     AgentSessionUpdate,
+    FigureDecisionTrace,
     KnowledgeDocument,
     SubagentSummary,
     ToolCallDetail,
@@ -41,6 +42,7 @@ from pypsa_app.backend.schemas.artifacts import ArtifactContent
 from pypsa_app.backend.schemas.turn import ToolSpec
 from pypsa_app.backend.schemas.turn_events import WireEvent
 from pypsa_app.backend.services.agent.artifacts import peek_artifact
+from pypsa_app.backend.services.agent.figures.trace import session_trace
 from pypsa_app.backend.services.agent.knowledge_docs import (
     PolicyFilters,
     session_document,
@@ -239,6 +241,18 @@ async def list_session_subagents(
     """The subagents a turn of this session can dispatch, with their tools."""
     session = get_own_session(db, user, session_id)
     return await session_subagents(db, session)
+
+
+@router.get("/sessions/{session_id}/figure-decisions")
+def list_figure_decisions(
+    session_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> list[FigureDecisionTrace]:
+    """The figure ranker's decisions in this session, oldest first: each
+    candidate plot's value against the bars it had to clear."""
+    get_own_session(db, user, session_id)
+    return session_trace(db, session_id)
 
 
 @router.post("/sessions/{session_id}/messages")

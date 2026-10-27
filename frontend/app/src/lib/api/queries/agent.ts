@@ -104,6 +104,24 @@ export function useAgentSubagents(sessionId: string | undefined) {
   })
 }
 
+/**
+ * The figure ranker's decisions in the session, oldest first: each candidate
+ * plot's value against the bars it had to clear. A turn logs its decision
+ * before it ends, so the chat's turn-end handover refreshes this.
+ */
+export function useFigureDecisions(sessionId: string | undefined) {
+  return useQuery({
+    queryKey: keys.figureDecisions(sessionId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}/figure-decisions", {
+          params: { path: { session_id: sessionId! } },
+        }),
+      ),
+    enabled: !!sessionId,
+  })
+}
+
 // How old a pending monitor's (fired/expired, undelivered) `settled_at` must
 // be before the poll backs off from 2s to 10s - the tick loop resumes most
 // turns well inside a minute, so a fresher poll matters most early.

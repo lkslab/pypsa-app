@@ -89,6 +89,62 @@ class ToolCallDetail(BaseModel):
     result: Any | None = None
 
 
+class FigureCandidateTrace(BaseModel):
+    """One candidate plot of a logged figure decision, as the Figure ranking
+    tab plots it.
+
+    `value` is the gate's score (relevance · (1 - p_none) · novelty ·
+    stage_fit · (1 - inputs_open/2)); `bar` the value it had to beat to fire
+    at its `rank` (cost + rank·delta + margin of its entropy), null past the
+    mode's limit. `tier` is set on a candidate that fired.
+    """
+
+    row_id: str
+    alias: str
+    slug: str
+    label: str
+    family: str
+    rank: int
+    value: float
+    relevance: float
+    p_none: float
+    prior: float
+    novelty: float
+    stage_fit: float
+    inputs_open: float
+    entropy: float
+    bar: float | None
+    tier: Literal["ref", "board"] | None
+    entry_id: str | None
+
+
+class FigureDecisionTrace(BaseModel):
+    """One logged figure decision of a session, numbered from 1.
+
+    `cost` is the gate's cost of interrupting, split into `terms`;
+    `fire_bar` the bar of the top-ranked plot at zero entropy and `ref_bar`
+    the value a plot needs to reach the chat as a card, both null on a
+    decision that `skipped` before the gate. `model_cost` is what the
+    decision model charged, in dollars.
+    """
+
+    id: UUID
+    index: int
+    created_at: datetime
+    message_id: UUID | None
+    mode: Literal["seed", "event", "turn"]
+    provider: str
+    stage: str | None
+    skipped: str | None
+    cost: float | None
+    terms: dict[str, float]
+    fire_bar: float | None
+    ref_bar: float | None
+    k: int
+    model_cost: float | None
+    candidates: list[FigureCandidateTrace]
+
+
 class ReportRefPart(BaseModel):
     """A write to the Project report, rendered as a chip linking it."""
 

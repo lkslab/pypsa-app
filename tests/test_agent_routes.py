@@ -30,6 +30,7 @@ from pypsa_app.backend.models import (
     AgentSession,
     BackendType,
     ComputeBackendRow,
+    FigureDecision,
     MonitorKind,
     MonitorState,
     Project,
@@ -2070,6 +2071,43 @@ def test_a_strangers_subagents_are_404(
     session_id, _project = _session_with_project(db, _caller(db))
 
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/subagents")
+
+    assert r.status_code == 404
+
+
+def test_a_session_lists_its_figure_decisions_oldest_first(
+    agent_client: TestClient, db: Session
+) -> None:
+    session_id, project = _session_with_project(db, _caller(db))
+    for skipped in ("no_provider", "no_candidates"):
+        db.add(
+            FigureDecision(
+                project_id=project.id,
+                session_id=uuid.UUID(session_id),
+                mode="turn",
+                provider="none",
+                candidates=[],
+                gate={"skipped": skipped},
+                fired=[],
+            )
+        )
+        db.commit()
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/figure-decisions")
+
+    assert r.status_code == 200
+    assert [(d["index"], d["skipped"]) for d in r.json()] == [
+        (1, "no_provider"),
+        (2, "no_candidates"),
+    ]
+
+
+def test_a_strangers_figure_decisions_are_404(
+    agent_client: TestClient, other_user_client: TestClient, db: Session
+) -> None:
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/figure-decisions")
 
     assert r.status_code == 404
 

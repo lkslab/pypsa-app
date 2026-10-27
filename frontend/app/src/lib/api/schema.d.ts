@@ -564,6 +564,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/figure-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Figure Decisions
+         * @description The figure ranker's decisions in this session, oldest first: each
+         *     candidate plot's value against the bars it had to clear.
+         */
+        get: operations["list_figure_decisions_api_v1_agent_sessions__session_id__figure_decisions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/knowledge/{path}": {
         parameters: {
             query?: never;
@@ -3318,6 +3339,105 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /**
+         * FigureCandidateTrace
+         * @description One candidate plot of a logged figure decision, as the Figure ranking
+         *     tab plots it.
+         *
+         *     `value` is the gate's score (relevance · (1 - p_none) · novelty ·
+         *     stage_fit · (1 - inputs_open/2)); `bar` the value it had to beat to fire
+         *     at its `rank` (cost + rank·delta + margin of its entropy), null past the
+         *     mode's limit. `tier` is set on a candidate that fired.
+         */
+        FigureCandidateTrace: {
+            /** Alias */
+            alias: string;
+            /** Bar */
+            bar: number | null;
+            /** Entropy */
+            entropy: number;
+            /** Entry Id */
+            entry_id: string | null;
+            /** Family */
+            family: string;
+            /** Inputs Open */
+            inputs_open: number;
+            /** Label */
+            label: string;
+            /** Novelty */
+            novelty: number;
+            /** P None */
+            p_none: number;
+            /** Prior */
+            prior: number;
+            /** Rank */
+            rank: number;
+            /** Relevance */
+            relevance: number;
+            /** Row Id */
+            row_id: string;
+            /** Slug */
+            slug: string;
+            /** Stage Fit */
+            stage_fit: number;
+            /** Tier */
+            tier: ("ref" | "board") | null;
+            /** Value */
+            value: number;
+        };
+        /**
+         * FigureDecisionTrace
+         * @description One logged figure decision of a session, numbered from 1.
+         *
+         *     `cost` is the gate's cost of interrupting, split into `terms`;
+         *     `fire_bar` the bar of the top-ranked plot at zero entropy and `ref_bar`
+         *     the value a plot needs to reach the chat as a card, both null on a
+         *     decision that `skipped` before the gate. `model_cost` is what the
+         *     decision model charged, in dollars.
+         */
+        FigureDecisionTrace: {
+            /** Candidates */
+            candidates: components["schemas"]["FigureCandidateTrace"][];
+            /** Cost */
+            cost: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Fire Bar */
+            fire_bar: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Index */
+            index: number;
+            /** K */
+            k: number;
+            /** Message Id */
+            message_id: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "seed" | "event" | "turn";
+            /** Model Cost */
+            model_cost: number | null;
+            /** Provider */
+            provider: string;
+            /** Ref Bar */
+            ref_bar: number | null;
+            /** Skipped */
+            skipped: string | null;
+            /** Stage */
+            stage: string | null;
+            /** Terms */
+            terms: {
+                [key: string]: number;
+            };
         };
         /**
          * Finding
@@ -6565,6 +6685,37 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["WireEvent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_figure_decisions_api_v1_agent_sessions__session_id__figure_decisions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FigureDecisionTrace"][];
                 };
             };
             /** @description Validation Error */

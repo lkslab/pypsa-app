@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { BookOpen, CalendarClock, FileCode2, FileText, FolderOpen, Play, X } from "lucide-react"
+import { BookOpen, CalendarClock, ChartLine, FileCode2, FileText, FolderOpen, Play, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -127,6 +127,13 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
       <>
         <FolderOpen className="size-3.5 shrink-0 opacity-60" />
         <span className="truncate">Context</span>
+      </>
+    )
+  if (desc.kind === "ranking")
+    return (
+      <>
+        <ChartLine className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate">Figure ranking</span>
       </>
     )
   if (desc.kind === "knowledge")

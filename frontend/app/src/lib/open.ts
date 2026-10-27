@@ -33,6 +33,7 @@ export function memberOf(contents: ProjectContentsResponse | undefined, desc: Ta
   if (
     desc.kind === "file" ||
     desc.kind === "context" ||
+    desc.kind === "ranking" ||
     desc.kind === "knowledge" ||
     desc.kind === "network" ||
     desc.kind === "planned"
@@ -117,6 +118,7 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   if (desc.kind === "network") return `${base}/networks/${encodeUrlPath(desc.path)}`
   if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
+  if (desc.kind === "ranking") return `${base}/ranking/${encodeURIComponent(desc.sessionId)}`
   if (desc.kind === "knowledge") {
     const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodeUrlPath(desc.path)}`
     return desc.query ? `${path}?${desc.query}` : path

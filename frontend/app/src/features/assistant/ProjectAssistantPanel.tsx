@@ -18,7 +18,7 @@
  */
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { Ellipsis, FolderOpen, Loader2, Pencil, Plus, Settings, Trash2 } from "lucide-react"
+import { ChartLine, Ellipsis, FolderOpen, Loader2, Pencil, Plus, Settings, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -270,6 +270,15 @@ export default function ProjectAssistantPanel({
             onClick={() => openInProject({ kind: "context", sessionId: active.id })}
           >
             <FolderOpen className="size-4" />
+          </IconButton>
+        )}
+        {active && (
+          <IconButton
+            label="Figure ranking"
+            hint="How the figure ranker scored each plot, turn by turn"
+            onClick={() => openInProject({ kind: "ranking", sessionId: active.id })}
+          >
+            <ChartLine className="size-4" />
           </IconButton>
         )}
         {canStartSession && active && (

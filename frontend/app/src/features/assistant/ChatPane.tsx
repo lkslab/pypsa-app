@@ -137,6 +137,7 @@ export function ChatPane({
     const dropped = [...prevIds].some((id) => !ids.has(id))
     if (dropped && !agentSession?.live_message_id && !liveMessageId && !handoverPendingRef.current) {
       qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+      qc.invalidateQueries({ queryKey: keys.figureDecisions(sessionId) })
     }
   }, [monitors, agentSession?.live_message_id, liveMessageId, qc, sessionId])
 
@@ -150,6 +151,7 @@ export function ChatPane({
     if (turn.error) liveErrorsRef.current.set(liveMessageId, { error: turn.error, configError: turn.configError })
     handoverPendingRef.current = true
     qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
+    qc.invalidateQueries({ queryKey: keys.figureDecisions(sessionId) })
     // One call refreshes messages and sequences the clear - invalidateQueries
     // already refetches this active query, so a second explicit refetch()
     // right after would race it into issuing a duplicate request.

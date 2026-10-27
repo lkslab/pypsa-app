@@ -30,6 +30,8 @@ export type TabDescriptor =
   | { kind: "file"; path: string; sessionId?: string }
   /** The files one assistant session read and wrote. One tab per session. */
   | { kind: "context"; sessionId: string }
+  /** The figure ranker's decisions in one assistant session, plotted. */
+  | { kind: "ranking"; sessionId: string }
   /**
    * One document an assistant session read beyond its files (a knowledge base
    * card, a policy registry answer, its instructions), by the document path
@@ -96,6 +98,7 @@ export const tabKey = (d: TabDescriptor): string => {
   if (d.kind === "planned") return `planned:${d.sessionId}`
   if (d.kind === "file") return `file:${d.sessionId ?? ""}:${d.path}`
   if (d.kind === "context") return `context:${d.sessionId}`
+  if (d.kind === "ranking") return `ranking:${d.sessionId}`
   return `knowledge:${d.sessionId}:${d.path}${d.query ? `?${d.query}` : ""}`
 }
 
@@ -120,6 +123,7 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   report: [],
   file: [],
   context: [],
+  ranking: [],
   knowledge: [],
   run: [],
   planned: [],
@@ -167,6 +171,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
   const base = `/projects/${projectId}`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
+  if (desc.kind === "ranking") return `${base}/ranking/${encodeURIComponent(desc.sessionId)}`
   if (desc.kind === "knowledge") {
     const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodeUrlPath(desc.path)}`
     return desc.query ? `${path}?${desc.query}` : path
@@ -247,6 +252,14 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
     return {
       projectId: context.params.projectId,
       desc: { kind: "context", sessionId: decodeURIComponent(context.params.sessionId) },
+      addressable: {},
+    }
+  }
+  const ranking = matchPath("/projects/:projectId/ranking/:sessionId", pathname)
+  if (ranking?.params.projectId && ranking.params.sessionId) {
+    return {
+      projectId: ranking.params.projectId,
+      desc: { kind: "ranking", sessionId: decodeURIComponent(ranking.params.sessionId) },
       addressable: {},
     }
   }

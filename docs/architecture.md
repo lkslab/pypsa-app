@@ -410,6 +410,7 @@ The figure ranker's pure core: which result charts to show unasked, and when.
 - `rank.py`: The ranker's orchestration: plan a decision (read, ask, score, gate), then commit what fired to the boards and the log (lkslab/pypsa-app#495).
 - `replay.py`: Replay the ranker over a recorded conversation and score its timing.
 - `rows.py`: A ledger row as the ranker's candidate input: the one place the ranker's pure core meets the ledger's row type (`read_plan_inputs` and the replay harness both convert through it).
+- `trace.py`: The figure decisions of one session, read back for the Figure ranking tab.
 
 ### src/pypsa_app/backend/services/charts
 

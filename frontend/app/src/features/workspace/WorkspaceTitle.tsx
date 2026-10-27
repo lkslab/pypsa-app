@@ -31,6 +31,8 @@ export function WorkspaceTitle(): null {
               ? basename(desc.path)
               : desc?.kind === "context"
                 ? "Context"
+                : desc?.kind === "ranking"
+                  ? "Figure ranking"
                 : desc?.kind === "knowledge"
                   ? knowledgeTitle(desc.path)
                   : desc?.kind === "planned"
