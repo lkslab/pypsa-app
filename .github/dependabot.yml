@@ -3,23 +3,40 @@ updates:
 - package-ecosystem: "github-actions"
   directory: "/"
   schedule:
-    interval: "weekly"
+    interval: "monthly"
   cooldown:
-    default-days: 7
+    default-days: 3
+  # Dependabot ignores `groups` for security updates unless a group sets
+  # `applies-to: security-updates`, so without the -security group every
+  # advisory opens its own PR. A major security bump still opens alone.
   groups:
     github-actions:
       patterns: ["*"]
+      update-types: ["minor", "patch"]
+    github-actions-major:
+      patterns: ["*"]
+      update-types: ["major"]
+    github-actions-security:
+      applies-to: "security-updates"
+      patterns: ["*"]
+      update-types: ["minor", "patch"]
 
+# No cooldown: `exclude-newer` in pyproject.toml is the Python age gate.
 - package-ecosystem: "uv"
   directory: "/"
   schedule:
-    interval: "weekly"
-  cooldown:
-    default-days: 7
-    semver-major-days: 14
+    interval: "monthly"
   groups:
-    python:
+    uv:
       patterns: ["*"]
+      update-types: ["minor", "patch"]
+    uv-major:
+      patterns: ["*"]
+      update-types: ["major"]
+    uv-security:
+      applies-to: "security-updates"
+      patterns: ["*"]
+      update-types: ["minor", "patch"]
   ignore:
   # Pinned by commit to the dev-lkstrp fork branches, drop once those
   # changes land upstream in PyPSA / datarecord.
@@ -29,34 +46,40 @@ updates:
 - package-ecosystem: "docker"
   directory: "/"
   schedule:
-    interval: "weekly"
+    interval: "monthly"
   cooldown:
-    default-days: 7
+    default-days: 3
   groups:
     docker:
       patterns: ["*"]
+      update-types: ["minor", "patch"]
+    docker-major:
+      patterns: ["*"]
+      update-types: ["major"]
+    docker-security:
+      applies-to: "security-updates"
+      patterns: ["*"]
+      update-types: ["minor", "patch"]
 
 - package-ecosystem: "npm"
-  directory: "/frontend/app"
+  directories: ["/frontend/app", "/e2e"]
   schedule:
-    interval: "weekly"
+    interval: "monthly"
   cooldown:
-    default-days: 7
+    default-days: 3
   groups:
-    frontend:
+    npm:
       patterns: ["*"]
+      update-types: ["minor", "patch"]
+    npm-major:
+      patterns: ["*"]
+      update-types: ["major"]
+    npm-security:
+      applies-to: "security-updates"
+      patterns: ["*"]
+      update-types: ["minor", "patch"]
   ignore:
   # jsdom 30.1's private-field wrappers break vitest's symbol-based
   # FormData/Blob shim, drop once vitest reads the new layout.
   - dependency-name: "jsdom"
     versions: [">=30.1.0"]
-
-- package-ecosystem: "npm"
-  directory: "/e2e"
-  schedule:
-    interval: "weekly"
-  cooldown:
-    default-days: 7
-  groups:
-    e2e:
-      patterns: ["*"]
