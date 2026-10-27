@@ -244,22 +244,6 @@ def measure(row: str, costs: dict[str, Params], table: TechnologyTable) -> Measu
     return out
 
 
-def _families(
-    profile_carriers: Sequence[str], table: TechnologyTable
-) -> dict[str, list[str]]:
-    """The network's technology-data rows by family, each row once, in the
-    order its carriers come."""
-    found: dict[str, list[str]] = {}
-    for carrier in profile_carriers:
-        row = table.row_of(carrier)
-        if row is None:
-            continue
-        rows = found.setdefault(table.rows[row].family, [])
-        if row not in rows:
-            rows.append(row)
-    return found
-
-
 def _capex_by_row(
     records: Sequence[Path], network_ids: Sequence[str], table: TechnologyTable
 ) -> dict[str, float]:
@@ -416,7 +400,7 @@ class TechnologyCostsSource:
         profile = record_profile(records[0])
         year, year_note = _year(params, profile.horizon)
         costs = _read_costs(files.all(), year)
-        found = _families(profile.carriers, table)
+        found = table.found(profile.carriers)
         capex = _capex_by_row(records, network_ids, table)
         family = _pick_family(params, found, capex, table)
         rows = _pick_rows(params, family, found, capex, costs, table)

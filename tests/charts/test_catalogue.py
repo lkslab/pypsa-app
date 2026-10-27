@@ -8,6 +8,7 @@ import pytest
 
 from pypsa_app.backend.services.charts.catalogue import (
     NO_ELECTRICITY,
+    NO_FAMILY,
     NO_LOAD,
     NO_STORAGE,
     NO_WEEK,
@@ -82,7 +83,26 @@ def test_the_thirteen_in_order_with_clean_slugs() -> None:
     assert all(
         "--" not in p.slug and p.slug.startswith(f"{p.number:02d}-") for p in PLOTS
     )
-    assert {p.number for p in PLOTS if p.applies(profile()) == NOT_BUILT} == {8, 11}
+    assert {p.number for p in PLOTS if p.applies(profile()) == NOT_BUILT} == {8}
+
+
+def test_only_the_technology_costs_leave_a_choice_to_the_decision_model() -> None:
+    assert {p.slug: p.decides for p in PLOTS if p.decides} == {
+        "11-technology-assumptions": ("family",)
+    }
+
+
+def test_technology_costs_need_two_of_one_family() -> None:
+    (plot,) = [p for p in PLOTS if p.number == 11]
+    assert plot.applies(profile()) == NO_FAMILY
+    heat = profile(carriers=("rural gas boiler", "rural air heat pump", "AC"))
+    assert plot.applies(heat) is None
+    definition = plot.definition(heat, "n")
+    assert (definition.source, definition.form, definition.query) == (
+        "technology_costs",
+        "bar",
+        {},
+    )
 
 
 def test_a_solved_hourly_year_gets_every_built_plot() -> None:

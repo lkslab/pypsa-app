@@ -18,6 +18,7 @@ import pandas as pd
 from pypsa_app.backend.services.charts.compilers.facets import MAX_PANELS
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.sources.dispatch import energy_storage_carriers
+from pypsa_app.backend.services.charts.technology_table import technology_table
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,6 +42,7 @@ NO_EMISSIONS: Final = "no CO2 bus and no carrier with an emission factor"
 ONE_TOTAL: Final = "several periods; this chart draws one total"
 TOO_MANY_PERIODS: Final = f"more than {MAX_PANELS} periods; one panel per period"
 NOT_BUILT: Final = "not built"
+NO_FAMILY: Final = "no two technologies of one family to compare"
 
 # The series kept apart in an energy balance before the rest fold into Other.
 BALANCE_SERIES: Final = 12
@@ -74,6 +76,10 @@ class Plot:
     form: str
     applies: Callable[[RecordProfile], str | None]
     definition: Definition
+    decides: tuple[str, ...] = ()
+    """The query fields the decision model may set when the ranker puts the
+    plot up (the paradigm-2 plots); the definition's own values are the
+    baseline it falls back to without one."""
 
 
 @dataclass(frozen=True)
@@ -275,6 +281,10 @@ def _not_built(_: RecordProfile) -> str | None:
     return NOT_BUILT
 
 
+def _technology_applies(profile: RecordProfile) -> str | None:
+    return None if technology_table().comparable(profile.carriers) else NO_FAMILY
+
+
 # The definitions.
 
 
@@ -456,12 +466,13 @@ PLOTS: Final[tuple[Plot, ...]] = (
         11,
         "11-technology-assumptions",
         "Technology assumptions",
-        "What each technology was assumed to cost, how long it lasts and how well "
-        "it converts.",
-        "resource_map",
-        "map",
-        _not_built,
-        _unbuilt,
+        "What a few comparable technologies of the network were assumed to "
+        "cost, how well they convert and what they emit, one trade-off at a time.",
+        "technology_costs",
+        "bar",
+        _technology_applies,
+        _plain("technology_costs", "bar"),
+        decides=("family",),
     ),
     Plot(
         12,

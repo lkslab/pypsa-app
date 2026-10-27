@@ -14,6 +14,10 @@ import re
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 __all__ = [
     "CapacityUnit",
@@ -74,6 +78,24 @@ class TechnologyTable:
                 row = pattern.sub(replacement, carrier)
                 return row if row in self.rows else None
         return carrier if carrier in self.rows else None
+
+    def found(self, carriers: Iterable[str]) -> dict[str, list[str]]:
+        """The rows `carriers` are priced by, by family, each row once, in the
+        order its carriers come."""
+        out: dict[str, list[str]] = {}
+        for carrier in carriers:
+            row = self.row_of(carrier)
+            if row is None:
+                continue
+            rows = out.setdefault(self.rows[row].family, [])
+            if row not in rows:
+                rows.append(row)
+        return out
+
+    def comparable(self, carriers: Iterable[str]) -> dict[str, list[str]]:
+        """The families with two rows or more among `carriers`: what the cost
+        chart can compare in a network."""
+        return {k: v for k, v in self.found(carriers).items() if len(v) >= 2}  # noqa: PLR2004
 
 
 @dataclass(frozen=True)
