@@ -169,6 +169,13 @@ def test_the_consultant_answers_with_cases_and_the_model_it_has() -> None:
     scoping = STUDY_STAGES["scoping"]
     assert "Asked, never inferred" in scoping
     assert "the topic's own, one card each" in scoping
+    # Cards go up in batches, and the policy lookup precedes the policy card.
+    assert "five cards in a turn" in scoping
+    assert "scenarios\nand policy" in scoping
+    assert "dispatch `research_policy` with the question" in scoping
+    assert "Research none" not in scoping
+    assert "Policy is settled too" in STUDY_STAGES["pre-bundle"]
+    assert "policy conversation" not in STUDY_STAGES["pre-bundle"]
     assert "never by\n   arithmetic" in scoping
     assert "the model has none" in STUDY_MANNER
     assert "never promise an extension" in STUDY_MANNER

@@ -207,7 +207,7 @@ describe("ChatMessage question cards", () => {
       <ChatMessage
         view={assistantTurn([{ type: "text", text: "First, the sectors." }, QUESTION])}
         isLast
-        questionActions={{ onAnswer, onTypeInstead: vi.fn() }}
+        questionActions={new Map([["c1", { onAnswer, onTypeInstead: vi.fn() }]])}
       />,
       { wrapper: wrapper(testQueryClient()) },
     )
@@ -223,13 +223,49 @@ describe("ChatMessage question cards", () => {
     render(
       <ChatMessage
         view={assistantTurn([QUESTION])}
-        answer={{ type: "answer", question_id: "c1", key: "sectors", values: ["electricity"] }}
+        answers={new Map([["c1", { type: "answer", question_id: "c1", key: "sectors", values: ["electricity"] }]])}
       />,
       { wrapper: wrapper(testQueryClient()) },
     )
 
     expect(screen.getByText("Electricity only")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /All sectors/ })).not.toBeInTheDocument()
+  })
+
+  it("compacts each card of a batch to its own answer, the rest inert", () => {
+    stubFetch()
+    const carriers: MessagePart = { ...QUESTION, id: "c2", key: "carriers", position: 5 }
+    render(
+      <ChatMessage
+        view={assistantTurn([QUESTION, carriers])}
+        answers={new Map([["c1", { type: "answer", question_id: "c1", key: "sectors", values: ["electricity"] }]])}
+      />,
+      { wrapper: wrapper(testQueryClient()) },
+    )
+
+    const cards = document.querySelectorAll('[data-slot="question-card"]')
+    expect([...cards].map((c) => c.getAttribute("data-state"))).toEqual(["answered", "stale"])
+    expect(screen.getByText("Not answered here; the conversation moved on below.")).toBeInTheDocument()
+  })
+
+  it("draws a batch's footer under live cards and sends through it", async () => {
+    stubFetch()
+    const onSend = vi.fn()
+    const carriers: MessagePart = { ...QUESTION, id: "c2", key: "carriers", position: 5 }
+    render(
+      <ChatMessage
+        view={assistantTurn([QUESTION, carriers])}
+        isLast
+        questionActions={new Map()}
+        picks={{ c1: ["electricity"], c2: ["all"] }}
+        batch={{ total: 2, picked: 2, onSend }}
+      />,
+      { wrapper: wrapper(testQueryClient()) },
+    )
+
+    expect(screen.getAllByRole("button", { name: /Electricity only/ })[0]).toHaveAttribute("aria-pressed", "true")
+    await userEvent.click(screen.getByRole("button", { name: /Send answers/ }))
+    expect(onSend).toHaveBeenCalled()
   })
 
   it("draws an older unanswered card inert", () => {

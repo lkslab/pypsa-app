@@ -85,7 +85,7 @@ class TopicVerdict(BaseModel):
     # as written: what the consultant states once, at the end of the interview.
     limitations: list[str] = Field(default_factory=list)
     # The topic's own interview cards, carried as written: the consultant asks
-    # each with `ask_user` once the topic card settles.
+    # each with `ask_user` in the batch after the topic card settles.
     questions: list[TopicQuestion] = Field(default_factory=list)
     # The card's version anchor ref for this model, the citation's version.
     version_anchor: str = ""

@@ -110,29 +110,44 @@ def _flush_pending(db: Session, session: AgentSession) -> None:
         raise TurnInProgressError from exc
 
 
-def open_question(session: AgentSession) -> QuestionPart | None:
-    """The question card waiting on the session's last reply, if any: the
-    `question` part of the active, completed reply to the last prompt."""
+def open_questions(session: AgentSession) -> list[QuestionPart]:
+    """The question cards waiting on the session's last reply, in order: the
+    `question` parts of the active, completed reply to the last prompt."""
     reply = last_reply(session)
     if reply is None or reply.status != MessageStatus.COMPLETE:
-        return None
-    for part in (reply.parts or {}).get("parts", []):
-        if isinstance(part, dict) and part.get("type") == "question":
-            return QuestionPart.model_validate(part)
-    return None
+        return []
+    return [
+        QuestionPart.model_validate(part)
+        for part in (reply.parts or {}).get("parts", [])
+        if isinstance(part, dict) and part.get("type") == "question"
+    ]
 
 
-def _answer_part(session: AgentSession, answer: AnswerCreate) -> AnswerPart:
-    """The `answer` part a message carries, checked against the open card."""
-    question = open_question(session)
-    if question is None or question.id != answer.question_id:
-        raise NoOpenQuestionError
-    return AnswerPart(
-        type="answer",
-        question_id=question.id,
-        key=question.key,
-        values=list(answer.values),
-    )
+def _answer_parts(
+    session: AgentSession, answers: list[AnswerCreate], *, has_text: bool
+) -> list[AnswerPart]:
+    """The `answer` parts a message carries, each checked against the open
+    cards: one per card at most, and a card left out is answered by the
+    text, so a message without text must cover every card."""
+    waiting = {q.id: q for q in open_questions(session)}
+    parts: list[AnswerPart] = []
+    for answer in answers:
+        question = waiting.get(answer.question_id)
+        if question is None or any(p.question_id == question.id for p in parts):
+            raise NoOpenQuestionError
+        parts.append(
+            AnswerPart(
+                type="answer",
+                question_id=question.id,
+                key=question.key,
+                values=list(answer.values),
+            )
+        )
+    answered = {p.question_id for p in parts}
+    left = [q.key for q in waiting.values() if q.id not in answered]
+    if parts and left and not has_text:
+        raise NoOpenQuestionError(unanswered=left)
+    return parts
 
 
 def open_interactive_turn(
@@ -140,19 +155,23 @@ def open_interactive_turn(
     session: AgentSession,
     content: str,
     message_id: uuid.UUID,
-    answer: AnswerCreate | None = None,
+    answers: list[AnswerCreate] | None = None,
 ) -> bool:
     """Validate and persist a chat message, ``start_turn``'s open step, always opening.
 
-    ``answer`` is the user's reply to the open question card, stored as an
-    `answer` part ahead of the text (which may be empty when they chose on
-    the card). Refuses a disabled assistant, a session already mid-turn, or
-    an answer to a card that is not the one waiting.
+    ``answers`` are the user's replies to the open question cards, stored as
+    `answer` parts ahead of the text (which may be empty when they chose on
+    every card). Refuses a disabled assistant, a session already mid-turn,
+    an answer to a card that is not waiting, or a message that leaves a
+    waiting card without an answer and carries no text for it.
     """
     _require_ready(db)
     parts: list[dict[str, object]] = []
-    if answer is not None:
-        parts.append(_answer_part(session, answer).model_dump(mode="json"))
+    if answers:
+        parts += [
+            p.model_dump(mode="json")
+            for p in _answer_parts(session, answers, has_text=bool(content.strip()))
+        ]
     if content.strip():
         parts.append({"type": "text", "text": content})
 
@@ -209,11 +228,11 @@ def start_interactive_turn(
     db: Session,
     session: AgentSession,
     content: str,
-    answer: AnswerCreate | None = None,
+    answers: list[AnswerCreate] | None = None,
 ) -> TurnStartedResponse:
-    """Post a chat message, with the user's card answer if any, and queue its turn."""
+    """Post a chat message, with the user's card answers if any, and queue its turn."""
     message_id = start_turn(
-        partial(open_interactive_turn, db, session, content, answer=answer)
+        partial(open_interactive_turn, db, session, content, answers=answers)
     )
     assert message_id is not None  # noqa: S101 - an interactive turn always opens
     return TurnStartedResponse(message_id=message_id)
@@ -233,7 +252,7 @@ __all__ = [
     "NoOpenQuestionError",
     "TurnInProgressError",
     "open_interactive_turn",
-    "open_question",
+    "open_questions",
     "open_regenerate_turn",
     "open_spec",
     "start_interactive_turn",

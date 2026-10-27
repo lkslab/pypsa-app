@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "./ai-elements/conversation"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
-import { questionOf } from "./question"
-import type { QuestionCardActions } from "./QuestionCard"
+import { questionsOf } from "./question"
+import type { QuestionBatch, QuestionCardActions } from "./QuestionCard"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { MonitorCard } from "./MonitorCard"
@@ -37,6 +37,8 @@ import { openTab } from "@/stores/tabs"
  * already runs: sent as a turn the moment it arrives, reported through
  * `onQueuedSent`, and unlike the initial message it opens no tab.
  */
+const NO_PICKS: Record<string, string[]> = {}
+
 export function ChatPane({
   sessionId,
   projectId,
@@ -175,18 +177,22 @@ export function ChatPane({
     }
     return byQuestion
   }, [messages])
-  const answerFor = (m: AgentMessageResponse): AnswerPart | undefined => {
-    const question = m.role === "assistant" ? questionOf(m.parts.parts ?? []) : undefined
-    return question ? answers.get(question.id) : undefined
-  }
-  // The card still waiting for an answer: on the last reply, its turn
-  // complete, nothing in flight. A typed message then answers it too.
+  // The cards still waiting for answers: on the last reply, its turn
+  // complete, nothing in flight. A typed message then answers them too.
   const lastPersisted = persisted.at(-1)
-  const liveQuestion =
+  const liveQuestions =
     !liveMessageId && lastPersisted?.role === "assistant" && lastPersisted.status === "complete"
-      ? questionOf(lastPersisted.parts.parts ?? [])
-      : undefined
-  const openQuestion = liveQuestion && !answers.has(liveQuestion.id) ? liveQuestion : undefined
+      ? questionsOf(lastPersisted.parts.parts ?? [])
+      : []
+  const openQuestions = liveQuestions.filter((q) => !answers.has(q.id))
+  const openIds = openQuestions.map((q) => q.id).join("|")
+  // A batch's picks so far, kept only while that same set of cards waits: a
+  // single open card posts on its click instead and never records one.
+  const [pickState, setPickState] = useState<{ ids: string; picks: Record<string, string[]> }>({ ids: "", picks: {} })
+  const picks = pickState.ids === openIds ? pickState.picks : NO_PICKS
+  /** Every open card's entry for one message: its pick, or none for the text to answer. */
+  const answersFor = (chosen: Record<string, string[]>) =>
+    openQuestions.map((q) => ({ question_id: q.id, values: chosen[q.id] ?? [] }))
   // Keeps each persisted message's TurnView identity stable across the ~100ms
   // stream flush ticks, so the memoized ChatMessage below only re-renders the
   // live turn.
@@ -208,11 +214,12 @@ export function ChatPane({
 
   // The stash is cleared at send start so a pane that unmounts mid-flight leaves
   // none behind; only a rejected send puts it back, and the input is cleared only
-  // when one lands. Typed while a card waits, the text answers that card.
+  // when one lands. Typed while cards wait, the text answers the cards not
+  // picked on, and the picks ride along.
   const submit = (message: OutgoingMessage) => {
     clearChatDraft(draftKey)
     const outgoing: OutgoingMessage =
-      openQuestion && !message.answer ? { ...message, answer: { question_id: openQuestion.id, values: [] } } : message
+      openQuestions.length > 0 && !message.answers ? { ...message, answers: answersFor(picks) } : message
     startTurn(
       outgoing,
       () => setInput(""),
@@ -289,28 +296,46 @@ export function ChatPane({
     return callback
   }
 
-  // The open card's actions, one object per card id so the memoized ChatMessage
-  // keeps its identity while the card waits. Choosing posts the values as an
-  // answer-only message; the objection path hands the composer a lead-in.
-  const questionActionsRef = useRef<{ id: string; actions: QuestionCardActions } | null>(null)
-  const getQuestionActions = (message: AgentMessageResponse): QuestionCardActions | undefined => {
-    if (busy || !openQuestion || message.id !== lastPersisted?.id) return undefined
-    if (questionActionsRef.current?.id !== openQuestion.id) {
-      const questionId = openQuestion.id
-      questionActionsRef.current = {
-        id: questionId,
-        actions: {
-          onAnswer: (values) => startTurnRef.current({ content: "", answer: { question_id: questionId, values } }),
-          onTypeInstead: (leadIn) => {
-            setInput(leadIn)
-            stashChatDraft(draftKey, leadIn)
-            setFocusSignal((n) => n + 1)
-          },
-        },
+  // The open cards' actions, one map per set of card ids so the memoized
+  // ChatMessage keeps its identity while the cards wait. On a lone card,
+  // choosing posts the values as an answer-only message; in a batch it
+  // records a pick for the footer's Send. The objection path hands the
+  // composer a lead-in either way.
+  const questionActionsRef = useRef<{ ids: string; byId: Map<string, QuestionCardActions> } | null>(null)
+  const getQuestionActions = (message: AgentMessageResponse): ReadonlyMap<string, QuestionCardActions> | undefined => {
+    if (busy || openQuestions.length === 0 || message.id !== lastPersisted?.id) return undefined
+    if (questionActionsRef.current?.ids !== openIds) {
+      const lone = openQuestions.length === 1
+      const onTypeInstead = (leadIn: string) => {
+        setInput(leadIn)
+        stashChatDraft(draftKey, leadIn)
+        setFocusSignal((n) => n + 1)
       }
+      const byId = new Map(
+        openQuestions.map((q): [string, QuestionCardActions] => [
+          q.id,
+          {
+            onAnswer: (values) =>
+              lone
+                ? startTurnRef.current({ content: "", answers: [{ question_id: q.id, values }] })
+                : setPickState((cur) => ({ ids: openIds, picks: { ...(cur.ids === openIds ? cur.picks : {}), [q.id]: values } })),
+            onTypeInstead,
+          },
+        ]),
+      )
+      questionActionsRef.current = { ids: openIds, byId }
     }
-    return questionActionsRef.current.actions
+    return questionActionsRef.current.byId
   }
+  const batch: QuestionBatch | undefined =
+    openQuestions.length > 1
+      ? {
+          total: openQuestions.length,
+          picked: openQuestions.filter((q) => (picks[q.id] ?? []).length > 0).length,
+          busy,
+          onSend: () => startTurn({ content: "", answers: answersFor(picks) }),
+        }
+      : undefined
 
   // Version arrows sit on the same last reply and stay mounted, disabled through
   // `versionPending`, while a request is in flight. `index` is the 1-based target.
@@ -350,9 +375,11 @@ export function ChatPane({
       placeholder={
         noWorkingModel
           ? "No working model yet"
-          : openQuestion
-            ? "Your answer, in your own words…"
-            : "Ask about your networks…"
+          : openQuestions.length > 1
+            ? "Your answers, or the rest in your own words…"
+            : openQuestions.length === 1
+              ? "Your answer, in your own words…"
+              : "Ask about your networks…"
       }
       autoFocus={fill}
       focusSignal={focusSignal}
@@ -380,8 +407,10 @@ export function ChatPane({
                   onSetVersion={getSetVersion(m, i)}
                   versionPending={i === persisted.length - 1 && busy}
                   isLast={!liveMessageId && i === persisted.length - 1}
-                  answer={answerFor(m)}
+                  answers={answers}
                   questionActions={getQuestionActions(m)}
+                  picks={m.id === lastPersisted?.id ? picks : undefined}
+                  batch={m.id === lastPersisted?.id ? batch : undefined}
                 />
               )),
               liveMessageId && (

@@ -1,1 +1,1 @@
-The $key card is on screen with its options: it is your question, and tools are off for the rest of this turn. Close your reply with one short line at most, inviting a pick on the card or a typed answer; never restate the question or its options, and never list choices in text.
+The $keys card is on screen with its options: it is your question, and tools are off for the rest of this turn. Close your reply with one short line at most, inviting a pick on the card or a typed answer; never restate the question or its options, and never list choices in text.

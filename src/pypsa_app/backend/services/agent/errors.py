@@ -47,13 +47,19 @@ class UnknownVersionError(DomainError):
 
 
 class NoOpenQuestionError(DomainError):
-    """Refused: the answer names no question card open on the session's
-    last reply, so there is nothing for it to settle."""
+    """Refused: an answer names no question card open on the session's last
+    reply (or names one twice), or a message leaves an open card unanswered
+    with no text for it."""
 
     status_code = 409
 
-    def __init__(self) -> None:
-        super().__init__("No open question card to answer in this session")
+    def __init__(self, *, unanswered: list[str] | None = None) -> None:
+        if unanswered:
+            cards = ", ".join(unanswered)
+            detail = f"The {cards} card(s) are still unanswered: choose or type a reply"
+        else:
+            detail = "No open question card to answer in this session"
+        super().__init__(detail)
 
 
 class TurnInProgressError(DomainError):

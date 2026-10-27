@@ -23,7 +23,8 @@ in the study as framed: a binding target for a study carrier at or before a
 planning horizon, a phase-out or ban that removes a carrier the study
 includes, a subsidy that changes the cost of a study carrier, or the
 economy-wide target when emissions_target is unsettled or the question is
-about it. The instrument the study framing's policy key names is an item
+about it. The policy key is unsettled at dispatch (the consultant asks it
+from your items); an instrument the question's own words name is an item
 whenever the registry holds a row for it. When legislated and announced rows
 cover the same target, keep the legislated one. Everything else you saw
 (adjacent technologies, expired instruments, targets past the horizon,

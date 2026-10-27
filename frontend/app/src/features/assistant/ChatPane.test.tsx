@@ -277,7 +277,7 @@ describe("ChatPane question cards", () => {
     await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
     expect(http.requests.filter(isSend)[0].body).toEqual({
       content: "",
-      answer: { question_id: "c1", values: ["electricity"] },
+      answers: [{ question_id: "c1", values: ["electricity"] }],
     })
     await waitFor(() => expect(ScriptedEventSource.instances).toHaveLength(1))
   })
@@ -291,7 +291,68 @@ describe("ChatPane question cards", () => {
     await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
     expect(http.requests.filter(isSend)[0].body).toEqual({
       content: "Heat plus industry",
-      answer: { question_id: "c1", values: [] },
+      answers: [{ question_id: "c1", values: [] }],
+    })
+  })
+
+  const carriers: MessagePart = {
+    ...question,
+    id: "c2",
+    key: "carriers",
+    position: 5,
+    question: "Which technology is the study about?",
+    options: [
+      { value: "h2", label: "Hydrogen", detail: "", default: false },
+      { value: "none", label: "None in particular", detail: "", default: false },
+    ],
+  }
+  const batchReply = () =>
+    setup({
+      messages: [
+        userMessage("Spain?"),
+        assistantMessage({ parts: { version: 1, parts: [{ type: "text", text: "Two things." }, question, carriers] } }),
+      ],
+    })
+
+  it("keeps a batch's picks on the cards and sends them together", async () => {
+    batchReply()
+    const send = await screen.findByRole("button", { name: /Send answers/ })
+    expect(send).toBeDisabled()
+    expect(screen.getByText("0 of 2 picked · or type below for the rest.")).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: /Electricity only/ }))
+    expect(http.requests.filter(isSend)).toHaveLength(0)
+    expect(screen.getByRole("button", { name: /Electricity only/ })).toHaveAttribute("aria-pressed", "true")
+    expect(send).toBeDisabled()
+    await userEvent.click(screen.getByRole("button", { name: /Hydrogen/ }))
+    expect(screen.getByText("All picked.")).toBeInTheDocument()
+
+    http.reply({ message_id: "m-next" })
+    await userEvent.click(send)
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    expect(http.requests.filter(isSend)[0].body).toEqual({
+      content: "",
+      answers: [
+        { question_id: "c1", values: ["electricity"] },
+        { question_id: "c2", values: ["h2"] },
+      ],
+    })
+  })
+
+  it("sends a typed reply with the batch's picks, the text answering the rest", async () => {
+    batchReply()
+    await userEvent.click(await screen.findByRole("button", { name: /Electricity only/ }))
+    const box = screen.getByPlaceholderText("Your answers, or the rest in your own words…")
+    http.reply({ message_id: "m-next" })
+    await userEvent.type(box, "Hydrogen and ammonia{Enter}")
+
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    expect(http.requests.filter(isSend)[0].body).toEqual({
+      content: "Hydrogen and ammonia",
+      answers: [
+        { question_id: "c1", values: ["electricity"] },
+        { question_id: "c2", values: [] },
+      ],
     })
   })
 

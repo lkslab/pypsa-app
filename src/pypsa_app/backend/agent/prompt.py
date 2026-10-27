@@ -42,6 +42,7 @@ from pypsa_app.backend.schemas.turn import (
     StudyInputs,
     WorkflowStatus,
 )
+from pypsa_app.backend.services.agent.versions import listed
 from pypsa_app.backend.services.charts.catalogue import PLOTS
 from pypsa_app.backend.services.charts.comparisons import COMPARE_PLOTS
 from pypsa_app.backend.services.charts.inputs.catalogue import INPUT_PLOTS
@@ -317,8 +318,8 @@ def monitor_notice(deps: TurnDeps) -> str:
         if monitors.notes:
             lines.append(TREE.render("since-last-turn"))
             lines += [f"- {note}" for note in monitors.notes]
-    if deps.asked is not None:
-        lines.append(TREE.render("halt-question", key=deps.asked))
+    if deps.asked:
+        lines.append(TREE.render("halt-question", keys=listed(deps.asked)))
     elif deps.halt is not None:
         lines.append(TREE.render("halt", reason=deps.halt))
     return "\n".join(lines)

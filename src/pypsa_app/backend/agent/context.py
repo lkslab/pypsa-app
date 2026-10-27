@@ -90,7 +90,7 @@ FRAGMENTS: dict[str, frozenset[str]] = {
     "armed-monitors": frozenset(),
     "since-last-turn": frozenset(),
     "halt": frozenset({"reason"}),
-    "halt-question": frozenset({"key"}),
+    "halt-question": frozenset({"keys"}),
     "skill-catalog": frozenset(),
     "title": frozenset(),
     "project-title": frozenset(),

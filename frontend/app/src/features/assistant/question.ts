@@ -1,13 +1,13 @@
 /**
  * The question card's pure helpers, apart from the components so the card
- * and the chat keep fast refresh: finding a reply's card, its eyebrow and the
- * one line an answered card compacts to.
+ * and the chat keep fast refresh: finding a reply's cards, a card's eyebrow
+ * and the one line an answered card compacts to.
  */
 import type { AnswerPart, MessagePart, QuestionPart } from "@/lib/api/client"
 
-/** The question card a reply carries, if any: one per turn, the `ask_user` tool's part. */
-export function questionOf(parts: MessagePart[]): QuestionPart | undefined {
-  return parts.find((p) => p.type === "question")
+/** The question cards a reply carries, in order: one `ask_user` part per card of the turn's batch. */
+export function questionsOf(parts: MessagePart[]): QuestionPart[] {
+  return parts.filter((p): p is QuestionPart => p.type === "question")
 }
 
 /** `4 / 14 · sectors`, or the key alone outside the interview. */

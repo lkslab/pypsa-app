@@ -8,6 +8,8 @@
  * confirm is yes or an objection typed into the composer, an open card
  * offers readings as chips. An answered card compacts to its chosen row and
  * stands in for the user bubble; an older card nobody answered goes inert.
+ * In a batch (several cards on one reply) a card's answer is a pick the
+ * card keeps showing, and `QuestionBatchFooter` sends them all at once.
  */
 import { ArrowRight, Check, PenLine } from "lucide-react"
 import { useState } from "react"
@@ -51,43 +53,85 @@ const CHIP =
 const CHIP_OFF = "border-border bg-background text-foreground enabled:hover:border-primary enabled:hover:text-primary"
 const CHIP_ON = "border-primary bg-primary/10 font-medium text-primary"
 
+/** The cards of one reply answered together: how many are picked, and the send. */
+export interface QuestionBatch {
+  total: number
+  picked: number
+  busy?: boolean
+  /** Posts every card's pick as one message. */
+  onSend: () => void
+}
+
+/** The props a card's body reads: whether its rows take clicks, what to call
+ * with an answer, the pick recorded so far in a batch, and whether an answer
+ * is such a pick (kept on the card) rather than sent at once. */
+interface BodyProps {
+  part: QuestionPart
+  live: boolean
+  actions?: QuestionCardActions
+  picked?: string[]
+  batch?: boolean
+}
+
 export function QuestionCard({
   part,
   state,
   answer,
   actions,
+  picked,
+  batch,
 }: {
   part: QuestionPart
   state: QuestionCardState
   answer?: AnswerPart
   actions?: QuestionCardActions
+  /** In a batch, the values the user picked on this card so far. */
+  picked?: string[]
+  /** True when the card sits in a batch: an answer is a pick, sent by the batch's footer. */
+  batch?: boolean
 }) {
   if (state === "answered" && answer) return <AnsweredCard part={part} answer={answer} />
   if (state === "stale") return <StaleCard part={part} />
   const live = state === "live" && actions !== undefined
   return (
-    <div data-slot="question-card" data-state={state} data-key={part.key} className={CARD}>
+    <div data-slot="question-card" data-state={state} data-key={part.key} data-picked={picked && picked.length > 0 ? "" : undefined} className={CARD}>
       <div className="flex flex-col gap-0.5 px-3.5 pt-2.5 pb-2">
         <div className={EYEBROW}>{eyebrow(part)}</div>
         <div className="font-medium">{part.question}</div>
       </div>
-      <Body part={part} live={live} actions={actions} />
+      <Body part={part} live={live} actions={actions} picked={picked} batch={batch} />
     </div>
   )
 }
 
-function Body({ part, live, actions }: { part: QuestionPart; live: boolean; actions?: QuestionCardActions }) {
-  switch (part.kind) {
+/** Under a reply's batch of cards: the count picked so far and the one Send
+ * for them all, enabled once every card has a pick; the composer stays the
+ * way to answer the rest in words. */
+export function QuestionBatchFooter({ batch }: { batch: QuestionBatch }) {
+  const done = batch.picked === batch.total
+  return (
+    <div data-slot="question-batch" className="mt-1 flex w-full max-w-xl items-center gap-3 px-1 text-xs text-muted-foreground">
+      <span className="grow">{done ? "All picked." : `${batch.picked} of ${batch.total} picked · or type below for the rest.`}</span>
+      <Button type="button" variant={done ? "default" : "outline"} size="sm" shape="pill" disabled={!done || batch.busy} onClick={batch.onSend}>
+        <Check data-icon="inline-start" />
+        Send answers
+      </Button>
+    </div>
+  )
+}
+
+function Body(props: BodyProps) {
+  switch (props.part.kind) {
     case "single":
-      return <SingleBody part={part} live={live} actions={actions} />
+      return <SingleBody {...props} />
     case "multi":
-      return <MultiBody part={part} live={live} actions={actions} />
+      return <MultiBody {...props} />
     case "number":
-      return <NumberBody part={part} live={live} actions={actions} />
+      return <NumberBody {...props} />
     case "confirm":
-      return <ConfirmBody part={part} live={live} actions={actions} />
+      return <ConfirmBody {...props} />
     case "open":
-      return <OpenBody part={part} live={live} actions={actions} />
+      return <OpenBody {...props} />
     default:
       return null
   }
@@ -131,22 +175,25 @@ function Footer({ part, fallback, children }: { part: QuestionPart; fallback: st
   )
 }
 
-function SingleBody({ part, live, actions }: { part: QuestionPart; live: boolean; actions?: QuestionCardActions }) {
+function SingleBody({ part, live, actions, picked }: BodyProps) {
   return (
     <>
-      {optionsOf(part).map((o) => (
-        <button key={o.value} type="button" className={ROW} disabled={!live} onClick={() => actions?.onAnswer([o.value])}>
-          <Mark shape="radio" />
-          <OptionText label={o.label} detail={o.detail} isDefault={o.default} />
-        </button>
-      ))}
+      {optionsOf(part).map((o) => {
+        const on = picked?.includes(o.value) ?? false
+        return (
+          <button key={o.value} type="button" aria-pressed={on} className={cn(ROW, on && "bg-primary/5")} disabled={!live} onClick={() => actions?.onAnswer([o.value])}>
+            <Mark shape="radio" on={on} />
+            <OptionText label={o.label} detail={o.detail} isDefault={o.default} />
+          </button>
+        )
+      })}
       <Footer part={part} fallback="Something else? Just type it below." />
     </>
   )
 }
 
-function MultiBody({ part, live, actions }: { part: QuestionPart; live: boolean; actions?: QuestionCardActions }) {
-  const [chosen, setChosen] = useState<string[]>(() => optionsOf(part).filter((o) => o.default).map((o) => o.value))
+function MultiBody({ part, live, actions, picked, batch }: BodyProps) {
+  const [chosen, setChosen] = useState<string[]>(() => picked ?? optionsOf(part).filter((o) => o.default).map((o) => o.value))
   const toggle = (value: string) =>
     setChosen((cur) => (cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value]))
   const ordered = optionsOf(part).filter((o) => chosen.includes(o.value)).map((o) => o.value)
@@ -171,7 +218,7 @@ function MultiBody({ part, live, actions }: { part: QuestionPart; live: boolean;
       })}
       <Footer part={part} fallback={`${ordered.length} selected`}>
         <Button type="button" size="xs" shape="pill" disabled={!live || ordered.length === 0} onClick={() => actions?.onAnswer(ordered)}>
-          Continue
+          {batch ? "Done" : "Continue"}
         </Button>
       </Footer>
     </>
@@ -182,11 +229,12 @@ function formatNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100)
 }
 
-function NumberBody({ part, live, actions }: { part: QuestionPart; live: boolean; actions?: QuestionCardActions }) {
+function NumberBody({ part, live, actions, picked, batch }: BodyProps) {
   const preset = presetsOf(part).find((p) => p.tag === "default") ?? presetsOf(part)[0]
-  const [value, setValue] = useState(preset ? formatNumber(preset.value) : "")
+  const pickedRows = Object.fromEntries((picked ?? []).flatMap((v) => (v.includes("=") ? [v.split("=") as [string, string]] : [])))
+  const [value, setValue] = useState(picked?.[0] && !picked[0].includes("=") ? picked[0] : preset ? formatNumber(preset.value) : "")
   const [rows, setRows] = useState<Record<string, string>>(() =>
-    Object.fromEntries(fieldsOf(part).map((f) => [f.name, f.default != null ? formatNumber(f.default) : ""])),
+    Object.fromEntries(fieldsOf(part).map((f) => [f.name, pickedRows[f.name] ?? (f.default != null ? formatNumber(f.default) : "")])),
   )
   const perHorizon = fieldsOf(part).length > 0
   const complete = perHorizon ? fieldsOf(part).every((f) => rows[f.name]?.trim() !== "") : value.trim() !== ""
@@ -231,7 +279,7 @@ function NumberBody({ part, live, actions }: { part: QuestionPart; live: boolean
       ))}
       <Footer part={part} fallback="Another value? Type it below.">
         <Button type="button" size="xs" shape="pill" disabled={!live || !complete} onClick={send}>
-          Continue
+          {batch ? "Done" : "Continue"}
         </Button>
       </Footer>
     </>
@@ -252,7 +300,7 @@ function FieldRow({ field, unit, value, live, onChange }: { field: NonNullable<Q
   )
 }
 
-function ConfirmBody({ part, live, actions }: { part: QuestionPart; live: boolean; actions?: QuestionCardActions }) {
+function ConfirmBody({ part, live, actions }: BodyProps) {
   const [yes, objection] = optionsOf(part)
   return (
     <div className="flex flex-wrap items-center gap-2 px-3.5 pb-3">
@@ -272,13 +320,13 @@ function ConfirmBody({ part, live, actions }: { part: QuestionPart; live: boolea
   )
 }
 
-function OpenBody({ part, live, actions }: { part: QuestionPart; live: boolean; actions?: QuestionCardActions }) {
+function OpenBody({ part, live, actions, picked }: BodyProps) {
   return (
     <>
       {optionsOf(part).length > 0 && (
         <div className="flex flex-col items-start gap-2 px-3.5 pb-3">
           {optionsOf(part).map((o) => (
-            <button key={o.value} type="button" title={o.detail || undefined} className={cn(CHIP, CHIP_OFF, "h-auto min-h-8 py-1.5 text-left")} disabled={!live} onClick={() => actions?.onAnswer([o.value])}>
+            <button key={o.value} type="button" title={o.detail || undefined} aria-pressed={picked?.includes(o.value) ?? false} className={cn(CHIP, picked?.includes(o.value) ? CHIP_ON : CHIP_OFF, "h-auto min-h-8 py-1.5 text-left")} disabled={!live} onClick={() => actions?.onAnswer([o.value])}>
               <ArrowRight className="size-3.5 shrink-0" aria-hidden />
               <span>{o.label}</span>
             </button>

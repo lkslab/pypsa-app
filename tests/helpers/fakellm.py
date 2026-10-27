@@ -45,6 +45,13 @@ class Reply:
     tool_call: ToolCall | None
     # Seconds a streamed reply waits between its first text chunk and the rest.
     hold: float | None = None
+    # Further calls of the same step: a message scripting several `!ask`
+    # blocks puts its cards up in one step.
+    more_calls: tuple[ToolCall, ...] = ()
+
+    @property
+    def tool_calls(self) -> tuple[ToolCall, ...]:
+        return (self.tool_call, *self.more_calls) if self.tool_call else ()
 
 
 def parse_directive(text: str) -> ToolCall | None:
@@ -57,11 +64,29 @@ def parse_directive(text: str) -> ToolCall | None:
     not given. `!skill <name>` -> `load_skill`. `!artifact <name>` (content on
     the following lines) -> `write_artifact`. `!submit` -> `submit_bundle`.
     `!ask <key> [<kind>] <question>` (options on the following lines) ->
-    `ask_user`. Anything else is not a directive.
+    `ask_user`; a further `!ask` line starts the next card of the same step
+    (`parse_directives` returns them all). Anything else is not a directive.
     """
-    first_line, _, rest = text.partition("\n")
-    first_line = first_line.strip()
+    return next(iter(parse_directives(text)), None)
 
+
+def parse_directives(text: str) -> list[ToolCall]:
+    """Every call a scripted message makes in one step: its directive, plus
+    one `ask_user` per further `!ask` block."""
+    first_line, _, rest = text.partition("\n")
+    if first_line.strip().startswith("!ask "):
+        head, *blocks = f"\n{rest}".split("\n!ask ")
+        calls = [parse_ask(first_line.strip().removeprefix("!ask "), head)]
+        for block in blocks:
+            line, _, options = block.partition("\n")
+            calls.append(parse_ask(line, options))
+        return calls
+    call = _parse_one(first_line.strip(), rest)
+    return [call] if call is not None else []
+
+
+def _parse_one(first_line: str, rest: str) -> ToolCall | None:
+    """The one call a non-card directive makes, None for prose."""
     if first_line.startswith("!shell "):
         command = first_line.removeprefix("!shell ")
         return ToolCall(name="run_shell", arguments={"command": command})
@@ -201,9 +226,9 @@ def reply_for(messages: list[dict], tools: list[dict] | None = None) -> Reply:
         hold = parse_hold(content)
         if hold is not None:
             return Reply(text="held", tool_call=None, hold=hold)
-        call = parse_directive(content)
-        if call is not None:
-            return Reply(text=None, tool_call=call)
+        calls = parse_directives(content)
+        if calls:
+            return Reply(text=None, tool_call=calls[0], more_calls=tuple(calls[1:]))
 
     return Reply(text="ok", tool_call=None)
 
@@ -217,13 +242,14 @@ def completion_body(reply: Reply, model: str) -> dict:
         message["content"] = None
         message["tool_calls"] = [
             {
-                "id": "call_1",
+                "id": f"call_{i + 1}",
                 "type": "function",
                 "function": {
-                    "name": reply.tool_call.name,
-                    "arguments": json.dumps(reply.tool_call.arguments),
+                    "name": call.name,
+                    "arguments": json.dumps(call.arguments),
                 },
             }
+            for i, call in enumerate(reply.tool_calls)
         ]
         finish_reason = "tool_calls"
 
@@ -260,14 +286,15 @@ def completion_chunks(reply: Reply, model: str) -> Iterator[str]:
             {
                 "tool_calls": [
                     {
-                        "index": 0,
-                        "id": "call_1",
+                        "index": i,
+                        "id": f"call_{i + 1}",
                         "type": "function",
                         "function": {
-                            "name": reply.tool_call.name,
-                            "arguments": json.dumps(reply.tool_call.arguments),
+                            "name": call.name,
+                            "arguments": json.dumps(call.arguments),
                         },
                     }
+                    for i, call in enumerate(reply.tool_calls)
                 ]
             }
         )

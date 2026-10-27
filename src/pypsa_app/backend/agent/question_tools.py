@@ -1,19 +1,20 @@
-"""The consultant's question card: `ask_user` puts one scoping question in
+"""The consultant's question cards: `ask_user` puts one scoping question in
 the chat as a typed card the client renders (lkslab/pypsa-app, the interview
-widgets designed 2026-10-12) and ends the turn waiting for the answer.
+widgets designed 2026-10-12); a turn may put up to `MAX_CARDS` of them, a
+batch the user answers together.
 
-The card is a `question` message part keyed by the tool call's id. The
-user's answer comes back as their next message, carrying an `answer` part
-that names the card (`services.agent.turn_open`), which the turn input
-renders as their reply to that key (`services.agent.versions.answer_text`).
-A typed reply works the same way: the client attaches the open card's id
-with no values, so the card compacts and the text is the answer.
+Each card is a `question` message part keyed by its tool call's id. The
+user's answers come back as their next message, one `answer` part per card
+(`services.agent.turn_open`), which the turn input renders as their reply
+to each key (`services.agent.versions.answers_text`). A typed reply works
+the same way: the client attaches the cards the user did not choose on with
+no values, so they compact and the text answers them.
 
 The tool shows while the study skill is in effect (`skills/study/SKILL.md`
-names the `question` toolset) and halts the turn once called: the halt
-notice (`fragments/halt-question.md`) tells the model to end its reply
-without repeating the question, and a second card in the same turn is
-refused.
+names the `question` toolset). The first card closes every other tool for
+the rest of the turn and the halt notice (`fragments/halt-question.md`)
+tells the model to add the batch's remaining cards, then end its reply
+without repeating them; the batch's last card halts the turn outright.
 """
 
 from typing import Any
@@ -24,6 +25,7 @@ from pydantic_ai.toolsets import FunctionToolset
 from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.schemas.agent import (
+    MAX_CARDS,
     NumberField,
     QuestionKind,
     QuestionOption,
@@ -118,15 +120,17 @@ async def ask_user(  # noqa: PLR0913 the card's whole shape, keyword-only
     unit: str | None = None,
     hint: str | None = None,
 ) -> dict[str, Any]:
-    """Ask the user one scoping question as a card in the chat, and end the
-    turn waiting for the answer.
+    """Ask the user one scoping question as a card in the chat; the turn
+    ends with the cards waiting for their answers.
 
-    One card per turn, on the one specs key being settled: frame it in a
-    sentence of prose first, call this, then end your reply without
-    repeating the question or its options. The answer arrives as the user's
-    next message ("Answer to the <key> question: <values>", or their own
-    words) and settles the key. The user can always type instead of
-    clicking, so the card is a way to answer, never the only one.
+    Up to five cards in a turn, one per key, for the open keys whose cards
+    do not need each other's answers: frame the batch in a sentence of
+    prose first, call this once per card, then end your reply without
+    repeating a question or its options. The answers arrive together as the
+    user's next message ("Answer to the <key> question: <values>" per card,
+    or their own words for the rest) and settle the keys. The user can
+    always type instead of clicking, so a card is a way to answer, never
+    the only one.
 
     Args:
         key: The specs key the question settles (`sectors`,
@@ -153,8 +157,12 @@ async def ask_user(  # noqa: PLR0913 the card's whole shape, keyword-only
         hint: One line for the card's footer, in place of the default one.
     """
     deps = ctx.deps
-    if deps.asked is not None:
-        return {"error": f"one card per turn: the {deps.asked} card is already waiting"}
+    if len(deps.asked) >= MAX_CARDS:
+        msg = f"at most {MAX_CARDS} cards in one turn: close your reply instead"
+        raise ModelRetry(msg)
+    if key.strip() in deps.asked:
+        msg = f"the {key.strip()} card is already on screen this turn"
+        raise ModelRetry(msg)
     if not key.strip() or not question.strip():
         msg = "key and question must not be blank"
         raise ModelRetry(msg)
@@ -176,14 +184,15 @@ async def ask_user(  # noqa: PLR0913 the card's whole shape, keyword-only
         unit=unit,
         hint=hint,
     )
-    deps.asked = part.key
-    halt_turn(deps, f"the {part.key} card is waiting for the user's answer")
+    deps.asked.append(part.key)
+    if len(deps.asked) == MAX_CARDS:
+        halt_turn(deps, "the batch of cards is waiting for the user's answers")
     await deps.events.put(NewPart(part))
     return {
         "asked": part.key,
         "question_id": part.id,
         "status": (
-            "the card is on screen; close your reply with one short line at most,"
-            " never its options"
+            "the card is on screen; add the batch's remaining cards, then close"
+            " your reply with one short line at most, never their options"
         ),
     }

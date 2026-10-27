@@ -35,7 +35,7 @@ import { ChatChart } from "./ChatChart"
 import { ChartRefCard } from "./ChartRefCard"
 import { dispatchedAgent, subagentLabel } from "./context"
 import { CompactionMarker } from "./CompactionMarker"
-import { QuestionCard, type QuestionCardActions, type QuestionCardState } from "./QuestionCard"
+import { QuestionBatchFooter, QuestionCard, type QuestionBatch, type QuestionCardActions, type QuestionCardState } from "./QuestionCard"
 import { TaskChip } from "./TaskChip"
 import { partsText, type TurnView } from "./turn"
 
@@ -59,8 +59,10 @@ export const ChatMessage = memo(function ChatMessage({
   onSetVersion,
   versionPending,
   isLast,
-  answer,
+  answers,
   questionActions,
+  picks,
+  batch,
 }: {
   view: TurnView
   /** Another reply to the same prompt: the Retry button on a failed or stopped
@@ -70,11 +72,15 @@ export const ChatMessage = memo(function ChatMessage({
   onSetVersion?: (index: number) => void
   versionPending?: boolean
   isLast?: boolean
-  /** The user's answer to this reply's question card, from the message that
-   * followed it: the card compacts to it. */
-  answer?: AnswerPart
-  /** Set on the last reply while its card can still be answered. */
-  questionActions?: QuestionCardActions
+  /** The user's answers to question cards, by card id, from the messages that
+   * followed them: each card compacts to its own. */
+  answers?: ReadonlyMap<string, AnswerPart>
+  /** Set on the last reply while its cards can still be answered: each card's actions, by id. */
+  questionActions?: ReadonlyMap<string, QuestionCardActions>
+  /** In a batch, the values picked on each card so far, by id. */
+  picks?: Record<string, string[]>
+  /** Set on the last reply when two or more of its cards wait: the batch's footer. */
+  batch?: QuestionBatch
 }) {
   if (view.role === "event") return <EventMessage view={view} />
 
@@ -107,8 +113,10 @@ export const ChatMessage = memo(function ChatMessage({
       onSetVersion={onSetVersion}
       versionPending={versionPending}
       isLast={isLast}
-      answer={answer}
+      answers={answers}
       questionActions={questionActions}
+      picks={picks}
+      batch={batch}
     />
   )
 })
@@ -132,22 +140,26 @@ function AssistantMessage({
   onSetVersion,
   versionPending,
   isLast,
-  answer,
+  answers,
   questionActions,
+  picks,
+  batch,
 }: {
   view: TurnView
   onRegenerate?: () => void
   onSetVersion?: (index: number) => void
   versionPending?: boolean
   isLast?: boolean
-  answer?: AnswerPart
-  questionActions?: QuestionCardActions
+  answers?: ReadonlyMap<string, AnswerPart>
+  questionActions?: ReadonlyMap<string, QuestionCardActions>
+  picks?: Record<string, string[]>
+  batch?: QuestionBatch
 }) {
   const [toolsOpen, setToolsOpen] = useState(false)
   const tools = toolCalls(view)
   const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
   const thinking = view.status === "streaming" && !view.parts.some((p) => p.type !== "tool-call")
-  const cardState = questionState(view, isLast, answer, questionActions !== undefined && view.status === "complete")
+  const cardsLive = questionActions !== undefined && view.status === "complete"
 
   return (
     <Message from="assistant">
@@ -161,13 +173,17 @@ function AssistantMessage({
         {view.parts.map((part, i) => {
           if (part.type === "tool-call") return null
           if (part.type === "question") {
+            const answer = answers?.get(part.id)
+            const cardState = questionState(view, isLast, answer, cardsLive)
             return (
               <QuestionCard
                 key={part.id}
                 part={part}
                 state={cardState}
                 answer={answer}
-                actions={cardState === "live" ? questionActions : undefined}
+                actions={cardState === "live" ? questionActions?.get(part.id) : undefined}
+                picked={picks?.[part.id]}
+                batch={batch !== undefined}
               />
             )
           }
@@ -179,6 +195,7 @@ function AssistantMessage({
             />
           )
         })}
+        {batch && cardsLive && <QuestionBatchFooter batch={batch} />}
         {view.parts.some((p) => p.type === "compaction") && <CompactionMarker />}
         {view.status === "cancelled" && (
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">

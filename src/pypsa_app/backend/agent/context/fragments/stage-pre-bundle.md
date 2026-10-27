@@ -1,16 +1,10 @@
-Stage: pre-bundle. Every scoping key is settled, so two things come first.
-The limitations: state now, in one or two sentences, what the model will
-not capture for this question, from the brief's limitations and any
-data-quality flag it carried, once and unsoftened. Then the policy
-conversation: dispatch
-`research_policy` with the question, the countries, the technologies at
-stake and the specs' policy and emissions_target values; bring its items
-to the user in plain language, each with its source, and agree which
-matter, since those agreed facts are what the report cites. When items is
-empty (not an error), say the registry holds nothing that bears directly on
-this study and move on. Background rows never come up on your own; when
-the user asks about a policy the items do not cover, answer from them with
-the source, or dispatch again narrowed to what they asked.
+Stage: pre-bundle. Every scoping key is settled, so the limitations come
+first: state now, in one or two sentences, what the model will not capture
+for this question, from the brief's limitations and any data-quality flag
+it carried, once and unsoftened. Policy is settled too: the specs' policy
+entry holds what the user agreed at scoping, so dispatch `research_policy`
+again only for a policy the user raises that it does not cover, narrowed to
+it, and relay its items with their sources.
 
 The bundle. Nothing has run yet, so nothing is charted at this stage. You
 do not write bundle.yaml: run `check_specs`, fix

@@ -6,7 +6,7 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import type { AnswerPart, QuestionPart } from "@/lib/api/client"
-import { QuestionCard, type QuestionCardActions } from "./QuestionCard"
+import { QuestionBatchFooter, QuestionCard, type QuestionCardActions } from "./QuestionCard"
 import { answerLabel, eyebrow } from "./question"
 
 function card(over: Partial<QuestionPart> = {}): QuestionPart {
@@ -228,6 +228,46 @@ describe("QuestionCard", () => {
     render(<QuestionCard part={card()} state="stale" />)
     expect(screen.getByText("Not answered here; the conversation moved on below.")).toBeInTheDocument()
     expect(screen.queryByRole("button")).not.toBeInTheDocument()
+  })
+
+  it("shows the pick a batch recorded and lets it change", async () => {
+    const a = actions()
+    render(<QuestionCard part={card()} state="live" actions={a} picked={["electricity"]} batch />)
+
+    expect(screen.getByRole("button", { name: /Electricity only/ })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: /All sectors/ })).toHaveAttribute("aria-pressed", "false")
+    expect(document.querySelector('[data-slot="question-card"]')).toHaveAttribute("data-picked")
+    await userEvent.click(screen.getByRole("button", { name: /All sectors/ }))
+    expect(a.onAnswer).toHaveBeenCalledWith(["all"])
+  })
+
+  it("labels a batch card's multi button Done, starting from its pick", () => {
+    render(
+      <QuestionCard
+        part={card({ kind: "multi", options: [{ value: "heat", label: "Heat", detail: "", default: true }, { value: "industry", label: "Industry", detail: "", default: false }] })}
+        state="live"
+        actions={actions()}
+        picked={["industry"]}
+        batch
+      />,
+    )
+    expect(screen.getByRole("checkbox", { name: /Industry/ })).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByRole("checkbox", { name: /Heat/ })).toHaveAttribute("aria-checked", "false")
+    expect(screen.getByRole("button", { name: "Done" })).toBeEnabled()
+  })
+})
+
+describe("QuestionBatchFooter", () => {
+  it("counts the picks and sends only once every card has one", async () => {
+    const onSend = vi.fn()
+    const { rerender } = render(<QuestionBatchFooter batch={{ total: 3, picked: 1, onSend }} />)
+    expect(screen.getByText("1 of 3 picked · or type below for the rest.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Send answers/ })).toBeDisabled()
+
+    rerender(<QuestionBatchFooter batch={{ total: 3, picked: 3, onSend }} />)
+    expect(screen.getByText("All picked.")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /Send answers/ }))
+    expect(onSend).toHaveBeenCalledOnce()
   })
 })
 

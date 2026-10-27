@@ -133,8 +133,8 @@ the tab can also show its instructions (its `agents/<name>.md`, `mode: nested`) 
   which technology, dispatching again with it, or none in particular, null.
 - `policy_researcher.py` (`research_policy`): coverage then rows, over `policy_tools.py`'s impls,
   each item carrying the name, source URL, table and record id a Policy Context bullet needs;
-  dispatched in pre-bundle from the specs' `policy` key, the last scoping key, and at scoping only
-  when the user raises a policy.
+  dispatched at scoping before the policy card, the last scoping key, whose options are its items;
+  again in pre-bundle only for a policy the user raises that they do not cover.
 - `diagnostician.py` (main's `delegate` subagent behind `runs_tools.py`'s `diagnose_run`):
   `failed_jobs`, inspection, a dry-run-validated config fix, over `exec_tools.py`'s impls; never
   dispatches.

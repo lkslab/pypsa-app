@@ -424,15 +424,13 @@
    },
    "AgentMessageCreate": {
     "properties": {
-     "answer": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/AnswerCreate"
-       },
-       {
-        "type": "null"
-       }
-      ]
+     "answers": {
+      "items": {
+       "$ref": "#/components/schemas/AnswerCreate"
+      },
+      "maxItems": 5,
+      "title": "Answers",
+      "type": "array"
      },
      "content": {
       "maxLength": 32000,
@@ -1095,7 +1093,7 @@
     "type": "object"
    },
    "AnswerCreate": {
-    "description": "The user's answer to the session's open question card: the card's\nid and the values chosen on it. Empty values with text means the user\ntyped the answer instead.",
+    "description": "The user's answer to one of the session's open question cards: the\ncard's id and the values chosen on it. Empty values with text means the\nuser typed the answer instead.",
     "properties": {
      "question_id": {
       "maxLength": 120,
@@ -11137,7 +11135,7 @@
     ]
    },
    "post": {
-    "description": "Queue a turn for the message, the worker runs it.\n\nDemands EDITOR on the session's project, so a demoted owner gets 403.\n``body.answer`` is the user's reply to the open question card.",
+    "description": "Queue a turn for the message, the worker runs it.\n\nDemands EDITOR on the session's project, so a demoted owner gets 403.\n``body.answers`` are the user's replies to the open question cards.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {

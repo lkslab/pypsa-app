@@ -22,7 +22,7 @@ from agent_contract import knowledge
 from agent_contract.knowledge import KnowledgeError
 from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.context import TREE
-from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.deps import TurnDeps, tools_open
 from pypsa_app.backend.agent.knowledge_tools import _model_facing, knowledge_root
 
 # The card keys `open_toy_model` returns, in reading order: the teaching
@@ -148,9 +148,10 @@ async def read_toy_code_impl(deps: TurnDeps, slug: str) -> str:
 async def _knowledge_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the reading tools without a knowledge config or once a halt fired."""
+    """Hide the reading tools without a knowledge config or once the turn's
+    tools closed (a halt, or a question card on screen)."""
     deps = ctx.deps
-    return tool_def if deps.knowledge is not None and deps.halt is None else None
+    return tool_def if deps.knowledge is not None and tools_open(deps) else None
 
 
 async def _project_and_knowledge(
@@ -159,7 +160,7 @@ async def _project_and_knowledge(
     """Showing a chart needs a project to file the bundle in, no exec config."""
     deps = ctx.deps
     active = (
-        deps.knowledge is not None and deps.project is not None and deps.halt is None
+        deps.knowledge is not None and deps.project is not None and tools_open(deps)
     )
     return tool_def if active else None
 

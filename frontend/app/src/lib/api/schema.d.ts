@@ -631,7 +631,7 @@ export interface paths {
          * @description Queue a turn for the message, the worker runs it.
          *
          *     Demands EDITOR on the session's project, so a demoted owner gets 403.
-         *     ``body.answer`` is the user's reply to the open question card.
+         *     ``body.answers`` are the user's replies to the open question cards.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
         delete?: never;
@@ -2375,7 +2375,8 @@ export interface components {
         };
         /** AgentMessageCreate */
         AgentMessageCreate: {
-            answer?: components["schemas"]["AnswerCreate"] | null;
+            /** Answers */
+            answers?: components["schemas"]["AnswerCreate"][];
             /** Content */
             content: string;
         };
@@ -2589,9 +2590,9 @@ export interface components {
         };
         /**
          * AnswerCreate
-         * @description The user's answer to the session's open question card: the card's
-         *     id and the values chosen on it. Empty values with text means the user
-         *     typed the answer instead.
+         * @description The user's answer to one of the session's open question cards: the
+         *     card's id and the values chosen on it. Empty values with text means the
+         *     user typed the answer instead.
          */
         AnswerCreate: {
             /** Question Id */

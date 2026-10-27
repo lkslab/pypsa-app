@@ -95,10 +95,10 @@ class TurnDeps:
     # chart-ref beneath the reply (the notice `prompt.instruction_blocks` adds).
     figures_possible: bool = False
     halt: str | None = None
-    # The specs key a question card of this turn asks about (`ask_user`),
-    # which halted the turn: the halt notice names it, and a second card is
-    # refused.
-    asked: str | None = None
+    # The keys of this turn's question cards (`ask_user`), in order: the
+    # first leaves only the card tool open, the halt notice names them all,
+    # and the batch's last card halts the turn.
+    asked: list[str] = field(default_factory=list)
     run_reads: set[str] = field(default_factory=set)
     events: asyncio.Queue[TurnEvent | StreamEnd] = field(default_factory=asyncio.Queue)
     budget: TreeBudget = field(default_factory=lambda: TreeBudget(TREE_REQUEST_BUDGET))
@@ -111,3 +111,9 @@ def halt_turn(deps: TurnDeps, reason: str) -> None:
     """Stop offering tools for the rest of the turn. First reason wins."""
     if deps.halt is None:
         deps.halt = reason
+
+
+def tools_open(deps: TurnDeps) -> bool:
+    """Whether the turn still offers its tools: no halt, and no question card
+    on screen (a card leaves only `ask_user` open, for the batch's rest)."""
+    return deps.halt is None and not deps.asked

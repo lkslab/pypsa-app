@@ -289,23 +289,24 @@ export function useDeleteAgentSession() {
 }
 
 /**
- * One user message: its text, and the answer to the open question card when
- * it replies to one (values chosen on the card, or none when the text is the
- * answer). Skills are the assistant's to load, nothing else rides along.
+ * One user message: its text, and the answers to the open question cards when
+ * it replies to them (one entry per card: the values chosen on it, or none
+ * when the text is the answer). Skills are the assistant's to load, nothing
+ * else rides along.
  */
 export interface OutgoingMessage {
   content: string
-  answer?: AnswerCreate
+  answers?: AnswerCreate[]
 }
 
 export function useSendAgentMessage(sessionId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ content, answer }: OutgoingMessage) =>
+    mutationFn: async ({ content, answers }: OutgoingMessage) =>
       unwrap(
         await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
           params: { path: { session_id: sessionId } },
-          body: answer ? { content, answer } : { content },
+          body: answers?.length ? { content, answers } : { content },
         }),
       ),
     onSuccess: (result) => {

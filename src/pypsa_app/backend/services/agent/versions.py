@@ -31,6 +31,13 @@ def text_of(message: AgentMessage) -> str:
     )
 
 
+def listed(words: list[str]) -> str:
+    """`a`, `a and b`, `a, b and c`."""
+    if len(words) <= 1:
+        return "".join(words)
+    return f"{', '.join(words[:-1])} and {words[-1]}"
+
+
 def answer_text(part: dict[str, Any], text: str) -> str:
     """How an `answer` part reads to the model, as the user's reply to the
     card's key: the chosen values, or the words they typed instead."""
@@ -44,20 +51,34 @@ def answer_text(part: dict[str, Any], text: str) -> str:
     return f"Answer to the {key} question: none given"
 
 
+def answers_text(parts: list[dict[str, Any]], text: str) -> str:
+    """How a message's `answer` parts read together: one line per card
+    chosen on, then the text once, as the words for the cards left to it."""
+    if len(parts) == 1:
+        return answer_text(parts[0], text)
+    chosen = [p for p in parts if p.get("values")]
+    typed = [str(p.get("key") or "open") for p in parts if not p.get("values")]
+    lines = [answer_text(p, "") for p in chosen]
+    if typed:
+        noun = "question" if len(typed) == 1 else "questions"
+        head = f"The {listed(typed)} {noun}"
+        lines.append(
+            f"{head}, in their own words:\n{text}" if text else f"{head}: none given"
+        )
+    elif text:
+        lines.append(text)
+    return "\n".join(lines)
+
+
 def prompt_text(message: AgentMessage) -> str:
-    """A user row's prompt: an answer card's reply rendered for the model,
-    else its text, else `/<skill>` for a bare invocation."""
+    """A user row's prompt: the answers to question cards rendered for the
+    model, else its text, else `/<skill>` for a bare invocation."""
     text = text_of(message)
-    answer = next(
-        (
-            p
-            for p in (message.parts or {}).get("parts", [])
-            if p.get("type") == "answer"
-        ),
-        None,
-    )
-    if answer is not None:
-        return answer_text(answer, text)
+    answers = [
+        p for p in (message.parts or {}).get("parts", []) if p.get("type") == "answer"
+    ]
+    if answers:
+        return answers_text(answers, text)
     if text:
         return text
     skill = next(

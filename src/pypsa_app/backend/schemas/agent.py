@@ -452,10 +452,14 @@ class AgentMessageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+# The cards one turn may put up: a batch the user answers in one message.
+MAX_CARDS = 5
+
+
 class AnswerCreate(BaseModel):
-    """The user's answer to the session's open question card: the card's
-    id and the values chosen on it. Empty values with text means the user
-    typed the answer instead."""
+    """The user's answer to one of the session's open question cards: the
+    card's id and the values chosen on it. Empty values with text means the
+    user typed the answer instead."""
 
     question_id: str = Field(min_length=1, max_length=120)
     values: list[str] = Field(default_factory=list, max_length=64)
@@ -463,11 +467,13 @@ class AnswerCreate(BaseModel):
 
 class AgentMessageCreate(BaseModel):
     content: str = Field(max_length=32_000)
-    answer: AnswerCreate | None = None
+    # One entry per open card, at most the batch; the text answers the
+    # cards whose entry carries no values.
+    answers: list[AnswerCreate] = Field(default_factory=list, max_length=MAX_CARDS)
 
     @model_validator(mode="after")
     def _content_not_blank(self) -> Self:
-        if not self.content.strip() and not (self.answer and self.answer.values):
+        if not self.content.strip() and not any(a.values for a in self.answers):
             msg = "content must not be blank"
             raise ValueError(msg)
         return self

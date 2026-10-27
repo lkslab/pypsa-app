@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.agent import calls, effects
 from pypsa_app.backend.agent.calls import CallError
-from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.deps import TurnDeps, tools_open
 from pypsa_app.backend.agent.workdir import (
     clone_workflow_impl,
     list_networks_impl,
@@ -51,7 +51,7 @@ async def project_present(
     config to be safe to expose.
     """
     deps = ctx.deps
-    return tool_def if deps.project is not None and deps.halt is None else None
+    return tool_def if deps.project is not None and tools_open(deps) else None
 
 
 async def workspace_enabled(
@@ -61,7 +61,7 @@ async def workspace_enabled(
     and a project."""
     deps = ctx.deps
     active = (
-        deps.halt is None and deps.exec_config is not None and deps.project is not None
+        tools_open(deps) and deps.exec_config is not None and deps.project is not None
     )
     return tool_def if active else None
 

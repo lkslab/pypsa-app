@@ -11,11 +11,13 @@ networks need no handing over: finalize converts them into records in
 place), `question` the interview's `ask_user` card.
 
 `_visible` is the one gate every toolset is wrapped in: a tool shows only
-while the turn has not halted and Bob's config or a skill in effect
-(`agent.skill_tools.toolsets_in_effect`) names its toolset; per-tool
-`prepare` hooks (stage, project, exec, knowledge) stay on top of it. The
-model loads a skill with `load_skill` (`agent.skill_tools`, behind a
-halt-only gate) and its tools show from the next step on. The instructions
+while the turn has not halted, no question card is on screen (a card leaves
+the `question` toolset alone open, for the batch's remaining cards) and
+Bob's config or a skill in effect (`agent.skill_tools.toolsets_in_effect`)
+names its toolset; per-tool `prepare` hooks (stage, project, exec,
+knowledge) stay on top of it. The model loads a skill with `load_skill`
+(`agent.skill_tools`, behind the same open-tools gate) and its tools show
+from the next step on. The instructions
 are `agent.prompt.compose`, re-read on every request, so a skill loaded
 mid-turn widens that same turn.
 """
@@ -37,7 +39,7 @@ from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.chart_tools import chart_toolset
 from pypsa_app.backend.agent.check_tools import check_toolset
 from pypsa_app.backend.agent.context import TOOLSET_NAMES, TREE
-from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.deps import TurnDeps, tools_open
 from pypsa_app.backend.agent.nested_agents import SUBAGENTS
 from pypsa_app.backend.agent.network_tools import network_toolset
 from pypsa_app.backend.agent.project_tools import project_toolset
@@ -75,6 +77,9 @@ async def _analyse_only(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> 
     """Of the run tools, the results analyst alone."""
     return tool_def.name == "analyse_results"
 
+
+# The toolset a question card leaves open for the batch's remaining cards.
+QUESTION_TOOLSET = "question"
 
 # Toolset name (agents/*.md's own `tools:` list) -> the toolset object.
 # Keyed by `TOOLSET_NAMES`, checked below at import time.
@@ -263,21 +268,24 @@ def _visible(
 ) -> Callable[[RunContext[TurnDeps], ToolDefinition], Awaitable[bool]]:
     """The gate every `TOOLSETS` entry is wrapped in.
 
-    True while the turn has not halted and `name` is among the toolsets in
-    effect: the primary's own plus those of every loaded skill.
+    True while the turn's tools are open and `name` is among the toolsets in
+    effect: the primary's own plus those of every loaded skill. The question
+    toolset stays open after a card, until the batch's last card halts.
     """
 
     async def visible(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
         del tool_def
-        return ctx.deps.halt is None and name in offered_toolsets(ctx.deps)
+        deps = ctx.deps
+        is_open = deps.halt is None if name == QUESTION_TOOLSET else tools_open(deps)
+        return is_open and name in offered_toolsets(deps)
 
     return visible
 
 
 async def _not_halted(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
-    """The halt-only gate the skill loader is wrapped in."""
+    """The open-tools gate the skill loader is wrapped in."""
     del tool_def
-    return ctx.deps.halt is None
+    return tools_open(ctx.deps)
 
 
 # Tool retries per turn for a tool that names none of its own: a refusal
