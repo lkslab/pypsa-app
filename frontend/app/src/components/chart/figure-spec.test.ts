@@ -1970,5 +1970,9 @@ describe("hovers and names by the naming convention", () => {
     expect(wrapLabel("District heat", Infinity)).toBe("District heat")
     const wrapped = wrapLabel("Solid biomass for industry", textWidth("Solid biomass", FONT_SIZE))
     expect(wrapped).toBe("Solid biomass\nfor industry")
+    // a tight column takes a third line before it cuts
+    const room = textWidth("individual", FONT_SIZE)
+    expect(wrapLabel("Urban individual air heat pump", room, 3)).toBe("Urban\nindividual\nair heat…")
+    expect(wrapLabel("Urban individual air heat pump", room, 3).split("\n").every((l) => textWidth(l, FONT_SIZE) <= room)).toBe(true)
   })
 })

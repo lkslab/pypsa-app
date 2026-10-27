@@ -21,6 +21,10 @@ from pypsa_app.backend.services.charts.quantity import format_quantity
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 MARGIN = 28
+# The room beside the diagram: a source's label sits right of its node and a
+# sink's left of it, both inside, so the sides need only a sliver (the client
+# widens them where a return arc swings out past a column).
+SIDE = 12
 _BASE_HEIGHT = 300
 _PER_NODE = 12
 _FREE_NODES = 10
@@ -29,11 +33,11 @@ RETURN_LANE = 22
 # The row a stacked panel's title takes above it, as the facet panels' titles do.
 TITLE_PX = 24
 # The narrowest column pitch a sankey is drawn at: the house style's 12 px node
-# and a two-line label of about fifteen letters a line. A sankey with many
-# columns asks for `minWidth` and scrolls sideways in a narrow card rather than
-# cutting every name to a few letters.
+# and a label of about ten letters a line, wrapped onto up to three lines. Nine
+# columns fit a 700 px card; a sankey with more asks for `minWidth` and scrolls
+# sideways in a narrow card rather than cutting every name to a few letters.
 NODE_PX = 12
-MIN_PITCH = 114
+MIN_PITCH = 80
 
 
 @dataclass(frozen=True)
@@ -187,7 +191,7 @@ def columns(edges: list[Edge]) -> dict[str, int]:
 def min_width(edges: list[Edge]) -> int:
     """The width `edges` (a DAG) keep `MIN_PITCH` between their columns at."""
     count = max(columns(edges).values(), default=0) + 1
-    return 2 * MARGIN + NODE_PX + (count - 1) * MIN_PITCH
+    return 2 * SIDE + NODE_PX + (count - 1) * MIN_PITCH
 
 
 def _panel(
@@ -197,9 +201,10 @@ def _panel(
     members: dict[str, list[str]] | None = None,
 ) -> tuple[dict[str, Any], int, list[str]]:
     """One sankey series over `edges`, its height, and the notes for the loops
-    it broke; the series is placed `MARGIN` inside a box of that height and
-    carries the `minWidth` its columns need. A node that stands for several
-    (`members`, see the source's chain merge) lists the others it took in.
+    it broke; the series is placed `MARGIN` inside the top and bottom of a box
+    of that height and `SIDE` inside its sides, and carries the `minWidth` its
+    columns need. A node that stands for several (`members`, see the
+    source's chain merge) lists the others it took in.
     """
     members = members or {}
     kept, returns, notes = break_cycles(edges, unit)
@@ -249,8 +254,8 @@ def _panel(
     )
     series: dict[str, Any] = {
         "type": "sankey",
-        "left": MARGIN,
-        "right": MARGIN,
+        "left": SIDE,
+        "right": SIDE,
         "top": MARGIN,
         "bottom": MARGIN,
         "nodeAlign": "justify",
@@ -324,7 +329,7 @@ def sankey_panels(panels: list[Panel], unit: str | None) -> tuple[Drawn, list[st
             {
                 "text": title,
                 "labelKey": {"dimension": "period", "value": title},
-                "left": MARGIN,
+                "left": SIDE,
                 "top": offset,
             }
         )

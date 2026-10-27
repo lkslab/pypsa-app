@@ -32,6 +32,7 @@ from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.frames import color_key
 from pypsa_app.backend.services.charts.compilers.sankey import (
     MARGIN,
+    SIDE,
     Edge,
     columns,
     feedback_arcs,
@@ -298,7 +299,7 @@ class ConversionSankeySource:
         series["nodeAlign"] = "left"
         series["amounts"] = False
         option["tooltip"] = {"trigger": "item", "formatter": "{b}"}
-        option["minWidth"] = 2 * MARGIN + (last + 1) * _COLUMN_PX
+        option["minWidth"] = 2 * SIDE + (last + 1) * _COLUMN_PX
         option["colorings"] = list(COLORINGS)
         option["coloring"] = params.color_by
         return ChartSpec(

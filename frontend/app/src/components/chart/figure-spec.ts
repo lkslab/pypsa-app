@@ -418,24 +418,33 @@ function sankeyColumns(links: GraphLink[]): number {
 }
 
 /**
- * `name` on at most two lines of `room` px: the words that fit on the first,
- * the rest on the second, cut with an ellipsis when they overflow it. A first
- * word wider than the room is left whole for ECharts' own truncation.
+ * `name` on at most `lines` lines of `room` px: as many words as fit on each,
+ * the last line cut with an ellipsis when the rest overflows it. A word wider
+ * than the room is left whole for ECharts' own truncation.
  */
-export function wrapLabel(name: string, room: number, size: number = FONT_SIZE): string {
+export function wrapLabel(name: string, room: number, lines = 2, size: number = FONT_SIZE): string {
   if (!Number.isFinite(room) || textWidth(name, size) <= room) return name
   const words = name.split(" ")
-  let first = words[0]
-  let next = 1
-  while (next < words.length && textWidth(`${first} ${words[next]}`, size) <= room) first = `${first} ${words[next++]}`
-  if (next >= words.length) return first
-  let rest = words.slice(next).join(" ")
-  if (textWidth(rest, size) > room) {
-    while (rest.length > 1 && textWidth(`${rest}…`, size) > room) rest = rest.slice(0, -1).trimEnd()
-    rest = `${rest}…`
+  const out: string[] = []
+  let next = 0
+  while (next < words.length && out.length < lines - 1) {
+    let line = words[next++]
+    while (next < words.length && textWidth(`${line} ${words[next]}`, size) <= room) line = `${line} ${words[next++]}`
+    out.push(line)
   }
-  return `${first}\n${rest}`
+  if (next < words.length) {
+    let rest = words.slice(next).join(" ")
+    if (textWidth(rest, size) > room) {
+      while (rest.length > 1 && textWidth(`${rest}…`, size) > room) rest = rest.slice(0, -1).trimEnd()
+      rest = `${rest}…`
+    }
+    out.push(rest)
+  }
+  return out.join("\n")
 }
+
+/** Under this room a sankey name may take a third line: about ten letters a line leaves two too few for most names. */
+const SANKEY_THREE_LINES = 96
 
 /**
  * A sankey's labels fitted to its columns at `width`. A name wider than the
@@ -1433,7 +1442,10 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
         entry.type === "graph"
           ? (name: string) => style.nameFor(name, "carrier")
           : entry.type === "sankey"
-            ? (name: string) => wrapLabel(nameFor(name), typeof sankey.label?.width === "number" ? sankey.label.width : Infinity)
+            ? (name: string) => {
+                const room = typeof sankey.label?.width === "number" ? sankey.label.width : Infinity
+                return wrapLabel(nameFor(name), room, room < SANKEY_THREE_LINES ? 3 : 2)
+              }
             : nameFor
       entry.label = {
         ...entry.label,
