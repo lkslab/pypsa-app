@@ -15,6 +15,8 @@ from pypsa_app.backend.models import Permission, User
 from pypsa_app.backend.schemas.settings import (
     AgentConnectionTestRequest,
     AgentConnectionTestResult,
+    AgentDecisionTestRequest,
+    AgentDecisionTestResult,
     AgentLLMSaveResponse,
     AgentLLMSettingsResponse,
     AgentLLMSettingsUpdate,
@@ -31,7 +33,7 @@ def get_agent_llm_settings(
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentLLMSettingsResponse:
-    """The resolved connection. Never returns the key, only whether one is set."""
+    """The resolved connections. Never returns a key, only whether one is set."""
     return settings_service.llm_settings(db)
 
 
@@ -45,7 +47,9 @@ def update_agent_llm_settings(
     The decision model has no env default; clearing it unsets it.
 
     A base URL change drops every curated model, since the enabled set only
-    ever describes one provider. A failing connection test never refuses the save.
+    ever describes one provider. A decision URL change drops the decision
+    model unless the same request sets one. The connection test covers the
+    chat connection only, and a failing one never refuses the save.
     """
     return settings_service.save_llm_settings(db, body)
 
@@ -58,6 +62,16 @@ def test_agent_llm_connection(
 ) -> AgentConnectionTestResult:
     """Test a connection without saving it. Blank fields use the saved values."""
     return settings_service.test_llm_connection(db, body)
+
+
+@router.post("/agent-llm/decision-test")
+def test_agent_decision_connection(
+    body: AgentDecisionTestRequest,
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
+) -> AgentDecisionTestResult:
+    """Post one question to the decision endpoint without saving anything."""
+    return settings_service.test_llm_decision(db, body)
 
 
 @router.get("/agent-models")

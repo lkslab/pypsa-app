@@ -332,7 +332,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `errors.py`: Agent-session errors shared across modules.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `history.py`: Turn a session's message log into the model's history entries.
-- `llm.py`: The instance-wide assistant connection and its curated model catalogue.
+- `llm.py`: The instance-wide assistant connections and the curated model catalogue.
 - `model_profile.py`: Generic mechanics of a bundle run's targets, verify networks and config.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).

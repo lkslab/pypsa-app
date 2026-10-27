@@ -6,6 +6,8 @@ from pypsa_app.backend.schemas.settings import (
     AgentBootstrapRefusal,
     AgentConnectionTestRequest,
     AgentConnectionTestResult,
+    AgentDecisionTestRequest,
+    AgentDecisionTestResult,
     AgentLLMSaveResponse,
     AgentLLMSettingsResponse,
     AgentLLMSettingsUpdate,
@@ -53,12 +55,15 @@ def _models_response(view: llm.ModelsView) -> AgentModelsResponse:
 
 
 def llm_settings(db: Session) -> AgentLLMSettingsResponse:
-    """The resolved connection, carrying whether a key is set but never the key."""
+    """The resolved connections, carrying whether a key is set but never a key."""
     base_url, has_api_key, configured = llm.connection_settings(db)
+    decision_url, has_decision_api_key = llm.decision_settings(db)
     return AgentLLMSettingsResponse(
         base_url=base_url,
         has_api_key=has_api_key,
         configured=configured,
+        decision_url=decision_url,
+        has_decision_api_key=has_decision_api_key,
         decision_model=llm.decision_model(db),
     )
 
@@ -79,6 +84,20 @@ def test_llm_connection(
 ) -> AgentConnectionTestResult:
     """Test a connection without saving it. Blank fields use the saved values."""
     return _test_result(llm.test_connection(db, body.base_url, body.api_key))
+
+
+def test_llm_decision(
+    db: Session, body: AgentDecisionTestRequest
+) -> AgentDecisionTestResult:
+    """Test the decision connection without saving it."""
+    result = llm.test_decision(
+        db, body.decision_url, body.decision_api_key, body.decision_model
+    )
+    return AgentDecisionTestResult(
+        outcome=result.outcome,
+        status_code=result.status_code,
+        message=result.message,
+    )
 
 
 def agent_models(db: Session, *, refresh: bool) -> AgentModelsResponse:

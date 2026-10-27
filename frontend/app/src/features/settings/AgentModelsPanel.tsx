@@ -28,13 +28,21 @@ import { SearchInput } from "@/components/list-controls"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import type { AgentConnectionTestRequest, AgentConnectionTestResult, AgentLLMSettingsUpdate, AgentModelEntry } from "@/lib/api/client"
+import type {
+  AgentConnectionTestRequest,
+  AgentConnectionTestResult,
+  AgentDecisionTestRequest,
+  AgentDecisionTestResult,
+  AgentLLMSettingsUpdate,
+  AgentModelEntry,
+} from "@/lib/api/client"
 import {
   showApiError,
   useAgentLLMSettings,
   useAgentModels,
   useRefreshAgentModels,
   useTestAgentConnection,
+  useTestAgentDecision,
   useUpdateAgentLLMSettings,
   useUpdateAgentModel,
 } from "@/lib/api/queries"
@@ -59,23 +67,45 @@ function testLine(r: AgentConnectionTestResult): string {
   }
 }
 
+/** The one-line outcome of a decision test, plain text. */
+function decisionTestLine(r: AgentDecisionTestResult): string {
+  switch (r.outcome) {
+    case "ok":
+      return "Decision answered"
+    case "unreachable":
+      return `Unreachable: ${r.message ?? "no response"}`
+    case "key_rejected":
+      return `Key rejected (${r.status_code ?? "?"}): ${r.message ?? "no detail"}`
+    case "unparseable":
+      return `Not a decision answer: ${r.message ?? "no detail"}`
+  }
+}
+
 function ConnectionForm() {
   const { data } = useAgentLLMSettings()
   const update = useUpdateAgentLLMSettings()
   const [baseUrl, setBaseUrl] = useState<string | null>(null)
   const [apiKey, setApiKey] = useState("")
+  const [decisionUrl, setDecisionUrl] = useState<string | null>(null)
+  const [decisionKey, setDecisionKey] = useState("")
   const [decisionModel, setDecisionModel] = useState<string | null>(null)
   const test = useTestAgentConnection()
   const [result, setResult] = useState<AgentConnectionTestResult | null>(null)
+  const decisionTest = useTestAgentDecision()
+  const [decisionResult, setDecisionResult] = useState<AgentDecisionTestResult | null>(null)
 
   const resolvedBaseUrl = data?.base_url ?? ""
   const shownBaseUrl = baseUrl ?? resolvedBaseUrl
+  const resolvedDecisionUrl = data?.decision_url ?? ""
+  const shownDecisionUrl = decisionUrl ?? resolvedDecisionUrl
   const resolvedDecisionModel = data?.decision_model ?? ""
   const shownDecisionModel = decisionModel ?? resolvedDecisionModel
   const changed =
     !!data &&
     (shownBaseUrl !== resolvedBaseUrl ||
       apiKey.trim() !== "" ||
+      shownDecisionUrl !== resolvedDecisionUrl ||
+      decisionKey.trim() !== "" ||
       shownDecisionModel !== resolvedDecisionModel)
 
   const save = () => {
@@ -84,13 +114,19 @@ function ConnectionForm() {
     // A blank key never clears the saved one, since the API cannot echo it back
     // to distinguish an untouched field from an intentional clear.
     if (apiKey.trim() !== "") body.api_key = apiKey.trim()
+    if (shownDecisionUrl !== resolvedDecisionUrl) body.decision_url = orNull(shownDecisionUrl)
+    if (decisionKey.trim() !== "") body.decision_api_key = decisionKey.trim()
     if (shownDecisionModel !== resolvedDecisionModel) body.decision_model = orNull(shownDecisionModel)
     update.mutate(body, {
       onSuccess: (saved) => {
         setApiKey("")
         setBaseUrl(null)
+        setDecisionUrl(null)
+        setDecisionKey("")
         setDecisionModel(null)
         setResult(saved.test)
+        setDecisionResult(null)
+        decisionTest.reset()
       },
     })
   }
@@ -100,6 +136,21 @@ function ConnectionForm() {
     const body: AgentConnectionTestRequest = { base_url: shownBaseUrl.trim() }
     if (apiKey.trim() !== "") body.api_key = apiKey.trim()
     test.mutate(body, { onSuccess: setResult })
+  }
+
+  const runDecisionTest = () => {
+    setDecisionResult(null)
+    const body: AgentDecisionTestRequest = {
+      decision_url: shownDecisionUrl.trim(),
+      decision_model: shownDecisionModel.trim(),
+    }
+    if (decisionKey.trim() !== "") body.decision_api_key = decisionKey.trim()
+    decisionTest.mutate(body, { onSuccess: setDecisionResult })
+  }
+
+  const clearDecisionResult = () => {
+    setDecisionResult(null)
+    decisionTest.reset()
   }
 
   return (
@@ -130,26 +181,7 @@ function ConnectionForm() {
           placeholder={data?.has_api_key ? "Saved" : "sk-…"}
         />
       </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="agent-decision-model">
-          Decision model <span className="font-normal text-muted-foreground">(optional)</span>
-        </Label>
-        <Input
-          id="agent-decision-model"
-          value={shownDecisionModel}
-          onChange={(e) => setDecisionModel(e.target.value)}
-          placeholder="gpt-4o-mini"
-          aria-describedby="agent-decision-model-description"
-        />
-        <FieldDescription id="agent-decision-model-description">
-          Empty means the chat model emulates decisions.
-        </FieldDescription>
-      </div>
-      <div className="flex gap-2">
-        <Button onClick={save} disabled={!changed || update.isPending}>
-          {update.isPending && <Loader2 className="size-4 animate-spin" />}
-          Save
-        </Button>
+      <div>
         <Button
           variant="outline"
           onClick={runTest}
@@ -167,6 +199,81 @@ function ConnectionForm() {
           {testLine(result)}
         </p>
       )}
+      <div className="flex flex-col gap-4 border-t pt-4">
+        <div className="flex flex-col gap-0.5">
+          <h3 className="text-sm font-medium">Decision model</h3>
+          <p className="text-sm text-muted-foreground">
+            A separate connection for the assistant&apos;s yes/no, choice and score questions.
+          </p>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="agent-decision-url">Decision endpoint URL</Label>
+          <Input
+            id="agent-decision-url"
+            value={shownDecisionUrl}
+            onChange={(e) => {
+              setDecisionUrl(e.target.value)
+              clearDecisionResult()
+            }}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="agent-decision-api-key">Decision API key</Label>
+          <PasswordInput
+            id="agent-decision-api-key"
+            value={decisionKey}
+            onChange={(value) => {
+              setDecisionKey(value)
+              clearDecisionResult()
+            }}
+            placeholder={data?.has_decision_api_key ? "Saved" : "sk-…"}
+            aria-describedby="agent-decision-api-key-description"
+          />
+          <FieldDescription id="agent-decision-api-key-description">
+            Empty inherits the chat key while both endpoints share a host.
+          </FieldDescription>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="agent-decision-model">Decision model</Label>
+          <Input
+            id="agent-decision-model"
+            value={shownDecisionModel}
+            onChange={(e) => {
+              setDecisionModel(e.target.value)
+              clearDecisionResult()
+            }}
+            placeholder="typesafe/jev-1.14"
+            aria-describedby="agent-decision-model-description"
+          />
+          <FieldDescription id="agent-decision-model-description">
+            Any model served behind a Decisions-API endpoint. Empty means the chat model emulates decisions.
+          </FieldDescription>
+        </div>
+        <div>
+          <Button
+            variant="outline"
+            onClick={runDecisionTest}
+            disabled={shownDecisionModel.trim() === "" || decisionTest.isPending}
+          >
+            {decisionTest.isPending && <Loader2 className="size-4 animate-spin" />}
+            Test decision model
+          </Button>
+        </div>
+        {decisionResult && (
+          <p
+            role="status"
+            className={cn("text-sm", decisionResult.outcome === "ok" ? "text-muted-foreground" : "text-warning")}
+          >
+            {decisionTestLine(decisionResult)}
+          </p>
+        )}
+      </div>
+      <div>
+        <Button onClick={save} disabled={!changed || update.isPending}>
+          {update.isPending && <Loader2 className="size-4 animate-spin" />}
+          Save
+        </Button>
+      </div>
     </div>
   )
 }

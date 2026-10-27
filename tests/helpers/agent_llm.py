@@ -113,3 +113,59 @@ def stub_models_fetch(
 
     monkeypatch.setattr("httpx.Client", _Client)
     return calls
+
+
+def stub_decision_post(
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict | None,
+    *,
+    status: int = 200,
+    raw_body: str | None = None,
+) -> dict:
+    """Patch `httpx.Client` so a Decisions-API `POST` answers `payload`.
+
+    `payload=None` raises `httpx.ConnectError` instead. `status` is the HTTP
+    status, the payload serialised as the body. `raw_body` replaces that body
+    with literal text whose `json()` raises `ValueError`. `calls["url"]`,
+    `calls["auth"]` (the Authorization header, None without one) and
+    `calls["body"]` record the last request.
+    """
+    calls: dict = {"url": None, "auth": None, "body": None}
+
+    class _Resp:
+        def __init__(self) -> None:
+            self.status_code = status
+            self.text = raw_body if raw_body is not None else jsonlib.dumps(payload)
+            self.is_success = 200 <= status < 300
+
+        def json(self) -> dict:
+            if raw_body is not None:
+                return jsonlib.loads(raw_body)
+            return payload or {}
+
+    class _Client:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+        def post(
+            self,
+            url: str,
+            headers: dict | None = None,
+            json: dict | None = None,
+            **kwargs: object,
+        ) -> _Resp:
+            calls["url"] = url
+            calls["auth"] = (headers or {}).get("Authorization")
+            calls["body"] = json
+            if payload is None:
+                raise httpx.ConnectError("stubbed: no endpoint in tests")
+            return _Resp()
+
+    monkeypatch.setattr("httpx.Client", _Client)
+    return calls

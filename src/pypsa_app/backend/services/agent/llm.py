@@ -1,7 +1,10 @@
-"""The instance-wide assistant connection and its curated model catalogue.
+"""The instance-wide assistant connections and the curated model catalogue.
 
-One connection (a base URL and an optional key, saved value over env) backs
-every user's assistant. `allowed_models` is the single source `capability`,
+Two connections, each a URL and an optional key (saved value over env), back
+every user's assistant. The chat connection (base URL and key) serves chat
+and the catalogue below. The decision connection (decision URL, key and
+model) serves the `decision` role. Its key falls back to the chat key when
+both URLs share a host. `allowed_models` is the single source `capability`,
 `/version`, session validation and the turn payload read for which model ids
 a turn may use, and the settings routes are thin adapters over the functions
 here.
@@ -24,6 +27,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
+from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy import select
@@ -56,6 +60,13 @@ _discovery_cache: dict[tuple[str, str | None], tuple[float, _FetchResult]] = {}
 class Connection:
     base_url: str
     api_key: str | None
+
+
+@dataclass(frozen=True)
+class DecisionConnection:
+    url: str
+    api_key: str | None
+    model: str
 
 
 @dataclass(frozen=True)
@@ -92,6 +103,13 @@ class ConnectionTest:
 
 
 @dataclass(frozen=True)
+class DecisionTest:
+    outcome: Literal["ok", "unreachable", "key_rejected", "unparseable"]
+    status_code: int | None
+    message: str | None
+
+
+@dataclass(frozen=True)
 class ModelsView:
     models: list[ModelEntry]
     error: str | None
@@ -106,6 +124,44 @@ def _resolved_base_url(db: Session) -> str:
 def _resolved_api_key(db: Session) -> str | None:
     saved = runtime_settings.get_value(db, runtime_settings.KEY_API_KEY)
     return saved if saved is not None else settings.agent_llm_api_key
+
+
+def _resolved_decision_url(db: Session) -> str:
+    saved = runtime_settings.get_value(db, runtime_settings.KEY_DECISION_URL)
+    return saved if saved is not None else settings.agent_decision_url
+
+
+def _own_decision_api_key(db: Session) -> str | None:
+    saved = runtime_settings.get_value(db, runtime_settings.KEY_DECISION_API_KEY)
+    return saved if saved is not None else settings.agent_decision_api_key
+
+
+def _netloc(url: str) -> str:
+    return urlsplit(url).netloc.lower()
+
+
+def _decision_key(db: Session, url: str, own: str | None) -> str | None:
+    """The decision key: its own, else the chat key when both share a host."""
+    if own is not None:
+        return own
+    if _netloc(url) == _netloc(_resolved_base_url(db)):
+        return _resolved_api_key(db)
+    return None
+
+
+def resolve_decision(db: Session) -> DecisionConnection | None:
+    """The decision connection, or None while no decision model is saved."""
+    model = decision_model(db)
+    if model is None:
+        return None
+    url = _resolved_decision_url(db)
+    api_key = _decision_key(db, url, _own_decision_api_key(db))
+    return DecisionConnection(url=url, api_key=api_key, model=model)
+
+
+def decision_settings(db: Session) -> tuple[str, bool]:
+    """(decision URL, has own decision key), never counting an inherited chat key."""
+    return _resolved_decision_url(db), _own_decision_api_key(db) is not None
 
 
 def resolve_connection(db: Session) -> Connection | None:
@@ -140,33 +196,36 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> bool:
 
     Returns whether the resolved API key changed.
 
-    The keys are `base_url`, `api_key` and `decision_model`.
+    The keys are `base_url`, `api_key`, `decision_url`, `decision_api_key`
+    and `decision_model`.
 
     A None or blank value clears that override back to env (the decision
-    model has no env default; clearing it unsets it). When the
-    resolved base URL changes (ignoring a trailing slash), every curated
-    model, the decision model and any stored bootstrap refusal is dropped,
-    since each only ever describes one provider.
-    The setting writes and that wipe land in one commit, so a mid-way
-    failure cannot save the new URL while leaving the old provider's rows
+    model has no env default; clearing it unsets it). When the resolved
+    base URL changes (ignoring a trailing slash), every curated model and
+    any stored bootstrap refusal is dropped, since each only ever describes
+    one provider. When the resolved decision URL changes (likewise), the
+    decision model is dropped unless the same update carries one.
+    The setting writes and those wipes land in one commit, so a mid-way
+    failure cannot save a new URL while leaving the old provider's rows
     (or vice versa).
     """
     before = _resolved_base_url(db).rstrip("/")
+    decision_before = _resolved_decision_url(db).rstrip("/")
     key_before = _resolved_api_key(db)
-    if "base_url" in updates:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_BASE_URL, updates["base_url"], commit=False
-        )
-    if "api_key" in updates:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_API_KEY, updates["api_key"], commit=False
-        )
-    after = _resolved_base_url(db).rstrip("/")
-    if before != after:
+    for field, key in (
+        ("base_url", runtime_settings.KEY_BASE_URL),
+        ("api_key", runtime_settings.KEY_API_KEY),
+        ("decision_url", runtime_settings.KEY_DECISION_URL),
+        ("decision_api_key", runtime_settings.KEY_DECISION_API_KEY),
+    ):
+        if field in updates:
+            runtime_settings.set_value(db, key, updates[field], commit=False)
+    if _resolved_base_url(db).rstrip("/") != before:
         db.query(AgentModel).delete()
         runtime_settings.set_value(
             db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL, None, commit=False
         )
+    if _resolved_decision_url(db).rstrip("/") != decision_before:
         runtime_settings.set_value(
             db, runtime_settings.KEY_DECISION_MODEL, None, commit=False
         )
@@ -318,6 +377,66 @@ def test_connection(
         "key_rejected" if status in (401, 403) else "unreachable"
     )
     return ConnectionTest(outcome, None, status, _redact(label, connection.api_key))
+
+
+def _is_decision_answer(raw: object) -> bool:
+    """Whether a 2xx body carries a parseable noul answer for `check`."""
+    answers = raw.get("answers") if isinstance(raw, dict) else None
+    answer = answers.get("check") if isinstance(answers, dict) else None
+    if not isinstance(answer, dict) or answer.get("type") != "noul":
+        return False
+    try:
+        float(answer["noul"])
+        float(answer["confidence"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+    return True
+
+
+def test_decision(
+    db: Session, url: str | None, api_key: str | None, model: str | None
+) -> DecisionTest:
+    """Post one noul question to the decision endpoint, writing nothing."""
+    target = url.strip() if url and url.strip() else _resolved_decision_url(db)
+    typed = api_key.strip() if api_key and api_key.strip() else None
+    key = _decision_key(
+        db, target, typed if typed is not None else _own_decision_api_key(db)
+    )
+    chosen = model.strip() if model and model.strip() else decision_model(db)
+    if chosen is None:
+        msg = "Set a decision model id before testing it"
+        raise UnprocessableError(msg)
+
+    body = {
+        "model": chosen,
+        "state": "Connection test.",
+        "questions": {
+            "check": {"type": "noul", "instructions": "Is this a connection test?"}
+        },
+    }
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.post(target, headers=headers, json=body)
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        logger.warning("Could not test the decision endpoint %s", target, exc_info=True)
+        return DecisionTest("unreachable", None, _redact(type(exc).__name__, key))
+    status = resp.status_code
+    if resp.is_success:
+        try:
+            parsed = resp.json()
+        except ValueError:
+            parsed = None
+        if _is_decision_answer(parsed):
+            return DecisionTest("ok", None, None)
+        return DecisionTest(
+            "unparseable", None, "The endpoint did not return a decision answer"
+        )
+    text = _refusal_text(resp.text)[:_PROBE_MESSAGE_LIMIT] or f"HTTP {status}"
+    outcome: Literal["key_rejected", "unreachable"] = (
+        "key_rejected" if status in (401, 403) else "unreachable"
+    )
+    return DecisionTest(outcome, status, _redact(text, key))
 
 
 def save_and_test(db: Session, updates: dict[str, str | None]) -> ConnectionTest | None:

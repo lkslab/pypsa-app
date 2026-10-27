@@ -26,8 +26,8 @@ from pypsa_app.backend.schemas.turn import (
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.llm import (
     allowed_models,
-    decision_model,
     resolve_connection,
+    resolve_decision,
 )
 from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.retitle import title_plan
@@ -98,16 +98,20 @@ def _model_block(model: str | None, db: Session) -> dict[str, Any]:
 
 
 def _roles_block(model: str | None, db: Session) -> dict[str, dict[str, Any]]:
-    """The turn's role map: `chat`, plus `decision` when one is assigned.
+    """The turn's role map: `chat`, plus `decision` when a decision model is saved.
 
-    Both ride the instance-wide connection. Roles left out fall back to chat
+    Without a decision model the role is left out and falls back to chat
     inside the agent package.
     """
-    chat = _model_block(model, db)
-    roles = {"chat": {**chat, "kind": "chat"}}
-    decision = decision_model(db)
-    if decision:
-        roles["decision"] = {**chat, "model": decision, "kind": "decision"}
+    roles = {"chat": {**_model_block(model, db), "kind": "chat"}}
+    decision = resolve_decision(db)
+    if decision is not None:
+        roles["decision"] = {
+            "model": decision.model,
+            "api_key": decision.api_key,
+            "base_url": decision.url,
+            "kind": "decision",
+        }
     return roles
 
 
