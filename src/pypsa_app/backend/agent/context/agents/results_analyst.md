@@ -70,7 +70,10 @@ order:
 When the prompt carries a request instead, draw that one chart at anchor
 fig-extra: the source whose description fits (cost_treemap for one
 scenario's cost split by sector, conversion_graph for the model's
-structure), else statistics with the metric that answers it and the form
+structure, technology_costs for what one family of its technologies was
+assumed to cost: family building_heat, district_heat, hydrogen_supply,
+firm_power, wind_solar or synthetic_fuels; technologies adds rows of that
+family only), else statistics with the metric that answers it and the form
 that fits: stacked_bar for system_cost by carrier across scenarios, one
 stacked bar per scenario (revenues stack below zero), duration_curve for marginal
 prices sorted over the share of hours (metric prices, one series per
