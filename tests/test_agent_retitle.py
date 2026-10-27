@@ -111,10 +111,14 @@ def test_a_regenerate_of_the_first_reply_is_still_a_first_exchange(
     assert plan.kind == "first"
 
 
-def test_a_second_exchange_is_no_first_exchange(db: Session) -> None:
-    _, session, _ = seed_first_exchange_session(db)
+def test_a_later_turn_still_plans_a_first_title_while_derived(db: Session) -> None:
+    """A first turn that named nothing leaves the title derived; the next turn
+    proposes again, still from the first prompt."""
+    _, session, _ = seed_first_exchange_session(db, "Peak load?")
     _add_exchange(db, session.id, 1)
-    assert _plan(db, session.id) is None
+    plan = _plan(db, session.id)
+    assert plan is not None
+    assert (plan.kind, plan.user_text) == ("first", "Peak load?")
 
 
 def test_a_user_named_session_gets_no_plan(db: Session) -> None:

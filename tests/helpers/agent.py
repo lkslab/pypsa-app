@@ -284,8 +284,9 @@ def seed_first_exchange_session(
     *,
     project_name_is_default: bool = False,
 ) -> tuple[User, AgentSession, AgentMessage]:
-    """A session shaped exactly like a fresh first exchange: one user message
-    then a streaming assistant message, still under its app-set default name."""
+    """A session shaped exactly like a fresh first exchange as the turn's input
+    is built: one user message then a queued assistant message, still under
+    its app-set default name."""
     user = add_user(db)
     project = Project(name="p", name_is_default=project_name_is_default)
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
@@ -304,7 +305,7 @@ def seed_first_exchange_session(
         )
     )
     reply = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
+        session_id=session.id, role="assistant", parts={}, status="queued"
     )
     db.add(reply)
     db.commit()

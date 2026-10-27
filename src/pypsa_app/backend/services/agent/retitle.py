@@ -1,8 +1,8 @@
 """The api's half of titling: which plan, if any, a turn's request carries.
 
-The database alone decides whether this turn is a session's first exchange
-(``first``) or lands a drift check (``drift``) every ``RETITLE_CADENCE`` answered
-turns after a generated title.
+The database alone decides whether this turn still names the session's first
+exchange (``first``: the title is the derived one) or lands a drift check
+(``drift``) every ``RETITLE_CADENCE`` answered turns after a generated title.
 """
 
 from sqlalchemy import select
@@ -17,7 +17,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.turn import TitlePlan
 from pypsa_app.backend.services.agent.session import parts_text, titling_guard_text
-from pypsa_app.backend.services.agent.versions import active_messages
 
 # Answered turns between checks.
 RETITLE_CADENCE = 3
@@ -25,21 +24,13 @@ RETITLE_CADENCE = 3
 STATE_MESSAGE_BUDGET = 1500
 STATE_TOTAL_BUDGET = 24_000
 
-# A first exchange is exactly the prompt and this turn's reply.
-_FIRST_EXCHANGE_MESSAGES = 2
-
 
 def _first_plan(db: Session, session: AgentSession) -> TitlePlan | None:
-    # Event rows are not counted: an agent hand-off appends one mid-turn, and
-    # the exchange it follows is still the opening one.
-    messages = [m for m in active_messages(session) if m.role != "event"]
-    if (
-        len(messages) != _FIRST_EXCHANGE_MESSAGES
-        or messages[0].role != "user"
-        or messages[1].role != "assistant"
-        or messages[1].status != MessageStatus.STREAMING
-    ):
-        return None
+    """A first title from the session's first user text, while its name is
+    still the derived one. The plan is built while the reply row is QUEUED
+    (`begin_turn`), so it never looks at the reply: the names come from the
+    prompt alone, and a turn that named nothing (the model failed, or the
+    turn was cut) leaves the title derived, so the next turn tries again."""
     user_text = titling_guard_text(session)
     if not user_text:
         return None
@@ -100,11 +91,11 @@ def _drift_plan(db: Session, session: AgentSession) -> TitlePlan | None:
 
 
 def title_plan(db: Session, session: AgentSession) -> TitlePlan | None:
-    """The titling the agent should do after this turn, or ``None``.
+    """The titling the agent should do on this turn, or ``None``.
 
-    Called while the turn's reply is still streaming: that reply is the one
-    answer the drift cadence adds, and a first exchange is only the prompt and
-    that reply.
+    Called before the turn's reply is written: a first plan names the session
+    (and a default-named project) from the prompt at turn start, a drift check
+    waits for the reply, the one answer the cadence adds.
     """
     if session.title_source == TitleSource.DERIVED:
         return _first_plan(db, session)

@@ -69,6 +69,8 @@ class _Run:
         self.figures: asyncio.Task[Plan] | None = None
         # The tools the turn called, so a reply that drew figures gets no card.
         self.tool_names: set[str] = set()
+        # A first exchange's titling, started beside the model from the prompt.
+        self.title: asyncio.Task[None] | None = None
 
 
 async def _forward(
@@ -101,11 +103,11 @@ async def _forward(
         sink.put(FailureEvent(kind="timeout", message="Turn timed out"))
 
 
-async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
-    """Put the `title` event for a completed turn, bounded by `TITLE_TIMEOUT`."""
-    text = "".join(run.text).strip()
-    if turn.title is None or not text:
-        return
+async def _propose_title(
+    turn: TurnInput, sink: TurnSink, text: str, *, log_errors: bool = False
+) -> None:
+    """Put the `title` event `turn.title` proposes, bounded by `TITLE_TIMEOUT`."""
+    assert turn.title is not None  # noqa: S101 - callers check the plan
     proposed = None
     try:
         proposed = await asyncio.wait_for(
@@ -114,8 +116,34 @@ async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
         )
     except TimeoutError:
         logger.warning("Title timed out", extra={"session_id": str(turn.session_id)})
+    except Exception:
+        # Beside the model nothing else catches it; the extras have their own net.
+        if not log_errors:
+            raise
+        logger.exception("Title failed", extra={"session_id": str(turn.session_id)})
     if proposed is not None:
         sink.put(proposed)
+
+
+def _first_title(turn: TurnInput, sink: TurnSink) -> asyncio.Task[None] | None:
+    """The task naming a first exchange from its prompt, started at turn start so
+    the project and session are named as soon as the first message is sent
+    (the reply may be tool calls only, or never finish); None on other turns."""
+    if turn.title is None or turn.title.kind != "first":
+        return None
+    return asyncio.create_task(_propose_title(turn, sink, "", log_errors=True))
+
+
+async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
+    """Wait for the first title started at turn start, or run the drift check
+    on the completed reply."""
+    if run.title is not None:
+        await run.title
+        return
+    text = "".join(run.text).strip()
+    if turn.title is None or not text:
+        return
+    await _propose_title(turn, sink, text)
 
 
 async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
@@ -240,11 +268,13 @@ async def _drive(
     sink: TurnSink,
     signals: JobSignals,
 ) -> None:
-    """Run the turn, then its title and compaction, and settle the row."""
+    """Run the turn (its first title and figure plan beside it), then the
+    extras, and settle the row."""
     run = _Run()
     request = turn_request(turn)
     if request is not None:
         run.figures = asyncio.create_task(plan_figures(request))
+    run.title = _first_title(turn, sink)
     forward = asyncio.create_task(_forward(turn, runtime, registry, sink, run))
     waited = await wait_for(forward, signals, sink.gone)
     if waited == "finished" and (forward.cancelled() or forward.exception()):
@@ -265,8 +295,9 @@ async def _drive(
         # The answer is complete, so a cancel only ends the extras.
         if waited == "cancelled":
             waited = "finished"
-    if run.figures is not None and not run.figures.done():
-        run.figures.cancel()
+    for side in (run.figures, run.title):
+        if side is not None and not side.done():
+            side.cancel()
     if waited == "gone":
         return
     if waited == "cancelled":

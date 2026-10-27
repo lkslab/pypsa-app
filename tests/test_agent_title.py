@@ -183,6 +183,21 @@ async def test_title_turn_first_names_the_session() -> None:
     assert proposals == TitleProposed("Storage Needs", None)
 
 
+async def test_title_turn_first_names_both_from_the_prompt_alone() -> None:
+    """At turn start the reply does not exist yet: an empty assistant text
+    still names the session and the project."""
+    plan = TitlePlan(kind="first", user_text="Storage?", name_project=True)
+    with (
+        title_agent.override(model=TestModel(custom_output_text="Storage Needs")),
+        project_title_agent.override(
+            model=TestModel(custom_output_text="Storage Study")
+        ),
+    ):
+        proposals = await title_turn(plan, _roles(), "")
+
+    assert proposals == TitleProposed("Storage Needs", "Storage Study")
+
+
 async def test_title_turn_first_with_project_names_both() -> None:
     plan = TitlePlan(kind="first", user_text="Storage?", name_project=True)
     with (

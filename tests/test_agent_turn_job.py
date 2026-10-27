@@ -175,8 +175,11 @@ async def test_a_stopping_worker_lets_a_short_turn_finish_within_the_grace(
     assert row.status == MessageStatus.COMPLETE
     assert _text(row) == "held"
     assert _job_done(reply.id)
-    # The optional extras are skipped once the worker is draining.
-    assert "title" not in [e.event for e in await log.read_after(reply.id, 0)]
+    # The optional extras are skipped once the worker is draining; the first
+    # title is no extra, it was put beside the model before the stop.
+    events = [e.event for e in await log.read_after(reply.id, 0)]
+    assert events.index("title") < events.index("done")
+    assert "part" not in events
 
 
 async def test_a_stopping_worker_interrupts_a_long_turn_after_the_grace(
@@ -195,21 +198,46 @@ async def test_a_stopping_worker_interrupts_a_long_turn_after_the_grace(
     assert _job_done(reply.id)
 
 
+def _hung_figures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A figure plan that never resolves, so the figure extra hangs on it."""
+    from pypsa_app.backend.services.agent.figures.rank import RankRequest
+
+    async def never(_request: RankRequest) -> Any:
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(
+        turn_job,
+        "turn_request",
+        lambda turn: RankRequest(
+            project_id=turn.project_id, mode="turn", session_id=turn.session_id
+        ),
+    )
+    monkeypatch.setattr(turn_job, "plan_figures", never)
+    monkeypatch.setattr(turn_job, "FIGURES_TIMEOUT", 60.0)
+
+
+async def _in_extras(log: MemoryTurnLog, message_id: uuid.UUID) -> None:
+    """Wait until the reply's usage reached the log: the forward is over and
+    the extras are running."""
+
+    async def seen() -> bool:
+        return any(e.event == "usage" for e in await log.read_after(message_id, 0))
+
+    deadline = asyncio.get_running_loop().time() + WAIT
+    while not await seen():
+        assert asyncio.get_running_loop().time() < deadline, "no usage logged"
+        await asyncio.sleep(0.05)
+
+
 async def test_a_drain_during_the_extras_ends_them_and_completes_the_turn(
     ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.5)
-    titling = asyncio.Event()
-
-    async def hung_title(*_args: Any, **_kwargs: Any) -> None:
-        titling.set()
-        await asyncio.sleep(60)
-
-    monkeypatch.setattr(turn_job, "title_turn", hung_title)
+    _hung_figures(monkeypatch)
     reply = _enqueue(ready, "What is the peak load?")
 
     async with _worker(log) as worker:
-        await asyncio.wait_for(titling.wait(), WAIT)
+        await _in_extras(log, reply.id)
         worker.request_stop()
         row = await _settled(reply.id)
 
@@ -217,24 +245,18 @@ async def test_a_drain_during_the_extras_ends_them_and_completes_the_turn(
     assert _text(row) == "ok"
     assert _job_done(reply.id)
     events = [e.event for e in await log.read_after(reply.id, 0)]
-    assert "title" not in events
+    assert "part" not in events  # the hung figure plan drew no card
     assert events[-1] == "done"
 
 
 async def test_a_cancel_during_the_extras_keeps_the_turn_complete(
     ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    titling = asyncio.Event()
-
-    async def hung_title(*_args: Any, **_kwargs: Any) -> None:
-        titling.set()
-        await asyncio.sleep(60)
-
-    monkeypatch.setattr(turn_job, "title_turn", hung_title)
+    _hung_figures(monkeypatch)
     reply = _enqueue(ready, "What is the peak load?")
 
     async with _worker(log):
-        await asyncio.wait_for(titling.wait(), WAIT)
+        await _in_extras(log, reply.id)
         with new_session() as db:
             jobs.request_cancel(db, "turn", reply.id)
             db.commit()
@@ -366,12 +388,15 @@ async def test_a_completed_first_turn_titles_its_session(
         session = db.get(AgentSession, _row(reply.id).session_id)
         assert session is not None
         assert session.name == "ok"
-    assert "title" in [e.event for e in await log.read_after(reply.id, 0)]
+    events = [e.event for e in await log.read_after(reply.id, 0)]
+    assert events.index("title") < events.index("done")
 
 
-async def test_a_cancelled_turn_proposes_no_title(
+async def test_a_cancelled_first_turn_still_names_its_session(
     ready: Session, log: MemoryTurnLog
 ) -> None:
+    """The first title comes from the prompt, beside the model, so cutting the
+    reply short does not leave the session (or a default-named project) unnamed."""
     reply = _enqueue(ready, "!hold 30")
 
     async with _worker(log):
@@ -381,7 +406,11 @@ async def test_a_cancelled_turn_proposes_no_title(
             db.commit()
         await _settled(reply.id)
 
-    assert "title" not in [e.event for e in await log.read_after(reply.id, 0)]
+    assert "title" in [e.event for e in await log.read_after(reply.id, 0)]
+    with new_session() as db:
+        session = db.get(AgentSession, _row(reply.id).session_id)
+        assert session is not None
+        assert session.name == "ok"
 
 
 async def test_a_drain_past_the_grace_interrupts_the_turn_and_propagates(
