@@ -934,6 +934,9 @@ class RunJob(Base):
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     shellcmd: Mapped[str | None] = mapped_column(Text)
+    # File paths from `job_info`; `jobs_response` turns them into `upstream`.
+    inputs: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    outputs: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     log_path: Mapped[str | None] = mapped_column(Text)
     benchmark_path: Mapped[str | None] = mapped_column(Text)
     error_message: Mapped[str | None] = mapped_column(Text)

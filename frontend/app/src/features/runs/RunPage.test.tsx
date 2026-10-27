@@ -203,6 +203,8 @@ const setup = ({
   http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
   // Overview's meta line names the project the role comes from.
   http.route(`/api/v1/projects/${PROJECT_ID}`, PROJECT)
+  // Logs is the timeline, so a live run, landing there, fetches its jobs on mount.
+  http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
 
   return renderPage(state, activeProjectId)
 }
@@ -233,6 +235,8 @@ describe("RunPage", () => {
 
   it("labels the Jobs tile with done/total and the percent as its context line", async () => {
     setup({ runOverrides: { status: "COMPLETED", jobs_finished: 1, total_job_count: 4 } })
+    // No failed rule, which would take the context line's place.
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, { jobs: [], rules: [], rulegraph: null })
     await loaded()
     expect(await screen.findByText("1/4")).toBeInTheDocument()
     expect(screen.getByText("25%")).toBeInTheDocument()
@@ -385,6 +389,22 @@ describe("RunPage", () => {
 
     expect(screen.getByRole("tab", { name: /logs/i })).toHaveAttribute("aria-selected", "true")
     expect(tabState()).toMatchObject({ section: "logs" })
+  })
+
+  it("opens the failed job's own log from the failure banner", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({
+      runOverrides: {
+        status: "FAILED",
+        failed_job: { snakemake_job_id: 3, rule: "write_output", error_message: "boom" },
+      },
+    })
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+    await loaded()
+    await userEvent.click(await screen.findByRole("button", { name: /view logs/i }))
+
+    expect(tabState()).toMatchObject({ section: "logs", "section:logs": { picked: 3, log: { job: 3 } } })
+    expect(await screen.findByRole("region", { name: "Log" })).toHaveTextContent("write_output")
   })
 
   it("reopens the dispatching chat on the session that owns it, without navigating away", async () => {
@@ -626,34 +646,20 @@ describe("RunPage sections", () => {
     expect(screen.getByRole("tab", { name: /outputs/i })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("keeps a log filter across a switch to Jobs and back, the tab holding section:logs throughout", async () => {
+  it("keeps the open log across a switch to Jobs and back, the tab holding section:logs throughout", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup() // a live run, defaulting to Logs
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
     await loaded()
 
-    await userEvent.type(screen.getByPlaceholderText("Filter lines…"), "solve")
+    await userEvent.click(await screen.findByRole("button", { name: /show the log of 2 jobs · depth 0, per_sample/i }))
+    expect(screen.getByRole("region", { name: "Log" })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("tab", { name: /jobs/i }))
     await userEvent.click(screen.getByRole("tab", { name: /logs/i }))
 
-    expect(screen.getByPlaceholderText("Filter lines…")).toHaveValue("solve")
-    expect(tabState()).toMatchObject({ section: "logs" })
-  })
-
-  it("resets Autoscroll to on when returning to Logs after switching it off", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup() // a live run, defaulting to Logs
-    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
-    await loaded()
-
-    await userEvent.click(screen.getByRole("switch", { name: "Autoscroll" }))
-    expect(screen.getByRole("switch", { name: "Autoscroll" })).not.toBeChecked()
-
-    await userEvent.click(screen.getByRole("tab", { name: /jobs/i }))
-    await userEvent.click(screen.getByRole("tab", { name: /logs/i }))
-
-    expect(screen.getByRole("switch", { name: "Autoscroll" })).toBeChecked()
+    expect(await screen.findByRole("region", { name: "Log" })).toBeInTheDocument()
+    expect(tabState()).toMatchObject({ section: "logs", "section:logs": { log: { depth: 0 } } })
   })
 })
 

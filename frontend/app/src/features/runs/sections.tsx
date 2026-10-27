@@ -12,10 +12,11 @@ import { isTerminalRun, useProject } from "@/lib/api/queries"
 import { PLANNED_STAGE_LABEL, runLabel } from "@/lib/run-label"
 import { useTabEntry, useTabField } from "@/stores/tab-context"
 import { ConfigTab } from "./detail/ConfigTab"
+import { ExecutionTab } from "./detail/ExecutionTab"
 import { JobsTab } from "./detail/JobsTab"
-import { LogViewer } from "./detail/LogViewer"
 import { OutputsTab } from "./detail/OutputsTab"
 import { OverviewTab } from "./detail/OverviewTab"
+import { EXECUTION_REST, type ExecutionState } from "./detail/timeline-model"
 
 const BoardView = lazy(() => import("@/features/boards").then((m) => ({ default: m.BoardView })))
 
@@ -27,7 +28,13 @@ function OverviewSection({ entity: run }: { entity: RunResponse }) {
     <OverviewTab
       run={run}
       projectName={project?.name}
-      onOpenSection={() => setState({ section: "logs" })}
+      onOpenSection={() => {
+        // "View logs" on a failed run opens on the failed job's own log.
+        const failed = run.failed_job?.snakemake_job_id
+        const logs: ExecutionState =
+          failed === undefined ? EXECUTION_REST : { picked: failed, log: { job: failed } }
+        setState({ section: "logs", "section:logs": logs })
+      }}
       onShowJob={(snakemakeJobId) => setState({ section: "jobs", job: String(snakemakeJobId) })}
     />
   )
@@ -72,7 +79,7 @@ function JobsSection({ entity: run }: { entity: RunResponse }) {
 }
 
 function LogsSection({ entity: run }: { entity: RunResponse }) {
-  return <LogViewer runId={run.id} cancelling={run.cancelling && !isTerminalRun(run.status)} />
+  return <ExecutionTab run={run} />
 }
 
 function OutputsSection({ entity: run }: { entity: RunResponse }) {

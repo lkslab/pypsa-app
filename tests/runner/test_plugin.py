@@ -234,6 +234,8 @@ def _records_for(tmp_path: Path) -> dict[str, tuple[list[logging.LogRecord], obj
                 log=["log.txt"],
                 benchmark=None,
                 reason="Missing output files",
+                input=["a.txt"],
+                output=["b.txt"],
             ),
         ),
         "job_started": (

@@ -150,6 +150,7 @@
         "**/features/assistant/FigureGalleryPanel.tsx",
         "**/features/charts/ChartView.tsx",
         "**/features/runs/detail/JobTimeline.tsx",
+        "**/features/runs/detail/ExecutionTimeline.tsx",
         "**/components/ComponentValue.tsx"
       ],
       "rules": {

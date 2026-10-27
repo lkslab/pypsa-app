@@ -37,6 +37,7 @@ from pypsa_app.backend.services.runs.record import (
     failed_job_of,
     failed_jobs_of,
     job_rows,
+    jobs_response,
     rule_aggregates,
 )
 from runner.events import (
@@ -589,6 +590,32 @@ class TestRuleAggregates:
         jobs = job_rows(db, run.id)
         (aggregate,) = rule_aggregates(jobs)
         assert aggregate.cached == 1
+
+
+class TestUpstream:
+    def test_edges_follow_outputs_into_inputs(self, db: Session) -> None:
+        run = _run(db)
+        events = [
+            # A chain 1 -> 2 -> 4, a fan-in 1, 3 -> 4, and source data no job makes.
+            job_info(1, "retrieve", input=["data/raw.zip"], output=["a.nc"]),
+            job_info(2, "build", input=["a.nc"], output=["b.nc"]),
+            job_info(3, "build", input=["data/raw.zip"], output=["c.nc"]),
+            job_info(4, "solve", input=["b.nc", "c.nc", "a.nc"], output=["d.nc"]),
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        response = jobs_response(db, run)
+        upstream = {job.snakemake_job_id: job.upstream for job in response.jobs}
+        assert upstream == {1: [], 2: [1], 3: [], 4: [1, 2, 3]}
+
+    def test_job_info_stores_the_paths(self, db: Session) -> None:
+        run = _run(db)
+        apply_events(db, run, [job_info(1, input=["a"], output=["b", "c"])])
+        db.commit()
+
+        (row,) = job_rows(db, run.id)
+        assert (row.inputs, row.outputs) == (["a"], ["b", "c"])
 
 
 class TestFailedJobOf:

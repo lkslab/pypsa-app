@@ -57,7 +57,7 @@ describe("buildJobsView", () => {
     const data: RunJobsResponse = {
       jobs: [
         {
-          snakemake_job_id: 1,
+          snakemake_job_id: 1, upstream: [],
           rule: "solve",
           status: "RUNNING",
           started_at: "2026-01-01T00:00:00Z",
@@ -74,7 +74,7 @@ describe("buildJobsView", () => {
 
   it("yields a null-geometry view when no job has started", () => {
     const data: RunJobsResponse = {
-      jobs: [{ snakemake_job_id: 1, rule: "solve", status: "QUEUED" }],
+      jobs: [{ snakemake_job_id: 1, upstream: [], rule: "solve", status: "QUEUED" }],
       rules: [{ rule: "solve", jobs: 1, completed: 0, failed: 0, cached: 0 }],
       rulegraph: null,
     }
@@ -88,7 +88,7 @@ describe("buildJobsView", () => {
     const data: RunJobsResponse = {
       jobs: [
         {
-          snakemake_job_id: 1,
+          snakemake_job_id: 1, upstream: [],
           rule: "solve",
           status: "COMPLETED",
           started_at: "2026-01-01T00:00:00Z",
@@ -128,7 +128,7 @@ describe("filterLanes", () => {
 describe("barGeometry", () => {
   it("spans the whole run at 0 to 100", () => {
     const job = {
-      snakemake_job_id: 1,
+      snakemake_job_id: 1, upstream: [],
       rule: "solve",
       status: "COMPLETED" as const,
       started_at: "2026-01-01T00:00:00Z",
@@ -140,7 +140,7 @@ describe("barGeometry", () => {
 
   it("keeps a 0.5 minimum width for a one-second job in a long run", () => {
     const job = {
-      snakemake_job_id: 1,
+      snakemake_job_id: 1, upstream: [],
       rule: "solve",
       status: "COMPLETED" as const,
       started_at: "2026-01-01T00:00:00Z",
@@ -154,7 +154,7 @@ describe("barGeometry", () => {
 
   it("ends a running job's bar at now", () => {
     const job = {
-      snakemake_job_id: 1,
+      snakemake_job_id: 1, upstream: [],
       rule: "solve",
       status: "RUNNING" as const,
       started_at: "2026-01-01T00:00:00Z",
@@ -167,7 +167,7 @@ describe("barGeometry", () => {
   })
 
   it("returns null for a job without a started_at", () => {
-    const job = { snakemake_job_id: 1, rule: "solve", status: "QUEUED" as const }
+    const job = { snakemake_job_id: 1, upstream: [], rule: "solve", status: "QUEUED" as const }
     const domain = { start: NOW, end: NOW + 1000, span: 1000 }
     expect(barGeometry(job, domain, NOW)).toBeNull()
   })
@@ -176,7 +176,7 @@ describe("barGeometry", () => {
     const domainStart = new Date("2026-01-01T00:00:00Z").getTime()
     const domain = { start: domainStart, end: domainStart + 10_000, span: 10_000 }
     const job = {
-      snakemake_job_id: 1,
+      snakemake_job_id: 1, upstream: [],
       rule: "solve",
       status: "COMPLETED" as const,
       started_at: new Date(domainStart + 5_000).toISOString(),
@@ -192,7 +192,7 @@ describe("barGeometry", () => {
     const domainStart = new Date("2026-01-01T00:00:00Z").getTime()
     const domain = { start: domainStart, end: domainStart + 10_000, span: 10_000 }
     const job = {
-      snakemake_job_id: 1,
+      snakemake_job_id: 1, upstream: [],
       rule: "solve",
       status: "COMPLETED" as const,
       started_at: new Date(domainStart - 5_000).toISOString(),
@@ -205,13 +205,13 @@ describe("barGeometry", () => {
 
 describe("jobDuration", () => {
   it("is null without a started_at", () => {
-    const job = { snakemake_job_id: 1, rule: "solve", status: "QUEUED" as const }
+    const job = { snakemake_job_id: 1, upstream: [], rule: "solve", status: "QUEUED" as const }
     expect(jobDuration(job, NOW)).toBeNull()
   })
 
   it("measures a finished job", () => {
     const job = {
-      snakemake_job_id: 1,
+      snakemake_job_id: 1, upstream: [],
       rule: "solve",
       status: "COMPLETED" as const,
       started_at: "2026-01-01T00:00:00Z",
@@ -222,7 +222,7 @@ describe("jobDuration", () => {
 
   it("measures a running job against now", () => {
     const job = {
-      snakemake_job_id: 1,
+      snakemake_job_id: 1, upstream: [],
       rule: "solve",
       status: "RUNNING" as const,
       started_at: new Date(NOW - 5000).toISOString(),
@@ -234,15 +234,15 @@ describe("jobDuration", () => {
 
 describe("requestedMb", () => {
   it("reads resources.mem_mb", () => {
-    const job = { snakemake_job_id: 1, rule: "solve", status: "COMPLETED" as const, resources: { mem_mb: 2000 } }
+    const job = { snakemake_job_id: 1, upstream: [], rule: "solve", status: "COMPLETED" as const, resources: { mem_mb: 2000 } }
     expect(requestedMb(job)).toBe(2000)
   })
 
   it("is null when absent or not a number", () => {
-    expect(requestedMb({ snakemake_job_id: 1, rule: "solve", status: "COMPLETED" as const })).toBeNull()
+    expect(requestedMb({ snakemake_job_id: 1, upstream: [], rule: "solve", status: "COMPLETED" as const })).toBeNull()
     expect(
       requestedMb({
-        snakemake_job_id: 1,
+        snakemake_job_id: 1, upstream: [],
         rule: "solve",
         status: "COMPLETED" as const,
         resources: { mem_mb: "lots" },

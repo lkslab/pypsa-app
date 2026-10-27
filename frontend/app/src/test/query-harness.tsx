@@ -251,6 +251,7 @@ export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
       resources: { mem_mb: 1000 },
       cache: "HIT",
       reason: "output file output/a.txt is a cache hit",
+      upstream: [],
     },
     {
       snakemake_job_id: 2,
@@ -265,11 +266,13 @@ export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
       resources: { mem_mb: 1000 },
       cache: "STORED",
       reason: "output file output/b.txt was cached",
+      upstream: [],
     },
     {
       snakemake_job_id: 3,
       rule: "write_output",
       status: "FAILED",
+      upstream: [1, 2],
       error_message: "fixture workflow: failing on purpose",
       traceback: "Traceback (most recent call last):\n  ...\nRuntimeError: failing on purpose",
       log_path: "logs/write_output.log",

@@ -8,17 +8,10 @@ import {
   formatWildcards,
   jobDuration,
   requestedMb,
+  STATUS_BAR,
   type JobsView,
   type Lane,
 } from "./jobs-model"
-
-const STATUS_BAR: Record<RunJob["status"], string> = {
-  COMPLETED: "bg-primary",
-  FAILED: "bg-destructive",
-  RUNNING: "bg-info animate-pulse",
-  // Never drawn: a QUEUED job has no started_at, so barGeometry returns null.
-  QUEUED: "bg-muted",
-}
 
 /** Vertical guide lines shared by the axis header and every lane's timeline cell. */
 function TickLines({ ticks }: { ticks: { percent: number; label: string }[] }) {

@@ -41,6 +41,8 @@ def job_info(jobid: int, rule: str = "solve", **fields: Any) -> JobInfo:
         "log": [],
         "benchmark": None,
         "reason": None,
+        "input": [],
+        "output": [],
     }
     return JobInfo(ts=TS, jobid=jobid, rule=rule, **{**defaults, **fields})
 

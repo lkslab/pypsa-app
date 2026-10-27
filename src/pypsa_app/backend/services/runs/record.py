@@ -151,6 +151,8 @@ class _EventProjector:
         row.log_path = event.log[0] if event.log else None
         row.benchmark_path = event.benchmark
         row.reason = event.reason
+        row.inputs = event.input
+        row.outputs = event.output
 
     def _apply_job_started(self, event: JobStarted) -> None:
         ts = _naive(event.ts)
@@ -351,11 +353,32 @@ def rule_aggregates(jobs: Sequence[RunJob]) -> list[RuleAggregate]:
     return aggregates
 
 
+def upstream_of(job: RunJob, producers: dict[str, int]) -> list[int]:
+    """The jobs whose outputs `job` reads, by Snakemake job id.
+
+    An input no job of this run produces (source data, or an output a previous
+    run left behind) has no edge.
+    """
+    return sorted(
+        {
+            producers[path]
+            for path in job.inputs
+            if path in producers and producers[path] != job.snakemake_job_id
+        }
+    )
+
+
 def jobs_response(db: Session, run: Run) -> RunJobsResponse:
     """The `GET /runs/{run_id}/jobs` payload: rows, per-rule aggregates, DAG."""
     jobs = job_rows(db, run.id)
+    producers = {path: job.snakemake_job_id for job in jobs for path in job.outputs}
     return RunJobsResponse(
-        jobs=[RunJobResponse.model_validate(job) for job in jobs],
+        jobs=[
+            RunJobResponse.model_validate(job).model_copy(
+                update={"upstream": upstream_of(job, producers)}
+            )
+            for job in jobs
+        ],
         rules=rule_aggregates(jobs),
         rulegraph=run.rulegraph,
     )

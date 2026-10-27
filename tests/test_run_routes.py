@@ -1231,6 +1231,7 @@ def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(
             wall_seconds=1.5,
             cache=RunJobCache.HIT,
             reason="Rule solve_network",
+            outputs=["a.nc"],
         )
     )
     db.add(
@@ -1240,6 +1241,7 @@ def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(
             rule="solve_network",
             status=RunJobStatus.FAILED,
             cache=RunJobCache.STORED,
+            inputs=["a.nc", "data/costs.csv"],
         )
     )
     db.commit()
@@ -1253,6 +1255,8 @@ def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(
     assert body["jobs"][0]["reason"] == "Rule solve_network"
     assert body["jobs"][1]["cache"] == "STORED"
     assert body["jobs"][1]["reason"] is None
+    assert [j["upstream"] for j in body["jobs"]] == [[], [1]]
+    assert "inputs" not in body["jobs"][0]
     assert len(body["rules"]) == 1
     assert body["rules"][0]["rule"] == "solve_network"
     assert body["rules"][0]["jobs"] == 2

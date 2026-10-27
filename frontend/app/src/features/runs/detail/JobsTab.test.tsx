@@ -201,6 +201,7 @@ describe("JobsTab", () => {
         ...RUN_JOBS.jobs,
         {
           snakemake_job_id: 4,
+          upstream: [],
           rule: "per_sample",
           status: "RUNNING" as const,
           wildcards: { sample: "c" },

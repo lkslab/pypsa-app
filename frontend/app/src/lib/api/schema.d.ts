@@ -4739,6 +4739,11 @@ export interface components {
             threads?: number | null;
             /** Traceback */
             traceback?: string | null;
+            /**
+             * Upstream
+             * @default []
+             */
+            upstream: number[];
             /** Wall Seconds */
             wall_seconds?: number | null;
             /** Wildcards */

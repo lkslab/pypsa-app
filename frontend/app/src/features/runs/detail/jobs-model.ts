@@ -24,6 +24,16 @@ export interface JobsView {
 
 const MIN_SPAN_MS = 1000
 
+/** A job bar's fill by status; a cache hit draws hollow instead. */
+export const STATUS_BAR: Record<RunJob["status"], string> = {
+  COMPLETED: "bg-primary",
+  FAILED: "bg-destructive",
+  RUNNING: "bg-info animate-pulse",
+  // Never drawn: a QUEUED job has no started_at, so barGeometry returns null.
+  QUEUED: "bg-muted",
+}
+
+
 function toMs(iso: string | null | undefined): number | null {
   if (!iso) return null
   return parseServerDate(iso).getTime()

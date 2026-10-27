@@ -113,6 +113,8 @@ def _job_info(record: LogRecord) -> JobInfo:
         log=[str(item) for item in _attr(record, "log") or []],
         benchmark=_text(_attr(record, "benchmark")),
         reason=_text(_attr(record, "reason")),
+        input=[str(item) for item in _attr(record, "input") or []],
+        output=[str(item) for item in _attr(record, "output") or []],
     )
 
 

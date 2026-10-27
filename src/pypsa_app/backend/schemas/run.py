@@ -151,6 +151,9 @@ class RunJobResponse(BaseModel):
     scheduler_job_id: str | None = None
     cause_class: RunJobCauseClass | None = None
     cause: str | None = None
+    # Snakemake ids of the jobs whose outputs this job reads, filled by
+    # `jobs_response` from the stored input and output paths.
+    upstream: list[int] = []
 
 
 class RuleAggregate(BaseModel):

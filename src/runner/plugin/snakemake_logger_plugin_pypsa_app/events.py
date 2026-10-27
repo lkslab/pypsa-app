@@ -60,6 +60,9 @@ class JobInfo(_Event):
     log: list[str]
     benchmark: str | None
     reason: str | None
+    # The job's file paths; one job's output being another's input is an edge.
+    input: list[str]
+    output: list[str]
 
 
 @dataclass(frozen=True, kw_only=True)

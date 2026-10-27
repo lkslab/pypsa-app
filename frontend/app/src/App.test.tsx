@@ -735,6 +735,7 @@ describe("AppRoutes run page", () => {
     setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, configfile: "config/test/config.validator.yaml" })
+      h.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
       h.route("/api/v1/projects/p1/contents", {
         ...EMPTY_CONTENTS,
         runs: [runRef({ configfile: "config/test/config.validator.yaml" })],
