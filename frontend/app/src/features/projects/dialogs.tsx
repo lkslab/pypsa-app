@@ -222,9 +222,13 @@ function EditProjectForm({
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (isOwner && !form.name.trim()) return
+    // An unchanged name is not sent: the server clears `name_is_default` on
+    // any name it receives, and a project still waiting for its generated
+    // name would otherwise keep "Untitled project N" over a description edit.
+    const name = form.name.trim()
     update.mutate(
       {
-        ...(isOwner ? { name: form.name.trim() } : {}),
+        ...(isOwner && name !== project.name ? { name } : {}),
         description: form.description.trim() || null,
         instance_visible: form.instanceVisible,
       },

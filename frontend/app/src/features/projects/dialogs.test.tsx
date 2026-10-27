@@ -123,6 +123,27 @@ describe("EditProjectDialog", () => {
     selectSpy.mockRestore()
   })
 
+  it("sends no name when it is unchanged, so a project can still earn its generated name", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", VERSION)
+    http.route(`/api/v1/projects/${PROJECT_ID}`, {
+      ...PROJECT,
+      effective_role: "owner",
+      name: "Untitled project 1",
+      name_is_default: true,
+    })
+    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+
+    await screen.findByLabelText("Name")
+    await userEvent.type(screen.getByLabelText(/^Description/), "Nordic grid")
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(http.requests.find((r) => r.method === "PATCH")).toBeTruthy())
+    const patch = http.requests.find((r) => r.method === "PATCH")
+    expect(patch?.body).toMatchObject({ description: "Nordic grid" })
+    expect(patch?.body).not.toHaveProperty("name")
+  })
+
   it("enables rename for an owner and sends the new name", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", VERSION)
