@@ -20,6 +20,7 @@ from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.technology_table import technology_table
 from pypsa_app.backend.services.charts.titles import default_title
 from tests.charts.helpers import render_spec
+from tests.helpers.networks import technology_network
 from tests.helpers.settings import settings_override
 from tests.helpers.storedata import write_demo_store
 
@@ -40,71 +41,8 @@ def demo_store(tmp_path: Path, _restore_installed_settings: None) -> None:
 
 @pytest.fixture(scope="module")
 def network(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One snapshot of a sector-coupled toy, every unit fixed so its capital
-    cost is capital_cost x p_nom: building heat 6150 (pump 5000, boiler 1000,
-    heater 100, collector 50), wind and solar 300, hydrogen 150. Carriers
-    named as pypsa-eur names them."""
-    n = pypsa.Network()
-    n.set_snapshots(pd.date_range("2013-01-01", periods=1, freq="h"))
-    n.add(
-        "Carrier",
-        [
-            *("AC", "heat", "gas", "H2", "demand", "onwind", "solar", "SMR"),
-            *("rural solar thermal", "rural gas boiler", "rural air heat pump"),
-            *("rural resistive heater", "H2 Electrolysis"),
-        ],
-    )
-    n.add("Bus", "elec bus", carrier="AC")
-    n.add("Bus", "heat bus", carrier="heat")
-    n.add("Bus", "gas bus", carrier="gas")
-    n.add("Bus", "h2 bus", carrier="H2")
-    n.add("Generator", "gas supply", bus="gas bus", carrier="gas", p_nom=1e3)
-    n.add(
-        "Generator", "wind", bus="elec bus", carrier="onwind", p_nom=10, capital_cost=20
-    )
-    n.add("Generator", "pv", bus="elec bus", carrier="solar", p_nom=10, capital_cost=10)
-    n.add(
-        "Generator",
-        "collector",
-        bus="heat bus",
-        carrier="rural solar thermal",
-        p_nom=1,
-        p_max_pu=0.5,
-        capital_cost=50,
-    )
-    n.add(
-        "Generator",
-        "backup",
-        bus="elec bus",
-        carrier="AC",
-        p_nom=1e3,
-        marginal_cost=1e3,
-    )
-    links = [
-        ("boiler", "gas bus", "heat bus", "rural gas boiler", 0.98, 10, 100),
-        ("pump", "elec bus", "heat bus", "rural air heat pump", 3.6, 50, 100),
-        ("heater", "elec bus", "heat bus", "rural resistive heater", 0.9, 1, 100),
-        ("electrolyser", "elec bus", "h2 bus", "H2 Electrolysis", 0.62, 10, 10),
-        ("reformer", "gas bus", "h2 bus", "SMR", 0.76, 5, 10),
-    ]
-    for name, bus0, bus1, carrier, eff, cost, p_nom in links:
-        n.add(
-            "Link",
-            name,
-            bus0=bus0,
-            bus1=bus1,
-            carrier=carrier,
-            efficiency=eff,
-            capital_cost=cost,
-            p_nom=p_nom,
-        )
-    n.add("Load", "homes", bus="heat bus", carrier="demand", p_set=20)
-    n.add("Load", "industry", bus="h2 bus", carrier="demand", p_set=2)
-    n.add("Load", "power", bus="elec bus", carrier="demand", p_set=5)
-    _status, condition = n.optimize(solver_name="highs")
-    assert condition == "optimal", condition
     record = tmp_path_factory.mktemp("costs") / "toy"
-    write_network_record(n, record)
+    write_network_record(technology_network(), record)
     return record
 
 

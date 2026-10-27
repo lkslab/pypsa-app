@@ -285,6 +285,33 @@ def _technology_applies(profile: RecordProfile) -> str | None:
     return None if technology_table().comparable(profile.carriers) else NO_FAMILY
 
 
+def _family_options(profile: RecordProfile) -> dict[str, str]:
+    table = technology_table()
+    return {
+        key: f"{table.families[key].title}: {table.families[key].description}"
+        for key in table.comparable(profile.carriers)
+    }
+
+
+# What each field a plot `decides` may be over a record, and what each value
+# means, for the decision model to read.
+_OPTIONS: Final[dict[str, Callable[[RecordProfile], dict[str, str]]]] = {
+    "family": _family_options,
+}
+
+
+def decision_options(plot: Plot, profile: RecordProfile) -> dict[str, dict[str, str]]:
+    """Per field `plot` decides, the values the decision model may pick over
+    this record and what each means; a field with fewer than two is left to
+    the definition's baseline."""
+    out: dict[str, dict[str, str]] = {}
+    for name in plot.decides:
+        options = _OPTIONS[name](profile)
+        if len(options) >= 2:  # noqa: PLR2004
+            out[name] = options
+    return out
+
+
 # The definitions.
 
 

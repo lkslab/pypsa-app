@@ -9,8 +9,9 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from pypsa_app.backend.schemas.decision import DecisionQuestion
+from pypsa_app.backend.schemas.decision import ChoiceAnswer, DecisionQuestion
 from pypsa_app.backend.services.agent.figures.candidates import MAX_CANDIDATES
+from pypsa_app.backend.services.agent.figures.choices import chosen
 from pypsa_app.backend.services.agent.figures.questions import (
     BATCH,
     DIALOGUE_ACTS,
@@ -95,3 +96,36 @@ def test_no_candidates_no_questions() -> None:
 def test_level_index_reads_entries_and_bare_names() -> None:
     assert [level_index(e) for e in SCALE] == [0, 1, 2, 3, 4]
     assert [level_index(n) for n in LEVEL_NAMES] == [0, 1, 2, 3, 4]
+
+
+def test_a_field_left_to_the_model_is_asked_in_the_first_request() -> None:
+    choices = {
+        "f2": {"family": {"heat": "Heat in a building", "power": "Firm power"}},
+        "f9": {"family": {"x": "a candidate that is not in the decision"}},
+    }
+    (batch,) = build_questions(THREE, mode="turn", choices=choices)
+    assert list(batch) == ["pick", "act", "asks", "f2_family", "s1", "s2", "s3"]
+    question = batch["f2_family"]
+    assert question.type == "choice"
+    assert question.options == ["heat", "power"]
+    assert "If figure f2 (System cost treemap, elec 2030)" in question.instructions
+    assert "heat: Heat in a building; power: Firm power" in question.instructions
+    # a seed has no conversation to choose for: the baseline stands
+    (seed,) = build_questions(THREE, mode="seed", choices=choices)
+    assert "f2_family" not in seed
+
+
+def test_only_an_offered_value_is_taken() -> None:
+    choices = {"f1": {"family": {"heat": "", "power": ""}}}
+
+    def answer(choice: str) -> dict[str, ChoiceAnswer]:
+        return {
+            "f1_family": ChoiceAnswer(
+                type="choice", choice=choice, probabilities={choice: 1.0}
+            )
+        }
+
+    assert chosen(answer("power"), "f1", choices) == {"family": "power"}
+    assert chosen(answer("fusion"), "f1", choices) == {}
+    assert chosen(None, "f1", choices) == {}
+    assert chosen(answer("power"), "f2", choices) == {}

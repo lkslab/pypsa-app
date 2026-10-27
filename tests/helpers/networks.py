@@ -474,3 +474,69 @@ def add_record_network(project: Project, rel: str, network: pypsa.Network) -> st
     dest.parent.mkdir(parents=True, exist_ok=True)
     write_network_record(network, dest)
     return rel
+
+
+def technology_network() -> pypsa.Network:
+    """One solved snapshot of a sector-coupled toy, every unit fixed so its
+    capital cost is capital_cost x p_nom: building heat 6150 (pump 5000,
+    boiler 1000, heater 100, collector 50), wind and solar 300, hydrogen 150.
+    Carriers named as pypsa-eur names them: the technology cost chart's
+    building heat, hydrogen supply and wind and solar families."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2013-01-01", periods=1, freq="h"))
+    n.add(
+        "Carrier",
+        [
+            *("AC", "heat", "gas", "H2", "demand", "onwind", "solar", "SMR"),
+            *("rural solar thermal", "rural gas boiler", "rural air heat pump"),
+            *("rural resistive heater", "H2 Electrolysis"),
+        ],
+    )
+    n.add("Bus", "elec bus", carrier="AC")
+    n.add("Bus", "heat bus", carrier="heat")
+    n.add("Bus", "gas bus", carrier="gas")
+    n.add("Bus", "h2 bus", carrier="H2")
+    n.add("Generator", "gas supply", bus="gas bus", carrier="gas", p_nom=1e3)
+    n.add(
+        "Generator", "wind", bus="elec bus", carrier="onwind", p_nom=10, capital_cost=20
+    )
+    n.add("Generator", "pv", bus="elec bus", carrier="solar", p_nom=10, capital_cost=10)
+    n.add(
+        "Generator",
+        "collector",
+        bus="heat bus",
+        carrier="rural solar thermal",
+        p_nom=1,
+        p_max_pu=0.5,
+        capital_cost=50,
+    )
+    n.add(
+        "Generator",
+        "backup",
+        bus="elec bus",
+        carrier="AC",
+        p_nom=1e3,
+        marginal_cost=1e3,
+    )
+    links = [
+        ("boiler", "gas bus", "heat bus", "rural gas boiler", 0.98, 10, 100),
+        ("pump", "elec bus", "heat bus", "rural air heat pump", 3.6, 50, 100),
+        ("heater", "elec bus", "heat bus", "rural resistive heater", 0.9, 1, 100),
+        ("electrolyser", "elec bus", "h2 bus", "H2 Electrolysis", 0.62, 10, 10),
+        ("reformer", "gas bus", "h2 bus", "SMR", 0.76, 5, 10),
+    ]
+    for name, bus0, bus1, carrier, eff, cost, p_nom in links:
+        n.add(
+            "Link",
+            name,
+            bus0=bus0,
+            bus1=bus1,
+            carrier=carrier,
+            efficiency=eff,
+            capital_cost=cost,
+            p_nom=p_nom,
+        )
+    n.add("Load", "homes", bus="heat bus", carrier="demand", p_set=20)
+    n.add("Load", "industry", bus="h2 bus", carrier="demand", p_set=2)
+    n.add("Load", "power", bus="elec bus", carrier="demand", p_set=5)
+    return solved(n)

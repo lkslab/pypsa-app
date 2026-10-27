@@ -22,6 +22,7 @@ from pypsa_app.backend.models import Project
 from pypsa_app.backend.referee.specs import settled_entries
 from pypsa_app.backend.schemas.decision import NoulAnswer
 from pypsa_app.backend.services.agent.figures.candidates import build_candidates
+from pypsa_app.backend.services.agent.figures.choices import chosen, read_choices
 from pypsa_app.backend.services.agent.figures.context import read_plan_inputs
 from pypsa_app.backend.services.agent.figures.digest import DigestInputs, build_digest
 from pypsa_app.backend.services.agent.figures.gate import (
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.schemas.boards import ChartOrigin
     from pypsa_app.backend.schemas.decision import DecisionAnswer
     from pypsa_app.backend.services.agent.figures.candidates import Candidate
+    from pypsa_app.backend.services.agent.figures.choices import Choices
     from pypsa_app.backend.services.agent.figures.context import PlanInputs
     from pypsa_app.backend.services.agent.figures.gate import Mode, Scored
     from pypsa_app.backend.services.agent.figures.provider import Decider
@@ -114,6 +116,8 @@ class Plan:
     skipped: str | None = None
     items: dict[str, BoardItem] = field(default_factory=dict)
     """The fired candidates' rendered board items by row id."""
+    choices: Choices = field(default_factory=dict)
+    """The fields the candidates' plots left to the model, and their values."""
 
     @property
     def fired(self) -> tuple[Any, ...]:
@@ -166,6 +170,7 @@ async def _ask(
     candidates: Sequence[Candidate],
     digest: str,
     inputs: PlanInputs,
+    choices: Choices,
 ) -> tuple[dict[str, DecisionAnswer] | None, float | None, str | None]:
     """The provider's answers over every batch, or why there are none."""
     if request.decider is None:
@@ -174,7 +179,10 @@ async def _ask(
     cost: float | None = None
     try:
         for batch in build_questions(
-            candidates, mode=request.mode, previous_fired=inputs.history.previous_fired
+            candidates,
+            mode=request.mode,
+            previous_fired=inputs.history.previous_fired,
+            choices=choices,
         ):
             response = await request.decider(digest, batch)
             answers.update(response.answers)
@@ -191,17 +199,23 @@ async def _ask(
 
 
 def _render_fired(
-    project: Project, inputs: PlanInputs, outcome: GateOutcome
+    project: Project,
+    inputs: PlanInputs,
+    outcome: GateOutcome,
+    answers: dict[str, DecisionAnswer] | None,
+    choices: Choices,
 ) -> dict[str, BoardItem]:
-    """The fired candidates' board items, each rendered once (cache warm);
-    a candidate that refuses to render is dropped with a warning."""
+    """The fired candidates' board items, each rendered once (cache warm),
+    with the fields the model chose merged into the query; a candidate that
+    refuses to render is dropped with a warning."""
     items: dict[str, BoardItem] = {}
     for fired in outcome.fired:
         row = inputs.rows.get(fired.row_id)
         if row is None:
             continue
+        query = chosen(answers, fired.alias, choices)
         try:
-            items[fired.row_id] = item_from_row(project, row)
+            items[fired.row_id] = item_from_row(project, row, query=query or None)
         except DomainError:
             logger.warning(
                 "figure ranker: %s does not render", fired.row_id, exc_info=True
@@ -227,6 +241,11 @@ async def plan_figures(request: RankRequest) -> Plan:
     )
     if not candidates:
         return _empty_plan(request, inputs, "no_candidates")
+    choices = (
+        await asyncio.to_thread(read_choices, project, candidates)
+        if request.mode != "seed" and request.decider is not None
+        else {}
+    )
     settled = sorted(settled_entries(inputs.specs_text)) if inputs.specs_text else []
     digest = build_digest(
         DigestInputs(
@@ -240,7 +259,7 @@ async def plan_figures(request: RankRequest) -> Plan:
             turns=inputs.turns,
         )
     )
-    answers, cost, why = await _ask(request, candidates, digest, inputs)
+    answers, cost, why = await _ask(request, candidates, digest, inputs, choices)
     if answers is None and request.mode == "turn":
         # A plain turn has no breakpoint: the prior alone is no reason to interrupt.
         return Plan(
@@ -266,7 +285,9 @@ async def plan_figures(request: RankRequest) -> Plan:
         user_asked=request.user_asked,
     )
     outcome = gate(scored, context, request.constants, answers)
-    items = await asyncio.to_thread(_render_fired, project, inputs, outcome)
+    items = await asyncio.to_thread(
+        _render_fired, project, inputs, outcome, answers, choices
+    )
     return Plan(
         request=request,
         inputs=inputs,
@@ -279,6 +300,7 @@ async def plan_figures(request: RankRequest) -> Plan:
         cost=cost,
         skipped=why,
         items=items,
+        choices=choices,
     )
 
 

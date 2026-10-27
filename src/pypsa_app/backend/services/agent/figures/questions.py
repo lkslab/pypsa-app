@@ -24,7 +24,7 @@ from pypsa_app.backend.schemas.decision import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from pypsa_app.backend.schemas.decision import DecisionQuestion
     from pypsa_app.backend.services.agent.figures.candidates import Candidate
@@ -100,6 +100,11 @@ _MENTION = (
     "Does the user's latest message refer to a figure attached to the previous "
     "reply ({titles})?"
 )
+# The question about a field a candidate's plot leaves to the model.
+_PARAM = (
+    "If figure {alias} ({name}, {scope}) goes up, which {field} should it show? "
+    "{meanings}. Pick the one closest to what the user is working on now."
+)
 
 
 def level_index(key: str) -> int:
@@ -150,23 +155,51 @@ def dialogue_questions(previous_fired: Sequence[str]) -> dict[str, DecisionQuest
     return questions
 
 
+def param_question(
+    candidate: Candidate, name: str, options: Mapping[str, str]
+) -> ChoiceQuestion:
+    """Which value of its field `name` candidate's plot should show, each
+    value with what it means (a choice's options cannot carry that)."""
+    meanings = "; ".join(f"{value}: {meaning}" for value, meaning in options.items())
+    return ChoiceQuestion(
+        type="choice",
+        instructions=_PARAM.format(
+            alias=candidate.alias,
+            name=candidate.name,
+            scope=candidate.scope_name,
+            field=name,
+            meanings=meanings,
+        ),
+        options=list(options),
+    )
+
+
 def build_questions(
     candidates: Sequence[Candidate],
     *,
     mode: Mode,
     previous_fired: Sequence[str] = (),
+    choices: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None,
 ) -> list[dict[str, DecisionQuestion]]:
     """The requests' question sets, each at most `BATCH` long.
 
     The first batch carries `pick` over every candidate and, outside seed
-    mode, the dialogue questions; the scores fill it up and spill into
-    further batches. No candidates, no questions.
+    mode, the dialogue questions and one question per field a candidate's
+    plot leaves to the model (`choices`, keyed `<alias>_<field>`); the scores
+    fill it up and spill into further batches. No candidates, no questions.
     """
     if not candidates:
         return []
     head: dict[str, DecisionQuestion] = {"pick": pick_question(candidates, mode)}
     if mode != "seed":
         head.update(dialogue_questions(previous_fired))
+        by_alias = {c.alias: c for c in candidates}
+        for alias, fields in (choices or {}).items():
+            candidate = by_alias.get(alias)
+            if candidate is None:
+                continue
+            for name, options in fields.items():
+                head[f"{alias}_{name}"] = param_question(candidate, name, options)
     batches: list[dict[str, DecisionQuestion]] = [head]
     for candidate in candidates:
         if len(batches[-1]) >= BATCH:
@@ -186,6 +219,7 @@ __all__ = [
     "build_questions",
     "dialogue_questions",
     "level_index",
+    "param_question",
     "pick_question",
     "score_question",
 ]

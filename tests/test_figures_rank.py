@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.models import AgentSession, FigureDecision, User
 from pypsa_app.backend.schemas.boards import BoardScope
 from pypsa_app.backend.schemas.decision import (
@@ -27,10 +28,14 @@ from tests.helpers.networks import (
     dispatch_network,
     solved,
     stamp_record,
+    technology_network,
 )
+from tests.helpers.storedata import write_demo_store
 from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
@@ -292,3 +297,67 @@ async def test_a_mention_on_the_next_turn_is_an_outcome_on_the_fired_entry(
     assert decision is not None
     engine_db.refresh(decision)
     assert "mentioned" in decision.outcome[str(first.ref.id)]
+
+
+class _Choosing(_Decider):
+    """Picks the candidate asked about a field, scores it `asked` and every
+    other one `distracting`, and answers the field with `family`."""
+
+    def __init__(self, family: str) -> None:
+        super().__init__(level=0)
+        self.family = family
+
+    async def __call__(self, state: str, questions: dict[str, Any]) -> DecisionResponse:
+        asked = [k for k in questions if k.endswith("_family")]
+        if asked:
+            self.pick = asked[0].split("_")[0]
+        rest = {k: q for k, q in questions.items() if k not in asked}
+        response = await super().__call__(state, rest)
+        self.calls[-1]["keys"] = list(questions)
+        answers = dict(response.answers)
+        for key in asked:
+            answers[key] = ChoiceAnswer(
+                type="choice", choice=self.family, probabilities={self.family: 0.8}
+            )
+            score = f"s{key.split('_')[0][1:]}"
+            answers[score] = ScoreAnswer(
+                type="score", position=SCALE[4], probabilities={SCALE[4]: 1.0}
+            )
+        return DecisionResponse(answers=answers, cost=response.cost)
+
+
+async def test_the_model_picks_the_technology_family_of_a_fired_cost_chart(
+    engine_db: Session,
+    project: Project,
+    session: AgentSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the dataset store and the project live under the test's own data dir,
+    # never the developer's
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+    write_demo_store()
+    rel = add_record_network(project, "networks/heat.record", technology_network())
+    stamp_record(project, rel, name="heat")
+    decider = _Choosing("hydrogen_supply")
+    committed = await rank_and_commit(
+        RankRequest(
+            project_id=project.id,
+            mode="turn",
+            session_id=session.id,
+            networks=(rel,),
+            decider=decider,
+            provider="jev",
+            constants=RELAXED,
+        )
+    )
+
+    # one request: the family rode along with pick and the scores
+    assert len(decider.calls) == 1
+    (asked,) = [k for k in decider.calls[0]["keys"] if k.endswith("_family")]
+    board = list_board(engine_db, project, BoardScope(kind="network", id=rel))
+    (costs,) = [e for e in board if e.slug == "11-technology-assumptions"]
+    assert costs.definition["query"] == {"family": "hydrogen_supply"}
+    decision = engine_db.get(FigureDecision, committed.decision_id)
+    assert decision is not None
+    assert decision.gate["params"][asked]["choice"] == "hydrogen_supply"

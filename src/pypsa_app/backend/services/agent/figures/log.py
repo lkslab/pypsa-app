@@ -20,6 +20,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from pypsa_app.backend.models import FigureDecision, utcnow
 from pypsa_app.backend.schemas.decision import ChoiceAnswer, NoulAnswer, ScoreAnswer
+from pypsa_app.backend.services.agent.figures.choices import PARAM_KEY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -160,6 +161,14 @@ def write_decision(  # noqa: PLR0913
     }
     if dialogue:
         gate["dialogue"] = dialogue
+    # the fields the candidates' plots left to the model, `<alias>_<field>`
+    params = {
+        key: _answer_dump(answer)
+        for key, answer in (answers or {}).items()
+        if PARAM_KEY.match(key)
+    }
+    if params:
+        gate["params"] = params
     row = FigureDecision(
         project_id=project_id,
         session_id=session_id,
