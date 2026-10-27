@@ -11,7 +11,7 @@ from pypsa_app.backend.schemas.version import (
 )
 from pypsa_app.backend.services.accounts.auth import login_capable_user_exists
 from pypsa_app.backend.services.accounts.password_login import password_login_enabled
-from pypsa_app.backend.services.agent.llm import agent_capability
+from pypsa_app.backend.services.llm import agent_capability
 from pypsa_app.backend.settings import settings
 
 

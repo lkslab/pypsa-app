@@ -1,10 +1,8 @@
 """Turn tracing: one `turn` span per reply, gated on the OTLP endpoint env var.
 
-Driven at the turn-loop seam (`turn_events` with `agent.override(model=...)`,
-exactly as test_agent_service_loop does) with an in-memory exporter injected
-through `telemetry.configure(exporter=...)`. `Agent.instrument_all` is
-process-global, so the autouse fixture resets it and the telemetry singleton
-around every test.
+Driven at the turn-loop seam with an in-memory exporter. `Agent.instrument_all` is
+process-global, so the autouse fixture resets it and the telemetry singleton around
+every test.
 """
 
 import uuid
@@ -18,11 +16,11 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from pypsa_app.backend.agent import telemetry
-from pypsa_app.backend.agent.tools import agent
 from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.schemas.turn_events import DoneEvent, FailureEvent, UsageEvent
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from tests.helpers.agent import collect_events, make_turn
+from tests.helpers.agent_llm import patch_build_model
 
 
 @pytest.fixture(autouse=True)
@@ -83,11 +81,13 @@ def _has_ancestor(span: ReadableSpan, ancestor: ReadableSpan, spans) -> bool:
     return False
 
 
-async def test_configured_turn_emits_one_turn_span_with_correlation() -> None:
+async def test_configured_turn_emits_one_turn_span_with_correlation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     exporter = InMemorySpanExporter()
     telemetry.configure(exporter=exporter)
-    with agent.override(model=TestModel(call_tools=[], custom_output_text="hi")):
-        await _drain(_request())
+    patch_build_model(monkeypatch, TestModel(call_tools=[], custom_output_text="hi"))
+    await _drain(_request())
     spans = _finished(exporter)
     turns = [s for s in spans if s.name == telemetry.TURN_SPAN_NAME]
     assert len(turns) == 1
@@ -96,11 +96,13 @@ async def test_configured_turn_emits_one_turn_span_with_correlation() -> None:
     assert turn.attributes[telemetry.ATTR_MESSAGE_ID] == str(MESSAGE_ID)
 
 
-async def test_pydantic_ai_spans_nest_under_the_turn_span() -> None:
+async def test_pydantic_ai_spans_nest_under_the_turn_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     exporter = InMemorySpanExporter()
     telemetry.configure(exporter=exporter)
-    with agent.override(model=TestModel(call_tools=[], custom_output_text="hi")):
-        await _drain(_request())
+    patch_build_model(monkeypatch, TestModel(call_tools=[], custom_output_text="hi"))
+    await _drain(_request())
     spans = _finished(exporter)
     turn = _by_name(spans, telemetry.TURN_SPAN_NAME)
     others = [s for s in spans if s.context.span_id != turn.context.span_id]
@@ -111,18 +113,22 @@ async def test_pydantic_ai_spans_nest_under_the_turn_span() -> None:
     assert any(n.startswith("chat ") for n in names)
 
 
-async def test_chat_span_carries_content_and_request_parameters() -> None:
+async def test_chat_span_carries_content_and_request_parameters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     exporter = InMemorySpanExporter()
     telemetry.configure(exporter=exporter)
-    with agent.override(model=TestModel(call_tools=[], custom_output_text="hi")):
-        await _drain(_request())
+    patch_build_model(monkeypatch, TestModel(call_tools=[], custom_output_text="hi"))
+    await _drain(_request())
     spans = _finished(exporter)
     chat = next(s for s in spans if s.name.startswith("chat "))
     assert "gen_ai.system_instructions" in chat.attributes
     assert "gen_ai.tool.definitions" in chat.attributes
 
 
-async def test_model_runs_inside_a_recording_span_sharing_the_turn_trace() -> None:
+async def test_model_runs_inside_a_recording_span_sharing_the_turn_trace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     exporter = InMemorySpanExporter()
     telemetry.configure(exporter=exporter)
     captured: dict = {}
@@ -133,8 +139,8 @@ async def test_model_runs_inside_a_recording_span_sharing_the_turn_trace() -> No
         captured["trace_id"] = span.get_span_context().trace_id
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=capturing)):
-        await _drain(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=capturing))
+    await _drain(_request())
 
     spans = _finished(exporter)
     turn = _by_name(spans, telemetry.TURN_SPAN_NAME)
@@ -142,7 +148,9 @@ async def test_model_runs_inside_a_recording_span_sharing_the_turn_trace() -> No
     assert captured["trace_id"] == turn.context.trace_id
 
 
-async def test_raising_model_marks_turn_span_error_and_stream_still_ends() -> None:
+async def test_raising_model_marks_turn_span_error_and_stream_still_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     exporter = InMemorySpanExporter()
     telemetry.configure(exporter=exporter)
 
@@ -151,8 +159,8 @@ async def test_raising_model_marks_turn_span_error_and_stream_still_ends() -> No
         raise RuntimeError(msg)
         yield ""  # pragma: no cover - keeps this an async generator
 
-    with agent.override(model=FunctionModel(stream_function=boom)):
-        events = await _drain(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=boom))
+    events = await _drain(_request())
 
     assert isinstance(events[-1], FailureEvent)
     assert not [e for e in events if isinstance(e, DoneEvent)]
@@ -161,7 +169,9 @@ async def test_raising_model_marks_turn_span_error_and_stream_still_ends() -> No
     assert turn.status.status_code == StatusCode.ERROR
 
 
-async def test_env_unset_configures_nothing_and_leaves_no_recording_span() -> None:
+async def test_env_unset_configures_nothing_and_leaves_no_recording_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assert telemetry.configure() is None
     captured: dict = {}
 
@@ -169,8 +179,8 @@ async def test_env_unset_configures_nothing_and_leaves_no_recording_span() -> No
         captured["recording"] = get_current_span().is_recording()
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=capturing)):
-        events = await _drain(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=capturing))
+    events = await _drain(_request())
 
     assert isinstance(events[-1], UsageEvent)
     assert captured["recording"] is False
@@ -186,14 +196,16 @@ async def test_endpoint_set_decides_once_and_returns_the_same_provider(
     assert telemetry.configure() is provider
 
 
-async def test_reset_then_reconfigure_routes_spans_to_the_new_exporter() -> None:
+async def test_reset_then_reconfigure_routes_spans_to_the_new_exporter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     first = InMemorySpanExporter()
     telemetry.configure(exporter=first)
     telemetry.reset()
     second = InMemorySpanExporter()
     telemetry.configure(exporter=second)
-    with agent.override(model=TestModel(call_tools=[], custom_output_text="hi")):
-        await _drain(_request())
+    patch_build_model(monkeypatch, TestModel(call_tools=[], custom_output_text="hi"))
+    await _drain(_request())
     telemetry.configure().force_flush()  # type: ignore[union-attr]
     assert not first.get_finished_spans()
     assert any(s.name == telemetry.TURN_SPAN_NAME for s in second.get_finished_spans())

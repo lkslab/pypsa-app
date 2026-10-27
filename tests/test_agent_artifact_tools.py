@@ -9,7 +9,7 @@ import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.agent import artifact_tools, tools
+from pypsa_app.backend.agent import artifact_tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import Project, ProjectRole, User
@@ -18,6 +18,7 @@ from pypsa_app.backend.services.agent import artifacts
 from pypsa_app.backend.workdir.paths import create_session_dir, session_dir
 from runner.percall.models import ExecConfig
 from tests.helpers.agent import collect_events, deps_for, make_turn, tool_names
+from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.agent_services import stub_service
 from tests.helpers.users import add_member, add_user
@@ -255,6 +256,7 @@ def _exec_request(project: ProjectDirInfo):
 
 
 async def test_revised_pypsa_app_sentence_reaches_the_model(
+    monkeypatch: pytest.MonkeyPatch,
     project: ProjectDirInfo,
 ) -> None:
     received: list[list] = []
@@ -263,8 +265,8 @@ async def test_revised_pypsa_app_sentence_reaches_the_model(
         received.append(list(messages))
         yield "ok"
 
-    with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request(project))
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request(project))
 
     assert received
     instructions = received[0][-1].instructions or ""
@@ -273,6 +275,7 @@ async def test_revised_pypsa_app_sentence_reaches_the_model(
 
 
 async def test_artifact_instructions_reach_the_model_without_exec(
+    monkeypatch: pytest.MonkeyPatch,
     project: ProjectDirInfo,
 ) -> None:
     """Artifact discipline reaches the model even with exec off (server mode)."""
@@ -283,8 +286,8 @@ async def test_artifact_instructions_reach_the_model_without_exec(
         yield "ok"
 
     request = make_turn(prompt="update the report", skills=["study"], project=project)
-    with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(request)
 
     assert received
     instructions = received[0][-1].instructions or ""

@@ -18,7 +18,6 @@ from pypsa_app.backend.agent.skill_tools import toolsets_in_effect
 from pypsa_app.backend.agent.subagents import REGISTRY, toolset_tool_names
 from pypsa_app.backend.agent.tools import (
     TOOLSETS,
-    agent,
     agent_instructions,
     project_instructions,
     skill_instructions,
@@ -40,6 +39,7 @@ from tests.helpers.agent import (
     study_sections,
     tool_names,
 )
+from tests.helpers.agent_llm import patch_build_model
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -127,15 +127,17 @@ def _full_request(skills: list[str] | None = None) -> TurnInput:
     )
 
 
-async def _registered_tool_names(skills: list[str] | None = None) -> set[str]:
+async def _registered_tool_names(
+    monkeypatch: pytest.MonkeyPatch, skills: list[str] | None = None
+) -> set[str]:
     captured: list[AgentInfo] = []
 
     async def stream_model(messages, info: AgentInfo):
         captured.append(info)
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_full_request(skills))
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_full_request(skills))
 
     assert captured, "the model was never called"
     return {tool.name for tool in captured[0].function_tools}
@@ -211,6 +213,7 @@ def test_skill_instructions_carry_only_loaded_bodies() -> None:
 
 
 async def test_study_body_follows_the_project_block_in_a_real_turn(
+    monkeypatch: pytest.MonkeyPatch,
     project: ProjectDirInfo,
 ) -> None:
     received: list[list] = []
@@ -231,8 +234,8 @@ async def test_study_body_follows_the_project_block_in_a_real_turn(
         },
         project=project,
     )
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(request)
 
     instructions = received[0][-1].instructions
     assert instructions is not None
@@ -242,7 +245,9 @@ async def test_study_body_follows_the_project_block_in_a_real_turn(
     assert root_idx < project_idx < study_idx
 
 
-async def test_golden_skill_catalog_has_one_blank_line() -> None:
+async def test_golden_skill_catalog_has_one_blank_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Golden text over a real turn: the primary's body and the skill catalog
     read as two paragraphs, with exactly one blank line between them.
     """
@@ -262,8 +267,8 @@ async def test_golden_skill_catalog_has_one_blank_line() -> None:
             )
         },
     )
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(request)
 
     instructions = received[0][-1].instructions
     assert instructions is not None
@@ -274,7 +279,7 @@ async def test_golden_skill_catalog_has_one_blank_line() -> None:
 
 
 async def test_study_golden_exec_chart_join_has_one_blank_line(
-    project: ProjectDirInfo, exec_config: ExecConfig
+    monkeypatch: pytest.MonkeyPatch, project: ProjectDirInfo, exec_config: ExecConfig
 ) -> None:
     """Golden text over a real turn. The exec-workflow fragment and the
     chart-guide fragment must read as two paragraphs, not one paragraph
@@ -299,8 +304,8 @@ async def test_study_golden_exec_chart_join_has_one_blank_line(
         project=project,
         exec=exec_config,
     )
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(request)
 
     instructions = received[0][-1].instructions
     assert instructions is not None
@@ -333,22 +338,28 @@ async def test_study_tools_hidden_until_the_study_skill_is_loaded(
     assert STUDY_TOOLS <= study_names
 
 
-async def test_always_on_toolsets_visible_with_and_without_the_study_skill() -> None:
-    bare_names = await _registered_tool_names()
-    study_names = await _registered_tool_names(["study"])
+async def test_always_on_toolsets_visible_with_and_without_the_study_skill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bare_names = await _registered_tool_names(monkeypatch)
+    study_names = await _registered_tool_names(monkeypatch, ["study"])
 
     assert ALWAYS_ON_TOOLS <= bare_names
     assert ALWAYS_ON_TOOLS <= study_names
 
 
-async def test_no_registered_tool_is_named_baseline() -> None:
-    study_names = await _registered_tool_names(["study"])
+async def test_no_registered_tool_is_named_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    study_names = await _registered_tool_names(monkeypatch, ["study"])
 
     assert not {n for n in study_names if "baseline" in n}
 
 
-async def test_registered_tool_names_are_pinned() -> None:
-    names = await _registered_tool_names(["study"])
+async def test_registered_tool_names_are_pinned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    names = await _registered_tool_names(monkeypatch, ["study"])
 
     assert names == {
         # core
@@ -611,7 +622,9 @@ async def test_halt_appends_the_halt_sentence_with_the_reason() -> None:
 # --- drift lints --------------------------------------------------------------
 
 
-async def test_every_tool_mention_is_a_registered_tool_name() -> None:
+async def test_every_tool_mention_is_a_registered_tool_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A backticked tool name drifting from tools.py breaks this test."""
     mentioned = _backticked_tool_mentions(TREE.system)
     mentioned |= _backticked_tool_mentions(TREE.default.body)
@@ -621,14 +634,16 @@ async def test_every_tool_mention_is_a_registered_tool_name() -> None:
         mentioned |= _backticked_tool_mentions(fragment)
 
     assert mentioned, "expected at least one backticked tool mention"
-    registered = await _registered_tool_names(["study"])
+    registered = await _registered_tool_names(monkeypatch, ["study"])
     skill_names = {skill.name for skill in TREE.skills}
     assert mentioned - skill_names <= registered, mentioned - skill_names - registered
 
 
-async def test_every_subagent_tool_mention_is_in_its_own_toolset() -> None:
+async def test_every_subagent_tool_mention_is_in_its_own_toolset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A subagent body naming a primary tool it does not hold is a prompt bug."""
-    primary = await _registered_tool_names(["study"])
+    primary = await _registered_tool_names(monkeypatch, ["study"])
     for config in TREE.subagents():
         toolsets = REGISTRY[config.name].agent.toolsets
         held = set().union(*(toolset_tool_names(t) for t in toolsets))

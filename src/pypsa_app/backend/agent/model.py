@@ -1,8 +1,5 @@
-"""Build a PydanticAI model from the per-turn config.
-
-Everything speaks the OpenAI chat completions protocol. OpenRouter (the default)
-reaches every provider through one endpoint, Ollama and vLLM natively.
-"""
+"""Build a PydanticAI model from the per-turn config, over the OpenAI chat completions
+protocol."""
 
 import asyncio
 import weakref

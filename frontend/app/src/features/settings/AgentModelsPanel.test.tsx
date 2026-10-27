@@ -130,7 +130,7 @@ describe("AgentModelsPanel decision model", () => {
     expect(model.placeholder).toBe("typesafe/jev-1.14")
     expect(screen.getByText("Empty inherits the chat key while both endpoints share a host.")).toBeInTheDocument()
     expect(
-      screen.getByText("Any model served behind a Decisions-API endpoint. Empty means the chat model emulates decisions."),
+      screen.getByText("Any model served behind a Decisions-API endpoint. Empty means the chat model answers the decisions."),
     ).toBeInTheDocument()
   })
 
@@ -502,7 +502,7 @@ describe("AgentModelsPanel model table", () => {
     expect(screen.getByText("gpt-4o")).toBeInTheDocument()
   })
 
-  it("keeps a group open once disabling its last enabled model, not recomputing from the refetch", async () => {
+  it("keeps a group open after the invalidation refetch reports its last enabled model disabled", async () => {
     setup()
     await screen.findByText("mistral-large")
 
@@ -513,8 +513,8 @@ describe("AgentModelsPanel model table", () => {
         .find((b) => b.textContent === text)
     expect(headerFor("1 enabled")).toHaveAttribute("aria-expanded", "true")
 
-    // The next fetch (triggered by the PATCH's invalidation) reports the
-    // unlabelled group's only enabled model as disabled.
+    // The PATCH's invalidation triggers a refetch, which this stubbed route
+    // answers with the unlabelled group's only enabled model disabled.
     http.route(MODELS_PATH, {
       ...MODELS,
       models: MODELS.models.map((m) => (m.id === "mistral-large" ? { ...m, enabled: false } : m)),

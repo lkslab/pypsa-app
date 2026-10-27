@@ -20,7 +20,7 @@ from pypsa_app.backend.models import (
     UserRole,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent import artifacts, llm, turn_input
+from pypsa_app.backend.services.agent import artifacts, turn_input
 from pypsa_app.backend.services.agent.stage import (
     SETTLED,
     latest_bundle_run_id,
@@ -30,7 +30,7 @@ from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.workdir.paths import create_session_dir, project_dir
 from runner.percall.models import ExecConfig
 from tests.helpers.agent import bare_deps, run_context, tool_names, turn_input_for
-from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.agent_llm import seed_agent_models
 from tests.test_agent_artifacts import _SPECS_WITHOUT_EMISSIONS
 from tests.test_referee_specs import GOOD_SPECS
 
@@ -195,12 +195,8 @@ def test_no_settled_run_is_none(db: Session) -> None:
     assert latest_bundle_run_id(db, session.id, SETTLED) is None
 
 
-def test_build_turn_request_carries_the_stage(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    llm._discovery_cache.clear()
+def test_build_turn_request_carries_the_stage(db: Session) -> None:
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
-    stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
     seed_agent_models(db, "default-model")
     _, project, session = _session(db)
     _write_specs(project, session, GOOD_SPECS)
@@ -211,12 +207,8 @@ def test_build_turn_request_carries_the_stage(
     assert request.project.stage == "pre-bundle"
 
 
-async def test_a_study_session_walks_through_its_stages(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    llm._discovery_cache.clear()
+async def test_a_study_session_walks_through_its_stages(db: Session) -> None:
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
-    stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
     seed_agent_models(db, "default-model")
     _, project, session = _session(db)
     exec_config = ExecConfig(
@@ -274,12 +266,8 @@ async def test_a_study_session_walks_through_its_stages(
     assert "study is at the" not in text
 
 
-def _turn_for(
-    db: Session, monkeypatch: pytest.MonkeyPatch, workflow_url: str | None
-) -> TurnInput:
-    llm._discovery_cache.clear()
+def _turn_for(db: Session, workflow_url: str | None) -> TurnInput:
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
-    stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
     seed_agent_models(db, "default-model")
     _, _, session = _session(db, workflow_url)
     return turn_input_for(db, session)
@@ -291,10 +279,8 @@ async def _project_text(request: TurnInput) -> str:
     return project_instructions(run_context(deps))
 
 
-async def test_a_profiled_project_turn_carries_its_knowledge_model(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    request = _turn_for(db, monkeypatch, EUR_URL)
+async def test_a_profiled_project_turn_carries_its_knowledge_model(db: Session) -> None:
+    request = _turn_for(db, EUR_URL)
 
     assert request.knowledge is not None
     assert request.knowledge.model == "pypsa-eur"
@@ -306,10 +292,8 @@ async def test_a_profiled_project_turn_carries_its_knowledge_model(
     assert "no profile" not in text
 
 
-async def test_an_unprofiled_project_turn_has_no_knowledge_model(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    request = _turn_for(db, monkeypatch, FIXTURE_URL)
+async def test_an_unprofiled_project_turn_has_no_knowledge_model(db: Session) -> None:
+    request = _turn_for(db, FIXTURE_URL)
 
     assert request.knowledge is not None
     assert request.knowledge.root
@@ -325,7 +309,7 @@ def test_a_project_without_a_workflow_takes_the_default_profile(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turn_input.settings, "default_workflow", "pypsa-eur")
-    request = _turn_for(db, monkeypatch, None)
+    request = _turn_for(db, None)
 
     assert request.knowledge is not None
     assert request.knowledge.model == "pypsa-eur"

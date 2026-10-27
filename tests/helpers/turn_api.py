@@ -6,14 +6,13 @@ import uuid
 from typing import Any
 
 import httpx
-import pytest
 from fastapi import FastAPI
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.streaming_asgi import StreamingASGITransport
 from tests.helpers.users import add_project, admin_user
 
@@ -23,11 +22,10 @@ WAIT = 10
 Frame = tuple[int | None, str, dict[str, Any]]
 
 
-def make_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+def make_ready() -> None:
     """Store a usable assistant connection and one enabled model."""
     with new_session() as db:
         runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
-        stub_models_fetch(monkeypatch, {"data": [{"id": "m1"}]})
         seed_agent_models(db, "m1")
 
 

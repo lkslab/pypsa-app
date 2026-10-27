@@ -52,7 +52,7 @@ def ready(
     fakellm_server: str,
 ) -> Session:
     monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
-    make_fakellm_ready(monkeypatch, fakellm_server)
+    make_fakellm_ready(fakellm_server)
     return engine_db
 
 

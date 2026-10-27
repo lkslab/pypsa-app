@@ -1,12 +1,7 @@
 """Generic global key-value settings store.
 
-A small table a local user (or, for the password-login override, an admin)
-edits from the UI. Server mode keeps most of these env-only, aside from the
-password login override. `services/accounts/password_login.py` reads and sets that
-override on behalf of the auth route, the version service and the CLI;
-`services/agent/llm.py` reads the keys of the two agent connections (chat,
-and the decision role's own URL and key), the decision model and the
-bootstrap refusal.
+Edited from the UI by a local user, or by an admin for the password-login override.
+`services/llm/` reads the agent connection keys.
 """
 
 from sqlalchemy.orm import Session
@@ -34,11 +29,8 @@ def get_value(db: Session, key: str) -> str | None:
 def set_value(db: Session, key: str, value: str | None, *, commit: bool = True) -> None:
     """Set the override for key. A None or blank value deletes the row.
 
-    `commit=False` flushes the write instead, so a later read on `db` in the
-    same transaction sees it, without ending the transaction the caller may
-    still need to extend (`services/agent/llm.py`'s `save_connection` folds a
-    base URL change and the curated-model wipe it can trigger into one
-    commit).
+    `commit=False` flushes instead, so the caller can extend the transaction
+    (`save_connection` folds its wipe into one commit).
     """
     row = db.get(RuntimeSetting, key)
     if value is None or not value.strip():

@@ -65,31 +65,20 @@ export function useTestAgentDecision() {
   })
 }
 
-/** The endpoint's model catalogue merged with the curated rows. */
+/**
+ * The endpoint's model catalogue merged with the curated rows. Requests a
+ * refresh, so the first settings-page open and the refresh button
+ * fetch the endpoint and bootstrap an empty table; plain reads never do.
+ */
 export function useAgentModels() {
   return useQuery({
     queryKey: keys.agentModels(),
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/v1/settings/agent-models", { params: { query: { refresh: false } } }),
+        await api.GET("/api/v1/settings/agent-models", { params: { query: { refresh: true } } }),
       ),
     staleTime: 60_000,
   })
-}
-
-/**
- * A one-off forced re-fetch of the endpoint's catalogue (bypassing the
- * discovery cache), written straight into the `agentModels` cache entry so
- * the table reflects it without a second round trip through `useAgentModels`.
- */
-export function useRefreshAgentModels() {
-  const qc = useQueryClient()
-  return async () => {
-    const data = unwrap(
-      await api.GET("/api/v1/settings/agent-models", { params: { query: { refresh: true } } }),
-    )
-    qc.setQueryData(keys.agentModels(), data)
-  }
 }
 
 /** Enable, disable or star one model. */

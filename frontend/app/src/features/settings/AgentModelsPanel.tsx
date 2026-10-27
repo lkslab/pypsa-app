@@ -40,7 +40,6 @@ import {
   showApiError,
   useAgentLLMSettings,
   useAgentModels,
-  useRefreshAgentModels,
   useTestAgentConnection,
   useTestAgentDecision,
   useUpdateAgentLLMSettings,
@@ -202,8 +201,8 @@ function ConnectionForm() {
       <div className="flex flex-col gap-4 border-t pt-4">
         <div className="flex flex-col gap-0.5">
           <h3 className="text-sm font-medium">Decision model</h3>
-          <p className="text-sm text-muted-foreground">
-            A separate connection for the assistant&apos;s yes/no, choice and score questions.
+          <p className="text-xs text-muted-foreground">
+            A separate connection for the assistant&apos;s yes/no decisions.
           </p>
         </div>
         <div className="flex flex-col gap-1.5">
@@ -215,7 +214,12 @@ function ConnectionForm() {
               setDecisionUrl(e.target.value)
               clearDecisionResult()
             }}
+            placeholder="https://openrouter.ai/api/alpha/decisions"
+            aria-describedby="agent-decision-url-description"
           />
+          <FieldDescription id="agent-decision-url-description">
+            Empty: structured yes/no on the decision model over the chat connection. Set: the Decisions API.
+          </FieldDescription>
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="agent-decision-api-key">Decision API key</Label>
@@ -246,7 +250,7 @@ function ConnectionForm() {
             aria-describedby="agent-decision-model-description"
           />
           <FieldDescription id="agent-decision-model-description">
-            Any model served behind a Decisions-API endpoint. Empty means the chat model emulates decisions.
+            Any model served behind a Decisions-API endpoint. Empty means the chat model answers the decisions.
           </FieldDescription>
         </div>
         <div>
@@ -449,9 +453,7 @@ function GroupSection({
 }
 
 export function AgentModelsPanel() {
-  const { data, isPending } = useAgentModels()
-  const refreshModels = useRefreshAgentModels()
-  const [refreshing, setRefreshing] = useState(false)
+  const { data, isPending, isFetching, refetch } = useAgentModels()
   const [search, setSearch] = useState("")
   const [enabledOnly, setEnabledOnly] = useState(false)
   const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({})
@@ -496,14 +498,8 @@ export function AgentModelsPanel() {
   const defaultOpen = defaultOpenRef.current ?? new Map<string, boolean>()
 
   const onRefresh = async () => {
-    setRefreshing(true)
-    try {
-      await refreshModels()
-    } catch (err) {
-      showApiError(err)
-    } finally {
-      setRefreshing(false)
-    }
+    const result = await refetch()
+    if (result.error) showApiError(result.error)
   }
 
   return (
@@ -531,8 +527,8 @@ export function AgentModelsPanel() {
               <ToggleGroupItem value="all">All</ToggleGroupItem>
               <ToggleGroupItem value="enabled">Enabled</ToggleGroupItem>
             </ToggleGroup>
-            <Button variant="outline" size="sm" onClick={onRefresh} disabled={refreshing}>
-              {refreshing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+            <Button variant="outline" size="sm" onClick={onRefresh} disabled={isFetching}>
+              {isFetching ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
               Refresh
             </Button>
           </div>

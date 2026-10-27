@@ -15,9 +15,8 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from pypsa_app.backend.agent import telemetry
+from pypsa_app.backend.agent import model, telemetry
 from pypsa_app.backend.agent.context import TREE
-from pypsa_app.backend.agent.llm import build_model
 from pypsa_app.backend.schemas.turn import ModelConfig, role_config
 
 logger = logging.getLogger(__name__)
@@ -71,10 +70,10 @@ async def summarize(
 ) -> str | None:
     """A hand-off summary of `messages`, None on an empty answer or a failure."""
     try:
-        model = build_model(role_config(roles, "chat"))
+        built = model.build_model(role_config(roles, "chat"))
         with telemetry.role_span("compaction"):
             result = await compaction_agent.run(
-                render_transcript(messages), model=model
+                render_transcript(messages), model=built
             )
     except Exception:
         logger.warning(

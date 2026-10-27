@@ -1,52 +1,35 @@
-"""decide(): the Decisions-API request/response shape and the emulation fallback."""
+"""decide() on a chat model and on the Decisions API, with no fallback between them."""
 
-import json
 import logging
 from typing import Any
 
 import httpx
 import pytest
-from pydantic import ValidationError
-from pydantic_ai.messages import ModelMessage
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.models.test import TestModel
 
-import pypsa_app.backend.agent.decide as decide_module
 from pypsa_app.backend.agent.decide import (
-    ChoiceAnswer,
-    ChoiceQuestion,
     DecisionError,
     DecisionRequest,
     NoulAnswer,
     NoulQuestion,
-    ScoreAnswer,
-    ScoreQuestion,
     decide,
-    decision_agent,
 )
 from pypsa_app.backend.schemas.turn import ModelConfig
+from tests.helpers.agent_llm import patch_build_model, stub_decision_post
 
 DECISION_URL = "https://decisions.example/v2/answer"
 
 
-def _config(kind: str = "decision", api_key: str | None = "sk-x") -> ModelConfig:
-    return ModelConfig(model="jev-1", api_key=api_key, base_url=DECISION_URL, kind=kind)
-
-
 def _request(kind: str = "decision", api_key: str | None = "sk-x") -> DecisionRequest:
     return DecisionRequest(
-        model=_config(kind, api_key),
+        model=ModelConfig(
+            model="jev-1", api_key=api_key, base_url=DECISION_URL, kind=kind
+        ),
         state="The user asked about storage.",
         questions={
             "stale": NoulQuestion(type="noul", instructions="Is the title stale?"),
-            "topic": ChoiceQuestion(
-                type="choice", instructions="Which topic?", options=["grid", "storage"]
-            ),
-            "size": ScoreQuestion(
-                type="score",
-                instructions="How big?",
-                scale=["small", "medium", "large"],
-            ),
+            "big": NoulQuestion(type="noul", instructions="Is it big?"),
         },
         subject_id="session-1",
     )
@@ -54,226 +37,143 @@ def _request(kind: str = "decision", api_key: str | None = "sk-x") -> DecisionRe
 
 _DECISION_BODY: dict[str, Any] = {
     "id": "d1",
-    "model": "jev-1",
-    "provider": "x",
     "answers": {
-        "stale": {
-            "type": "noul",
-            "noul": 0.7,
-            "confidence": 0.8,
-            "probabilities": {},
-            "legend": {},
-        },
-        "topic": {
-            "type": "choice",
-            "choice": "storage",
-            "confidence": 0.9,
-            "probabilities": {"grid": 0.1, "storage": 0.9},
-            "legend": {},
-        },
-        "size": {
-            "type": "score",
-            "score": "medium",
-            "confidence": 0.5,
-            "probabilities": {"small": 0.2, "medium": 0.5, "large": 0.3},
-            "legend": {},
-        },
+        "stale": {"type": "noul", "noul": 0.7, "confidence": 0.8},
+        "big": {"type": "noul", "noul": 0.1, "confidence": 0.5},
     },
-    "usage": {"input_tokens": 10, "output_tokens": 5, "cost": 0.0012},
+    "usage": {"cost": 0.0012},
 }
 
 
-def _client(handler: Any) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+def _picks(answers: dict[str, str]) -> FunctionModel:
+    """A model answering each question by a keyword of its prompt."""
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        prompt = str(messages[-1])
+        pick = next(a for key, a in answers.items() if key in prompt)
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, {"answer": pick})]
+        )
+
+    return FunctionModel(respond)
 
 
-async def test_decision_request_shape_and_answer_parsing() -> None:
-    seen: dict[str, Any] = {}
+async def test_chat_kind_runs_the_structured_decision_on_the_patched_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[ModelConfig] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["url"] = str(request.url)
-        seen["auth"] = request.headers["authorization"]
-        seen["body"] = json.loads(request.content)
-        return httpx.Response(200, json=_DECISION_BODY)
+    def fake_build(config: ModelConfig) -> FunctionModel:
+        built.append(config)
+        return _picks({"title": "yes", "big": "no"})
 
-    async with _client(handler) as http:
-        response = await decide(_request(), http=http)
+    patch_build_model(monkeypatch, fake_build)
+    calls = stub_decision_post(monkeypatch, _DECISION_BODY)
 
-    assert seen["url"] == DECISION_URL
-    assert seen["auth"] == "Bearer sk-x"
-    assert seen["body"] == {
+    response = await decide(_request("chat"))
+
+    assert [c.model for c in built] == ["jev-1"]
+    assert calls["n"] == 0
+    assert response.cost is None
+    assert response.answers["stale"] == NoulAnswer(
+        type="noul", p_yes=1.0, confidence=1.0
+    )
+    assert response.answers["big"] == NoulAnswer(type="noul", p_yes=0.0, confidence=1.0)
+
+
+async def test_chat_kind_failure_raises_decision_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def boom(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        msg = "model down"
+        raise RuntimeError(msg)
+
+    patch_build_model(monkeypatch, FunctionModel(boom))
+    caplog.set_level(logging.WARNING)
+
+    with pytest.raises(DecisionError) as exc:
+        await decide(_request("chat"))
+
+    assert str(exc.value)
+    record = next(r for r in caplog.records if r.levelno == logging.WARNING)
+    assert record.subject_id == "session-1"  # type: ignore[attr-defined]
+
+
+async def test_decision_kind_posts_once_and_parses_answers_and_cost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = stub_decision_post(monkeypatch, _DECISION_BODY)
+
+    response = await decide(_request())
+
+    assert calls["n"] == 1
+    assert calls["url"] == DECISION_URL
+    assert calls["auth"] == "Bearer sk-x"
+    assert calls["body"] == {
         "model": "jev-1",
         "state": "The user asked about storage.",
         "questions": {
             "stale": {"type": "noul", "instructions": "Is the title stale?"},
-            "topic": {
-                "type": "choice",
-                "instructions": "Which topic?",
-                "criteria": ["grid", "storage"],
-            },
-            "size": {
-                "type": "score",
-                "instructions": "How big?",
-                "criteria": ["small", "medium", "large"],
-            },
+            "big": {"type": "noul", "instructions": "Is it big?"},
         },
     }
     assert response.cost == 0.0012
     assert response.answers["stale"] == NoulAnswer(
         type="noul", p_yes=0.7, confidence=0.8
     )
-    assert response.answers["topic"] == ChoiceAnswer(
-        type="choice",
-        choice="storage",
-        probabilities={"grid": 0.1, "storage": 0.9},
-        confidence=0.9,
-    )
-    assert isinstance(response.answers["size"], ScoreAnswer)
-    assert response.answers["size"].position == "medium"
+    assert response.answers["big"].p_yes == 0.1
 
 
-async def test_decision_failure_falls_back_to_emulation_and_warns(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(500, text="boom")
-
-    caplog.set_level(logging.WARNING)
-    async with _client(handler) as http:
-        with decision_agent.override(model=TestModel()):
-            response = await decide(_request(), http=http)
-
-    assert set(response.answers) == {"stale", "topic", "size"}
-    assert response.cost is None
-    record = next(r for r in caplog.records if r.levelno == logging.WARNING)
-    assert record.exc_info is not None
-    assert record.subject_id == "session-1"  # type: ignore[attr-defined]
-
-
-async def test_decision_failure_emulates_on_the_fallback_config(
+async def test_decision_kind_parses_answers_when_usage_is_null(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    built: list[ModelConfig] = []
+    stub_decision_post(monkeypatch, {**_DECISION_BODY, "usage": None})
 
-    def fake_build(config: ModelConfig) -> TestModel:
-        built.append(config)
-        return TestModel()
-
-    monkeypatch.setattr(decide_module, "build_model", fake_build)
-    fallback = ModelConfig(
-        model="chat-1", api_key="sk-y", base_url="https://or.example/api/v1/"
-    )
-    request = _request().model_copy(update={"fallback": fallback})
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        return httpx.Response(500, text="boom")
-
-    async with _client(handler) as http:
-        response = await decide(request, http=http)
-
-    assert built == [fallback]
-    assert set(response.answers) == {"stale", "topic", "size"}
-
-
-def test_fallback_must_not_be_a_decision_model() -> None:
-    with pytest.raises(ValidationError):
-        DecisionRequest(
-            model=_config("decision"),
-            fallback=_config("decision"),
-            state="s",
-            questions={},
-            subject_id="x",
-        )
-
-
-def test_duplicate_options_or_scale_are_rejected() -> None:
-    with pytest.raises(ValidationError):
-        ChoiceQuestion(type="choice", instructions="?", options=["a", "a"])
-    with pytest.raises(ValidationError):
-        ScoreQuestion(type="score", instructions="?", scale=["a", "b", "a"])
-
-
-async def test_invalid_url_falls_back_with_warning(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.InvalidURL("bad url")
-
-    caplog.set_level(logging.WARNING)
-    async with _client(handler) as http:
-        with decision_agent.override(model=TestModel()):
-            response = await decide(_request(), http=http)
+    response = await decide(_request())
 
     assert response.cost is None
+    assert response.answers["stale"].p_yes == 0.7
+
+
+async def test_decision_kind_sends_no_authorization_header_without_a_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = stub_decision_post(monkeypatch, _DECISION_BODY)
+
+    response = await decide(_request(api_key=None))
+
+    assert calls["auth"] is None
+    assert response.cost == 0.0012
+
+
+@pytest.mark.parametrize(
+    "stub",
+    [
+        {"payload": {"error": "boom"}, "status": 500},
+        {"payload": {}, "error": httpx.InvalidURL("bad url")},
+        {"payload": {"answers": {}, "usage": {}}},
+        {"payload": {}, "raw_body": "<html>not json</html>"},
+    ],
+    ids=["http-500", "invalid-url", "unparseable-body", "not-json"],
+)
+async def test_decision_kind_failure_raises_after_one_request_with_no_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    stub: dict[str, Any],
+) -> None:
+    def no_model(config: ModelConfig) -> Any:
+        msg = "no chat-model fallback"
+        raise AssertionError(msg)
+
+    patch_build_model(monkeypatch, no_model)
+    calls = stub_decision_post(monkeypatch, **stub)
+    caplog.set_level(logging.WARNING)
+
+    with pytest.raises(DecisionError) as exc:
+        await decide(_request())
+
+    assert str(exc.value)
+    assert calls["n"] == 1
     record = next(r for r in caplog.records if r.levelno == logging.WARNING)
     assert record.exc_info is not None
     assert record.subject_id == "session-1"  # type: ignore[attr-defined]
-
-
-async def test_decision_unparseable_answer_falls_back() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"answers": {}, "usage": {}})
-
-    async with _client(handler) as http:
-        with decision_agent.override(model=TestModel()):
-            response = await decide(_request(), http=http)
-
-    assert response.cost is None
-    assert set(response.answers) == {"stale", "topic", "size"}
-
-
-async def test_emulation_maps_each_question_type() -> None:
-    def respond(messages: list[ModelMessage], info: AgentInfo) -> Any:
-        from pydantic_ai.messages import ModelResponse, ToolCallPart
-
-        tool = info.output_tools[0]
-        schema = tool.parameters_json_schema["properties"]["answer"]
-        value = (
-            (schema.get("enum") or [schema["const"]])[0]
-            if "enum" in schema or "const" in schema
-            else "x"
-        )
-        return ModelResponse(parts=[ToolCallPart(tool.name, {"answer": value})])
-
-    with decision_agent.override(model=FunctionModel(respond)):
-        response = await decide(_request("chat"))
-
-    assert response.cost is None
-    stale = response.answers["stale"]
-    assert isinstance(stale, NoulAnswer)
-    assert stale.p_yes == 1.0
-    assert stale.confidence == 1.0
-    topic = response.answers["topic"]
-    assert isinstance(topic, ChoiceAnswer)
-    assert topic.choice == "grid"
-    assert topic.probabilities == {"grid": 1.0, "storage": 0.0}
-    size = response.answers["size"]
-    assert isinstance(size, ScoreAnswer)
-    assert size.position == "small"
-    assert size.probabilities == {"small": 1.0, "medium": 0.0, "large": 0.0}
-
-
-async def test_emulation_failure_raises_decision_error() -> None:
-    def boom(messages: list[ModelMessage], info: AgentInfo) -> Any:
-        msg = "model down"
-        raise RuntimeError(msg)
-
-    with decision_agent.override(model=FunctionModel(boom)):
-        with pytest.raises(DecisionError) as exc:
-            await decide(_request("chat"))
-
-    assert str(exc.value)
-
-
-async def test_no_authorization_header_without_a_key() -> None:
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["headers"] = request.headers
-        return httpx.Response(200, json=_DECISION_BODY)
-
-    async with _client(handler) as http:
-        response = await decide(_request(api_key=None), http=http)
-
-    assert "authorization" not in seen["headers"]
-    assert response.cost == 0.0012

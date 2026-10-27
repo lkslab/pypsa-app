@@ -16,7 +16,6 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentMessage, AgentSession, Job, MessageStatus
-from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from runner.percall.runtime import DisabledRuntime
@@ -37,15 +36,10 @@ from tests.helpers.waiting import async_wait_for
 from tests.helpers.worker import serving_worker
 
 
-@pytest.fixture(autouse=True)
-def _isolate_discovery() -> None:
-    llm._discovery_cache.clear()
-
-
 @pytest.fixture
-def api(app_factory, monkeypatch: pytest.MonkeyPatch, fakellm_server: str) -> FastAPI:
+def api(app_factory, fakellm_server: str) -> FastAPI:
     app = app_factory((agent_router, AGENT_PREFIX))
-    make_fakellm_ready(monkeypatch, fakellm_server)
+    make_fakellm_ready(fakellm_server)
     with new_session() as db:
         authenticate_as(app, admin_user(db))
     app.state.turn_log = MemoryTurnLog()

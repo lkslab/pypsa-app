@@ -104,6 +104,8 @@ def render_env_field(
         prefix = ""
     else:
         val = format_val(field.default)
+        if val is None:
+            val = get_extra(field, "example")
         prefix = "# " if (force_commented or is_commented(field)) else ""
     lines += [f"{prefix}{env_name}={val or ''}", ""]
 

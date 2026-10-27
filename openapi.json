@@ -358,8 +358,15 @@
       "title": "Decision Model"
      },
      "decision_url": {
-      "title": "Decision Url",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision Url"
      },
      "has_api_key": {
       "title": "Has Api Key",
@@ -414,8 +421,15 @@
       "title": "Decision Model"
      },
      "decision_url": {
-      "title": "Decision Url",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision Url"
      },
      "has_api_key": {
       "title": "Has Api Key",
@@ -13522,7 +13536,7 @@
   },
   "/api/v1/settings/agent-llm/decision-test": {
    "post": {
-    "description": "Post one question to the decision endpoint without saving anything.",
+    "description": "Post one question to the Decisions endpoint without saving anything.",
     "operationId": "test_agent_decision_connection_api_v1_settings_agent_llm_decision_test_post",
     "requestBody": {
      "content": {

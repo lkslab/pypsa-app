@@ -10,7 +10,6 @@ from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import MessageStatus
-from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from runner.percall.runtime import DisabledRuntime
@@ -29,17 +28,10 @@ from tests.helpers.waiting import async_wait_for
 from tests.helpers.worker import serving_worker
 
 
-@pytest.fixture(autouse=True)
-def _isolate_discovery() -> None:
-    llm._discovery_cache.clear()
-
-
 @pytest.fixture
-def replicas(
-    app_factory, monkeypatch: pytest.MonkeyPatch, fakellm_server: str
-) -> tuple[FastAPI, FastAPI]:
+def replicas(app_factory, fakellm_server: str) -> tuple[FastAPI, FastAPI]:
     a = app_factory((agent_router, AGENT_PREFIX))
-    make_fakellm_ready(monkeypatch, fakellm_server)
+    make_fakellm_ready(fakellm_server)
     a.state.turn_log = MemoryTurnLog()
     b = FastAPI()
     install_exception_handlers(b)

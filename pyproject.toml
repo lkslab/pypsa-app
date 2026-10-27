@@ -386,7 +386,7 @@ ignore_imports = [
 name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
-layers = ["projects | map", "charts", "networks | statistics", "runs"]
+layers = ["projects | map", "charts", "networks | statistics", "runs", "llm"]
 # A run's finalize converts the networks it produced, which `runs.dispatch`
 # reaches through the run flow.
 ignore_imports = [

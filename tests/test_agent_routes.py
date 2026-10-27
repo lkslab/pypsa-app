@@ -19,6 +19,7 @@ from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
     AgentMessage,
+    AgentModel,
     AgentMonitor,
     AgentSession,
     BackendType,
@@ -38,7 +39,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorResponse
 from pypsa_app.backend.schemas.turn_events import DoneEvent, TextDeltaEvent
-from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
 from pypsa_app.backend.services.agent.session_report import save_session_report
@@ -54,7 +54,7 @@ from pypsa_app.backend.workdir.paths import (
     session_dir,
 )
 from tests.helpers.agent import capture_opened_turns
-from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.git import mark_checkout
 from tests.helpers.users import add_member, authenticate_as, editor_access
@@ -63,17 +63,10 @@ AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
 
 @pytest.fixture(autouse=True)
-def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
-    """Empty the discovery cache each side of a test and default the fetch to
-    a single fetched id, auto-bootstrapped as the default the moment anything
-    reads capability. The `app` fixture's `agent_llm_api_key` resolves a
-    connection for every test here, so this keeps the assistant `ready` by
-    default the way the old env model list did. A test that cares about a
-    specific curated set overrides the stub itself."""
-    llm._discovery_cache.clear()
-    stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
-    yield
-    llm._discovery_cache.clear()
+def _default_model(db: Session) -> None:
+    """One curated `default-model` row keeps the assistant `ready`, a test needing
+    another set replaces it."""
+    seed_agent_models(db, "default-model")
 
 
 @pytest.fixture(autouse=True)
@@ -181,9 +174,9 @@ def _create_session(agent_client, project_id: str) -> str:
 
 
 def test_session_create_rejects_a_model_outside_the_allowed_list(
-    agent_client, db: Session, monkeypatch
+    agent_client, db: Session
 ) -> None:
-    stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}]})
+    db.query(AgentModel).delete()
     seed_agent_models(db, "model-a")
     project = _add_project(db, _caller(db))
 
@@ -206,8 +199,8 @@ def test_session_create_rejects_a_model_outside_the_allowed_list(
     assert r.json()["model"] == "model-a"
 
 
-def test_session_model_selection(agent_client, db: Session, monkeypatch) -> None:
-    stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}, {"id": "model-b"}]})
+def test_session_model_selection(agent_client, db: Session) -> None:
+    db.query(AgentModel).delete()
     seed_agent_models(db, "model-a", "model-b")
     project = _add_project(db, _caller(db))
 
@@ -1022,10 +1015,8 @@ def test_null_name_patch_is_a_no_op(agent_client, db: Session) -> None:
     assert r.json()["name"] == "Q1 scenarios"
 
 
-def test_empty_patch_leaves_name_and_model_alone(
-    agent_client, db: Session, monkeypatch
-) -> None:
-    stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}]})
+def test_empty_patch_leaves_name_and_model_alone(agent_client, db: Session) -> None:
+    db.query(AgentModel).delete()
     seed_agent_models(db, "model-a")
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
@@ -1041,10 +1032,8 @@ def test_empty_patch_leaves_name_and_model_alone(
     assert r.json()["model"] == "model-a"
 
 
-def test_patching_only_the_model_keeps_the_name(
-    agent_client, db: Session, monkeypatch
-) -> None:
-    stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}]})
+def test_patching_only_the_model_keeps_the_name(agent_client, db: Session) -> None:
+    db.query(AgentModel).delete()
     seed_agent_models(db, "model-a")
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))

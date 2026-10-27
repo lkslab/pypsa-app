@@ -24,15 +24,15 @@ from pypsa_app.backend.schemas.turn import (
     TitlePlan,
 )
 from pypsa_app.backend.services.agent.history import build_history
-from pypsa_app.backend.services.agent.llm import (
-    allowed_models,
-    resolve_connection,
-    resolve_decision,
-)
 from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.retitle import title_plan
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.agent.versions import prompt_text
+from pypsa_app.backend.services.llm import (
+    allowed_models,
+    resolve_connection,
+    resolve_decision,
+)
 from pypsa_app.backend.services.networks.store import (
     optional_network,
     scan_project_networks,
@@ -109,8 +109,8 @@ def _roles_block(model: str | None, db: Session) -> dict[str, dict[str, Any]]:
         roles["decision"] = {
             "model": decision.model,
             "api_key": decision.api_key,
-            "base_url": decision.url,
-            "kind": "decision",
+            "base_url": decision.base_url,
+            "kind": decision.kind,
         }
     return roles
 

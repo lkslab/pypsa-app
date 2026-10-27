@@ -24,11 +24,10 @@ from pydantic_ai.toolsets import (
 )
 from pydantic_ai.usage import RunUsage, UsageLimits
 
-from pypsa_app.backend.agent import telemetry
+from pypsa_app.backend.agent import model, telemetry
 from pypsa_app.backend.agent.context import ContextError, ContextTree
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.events import Tag, TreeBudgetExceeded, stream_nodes
-from pypsa_app.backend.agent.llm import build_model
 from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
 
@@ -145,7 +144,7 @@ def dump_output(output: object) -> Any:
 def _child_model(role: ModelConfig | None, parent: AbstractModel) -> Model:
     """The subagent's own role model, else the parent turn's."""
     if role is not None:
-        return build_model(role)
+        return model.build_model(role)
     if isinstance(parent, Model):
         return parent
     msg = "the parent turn runs on a model a subagent cannot inherit"
@@ -172,7 +171,7 @@ async def run_subagent[OutputT](
     result: Delegated[OutputT] | None = None
     failure: DelegationFailure | None = None
     try:
-        model = _child_model(role, ctx.model)
+        built = _child_model(role, ctx.model)
         with telemetry.role_span(f"subagent:{spec.name}"):
             async with deps.slots:
                 history: list[ModelMessage] | None = None
@@ -180,7 +179,7 @@ async def run_subagent[OutputT](
                     async with spec.agent.iter(
                         brief,
                         deps=child_deps,
-                        model=model,
+                        model=built,
                         usage=usage,
                         usage_limits=UsageLimits(request_limit=spec.request_limit),
                     ) as run:
@@ -200,7 +199,7 @@ async def run_subagent[OutputT](
                             SALVAGE_PROMPT,
                             message_history=history,
                             deps=child_deps,
-                            model=model,
+                            model=built,
                             usage=salvage_usage,
                             usage_limits=UsageLimits(
                                 request_limit=SALVAGE_REQUEST_LIMIT

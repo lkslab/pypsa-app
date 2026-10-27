@@ -127,3 +127,16 @@ def test_generated_output_carries_the_worker_section() -> None:
         assert f"`{key}`" in docs_text
     assert "Worker" in docs_text
     assert "WORKER_CONCURRENCY" not in env_text
+
+
+def test_a_none_default_with_an_example_renders_as_the_commented_example() -> None:
+    example = "https://openrouter.ai/api/alpha/decisions"
+
+    assert f"\n# AGENT_DECISION_URL={example}\n" in generate_env()
+    assert "`AGENT_DECISION_URL` |" in generate_docs()
+    row = next(
+        line
+        for line in generate_docs().splitlines()
+        if line.startswith("| `AGENT_DECISION_URL`")
+    )
+    assert "| - |" in row

@@ -15,23 +15,19 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.feedback import router as feedback_router
 from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.models import AgentMessage, AgentSession, Feedback
-from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.turn_open import open_regenerate_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import capture_opened_turns
-from tests.helpers.agent_llm import stub_models_fetch
+from tests.helpers.agent_llm import seed_agent_models
 from tests.test_agent_routes import _add_project, _caller, _create_session
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
 
 @pytest.fixture(autouse=True)
-def _models(monkeypatch: pytest.MonkeyPatch):
-    llm._discovery_cache.clear()
-    stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
-    yield
-    llm._discovery_cache.clear()
+def _models(db: Session) -> None:
+    seed_agent_models(db, "default-model")
 
 
 @pytest.fixture

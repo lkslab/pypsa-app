@@ -40,6 +40,7 @@ from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import DelegationEnd, History, NewPart
 from runner.percall.executor import LocalExecutor
 from tests.helpers.agent import make_turn, of, tool_calls
+from tests.helpers.agent_llm import patch_build_model
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
@@ -180,6 +181,11 @@ def _declare_helper_effects(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _scripted_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_build_model(monkeypatch, FunctionModel(stream_function=_script))
+
+
+@pytest.fixture(autouse=True)
 def _reset() -> None:
     global PROBE
     PROBE = _Probe()
@@ -203,9 +209,7 @@ def _events(turn: TurnInput) -> Any:
 
 
 def _model() -> Any:
-    return agent.override(
-        model=FunctionModel(stream_function=_script), toolsets=[PARENT_TOOLS]
-    )
+    return agent.override(toolsets=[PARENT_TOOLS])
 
 
 async def _run(
@@ -428,14 +432,16 @@ async def test_an_assigned_subagent_role_builds_the_childs_model(
 
     def fake_build(config: ModelConfig) -> FunctionModel:
         built.append(config)
-        return FunctionModel(stream_function=child_only)
+        if config.model == "child-model":
+            return FunctionModel(stream_function=child_only)
+        return FunctionModel(stream_function=_script)
 
-    monkeypatch.setattr("pypsa_app.backend.agent.subagents.build_model", fake_build)
+    patch_build_model(monkeypatch, fake_build)
     role = ModelConfig(model="child-model", api_key="k", base_url="http://child/")
 
     events = await _run(roles={"subagent:helper": role})
 
-    assert built == [role]
+    assert built == [_request().roles["chat"], role]
     (end,) = _named(events, DelegationEnd)
     assert end.output == {"answer": "role"}
 
@@ -443,12 +449,16 @@ async def test_an_assigned_subagent_role_builds_the_childs_model(
 async def test_without_a_subagent_role_the_child_runs_on_the_parent_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def refuse(config: ModelConfig) -> FunctionModel:
-        raise AssertionError(config)
+    built: list[ModelConfig] = []
 
-    monkeypatch.setattr("pypsa_app.backend.agent.subagents.build_model", refuse)
+    def only_parent(config: ModelConfig) -> FunctionModel:
+        built.append(config)
+        return FunctionModel(stream_function=_script)
+
+    patch_build_model(monkeypatch, only_parent)
 
     events = await _run(roles={"title": ModelConfig(model="t", base_url="http://t/")})
 
+    assert [c.model for c in built] == ["claude-sonnet-4-5"]
     (end,) = _named(events, DelegationEnd)
     assert end.output == {"answer": "found"}

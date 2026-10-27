@@ -42,7 +42,6 @@ from pypsa_app.backend.models import (
     TaskStatus,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent import session as session_module
@@ -57,20 +56,10 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandlerSettings,
 )
 from tests.helpers.agent import capture_opened_turns, open_interactive
-from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.networks import add_network as _add_network
 from tests.helpers.users import add_project, add_user, editor_access
-
-
-@pytest.fixture(autouse=True)
-def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
-    """Empty the discovery cache each side of a test and default the fetch to
-    fail, so a `_make_ready` row counts as available with no real provider."""
-    llm._discovery_cache.clear()
-    stub_models_fetch(monkeypatch)
-    yield
-    llm._discovery_cache.clear()
 
 
 @pytest.fixture
