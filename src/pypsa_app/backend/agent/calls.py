@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.access.policy import Access
     from pypsa_app.backend.services.agent.access import TurnSession
 
 logger = logging.getLogger(__name__)

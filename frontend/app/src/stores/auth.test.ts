@@ -19,34 +19,20 @@ describe("fetchMe", () => {
 })
 
 describe("capabilities", () => {
-  it("reads admin rights from the server's permission set, not the role name", () => {
-    expect(
-      capabilities("authenticated", {
-        permissions: ["users:manage", "backends:manage", "system:manage", "projects:manage_all"],
-      }, "server"),
-    ).toEqual({
+  it("gives an admin in authenticated server mode all three flags", () => {
+    expect(capabilities("authenticated", { role: "admin" }, "server")).toEqual({
       isAdmin: true,
       canAdminister: true,
       canConfigureModels: true,
     })
   })
 
-  it("gives a plain member neither flag", () => {
-    expect(capabilities("authenticated", { permissions: [] }, "server")).toEqual({
+  it("gives a plain member no flag", () => {
+    expect(capabilities("authenticated", { role: "member" }, "server")).toEqual({
       isAdmin: false,
       canAdminister: false,
       canConfigureModels: false,
     })
-  })
-
-  it("withholds isAdmin when only users:manage is held", () => {
-    expect(capabilities("authenticated", { permissions: ["users:manage"] }, "server").isAdmin).toBe(false)
-  })
-
-  it("withholds canAdminister when only projects:manage_all is held", () => {
-    expect(capabilities("authenticated", { permissions: ["projects:manage_all"] }, "server").canAdminister).toBe(
-      false,
-    )
   })
 
   it("treats single-user mode as owning everything, with no account to ask", () => {
@@ -63,15 +49,6 @@ describe("capabilities", () => {
       canAdminister: false,
       canConfigureModels: false,
     })
-  })
-
-  it("gates model configuration on system:manage, not users:manage", () => {
-    expect(capabilities("authenticated", { permissions: ["system:manage"] }, "server").canConfigureModels).toBe(
-      true,
-    )
-    expect(capabilities("authenticated", { permissions: ["users:manage"] }, "server").canConfigureModels).toBe(
-      false,
-    )
   })
 
   it("lets anyone configure models on a local install", () => {

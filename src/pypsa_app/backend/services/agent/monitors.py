@@ -42,8 +42,8 @@ from pypsa_app.backend.models import (
     TaskStatus,
     utcnow,
 )
-from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.agent import MonitorResponse
+from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.bundle import (
     bundle_verdict,
     settle_bundle_run,
@@ -59,7 +59,7 @@ from pypsa_app.backend.services.tasks.queue import task_status, tasks_by_ids
 from pypsa_app.backend.utils.refs import network_ref
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
 

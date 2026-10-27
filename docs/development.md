@@ -112,7 +112,7 @@ cookies, background tasks, response models. Queries, commits and refusals belong
 route body that needs more than one service call plus response assembly is a signal to grow the
 service. A route returns what one service call returns and never names a schema at runtime.
 `services/accounts/auth.py` and `services/accounts/users.py` are the reference shape.
-Routes never import from other route modules; shared HTTP helpers live in `api/utils/`, everything
+Routes never import from other route modules; shared HTTP helpers live in `api/` (`cookies`, `ratelimit`, `streaming`), everything
 else in a service. The `route-thinness` pre-commit hook (`scripts/check_route_thinness.py`) fails
 any `sqlalchemy` import other than `Session` (`sqlalchemy-import`), any attribute call on a
 `Session` parameter (`session-call`), any call to a name imported from `backend/schemas`
@@ -147,13 +147,13 @@ Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-ra
 **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`,
 `run_git`); nothing else in `pypsa_app/backend` imports `subprocess`.
 
-**Authorization.** `backend/policy.py` is the only place a project role is computed; route
-dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-deriving
+**Authorization.** `services/access/policy.py` is the only place a project role is computed; route
+dependencies (`api/deps.py`) and the agent worker resolve an `Access` once through the one
+ladder in `services/access/resolve.py` and services take it, never re-deriving
 the role. 404 when the caller holds no role on the project at all, 403 once a role exists but
-ranks below what the action demands. Admin capabilities are the four `Permission` members
-(`users:manage`, `backends:manage`, `system:manage`, `projects:manage_all`), an instance-wide
-concern separate from project roles. Membership writes go through `services/projects/members.py`, security-relevant
-events are audited through `backend/audit.py`, and which compute backends a user may run against
+ranks below what the action demands. Instance administration is the `admin` role alone (`deps.require_admin`,
+`policy.is_admin`), separate from project roles. Membership writes go through `services/projects/members.py`, security-relevant
+events are audited through `services/access/audit.py`, and which compute backends a user may run against
 is decided by `runs.access.get_user_backends`. See [authorization.md](authorization.md).
 
 **Logging.** Request, run and task ids come from the `observability/correlation.py` contextvars and

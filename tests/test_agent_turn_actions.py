@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.services.access.policy import Access
 
 
 class _Turn:
@@ -344,8 +344,8 @@ async def test_start_run_dispatches_in_the_project_and_arms_its_monitor(
     run_id = uuid.uuid4()
     targets: list[Any] = []
 
-    def fake_resolve(db, *, user, project, backend_name):
-        targets.append((user, project, backend_name))
+    def fake_resolve(db, *, access, backend_name):
+        targets.append((access.user, access.project, backend_name))
         return "backend-row", "workflow-url"
 
     captured: list[Any] = []

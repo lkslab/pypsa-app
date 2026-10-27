@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.agent import calls, effects
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.policy import Access
+from pypsa_app.backend.services.access.policy import Access
 from pypsa_app.backend.services.agent.backends import add_backend as register_backend
 from pypsa_app.backend.services.agent.results import AgentBackendCreatedResponse
 

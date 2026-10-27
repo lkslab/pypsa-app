@@ -17,10 +17,11 @@ import { safeNext } from "./next"
 const OIDC_LOGIN_PATH = "/api/v1/auth/oidc/login" satisfies keyof paths
 
 const OIDC_ERROR_MESSAGES: Record<string, string> = {
-  pending: "Your account is awaiting approval by an administrator.",
+  oidc_failed: "Sign-in failed. Please try again.",
+  provisioning_disabled: "Sign-ups via SSO are disabled.",
   email_conflict: "An account with this email already exists. Contact the admin.",
-  jit_disabled: "Sign-ups via SSO are disabled.",
-  oidc: "Sign-in failed. Please try again.",
+  account_pending: "Your account is awaiting approval by an administrator.",
+  account_disabled: "Your account is disabled.",
 }
 
 /**
@@ -32,7 +33,7 @@ function oidcErrorMessage(code: string | null): string | null {
   if (!code) return null
   return Object.hasOwn(OIDC_ERROR_MESSAGES, code)
     ? OIDC_ERROR_MESSAGES[code]
-    : OIDC_ERROR_MESSAGES.oidc
+    : OIDC_ERROR_MESSAGES.oidc_failed
 }
 
 export default function LoginPage() {

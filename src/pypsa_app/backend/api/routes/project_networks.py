@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import Authorized, get_db, require_project
-from pypsa_app.backend.api.utils.streaming import iter_upload_file
-from pypsa_app.backend.models import Project, ProjectRole
-from pypsa_app.backend.ratelimit import rate_limit_expensive
+from pypsa_app.backend.api.ratelimit import rate_limit_expensive
+from pypsa_app.backend.api.streaming import iter_upload_file
+from pypsa_app.backend.models import Project
 from pypsa_app.backend.schemas.common import MessageResponse, PaginationParams
 from pypsa_app.backend.schemas.network import (
     ComponentDataResponse,
@@ -59,7 +59,7 @@ NetworkPath = Annotated[
 
 @router.get("/{project_id}/networks")
 async def list_project_networks(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectNetworkListResponse:
     """List the project's networks, converting any new or changed network file."""
@@ -68,7 +68,7 @@ async def list_project_networks(
 
 @router.post("/{project_id}/networks/upload", status_code=202)
 async def upload_network(
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
     file: UploadFile,
 ) -> TaskQueuedResponse:
@@ -78,7 +78,7 @@ async def upload_network(
     upload_id = await run_in_threadpool(
         stage_upload_file,
         db,
-        auth.model,
+        auth.access,
         file.filename or "",
         iter_upload_file(file),
     )
@@ -87,7 +87,7 @@ async def upload_network(
 
 @router.post("/{project_id}/networks/upload-url", status_code=202)
 async def upload_network_from_url(
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
     body: NetworkUploadUrlRequest,
 ) -> TaskQueuedResponse:
@@ -95,13 +95,13 @@ async def upload_network_from_url(
     project's `networks/` folder in the background.
     """
     url = str(body.url)
-    upload_id = await run_in_threadpool(stage_upload_url, db, auth.model, url)
+    upload_id = await run_in_threadpool(stage_upload_url, db, auth.access, url)
     return await queue_upload(db, auth.user, auth.model, upload_id, url=url)
 
 
 @router.get("/{project_id}/networks/detail")
 def get_project_network(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     path: NetworkPath,
     db: Annotated[Session, Depends(get_db)],
 ) -> NetworkDetail:
@@ -112,7 +112,7 @@ def get_project_network(
 @router.get("/{project_id}/networks/components/{component_name}")
 def get_component_data(
     component_name: str,
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     path: NetworkPath,
     pagination: Annotated[PaginationParams, Depends()],
     search: Annotated[str | None, Query()] = None,
@@ -137,7 +137,7 @@ def get_component_data(
 
 @router.get("/{project_id}/networks/map")
 def get_network_map(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     path: NetworkPath,
     carrier: Annotated[str | None, Query()] = None,
 ) -> MapGeoResponse:
@@ -150,7 +150,7 @@ def get_network_map(
 
 @router.get("/{project_id}/networks/map/metrics")
 def get_network_map_metrics(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     path: NetworkPath,
     carrier: Annotated[str | None, Query()] = None,
 ) -> MapMetricsResponse:
@@ -160,7 +160,7 @@ def get_network_map_metrics(
 
 @router.get("/{project_id}/networks/map/frames")
 def get_network_map_frames(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     path: NetworkPath,
     carrier: Annotated[str | None, Query()] = None,
     step: Annotated[Step | None, Query()] = None,
@@ -178,7 +178,7 @@ def get_network_map_frames(
 
 @router.get("/{project_id}/networks/map/snapshots")
 def get_network_map_snapshots(
-    auth: Annotated[Authorized[Project], Depends(require_project())], path: NetworkPath
+    auth: Annotated[Authorized[Project], Depends(require_project)], path: NetworkPath
 ) -> MapSnapshotsResponse:
     """The whole snapshot axis, raw values ascending, plus its horizon."""
     return network_map_snapshots(require_network(auth.model, path))
@@ -186,7 +186,7 @@ def get_network_map_snapshots(
 
 @router.get("/{project_id}/networks/map/sources")
 def get_network_map_sources(
-    auth: Annotated[Authorized[Project], Depends(require_project())], path: NetworkPath
+    auth: Annotated[Authorized[Project], Depends(require_project)], path: NetworkPath
 ) -> MapSourcesResponse:
     """The map source catalog, read straight from the record."""
     return network_map_sources(require_network(auth.model, path))
@@ -194,7 +194,7 @@ def get_network_map_sources(
 
 @router.get("/{project_id}/networks/map/values")
 def get_network_map_values(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     path: NetworkPath,
     component: Annotated[str, Query()],
     source: Annotated[str, Query()],
@@ -220,7 +220,7 @@ def get_network_map_values(
     "/{project_id}/networks/export", dependencies=[Depends(rate_limit_expensive)]
 )
 def export_network(
-    auth: Annotated[Authorized[Project], Depends(require_project())], path: NetworkPath
+    auth: Annotated[Authorized[Project], Depends(require_project)], path: NetworkPath
 ) -> FileResponse:
     """Build the network on demand and hand it back as netCDF.
 
@@ -234,8 +234,8 @@ def export_network(
 
 @router.delete("/{project_id}/networks")
 def delete_project_network(
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    auth: Annotated[Authorized[Project], Depends(require_project)],
     path: NetworkPath,
 ) -> MessageResponse:
     """Delete an uploaded network's record. A converted or workflow one is 409."""
-    return delete_network(auth.model, path)
+    return delete_network(auth.access, path)

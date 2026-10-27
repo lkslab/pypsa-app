@@ -11,16 +11,15 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_current_user_optional, get_db
-from pypsa_app.backend.auth.password_login import password_login_enabled
-from pypsa_app.backend.auth.session import (
+from pypsa_app.backend.api.cookies import (
     attach_session_cookie,
     clear_session_cookie,
     request_session_id,
 )
+from pypsa_app.backend.api.deps import get_current_user_optional, get_db
+from pypsa_app.backend.api.ratelimit import rate_limit_login
 from pypsa_app.backend.errors import ForbiddenError
 from pypsa_app.backend.models import User
-from pypsa_app.backend.ratelimit import rate_limit_login
 from pypsa_app.backend.schemas.auth import (
     LoginRequest,
     PasswordChangeRequest,
@@ -30,6 +29,7 @@ from pypsa_app.backend.schemas.auth import (
 )
 from pypsa_app.backend.services.accounts import auth as auth_service
 from pypsa_app.backend.services.accounts.email import send_new_user_pending_email
+from pypsa_app.backend.services.accounts.password_login import password_login_enabled
 from pypsa_app.backend.services.accounts.users import user_response
 
 router = APIRouter()

@@ -3986,34 +3986,6 @@
     "title": "PasswordResetRequest",
     "type": "object"
    },
-   "PermissionsResponse": {
-    "description": "The permission catalogue and what each role is granted",
-    "properties": {
-     "permissions": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Permissions",
-      "type": "array"
-     },
-     "role_permissions": {
-      "additionalProperties": {
-       "items": {
-        "type": "string"
-       },
-       "type": "array"
-      },
-      "title": "Role Permissions",
-      "type": "object"
-     }
-    },
-    "required": [
-     "permissions",
-     "role_permissions"
-    ],
-    "title": "PermissionsResponse",
-    "type": "object"
-   },
    "ProjectContentsResponse": {
     "description": "Everything a project holds, the blast radius a delete would take.",
     "properties": {
@@ -7471,14 +7443,6 @@
       ],
       "title": "Last Login"
      },
-     "permissions": {
-      "default": [],
-      "items": {
-       "type": "string"
-      },
-      "title": "Permissions",
-      "type": "array"
-     },
      "role": {
       "title": "Role",
       "type": "string"
@@ -8181,28 +8145,6 @@
     ]
    }
   },
-  "/api/v1/admin/permissions": {
-   "get": {
-    "description": "Get all available permissions and role mappings",
-    "operationId": "get_permissions_api_v1_admin_permissions_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PermissionsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Permissions",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
   "/api/v1/admin/projects": {
    "get": {
     "description": "List every project (admin only), regardless of membership.\n\nEach row carries its owners, member count and the four content counts\n(networks, runs, reports, sessions), and reports ``instance_visible`` raw\nrather than masked by whether the setting is currently enabled.",
@@ -8431,10 +8373,12 @@
     "operationId": "delete_run_admin_api_v1_admin_runs__run_id__delete",
     "parameters": [
      {
+      "description": "Run UUID",
       "in": "path",
       "name": "run_id",
       "required": true,
       "schema": {
+       "description": "Run UUID",
        "format": "uuid",
        "title": "Run Id",
        "type": "string"

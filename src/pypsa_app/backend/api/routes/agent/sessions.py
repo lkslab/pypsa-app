@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import (
+    Authorized,
     get_active_user,
     get_db,
     get_turn_log,
@@ -17,11 +18,7 @@ from pypsa_app.backend.api.deps import (
     resolve_body_project,
 )
 from pypsa_app.backend.api.sse import EventStreamResponse
-from pypsa_app.backend.models import (
-    AgentSession,
-    ProjectRole,
-    User,
-)
+from pypsa_app.backend.models import AgentSession, User
 from pypsa_app.backend.schemas.agent import (
     ActiveVersionRequest,
     AgentArtifactCheckResponse,
@@ -52,7 +49,6 @@ from pypsa_app.backend.services.agent.session import (
 from pypsa_app.backend.services.agent.session import (
     update_session as update_session_row,
 )
-from pypsa_app.backend.services.agent.session_report import bound_report_id
 from pypsa_app.backend.services.agent.session_view import (
     message_responses,
     session_response,
@@ -110,15 +106,8 @@ def create_session(
     to the new session. A report from another project or an unknown id both
     get the same 404.
     """
-    project = resolve_body_project(
-        db, user, body.project_id, ProjectRole.EDITOR, request=request
-    )
-    report_id = (
-        bound_report_id(db, project, body.report_id)
-        if body.report_id is not None
-        else None
-    )
-    session = create_session_row(db, user, project, body, report_id)
+    access = resolve_body_project(db, user, body.project_id, request=request)
+    session = create_session_row(db, access, body)
     return session_response(db, session)
 
 
@@ -186,12 +175,14 @@ def get_session_artifact(
 def post_message(
     body: AgentMessageCreate,
     db: Annotated[Session, Depends(get_db)],
-    session: Annotated[AgentSession, Depends(require_editable_session)],
+    auth: Annotated[Authorized[AgentSession], Depends(require_editable_session)],
 ) -> TurnStartedResponse:
     """Queue a turn for the message, the worker runs it.
 
     Demands EDITOR on the session's project, so a demoted owner gets 403."""
-    return start_interactive_turn(db, session, body.content, skill=body.skill)
+    return start_interactive_turn(
+        db, auth.access, auth.model, body.content, skill=body.skill
+    )
 
 
 @router.post("/sessions/{session_id}/messages/{message_id}/regenerate")
@@ -199,11 +190,11 @@ def regenerate_message(
     session_id: uuid.UUID,  # noqa: ARG001 path param the session dependency resolves
     message_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
-    session: Annotated[AgentSession, Depends(require_editable_session)],
+    auth: Annotated[Authorized[AgentSession], Depends(require_editable_session)],
 ) -> TurnStartedResponse:
     """Answer the session's last prompt again as a new version of its last
     reply, queued like `post_message`."""
-    return start_regenerate_turn(db, session, message_id)
+    return start_regenerate_turn(db, auth.access, auth.model, message_id)
 
 
 @router.put(
@@ -214,10 +205,10 @@ def put_active_version(
     message_id: uuid.UUID,
     body: ActiveVersionRequest,
     db: Annotated[Session, Depends(get_db)],
-    session: Annotated[AgentSession, Depends(require_editable_session)],
+    auth: Annotated[Authorized[AgentSession], Depends(require_editable_session)],
 ) -> Response:
     """Switch the last reply to its ``body.index``-th completed version."""
-    set_active_version(db, session, message_id, body.index)
+    set_active_version(db, auth.access, auth.model, message_id, body.index)
     return Response(status_code=204)
 
 

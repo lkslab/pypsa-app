@@ -23,7 +23,7 @@ from pypsa_app.backend.api.routes.project_networks import (
 )
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
-from pypsa_app.backend.api.utils.streaming import file_download_response
+from pypsa_app.backend.api.streaming import file_download_response
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ErrorCode, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import (
@@ -38,6 +38,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
+from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import project as project_service
@@ -63,6 +64,7 @@ from tests.helpers.users import (
     admin_user,
     anonymous,
     authenticate_as,
+    editor_access,
 )
 
 
@@ -448,7 +450,7 @@ def test_patch_flipping_instance_visible_logs_the_event_resend_logs_nothing(
     authenticate_as(app, owner)
     client = TestClient(app)
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         flipped = client.patch(
             f"/projects/{project.id}", json={"instance_visible": True}
         )
@@ -477,7 +479,7 @@ def test_admin_reading_a_hidden_project_they_do_not_belong_to_is_audited(
     admin = admin_user(db)
     authenticate_as(app, admin)
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         res = TestClient(app).get(f"/projects/{project.id}")
 
     assert res.status_code == 200
@@ -492,7 +494,7 @@ def test_admin_reading_an_instance_visible_project_is_not_audited(
     project = add_project(db, add_user(db), instance_visible=True, name="open")
     authenticate_as(app, admin_user(db))
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         res = TestClient(app).get(f"/projects/{project.id}")
 
     assert res.status_code == 200
@@ -511,7 +513,7 @@ def test_admin_reading_an_instance_visible_project_is_audited_when_sharing_is_of
     authenticate_as(app, admin_user(db))
     monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         res = TestClient(app).get(f"/projects/{project.id}")
 
     assert res.status_code == 200
@@ -775,7 +777,11 @@ def test_delete_cascade_rolls_back_pending_state_on_failure(
     _explode_after_delete(monkeypatch)
 
     with pytest.raises(RuntimeError, match="disk gone"):
-        asyncio.run(project_service.delete_project_cascade(project, db))
+        asyncio.run(
+            project_service.delete_project_cascade(
+                db, editor_access(project, role=ProjectRole.OWNER)
+            )
+        )
 
     assert not db.deleted
     assert not db.new

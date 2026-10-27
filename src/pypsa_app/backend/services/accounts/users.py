@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.audit import audit_backend_event
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.auth.password import hash_password
 from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
@@ -21,19 +20,13 @@ from pypsa_app.backend.listing import (
 )
 from pypsa_app.backend.models import (
     ComputeBackendRow,
-    Permission,
     ProjectMember,
     ProjectRole,
     User,
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.permissions import (
-    get_role_permissions,
-    permission_names_for_role,
-)
 from pypsa_app.backend.schemas.auth import (
-    PermissionsResponse,
     UserCreate,
     UserListResponse,
     UserResponse,
@@ -44,6 +37,8 @@ from pypsa_app.backend.schemas.common import (
     ListMeta,
     MessageResponse,
 )
+from pypsa_app.backend.services.access.audit import audit_backend_event
+from pypsa_app.backend.services.access.policy import is_admin
 from pypsa_app.backend.services.runs.access import backend_response
 
 logger = logging.getLogger(__name__)
@@ -56,7 +51,7 @@ _USER_FIELD_MAP: FieldMap = {
 
 def _is_last_admin(db: Session, user: User) -> bool:
     """Whether demoting or disabling this user would leave no admin at all."""
-    if user.role != UserRole.ADMIN:
+    if not is_admin(user):
         return False
     admin_count = db.scalar(
         select(func.count()).select_from(User).where(User.role == UserRole.ADMIN)
@@ -65,10 +60,8 @@ def _is_last_admin(db: Session, user: User) -> bool:
 
 
 def user_response(user: User) -> UserResponse:
-    """A user row as the API reports it, with the permissions its role grants."""
-    response = UserResponse.model_validate(user)
-    response.permissions = permission_names_for_role(user.role)
-    return response
+    """A user row as the API reports it."""
+    return UserResponse.model_validate(user)
 
 
 def list_users_page(db: Session, filters: FilteredListParams) -> UserListResponse:
@@ -326,14 +319,3 @@ def set_backend_allowlist(
         )
 
     return backend_response(backend)
-
-
-def permissions_catalogue() -> PermissionsResponse:
-    """Every permission and what each role is granted."""
-    return PermissionsResponse(
-        permissions=[p.value for p in Permission],
-        role_permissions={
-            role.value: [p.value for p in perms]
-            for role, perms in get_role_permissions().items()
-        },
-    )

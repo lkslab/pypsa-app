@@ -1,17 +1,17 @@
 """Admin run management routes (bypasses project-membership rules)."""
 
 from typing import Annotated
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
+    Authorized,
     get_db,
-    get_run_or_404,
-    require_permission,
+    require_admin,
+    require_run,
 )
-from pypsa_app.backend.models import Permission, User
+from pypsa_app.backend.models import Run, User
 from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.run import RunListResponse
 from pypsa_app.backend.services.runs import control
@@ -24,7 +24,7 @@ router = APIRouter()
 def list_all_runs(
     filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
+    admin: Annotated[User, Depends(require_admin)],
 ) -> RunListResponse:
     """List every run (admin only), regardless of project membership."""
     return list_all_runs_page(db, admin, filters)
@@ -32,9 +32,9 @@ def list_all_runs(
 
 @router.delete("/runs/{run_id}")
 async def delete_run_admin(
-    run_id: UUID,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
+    admin: Annotated[User, Depends(require_admin)],
+    auth: Annotated[Authorized[Run], Depends(require_run)],
 ) -> MessageResponse:
     """Delete any run (admin only)"""
-    return await control.admin_delete_run(db, admin, get_run_or_404(db, run_id))
+    return await control.admin_delete_run(db, admin, auth.model)

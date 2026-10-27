@@ -21,7 +21,6 @@ const user = (status: "pending" | "active" | "disabled", role: "admin" | "member
   email: "maggie@example.org",
   role,
   status,
-  permissions: [],
   created_at: "2026-01-01T00:00:00Z",
   last_login: null,
 })

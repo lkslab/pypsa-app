@@ -9,7 +9,6 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.listing import (
     FieldMap,
@@ -25,6 +24,8 @@ from pypsa_app.backend.models import (
     AgentSession,
     MessageStatus,
     Project,
+    ProjectRole,
+    Report,
     TitleSource,
     utcnow,
 )
@@ -33,6 +34,8 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
+from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.access.resolve import resolve_access
 from pypsa_app.backend.services.agent.llm import agent_capability
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
 from pypsa_app.backend.services.agent.versions import active_messages
@@ -48,6 +51,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.models import User
     from pypsa_app.backend.schemas.agent import AgentSessionCreate, AgentSessionUpdate
     from pypsa_app.backend.schemas.common import FilteredListParams
+    from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
 
@@ -158,7 +162,13 @@ def delete_agent_session(session: AgentSession, db: Session) -> None:
 
 def admin_delete_session(db: Session, admin: User, session: AgentSession) -> None:
     """Delete any session on an admin's behalf, auditing an override."""
-    audit_admin_delete(admin, session.project, "delete session")
+    resolve_access(
+        admin,
+        session.project,
+        not_found="Session not found",
+        action="delete session",
+        write=True,
+    )
     session_id = session.id
     delete_agent_session(session, db)
     logger.info("Session deleted by admin: %s by %s", session_id, admin.username)
@@ -211,12 +221,21 @@ def live_message_ids(
     return dict(cast("Sequence[tuple[uuid.UUID, uuid.UUID]]", rows))
 
 
+def _session_with_members(db: Session, session_id: uuid.UUID) -> AgentSession | None:
+    """A session with its project's membership rows, so the ladder never lazy-loads."""
+    return db.scalars(
+        select(AgentSession)
+        .options(joinedload(AgentSession.project).selectinload(Project.members))
+        .where(AgentSession.id == session_id)
+    ).first()
+
+
 def get_own_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession:
     """The session, 404 unless the caller created it.
 
     Private even to an admin, who goes through ``get_session_for_admin``.
     """
-    session = db.get(AgentSession, session_id)
+    session = _session_with_members(db, session_id)
     if session is None or session.user_id != user.id:
         msg = "Session not found"
         raise NotFoundError(msg)
@@ -225,11 +244,7 @@ def get_own_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSess
 
 def get_session_for_admin(db: Session, session_id: uuid.UUID) -> AgentSession:
     """Any session with its project's members eager-loaded, or a 404."""
-    session = db.scalars(
-        select(AgentSession)
-        .options(joinedload(AgentSession.project).selectinload(Project.members))
-        .where(AgentSession.id == session_id)
-    ).first()
+    session = _session_with_members(db, session_id)
     if session is None:
         msg = "Session not found"
         raise NotFoundError(msg)
@@ -267,14 +282,32 @@ def validated_model(db: Session, model: str | None) -> str | None:
     return model
 
 
+def bound_report_id(db: Session, project: Project, report_id: uuid.UUID) -> uuid.UUID:
+    """Validate a session-creation ``report_id`` belongs to ``project``.
+
+    Raises ``NotFoundError`` for an unknown id and for another project's.
+    """
+    report = db.get(Report, report_id)
+    if report is None or report.project_id != project.id:
+        msg = "Report not found"
+        raise NotFoundError(msg)
+    return report.id
+
+
 def create_session(
-    db: Session,
-    user: User,
-    project: Project,
-    body: AgentSessionCreate,
-    report_id: uuid.UUID | None,
+    db: Session, access: Access, body: AgentSessionCreate
 ) -> AgentSession:
-    """Persist a new session in ``project`` and create its session dir."""
+    """Persist a new session in the access's project and create its session dir.
+
+    The EDITOR gate runs first, so a viewer never learns whether a report id is valid.
+    """
+    require(access, ProjectRole.EDITOR)
+    user, project = access.user, access.project
+    report_id = (
+        bound_report_id(db, project, body.report_id)
+        if body.report_id is not None
+        else None
+    )
     session = AgentSession(
         user_id=user.id,
         name=body.name,

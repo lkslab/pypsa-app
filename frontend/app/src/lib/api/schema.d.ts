@@ -138,26 +138,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/permissions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Permissions
-         * @description Get all available permissions and role mappings
-         */
-        get: operations["get_permissions_api_v1_admin_permissions_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/projects": {
         parameters: {
             query?: never;
@@ -3366,18 +3346,6 @@ export interface components {
             password: string;
         };
         /**
-         * PermissionsResponse
-         * @description The permission catalogue and what each role is granted
-         */
-        PermissionsResponse: {
-            /** Permissions */
-            permissions: string[];
-            /** Role Permissions */
-            role_permissions: {
-                [key: string]: string[];
-            };
-        };
-        /**
          * ProjectContentsResponse
          * @description Everything a project holds, the blast radius a delete would take.
          */
@@ -4713,11 +4681,6 @@ export interface components {
             id: string;
             /** Last Login */
             last_login?: string | null;
-            /**
-             * Permissions
-             * @default []
-             */
-            permissions: string[];
             /** Role */
             role: string;
             /** Status */
@@ -5052,26 +5015,6 @@ export interface operations {
             };
         };
     };
-    get_permissions_api_v1_admin_permissions_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PermissionsResponse"];
-                };
-            };
-        };
-    };
     list_all_projects_api_v1_admin_projects_get: {
         parameters: {
             query?: {
@@ -5149,6 +5092,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Run UUID */
                 run_id: string;
             };
             cookie?: never;

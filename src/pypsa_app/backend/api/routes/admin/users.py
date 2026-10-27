@@ -6,13 +6,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
+    admin_user,
     get_active_user,
     get_db,
-    get_user,
-    require_permission,
+    require_admin,
 )
 from pypsa_app.backend.models import (
-    Permission,
     User,
 )
 from pypsa_app.backend.schemas.auth import (
@@ -32,7 +31,7 @@ router = APIRouter()
 
 @router.get("/users")
 def list_users(
-    admin: Annotated[User, Depends(require_permission(Permission.USERS_MANAGE))],  # noqa: ARG001 auth dependency gates the route
+    admin: Annotated[User, Depends(require_admin)],  # noqa: ARG001 auth dependency gates the route
     filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
 ) -> UserListResponse:
@@ -42,7 +41,7 @@ def list_users(
 
 @router.get("/users/{user_id}")
 def get_user_detail(
-    user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
+    user: Annotated[User, Depends(admin_user)],
 ) -> UserResponse:
     """Get a single user by ID."""
     return user_response(user)
@@ -51,7 +50,7 @@ def get_user_detail(
 @router.post("/users", status_code=201)
 def create_user(
     body: UserCreate,
-    admin: Annotated[User, Depends(require_permission(Permission.USERS_MANAGE))],
+    admin: Annotated[User, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
 ) -> UserResponse:
     """Create an active user with a password. MEMBER or ADMIN, admin's choice."""
@@ -61,7 +60,7 @@ def create_user(
 @router.patch("/users/{user_id}/role")
 def update_user_role(
     role_update: UserRoleUpdate,
-    user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
+    user: Annotated[User, Depends(admin_user)],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> UserResponse:
@@ -74,7 +73,7 @@ def update_user_role(
 @router.post("/users/{user_id}/approve")
 def approve_user(
     background_tasks: BackgroundTasks,
-    user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
+    user: Annotated[User, Depends(admin_user)],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> UserResponse:
@@ -94,7 +93,7 @@ def approve_user(
 @router.post("/users/{user_id}/reset-password", status_code=204)
 def reset_user_password(
     body: PasswordResetRequest,
-    user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
+    user: Annotated[User, Depends(admin_user)],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
@@ -105,7 +104,7 @@ def reset_user_password(
 
 @router.post("/users/{user_id}/disable")
 def disable_user(
-    user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
+    user: Annotated[User, Depends(admin_user)],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> UserResponse:
@@ -115,7 +114,7 @@ def disable_user(
 
 @router.post("/users/{user_id}/enable")
 def enable_user(
-    user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
+    user: Annotated[User, Depends(admin_user)],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> UserResponse:
@@ -125,7 +124,7 @@ def enable_user(
 
 @router.delete("/users/{user_id}")
 def delete_user(
-    user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
+    user: Annotated[User, Depends(admin_user)],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
+from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from tests.helpers.users import add_user
 
 
@@ -86,7 +87,7 @@ def test_put_allowlist_sets_users_and_audits_added(
     bob = add_user(db)
     client = TestClient(app)
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         res = client.put(
             f"/admin/backends/{backend.id}/allowlist",
             json={"user_ids": [str(alice.id), str(bob.id)]},
@@ -116,7 +117,7 @@ def test_put_allowlist_dropping_one_id_logs_it_removed(
         json={"user_ids": [str(alice.id), str(bob.id)]},
     )
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         caplog.clear()
         res = client.put(
             f"/admin/backends/{backend.id}/allowlist",

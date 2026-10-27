@@ -74,32 +74,19 @@ export const AuthContext = createContext<AuthState>({
 })
 
 /**
- * Names from the backend's Permission enum. The server already computes the
- * signed-in user's set and sends it on UserResponse, so the capability rules
- * are read from there rather than re-derived from the role string here.
- */
-const PERM = {
-  usersManage: "users:manage",
-  systemManage: "system:manage",
-  projectsManageAll: "projects:manage_all",
-} as const
-
-/**
- * The capability flags, read from the permission set the server computed rather
- * than re-derived from the role string. Single-user mode has no account to carry
- * permissions and owns everything.
+ * The capability flags, read from the account's role. Single-user mode has no
+ * account and owns everything.
  */
 export function capabilities(
   mode: AuthMode,
-  user: Pick<UserResponse, "permissions"> | null,
+  user: Pick<UserResponse, "role"> | null,
   deploymentMode: DeploymentMode,
 ): Pick<AuthState, "isAdmin" | "canAdminister" | "canConfigureModels"> {
-  const perms = new Set(user?.permissions ?? [])
+  const admin = user?.role === "admin"
   return {
-    isAdmin: mode === "single-user" || perms.has(PERM.projectsManageAll),
-    canAdminister: mode === "authenticated" && perms.has(PERM.usersManage),
-    canConfigureModels:
-      deploymentMode === "local" || (mode === "authenticated" && perms.has(PERM.systemManage)),
+    isAdmin: mode === "single-user" || admin,
+    canAdminister: mode === "authenticated" && admin,
+    canConfigureModels: deploymentMode === "local" || (mode === "authenticated" && admin),
   }
 }
 

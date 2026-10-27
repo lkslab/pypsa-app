@@ -1140,7 +1140,7 @@ def test_creating_a_session_with_a_report_binds_it(
     app: FastAPI, agent_client, db: Session
 ) -> None:
     project = _add_project(db, _caller(db))
-    report = create_report(db, project, "Overview", "")
+    report = create_report(db, editor_access(project), "Overview", "")
 
     res = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
@@ -1165,7 +1165,7 @@ def test_creating_a_session_with_a_report_in_another_project_is_404(
     in a different project is refused the same as an unknown one."""
     project = _add_project(db, _caller(db))
     other_project = _add_project(db, _caller(db))
-    report = create_report(db, other_project, "Elsewhere", "")
+    report = create_report(db, editor_access(other_project), "Elsewhere", "")
 
     res = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
@@ -1200,7 +1200,7 @@ def test_viewer_with_a_report_id_is_403_before_the_report_is_looked_at(
     app: FastAPI, agent_client, db: Session
 ) -> None:
     project = _add_project(db, add_user(db))
-    report = create_report(db, project, "Overview", "")
+    report = create_report(db, editor_access(project), "Overview", "")
     viewer = add_user(db)
     add_member(db, project, viewer, ProjectRole.VIEWER)
     authenticate_as(app, viewer)

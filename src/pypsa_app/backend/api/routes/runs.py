@@ -1,7 +1,7 @@
 """Workflow run routes."""
 
 import logging
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi import Path as PathParam
@@ -12,18 +12,11 @@ from pypsa_app.backend.api.deps import (
     Authorized,
     get_active_user,
     get_db,
-    load_project,
     require_run,
-    resolve_access,
+    resolve_body_project,
 )
-from pypsa_app.backend.api.utils.streaming import file_download_response
-from pypsa_app.backend.models import (
-    Project,
-    ProjectRole,
-    Run,
-    User,
-)
-from pypsa_app.backend.policy import require
+from pypsa_app.backend.api.streaming import file_download_response
+from pypsa_app.backend.models import Run, User
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.run import (
@@ -74,23 +67,11 @@ async def create_run(
 
     Inserts the QUEUED row and its ``run`` job together, a worker claims the job.
     """
-    project = load_project(db, body.project_id)
-    access = resolve_access(
-        user,
-        project,
-        ProjectRole.VIEWER,
-        not_found="Project not found",
-        request=request,
-    )
-    # resolve_access already raised if project is None, so this cast is safe.
-    project = cast("Project", project)
-    # Ahead of target resolution, so a viewer is refused before any 409 or 422.
-    require(access, ProjectRole.EDITOR)
+    access = resolve_body_project(db, user, body.project_id, request=request)
 
     backend, workflow = resolve_run_target(
         db,
-        user=user,
-        project=project,
+        access=access,
         backend_id=body.backend_id,
     )
 
@@ -126,7 +107,7 @@ def list_runs(
 
 @router.get("/{run_id}")
 def get_run(
-    auth: Annotated[Authorized[Run], Depends(require_run())],
+    auth: Annotated[Authorized[Run], Depends(require_run)],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> RunResponse:
@@ -139,7 +120,7 @@ def get_run(
 
 @router.get("/{run_id}/jobs")
 def get_run_jobs(
-    auth: Annotated[Authorized[Run], Depends(require_run())],
+    auth: Annotated[Authorized[Run], Depends(require_run)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunJobsResponse:
     """Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.
@@ -152,7 +133,7 @@ def get_run_jobs(
 
 @router.get("/{run_id}/config", response_class=PlainTextResponse)
 def get_run_config(
-    auth: Annotated[Authorized[Run], Depends(require_run())],
+    auth: Annotated[Authorized[Run], Depends(require_run)],
 ) -> PlainTextResponse:
     """Return the config file snapshot captured when the run was created."""
     return PlainTextResponse(run_config_snapshot(auth.model))
@@ -160,7 +141,7 @@ def get_run_config(
 
 @router.get("/{run_id}/config/deviations")
 def get_run_config_deviations(
-    auth: Annotated[Authorized[Run], Depends(require_run())],
+    auth: Annotated[Authorized[Run], Depends(require_run)],
 ) -> ConfigDeviationsResponse:
     """How the run's frozen config deviates from the workflow's stock default.
 
@@ -172,7 +153,7 @@ def get_run_config_deviations(
 
 @router.get("/{run_id}/logs")
 async def stream_run_logs(
-    auth: Annotated[Authorized[Run], Depends(require_run())],
+    auth: Annotated[Authorized[Run], Depends(require_run)],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for plain text logs"),
@@ -192,7 +173,7 @@ async def stream_run_logs(
 @router.get("/{run_id}/outputs/{path:path}")
 def download_run_output(
     path: Annotated[str, PathParam(description="File path relative to work directory")],
-    auth: Annotated[Authorized[Run], Depends(require_run())],
+    auth: Annotated[Authorized[Run], Depends(require_run)],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for inline plain text"),
@@ -207,7 +188,7 @@ def download_run_output(
 @router.post("/{run_id}/cancel")
 def cancel_run(
     background_tasks: BackgroundTasks,
-    auth: Annotated[Authorized[Run], Depends(require_run())],
+    auth: Annotated[Authorized[Run], Depends(require_run)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Cancel a run, keeping its record visible. Needs the EDITOR role.
@@ -233,13 +214,13 @@ def cancel_run(
 
 @router.delete("/{run_id}")
 async def delete_run(
-    auth: Annotated[Authorized[Run], Depends(require_run(ProjectRole.EDITOR))],
+    auth: Annotated[Authorized[Run], Depends(require_run)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Delete a run: settle it CANCELLED if still active, then remove the row."""
     run = auth.model
     run_id = str(run.id)
-    response = await control.delete_run(db, run)
+    response = await control.delete_run(db, auth.access, run)
 
     logger.info(
         "Run removed",

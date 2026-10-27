@@ -1,4 +1,4 @@
-"""Users, roles, permissions and federated identities."""
+"""Users, roles and federated identities."""
 
 import enum
 import uuid
@@ -37,19 +37,6 @@ class UserStatus(enum.StrEnum):
     DISABLED = "disabled"
 
 
-class Permission(enum.StrEnum):
-    """The instance-admin capabilities, named resource:action.
-
-    Project-level authorization is a separate, project-scoped concern layered
-    on top of these.
-    """
-
-    USERS_MANAGE = "users:manage"
-    BACKENDS_MANAGE = "backends:manage"
-    SYSTEM_MANAGE = "system:manage"
-    PROJECTS_MANAGE_ALL = "projects:manage_all"
-
-
 class User(Base):
     __tablename__ = "users"
 
@@ -70,7 +57,7 @@ class User(Base):
     )
     last_login: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
-    # Role is used for permissions
+    # Role gates instance administration (admin or member)
     role: Mapped[UserRole] = mapped_column(
         str_enum(UserRole),
         default=UserRole.MEMBER,

@@ -1,8 +1,9 @@
 """JIT provisioning of a local user from a validated OIDC identity.
 
 Pure service layer, no FastAPI or HTTP concerns. `resolve_oidc_user` is the
-only entry point, consumed by the OIDC callback route (`api/routes/auth_oidc.py`),
-which translates its two exceptions into the appropriate `/login?error=` redirect.
+only entry point, consumed by `services/accounts/oidc_login.py`. Its two
+refusals are coded `UnprocessableError`s the callback route turns into a
+`/login?error=` redirect.
 """
 
 import logging
@@ -13,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.oidc import OIDCIdentity
+from pypsa_app.backend.errors import ErrorCode, UnprocessableError
 from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
 from pypsa_app.backend.settings import settings
 
@@ -22,16 +24,26 @@ _USERNAME_DISALLOWED = re.compile(r"[^a-z0-9._-]")
 _COLLISION_SUFFIX_BYTES = 2  # secrets.token_hex(2) -> 4 hex chars
 
 
-class ProvisioningDisabledError(Exception):
+class ProvisioningDisabledError(UnprocessableError):
     """No linked identity yet, and `oidc_jit_enabled` is off."""
 
+    code = ErrorCode.PROVISIONING_DISABLED
 
-class EmailConflictError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Sign-ups via SSO are disabled.")
+
+
+class EmailConflictError(UnprocessableError):
     """The identity's email belongs to an existing, unlinked account.
 
     Never auto-linked, since an IdP that can assert an arbitrary email must
     not be able to take over an existing local account by matching it.
     """
+
+    code = ErrorCode.EMAIL_CONFLICT
+
+    def __init__(self) -> None:
+        super().__init__("An account with this email already exists.")
 
 
 def _email_localpart(email: str | None) -> str | None:

@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from limits.aio.storage import MemoryStorage
 
 from pypsa_app.backend import settings as settings_module
+from pypsa_app.backend.api.ratelimit import build_rate_limiter
 from pypsa_app.backend.api.routes.charts import router as charts_router
 from pypsa_app.backend.models import ProjectRole
-from pypsa_app.backend.ratelimit import build_rate_limiter
 from pypsa_app.backend.services.charts.directive import (
     directive_networks,
     parse_chart_directives,

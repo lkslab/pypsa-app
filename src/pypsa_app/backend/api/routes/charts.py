@@ -10,8 +10,8 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_body_project
-from pypsa_app.backend.models import ProjectRole, User
-from pypsa_app.backend.ratelimit import rate_limit_expensive
+from pypsa_app.backend.api.ratelimit import rate_limit_expensive
+from pypsa_app.backend.models import User
 from pypsa_app.backend.schemas.charts import (
     ChartRenderRequest,
     ChartRenderResponse,
@@ -45,7 +45,5 @@ def render_chart_route(
     that is no record in it (naming the path); 422 for an unknown source or
     form, an invalid query or too many networks.
     """
-    project = resolve_body_project(
-        db, user, body.project_id, ProjectRole.VIEWER, request=request
-    )
-    return render_chart_response(project, body)
+    access = resolve_body_project(db, user, body.project_id, request=request)
+    return render_chart_response(access.project, body)

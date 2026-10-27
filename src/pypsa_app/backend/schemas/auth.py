@@ -35,15 +35,6 @@ class UserResponse(UserPublicResponse):
     status: str
     created_at: datetime
     last_login: datetime | None = None
-    # Stamped by the service from the role.
-    permissions: list[str] = []
-
-
-class PermissionsResponse(BaseModel):
-    """The permission catalogue and what each role is granted"""
-
-    permissions: list[str]
-    role_permissions: dict[str, list[str]]
 
 
 class UserListResponse(BaseModel):

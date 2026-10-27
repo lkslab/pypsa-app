@@ -11,7 +11,6 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import joinedload, selectinload
 from starlette.concurrency import run_in_threadpool
 
-from pypsa_app.backend.audit import audit_event
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.listing import (
     FieldMap,
@@ -28,12 +27,6 @@ from pypsa_app.backend.models import (
     ReportCellRun,
     Run,
     User,
-)
-from pypsa_app.backend.policy import (
-    Access,
-    effective_role,
-    resolved_role,
-    visible_projects_clause,
 )
 from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.common import (
@@ -52,6 +45,14 @@ from pypsa_app.backend.schemas.project import (
     ProjectRunRef,
     ProjectSessionRef,
     ProjectUpdate,
+)
+from pypsa_app.backend.services.access.audit import audit_event
+from pypsa_app.backend.services.access.policy import (
+    Access,
+    effective_role,
+    require,
+    resolved_role,
+    visible_projects_clause,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
 from pypsa_app.backend.services.networks.verdicts import prune_verdicts
@@ -170,7 +171,7 @@ def _delete_verdicts_and_project_sync(project: Project, db: Session) -> None:
     db.commit()
 
 
-async def delete_project_cascade(project: Project, db: Session) -> MessageResponse:
+async def delete_project_cascade(db: Session, access: Access) -> MessageResponse:
     """Delete a project and everything attached to it.
 
     The blocking halves run in `run_in_threadpool` around the per-run
@@ -180,6 +181,8 @@ async def delete_project_cascade(project: Project, db: Session) -> MessageRespon
     Deletes commit per object, so a failure leaves the project partly emptied and
     propagates to the catch-all handler's 500.
     """
+    require(access, ProjectRole.OWNER)
+    project = access.project
     registered = project.path is not None
     try:
         contents = project_contents(db, project)
@@ -187,7 +190,7 @@ async def delete_project_cascade(project: Project, db: Session) -> MessageRespon
             _delete_reports_and_sessions_sync, project, db, contents
         )
         for run in contents.runs:
-            await control.delete_run(db, run)
+            await control.delete_run(db, access, run)
         await run_in_threadpool(_delete_verdicts_and_project_sync, project, db)
     except Exception:
         db.rollback()
@@ -294,8 +297,8 @@ def list_all_projects_page(
     """List every project (admin only), owners and content counts included.
 
     Unlike ``list_projects_page``, reach here isn't bounded by
-    ``visible_projects_clause`` — the route gates this on the
-    ``PROJECTS_MANAGE_ALL`` permission instead — and ``instance_visible`` is
+    ``visible_projects_clause`` — the route gates this on
+    ``require_admin`` instead — and ``instance_visible`` is
     reported raw, the stored value rather than the sharing-aware one a member
     would see.
     """
@@ -415,13 +418,7 @@ def create_project(
     return project
 
 
-def update_project(
-    db: Session,
-    project: Project,
-    body: ProjectUpdate,
-    *,
-    actor: User,
-) -> Project:
+def update_project(db: Session, access: Access, body: ProjectUpdate) -> Project:
     """Apply a project's editable fields, auditing a visibility flip.
 
     Presence, not value, decides whether description is touched: an explicit
@@ -431,6 +428,8 @@ def update_project(
     has sharing disabled; turning it off never does, and the audit event
     fires only when the flag actually flips, not on a same-value resend.
     """
+    require(access, ProjectRole.OWNER)
+    project = access.project
     if body.name is not None:
         project.name = body.name
         project.name_is_default = False
@@ -453,7 +452,7 @@ def update_project(
     if visibility_changed:
         audit_event(
             "project.visibility_changed",
-            actor=actor,
+            actor=access.user,
             project=project,
             instance_visible=str(project.instance_visible),
         )

@@ -2,9 +2,10 @@
 
 Who can do what, and why. Two independent layers: an instance-wide role and account
 status on `User`, and a project-scoped role resolved per `(user, project)` pair by
-`src/pypsa_app/backend/policy.py`. Nothing else computes a project role — route
-dependencies in `api/deps.py` resolve it once into an `Access` and every service takes
-that value rather than re-deriving it.
+`src/pypsa_app/backend/services/access/policy.py`. Nothing else computes a project role —
+the one ladder in `services/access/resolve.py` (called by route dependencies in
+`api/deps.py` and by the agent worker) resolves it once into an `Access` and every service
+takes that value rather than re-deriving it.
 
 ## Instance roles and statuses
 
@@ -12,8 +13,8 @@ that value rather than re-deriving it.
 
 | Role | Capabilities |
 |------|--------------|
-| `member` | none of the four admin capabilities below; project access is entirely membership-driven |
-| `admin` | all four `Permission` members: `users:manage`, `backends:manage`, `system:manage`, `projects:manage_all` |
+| `member` | no instance administration; project access is entirely membership-driven |
+| `admin` | instance administration: users, backends, settings, cache, and every project, run and session; `services/access/policy.is_admin` is the one test |
 
 `User.status` is the account lifecycle, independent of role — a disabled admin still
 carries the `admin` role, it just cannot sign in:
@@ -109,9 +110,17 @@ hold no membership on.
 | Status | When |
 |--------|------|
 | 401 | no authenticated caller at all |
-| 403 | authenticated but `pending` or `disabled` |
+| 403 | authenticated but `pending` or `disabled`, or an active `member` on an admin route (`require_admin`, `admin_user`, `admin_backend`; the id lookup runs after the admin check, so a member cannot probe which ids exist) |
 | 404 | authenticated and active, but no role at all on the project (no membership row, not an admin resolving one, not instance-visible) |
-| 403 | a role exists but ranks below what the action demands |
+| 403 | a role exists but ranks below what the action demands, raised by the service that performs the action |
+
+The dependencies (`require_project`, `require_report`, `require_run`,
+`require_editable_session`, `resolve_body_project`) answer "may see" only: they run the
+ladder and hand the route an `Access`, never a minimum role. Every service that writes
+opens with `require(access, <role>)`, so the 403 `"You need the <role> role on this
+project."` comes from the service, the same sentence over HTTP and from the assistant.
+`tests/test_services_editor_gate.py` lists every service that takes an `Access` as gated
+or read-only and checks both against a write trace.
 
 A stranger — someone with no membership row on a private project — gets 404, not 403:
 a refused project and a nonexistent one must be indistinguishable, or the response
@@ -124,8 +133,8 @@ genuinely missing or merely invisible to the caller.
 
 An admin who resolves access to a project purely through the instance capability —
 no membership row of their own — is doing something a plain member could not, and
-`api/deps.py::audit_admin_override` logs it as `admin.override`
-(`extra={actor_id, project_id, action}`), except for a plain `GET` on a project that
+`services/access/resolve.py::resolve_access` logs it as `admin.override`
+(`extra={actor_id, project_id, action}`), except for a read (`GET`, `HEAD`, `OPTIONS`, or an agent tool call that writes nothing) on a project that
 is already open to everyone *and* stays exempt from the audit: that exemption only
 holds while `sharing_instance_visible_enabled` is on. With it off,
 `effective_role` grants no implicit viewer from `instance_visible` at all (see
@@ -133,11 +142,10 @@ holds while `sharing_instance_visible_enabled` is on. With it off,
 anymore — every admin `GET` on a project they hold no membership on is a genuine
 override on something nobody else can see, and gets audited like any other action.
 The two dedicated admin resource routes (`DELETE /admin/runs/{id}`,
-`DELETE /admin/sessions/{id}`) audit on a slightly wider
-condition: they fire whenever the admin has no membership row at all (`via_admin`)
-*or* holds an explicit membership that ranks below `editor` — the level the
-underlying delete would ordinarily demand — since either way `projects:manage_all`
-did some of the work a plain membership row would not have covered.
+`DELETE /admin/sessions/{id}`) go through the same ladder as writes, so they audit when
+the admin has no membership row at all (`via_admin`). An admin holding any explicit
+membership row, even a viewer one, deletes without an audit line: the membership row
+wins in `effective_role`.
 
 ## Sharing settings
 
@@ -165,7 +173,7 @@ mechanisms this phase ships:
 its five operations are exposed one-to-one by `api/routes/project_members.py`, all
 mounted under `/api/v1/projects/{project_id}`:
 
-| Method & path | Minimum role | Behavior |
+| Method & path | Minimum role (checked in the service) | Behavior |
 |---|---|---|
 | `GET /members` | viewer | List every membership row, owners first, then by join order. |
 | `POST /members` | owner | Add a user at a given role. |
@@ -213,8 +221,8 @@ allowlist, reopening the backend to every member.
 
 ## Audit events
 
-`backend/audit.py` is the one logger every client-relevant security event goes
-through (`pypsa_app.backend.audit`, INFO level, `event` doubles as the log message).
+`services/access/audit.py` is the one logger every client-relevant security event goes
+through (`pypsa_app.backend.services.access.audit`, INFO level, `event` doubles as the log message).
 Six events, each carrying `actor_id` plus the fields below:
 
 | Event | Emitted by | Extra fields |
@@ -223,7 +231,7 @@ Six events, each carrying `actor_id` plus the fields below:
 | `member.role_changed` | `members.change_role` | `project_id`, `subject_id`, `role`, `old_role` |
 | `member.removed` | `members.remove_member` | `project_id`, `subject_id`, `role` |
 | `project.visibility_changed` | `project.update_project`, only when the flag actually flips | `project_id`, `instance_visible` |
-| `admin.override` | `api/deps.py::audit_admin_override` (see above) | `project_id`, `action` |
+| `admin.override` | `services/access/resolve.py::resolve_access` (see above) | `project_id`, `action` |
 | `backend.allowlist_changed` | `users.set_backend_allowlist`, only when the set actually changed | `backend_id`, `added`, `removed` |
 
 `subject_id` is the user a membership change was applied to (as opposed to
@@ -240,5 +248,5 @@ a backend event.
 Auth is off. The synthetic `system` user is created at boot with `role=admin,
 status=active` and is the only account there is, so no role badge or visibility
 control has anything to distinguish. The admin router is not mounted at all — the
-system user already holds every admin capability, so a separate admin surface would
+system user is an admin, so a separate admin surface would
 have nothing to gate.
