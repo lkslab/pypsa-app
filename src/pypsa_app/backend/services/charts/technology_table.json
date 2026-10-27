@@ -1,0 +1,400 @@
+{
+  "about": "Technology-data rows sorted into the families the technology cost chart compares, drafted by scripts/draft_technology_table.py and reviewed by hand. `input` is the carrier a row takes in (None: none priced), `carrier_rules` map a network's carriers to rows (first match wins; a carrier that is a row name needs none).",
+  "version": "v0.15.0",
+  "unit_aliases": {
+    "EUR/kWhth": "EUR/kW_th",
+    "EUR/kW_th - heat output": "EUR/kW_th",
+    "EUR/kW_th excluding drive energy": "EUR/kW_th",
+    "EUR/kW_FT/year": "EUR/kW_FT"
+  },
+  "families": {
+    "building_heat": {
+      "title": "Heat in a building",
+      "output": "heat",
+      "reference": "decentral gas boiler",
+      "description": "heat made in or at one building: decentral boilers, heat pumps, resistive heaters and solar thermal collectors"
+    },
+    "district_heat": {
+      "title": "District heat supply",
+      "output": "heat",
+      "reference": "central gas boiler",
+      "description": "heat fed into a district heating network by heat-only plants: central boilers, large heat pumps, central resistive heaters, central solar thermal, geothermal heat sources"
+    },
+    "hydrogen_supply": {
+      "title": "Hydrogen supply",
+      "output": "hydrogen",
+      "reference": "SMR",
+      "description": "plants that make hydrogen: electrolysers, steam methane reforming with or without capture"
+    },
+    "firm_power": {
+      "title": "Firm electricity",
+      "output": "electricity",
+      "reference": "CCGT",
+      "description": "power plants that run when called, burning a fuel or splitting uranium: gas turbines, coal and lignite plants, nuclear, oil plants, hydrogen fuel cells"
+    },
+    "wind_solar": {
+      "title": "Wind and solar",
+      "output": "electricity",
+      "reference": "onwind",
+      "description": "wind turbines and solar photovoltaics, whose output follows the weather"
+    },
+    "synthetic_fuels": {
+      "title": "Synthetic fuels",
+      "output": "fuel",
+      "reference": "Fischer-Tropsch",
+      "description": "plants that make a liquid or gaseous fuel from hydrogen, CO2 or biomass: Fischer-Tropsch, methanolisation, methanation, biomass-to-liquid"
+    }
+  },
+  "carrier_rules": [
+    [
+      "^(?:residential |services )?(?:rural|urban decentral) (air|ground) heat pump$",
+      "decentral \\1-sourced heat pump"
+    ],
+    [
+      "^urban central (air|ground) heat pump$",
+      "central \\1-sourced heat pump"
+    ],
+    [
+      "^(?:residential |services )?(?:rural|urban decentral) (gas boiler|oil boiler|resistive heater|solar thermal)$",
+      "decentral \\1"
+    ],
+    [
+      "^(?:residential |services )?(?:rural|urban decentral) biomass boiler$",
+      "biomass boiler"
+    ],
+    [
+      "^urban central (gas boiler|resistive heater|solar thermal)$",
+      "central \\1"
+    ],
+    [
+      "^H2 Electrolysis$",
+      "electrolysis"
+    ],
+    [
+      "^H2 Fuel Cell$",
+      "fuel cell"
+    ],
+    [
+      "^offwind-(?:ac|dc)$",
+      "offwind"
+    ],
+    [
+      "^solar$",
+      "solar-utility"
+    ],
+    [
+      "^solar rooftop$",
+      "solar-rooftop"
+    ],
+    [
+      "^biomass to liquid$",
+      "BtL"
+    ],
+    [
+      "^DAC$",
+      "direct air capture"
+    ]
+  ],
+  "rows": {
+    "biomass boiler": {
+      "family": "building_heat",
+      "input": "solid biomass"
+    },
+    "decentral air-sourced heat pump": {
+      "family": "building_heat",
+      "input": "electricity"
+    },
+    "decentral gas boiler": {
+      "family": "building_heat",
+      "input": "gas"
+    },
+    "decentral ground-sourced heat pump": {
+      "family": "building_heat",
+      "input": "electricity"
+    },
+    "decentral oil boiler": {
+      "family": "building_heat",
+      "input": "oil"
+    },
+    "decentral resistive heater": {
+      "family": "building_heat",
+      "input": "electricity"
+    },
+    "decentral solar thermal": {
+      "family": "building_heat",
+      "input": null
+    },
+    "biomass HOP": {
+      "family": "district_heat",
+      "input": "solid biomass"
+    },
+    "central air-sourced heat pump": {
+      "family": "district_heat",
+      "input": "electricity"
+    },
+    "central excess-heat-sourced heat pump": {
+      "family": "district_heat",
+      "input": "electricity"
+    },
+    "central gas boiler": {
+      "family": "district_heat",
+      "input": "gas"
+    },
+    "central geothermal heat source": {
+      "family": "district_heat",
+      "input": null
+    },
+    "central ground-sourced heat pump": {
+      "family": "district_heat",
+      "input": "electricity"
+    },
+    "central resistive heater": {
+      "family": "district_heat",
+      "input": "electricity"
+    },
+    "central solar thermal": {
+      "family": "district_heat",
+      "input": null
+    },
+    "CCGT": {
+      "family": "firm_power",
+      "input": "gas"
+    },
+    "OCGT": {
+      "family": "firm_power",
+      "input": "gas"
+    },
+    "allam": {
+      "family": "firm_power",
+      "input": "gas"
+    },
+    "biogas CC": {
+      "family": "firm_power",
+      "input": "biogas"
+    },
+    "biogas manure": {
+      "family": "firm_power",
+      "input": "biogas"
+    },
+    "biomass": {
+      "family": "firm_power",
+      "input": "solid biomass"
+    },
+    "biomass CHP": {
+      "family": "firm_power",
+      "input": "solid biomass"
+    },
+    "biomass EOP": {
+      "family": "firm_power",
+      "input": "solid biomass"
+    },
+    "coal": {
+      "family": "firm_power",
+      "input": "coal"
+    },
+    "fuel cell": {
+      "family": "firm_power",
+      "input": "hydrogen"
+    },
+    "lignite": {
+      "family": "firm_power",
+      "input": "lignite"
+    },
+    "nuclear": {
+      "family": "firm_power",
+      "input": "uranium"
+    },
+    "oil": {
+      "family": "firm_power",
+      "input": "oil"
+    },
+    "Alkaline electrolyzer large size": {
+      "family": "hydrogen_supply",
+      "input": "electricity"
+    },
+    "Alkaline electrolyzer medium size": {
+      "family": "hydrogen_supply",
+      "input": "electricity"
+    },
+    "Alkaline electrolyzer small size": {
+      "family": "hydrogen_supply",
+      "input": "electricity"
+    },
+    "Ammonia cracker": {
+      "family": "hydrogen_supply",
+      "input": null
+    },
+    "H2 production biomass gasification": {
+      "family": "hydrogen_supply",
+      "input": "solid biomass"
+    },
+    "H2 production biomass gasification CC": {
+      "family": "hydrogen_supply",
+      "input": "solid biomass"
+    },
+    "H2 production coal gasification": {
+      "family": "hydrogen_supply",
+      "input": "coal"
+    },
+    "H2 production coal gasification CC": {
+      "family": "hydrogen_supply",
+      "input": "coal"
+    },
+    "H2 production heavy oil partial oxidation": {
+      "family": "hydrogen_supply",
+      "input": "oil"
+    },
+    "H2 production natural gas steam reforming": {
+      "family": "hydrogen_supply",
+      "input": "gas"
+    },
+    "H2 production natural gas steam reforming CC": {
+      "family": "hydrogen_supply",
+      "input": "gas"
+    },
+    "H2 production solid biomass steam reforming": {
+      "family": "hydrogen_supply",
+      "input": "solid biomass"
+    },
+    "Methanol steam reforming": {
+      "family": "hydrogen_supply",
+      "input": "methanol"
+    },
+    "PEM electrolyzer small size": {
+      "family": "hydrogen_supply",
+      "input": "electricity"
+    },
+    "SMR": {
+      "family": "hydrogen_supply",
+      "input": "gas"
+    },
+    "SMR CC": {
+      "family": "hydrogen_supply",
+      "input": "gas"
+    },
+    "SOEC": {
+      "family": "hydrogen_supply",
+      "input": "electricity"
+    },
+    "Steam methane reforming": {
+      "family": "hydrogen_supply",
+      "input": "gas"
+    },
+    "digestible biomass to hydrogen": {
+      "family": "hydrogen_supply",
+      "input": "solid biomass"
+    },
+    "electrolysis": {
+      "family": "hydrogen_supply",
+      "input": "electricity"
+    },
+    "electrolysis small": {
+      "family": "hydrogen_supply",
+      "input": "electricity"
+    },
+    "solid biomass to hydrogen": {
+      "family": "hydrogen_supply",
+      "input": "solid biomass"
+    },
+    "BioSNG": {
+      "family": "synthetic_fuels",
+      "input": "solid biomass"
+    },
+    "BtL": {
+      "family": "synthetic_fuels",
+      "input": "solid biomass"
+    },
+    "Fischer-Tropsch": {
+      "family": "synthetic_fuels",
+      "input": "hydrogen"
+    },
+    "Haber-Bosch": {
+      "family": "synthetic_fuels",
+      "input": "hydrogen"
+    },
+    "biogas plus hydrogen": {
+      "family": "synthetic_fuels",
+      "input": "hydrogen"
+    },
+    "biomass-to-methanol": {
+      "family": "synthetic_fuels",
+      "input": "solid biomass"
+    },
+    "ethanol from starch crop": {
+      "family": "synthetic_fuels",
+      "input": "solid biomass"
+    },
+    "ethanol from sugar crops": {
+      "family": "synthetic_fuels",
+      "input": "solid biomass"
+    },
+    "grey methanol synthesis": {
+      "family": "synthetic_fuels",
+      "input": "hydrogen"
+    },
+    "helmeth": {
+      "family": "synthetic_fuels",
+      "input": "hydrogen"
+    },
+    "methanation": {
+      "family": "synthetic_fuels",
+      "input": "hydrogen"
+    },
+    "methanol-to-kerosene": {
+      "family": "synthetic_fuels",
+      "input": "methanol"
+    },
+    "methanolisation": {
+      "family": "synthetic_fuels",
+      "input": "hydrogen"
+    },
+    "csp-tower": {
+      "family": "wind_solar",
+      "input": null
+    },
+    "csp-tower TES": {
+      "family": "wind_solar",
+      "input": null
+    },
+    "csp-tower power block": {
+      "family": "wind_solar",
+      "input": "heat"
+    },
+    "offwind": {
+      "family": "wind_solar",
+      "input": null
+    },
+    "offwind-float": {
+      "family": "wind_solar",
+      "input": null
+    },
+    "onwind": {
+      "family": "wind_solar",
+      "input": null
+    },
+    "solar": {
+      "family": "wind_solar",
+      "input": null
+    },
+    "solar-rooftop": {
+      "family": "wind_solar",
+      "input": null
+    },
+    "solar-rooftop commercial": {
+      "family": "wind_solar",
+      "input": null
+    },
+    "solar-rooftop residential": {
+      "family": "wind_solar",
+      "input": null
+    },
+    "solar-utility": {
+      "family": "wind_solar",
+      "input": null
+    },
+    "solar-utility single-axis tracking": {
+      "family": "wind_solar",
+      "input": null
+    }
+  }
+}
