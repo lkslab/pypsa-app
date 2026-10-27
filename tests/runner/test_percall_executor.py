@@ -10,15 +10,17 @@ from pathlib import Path
 
 import pytest
 
-from runner.percall.executor import (
-    STREAM_LINE_CAP,
-    ExecResult,
+from runner.errors import (
     ExecutorError,
-    LocalExecutor,
     VmBusyError,
     VmStartError,
     WorkdirReadonlyError,
     WriteRefusedError,
+)
+from runner.percall.executor import (
+    STREAM_LINE_CAP,
+    ExecResult,
+    LocalExecutor,
     decode_capped,
     stage_path,
     workdir_lock,

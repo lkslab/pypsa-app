@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 EXEC_HOST = "exec-host"
-EXEC_ONLY_ENV = re.compile(r"^(VM_|KVM_GID$|PIXI_CACHE_DIR$)")
+EXEC_ONLY_ENV = re.compile(r"^(VM_|KVM_GID$)")
 EXEC_HOST_FORBIDDEN_ENV = (
     "DATABASE_URL",
     "REDIS_URL",

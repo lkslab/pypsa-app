@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from runner.errors import VmBusyError
 from runner.exechost.app import ClientGoneError, _until_disconnect, create_app
 from runner.exechost.wire import STREAM_NO_RESULT
-from runner.percall.executor import ExecResult, VmBusyError
 from runner.pixi import ENV_READY_FILE
 from tests.helpers.exec_host_asgi import ExecutorRuntime
 from tests.runner.exechost.helpers import (
@@ -27,6 +27,8 @@ from tests.runner.exechost.helpers import (
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
+
+    from runner.percall.executor import ExecResult
 
 
 @pytest.fixture

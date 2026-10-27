@@ -2,8 +2,7 @@
 
 One of the few modules allowed to import `microsandbox` (the
 `only-runner-imports-microsandbox` contract keeps `pypsa_app` and `agent`
-off it), behind the `microvm` extra. One ephemeral libkrun microVM per call,
-booting the one
+off it). One ephemeral libkrun microVM per call, booting the one
 guest image (`VM_IMAGE`, the Dockerfile's `guest` stage) in one of three job
 classes. `tool` (every tool call but the snakemake dry-run) has no network and
 runs with `runner.vmguest.tool_env`, which puts the image's baked `/opt/tools`
@@ -47,24 +46,24 @@ from microsandbox import (
     MicrosandboxError,
     MountConfig,
     Network,
-    NetworkProfile,
     Sandbox,
 )
 
 from runner.caching import output_cache_path
 from runner.control import APP_DIR
 from runner.envstore import EnvStore
-from runner.percall.executor import (
-    ExecResult,
+from runner.errors import (
     ExecutorError,
-    JobClass,
+    RuntimeUnavailableError,
+    VmBusyError,
+    VmHostError,
+    VmImageError,
     VmStartError,
     WriteRefusedError,
-    decode_capped,
-    workdir_lock,
 )
+from runner.percall.executor import ExecResult, JobClass, decode_capped, workdir_lock
 from runner.percall.policy import LIVE_WRITABLE_DIRS, MountPolicy
-from runner.percall.runtime import Runtime, RuntimeHealth, RuntimeUnavailableError
+from runner.percall.runtime import Runtime, RuntimeHealth
 from runner.percall.vmstream import (
     _cancel_pump,
     _drain_events,
@@ -81,11 +80,12 @@ from runner.vmguest import (
     env_store_mounts,
     guest_env,
     isolated_workdir_mounts,
+    public_network,
     readonly_mount,
     tool_env,
     workdir_mount,
 )
-from runner.vmhost import VmHostError, VmImageError, check_vm_host
+from runner.vmhost import check_vm_host
 from runner.vmlifecycle import (
     GUEST_LOADED_TAG,
     KIND_CALL,
@@ -98,8 +98,8 @@ from runner.vmlifecycle import (
 )
 
 if TYPE_CHECKING:
+    from runner.exechost.settings import VmSettings
     from runner.pixi import PixiLayout
-    from runner.settings import VmSettings
     from runner.vmimage import PreparedImage
 
 logger = logging.getLogger(__name__)
@@ -114,7 +114,7 @@ def _pixi_layout(vm: "VmSettings") -> "PixiLayout":
     """
     layout = vm.pixi_layout
     if layout is None:
-        msg = "VM_PIXI_DIR is required when AGENT_EXEC_RUNTIME=microvm"
+        msg = "VM_PIXI_DIR is required when EXEC_RUNTIME=microvm"
         raise VmStartError(msg)
     return layout
 
@@ -271,11 +271,11 @@ class MicroVMRuntime:
             raise RuntimeUnavailableError(str(e)) from e
 
         if self.vm.pixi_layout is None:
-            msg = "VM_PIXI_DIR is required when AGENT_EXEC_RUNTIME=microvm"
+            msg = "VM_PIXI_DIR is required when EXEC_RUNTIME=microvm"
             raise RuntimeUnavailableError(msg)
 
         if self.vm.image is None:
-            msg = "VM_IMAGE is required when AGENT_EXEC_RUNTIME=microvm"
+            msg = "VM_IMAGE is required when EXEC_RUNTIME=microvm"
             raise RuntimeUnavailableError(msg)
 
         try:
@@ -441,7 +441,9 @@ class MicroVMExecutor:
         # must not hold a VM slot while nothing of its own is running.
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.cap.slot(vm_name, wait=self._runtime.cap.busy_wait),
+            self._runtime.cap.slot(
+                vm_name, wait=self._runtime.cap.busy_wait, busy=VmBusyError
+            ),
         ):
             return await self._run_locked(
                 argv,
@@ -473,7 +475,9 @@ class MicroVMExecutor:
         vm_name = f"write-{uuid4().hex[:12]}"
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.cap.slot(vm_name, wait=self._runtime.cap.busy_wait),
+            self._runtime.cap.slot(
+                vm_name, wait=self._runtime.cap.busy_wait, busy=VmBusyError
+            ),
         ):
             await self._write_text_locked(path, content, resolved_cwd, policy, vm_name)
 
@@ -533,7 +537,7 @@ class MicroVMExecutor:
                 cpus=vm.install_cpus,
                 memory_mib=vm.install_memory_mib,
                 rootfs_mib=vm.install_rootfs_mib,
-                network=Network.from_profiles(NetworkProfile.PUBLIC),
+                network=public_network(),
                 env=guest_env(),
             )
         if job == "dryrun":
@@ -542,7 +546,7 @@ class MicroVMExecutor:
                 cpus=vm.dryrun_cpus,
                 memory_mib=vm.dryrun_memory_mib,
                 rootfs_mib=vm.dryrun_rootfs_mib,
-                network=Network.from_profiles(NetworkProfile.PUBLIC),
+                network=public_network(),
                 env=guest_env(),
             )
         return VmSpec(
@@ -675,7 +679,9 @@ class MicroVMExecutor:
         # must not hold a VM slot while nothing of its own is running.
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.cap.slot(vm_name, wait=self._runtime.cap.busy_wait),
+            self._runtime.cap.slot(
+                vm_name, wait=self._runtime.cap.busy_wait, busy=VmBusyError
+            ),
         ):
             gen = self._stream_locked(
                 argv,

@@ -29,8 +29,8 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.record import RECORD_SUFFIX
 from runner import control
 from runner.backend import ShellBackend
+from runner.errors import TransportError
 from runner.models import JobCreate
-from runner.transport import TransportError
 from runner.transports.slurm_ssh import (
     REASON_PROFILE_MISSING,
     SlurmSshTransport,

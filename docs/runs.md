@@ -46,7 +46,7 @@ without the container running as root or gaining capabilities. It refuses to boo
 
 ## Pixi store
 
-The `microvm` runtime keeps one pixi directory, `VM_PIXI_DIR` (`runner.settings.VmSettings`, plus
+The `microvm` runtime keeps one pixi directory, `VM_PIXI_DIR` (`runner.exechost.settings.VmSettings`, plus
 the optional `VM_DOWNLOAD_CACHE_DIR`), with two parts: `cache/`, the package cache, and `envs/`,
 one installed environment per lock hash. It points the `exec-host` container, the only one that
 holds it, at the host-side `data-exec/runner/pixi` bind mount. `data-exec/` (guest image and
@@ -62,10 +62,6 @@ for that install instead of repeating it. Waiters poll every 2 s and give up aft
 crashed install never blocks the hash, and the lock file stays in place. Once the environment is
 ready the store deletes the project's own `.pixi`. A cold cache measured 48x slower installing a
 workflow's conda env than a warm one.
-
-`VM_PIXI_CACHE_DIR` is deprecated. The app still reads it for one release and logs a warning;
-the store then nests inside it at `<VM_PIXI_CACHE_DIR>/envs`, so the install VM's read-write
-bind never covers the cache dir's parent. Set `VM_PIXI_DIR` instead.
 
 microsandbox keeps no state outside the `exec-host` container (`/home/appuser/.microsandbox`), so
 restarting the `exec-host` container ends every run and call VM (an in-container process restart, the

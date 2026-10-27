@@ -57,7 +57,7 @@ unconfined (`EXEC_RUNTIME=unsafe-process` in `compose/.env.local`, one line feed
 `exec-host` containers). On a host with `/dev/kvm`, `compose/compose.microvm.yaml` is an opt-in
 overlay that switches `EXEC_RUNTIME` to `microvm`, per-call/per-run libkrun microVMs: it gives the
 `exec-host` container, and only it, the KVM device and group id, and configures it with the one
-guest image it needs through one `VM_*` env surface (`runner.settings.VmSettings`):
+guest image it needs through one `VM_*` env surface (`runner.exechost.settings.VmSettings`):
 `VM_IMAGE` (`data-exec/guest-image/guest.tar`, the Dockerfile's `guest` stage: pixi, git, CA
 certificates, no app code, no python interpreter on the default PATH, plus a baked pixi env at
 `/opt/tools` the assistant's tool-call jobs put ahead of it). `make guest-image` builds the one

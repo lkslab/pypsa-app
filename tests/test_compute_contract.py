@@ -28,17 +28,19 @@ from pypsa_app.backend.services.runs.compute.adapter import (
     ComputeAdapter,
     slurm_backend,
 )
-from runner.backend import ShellBackend, build_backend
+from runner.backend import ShellBackend
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
 from runner.events import parse_events
+from runner.exechost.settings import VmSettings
 from runner.models import JobCreate
 from runner.percall.executor import LocalExecutor
 from runner.percall.runtime import ProcessRuntime
 from runner.pixi import PixiLayout
-from runner.settings import VmSettings
+from runner.transports.microvm import MicroVMTransport
 from runner.transports.process import ProcessTransport
 from runner.transports.slurm_ssh import SlurmSshTransport
+from runner.vmlifecycle import VmCap
 from tests.helpers.events import progress
 from tests.helpers.exec_host_asgi import exec_host_over_asgi, exec_host_settings
 from tests.helpers.git import git
@@ -112,26 +114,24 @@ def _build_slurm_backend(
 
 
 def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend:
-    from runner.vmlifecycle import VmCap
-
-    pixi_cache_dir = tmp_path / "pixi-cache"
-    pixi_cache_dir.mkdir(exist_ok=True)
+    pixi_dir = tmp_path / "pixi-dir"
+    pixi_dir.mkdir(exist_ok=True)
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=str(pixi),
         cache_dir=str(tmp_path / "cache"),
         launch_timeout=MICROVM_LAUNCH_TIMEOUT,
-        max_vms=2,
-        pixi=PixiLayout.from_legacy_cache(str(pixi_cache_dir)),
-        vm=VmSettings(
-            image=guest_image,
-            run_cpus=1,
-            run_memory_mib=1024,
-        ),
+        pixi=PixiLayout.from_root(str(pixi_dir)),
+    )
+    vm = VmSettings(
+        image=guest_image,
+        pixi_dir=str(pixi_dir),
+        run_cpus=1,
+        run_memory_mib=1024,
     )
     assert config.pixi is not None
     envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
-    return build_backend(config, VmCap(2, 0), envs)
+    return ShellBackend(MicroVMTransport(config, vm, VmCap(2, 0)), config, envs)
 
 
 @pytest.fixture

@@ -30,8 +30,8 @@ from pypsa_app.backend.workdir.record import RECORD_SUFFIX
 from pypsa_app.backend.workflows.profile import profile_for_url
 from runner.control import contained_path
 from runner.control import validate_job_id as _validate_job_id_format
+from runner.errors import TransportError
 from runner.protocols import JobSurface
-from runner.transport import TransportError
 from runner.transports.slurm_ssh import (
     CollectResult,
     MirrorRules,

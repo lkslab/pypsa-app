@@ -1,22 +1,15 @@
-"""Guest image resolution shared by the agent's tool runtime and
+"""Guest image resolution shared by the exec host's tool runtime and
 runner's microVM transport, over the microsandbox SDK.
-
-`microsandbox` is imported lazily, inside `prepare_image` itself, never at
-module level. Importing `runner.vmimage` must never require the
-`microvm` extra, since runner and settings modules that reference this
-package are loaded in every install, local mode included.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from runner.vmhost import VmImageError
+from microsandbox import Image, ImageNotFoundError, MicrosandboxError, PullPolicy
 
-if TYPE_CHECKING:
-    from microsandbox import PullPolicy
+from runner.errors import VmImageError
 
 
 @dataclass(frozen=True)
@@ -44,13 +37,6 @@ async def prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
     from either the load or the digest lookup, raises `VmImageError` naming
     `setting`.
     """
-    from microsandbox import (  # noqa: PLC0415
-        Image,
-        ImageNotFoundError,
-        MicrosandboxError,
-        PullPolicy,
-    )
-
     if Path(setting).is_file():  # noqa: ASYNC240 single cheap local-FS stat
         ref = loaded_tag
         pull_policy = PullPolicy.NEVER

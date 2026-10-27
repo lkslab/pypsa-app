@@ -25,7 +25,9 @@ from both passing the `max_vms` cap and over-committing the host.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import os
 import shlex
 import shutil
 import tempfile
@@ -37,17 +39,16 @@ from microsandbox import (
     MicrosandboxError,
     MountConfig,
     MountKind,
-    Network,
-    NetworkProfile,
     Sandbox,
     SandboxAlreadyExistsError,
     SandboxHandle,
     SandboxNotFoundError,
+    StopTimeoutError,
 )
 
 from runner import control
-from runner.backend import LaunchError, RunnerBusyError
-from runner.percall.executor import VmBusyError
+from runner.errors import LaunchError, RunnerBusyError
+from runner.transport import VmSizing
 from runner.transports.process import ProcessTransport
 from runner.vmguest import (
     GIT_DIR,
@@ -57,8 +58,9 @@ from runner.vmguest import (
     env_store_mounts,
     guest_env,
     isolated_workdir_mounts,
+    public_network,
 )
-from runner.vmhost import check_vm_host, kvm_available
+from runner.vmhost import check_vm_host, host_memory_mib, kvm_available
 from runner.vmlifecycle import (
     GUEST_LOADED_TAG,
     KIND_RUN,
@@ -75,8 +77,8 @@ from runner.vmlifecycle import (
 
 if TYPE_CHECKING:
     from runner.config import RunnerConfig
+    from runner.exechost.settings import VmSettings
     from runner.pixi import PixiLayout
-    from runner.settings import VmSettings
     from runner.vmimage import PreparedImage
 
 logger = logging.getLogger(__name__)
@@ -101,18 +103,8 @@ def _shadow_root(job_id: str) -> Path:
     return Path(tempfile.gettempdir()) / "runner-shadow" / job_id
 
 
-def _vm_settings(config: RunnerConfig) -> VmSettings:
-    """`config.vm`, guaranteed set. `RunnerConfig` enforces this for
-    `local_runtime == "microvm"`, the only runtime this transport serves.
-    """
-    if config.vm is None:  # pragma: no cover, RunnerConfig enforces this
-        msg = "vm settings are required for the microvm runtime"
-        raise LaunchError(msg)
-    return config.vm
-
-
 def _pixi_layout(config: RunnerConfig) -> PixiLayout:
-    """`config.pixi`, which `RunnerConfig` requires for the microvm runtime."""
+    """`config.pixi`, which the exec host's `runner_config` fills in."""
     if config.pixi is None:
         msg = "pixi is required for the microvm runtime"
         raise LaunchError(msg)
@@ -120,7 +112,11 @@ def _pixi_layout(config: RunnerConfig) -> PixiLayout:
 
 
 def run_volumes(
-    workdir: str, job_id: str, config: RunnerConfig, shadow_root: Path
+    workdir: str,
+    job_id: str,
+    config: RunnerConfig,
+    vm: VmSettings,
+    shadow_root: Path,
 ) -> dict[str, MountConfig]:
     """The run VM's mount table, guest path to host bind.
 
@@ -130,7 +126,6 @@ def run_volumes(
     separately, read-write) and `.git` is read-only, so the guest can inspect
     history but never plant a hook the host-side git invocations would run.
     """
-    vm = _vm_settings(config)
     ctl_dir = str(control.control_dir(workdir, job_id))
     volumes = isolated_workdir_mounts(
         workdir,
@@ -140,7 +135,7 @@ def run_volumes(
     )
     volumes[ctl_dir] = MountConfig(
         kind=MountKind.BIND,
-        bind=ctl_dir,
+        bind=os.path.realpath(ctl_dir),
         quota_mib=_CONTROL_DIR_QUOTA_MIB,
         host_permissions=HostPermissions.MIRROR,
     )
@@ -151,11 +146,10 @@ def run_volumes(
     return volumes
 
 
-def run_env(config: RunnerConfig) -> dict[str, str]:
-    """The run VM's whole guest environment: `config.vm.run_env` under the
+def run_env(vm: VmSettings) -> dict[str, str]:
+    """The run VM's whole guest environment: `vm.run_env` under the
     guest's own keys. Nothing is inherited from the runner's own process.
     """
-    vm = _vm_settings(config)
     return {**vm.run_env, **guest_env()}
 
 
@@ -184,9 +178,10 @@ class MicroVMTransport(ProcessTransport):
     to its VM instead of a host pid.
     """
 
-    def __init__(self, config: RunnerConfig, cap: VmCap) -> None:
+    def __init__(self, config: RunnerConfig, vm: VmSettings, cap: VmCap) -> None:
         super().__init__(config.launch_timeout)
         self._config = config
+        self._vm = vm
         self._cap = cap
         self.image: PreparedImage | None = None
         # Job ids `terminate` saw with no VM yet, a cancel that landed
@@ -196,7 +191,7 @@ class MicroVMTransport(ProcessTransport):
         self._cancelled_during_launch: set[str] = set()
 
     def _image_setting(self) -> str:
-        image = _vm_settings(self._config).image
+        image = self._vm.image
         if image is None:
             msg = "image is required for the microvm runtime"
             raise LaunchError(msg)
@@ -214,7 +209,7 @@ class MicroVMTransport(ProcessTransport):
 
         Any failure (a bad host, an image that will not load or boot, or
         an error walking the existing VMs) propagates out of this
-        call. `main.py`'s lifespan calls it before serving any request, so
+        call. The exec host's lifespan calls it before serving any request, so
         that propagation is the app's boot refusal.
         """
         check_vm_host()
@@ -222,7 +217,7 @@ class MicroVMTransport(ProcessTransport):
         image = await prepare_guest(
             image_setting,
             loaded_tag=GUEST_LOADED_TAG,
-            rootfs_mib=_vm_settings(self._config).run_rootfs_mib,
+            rootfs_mib=self._vm.run_rootfs_mib,
         )
         self.image = image
         self.image_digest = image.digest
@@ -261,7 +256,9 @@ class MicroVMTransport(ProcessTransport):
         job_id, workdir = self._job_and_workdir(handle)
         marker = control.control_file(workdir, job_id, control.RUN_SCRIPT)
         if not Path(marker).is_file():  # noqa: ASYNC240 single cheap local-FS stat
-            await handle.stop(timeout=STOP_TIMEOUT)
+            # A stop that times out still proceeds to the forced destroy.
+            with contextlib.suppress(StopTimeoutError):
+                await handle.stop(timeout=STOP_TIMEOUT)
             await handle.destroy(force=True, timeout=STOP_TIMEOUT)
             return
         logger.info(
@@ -271,6 +268,14 @@ class MicroVMTransport(ProcessTransport):
 
     async def stop(self) -> None:
         """A no-op. Detached VMs outlive runner by design."""
+
+    def vm_sizing(self) -> VmSizing:
+        return VmSizing(
+            self._vm.resolved_run_cpus,
+            self._vm.resolved_run_memory_mib(self._cap.max_vms),
+            self._cap.max_vms,
+            host_memory_mib(),
+        )
 
     async def probe(self) -> str | None:
         return None if kvm_available() else "KVM is not available on this host"
@@ -298,20 +303,20 @@ class MicroVMTransport(ProcessTransport):
         its own init until the wrapper's exit is seen and `release` tears it
         down.
         """
-        vm = _vm_settings(self._config)
+        vm = self._vm
         spec = VmSpec(
             image=image,
             cpus=vm.resolved_run_cpus,
             memory_mib=vm.resolved_run_memory_mib(self._cap.max_vms),
             rootfs_mib=vm.run_rootfs_mib,
-            network=Network.from_profiles(NetworkProfile.PUBLIC),
-            env=run_env(self._config),
+            network=public_network(),
+            env=run_env(vm),
         )
         return await create_vm(
             name,
             spec,
             workdir=workdir,
-            volumes=run_volumes(workdir, job_id, self._config, shadow_root),
+            volumes=run_volumes(workdir, job_id, self._config, vm, shadow_root),
             ephemeral=False,
             max_duration=max_duration,
             detached=True,
@@ -373,14 +378,14 @@ class MicroVMTransport(ProcessTransport):
         """Boot the run's VM and daemonise its wrapper, `RunnerBusyError` at the cap."""
         name = vm_name(job_id)
         try:
-            async with self._cap.slot(name, wait=0):
+            async with self._cap.slot(name, wait=0, busy=RunnerBusyError):
                 await self._spawn_in_slot(
                     script, job_id=job_id, workdir=workdir, max_duration=max_duration
                 )
-        except VmBusyError as e:
+        except RunnerBusyError:
             # No post-create tombstone check runs, so consume it here.
             self._cancelled_during_launch.discard(job_id)
-            raise RunnerBusyError from e
+            raise
 
     async def _spawn_in_slot(
         self,
@@ -478,7 +483,10 @@ class MicroVMTransport(ProcessTransport):
                 if force:
                     await handle.kill(timeout=STOP_TIMEOUT)
                 else:
-                    await handle.stop(timeout=STOP_TIMEOUT)
+                    try:
+                        await handle.stop(timeout=STOP_TIMEOUT)
+                    except StopTimeoutError:
+                        await handle.kill(timeout=STOP_TIMEOUT)
             except SandboxNotFoundError:
                 # A VM still booting is listed by `Sandbox.get` before `stop`
                 # can reach it; treat it as not there yet.

@@ -17,12 +17,17 @@ from typing import TYPE_CHECKING
 import pytest
 
 from runner import control
-from runner.backend import ShellBackend, WorkdirBusyError
+from runner.backend import ShellBackend
 from runner.config import RunnerConfig
-from runner.envstore import EnvBusyError, EnvInstallError, NoLockfileError
+from runner.errors import (
+    EnvBusyError,
+    EnvInstallError,
+    NoLockfileError,
+    TransportError,
+    WorkdirBusyError,
+)
 from runner.models import JobCreate
 from runner.pixi import PIXI_VERSION, lock_hash
-from runner.transport import TransportError
 from runner.transports.slurm_ssh import (
     REASON_PIXI_BOOTSTRAP_FAILED,
     REASON_PROFILE_INVALID,

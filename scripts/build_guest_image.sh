@@ -2,8 +2,8 @@
 # Builds the one microVM guest image (Dockerfile's `guest` stage, which
 # carries both the workflow pixi toolchain and the assistant's baked tool
 # stack under /opt/tools) and saves it as a Docker-loadable tarball at
-# data-exec/guest-image/guest.tar. The agent's tool-call executor, its dry-run
-# job class, and runner's run VMs all boot it.
+# data-exec/guest-image/guest.tar. The exec host boots it for tool calls, dry
+# runs and runs.
 #
 #   build_guest_image.sh [--check]
 set -euo pipefail
@@ -75,7 +75,7 @@ docker buildx build \
 docker save "$build_tag" --output "$tmp_tarball"
 
 # `mktemp` creates the temp file mode 0600, so the tarball would be readable
-# only by the host builder uid. The agent container reads it bind-mounted as a
+# only by the host builder uid. The exec-host container reads it bind-mounted as a
 # non-root `appuser` whose uid differs from the builder's, so it must be
 # world-readable; the image holds no secrets.
 chmod 0644 "$tmp_tarball"

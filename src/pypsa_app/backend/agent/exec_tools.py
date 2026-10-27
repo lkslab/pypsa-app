@@ -21,7 +21,8 @@ from pypsa_app.backend.agent.project_dir import (
 from pypsa_app.backend.agent.project_dir import safe_read_path as _safe_read_path
 from pypsa_app.backend.agent.project_dir import safe_write_path as _safe_write_path
 from pypsa_app.backend.services.agent import turn_actions
-from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
+from runner.errors import ExecutorError
+from runner.percall.executor import ExecResult, JobClass, stage_path
 from runner.percall.files import open_verified as _open_verified
 from runner.percall.models import ExecConfig
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args, render

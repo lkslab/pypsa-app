@@ -5,13 +5,8 @@ import re
 import pytest
 from pydantic import ValidationError
 
-from runner.percall.executor import WriteRefusedError as ExecutorWriteRefusedError
-from runner.percall.policy import (
-    MountPolicy,
-    WriteRefusedError,
-    check_stage,
-    check_write_path,
-)
+from runner.errors import WriteRefusedError
+from runner.percall.policy import MountPolicy, check_stage, check_write_path
 
 
 @pytest.mark.parametrize("field", ["readonly_paths", "writable_paths"])
@@ -33,10 +28,6 @@ def test_policy_paths_are_immutable_tuples_coerced_from_wire_lists() -> None:
 
     assert isinstance(policy.readonly_paths, tuple)
     assert not hasattr(policy.readonly_paths, "append")
-
-
-def test_write_refused_error_is_re_exported_by_the_executor() -> None:
-    assert ExecutorWriteRefusedError is WriteRefusedError
 
 
 def test_policy_forbids_extra_fields() -> None:

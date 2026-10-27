@@ -9,11 +9,8 @@ guarantees (PUBLIC network, the workdir still visible, `pixi` on PATH, no
 baked `/opt/tools` pixi env ahead of PATH. Every test is `kvm`-marked and
 skips on a host without a usable `/dev/kvm` and a guest image (see
 `tests/conftest.py`'s `pytest_runtest_setup`). The dedicated KVM CI job is
-where these run for real. None of this module's own imports touch
-`microsandbox`, so it collects fine even without the `microvm` extra
-installed. Only the `microvm_runtime` fixture (defined in conftest.py)
-imports `runner.percall.vm` lazily, and only once a `kvm`-marked test actually
-runs.
+where these run for real. The `microvm_runtime` fixture is defined in
+conftest.py.
 """
 
 import asyncio
@@ -24,12 +21,8 @@ from pathlib import Path
 import pytest
 
 from runner.control import APP_DIR
-from runner.percall.executor import (
-    ExecResult,
-    VmBusyError,
-    WriteRefusedError,
-    stage_path,
-)
+from runner.errors import VmBusyError, WriteRefusedError
+from runner.percall.executor import ExecResult, stage_path
 from runner.percall.policy import MountPolicy
 from tests.helpers.vm_env import NO_NESTED_EGRESS
 from tests.helpers.waiting import async_wait_for

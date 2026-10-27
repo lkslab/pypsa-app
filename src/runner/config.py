@@ -2,9 +2,8 @@
 
 `RunnerConfig` is a plain `pydantic.BaseModel`: the app builds one from its
 own `Settings` fields (see `compute/adapter.py`'s `runner_config_from_settings`),
-so the library carries no env or YAML loading of its own. Every VM host
-knob (image, sizing, shared caches) lives on `vm`, a `runner.settings.VmSettings`
-instance the app builds from its own `VM_*` env, not duplicated here.
+so the library carries no env or YAML loading of its own. The VM host knobs
+live on the exec host's `runner.exechost.settings.VmSettings`, not here.
 """
 
 from __future__ import annotations
@@ -13,14 +12,12 @@ from pathlib import PurePosixPath
 
 from pydantic import BaseModel, Field, model_validator
 
+from runner.envstore import DEFAULT_INSTALL_TIMEOUT
 from runner.models import (
     Runtime,  # noqa: TC001 pydantic resolves this annotation at runtime
 )
 from runner.pixi import (
     PixiLayout,  # noqa: TC001 pydantic resolves this annotation at runtime
-)
-from runner.settings import (
-    VmSettings,  # noqa: TC001 pydantic resolves this annotation at runtime
 )
 
 DEFAULT_SNAKEMAKE_ARGS: list[str] = ["--cores", "all", "--keep-going"]
@@ -64,23 +61,19 @@ class RunnerConfig(BaseModel):
             "disables the shared cache."
         ),
     )
-    max_vms: int = Field(
-        default=1,
-        ge=1,
-        description="Maximum number of run VMs this backend may hold open at once.",
-    )
-    vm: VmSettings | None = Field(
-        default=None,
+    install_timeout: int = Field(
+        default=DEFAULT_INSTALL_TIMEOUT,
+        ge=60,
         description=(
-            "VM host configuration. Required, with vm.image set, when "
-            "local_runtime is 'microvm'."
+            "Seconds an environment install may take. Callers waiting on "
+            "another install give up 60 seconds after this."
         ),
     )
     pixi: PixiLayout | None = Field(
         default=None,
         description=(
             "Where the pixi package cache and shared environments live. "
-            "Required when local_runtime is 'microvm'."
+            "Filled by the exec host's runner_config for the microvm runtime."
         ),
     )
 
@@ -98,20 +91,5 @@ class RunnerConfig(BaseModel):
                 "cache_dir must be an absolute path "
                 "(or ~-rooted when local_runtime is 'slurm')"
             )
-            raise ValueError(msg)
-        return self
-
-    @model_validator(mode="after")
-    def _require_vm_for_microvm_runtime(self) -> RunnerConfig:
-        if self.local_runtime != "microvm":
-            return self
-        if self.vm is None:
-            msg = "vm is required when local_runtime is 'microvm'"
-            raise ValueError(msg)
-        if self.vm.image is None:
-            msg = "image is required when local_runtime is 'microvm'"
-            raise ValueError(msg)
-        if self.pixi is None:
-            msg = "pixi is required when local_runtime is 'microvm'"
             raise ValueError(msg)
         return self

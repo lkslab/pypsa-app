@@ -109,7 +109,6 @@ def test_crafted_render_reports_each_violation_class(tmp_path: Path) -> None:
     services = render["services"]
     services["api"]["devices"] = ["/dev/kvm:/dev/kvm"]
     services["worker"]["environment"]["VM_IMAGE"] = "x"
-    services["worker"]["environment"]["PIXI_CACHE_DIR"] = "/c"
     services["api"]["environment"]["KVM_GID"] = "1"
     services["worker"]["volumes"] = [
         {"type": "bind", "source": "/r/data/guest-image", "target": "/data/guest-image"}
@@ -130,13 +129,12 @@ def test_crafted_render_reports_each_violation_class(tmp_path: Path) -> None:
     text = "\n".join(lines)
     assert "api: /dev/kvm device" in text
     assert "worker: env VM_IMAGE" in text
-    assert "worker: env PIXI_CACHE_DIR" in text
     assert "api: env KVM_GID" in text
     assert "exec-host: env DATABASE_URL" in text
     assert "exec-host: env EXEC_HOST_URL" in text
     assert "exec-host: volume targeting /etc/pypsa-app" in text
     assert "worker: guest-image volume" in text
-    assert len(lines) == 8
+    assert len(lines) == 7
 
 
 def test_environment_as_list_is_understood(tmp_path: Path) -> None:

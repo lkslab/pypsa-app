@@ -1,16 +1,11 @@
 """Unit tests for `MicroVMTransport`, the microsandbox SDK monkeypatched.
 
-`microvm.py` imports `microsandbox` at module level. The module itself is
-only ever imported once `local_runtime == "microvm"` is selected, deferred
-from `build_backend`, so a top-level import there does not cost a local-mode
-install anything (see the module's own docstring). These tests therefore
-patch the names bound inside `runner.transports.microvm` (`Sandbox`, for
-`list_with`/`get`, and `check_vm_host`) and inside `runner.vmlifecycle`
-(`Sandbox`, `Image`, `prepare_image`, the one module `create_vm`'s
-`Sandbox.create` and `boot_probe` live in), not the `microsandbox` package
-itself. Still gated on `pytest.importorskip("microsandbox")` since it
-exercises real SDK types (`MountConfig`, `SandboxStatus`, `MicrosandboxError`,
-...).
+These tests patch the names bound inside `runner.transports.microvm`
+(`Sandbox`, for `list_with`/`get`, and `check_vm_host`) and inside
+`runner.vmlifecycle` (`Sandbox`, `Image`, `prepare_image`, the one module
+`create_vm`'s `Sandbox.create` and `boot_probe` live in), not the
+`microsandbox` package itself. They exercise real SDK types (`MountConfig`,
+`SandboxStatus`, `MicrosandboxError`, ...).
 
 `FakeSandboxHandle` stands in for both `Sandbox` (the live handle `create`
 and the boot probe return) and `SandboxHandle` (what `get`/`list_with`
@@ -21,19 +16,15 @@ on either one (`status`, `config`, `stop`, `kill`, `destroy`, `detach`,
 
 from __future__ import annotations
 
-import builtins
 import logging
 import os
 import shlex
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
-
-pytest.importorskip("microsandbox")
-
 from microsandbox import (
     HostPermissions,
     MicrosandboxError,
@@ -42,33 +33,36 @@ from microsandbox import (
     SandboxAlreadyExistsError,
     SandboxNotFoundError,
     SandboxStatus,
+    StopTimeoutError,
 )
 
 from runner import control, vmguest, vmlifecycle
-from runner.backend import LaunchError, RunnerBusyError, build_backend
 from runner.config import RunnerConfig
-from runner.settings import VmSettings
+from runner.errors import LaunchError, RunnerBusyError, VmHostError, VmImageError
+from runner.exechost.settings import VmSettings
 from runner.transports import microvm
-from runner.vmhost import VmHostError, VmImageError
 from runner.vmimage import PreparedImage
 from runner.vmlifecycle import VmCap
 
-# A real dir, since `vmguest.cache_mount` creates its host path.
-CACHE = tempfile.mkdtemp(prefix="vm-cache-")
+# A real dir, since `vmguest.cache_mount` creates it and the mounts bind real paths.
+CACHE = os.path.realpath(tempfile.mkdtemp(prefix="vm-cache-"))
 
 WORKDIR = "/work/project"
 JOB_ID = "job-1"
 
 
-def _config(**overrides: object) -> RunnerConfig:
-    """Build a `microvm`-runtime `RunnerConfig`.
+class _Rig(NamedTuple):
+    config: RunnerConfig
+    vm: VmSettings
+    max_vms: int
 
-    `vm_*`-prefixed kwargs (`vm_image`, `vm_pixi_dir`, ...) build the
-    nested `VmSettings`, stripped of that prefix; everything else is a
-    `RunnerConfig` field. Fixed vCPUs/memory rather than host-resolved
-    (`resolved_run_cpus`/`resolved_run_memory_mib` fall back to
-    `host_cpu_count`/`host_memory_mib`, which read Linux-only `/proc` and
-    `os.sched_getaffinity`).
+
+def _rig(**overrides: object) -> _Rig:
+    """Build a `microvm`-runtime `RunnerConfig`, its `VmSettings` and cap size.
+
+    `vm_*` kwargs build the `VmSettings`, `max_vms` sizes the `VmCap`, the rest
+    are `RunnerConfig` fields. vCPUs and memory are fixed because the
+    host-resolved fallbacks read Linux-only `/proc`.
     """
     vm_overrides = {
         key.removeprefix("vm_"): overrides.pop(key)
@@ -80,21 +74,23 @@ def _config(**overrides: object) -> RunnerConfig:
     vm_overrides.setdefault("run_cpus", 2)
     vm_overrides.setdefault("run_memory_mib", 2048)
     overrides.setdefault("local_runtime", "microvm")
-    vm = overrides.setdefault("vm", VmSettings(**vm_overrides))  # type: ignore[arg-type]
-    overrides.setdefault("pixi", vm.pixi_layout)  # type: ignore[attr-defined]
-    return RunnerConfig(**overrides)  # type: ignore[arg-type]
+    max_vms = overrides.pop("max_vms", 1)
+    vm = VmSettings(**vm_overrides)  # type: ignore[arg-type]
+    overrides.setdefault("pixi", vm.pixi_layout)
+    config = RunnerConfig(**overrides)  # type: ignore[arg-type]
+    return _Rig(config, vm, max_vms)  # type: ignore[arg-type]
 
 
-def _new_transport(config: RunnerConfig) -> microvm.MicroVMTransport:
-    """A transport over its own `VmCap` sized from `config.max_vms`, answering busy at once."""
-    return microvm.MicroVMTransport(config, VmCap(config.max_vms, 0.0))
+def _new_transport(rig: _Rig) -> microvm.MicroVMTransport:
+    """A transport over its own `VmCap` sized from `rig.max_vms`, answering busy at once."""
+    return microvm.MicroVMTransport(rig.config, rig.vm, VmCap(rig.max_vms, 0.0))
 
 
 def _started_transport(
-    config: RunnerConfig | None = None,
+    rig: _Rig | None = None,
 ) -> microvm.MicroVMTransport:
     """A transport with `image` already set, skipping the real `start()`."""
-    transport = _new_transport(config or _config())
+    transport = _new_transport(rig or _rig())
     transport.image = PreparedImage(
         ref="pypsa-app-vm:loaded",
         pull_policy=PullPolicy.NEVER,
@@ -332,22 +328,28 @@ def _shadow_root_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
 
 class TestRunVolumes:
     def test_seven_paths_with_every_cache_set(self, tmp_path: Path) -> None:
-        config = _config(
+        rig = _rig(
             cache_dir=f"{CACHE}/shared", vm_download_cache_dir=f"{CACHE}/downloads"
         )
-        volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
+        volumes = microvm.run_volumes(
+            WORKDIR, JOB_ID, rig.config, rig.vm, tmp_path / "shadow"
+        )
         assert len(volumes) == 7
 
     def test_five_paths_without_optional_caches(self, tmp_path: Path) -> None:
-        config = _config()
-        volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
+        rig = _rig()
+        volumes = microvm.run_volumes(
+            WORKDIR, JOB_ID, rig.config, rig.vm, tmp_path / "shadow"
+        )
         assert len(volumes) == 5
 
     def test_env_store_is_read_only_with_exec_and_the_package_cache_is_absent(
         self, tmp_path: Path
     ) -> None:
-        config = _config()
-        volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
+        rig = _rig()
+        volumes = microvm.run_volumes(
+            WORKDIR, JOB_ID, rig.config, rig.vm, tmp_path / "shadow"
+        )
         envs = volumes[f"{CACHE}/pixi/envs"]
         assert envs.bind == f"{CACHE}/pixi/envs"
         assert envs.readonly is True
@@ -357,18 +359,22 @@ class TestRunVolumes:
     def test_every_entry_is_bind_mirror_with_no_override_uid(
         self, tmp_path: Path
     ) -> None:
-        config = _config(
+        rig = _rig(
             cache_dir=f"{CACHE}/shared", vm_download_cache_dir=f"{CACHE}/downloads"
         )
-        volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
+        volumes = microvm.run_volumes(
+            WORKDIR, JOB_ID, rig.config, rig.vm, tmp_path / "shadow"
+        )
         for mount in volumes.values():
             assert mount.kind == MountKind.BIND
             assert mount.host_permissions == HostPermissions.MIRROR
             assert mount.override_uid is None
 
     def test_git_dir_is_read_only(self, tmp_path: Path) -> None:
-        config = _config()
-        volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
+        rig = _rig()
+        volumes = microvm.run_volumes(
+            WORKDIR, JOB_ID, rig.config, rig.vm, tmp_path / "shadow"
+        )
         git_mount = volumes[f"{WORKDIR}/.git"]
         assert git_mount.readonly is True
         assert git_mount.noexec is True
@@ -383,19 +389,39 @@ class TestRunVolumes:
         path, which is what makes it the one path under `.pypsa-app` a write
         actually persists through.
         """
-        config = _config()
+        rig = _rig()
         shadow_root = tmp_path / "shadow"
-        volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, shadow_root)
+        volumes = microvm.run_volumes(WORKDIR, JOB_ID, rig.config, rig.vm, shadow_root)
         app_dir_key = f"{WORKDIR}/{control.APP_DIR}"
         control_key = str(control.control_dir(WORKDIR, JOB_ID))
         assert volumes[app_dir_key].bind == str(shadow_root / "app_dir")
         assert volumes[control_key].bind == control_key
 
+    def test_control_dir_binds_the_real_path_through_a_symlinked_workdir(
+        self, tmp_path: Path
+    ) -> None:
+        real = tmp_path / "real"
+        real.mkdir()
+        link = tmp_path / "link"
+        link.symlink_to(real)
+        workdir = str(link / "project")
+        (real / "project").mkdir()
+        rig = _rig()
+
+        volumes = microvm.run_volumes(
+            workdir, JOB_ID, rig.config, rig.vm, tmp_path / "shadow"
+        )
+
+        control_key = str(control.control_dir(workdir, JOB_ID))
+        assert volumes[control_key].bind == os.path.realpath(control_key)
+        assert volumes[control_key].bind.startswith(str(real.resolve()))
+        assert volumes[workdir].bind == str((real / "project").resolve())
+
 
 class TestRunEnv:
     def test_exactly_four_guest_keys(self) -> None:
-        config = _config(vm_pixi_dir=f"{CACHE}/pixi")
-        env = microvm.run_env(config)
+        rig = _rig(vm_pixi_dir=f"{CACHE}/pixi")
+        env = microvm.run_env(rig.vm)
         assert env == {
             "HOME": vmguest.GUEST_HOME,
             "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -404,11 +430,11 @@ class TestRunEnv:
         }
 
     def test_vm_env_added_but_never_overrides_guest_keys(self) -> None:
-        config = _config(
+        rig = _rig(
             vm_pixi_dir=f"{CACHE}/pixi",
             vm_run_env={"GRB_LICENSE_FILE": "/lic", "PATH": "/evil"},
         )
-        env = microvm.run_env(config)
+        env = microvm.run_env(rig.vm)
         assert env["GRB_LICENSE_FILE"] == "/lic"
         assert len(env) == 5
         assert env["PATH"] == "/usr/local/bin:/usr/bin:/bin"
@@ -500,8 +526,8 @@ class TestSpawnDetached:
         self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path
     ) -> None:
         del fake_image
-        config = _config(max_vms=1)
-        transport = _started_transport(config)
+        rig = _rig(max_vms=1)
+        transport = _started_transport(rig)
         fake_sandbox.handles["run-other"] = FakeSandboxHandle(
             fake_sandbox,
             name="run-other",
@@ -524,7 +550,7 @@ class TestSpawnDetached:
         raise `RunnerBusyError` instead of succeeding as a no-op.
         """
         del fake_image
-        transport = _started_transport(_config(max_vms=1))
+        transport = _started_transport(_rig(max_vms=1))
         name = microvm.vm_name(JOB_ID)
         fake_sandbox.handles[name] = FakeSandboxHandle(
             fake_sandbox,
@@ -545,7 +571,7 @@ class TestSpawnDetached:
         self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path
     ) -> None:
         del fake_image
-        transport = _started_transport(_config(max_vms=1))
+        transport = _started_transport(_rig(max_vms=1))
         name = microvm.vm_name(JOB_ID)
         stale = FakeSandboxHandle(
             fake_sandbox,
@@ -678,7 +704,7 @@ class TestIsAlive:
         self, fake_sandbox: FakeSandboxSDK, tmp_path: Path
     ) -> None:
         del fake_sandbox
-        transport = _started_transport(_config(launch_timeout=1000.0))
+        transport = _started_transport(_rig(launch_timeout=1000.0))
         workdir = str(tmp_path)
         script = Path(control.control_file(workdir, JOB_ID, control.RUN_SCRIPT))
         script.parent.mkdir(parents=True)
@@ -695,7 +721,7 @@ class TestProbe:
     ) -> None:
         monkeypatch.setattr(microvm, "kvm_available", lambda: True)
 
-        assert await _new_transport(_config()).probe() is None
+        assert await _new_transport(_rig()).probe() is None
 
     async def test_names_the_missing_kvm_otherwise(
         self, monkeypatch: pytest.MonkeyPatch
@@ -703,8 +729,7 @@ class TestProbe:
         monkeypatch.setattr(microvm, "kvm_available", lambda: False)
 
         assert (
-            await _new_transport(_config()).probe()
-            == "KVM is not available on this host"
+            await _new_transport(_rig()).probe() == "KVM is not available on this host"
         )
 
 
@@ -736,6 +761,27 @@ class TestTerminate:
         assert result is True
         assert handle.stop_calls == 1
         assert handle.kill_calls == 0
+
+    async def test_default_escalates_to_kill_when_stop_times_out(
+        self, fake_sandbox: FakeSandboxSDK
+    ) -> None:
+        transport = _started_transport()
+        name = microvm.vm_name(JOB_ID)
+        handle = FakeSandboxHandle(
+            fake_sandbox, name=name, status=SandboxStatus.RUNNING
+        )
+
+        async def stop(timeout: float | None = None) -> None:  # noqa: ASYNC109 matches the real SDK's signature
+            del timeout
+            handle.stop_calls += 1
+            raise StopTimeoutError(name)
+
+        handle.stop = stop  # type: ignore[method-assign]
+        fake_sandbox.handles[name] = handle
+
+        assert await transport.terminate(JOB_ID, WORKDIR) is True
+        assert handle.stop_calls == 1
+        assert handle.kill_calls == 1
 
     async def test_false_when_not_found(self, fake_sandbox: FakeSandboxSDK) -> None:
         del fake_sandbox
@@ -893,8 +939,8 @@ class TestCancelDuringLaunch:
         keeps losing the race to `max_vms` would leak the set entry forever.
         """
         del fake_image
-        config = _config(max_vms=1)
-        transport = _started_transport(config)
+        rig = _rig(max_vms=1)
+        transport = _started_transport(rig)
         fake_sandbox.handles["run-other"] = FakeSandboxHandle(
             fake_sandbox,
             name="run-other",
@@ -930,7 +976,7 @@ class TestCancelDuringLaunch:
             status=SandboxStatus.RUNNING,
             labels={microvm.LABEL_KIND: "call"},
         )
-        transport = _started_transport(_config(max_vms=1))
+        transport = _started_transport(_rig(max_vms=1))
 
         with pytest.raises(RunnerBusyError):
             await transport.spawn_detached(
@@ -1052,7 +1098,7 @@ class TestStartRefusals:
             raise VmHostError(msg)
 
         monkeypatch.setattr(microvm, "check_vm_host", _raise)
-        transport = _new_transport(_config())
+        transport = _new_transport(_rig())
 
         with pytest.raises(VmHostError, match="KVM device"):
             await transport.start()
@@ -1065,7 +1111,7 @@ class TestStartRefusals:
             raise VmHostError(msg)
 
         monkeypatch.setattr(microvm, "check_vm_host", _raise)
-        transport = _new_transport(_config())
+        transport = _new_transport(_rig())
 
         with pytest.raises(VmHostError, match="kernel"):
             await transport.start()
@@ -1079,7 +1125,7 @@ class TestStartRefusals:
             raise VmImageError(msg)
 
         monkeypatch.setattr(vmlifecycle, "prepare_image", _raise)
-        transport = _new_transport(_config(vm_image="runner:loaded"))
+        transport = _new_transport(_rig(vm_image="runner:loaded"))
 
         with pytest.raises(VmImageError, match="could not be loaded"):
             await transport.start()
@@ -1089,7 +1135,7 @@ class TestStartRefusals:
     ) -> None:
         del fake_image
         fake_sandbox.create_error = MicrosandboxError
-        transport = _new_transport(_config(vm_image="runner:loaded"))
+        transport = _new_transport(_rig(vm_image="runner:loaded"))
 
         with pytest.raises(
             VmImageError,
@@ -1118,7 +1164,7 @@ class TestStartSweep:
             },
         )
         fake_sandbox.handles[name] = handle
-        transport = _new_transport(_config())
+        transport = _new_transport(_rig())
 
         await transport.start()
 
@@ -1143,11 +1189,42 @@ class TestStartSweep:
             },
         )
         fake_sandbox.handles[name] = handle
-        transport = _new_transport(_config())
+        transport = _new_transport(_rig())
 
         await transport.start()
 
         assert handle.stop_calls == 1
+        assert handle.destroy_calls == 1
+        assert name not in fake_sandbox.handles
+
+    async def test_destroys_an_orphan_whose_stop_times_out(
+        self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path
+    ) -> None:
+        del fake_image
+        workdir = tmp_path / "work"
+        workdir.mkdir()
+        name = "run-orphan"
+        handle = FakeSandboxHandle(
+            fake_sandbox,
+            name=name,
+            status=SandboxStatus.RUNNING,
+            labels={
+                microvm.LABEL_KIND: "run",
+                microvm.LABEL_JOB: "orphan",
+                microvm.LABEL_WORKDIR: str(workdir),
+            },
+        )
+
+        async def stop(timeout: float | None = None) -> None:  # noqa: ASYNC109 matches the real SDK's signature
+            del timeout
+            raise StopTimeoutError(name)
+
+        handle.stop = stop  # type: ignore[method-assign]
+        fake_sandbox.handles[name] = handle
+        transport = _new_transport(_rig())
+
+        await transport.start()
+
         assert handle.destroy_calls == 1
         assert name not in fake_sandbox.handles
 
@@ -1172,7 +1249,7 @@ class TestStartSweep:
             },
         )
         fake_sandbox.handles[name] = handle
-        transport = _new_transport(_config())
+        transport = _new_transport(_rig())
 
         await transport.start()
 
@@ -1202,7 +1279,7 @@ class TestStartSweep:
             workdir=str(workdir),
         )
         fake_sandbox.handles[name] = handle
-        transport = _new_transport(_config())
+        transport = _new_transport(_rig())
 
         await transport.start()
 
@@ -1214,7 +1291,7 @@ class TestStartSweep:
         self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage
     ) -> None:
         del fake_sandbox, fake_image
-        transport = _new_transport(_config())
+        transport = _new_transport(_rig())
 
         await transport.start()
 
@@ -1239,7 +1316,7 @@ class TestPagination:
                 status=SandboxStatus.STOPPED,
                 labels={microvm.LABEL_KIND: "run"},
             )
-        transport = _new_transport(_config())
+        transport = _new_transport(_rig())
 
         await transport.start()
 
@@ -1268,38 +1345,9 @@ class TestPagination:
                 status=SandboxStatus.RUNNING,
                 labels={microvm.LABEL_KIND: "run"},
             )
-        transport = _started_transport(_config(max_vms=3))
+        transport = _started_transport(_rig(max_vms=3))
 
         with pytest.raises(RunnerBusyError):
             await transport.spawn_detached(
                 str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
             )
-
-
-# --- build_backend ---------------------------------------------------------------
-
-
-class TestBuildBackend:
-    def test_missing_microsandbox_raises_launch_error(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """`build_backend`'s deferred `runner.transports.microvm`
-        import failing (the `sandbox` extra not installed) must surface as
-        the same `LaunchError` vocabulary as every other launch failure, not
-        a raw `ModuleNotFoundError`.
-        """
-        real_import = builtins.__import__
-
-        def _fake_import(name: str, *args: Any, **kwargs: Any) -> Any:
-            if name == "runner.transports.microvm":
-                raise ModuleNotFoundError(name)
-            return real_import(name, *args, **kwargs)
-
-        monkeypatch.setattr(builtins, "__import__", _fake_import)
-
-        with pytest.raises(LaunchError, match="microsandbox is not installed"):
-            build_backend(_config(), VmCap(1, 0.0))
-
-    def test_microvm_without_a_cap_raises_launch_error(self) -> None:
-        with pytest.raises(LaunchError, match="a VmCap is required"):
-            build_backend(_config())

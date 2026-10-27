@@ -1,15 +1,12 @@
 """Generate .env.example and markdown docs from Pydantic settings.
 
-Renders three settings classes: the app's own `Settings` (grouped by its
-per-field `category`), `runner.settings.VmSettings` under one `VM host`
-heading with `VM_<FIELD>` names, and `runner.exechost.settings.ExecHostSettings`
-under one `Exec host` heading with `EXEC_HOST_<FIELD>` names (`EXEC_RUNTIME`
-for `runtime`). The last two sections
-render every line commented, since each configures a separate process (or, for
-`VmSettings`, a surface set through compose's own `environment:` blocks rather
-than a dotenv file), not the app's own env file. An exec-host variable the app section
-already renders (`EXEC_RUNTIME`, `EXEC_HOST_SECRET`, which must match the exec
-host's own) is not repeated.
+Renders three settings classes: the app's own `Settings`, then the exec host's
+`VmSettings` (`VM_<FIELD>` names) and `ExecHostSettings` (`EXEC_HOST_<FIELD>`
+names, `EXEC_RUNTIME` for `runtime`), both from `runner.exechost.settings`.
+Rows group under each field's `category`. The exec host's sections render
+commented, since compose's `environment:` blocks set them, not the app's dotenv
+file. Variables the app section already renders (`EXEC_RUNTIME`,
+`EXEC_HOST_SECRET`) are not repeated.
 """
 
 import logging
@@ -21,14 +18,10 @@ from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
-from runner.exechost.settings import ExecHostSettings
-from runner.settings import VmSettings
+from runner.exechost.settings import ExecHostSettings, VmSettings
 
 ROOT = Path(__file__).parent.parent
 logger = logging.getLogger(__name__)
-
-VM_HEADING = "VM host"
-EXEC_HOST_HEADING = "Exec host"
 
 # Fields rendered uncommented with this fixed value instead of the code
 # default, so the generated env example actually boots server mode.
@@ -83,21 +76,20 @@ def grouped_fields() -> dict[str, list[tuple[str, FieldInfo]]]:
     return groups
 
 
-def exec_host_fields() -> list[tuple[str, FieldInfo]]:
-    """ExecHostSettings fields as (env name, field), minus `Settings` ones."""
-    fields = []
+def exec_host_process_fields() -> dict[str, list[tuple[str, FieldInfo]]]:
+    """The exec host's fields as (env name, field), grouped by `category`.
+
+    `VmSettings` first, then `ExecHostSettings` minus the fields `Settings`
+    already renders.
+    """
+    groups: dict[str, list[tuple[str, FieldInfo]]] = defaultdict(list)
+    for name, field in VmSettings.model_fields.items():
+        groups[get_extra(field, "category")].append((f"VM_{name.upper()}", field))
     for name, field in ExecHostSettings.model_fields.items():
         env_name = "EXEC_RUNTIME" if name == "runtime" else f"EXEC_HOST_{name.upper()}"
         if env_name.lower() not in Settings.model_fields:
-            fields.append((env_name, field))
-    return fields
-
-
-def vm_fields() -> list[tuple[str, FieldInfo]]:
-    """VmSettings fields as (env name, field), VM_-prefixed."""
-    return [
-        (f"VM_{name.upper()}", field) for name, field in VmSettings.model_fields.items()
-    ]
+            groups[get_extra(field, "category")].append((env_name, field))
+    return groups
 
 
 def render_env_field(
@@ -148,10 +140,7 @@ def generate_env() -> str:
         for name, field in fields:
             render_env_field(lines, name.upper(), field, force_commented=False)
 
-    for heading, fields in (
-        (VM_HEADING, vm_fields()),
-        (EXEC_HOST_HEADING, exec_host_fields()),
-    ):
+    for heading, fields in exec_host_process_fields().items():
         lines += [f"# {heading}", "# " + "-" * len(heading), ""]
         for env_name, field in fields:
             render_env_field(lines, env_name, field, force_commented=True)
@@ -167,9 +156,8 @@ def generate_docs() -> str:
         "",
         (
             "The Mode column reads `both` or `server` for the app's own settings "
-            "(read from the app's own env file); `vm` marks a variable read "
-            "directly by `runner.settings.VmSettings` (`VM_` prefix), shared by "
-            "the exec host; `exec-host` "
+            "(read from the app's own env file); `vm` marks a variable that "
+            "only the exec host reads (`VM_` prefix); `exec-host` "
             "marks a variable read by the separate exec host process "
             "(`EXEC_HOST_` prefix), which alone runs jobs and tool calls. "
             "Neither is set through the app's own env file."
@@ -187,14 +175,14 @@ def generate_docs() -> str:
         ]
         lines += render_doc_section(cat, rows)
 
-    lines += render_doc_section(
-        VM_HEADING,
-        [(env_name, field, "vm") for env_name, field in vm_fields()],
-    )
-    lines += render_doc_section(
-        EXEC_HOST_HEADING,
-        [(env_name, field, "exec-host") for env_name, field in exec_host_fields()],
-    )
+    for heading, fields in exec_host_process_fields().items():
+        lines += render_doc_section(
+            heading,
+            [
+                (env_name, field, "vm" if env_name.startswith("VM_") else "exec-host")
+                for env_name, field in fields
+            ],
+        )
     return "\n".join(lines)
 
 

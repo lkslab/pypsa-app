@@ -2,7 +2,7 @@
 
 Environment variables for PyPSA App.
 
-The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable read directly by `runner.settings.VmSettings` (`VM_` prefix), shared by the exec host; `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls. Neither is set through the app's own env file.
+The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable that only the exec host reads (`VM_` prefix); `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls. Neither is set through the app's own env file.
 
 ## Application
 
@@ -141,7 +141,6 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 |----------|-------------|---------|------|
 | `VM_IMAGE` | Guest image booted for every microvm job class - a snakemake dry-run, a real run, and the assistant's tool-call VM - a tarball path or a registry reference. Required wherever a microvm runtime boots any of them. | - | vm |
 | `VM_PIXI_DIR` | Absolute path to the pixi directory: `cache` holds the package cache shared across every VM, `envs` the one installed environment per lock hash. Required wherever a microvm runtime is configured. | - | vm |
-| `VM_PIXI_CACHE_DIR` | Deprecated, use VM_PIXI_DIR. | - | vm |
 | `VM_INSTALL_CPUS` | vCPUs allotted to each environment install VM. | `2` | vm |
 | `VM_INSTALL_MEMORY_MIB` | Memory in MiB allotted to each environment install VM. | `4096` | vm |
 | `VM_INSTALL_ROOTFS_MIB` | Root filesystem size in MiB for each environment install VM. | `2048` | vm |

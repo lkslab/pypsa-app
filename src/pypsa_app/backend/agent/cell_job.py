@@ -14,9 +14,9 @@ from pypsa_app.backend.agent.deps import JobRef, JobSignals, wait_for
 from pypsa_app.backend.services.reports.cell_runs import begin_cell_run
 from pypsa_app.backend.services.reports.run_sink import CellRunSink
 from pypsa_app.backend.settings import settings
+from runner.errors import ExecutorError
 from runner.percall.cell_events import CellResult, CellRunEnd, CellStarted
 from runner.percall.cell_run import CellRunRequest, run_cells
-from runner.percall.executor import ExecutorError
 from runner.percall.runtime import ExecRuntime
 
 logger = logging.getLogger(__name__)

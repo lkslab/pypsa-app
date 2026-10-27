@@ -11,14 +11,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from runner import envstore
-from runner.envstore import (
-    DisabledEnvs,
-    EnvBusyError,
-    EnvInstallError,
-    EnvStore,
-    NoLockfileError,
-)
-from runner.percall.executor import ExecResult, ExecutorError, LocalExecutor
+from runner.envstore import DisabledEnvs, EnvStore
+from runner.errors import EnvBusyError, EnvInstallError, ExecutorError, NoLockfileError
+from runner.percall.executor import ExecResult, LocalExecutor
 from runner.pixi import ENV_READY_FILE, REASON_NO_LOCKFILE, PixiLayout, lock_hash
 from tests.runner.fakes import write_fake_pixi
 

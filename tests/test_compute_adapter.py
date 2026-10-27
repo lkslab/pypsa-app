@@ -32,15 +32,22 @@ from pypsa_app.backend.services.runs.compute.adapter import (
 )
 from pypsa_app.backend.settings import Settings
 from runner import control
-from runner.backend import RunnerBusyError, ShellBackend
+from runner.backend import ShellBackend
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
-from runner.envstore import EnvBusyError, EnvInstallError, NoLockfileError
+from runner.errors import (
+    EnvBusyError,
+    EnvInstallError,
+    NoLockfileError,
+    RunnerBusyError,
+    TransportError,
+    VmHostError,
+    VmImageError,
+)
 from runner.exechost.client import ExecHostClient
 from runner.exechost.wire import ErrorBody
 from runner.models import JobCreate
-from runner.transport import CommandResult, TransportError
+from runner.transport import CommandResult
 from runner.transports.slurm_ssh import ProfileError
-from runner.vmhost import VmHostError, VmImageError
 from tests.runner.fakes import FakeTransport
 
 WORKDIR = "/work/project"
@@ -241,7 +248,7 @@ def test_runner_config_from_settings_maps_the_local_fields() -> None:
 
     assert config.local_runtime == "unsafe-process"
     assert config.pixi_path == "/usr/bin/pixi"
-    assert config.vm is None
+    assert not hasattr(config, "vm")
     assert config.cache_dir is not None
     assert config.default_snakemake_args == DEFAULT_SNAKEMAKE_ARGS
 
