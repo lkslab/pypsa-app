@@ -68,7 +68,7 @@ def test_agent_llm_connection(
 def test_agent_decision_connection(
     body: AgentDecisionTestRequest,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
+    admin: Annotated[User, Depends(require_admin)],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentDecisionTestResult:
     """Post one question to the decision endpoint without saving anything."""
     return settings_service.test_llm_decision(db, body)
