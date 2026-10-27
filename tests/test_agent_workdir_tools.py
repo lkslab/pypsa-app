@@ -40,13 +40,8 @@ from pypsa_app.backend.services.agent.results import (
 )
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
-from runner.envstore import EnvInstallError
-from runner.percall.executor import (
-    ExecResult,
-    LocalExecutor,
-    VmBusyError,
-    WriteRefusedError,
-)
+from runner.errors import EnvInstallError, VmBusyError, WriteRefusedError
+from runner.percall.executor import ExecResult, LocalExecutor
 from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
 from tests.helpers.agent import (

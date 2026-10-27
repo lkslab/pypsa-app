@@ -14,8 +14,7 @@ from pathlib import Path
 import pytest
 
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
-from runner.exechost.settings import ExecHostSettings
-from runner.settings import VmSettings
+from runner.exechost.settings import ExecHostSettings, VmSettings
 from scripts.generate_settings_docs import generate_docs, generate_env
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

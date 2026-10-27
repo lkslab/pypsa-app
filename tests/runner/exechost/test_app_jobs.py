@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from runner import control
-from runner.backend import RunnerBusyError
-from runner.transport import CommandResult, TransportError
+from runner.errors import RunnerBusyError, TransportError, VmBusyError, VmStartError
+from runner.exechost.wire import ERROR_STATUS, ErrorBody, error_body, exception_for
+from runner.transport import CommandResult
 from tests.runner.exechost.helpers import SpawningTransport, backend, client, workdir
 
 if TYPE_CHECKING:
@@ -98,9 +99,6 @@ async def test_runner_busy_is_503(tmp_path: Path) -> None:
 
 
 def test_error_body_round_trips_through_exception_for() -> None:
-    from runner.exechost.wire import ErrorBody, error_body, exception_for
-    from runner.percall.executor import VmStartError
-
     mapped = error_body(VmStartError("boom"))
     assert mapped is not None
     status, body = mapped
@@ -124,3 +122,21 @@ async def test_health_reports_a_degraded_transport(tmp_path: Path) -> None:
     assert body["status"] == "degraded"
     assert body["transport"] is False
     assert body["detail"] == "KVM is not available on this host"
+
+
+def test_error_body_maps_both_busy_errors_to_503() -> None:
+    runner_busy = error_body(RunnerBusyError())
+    vm_busy = error_body(VmBusyError("x"))
+
+    assert runner_busy is not None
+    assert runner_busy[0] == 503
+    assert runner_busy[1].error == "RunnerBusyError"
+    assert vm_busy is not None
+    assert vm_busy[0] == 503
+    assert vm_busy[1].error == "VmBusyError"
+
+
+def test_exception_for_rebuilds_every_table_class() -> None:
+    for cls in ERROR_STATUS:
+        rebuilt = exception_for(ErrorBody(error=cls.__name__, detail="d"))
+        assert type(rebuilt) is cls

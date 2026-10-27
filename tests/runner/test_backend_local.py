@@ -18,14 +18,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from runner import control
-from runner.backend import (
-    REASON_NEVER_STARTED,
-    LaunchError,
-    ShellBackend,
-    WorkdirBusyError,
-)
+from runner.backend import REASON_NEVER_STARTED, ShellBackend
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
+from runner.errors import LaunchError, WorkdirBusyError
 from runner.events import JobStarted, WorkflowStarted, parse_events
 from runner.models import JobCreate
 from runner.percall.executor import LocalExecutor
@@ -465,7 +461,7 @@ class TestStatusAndTail:
     async def test_missing_job_raises_not_found(
         self, workdir: Path, pixi_dir: Path
     ) -> None:
-        from runner.backend import JobNotFoundError
+        from runner.errors import JobNotFoundError
 
         pixi = write_fake_pixi(pixi_dir)
         backend = _backend(pixi)

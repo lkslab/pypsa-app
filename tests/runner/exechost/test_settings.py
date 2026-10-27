@@ -5,9 +5,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from runner.exechost.settings import ExecHostSettings
+from runner.exechost.settings import ExecHostSettings, VmSettings
 from runner.pixi import PixiLayout
-from runner.settings import VmSettings
 
 SECRET = "s3cret-s3cret-s3cret"
 
@@ -52,8 +51,8 @@ def test_runner_config_derives_cache_dir_from_projects_root() -> None:
 
     assert config.cache_dir == "/work/.snakemake-cache"
     assert config.local_runtime == "unsafe-process"
-    assert config.max_vms == 4
-    assert config.vm is None
+    assert not hasattr(config, "vm")
+    assert not hasattr(config, "max_vms")
     assert config.default_snakemake_args == ["--cores", "all", "--keep-going"]
 
 
@@ -65,13 +64,12 @@ def test_runner_config_prefers_the_vm_cache_dir() -> None:
     assert config.cache_dir == "/cache"
 
 
-def test_runner_config_carries_vm_only_under_microvm() -> None:
-    settings = ExecHostSettings(
-        secret=SECRET, projects_root="/work", EXEC_RUNTIME="microvm"
-    )
-    vm = VmSettings(image="img", pixi_dir="/pixi")
+def test_runner_config_carries_the_vm_install_timeout() -> None:
+    settings = ExecHostSettings(secret=SECRET, projects_root="/work")
 
-    assert settings.runner_config(vm).vm == vm
+    config = settings.runner_config(VmSettings(install_timeout=900))
+
+    assert config.install_timeout == 900
 
 
 def test_runner_config_derives_the_pixi_layout_beneath_the_projects_root() -> None:

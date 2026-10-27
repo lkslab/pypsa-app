@@ -31,8 +31,10 @@ from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.record import write_network_record
 from pypsa_app.worker.loop import Worker
-from runner.settings import VmSettings
+from runner.exechost.settings import VmSettings
+from runner.percall.vm import MicroVMRuntime
 from runner.vmhost import kvm_available
+from runner.vmlifecycle import VmCap
 from tests.helpers.settings import repatch_runs_enabled, settings_override
 
 # Shared workdir-store fixtures (workdir tests).
@@ -260,18 +262,13 @@ def _no_otel_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
 def _no_developer_dotenv():
     """Settings() built inside tests must not read a developer .env.
 
-    The env_file is disabled on the classes, so every construction resolves
+    The env_file is disabled on the class, so every construction resolves
     from explicit kwargs and the env vars a test sets, nothing else.
-    `VmSettings` reads the same .env, including inside Settings' validators,
-    so it is disabled alongside.
     """
     previous = settings_module.Settings.model_config.get("env_file")
-    vm_previous = VmSettings.model_config.get("env_file")
     settings_module.Settings.model_config["env_file"] = None
-    VmSettings.model_config["env_file"] = None
     yield
     settings_module.Settings.model_config["env_file"] = previous
-    VmSettings.model_config["env_file"] = vm_previous
 
 
 def _engine_params() -> list:
@@ -543,17 +540,12 @@ async def microvm_runtime(
 ):
     """A started `MicroVMRuntime`, shared by the whole `kvm` session.
 
-    Imports `runner.percall.vm` lazily so collecting this fixture never requires
-    the `microvm` extra outside a `kvm`-marked test actually requesting it.
     `loop_scope="session"` keeps it on the same event loop as the tests in
     `tests/runner/test_percall_vm_executor.py` (which pins the same scope via its
     own `pytestmark`); pytest-asyncio's default function-scoped loop would
     otherwise tear down between tests while this session-scoped fixture (and
     the VMs/locks it holds) is still alive.
     """
-    from runner.percall.vm import MicroVMRuntime
-    from runner.vmlifecycle import VmCap
-
     pixi_dir = tmp_path_factory.mktemp("pixi")
     vm = VmSettings(
         tool_cpus=1,

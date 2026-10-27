@@ -12,7 +12,8 @@ import time
 from pathlib import Path
 
 from runner import control
-from runner.transport import CommandResult, Transport, TransportError
+from runner.errors import TransportError
+from runner.transport import CommandResult, Transport
 
 
 class ProcessTransport(Transport):

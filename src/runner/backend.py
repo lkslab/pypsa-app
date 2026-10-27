@@ -17,14 +17,18 @@ from typing import TYPE_CHECKING
 from runner import control
 from runner.caching import storage_prefix_path
 from runner.envstore import EnvStore
+from runner.errors import (
+    JobNotFoundError,
+    LaunchError,
+    LocalRunsDisabledError,
+    WorkdirBusyError,
+)
 from runner.git import hardened_prefix
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.percall.executor import LocalExecutor
 from runner.plugin import plugin_files
-from runner.settings import VmSettings
 from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.transports.process import ProcessTransport
-from runner.vmhost import host_memory_mib
 from runner.wrapper import build_wrapper_script
 
 if TYPE_CHECKING:
@@ -33,7 +37,6 @@ if TYPE_CHECKING:
     from runner.envstore import EnvRef, EnvSurface
     from runner.models import JobCreate, JobState
     from runner.transport import Transport
-    from runner.vmlifecycle import VmCap
 
 logger = logging.getLogger(__name__)
 
@@ -45,56 +48,6 @@ _POLL_INTERVAL = 0.5
 HEARTBEAT_STALE = 60.0
 REASON_NEVER_STARTED = "controller never started"
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
-
-
-class JobNotFoundError(LookupError):
-    """No control directory exists for this job id in this workdir."""
-
-
-class LaunchError(RuntimeError):
-    """A run failed to launch, or its workdir is not a git checkout."""
-
-
-class LocalRunsDisabledError(RuntimeError):
-    """`local_runtime` is `disabled`.
-
-    Runs are refused outright rather than launched unconfined.
-    """
-
-
-class WorkdirBusyError(RuntimeError):
-    """Another job's control directory in the same workdir is `running` or `queued`.
-
-    One workdir is one git checkout, so `create` refuses a second concurrent run.
-    """
-
-
-class RunnerBusyError(RuntimeError):
-    """Every run VM slot this backend is configured for is already held.
-
-    Raised by the microVM transport when `max_vms` VMs are already
-    live. `services/runs/compute/adapter.py` maps it to `BackendBusyError`
-    (503) so the run flow's `launch` keeps polling `create` until a slot
-    frees.
-    """
-
-    def __init__(
-        self, message: str = "All run VM slots on this backend are busy"
-    ) -> None:
-        super().__init__(message)
-
-
-def _vm_settings(config: RunnerConfig) -> VmSettings | None:
-    """`config.vm` under the `microvm` runtime, `None` for every other
-    runtime. Mirrors `transports.microvm._vm_settings`'s narrowing without
-    that module's eager `microsandbox` import, which `build_backend` below
-    defers until `microvm` is actually selected."""
-    if config.local_runtime != "microvm":
-        return None
-    if config.vm is None:  # pragma: no cover, RunnerConfig enforces this
-        msg = "vm settings are required for the microvm runtime"
-        raise LaunchError(msg)
-    return config.vm
 
 
 class ShellBackend:
@@ -462,13 +415,12 @@ class ShellBackend:
 
         `image_digest` and `kvm_available` come from the transport, `None`
         for every transport but the microVM one. `vm_cpus`, `vm_memory_mib`,
-        `max_vms` and `host_memory_mib` are only filled when `local_runtime`
-        is `microvm`. Every other runtime leaves them `None`.
+        `max_vms` and `host_memory_mib` come from the transport's `vm_sizing`,
+        `None` for every transport that has none.
         """
         detail = await self._transport.probe()
         transport_ok = detail is None
-        is_microvm = self._config.local_runtime == "microvm"
-        vm = _vm_settings(self._config)
+        sizing = self._transport.vm_sizing()
         return HealthResponse(
             status="ok" if transport_ok else "degraded",
             transport=transport_ok,
@@ -476,51 +428,26 @@ class ShellBackend:
             detail=detail,
             image_digest=self._transport.image_digest,
             kvm_available=self._transport.kvm_available,
-            vm_cpus=vm.resolved_run_cpus if vm is not None else None,
-            vm_memory_mib=(
-                vm.resolved_run_memory_mib(self._config.max_vms)
-                if vm is not None
-                else None
-            ),
-            max_vms=self._config.max_vms if is_microvm else None,
-            host_memory_mib=host_memory_mib() if is_microvm else None,
+            vm_cpus=sizing.cpus if sizing else None,
+            vm_memory_mib=sizing.memory_mib if sizing else None,
+            max_vms=sizing.max_vms if sizing else None,
+            host_memory_mib=sizing.host_memory_mib if sizing else None,
         )
 
 
-def build_backend(
-    config: RunnerConfig,
-    cap: VmCap | None = None,
-    envs: EnvSurface | None = None,
-) -> ShellBackend:
-    """Build the `ShellBackend` for `config.local_runtime`.
+def build_backend(config: RunnerConfig, envs: EnvSurface | None = None) -> ShellBackend:
+    """Build the `ShellBackend` for an in-process `config.local_runtime`.
 
-    `microvm` needs `cap` and `envs`. Under `unsafe-process` a missing `envs`
+    `slurm` and `microvm` runs need a caller-built transport, the exec host
+    assembles the microvm one. Under `unsafe-process` a missing `envs`
     becomes an `EnvStore` over `config.pixi` when that is set.
     """
-    transport: Transport
-    if config.local_runtime == "slurm":
-        msg = "slurm runs need a SlurmSshTransport"
+    if config.local_runtime in ("slurm", "microvm"):
+        msg = f"{config.local_runtime} runs need a caller-built transport"
         raise LaunchError(msg)
-    if config.local_runtime == "microvm":
-        try:
-            from runner.transports.microvm import (  # noqa: PLC0415
-                MicroVMTransport,
-            )
-        except ModuleNotFoundError as exc:
-            msg = "microsandbox is not installed, install the microvm extra"
-            raise LaunchError(msg) from exc
-        if cap is None:
-            msg = "a VmCap is required for the microvm runtime"
-            raise LaunchError(msg)
-        if envs is None:
-            msg = "an env store is required for the microvm runtime"
-            raise LaunchError(msg)
-        transport = MicroVMTransport(config, cap)
-    else:
-        transport = ProcessTransport(config.launch_timeout)
-        if envs is None and config.local_runtime == "unsafe-process":
-            envs = _process_envs(config)
-    return ShellBackend(transport, config, envs)
+    if envs is None and config.local_runtime == "unsafe-process":
+        envs = _process_envs(config)
+    return ShellBackend(ProcessTransport(config.launch_timeout), config, envs)
 
 
 def _process_envs(config: RunnerConfig) -> EnvSurface | None:
@@ -530,5 +457,5 @@ def _process_envs(config: RunnerConfig) -> EnvSurface | None:
         config.pixi,
         LocalExecutor(),
         config.pixi_path,
-        VmSettings().install_timeout,
+        config.install_timeout,
     )

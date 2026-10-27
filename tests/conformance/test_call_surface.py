@@ -14,13 +14,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import pytest_asyncio
 
-from runner.percall.executor import (
-    ExecResult,
-    VmBusyError,
-    WorkdirReadonlyError,
-    WriteRefusedError,
-    stage_path,
-)
+from runner.errors import VmBusyError, WorkdirReadonlyError, WriteRefusedError
+from runner.percall.executor import ExecResult, stage_path
 from runner.percall.policy import MountPolicy
 from runner.percall.runtime import ProcessRuntime
 from tests.helpers.exec_host_asgi import (
@@ -52,7 +47,7 @@ def _files_under(root: Path) -> list[Path]:
 
 
 class _OneSlotCap:
-    """`VmCap`'s slot contract over one slot, importable without the microvm extra."""
+    """`VmCap`'s slot contract over one slot, importable without KVM."""
 
     def __init__(self, busy_wait: float) -> None:
         self.busy_wait = busy_wait

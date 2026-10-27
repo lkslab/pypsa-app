@@ -29,11 +29,9 @@ from runner.envstore import (
     DEADLINE_GRACE,
     DEFAULT_INSTALL_TIMEOUT,
     POLL_INTERVAL,
-    EnvBusyError,
-    EnvInstallError,
     EnvRef,
-    NoLockfileError,
 )
+from runner.errors import EnvBusyError, EnvInstallError, NoLockfileError, TransportError
 from runner.pixi import (
     ENV_READY_FILE,
     LOCK_FILES,
@@ -42,7 +40,7 @@ from runner.pixi import (
     REASON_NO_LOCKFILE,
     lock_hash,
 )
-from runner.transport import CommandResult, Transport, TransportError
+from runner.transport import CommandResult, Transport
 from runner.transports.ssh import DEFAULT_RUN_TIMEOUT, PROBE_TIMEOUT
 
 if TYPE_CHECKING:

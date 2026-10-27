@@ -11,7 +11,7 @@ from typing import IO, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-from runner.percall.errors import ExecutorError
+from runner.errors import EnvBusyError, EnvInstallError, ExecutorError, NoLockfileError
 from runner.percall.executor import Executor
 from runner.pixi import (
     ENV_READY_FILE,
@@ -40,18 +40,6 @@ class EnvRef(BaseModel):
 
 class EnvSurface(Protocol):
     async def ensure_env(self, workdir: str) -> EnvRef: ...
-
-
-class NoLockfileError(ExecutorError):
-    """The workdir has no `pixi.lock` to install from."""
-
-
-class EnvInstallError(ExecutorError):
-    """The environment could not be installed."""
-
-
-class EnvBusyError(EnvInstallError):
-    """Another install holds or took the environment; transient."""
 
 
 class DisabledEnvs:

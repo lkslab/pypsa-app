@@ -74,13 +74,11 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent_contract`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vmlifecycle`, `runner.vmguest`, `runner.vmimage`, `runner.percall.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
-- Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.settings`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh`
   - `pypsa_app.backend.services.runs.compute -> runner.transports.ssh`
-  - `pypsa_app.backend.services.runs.compute -> runner.transport`
   - `pypsa_app.backend.services.runs.compute.adapter -> runner.backend`
-  - `pypsa_app.backend.services.runs.compute.adapter -> runner.transport`
   - `pypsa_app.backend.services.runs.compute.adapter -> runner.config`
   - `pypsa_app.backend.services.runs.compute.adapter -> runner.transports.slurm_ssh`
 
@@ -550,17 +548,17 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `config.py`: runner's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
 - `envstore.py`: One shared pixi environment per lock hash, installed once under an `flock`.
+- `errors.py`: The errors runner raises to the app and over the exec-host wire.
 - `events.py`: Parse the JSONL event stream the logger plugin writes.
 - `git.py`: Git hardening for every git call that touches a workdir.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, where its release assets are downloaded from, and the lock hash that identifies an installed environment.
 - `protocols.py`: The job surface a compute backend drives, SDK-free.
-- `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
 - `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, refuse the denied flags everywhere and the app-owned reserved flags at the client boundary.
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the per-call runtime (`runner.percall.vm`).
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
-- `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
+- `vmimage.py`: Guest image resolution shared by the exec host's tool runtime and runner's microVM transport, over the microsandbox SDK.
 - `vmlifecycle.py`: The VM lifecycle module, the only one under `src/runner/` calling `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
@@ -582,7 +580,6 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_events.py`: The events a report cell run yields, per-cell start and result then an end.
 - `cell_run.py`: Drives `cell_driver.py` through the generic `stream_script` seam.
-- `errors.py`: The base error of the executor seam, shared by the policy and the executors.
 - `executor.py`: Command execution seam for per-call execution.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.
 - `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
@@ -600,7 +597,7 @@ Standalone Snakemake logger plugin, turns log records into JSONL events.
 
 ### src/runner/transports
 
-Transport implementations, process execution exposed eagerly, microVM wired lazily behind its own optional dependency.
+Transport implementations, process execution exposed eagerly.
 
 - `microvm.py`: Transport that runs each job's wrapper as a named, detached microVM.
 - `process.py`: Transport that runs commands and touches files on the local machine.

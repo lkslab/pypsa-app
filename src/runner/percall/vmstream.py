@@ -1,8 +1,7 @@
 """The per-call microVM exec event pump: draining a handle's event stream
 into buffers, or into a line queue under a deadline and a backlog cap.
 
-Split out of `runner.percall.vm`; imports `microsandbox` eagerly, behind the
-`microvm` extra.
+Split out of `runner.percall.vm`; imports `microsandbox` eagerly.
 """
 
 import asyncio

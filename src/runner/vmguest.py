@@ -5,16 +5,14 @@ transport and the per-call runtime (`runner.percall.vm`).
 The shared workdir triple (`isolated_workdir_mounts`) and the download-cache
 bind (`download_cache_mounts`) live here; shape-specific mount entries stay
 with each shape (`runner.transports.microvm`, `runner.percall.vm`).
-`microsandbox` is imported eagerly here, as in `transports/microvm.py`,
-because its importers already depend on the `microvm`
-extra, unlike `vmimage.py`,
-which stays import-light for settings and runner modules loaded in every
-install. `Sandbox.create` itself, and the boot probe built on it, live in
+`microsandbox` is imported eagerly here, as in `transports/microvm.py` and
+`vmimage.py`. `Sandbox.create` itself, and the boot probe built on it, live in
 `vmlifecycle.py`, the one module that calls it.
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from microsandbox import HostPermissions, MountConfig, MountKind
@@ -73,10 +71,11 @@ def workdir_mount(
     host_path: str, quota_mib: int, *, readonly: bool = False
 ) -> MountConfig:
     """A bind of `host_path` onto itself in the guest, read-write unless
-    `readonly`."""
+    `readonly`. Every bind here sends the real path as its source, since
+    microsandbox refuses a source reached through a symlink."""
     return MountConfig(
         kind=MountKind.BIND,
-        bind=host_path,
+        bind=os.path.realpath(host_path),
         quota_mib=quota_mib,
         readonly=readonly,
         host_permissions=HostPermissions.MIRROR,
@@ -90,7 +89,7 @@ def app_dir_shadow_mount(shadow_dir: Path) -> MountConfig:
     """
     return MountConfig(
         kind=MountKind.BIND,
-        bind=str(shadow_dir),
+        bind=os.path.realpath(shadow_dir),
         quota_mib=APP_DIR_SHADOW_QUOTA_MIB,
         noexec=True,
         nosuid=True,
@@ -106,7 +105,7 @@ def readonly_mount(host_path: str) -> MountConfig:
     """
     return MountConfig(
         kind=MountKind.BIND,
-        bind=host_path,
+        bind=os.path.realpath(host_path),
         readonly=True,
         noexec=True,
         nosuid=True,
@@ -127,7 +126,7 @@ def cache_mount(
     Path(host_path).mkdir(parents=True, exist_ok=True)
     return MountConfig(
         kind=MountKind.BIND,
-        bind=host_path,
+        bind=os.path.realpath(host_path),
         quota_mib=quota_mib,
         readonly=readonly,
         host_permissions=HostPermissions.MIRROR,

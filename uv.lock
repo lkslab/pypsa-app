@@ -21,7 +21,7 @@ exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for 
 exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
-microsandbox = "2026-09-15T00:00:00Z"
+microsandbox = "2026-10-25T00:00:00Z"
 
 [manifest]
 overrides = [{ name = "datarecord", git = "https://github.com/lkslab/datarecord?rev=adbcdd7138f50c67d74a1ac9a1eaf0d733be6619" }]
@@ -1715,14 +1715,14 @@ wheels = [
 
 [[package]]
 name = "microsandbox"
-version = "0.6.18"
+version = "0.7.11"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/22/ee/5ad248566083b921c4b4b3817a2a5f5fbe7df9acf62ea90bcffe8aaf6e1f/microsandbox-0.6.18-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:54e437560d67805c5754fb00af1f29f69e761b3e46871355cb4419a29bb3306e", size = 37444858, upload-time = "2026-09-09T20:09:35.662Z" },
-    { url = "https://files.pythonhosted.org/packages/19/d4/8a1ff05603a6bc9bd622f9fdec04c6da1edc275668396067367ad8c5b077/microsandbox-0.6.18-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:81d06aea1c27f81abcde9deab428922d38c2db0034d47efcbbbf27ef5cffd556", size = 39569658, upload-time = "2026-09-09T20:09:38.902Z" },
-    { url = "https://files.pythonhosted.org/packages/4d/e9/7b76b2ad4a513c45f52e452c0be084ad612b364ee8e31ed41067039df725/microsandbox-0.6.18-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:2b35dd7ff475465af84f73443c5de117433d07e8a660e53625d8c810d5d6d9c1", size = 36614034, upload-time = "2026-09-09T20:09:42.046Z" },
-    { url = "https://files.pythonhosted.org/packages/7d/d1/f52ff678f4f6fc6767614972b137b0b22eb725f4eac1a076469275a7d9b8/microsandbox-0.6.18-cp310-abi3-win_amd64.whl", hash = "sha256:c3134a814683bc7f15fb6030ec873ffdf38d6dff5f8d7a8eed48ff75eee47e16", size = 33986675, upload-time = "2026-09-09T20:09:52.288Z" },
-    { url = "https://files.pythonhosted.org/packages/ba/79/f3957cdcef913d686bdb306d0c76a576d043478f72a6d2cd6578c9f52737/microsandbox-0.6.18-cp310-abi3-win_arm64.whl", hash = "sha256:4aacdc52e0a04e420d312f9637bf44c1ffe09d6326880dee9a542e0e2ad18a2d", size = 37338135, upload-time = "2026-09-09T20:09:55.459Z" },
+    { url = "https://files.pythonhosted.org/packages/11/ee/8a489d1da7d1962033c83d21a2152a4c6a51548af82b470957b2c6fa5084/microsandbox-0.7.11-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:a442c004080e7a45de5f5814ca92447a4f21534dd5b9c92105a0adf8cc0bc7c8", size = 47218325, upload-time = "2026-10-24T23:29:50.67Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/4f/0dd79f956dd55ccc30683229376c7d0b87fb2edbed428a5bce36fdccb4d9/microsandbox-0.7.11-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:f774a5ff6e61c5b88c42b3e058967c0b989c26d8a51c2b09f1e6a00be925b9c0", size = 50139351, upload-time = "2026-10-24T23:29:54.75Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/b8/a6df21a2c8636b1cc8fb963fb15bbf1f3824ee0f4c7808850089000683b8/microsandbox-0.7.11-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:65f1e4bbf8d721c9f7f557329fb6c8cf41f554c1c6942eac8b941198fa283fe0", size = 48148484, upload-time = "2026-10-24T23:29:58.471Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/fd/e5f02d6cb0e8fabe54ec796118b5c4ea0ff0a257ffa99ef6246c24165a94/microsandbox-0.7.11-cp310-abi3-win_amd64.whl", hash = "sha256:be3d230b9851a1c31f3df47e22b9a051f270bbd3cf1c1c395956758816eb1f58", size = 45018797, upload-time = "2026-10-24T23:30:02.567Z" },
+    { url = "https://files.pythonhosted.org/packages/82/38/8350c1d85b454056c2e87dad4f346d38df7e442bc2ebb1c0a03d12a544dc/microsandbox-0.7.11-cp310-abi3-win_arm64.whl", hash = "sha256:b42451eddccfbff3386ca55200baa8c6a1061ec4710fa8c58058400a131b1f60", size = 47186357, upload-time = "2026-10-24T23:30:06.531Z" },
 ]
 
 [[package]]
@@ -2809,6 +2809,7 @@ dependencies = [
     { name = "jinja2" },
     { name = "limits" },
     { name = "markupsafe" },
+    { name = "microsandbox" },
     { name = "networkx" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
@@ -2845,9 +2846,6 @@ dev = [
     { name = "ruff" },
     { name = "types-pyyaml" },
 ]
-microvm = [
-    { name = "microsandbox" },
-]
 server = [
     { name = "authlib" },
     { name = "psycopg2-binary" },
@@ -2871,7 +2869,7 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1,<4" },
     { name = "limits", specifier = ">=5.8,<6" },
     { name = "markupsafe", specifier = ">=3.0,<4" },
-    { name = "microsandbox", marker = "extra == 'microvm'", specifier = "==0.6.18" },
+    { name = "microsandbox", specifier = "==0.7.11" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.19,<3" },
     { name = "networkx", specifier = ">=3,<4" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.44,<2" },
@@ -2904,7 +2902,7 @@ requires-dist = [
     { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.49.0,<0.53" },
 ]
-provides-extras = ["server", "microvm", "dev"]
+provides-extras = ["server", "dev"]
 
 [[package]]
 name = "pytest"

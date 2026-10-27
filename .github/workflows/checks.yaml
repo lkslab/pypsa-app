@@ -317,7 +317,12 @@ jobs:
         python-version: "3.13"
 
     - name: Install dependencies
-      run: uv sync --extra dev --extra server --extra microvm
+      run: uv sync --extra dev --extra server
+
+    # The wheel bundles its own runtime; a leftover one on the runner image
+    # would shadow it, so the real boots here must start from none.
+    - name: Remove any preinstalled microsandbox runtime
+      run: rm -rf ~/.microsandbox
 
     # The one guest image, both the agent's tool-call VM and the
     # dry-run/run-VM runner boot it.
@@ -339,15 +344,6 @@ jobs:
         PYPSA_APP_TEST_NO_NESTED_EGRESS: "1"
         GUEST_TEST_IMAGE: ${{ github.workspace }}/data-exec/guest-image/guest.tar
       run: uv run --no-sync pytest -m kvm -v
-
-    # Unmarked and gated on `importorskip("microsandbox")`, so it never runs
-    # in the plain pytest job (no microvm extra there); this is the one CI
-    # job with that extra installed, so it's the one place these SDK-mocked
-    # tests execute.
-    - name: Run VM runtime tests
-      run: |
-        uv run --no-sync pytest tests/runner/test_percall_vm.py tests/runner/test_percall_vmstream.py tests/runner/test_vmguest.py -v
-        uv run --no-sync pytest tests/runner/test_transport_microvm.py tests/runner/test_vmimage.py tests/runner/test_vmlifecycle.py -v
 
   integration:
     name: Integration

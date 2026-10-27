@@ -1,11 +1,7 @@
-"""Transport implementations, process execution exposed eagerly, microVM
-wired lazily behind its own optional dependency.
+"""Transport implementations, process execution exposed eagerly.
 
-`ProcessTransport` has no optional dependency and is exposed eagerly.
-`MicroVMTransport` needs `microsandbox` (the `microvm` extra).
-`runner.backend.build_backend` imports `runner.transports.microvm`
-directly, and only when `local_runtime` is `"microvm"`, so importing this
-package never touches the SDK.
+Only `runner.exechost.app` imports `runner.transports.microvm`, so importing
+this package never touches `microsandbox`.
 """
 
 from __future__ import annotations

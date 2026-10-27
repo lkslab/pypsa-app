@@ -17,16 +17,8 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 from runner.control import APP_DIR
-from runner.percall.errors import ExecutorError
-from runner.percall.policy import (
-    MountPolicy,
-    WriteRefusedError,
-    check_stage,
-    check_write_path,
-)
-
-# Re-exported: the seam's errors are imported from here.
-__all__ = ["ExecutorError", "WriteRefusedError"]
+from runner.errors import WorkdirReadonlyError
+from runner.percall.policy import MountPolicy, check_stage, check_write_path
 
 # "dryrun" jobs run in the runner image with network and the shared pixi
 # cache. "install" jobs do too, and may also write the shared environment
@@ -94,18 +86,6 @@ class Executor(Protocol):
         *,
         policy: MountPolicy = MountPolicy(),
     ) -> None: ...
-
-
-class VmBusyError(ExecutorError):
-    """Admission could not get a VM slot within the configured wait."""
-
-
-class VmStartError(ExecutorError):
-    """A VM failed to start."""
-
-
-class WorkdirReadonlyError(ExecutorError):
-    """The workdir is read-only (a run is live) and the call cannot be confined."""
 
 
 def _check_exec(stage: Mapping[str, str] | None, policy: MountPolicy) -> None:

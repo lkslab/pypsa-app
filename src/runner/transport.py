@@ -28,21 +28,22 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
+class VmSizing:
+    """What a microVM transport boots a run VM with, and the host it shares."""
+
+    cpus: int
+    memory_mib: int
+    max_vms: int
+    host_memory_mib: int
+
+
+@dataclass(frozen=True)
 class CommandResult:
     """The outcome of a `Transport.run` call, exit status plus captured output."""
 
     exit_status: int
     stdout: str
     stderr: str
-
-
-class TransportError(RuntimeError):
-    """A transport-level failure, connection, timeout, or remote-side error.
-
-    `Transport.run` reports a command that ran and exited non-zero as a
-    `CommandResult`, not this. An ssh or rsync helper run with `check=True`
-    does raise it on a non-zero exit.
-    """
 
 
 class Transport(ABC):
@@ -151,6 +152,10 @@ class Transport(ABC):
         `None` when healthy, else the failing step's text.
         """
         ...
+
+    def vm_sizing(self) -> VmSizing | None:
+        """The VM sizing this transport boots with, `None` for one without VMs."""
+        return None
 
     async def target_path(self, path: str) -> str:
         """`path`, a hub-side or `~`-rooted path, as the target's shell sees it.

@@ -14,22 +14,23 @@ from runner import control
 from runner.backend import (
     HEARTBEAT_STALE,
     REASON_NEVER_STARTED,
-    JobNotFoundError,
-    LaunchError,
-    LocalRunsDisabledError,
-    RunnerBusyError,
     ShellBackend,
-    WorkdirBusyError,
     build_backend,
 )
 from runner.caching import storage_prefix_path
 from runner.config import RunnerConfig
 from runner.envstore import EnvRef
+from runner.errors import (
+    JobNotFoundError,
+    LaunchError,
+    LocalRunsDisabledError,
+    RunnerBusyError,
+    WorkdirBusyError,
+)
 from runner.models import JobCreate
 from runner.pixi import PixiLayout
 from runner.plugin import plugin_files
-from runner.settings import VmSettings
-from runner.transport import CommandResult
+from runner.transport import CommandResult, VmSizing
 from tests.runner.fakes import FakeTransport
 
 WORKDIR = "/work/project"
@@ -814,32 +815,20 @@ class TestHealth:
 
         assert result.image_digest == "sha256:x"
         assert result.kvm_available is True
-        # unsafe-process never reports VM sizing fields, even with a
-        # transport that happens to carry image/kvm data.
+        # No VM sizing leaves the fields None.
         assert result.vm_cpus is None
         assert result.vm_memory_mib is None
         assert result.max_vms is None
         assert result.host_memory_mib is None
 
-    async def test_microvm_runtime_fills_vm_sizing_fields(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr("runner.backend.host_memory_mib", lambda: 65536)
+    async def test_transport_sizing_fills_vm_sizing_fields(self) -> None:
         transport = FakeTransport()
+        transport.sizing = VmSizing(4, 8192, 2, 65536)
         transport.image_digest = "sha256:x"
         transport.kvm_available = True
         backend = ShellBackend(
             transport,
-            RunnerConfig(
-                local_runtime="microvm",
-                max_vms=2,
-                pixi=PixiLayout.from_root("/data/pixi"),
-                vm=VmSettings(
-                    image="ghcr.io/example/runner:latest",
-                    run_cpus=4,
-                    run_memory_mib=8192,
-                ),
-            ),
+            RunnerConfig(local_runtime="microvm"),
         )
 
         result = await backend.health()
@@ -919,10 +908,19 @@ class TestTargetPath:
         assert not any(key.startswith("/mirror") for key in transport.files)
 
 
-class TestBuildBackendSlurm:
+class TestBuildBackendRefusals:
     def test_refuses_slurm(self) -> None:
-        with pytest.raises(LaunchError, match="SlurmSshTransport"):
+        with pytest.raises(LaunchError, match="caller-built transport"):
             build_backend(RunnerConfig(local_runtime="slurm"))
+
+    def test_refuses_microvm(self) -> None:
+        with pytest.raises(LaunchError, match="caller-built transport"):
+            build_backend(
+                RunnerConfig(
+                    local_runtime="microvm",
+                    pixi=PixiLayout.from_root("/p"),
+                )
+            )
 
 
 class TestReadTextIsOneCall:

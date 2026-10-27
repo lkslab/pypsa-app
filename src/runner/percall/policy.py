@@ -6,7 +6,7 @@ from pathlib import PurePosixPath
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from runner.control import APP_DIR
-from runner.percall.errors import ExecutorError
+from runner.errors import WriteRefusedError
 
 GIT_DIR = ".git"
 
@@ -40,10 +40,6 @@ class MountPolicy(BaseModel):
     @classmethod
     def _absolute(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         return _check_absolute(value)
-
-
-class WriteRefusedError(ExecutorError):
-    """The execution environment refused a `write_text`. `detail` names the path."""
 
 
 def _refuse(detail: str) -> None:

@@ -22,9 +22,8 @@ from microsandbox import (
     SecurityProfile,
 )
 
-from runner.percall.executor import VmBusyError
+from runner.errors import VmImageError
 from runner.vmguest import STOP_TIMEOUT
-from runner.vmhost import VmImageError
 from runner.vmimage import PreparedImage, prepare_image
 
 if TYPE_CHECKING:
@@ -48,10 +47,6 @@ LIVE_STATUSES = (SandboxStatus.STARTING, SandboxStatus.RUNNING)
 
 _BUSY_DETAIL = "All VM slots are busy, retry in a moment"
 _POLL_INTERVAL = 0.5
-
-
-class VmConfigError(RuntimeError):
-    """A VM launch's own configuration is incomplete, never an SDK failure."""
 
 
 @dataclass(frozen=True)
@@ -126,12 +121,16 @@ class VmCap:
         self._lock = asyncio.Lock()
         self._reserved: dict[str, int] = {}
 
-    def slot(self, name: str, *, wait: float) -> AbstractAsyncContextManager[None]:
-        """Hold a slot for VM `name`, raising `VmBusyError` after `wait` seconds."""
-        return self._slot(name, wait)
+    def slot(
+        self, name: str, *, wait: float, busy: type[Exception]
+    ) -> AbstractAsyncContextManager[None]:
+        """Hold a slot for VM `name`, raising `busy` after `wait` seconds."""
+        return self._slot(name, wait, busy)
 
     @asynccontextmanager
-    async def _slot(self, name: str, wait: float) -> AsyncIterator[None]:
+    async def _slot(
+        self, name: str, wait: float, busy: type[Exception]
+    ) -> AsyncIterator[None]:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wait
         while True:
@@ -142,7 +141,7 @@ class VmCap:
                     break
             remaining = deadline - loop.time()
             if remaining <= 0:
-                raise VmBusyError(_BUSY_DETAIL)
+                raise busy(_BUSY_DETAIL)
             await asyncio.sleep(min(_POLL_INTERVAL, remaining))
         try:
             yield

@@ -1,8 +1,6 @@
 """Unit tests for `runner.vmguest`'s pure mount constructors and `guest_env`.
 
-`vmguest.py` imports `microsandbox` at module level (like `transports/microvm.py`),
-so these tests are still gated on `pytest.importorskip("microsandbox")` since
-they build real SDK types (`MountConfig`). `boot_probe` lives in
+These tests build real SDK types (`MountConfig`). `boot_probe` lives in
 `runner.vmlifecycle` (see `test_vmlifecycle.py`), the one module that calls
 `Sandbox.create`.
 """
@@ -15,8 +13,6 @@ import pytest
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-pytest.importorskip("microsandbox")
 
 from runner import vmguest
 
@@ -134,3 +130,72 @@ def test_download_cache_mounts_binds_the_guest_home_cache(tmp_path: Path) -> Non
     assert list(mounts) == [f"{vmguest.GUEST_HOME}/.cache"]
     assert mounts[f"{vmguest.GUEST_HOME}/.cache"].bind == cache
     assert mounts[f"{vmguest.GUEST_HOME}/.cache"].quota_mib == 128
+
+
+@pytest.fixture
+def linked(tmp_path: Path) -> tuple[Path, Path]:
+    """`(real, link)`, a symlink to a real directory holding `sub/`."""
+    real = tmp_path / "real"
+    (real / "sub").mkdir(parents=True)
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    return real, link
+
+
+def test_workdir_mount_binds_the_real_path_through_a_symlinked_parent(
+    linked: tuple[Path, Path],
+) -> None:
+    real, link = linked
+
+    mount = vmguest.workdir_mount(str(link / "sub"), 64)
+
+    assert mount.bind == str((real / "sub").resolve())
+
+
+def test_app_dir_shadow_mount_binds_the_real_path_through_a_symlinked_parent(
+    linked: tuple[Path, Path],
+) -> None:
+    real, link = linked
+
+    mount = vmguest.app_dir_shadow_mount(link / "sub")
+
+    assert mount.bind == str((real / "sub").resolve())
+
+
+def test_readonly_mount_binds_the_real_path_through_a_symlinked_parent(
+    linked: tuple[Path, Path],
+) -> None:
+    real, link = linked
+
+    mount = vmguest.readonly_mount(str(link / "sub"))
+
+    assert mount.bind == str((real / "sub").resolve())
+
+
+def test_cache_mount_binds_and_creates_the_real_dir_through_a_symlinked_parent(
+    linked: tuple[Path, Path],
+) -> None:
+    real, link = linked
+
+    mount = vmguest.cache_mount(str(link / "new"), 64)
+
+    assert mount.bind == str((real / "new").resolve())
+    assert (real / "new").is_dir()
+
+
+def test_isolated_workdir_mounts_keep_the_symlinked_keys_but_bind_real_paths(
+    linked: tuple[Path, Path], tmp_path: Path
+) -> None:
+    real, link = linked
+    workdir = str(link / "sub")
+    (real / "sub" / ".git").mkdir()
+
+    mounts = vmguest.isolated_workdir_mounts(
+        workdir, link / "sub", f"{workdir}/.git", quota_mib=64
+    )
+
+    assert list(mounts) == [workdir, f"{workdir}/.pypsa-app", f"{workdir}/.git"]
+    real_sub = str((real / "sub").resolve())
+    assert mounts[workdir].bind == real_sub
+    assert mounts[f"{workdir}/.pypsa-app"].bind == real_sub
+    assert mounts[f"{workdir}/.git"].bind == f"{real_sub}/.git"

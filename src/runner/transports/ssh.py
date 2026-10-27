@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from runner.transport import CommandResult, TransportError
+from runner.errors import TransportError
+from runner.transport import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

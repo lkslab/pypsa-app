@@ -24,7 +24,7 @@ from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.reports import cell_runs
 from pypsa_app.backend.workdir.paths import project_dir, write_report_outputs
 from pypsa_app.worker import loop
-from runner.percall.errors import ExecutorError
+from runner.errors import ExecutorError
 from runner.percall.runtime import ProcessRuntime
 from tests.helpers.users import add_project, add_user
 from tests.helpers.waiting import async_wait_for
