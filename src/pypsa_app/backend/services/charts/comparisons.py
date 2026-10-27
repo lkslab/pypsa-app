@@ -39,6 +39,8 @@ NO_GRID: Final = "no network has a line, a DC link or a pipeline"
 NO_GENERATOR: Final = "no network has a generator"
 NO_LOAD: Final = "a network has no loaded energy bus carrier"
 ONE_SECTOR: Final = "every network is one sector: see the generation mix"
+NO_HEAT: Final = "no network has a heat bus carrier"
+NO_HYDROGEN: Final = "no network has a hydrogen bus carrier"
 NO_TIME: Final = "a network's snapshots are not a time axis"
 
 # The carriers that carry energy between places rather than convert it.
@@ -166,6 +168,26 @@ def _timed(members: list[RecordProfile]) -> str | None:
     return None
 
 
+def _sector_buses(members: list[RecordProfile], sector: str) -> list[str]:
+    """The energy bus carriers of `sector` across the set, in profile order."""
+    return list(
+        dict.fromkeys(
+            b.name
+            for p in members
+            for b in p.bus_carriers
+            if b.sector == sector and not b.mass
+        )
+    )
+
+
+def _heat(members: list[RecordProfile]) -> str | None:
+    return None if _sector_buses(members, "Heat") else NO_HEAT
+
+
+def _hydrogen(members: list[RecordProfile]) -> str | None:
+    return None if _sector_buses(members, "Hydrogen") else NO_HYDROGEN
+
+
 # The queries.
 
 
@@ -223,6 +245,27 @@ def _mean_prices(members: list[RecordProfile]) -> dict[str, Any]:
 
 def _price_curves(members: list[RecordProfile]) -> dict[str, Any]:
     return {"metric": "prices", "by": "none", "bus_carrier": _power(members)}
+
+
+def _monthly_prices(members: list[RecordProfile]) -> dict[str, Any]:
+    return {**_price_curves(members), "curve": "monthly"}
+
+
+def _heat_mix(members: list[RecordProfile]) -> dict[str, Any]:
+    return {
+        "metric": "supply",
+        "by": "carrier",
+        "bus_carrier": _sector_buses(members, "Heat"),
+        "relative": "share",
+    }
+
+
+def _hydrogen_balance(members: list[RecordProfile]) -> dict[str, Any]:
+    return {
+        "metric": "energy_balance",
+        "by": "carrier",
+        "bus_carrier": _sector_buses(members, "Hydrogen"),
+    }
 
 
 def _market_values(members: list[RecordProfile]) -> dict[str, Any]:
@@ -412,6 +455,42 @@ COMPARE_PLOTS: Final[tuple[ComparePlot, ...]] = (
         "scorecard",
         _fixed({}),
         _always,
+    ),
+    ComparePlot(
+        18,
+        "c18-investment-by-technology",
+        "New investment by technology",
+        "What each scenario spends on new capacity a year, by technology.",
+        "stacked",
+        _fixed({"metric": "expanded_capex", "by": "carrier"}),
+        _always,
+    ),
+    ComparePlot(
+        19,
+        "c19-monthly-electricity-prices",
+        "Electricity prices by month",
+        "How the electricity price moves through the year in each scenario.",
+        "lines",
+        _monthly_prices,
+        _timed,
+    ),
+    ComparePlot(
+        20,
+        "c20-heat-supply-mix",
+        "Heat supply mix",
+        "Which technologies supply each scenario's heat, as shares.",
+        "stacked",
+        _heat_mix,
+        _heat,
+    ),
+    ComparePlot(
+        21,
+        "c21-hydrogen-balance",
+        "Hydrogen balance",
+        "How each scenario makes its hydrogen and what uses it.",
+        "stacked",
+        _hydrogen_balance,
+        _hydrogen,
     ),
 )
 

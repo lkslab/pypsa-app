@@ -55,6 +55,7 @@ from pypsa_app.backend.services.charts.sources.compare_measure import (
     common_energy_unit,
     measure,
     period_of,
+    present_bus_carriers,
     short_name,
 )
 from pypsa_app.backend.services.charts.sources.compare_scorecard import (
@@ -468,7 +469,9 @@ def _bars(  # noqa: PLR0913, PLR0917 one panel's frame and how to draw it
     summed = part.groupby(["network", "group"], sort=False)["value"].sum()
     values = {(str(n), str(g)): float(v) for (n, g), v in summed.items()}
     if form == "stacked":
-        return stacked(values, networks, groups, unit, totals=not balance)
+        return stacked(
+            values, networks, groups, unit, totals=not balance, share=unit == "%"
+        )
     others = [n for n in networks if n != reference]
     if len(others) == 1 and totals is not None:
         (other,) = others
@@ -634,6 +637,9 @@ def _lines(
     rows: list[tuple[str, str, float]] = []
     for profile, record, network in zip(profiles, records, networks, strict=True):
         series, unit_here = _series(params, profile, record, network)
+        if series.empty:
+            notes.append(f"{short_name(network)} has none of the bus carriers")
+            continue
         unit = unit or unit_here
         if params.curve == "duration":
             ordered = sorted(series.dropna().to_numpy(), reverse=True)
@@ -683,6 +689,11 @@ def _series(
         msg = f"{network}: the network is not solved; {metric} reads its results"
         raise ChartRenderError(msg)
     period, _ = period_of(params.period, profile, network)
+    present = present_bus_carriers(params.bus_carrier, profile)
+    if present is not None and not present:
+        return pd.Series(dtype=float), None
+    if present is not None:
+        params = params.model_copy(update={"bus_carrier": present})
     groupby = ["bus_carrier"] if metric == "prices" else ["bus_carrier", "carrier"]
     query = StatisticsQuery(
         metric=metric,

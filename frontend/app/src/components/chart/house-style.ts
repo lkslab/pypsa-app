@@ -434,7 +434,11 @@ export const DOT_RING = 1.5
  */
 function styleCompare(series: Obj, theme: ChartTheme): void {
   if (series.role === "total") {
-    series.itemStyle = { color: theme.ink, borderColor: theme.surface, borderWidth: DIAMOND_RING }
+    // a bare total letters the top of an all-positive stack, its dot unseen
+    series.itemStyle =
+      series.bare === true
+        ? { color: "transparent", borderWidth: 0 }
+        : { color: theme.ink, borderColor: theme.surface, borderWidth: DIAMOND_RING }
     set(series, "label", {
       fontFamily: CHART_FONT,
       fontSize: AMOUNT_SIZE,

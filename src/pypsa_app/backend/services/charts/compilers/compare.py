@@ -104,6 +104,7 @@ def stacked(
     *,
     total_name: str = NET_TOTAL,
     totals: bool = True,
+    share: bool = False,
 ) -> Drawn:
     """One bar per scenario stacked by group, negatives below zero, and the
     net total of each as a diamond (lettered with up to `LABELLED_TOTALS`);
@@ -131,7 +132,7 @@ def stacked(
                 "data": [v if v else None for v in data],
             }
         )
-    totals = [sum(_cell(values, n, g) for g in groups.names) for n in categories]
+    nets = [sum(_cell(values, n, g) for g in groups.names) for n in categories]
     below = any(_cell(values, n, g) < 0 for n in categories for g in groups.names)
     lettered = len(categories) <= LABELLED_TOTALS
     gross = max(
@@ -139,17 +140,23 @@ def stacked(
         default=0.0,
     )
     # a balance nets to zero: a diamond on the baseline says nothing
-    balanced = all(abs(t) <= BALANCED * gross for t in totals)
-    if totals and (len(series) > 1 or below) and not balanced:
-        series.append(_totals(total_name, totals, diamonds=below, lettered=lettered))
+    balanced = all(abs(t) <= BALANCED * gross for t in nets)
+    if totals and not share and (len(series) > 1 or below) and not balanced:
+        series.append(_totals(total_name, nets, diamonds=below, lettered=lettered))
     option: dict[str, Any] = {
         "grid": grid(horizontal=False),
         "xAxis": _scenario_axis(categories),
         # room past the stacks for the totals lettered over and under them
-        "yAxis": {
-            **value_axis(unit),
-            "boundaryGap": [TOTALS_ROOM if below else 0, TOTALS_ROOM],
-        },
+        # room past the stacks for the totals lettered over and under them;
+        # shares end at a hundred
+        "yAxis": (
+            {**value_axis(unit), "max": 100}
+            if share
+            else {
+                **value_axis(unit),
+                "boundaryGap": [TOTALS_ROOM if below else 0, TOTALS_ROOM],
+            }
+        ),
         "tooltip": BAR_TOOLTIP,
         "series": series,
     }
@@ -204,8 +211,11 @@ def _totals(
         "type": "scatter",
         "name": name,
         "role": "total",
-        "symbol": "diamond" if diamonds else "none",
-        "symbolSize": DIAMOND_SIZE if diamonds else 0,
+        # with nothing below zero the total sits on the bar's top: lettered
+        # over a dot the house style hides (a symbol-less point letters nothing)
+        "symbol": "diamond" if diamonds else "circle",
+        "symbolSize": DIAMOND_SIZE if diamonds else 2,
+        "bare": not diamonds,
         "z": 5,
         "label": {"show": lettered, "position": "top", "distance": 6},
         # a total below zero letters under its diamond, clear of the stack above

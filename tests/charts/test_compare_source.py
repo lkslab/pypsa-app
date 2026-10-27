@@ -325,3 +325,35 @@ def _unsolved(stats_fixtures: FixtureStore):
     if not path.exists():
         write_network_record(n, path)
     return path
+
+
+def test_a_balance_and_a_share_carry_no_totals(scenarios: Fixture) -> None:
+    balance = render(scenarios, "stacked", n=3, metric="energy_balance", by="carrier")
+    assert not [s for s in balance["option"]["series"] if s.get("role") == "total"]
+    share = render(
+        scenarios, "stacked", n=3, metric="supply", by="carrier", relative="share"
+    )
+    assert not [s for s in share["option"]["series"] if s.get("role") == "total"]
+    assert share["option"]["yAxis"]["max"] == 100
+
+
+def test_an_all_positive_stack_letters_a_bare_total(scenarios: Fixture) -> None:
+    spec = render(scenarios, "stacked", n=3, metric="capex", by="carrier")
+    (total,) = [s for s in spec["option"]["series"] if s.get("role") == "total"]
+    assert total["bare"] is True
+    assert total["symbol"] == "circle"
+    assert total["label"]["show"] is True
+
+
+def test_a_network_without_the_filtered_carrier_counts_as_none(
+    scenarios: Fixture,
+) -> None:
+    spec = render(
+        scenarios,
+        "stacked",
+        n=2,
+        metric="energy_balance",
+        by="carrier",
+        bus_carrier=["H2", "no such carrier"],
+    )
+    assert bars(spec)

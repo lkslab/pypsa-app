@@ -58,6 +58,7 @@ __all__ = [
     "common_energy_unit",
     "measure",
     "period_of",
+    "present_bus_carriers",
     "short_name",
 ]
 
@@ -156,12 +157,34 @@ def _measure(
         )
         raise ChartRenderError(msg)
     period, notes = period_of(params.period, profile, network)
+    present = present_bus_carriers(params.bus_carrier, profile)
+    if present is not None and not present:
+        # a set compares what each network has: one without the carrier is a zero
+        notes.append(f"has no {_listed(params.bus_carrier)}")
+        return Measured(_EMPTY.copy(), {"": None}, notes)
+    if present is not None:
+        params = params.model_copy(update={"bus_carrier": present})
     if params.metric == "emissions":
         return _emissions(params, profile, record, network, period, notes)
     if params.by == "cost_type":
         return _cost_types(params, profile, record, network, period, notes)
     raw, unit = _statistic(params, record, network, period)
     return _placed(params, profile, raw, unit, [record], notes)
+
+
+def present_bus_carriers(
+    wanted: str | list[str] | None, profile: RecordProfile
+) -> list[str] | None:
+    """The bus carriers of a list filter this network has, in its order; None
+    for no filter or a single name (a name may be a pattern the engine reads)."""
+    if not isinstance(wanted, list):
+        return None
+    have = {b.name for b in profile.bus_carriers}
+    return [b for b in wanted if b in have]
+
+
+def _listed(wanted: str | list[str] | None) -> str:
+    return ", ".join(wanted) if isinstance(wanted, list) else str(wanted)
 
 
 def period_of(
