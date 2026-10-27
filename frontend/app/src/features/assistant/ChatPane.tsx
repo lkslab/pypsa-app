@@ -25,7 +25,6 @@ import {
 import type { ToolEffectContext } from "@/lib/api/tool-effects"
 import { useAuth } from "@/stores/auth"
 import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "@/stores/chat-drafts"
-import { openTab } from "@/stores/tabs"
 
 /**
  * One conversation. The turns so far, the turn in flight, and the composer.
@@ -35,7 +34,8 @@ import { openTab } from "@/stores/tabs"
  * parent through `onInitialSent`. A `queuedMessage` is one handed in from
  * outside the chat (a Results board's Adjust prompt) into a session that
  * already runs: sent as a turn the moment it arrives, reported through
- * `onQueuedSent`, and unlike the initial message it opens no tab.
+ * `onQueuedSent`. Neither opens a tab: the chat keeps the frame to itself
+ * until a board gains a figure or the reader opens one.
  */
 const NO_PICKS: Record<string, string[]> = {}
 
@@ -236,10 +236,6 @@ export function ChatPane({
     initialSentRef.current = true
     startTurn(initialMessage)
     onInitialSent?.()
-    // The first message of a project session also opens its Context tab: the chat
-    // has had the frame to itself so far, and from here on the tabs beside it are
-    // where the work shows up.
-    if (projectId) openTab({ kind: "context", sessionId })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once for the handed-in message; the ref guards a resend
   }, [initialMessage])
 

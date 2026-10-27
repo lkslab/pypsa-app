@@ -3,6 +3,8 @@ import { act, renderHook } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { isTabOpen, isTabVisible, useTabStore } from "@/stores/tabs"
+import { useUnseenStore } from "@/stores/unseen"
 import { keys } from "./queries/keys"
 import { useAgentTurn } from "./agent-stream"
 import type { MessagePart, ToolCallPart, TurnOutcome, WireEvent } from "./client"
@@ -428,6 +430,27 @@ describe("useAgentTurn", () => {
       { type: "text", text: "more" },
       call("t2"),
     ])
+  })
+
+  it("opens and flags the scope's tab and stales its board on a board event", () => {
+    useTabStore.setState(useTabStore.getInitialState())
+    useTabStore.getState().setActiveProject("p1")
+    useUnseenStore.setState({ keys: {}, baseline: {} })
+    useTabStore.getState().open({ kind: "network", path: "other.record" })
+    const spy = vi.spyOn(queryClient, "invalidateQueries")
+    const { source } = setup()
+
+    act(() => {
+      source.emit({ event: "board", project_id: "p1", scope_kind: "planned", scope_id: "s1", entry_ids: ["e1"] })
+    })
+
+    const scope = { kind: "planned" as const, id: "s1" }
+    expect(spy.mock.calls.map(([f]) => f?.queryKey)).toEqual(
+      expect.arrayContaining([keys.board("p1", scope), keys.ledger("p1", scope)]),
+    )
+    expect(isTabOpen("planned:s1")).toBe(true)
+    expect(isTabVisible("planned:s1")).toBe(false)
+    expect(useUnseenStore.getState().keys["planned:s1"]).toBe(true)
   })
 
   it("applies titles on a title event before done, and done closes the source", () => {

@@ -344,6 +344,12 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   return null
 }
 
+export interface OpenOptions {
+  groupId?: string
+  background?: boolean
+  state?: TabEntry["state"]
+}
+
 interface TabStore {
   /** Per project id, that project's editor groups. */
   projects: Record<string, ProjectTabs>
@@ -354,9 +360,13 @@ interface TabStore {
   /**
    * Focus an existing tab in the target group (focused by default) or create one
    * there — even if the artifact is already open in the other group; that is how
-   * a duplicate is made deliberately (VS Code semantics).
+   * a duplicate is made deliberately (VS Code semantics). A `background` open
+   * (a board gained a figure while the reader is elsewhere) appends behind the
+   * group's active tab, leaves an open tab where it is, and never brings the
+   * mobile editor forward; in an empty group it opens as usual, the tab that
+   * splits the frame. `state` seeds a newly created tab (its section, say).
    */
-  open: (desc: TabDescriptor, opts?: { groupId?: string }) => void
+  open: (desc: TabDescriptor, opts?: OpenOptions) => void
   /**
    * Close a tab. The neighbor becomes active, an emptied non-sole group is
    * removed, and an emptied sole group stays as the empty workspace.
@@ -528,8 +538,8 @@ function sendToOtherGroup(s: ProjectTabs, groupId: string, key: string, copy: bo
   return landInGroup(s, source, other, sent, afterActiveIndex(other))
 }
 
-/** Strip every network entry from a persisted payload, whatever shape the rest has. */
-function dropNetworkEntries(persisted: unknown): unknown {
+/** Strip every entry of `kind` from a persisted payload, whatever shape the rest has. */
+function dropEntriesOfKind(persisted: unknown, kind: TabDescriptor["kind"]): unknown {
   const p = (persisted ?? {}) as { projects?: unknown }
   if (!p.projects || typeof p.projects !== "object") return persisted
   const projects: Record<string, unknown> = {}
@@ -540,7 +550,7 @@ function dropNetworkEntries(persisted: unknown): unknown {
           ...(slice as object),
           groups: groups.map((g) =>
             g && typeof g === "object" && Array.isArray((g as TabGroup).entries)
-              ? { ...g, entries: (g as TabGroup).entries.filter((e) => e?.desc?.kind !== "network") }
+              ? { ...g, entries: (g as TabGroup).entries.filter((e) => e?.desc?.kind !== kind) }
               : g,
           ),
         }
@@ -664,19 +674,27 @@ export const useTabStore = create<TabStore>()(
         }),
 
       open: (desc, opts) => {
+        const background = !!opts?.background
         // Here rather than in the callers, so none of them can leave a freshly
-        // opened tab hidden behind the mobile full-frame chat.
-        useMobileView.getState().showEditor()
+        // opened tab hidden behind the mobile full-frame chat. A background
+        // open is nobody's request to look: the chat stays in front.
+        if (!background) useMobileView.getState().showEditor()
         set(
           onActive((s) => {
             const key = tabKey(desc)
             const group = s.groups.find((g) => g.id === opts?.groupId) ?? focusedIn(s)
             const existing = group.entries.find((e) => e.key === key)
             if (existing) {
+              if (background) return s
               if (group.activeKey === key && s.focusedGroupId === group.id) return s
               return { groups: withGroup(s.groups, group.id, { activeKey: key }), focusedGroupId: group.id }
             }
-            const entry: TabEntry = { key, desc, state: {} }
+            const entry: TabEntry = { key, desc, state: opts?.state ?? {} }
+            // Behind the active tab, unless the group is empty: then this is
+            // the tab the frame splits for, and it is active like any other.
+            if (background && group.entries.length > 0) {
+              return { ...s, groups: withGroup(s.groups, group.id, { entries: [...group.entries, entry] }) }
+            }
             return {
               groups: withGroup(s.groups, group.id, { entries: [...group.entries, entry], activeKey: key }),
               focusedGroupId: group.id,
@@ -818,8 +836,16 @@ export const useTabStore = create<TabStore>()(
       name: "pypsa-editor-tabs",
       // v1: network tabs moved from a row id to a record path, so a stored
       // network entry names nothing the new build can open.
-      version: 1,
-      migrate: (persisted, version) => (version < 1 ? dropNetworkEntries(persisted) : persisted),
+      // v2: a session's first message no longer opens its Context tab; the
+      // stored ones go once, so those projects come back with the chat
+      // filling the frame instead of split on a tab nobody asked for.
+      version: 2,
+      migrate: (persisted, version) => {
+        let next = persisted
+        if (version < 1) next = dropEntriesOfKind(next, "network")
+        if (version < 2) next = dropEntriesOfKind(next, "context")
+        return next
+      },
       partialize: ({ projects }) => ({ projects }),
       merge: (persisted, current) => ({ ...current, ...mergePersistedProjects(persisted) }),
     },
@@ -834,6 +860,10 @@ export function useFocusedNetworkPath(): string | undefined {
 /** Whether the tab with `key` is on screen: the active entry of some group of the active project. */
 export const isTabVisible = (key: string): boolean =>
   groupsOf(useTabStore.getState()).some((g) => g.activeKey === key)
+
+/** Whether the tab with `key` is open at all in the active project, on screen or behind another. */
+export const isTabOpen = (key: string): boolean =>
+  groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key === key))
 
 /** Narrow a descriptor to its record path. The one place that knows the payload shape. */
 export const networkPathOf = (d: TabDescriptor | undefined): string | undefined =>
@@ -860,8 +890,7 @@ export function setFocusedTabState(patch: Partial<Record<AddressableField, strin
 }
 
 /** Open (or focus) a tab in the focused group — the URL follows via UrlSync. */
-export const openTab = (desc: TabDescriptor, opts?: { groupId?: string }) =>
-  useTabStore.getState().open(desc, opts)
+export const openTab = (desc: TabDescriptor, opts?: OpenOptions) => useTabStore.getState().open(desc, opts)
 
 /** Close an artifact everywhere — for entities that no longer exist. The URL follows. */
 export const closeDeletedTab = (desc: TabDescriptor) => useTabStore.getState().closeEverywhere(desc)

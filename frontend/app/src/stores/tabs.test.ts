@@ -3,14 +3,17 @@ import {
   focusedGroup,
   groupsOf,
   historyKey,
+  isTabOpen,
+  isTabVisible,
   mergePersistedGroups,
   projectLocation,
   resolveTab,
   tabKey,
   tabPath,
-  useTabStore,
   type TabEntry,
+  useTabStore,
 } from "./tabs"
+import { useMobileView } from "./mobile-view"
 
 const entry = (desc: TabEntry["desc"], state: Record<string, unknown> = {}): TabEntry => ({
   key: tabKey(desc),
@@ -516,7 +519,7 @@ describe("rehydration", () => {
 
   it("drops network tabs persisted before they were keyed by path, keeping the rest", () => {
     const options = useTabStore.persist.getOptions()
-    expect(options.version).toBe(1)
+    expect(options.version).toBe(2)
     const legacy = {
       projects: {
         p1: {
@@ -542,9 +545,32 @@ describe("rehydration", () => {
     expect(merged.projects.p1.groups[0].activeKey).toBe("report:r1")
   })
 
+  it("drops the Context tabs a first message used to open from a v1 payload, keeping the rest", () => {
+    const options = useTabStore.persist.getOptions()
+    const v1 = {
+      projects: {
+        p1: {
+          groups: [
+            {
+              id: "g1",
+              entries: [entry({ kind: "context", sessionId: "s1" }), entry({ kind: "network", path: "n1" })],
+              activeKey: "context:s1",
+            },
+          ],
+          focusedGroupId: "g1",
+        },
+      },
+    }
+    const merged = options.merge!(options.migrate!(v1, 1), useTabStore.getInitialState()) as ReturnType<
+      typeof useTabStore.getState
+    >
+    expect(merged.projects.p1.groups[0].entries.map((e) => e.key)).toEqual(["network:n1"])
+    expect(merged.projects.p1.groups[0].activeKey).toBe("network:n1")
+  })
+
   it("leaves a current-version payload untouched", () => {
     const current = { projects: {} }
-    expect(useTabStore.persist.getOptions().migrate!(current, 1)).toBe(current)
+    expect(useTabStore.persist.getOptions().migrate!(current, 2)).toBe(current)
   })
 
   it("repairs each project's slice on its own", () => {
@@ -607,6 +633,49 @@ describe("the tab store", () => {
     store().open({ kind: "network", path: "n0" })
     expect(keys()).toEqual(["network:n0", "network:n1"])
     expect(group().activeKey).toBe("network:n0")
+  })
+
+  describe("a background open", () => {
+    it("appends behind the active tab", () => {
+      store().open({ kind: "network", path: "n1" }, { background: true })
+      expect(keys()).toEqual(["network:n0", "network:n1"])
+      expect(group().activeKey).toBe("network:n0")
+    })
+
+    it("activates and focuses in an empty group, the tab the frame splits for", () => {
+      store().close("g1", "network:n0")
+      store().open({ kind: "planned", sessionId: "s1" }, { background: true })
+      expect(keys()).toEqual(["planned:s1"])
+      expect(group().activeKey).toBe("planned:s1")
+      expect(store().projects.p1.focusedGroupId).toBe("g1")
+    })
+
+    it("leaves an already open tab where it is", () => {
+      store().open({ kind: "network", path: "n1" })
+      store().open({ kind: "network", path: "n0" }, { background: true })
+      expect(keys()).toEqual(["network:n0", "network:n1"])
+      expect(group().activeKey).toBe("network:n1")
+    })
+
+    it("seeds the new tab's state", () => {
+      store().open({ kind: "network", path: "n1" }, { background: true, state: { section: "results" } })
+      expect(group().entries[1].state).toEqual({ section: "results" })
+    })
+
+    it("never brings the mobile editor forward", () => {
+      useMobileView.setState({ view: "chat" })
+      store().open({ kind: "network", path: "n1" }, { background: true })
+      expect(useMobileView.getState().view).toBe("chat")
+      store().open({ kind: "network", path: "n2" })
+      expect(useMobileView.getState().view).toBe("editor")
+    })
+  })
+
+  it("isTabOpen sees a tab behind the active one, isTabVisible does not", () => {
+    store().open({ kind: "network", path: "n1" }, { background: true })
+    expect(isTabOpen("network:n1")).toBe(true)
+    expect(isTabVisible("network:n1")).toBe(false)
+    expect(isTabOpen("network:n2")).toBe(false)
   })
 })
 

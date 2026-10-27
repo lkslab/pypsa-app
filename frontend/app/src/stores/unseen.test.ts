@@ -44,6 +44,12 @@ describe("unseen", () => {
     expect(isUnseenKey(KEY)).toBe(false)
   })
 
+  it("keeps a key marked before the board's first note through that baseline", () => {
+    markUnseen(KEY)
+    noteBoard(KEY, ["e1"], false)
+    expect(isUnseenKey(KEY)).toBe(true)
+  })
+
   it("keeps a cleared key clear until something newer than the last note arrives", () => {
     noteBoard(KEY, ["e1"], false)
     noteBoard(KEY, ["e1", "e2"], false)

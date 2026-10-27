@@ -388,18 +388,23 @@ describe("ChatPane first message", () => {
       projects: { [PROJECT_ID]: { groups: [{ id: "g1", entries: [], activeKey: null }], focusedGroupId: "g1" } },
     })
 
-  it("opens the session's Context tab when the first message is sent", async () => {
+  it("leaves the tabs alone when the first message is sent", async () => {
+    // The chat keeps the frame to itself until a board gains a figure or the
+    // reader opens a tab; the Context tab is no longer forced open here.
     project()
     http.route(MESSAGES_PATH, { message_id: "m9" }, 202)
     setup({ projectId: PROJECT_ID, initialMessage: { content: "Model Europe" } })
 
     await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "Model Europe" }))
-    await waitFor(() => expect(tabsOf()).toEqual([{ kind: "context", sessionId: "s1" }]))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(tabsOf()).toEqual([])
   })
 
   it("attaches to the turn when the pane remounts while its first message is in flight", async () => {
-    // Opening the Context tab moves the chat to another tree, so the pane that
-    // sent is unmounted before the server answers; the next one must still
+    // A tab opening beside the chat moves it to another tree, so the pane that
+    // sent may be unmounted before the server answers; the next one must still
     // find the turn.
     project()
     holdBack(MESSAGES_PATH, 150, "POST")

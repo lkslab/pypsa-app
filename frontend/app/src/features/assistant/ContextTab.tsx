@@ -1,9 +1,9 @@
 /**
  * The workspace Context tab: what one assistant session has read and written,
  * as a list of files that open beside it. Opened by the chat's Context button
- * and by a session's first message, which is when the frame splits into tabs
- * on the left and the chat on the right. One tab per session, keyed by the
- * store, and empty until the agent touches a file.
+ * only (a first message no longer opens it: the chat keeps the frame until a
+ * board gains a figure). One tab per session, keyed by the store, and empty
+ * until the agent touches a file.
  */
 import { useParams } from "react-router"
 import { ContextPanel } from "./ContextPanel"

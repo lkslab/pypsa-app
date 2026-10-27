@@ -238,6 +238,16 @@ describe("WorkspaceFrame", () => {
     expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "false")
   })
 
+  it("splits the frame when a tab opens in the background into the empty editor", async () => {
+    renderFrame()
+    await screen.findByTestId("chat-pane")
+
+    act(() => useTabStore.getState().open({ kind: "planned", sessionId: "s1" }, { background: true }))
+
+    expect(await within(editorTabStrip()).findByRole("tab")).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "false")
+  })
+
   it("fills the frame with the chat again once the last tab closes", async () => {
     renderFrame()
     await screen.findByTestId("chat-pane")

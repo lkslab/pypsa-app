@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { isTabVisible, openTab, tabKey, useTabStore } from "@/stores/tabs"
+import { isTabOpen, isTabVisible, openTab, tabKey, useTabStore } from "@/stores/tabs"
 import { useUnseenStore } from "@/stores/unseen"
 import type { ChartRefPart } from "./client"
 import { partEffects } from "./part-effects"
@@ -26,12 +26,13 @@ beforeEach(() => {
 })
 
 describe("partEffects", () => {
-  it("stales the board and ledger and flags the network tab when it is not on screen", () => {
+  it("stales the board and ledger and opens the network tab on its Results in an empty editor, flagging nothing", () => {
     const qc = new QueryClient()
     const spy = vi.spyOn(qc, "invalidateQueries")
     partEffects(ref, qc)
     expect(spy.mock.calls.map(([f]) => f?.queryKey)).toEqual([keys.board("p1", { kind: "network", id: PATH }), keys.ledger("p1", { kind: "network", id: PATH })])
-    expect(useUnseenStore.getState().keys[KEY]).toBe(true)
+    expect(isTabVisible(KEY)).toBe(true)
+    expect(useUnseenStore.getState().keys[KEY]).toBeUndefined()
   })
 
   it("leaves a visible network tab unflagged", () => {
@@ -47,6 +48,15 @@ describe("partEffects", () => {
     expect(isTabVisible(KEY)).toBe(false)
     partEffects(ref, new QueryClient())
     expect(useUnseenStore.getState().keys[KEY]).toBe(true)
+    expect(isTabVisible(KEY)).toBe(false)
+  })
+
+  it("opens the network tab behind the active one and flags it", () => {
+    openTab({ kind: "network", path: "results/networks/other.record" })
+    partEffects(ref, new QueryClient())
+    expect(isTabOpen(KEY)).toBe(true)
+    expect(isTabVisible(KEY)).toBe(false)
+    expect(useUnseenStore.getState().keys[KEY]).toBe(true)
   })
 
   it("does nothing for any other part", () => {
@@ -55,5 +65,6 @@ describe("partEffects", () => {
     partEffects({ type: "text", text: "hi" }, qc)
     expect(spy).not.toHaveBeenCalled()
     expect(useUnseenStore.getState().keys).toEqual({})
+    expect(isTabOpen(KEY)).toBe(false)
   })
 })

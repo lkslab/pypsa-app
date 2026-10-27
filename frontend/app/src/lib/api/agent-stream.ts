@@ -3,6 +3,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import type { MessagePart, TokenUsage, TurnOutcome, WireEvent } from "./client"
 import { applyGeneratedTitles } from "./queries/agent"
+import { boardEffects } from "./board-effects"
 import { partEffects } from "./part-effects"
 import { effectKeys, type ToolEffectContext } from "./tool-effects"
 
@@ -100,6 +101,7 @@ export function useAgentTurn(
         dirty = true
       },
       usage: ({ event: _event, ...counts }) => setUsage(counts),
+      board: (data) => boardEffects(data.project_id, { kind: data.scope_kind, id: data.scope_id }, qcRef.current),
       title: (data) =>
         applyGeneratedTitles(qcRef.current, {
           sessionId,
