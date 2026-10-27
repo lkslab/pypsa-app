@@ -196,6 +196,13 @@ def test_plants_group_by_kind_and_cut_by_scale(demo_run: Path) -> None:
     assert plants.min_mw(9) == 10.0
     assert plants.cell_km(5) is None
     assert plants.cell_km(9) == 2.0
+    # a window framing countries at continent scale sums them on a coarse cell,
+    # each cell of 50 MW or more: the offshore farm, not the two turbines
+    framed = plants.survey(files.data, SH, 5, framed=True).groups
+    assert plants.cell_km(5, framed=True) == 30.0
+    offwind = next(g for g in framed if g.kind == "offwind")
+    assert offwind.points[0].tip == "Offshore wind, 288 MW in 1 turbines within 30 km"
+    assert next(g for g in framed if g.kind == "onwind").points == []
     assert plants.plant_kind("Hydro", "Reservoir") == "hydro"
     assert plants.plant_kind("Hydro", "Pumped Storage") == "PHS"
     assert plants.plant_kind("Wind", "Offshore") == "offwind"

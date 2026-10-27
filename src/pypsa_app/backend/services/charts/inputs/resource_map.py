@@ -1004,8 +1004,9 @@ def _plant_overlays(
     countries: set[str] | None = None,
     *,
     query: str | None = None,
+    framed: bool = False,
 ) -> _Drawn:
-    found = plants.survey(path, window, zoom, countries, query)
+    found = plants.survey(path, window, zoom, countries, query, framed=framed)
     groups = found.groups
     overlays = tuple(
         Points(
@@ -1031,7 +1032,7 @@ def _plant_overlays(
         )
     ]
     if summed:
-        cell_km = plants.cell_km(zoom)
+        cell_km = plants.cell_km(zoom, framed=framed)
         parts = ", ".join(
             f"{plants.KIND_STYLES[g.kind].nice_name} {g.capacity_mw / 1000:,.1f} GW "
             f"in {len(g.points)} cells"
@@ -1747,6 +1748,9 @@ def _store_overlay(  # noqa: PLR0911 - one return per layer
             zoom,
             plants.plant_countries(focus.codes),
             query=files.query,
+            # a framed country map sums its wind and solar even at continent
+            # scale; the whole of Europe would be thousands of cells
+            framed=query.window is not None,
         )
     groups, substations, n_buses = existing_grid(
         files, window, zoom, focus.codes and set(focus.codes)

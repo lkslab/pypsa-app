@@ -6,7 +6,9 @@ position. The map groups them by fuel in the app's plant kinds, sizes each
 circle by capacity (area in proportion) and cuts by the frame's scale: at
 continent scale plants of 100 MW and more, no wind or solar (those are tens of
 thousands of small units); closer in smaller units too, with the wind
-turbines and solar parks summed per cell of a few km.
+turbines and solar parks summed per cell of a few km. A window that frames
+countries at continent scale (France, Norway, several countries) sums them
+on a coarse cell instead of leaving them out.
 """
 
 from __future__ import annotations
@@ -86,19 +88,27 @@ _SUMMED = frozenset({"onwind", "offwind", "solar"})
 # radius r = a + b * sqrt(MW) in px for plants and for the summed cells.
 _MIN_MW: Final[dict[int, float]] = {5: 100.0, 7: 50.0, 9: 10.0}
 _CELL_KM: Final[dict[int, float | None]] = {5: None, 7: 10.0, 9: 2.0}
+# The cell a framed window sums them on at continent scale (km): France in
+# about two hundred cells, the whole continent stays without.
+_FRAMED_CELL_KM: Final = 30.0
 # The smallest summed cell drawn (MW): a country's map keeps the parks and
 # wind farms, not every rooftop.
-_MIN_CELL_MW: Final[dict[int, float]] = {7: 10.0, 9: 0.0}
+_MIN_CELL_MW: Final[dict[int, float]] = {5: 50.0, 7: 10.0, 9: 0.0}
 _PLANT_RADIUS: Final[dict[int, tuple[float, float]]] = {
     5: (0.0, 0.15),
     7: (1.0, 0.3),
     9: (2.2, 0.55),
 }
 _CELL_RADIUS: Final[dict[int, tuple[float, float]]] = {
+    5: (0.4, 0.1),
     7: (0.6, 0.15),
     9: (0.9, 0.22),
 }
-_SOLAR_SIDE: Final[dict[int, tuple[float, float]]] = {7: (1.2, 0.2), 9: (1.8, 0.3)}
+_SOLAR_SIDE: Final[dict[int, tuple[float, float]]] = {
+    5: (1.0, 0.17),
+    7: (1.2, 0.2),
+    9: (1.8, 0.3),
+}
 _COLUMNS = ["Name", "Fueltype", "Technology", "Set", "Capacity", "DateIn", "lat", "lon"]
 # The dates a `powerplants_filter` reads; a list without one reads it as unknown.
 _DATES = ("DateIn", "DateOut")
@@ -145,10 +155,12 @@ def _at[T](zoom: int, table: Mapping[int, T]) -> T:
     return table[max((z for z in table if z <= zoom), default=min(table))]
 
 
-def cell_km(zoom: int) -> float | None:
+def cell_km(zoom: int, *, framed: bool = False) -> float | None:
     """The cell wind turbines and solar parks are summed on at `zoom`, in km;
-    None where they are left out."""
-    return _at(zoom, _CELL_KM)
+    None where they are left out (the continent, unless `framed`: the window
+    frames countries)."""
+    found = _at(zoom, _CELL_KM)
+    return _FRAMED_CELL_KM if found is None and framed else found
 
 
 def min_mw(zoom: int) -> float:
@@ -257,9 +269,7 @@ def _summed_points(
         mw=("mw", "sum"), n=("mw", "size"), wlon=("wlon", "sum"), wlat=("wlat", "sum")
     )
     square = kind == "solar"
-    a, b = (_SOLAR_SIDE if square else _CELL_RADIUS)[
-        max(z for z in _CELL_RADIUS if z <= zoom)
-    ]
+    a, b = _at(zoom, _SOLAR_SIDE if square else _CELL_RADIUS)
     unit = "parks" if square else "turbines"
     name = KIND_STYLES[kind].nice_name
     floor = _at(zoom, _MIN_CELL_MW)
@@ -313,15 +323,18 @@ def survey(
     zoom: int,
     countries: Collection[str] | None = None,
     query: str | None = None,
+    *,
+    framed: bool = False,
 ) -> Survey:
     """The plant groups `plants` draws; `query` is the workflow's
-    `powerplants_filter`."""
+    `powerplants_filter`, `framed` says the window frames countries (see
+    `cell_km`)."""
     frame, left_out = _read(path, countries, query)
     drawn = frame[_inside(frame, window)]
     if drawn.empty:
         msg = "no plant of the list lies inside the window"
         raise ChartRenderError(msg)
-    return Survey(_groups(drawn, zoom), left_out)
+    return Survey(_groups(drawn, zoom, framed=framed), left_out)
 
 
 def fleet(
@@ -348,12 +361,12 @@ def fleet(
     return Fleet(kinds, left_out)
 
 
-def _groups(frame: pd.DataFrame, zoom: int) -> list[PlantGroup]:
+def _groups(frame: pd.DataFrame, zoom: int, *, framed: bool) -> list[PlantGroup]:
     floor = min_mw(zoom)
-    cell_km = _at(zoom, _CELL_KM)
+    cell = cell_km(zoom, framed=framed)
     groups: list[PlantGroup] = []
     summed = frame[frame["kind"].isin(_SUMMED)]
-    if cell_km is not None and not summed.empty:
+    if cell is not None and not summed.empty:
         for kind in ("solar", "offwind", "onwind"):
             part = summed[summed["kind"] == kind]
             if part.empty:
@@ -361,7 +374,7 @@ def _groups(frame: pd.DataFrame, zoom: int) -> list[PlantGroup]:
             groups.append(
                 PlantGroup(
                     kind,
-                    _summed_points(part, kind, zoom, cell_km),
+                    _summed_points(part, kind, zoom, cell),
                     round(float(part["Capacity"].sum()), 1),
                     square=kind == "solar",
                     opacity=1.0 if kind == "solar" else 0.85,

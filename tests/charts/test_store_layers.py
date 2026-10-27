@@ -175,6 +175,17 @@ def test_existing_plants_focus_on_the_countries() -> None:
     assert capacity(both) > 0
 
 
+def test_existing_plants_sum_wind_and_solar_when_a_wide_window_frames_countries() -> (
+    None
+):
+    # three countries read at continent scale: the units summed per 30 km
+    framed = _render(layer="existing_plants", window={"countries": ["DE", "FR", "PL"]})
+    assert any("summed per 30 km" in n for n in framed["notes"])
+    # the whole continent stays without: thousands of cells
+    europe = _render(layer="existing_plants")
+    assert any("left out at this scale" in n for n in europe["notes"])
+
+
 def test_existing_grid_keeps_lines_with_an_end_in_the_focus() -> None:
     spec = _render(layer="existing_grid", window={"countries": ["DE"]})
     roles = {r[0]: r for r in spec["data"]["rows"]}
