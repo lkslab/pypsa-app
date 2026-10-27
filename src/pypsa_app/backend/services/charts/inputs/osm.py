@@ -167,6 +167,10 @@ _PLACE_SPACING = 44.0
 # cities, at most this many. Its motorways stay off: across a continent they
 # are a mesh, not a landmark.
 _LABELLED_PLACES: tuple[tuple[str, int], ...] = (("city", 4),)
+# Confined to the countries a map is about (`within`), a labelled continent
+# reaches one step further down, to the regional cities: France gets Marseille
+# and Bordeaux beside Paris and Lyon, not London and Milano across its borders.
+_FOCUSED_PLACES: tuple[tuple[str, int], ...] = (("city", 6),)
 _LABELLED_MAX_PLACES = 16
 _COUNTRY_CAPITAL = 2
 
@@ -422,11 +426,19 @@ class _Collector:
     """Gathers one window's features over its tiles, then merges per role."""
 
     def __init__(
-        self, window: Window, zoom: int, pixels: int, *, labelled: bool = False
+        self,
+        window: Window,
+        zoom: int,
+        pixels: int,
+        *,
+        labelled: bool = False,
+        within: Any = None,
     ) -> None:
         self._window = window
         self._zoom = zoom
-        self._kept = _at_scale(_PLACES, zoom) or (_LABELLED_PLACES if labelled else ())
+        continent = _FOCUSED_PLACES if within is not None else _LABELLED_PLACES
+        self._kept = _at_scale(_PLACES, zoom) or (continent if labelled else ())
+        self._within = within
         self._limit = max(
             _at_scale(_MAX_PLACES_AT, zoom), _LABELLED_MAX_PLACES if labelled else 0
         )
@@ -584,7 +596,15 @@ class _Collector:
         }
         if coast := self._polylines(self._coast()):
             lines["coast"] = coast
-        places = self._spread(sorted(self._places.values(), key=Place.order))
+        candidates = list(self._places.values())
+        if self._within is not None and candidates:
+            inside = shapely.contains_xy(
+                self._within,
+                [p.lon for p in candidates],
+                [p.lat for p in candidates],
+            )
+            candidates = [p for p, kept in zip(candidates, inside, strict=True) if kept]
+        places = self._spread(sorted(candidates, key=Place.order))
         return MapContext(
             zoom=self._zoom,
             tiles=tiles,
@@ -596,15 +616,20 @@ class _Collector:
 
 
 def context_for(
-    window: Window, store: TileStore, *, pixels: int = 704, labelled: bool = False
+    window: Window,
+    store: TileStore,
+    *,
+    pixels: int = 704,
+    labelled: bool = False,
+    within: Any = None,
 ) -> MapContext | None:
     """The context of `window` from `store`, fitted to a card `pixels` wide,
-    `labelled` naming cities at every scale; None when any tile could not be
-    had."""
+    `labelled` naming cities at every scale, only those inside the geometry
+    `within` when one is given; None when any tile could not be had."""
     zoom = zoom_for(window)
     coords = tiles_for(window, zoom)
     workers = max(1, min(_WORKERS, len(coords)))
-    collector = _Collector(window, zoom, pixels, labelled=labelled)
+    collector = _Collector(window, zoom, pixels, labelled=labelled, within=within)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         blobs = list(pool.map(lambda c: store.tile(zoom, c[0], c[1]), coords))
         if any(blob is None for blob in blobs):

@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import httpx
+import shapely
 
 from pypsa_app.backend.services.charts.compilers.polygons import (
     AREA_ROLES,
@@ -107,6 +108,19 @@ def test_a_labelled_continent_names_its_capitals_and_cities() -> None:
     assert {p.tier for p in context.places} <= {0, 1}
     # the bundled forest is drawn below zoom 7: the map credits it with the tiles
     assert context.credits == (CREDIT, FOREST_CREDIT)
+
+
+def test_a_focused_continent_names_only_the_places_inside_its_focus() -> None:
+    store = SyntheticTileStore()
+    whole = shapely.box(EUROPE.west, EUROPE.south, EUROPE.east, EUROPE.north)
+    everywhere = context_for(EUROPE, store, labelled=True)
+    inside = context_for(EUROPE, store, labelled=True, within=whole)
+    assert everywhere is not None
+    assert inside is not None
+    assert inside.places == everywhere.places
+    nowhere = context_for(EUROPE, store, labelled=True, within=shapely.box(0, 0, 1, 1))
+    assert nowhere is not None
+    assert nowhere.places == []
 
 
 def test_a_missing_tile_is_sea_and_an_unreachable_one_is_no_context() -> None:

@@ -136,6 +136,14 @@ _SALT_TYPE = "storage_type"
 _POLYGON_LAYERS = frozenset({"co2_storage", "salt_caverns"})
 _PLANT_DIMENSION = "plant_kind"
 _SECTOR_DIMENSION = "industry_sector"
+# The store layers whose map names cities whenever the window frames something
+# smaller than the continent: a country too wide for the country scale
+# (France, Norway, several countries) still gets towns to read its sites
+# against. With a country focus only the focus countries' towns are named,
+# their coast reached by `_PLACE_REACH` degrees out to sea (Natural Earth's
+# coastline cuts off harbour cities such as Rotterdam and Le Havre).
+_LABELLED_STORE_LAYERS = frozenset({"industry_sites"})
+_PLACE_REACH = 0.1
 # The model's countries the industrial sites table has no source for: no ETS
 _NO_INDUSTRY_SOURCE: Final = frozenset({"AL", "BA", "CH", "ME", "MK", "RS", "XK"})
 # The least MW a plant note names (less reads as noise).
@@ -602,7 +610,13 @@ class ResourceMapSource:
         files = store_files(query.layer, query.tech, query.cutout)
         focus = windows.focus_for(query.window)
         window = windows.store_window(query.window, focus)
-        context = osm.context_for(window, store) if store is not None else None
+        labelled = query.layer in _LABELLED_STORE_LAYERS and query.window is not None
+        within = focus.coast_reach(_PLACE_REACH) if labelled else None
+        context = (
+            osm.context_for(window, store, labelled=labelled, within=within)
+            if store is not None
+            else None
+        )
         zoom = context.zoom if context is not None else osm.zoom_for(window)
         drawn = _store_overlay(query, files, window, zoom, focus)
         notes = [
@@ -1486,7 +1500,9 @@ def _industry_sites(
             color_key=color_key(_SECTOR_DIMENSION, g.sector),
             opacity=0.85,
             border=0.8 if zoom >= _REGION_ZOOM else 0.5,
-            top=True,
+            # under the towns: a site sits in or next to one, and a circle
+            # over its name would hide the very place it is read against
+            over=True,
         )
         for g in found.groups
     )

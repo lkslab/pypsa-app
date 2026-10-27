@@ -107,6 +107,14 @@ class Focus:
         shapely.prepare(area)
         return shapely.contains_xy(area, lons, lats)
 
+    def coast_reach(self, reach: float) -> Any:
+        """The focus land and the sea within `reach` degrees of its coast, never
+        another country's land; None without a focus."""
+        if self.geometry is None:
+            return None
+        others = _land().difference(self.geometry)
+        return shapely.buffer(self.geometry, reach).difference(others)
+
     def at_sea(self, lons: Any, lats: Any, *, reach: float) -> Any:
         """Which points lie off every coast and, with a focus, within `reach`
         degrees of the focus coast."""

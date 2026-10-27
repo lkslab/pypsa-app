@@ -392,6 +392,49 @@ def test_industry_sites_are_coloured_by_sector_and_sized_by_co2() -> None:
     assert "200 kt of combustion with no economic activity" in notes
 
 
+def test_industry_sites_name_their_countries_towns_above_the_circles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import shapely
+
+    asked: list[dict[str, Any]] = []
+    real = resource_map.osm.context_for
+
+    def spy(window: Any, store: Any, **kwargs: Any) -> Any:
+        asked.append(kwargs)
+        return real(window, store, **kwargs)
+
+    monkeypatch.setattr(resource_map.osm, "context_for", spy)
+    _render(
+        tiles=SyntheticTileStore(), layer="industry_sites", window={"countries": ["DE"]}
+    )
+    within = asked[-1]["within"]
+    assert asked[-1]["labelled"]
+    # Berlin and the sea off Kiel are in, Strasbourg across the Rhine is not
+    assert shapely.contains_xy(
+        within, [13.4, 10.2, 7.75], [52.5, 54.47, 48.58]
+    ).tolist() == [
+        True,
+        True,
+        False,
+    ]
+    # a town's name stays readable over the circles of its plants (a bbox
+    # names every town in it, the synthetic ones included)
+    spec = _render(tiles=SyntheticTileStore(), layer="industry_sites", window=SH)
+    (place,) = [s for s in _series(spec) if s.get("mapRole") == "place"]
+    sites = [
+        s
+        for s in _series(spec)
+        if s.get("colorKey", {}).get("dimension") == "industry_sector"
+    ]
+    assert sites
+    assert all(s["z"] < place["z"] for s in sites)
+    assert asked[-1]["within"] is None
+    # the continent keeps to its sites and borders
+    _render(tiles=SyntheticTileStore(), layer="industry_sites")
+    assert asked[-1] == {"labelled": False, "within": None}
+
+
 def _size_key(spec: dict[str, Any]) -> list[tuple[str, float]]:
     (group,) = [g for g in spec["option"].get("graphic", []) if g["role"] == "sizeKey"]
     rings = [c["shape"]["r"] for c in group["children"] if c["role"] == "sizeKeyRing"]
