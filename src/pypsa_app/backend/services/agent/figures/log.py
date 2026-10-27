@@ -80,6 +80,8 @@ class History:
     last_window: tuple[str, ...] | None = None
     """The countries the latest decision over a study's input plots framed
     (empty: the default countries), None when none did."""
+    last_stage: str | None = None
+    """The study stage the latest decision saw, None before any logged one."""
 
 
 def _answer_dump(answer: DecisionAnswer | None) -> dict[str, Any] | None:
@@ -132,10 +134,11 @@ def write_decision(  # noqa: PLR0913
     cost: float | None,
     skipped: str | None,
     window: Sequence[str] | None = None,
+    stage: str | None = None,
 ) -> FigureDecision:
     """Log one decision and commit it; `window` is the countries a study's
     input plots framed (empty for the default countries), None outside a
-    study."""
+    study; `stage` the study stage it saw."""
     gate: dict[str, Any] = {
         "constants": {
             k: (dict(v) if hasattr(v, "items") else v)
@@ -145,6 +148,8 @@ def write_decision(  # noqa: PLR0913
     }
     if window is not None:
         gate["window"] = list(window)
+    if stage is not None:
+        gate["stage"] = stage
     if outcome is not None:
         gate["terms"] = dict(outcome.terms)
         gate["cost"] = outcome.cost
@@ -250,6 +255,14 @@ def session_history(db: Session, session_id: UUID) -> History:
         ),
         None,
     )
+    stage = next(
+        (
+            str(row.gate["stage"])
+            for row in rows
+            if isinstance(row.gate, dict) and row.gate.get("stage")
+        ),
+        None,
+    )
     return History(
         turn_index=len(rows),
         turns_since_figure=since,
@@ -257,6 +270,7 @@ def session_history(db: Session, session_id: UUID) -> History:
         previous_fired=previous,
         previous_entry_ids=previous_ids,
         last_window=window,
+        last_stage=stage,
     )
 
 

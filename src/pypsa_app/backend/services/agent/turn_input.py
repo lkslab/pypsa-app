@@ -59,6 +59,8 @@ from runner.percall.models import ExecConfig
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.schemas.turn import Stage
+
 logger = logging.getLogger(__name__)
 
 
@@ -95,7 +97,8 @@ class TurnInput:
     # (lkslab/pypsa-app#495, #496).
     figures_possible: bool = False
     # "countries" when the study's settled countries differ from those its
-    # last decision over input plots framed: the ranker's event over them.
+    # last decision over input plots framed, "scope" when the study left
+    # scoping since its last decision: the ranker's events over them.
     figures_trigger: str | None = None
     figures_countries: tuple[str, ...] = ()
     # An event turn's finished runs (the prompt row's run-ref parts) and the
@@ -319,7 +322,7 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
     )
     event_run_ids = _event_run_ids(prompt_row)
     inputs_possible, trigger, countries = _input_figures(
-        db, session, project_info.inputs
+        db, session, project_info.inputs, project_info.stage
     )
     return TurnInput(
         session_id=session.id,
@@ -359,18 +362,23 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
 
 
 def _input_figures(
-    db: Session, session: AgentSession, inputs: StudyInputs | None
+    db: Session, session: AgentSession, inputs: StudyInputs | None, stage: Stage
 ) -> tuple[bool, str | None, tuple[str, ...]]:
-    """Whether the study's input plots are drawable, and the `countries`
-    trigger when the planned run's settled countries moved since the last
-    decision that framed them."""
+    """Whether the study's input plots are drawable, and the trigger of an
+    event over them: `countries` when the planned run's settled countries
+    moved since the last decision that framed them, else `scope` when the
+    last decision saw the study still scoping and it no longer is."""
     if inputs is None or not inputs.plots:
         return False, None, ()
     countries = tuple(inputs.countries or ())
     if not countries or inputs.scope_kind != "planned":
         return True, None, countries
-    last = session_history(db, session.id).last_window
-    return True, ("countries" if last != countries else None), countries
+    history = session_history(db, session.id)
+    if history.last_window != countries:
+        return True, "countries", countries
+    if history.last_stage == "scoping" and stage != "scoping":
+        return True, "scope", countries
+    return True, None, countries
 
 
 def _event_run_ids(prompt_row: AgentMessage | None) -> tuple[str, ...]:

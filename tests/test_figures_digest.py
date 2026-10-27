@@ -35,7 +35,7 @@ def test_the_digest_names_every_section() -> None:
     )
     lines = text.splitlines()
     assert lines[0] == (
-        "Mode: event, a run has just finished during the conversation "
+        "Mode: event, a break in the conversation "
         "(run elec-2030 finished)."
     )
     assert lines[1] == "Stage: post-oracle."

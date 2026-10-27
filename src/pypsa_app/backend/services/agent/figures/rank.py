@@ -346,6 +346,7 @@ def commit_figures(
         cost=plan.cost,
         skipped=plan.skipped,
         window=_window(plan),
+        stage=plan.inputs.stage if plan.inputs is not None else None,
     )
     return Committed(entries=entries, ref=ref, decision_id=decision.id)
 

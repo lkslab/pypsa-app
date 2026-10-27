@@ -139,6 +139,16 @@ def test_the_cost_adds_its_named_terms() -> None:
     assert total == pytest.approx(0.35 + 0.15 + 0.075)
 
 
+def test_an_event_charges_neither_the_act_nor_the_question() -> None:
+    answers = _answers({"f1": "supports"}, p_none=0.3, act="answering", asks=0.7)
+    ctx = GateContext(mode="event", stage="scoping", turn_index=2)
+    total, terms = cost(ctx, answers)
+    assert terms["interrupt"] == 0.0
+    assert terms["reply_asks"] == 0.0
+    assert terms["early"] == 0.0
+    assert total == pytest.approx(0.20 - 0.45)
+
+
 def test_the_first_turns_cost_extra_and_breakpoints_pay_back() -> None:
     early, _ = cost(replace(POST_ORACLE_TURN, turn_index=0), None)
     assert early == pytest.approx(0.35 + 0.25)
@@ -295,3 +305,25 @@ def test_candidates_fire_by_value_not_by_alias() -> None:
     answers = _answers({"f1": "nice to have", "f2": "asked"}, p_none=0.05, act="asking")
     outcome = gate(score((SANKEY, TREEMAP), answers), POST_ORACLE_TURN, answers=answers)
     assert [f.alias for f in outcome.fired] == ["f2"]
+
+
+def test_the_countries_event_of_a_card_interview_fires() -> None:
+    """Replays the :8010 decision of 2026-10-27 10:23 (DE gas-import study):
+    Jev read the act as answering and the reply as asking, which cost 0.25
+    and kept a nice-to-have plant map off the board."""
+    nice, supports, distracting = "nice to have", "supports", "distracting"
+    plants = replace(SANKEY, alias="f1", novelty=1.0, inputs_open=0.0)
+    fleet = replace(TREEMAP, alias="f2", novelty=1.0, inputs_open=0.0)
+    answers = _answers(
+        {
+            "f1": {nice: 0.52, supports: 0.41, distracting: 0.07},
+            "f2": {nice: 0.53, supports: 0.39, distracting: 0.08},
+        },
+        p_none=0.79,
+        act="answering",
+        asks=0.69,
+    )
+    ctx = GateContext(mode="event", stage="scoping", turn_index=1)
+    outcome = gate(score((plants, fleet), answers), ctx, answers=answers)
+    assert [f.alias for f in outcome.fired] == ["f1", "f2"]
+    assert outcome.fired[0].tier == "ref"

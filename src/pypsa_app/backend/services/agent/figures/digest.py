@@ -31,7 +31,7 @@ TURNS_KEPT: Final = 6
 
 _MODE_LINES: Final = {
     "seed": "a network has just arrived and nothing has been said about it",
-    "event": "a run has just finished during the conversation",
+    "event": "a break in the conversation",
     "turn": "the user has just sent a message and the assistant is replying",
 }
 

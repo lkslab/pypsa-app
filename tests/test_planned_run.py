@@ -272,7 +272,11 @@ def test_settled_countries_trigger_the_input_plots_once(
     session = _study(db, owner, project, countries=["ES", "PT"])
     inputs = study_inputs(db, project, session.id)
     assert inputs is not None
-    assert _input_figures(db, session, inputs) == (True, "countries", ("ES", "PT"))
+    assert _input_figures(db, session, inputs, "scoping") == (
+        True,
+        "countries",
+        ("ES", "PT"),
+    )
     write_decision(
         db,
         project_id=project.id,
@@ -290,10 +294,48 @@ def test_settled_countries_trigger_the_input_plots_once(
         window=["ES", "PT"],
     )
     assert session_history(db, session.id).last_window == ("ES", "PT")
-    assert _input_figures(db, session, inputs) == (True, None, ("ES", "PT"))
+    assert _input_figures(db, session, inputs, "scoping") == (True, None, ("ES", "PT"))
     unsettled = _study(db, owner, project)
     plain = study_inputs(db, project, unsettled.id)
-    assert _input_figures(db, unsettled, plain) == (True, None, ())
+    assert _input_figures(db, unsettled, plain, "scoping") == (True, None, ())
+
+
+def test_a_settled_scope_triggers_the_input_plots_once(
+    app: FastAPI, db: Session, owner: User, project: Project
+) -> None:
+    session = _study(db, owner, project, countries=["DE"])
+    inputs = study_inputs(db, project, session.id)
+    assert inputs is not None
+
+    def decided(stage: str) -> None:
+        write_decision(
+            db,
+            project_id=project.id,
+            session_id=session.id,
+            message_id=None,
+            mode="turn",
+            provider="none",
+            scored=(),
+            answers=None,
+            outcome=None,
+            constants=DEFAULT_CONSTANTS,
+            fired=(),
+            cost=None,
+            skipped=None,
+            window=["DE"],
+            stage=stage,
+        )
+
+    decided("scoping")
+    assert session_history(db, session.id).last_stage == "scoping"
+    assert _input_figures(db, session, inputs, "scoping") == (True, None, ("DE",))
+    assert _input_figures(db, session, inputs, "pre-bundle") == (
+        True,
+        "scope",
+        ("DE",),
+    )
+    decided("pre-bundle")
+    assert _input_figures(db, session, inputs, "pre-bundle") == (True, None, ("DE",))
 
 
 def test_the_landing_names_the_input_plots(

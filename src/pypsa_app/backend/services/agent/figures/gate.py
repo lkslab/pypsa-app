@@ -11,6 +11,7 @@ numbers for the decision log so a decision can be replayed.
     value(c) = E[level]/4 · (1 - P(none)) · novelty · stage_fit · (1 - inputs_open/2)
     cost     = base(stage, mode) + early + interrupt(act) + reply_asks·P(asks)
                + fatigue - breakpoint
+               (an event charges neither interrupt nor reply_asks)
     fatigue  = f0 · (1 + ignored) · exp(-turns_since_figure / tau)
     fire k   : value_k - cost - k·delta > margin(H_k), k ≤ K(mode)
     tier     : ref when value - cost > tau_ref, else board
@@ -67,8 +68,11 @@ class GateConstants:
     `interrupt` follows the dialogue act: a user who is answering a question
     or confused is mid-thought; one exploring welcomes a prompt. `reply_asks`
     weights the model's probability that the reply ends on a question, where
-    a figure competes with it. `fatigue` decays over the turns since the last
-    figure and grows with every figure the user ignored. The k-th figure
+    a figure competes with it. Neither applies to an event: the event is the
+    break, and the act reads the user's last message, which by then is stale
+    (a card interview's every turn is an answer that a question follows).
+    `fatigue` decays over the turns since the last figure and grows with
+    every figure the user ignored. The k-th figure
     costs `delta` more than the (k-1)-th, bounding a seed board. `margin`
     grows with the entropy of the level distribution: an unsure score needs a
     larger lead. `tau_ref` starts conservative: only a clear lead reaches the
@@ -312,7 +316,8 @@ def cost(
     constants: GateConstants = DEFAULT_CONSTANTS,
 ) -> tuple[float, dict[str, float]]:
     """The cost of interrupting now and its terms by name."""
-    act = _act((answers or {}).get("act"))
+    act = _act((answers or {}).get("act")) if ctx.mode != "event" else None
+    asks = _p_yes((answers or {}).get("asks")) if ctx.mode != "event" else 0.0
     terms = {
         "base": constants.base(ctx.stage, ctx.mode),
         "early": (
@@ -321,7 +326,7 @@ def cost(
             else 0.0
         ),
         "interrupt": constants.interrupt.get(act, 0.0) if act else 0.0,
-        "reply_asks": constants.reply_asks * _p_yes((answers or {}).get("asks")),
+        "reply_asks": constants.reply_asks * asks,
         "fatigue": fatigue(ctx, constants),
         "breakpoint": -constants.breakpoint(ctx.mode),
         "new_network": (

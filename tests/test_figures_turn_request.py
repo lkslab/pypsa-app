@@ -46,3 +46,19 @@ def test_settled_countries_weigh_the_input_plots_alone() -> None:
     assert request.with_inputs
     assert request.trigger is not None
     assert "ES, PT" in request.trigger
+
+
+def test_a_settled_scope_weighs_the_input_plots_alone() -> None:
+    request = turn_request(
+        make_turn(
+            figures_possible=True,
+            figures_trigger="scope",
+            figures_countries=("DE",),
+        )
+    )
+    assert request is not None
+    assert request.mode == "event"
+    assert request.networks == ()
+    assert request.with_inputs
+    assert request.trigger is not None
+    assert "scope is settled" in request.trigger
