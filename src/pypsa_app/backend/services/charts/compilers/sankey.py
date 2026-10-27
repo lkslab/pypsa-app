@@ -16,6 +16,7 @@ from typing import Any
 
 from pypsa_app.backend.services.charts.compilers.axes import Drawn, clamp_height
 from pypsa_app.backend.services.charts.compilers.frames import color_key
+from pypsa_app.backend.services.charts.display_names import display_name
 from pypsa_app.backend.services.charts.quantity import format_quantity
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
@@ -27,6 +28,12 @@ _FREE_NODES = 10
 RETURN_LANE = 22
 # The row a stacked panel's title takes above it, as the facet panels' titles do.
 TITLE_PX = 24
+# The narrowest column pitch a sankey is drawn at: the house style's 12 px node
+# and a two-line label of about fifteen letters a line. A sankey with many
+# columns asks for `minWidth` and scrolls sideways in a narrow card rather than
+# cutting every name to a few letters.
+NODE_PX = 12
+MIN_PITCH = 114
 
 
 @dataclass(frozen=True)
@@ -150,19 +157,51 @@ def break_cycles(
                 twin.source, twin.target, twin.value + weakest.value, twin.carrier
             )
         notes.append(
-            f"{weakest.source} → {weakest.target} "
+            f"{display_name(weakest.source)} → {display_name(weakest.target)} "
             f"({format_quantity(weakest.value, unit)}) closes a loop and is "
             "drawn as an arc looping back"
         )
     return kept, returns, notes
 
 
+def columns(edges: list[Edge]) -> dict[str, int]:
+    """Each node's column as ECharts' left alignment places it: one past the
+    furthest of the nodes feeding it, a node fed by none in the first.
+    `edges` must form a DAG."""
+    into: dict[str, list[str]] = {}
+    for e in edges:
+        into.setdefault(e.target, []).append(e.source)
+    column: dict[str, int] = {}
+
+    def place(node: str) -> int:
+        if node not in column:
+            column[node] = 1 + max((place(s) for s in into.get(node, [])), default=-1)
+        return column[node]
+
+    for e in edges:
+        place(e.source)
+        place(e.target)
+    return column
+
+
+def min_width(edges: list[Edge]) -> int:
+    """The width `edges` (a DAG) keep `MIN_PITCH` between their columns at."""
+    count = max(columns(edges).values(), default=0) + 1
+    return 2 * MARGIN + NODE_PX + (count - 1) * MIN_PITCH
+
+
 def _panel(
-    edges: list[Edge], node_keys: dict[str, tuple[str, str]], unit: str | None
+    edges: list[Edge],
+    node_keys: dict[str, tuple[str, str]],
+    unit: str | None,
+    members: dict[str, list[str]] | None = None,
 ) -> tuple[dict[str, Any], int, list[str]]:
     """One sankey series over `edges`, its height, and the notes for the loops
-    it broke; the series is placed `MARGIN` inside a box of that height.
+    it broke; the series is placed `MARGIN` inside a box of that height and
+    carries the `minWidth` its columns need. A node that stands for several
+    (`members`, see the source's chain merge) lists the others it took in.
     """
+    members = members or {}
     kept, returns, notes = break_cycles(edges, unit)
     if not kept:
         msg = "no flow is left to draw"
@@ -185,6 +224,7 @@ def _panel(
             "name": n,
             "value": max(flow_in[n], flow_out[n]),
             "colorKey": color_key(*node_keys[n]),
+            **({"members": members[n]} if members.get(n) else {}),
             **({"label": {"position": "left"}} if n in sinks else {}),
         }
         for n in names
@@ -219,19 +259,23 @@ def _panel(
         "links": [link(e) for e in sorted(kept, key=by_size)],
         "emphasis": {"focus": "adjacency"},
         "label": {"overflow": "truncate", "width": 150},
+        "minWidth": min_width(kept),
     }
     if returns:
         series["returns"] = [link(e) for e in sorted(returns, key=by_size)]
     return series, height, notes
 
 
-def _tooltip(unit: str | None) -> dict[str, Any]:
-    suffix = f" {unit}" if unit else ""
-    return {"trigger": "item", "formatter": "{b}: {c}" + suffix}
+# The client letters the hover: the node or both ends of a link by their
+# display names, the amount in the spec's unit with its prefix moved.
+_TOOLTIP: dict[str, Any] = {"trigger": "item"}
 
 
 def sankey(
-    edges: list[Edge], node_keys: dict[str, tuple[str, str]], unit: str | None
+    edges: list[Edge],
+    node_keys: dict[str, tuple[str, str]],
+    unit: str | None,
+    members: dict[str, list[str]] | None = None,
 ) -> tuple[Drawn, list[str]]:
     """A sankey over `edges`, with the notes for the loops it broke.
 
@@ -241,17 +285,23 @@ def sankey(
     colorKey is its carrier. Nodes sit in the order they first appear in the
     edges and carry their full value, returns included. The series' `returns`
     list the cut loop edges for the client to draw as arcs, with a lane of
-    `RETURN_LANE` px reserved under the diagram for each.
+    `RETURN_LANE` px reserved under the diagram for each. The option's
+    `minWidth` keeps `MIN_PITCH` between the columns.
     """
-    series, height, notes = _panel(edges, node_keys, unit)
-    return Drawn({"tooltip": _tooltip(unit), "series": [series]}, height), notes
+    series, height, notes = _panel(edges, node_keys, unit, members)
+    option = {
+        "tooltip": dict(_TOOLTIP),
+        "series": [series],
+        "minWidth": series.pop("minWidth"),
+    }
+    return Drawn(option, height), notes
 
 
-Panel = tuple[str, list[Edge], dict[str, tuple[str, str]]]
+Panel = tuple[str, list[Edge], dict[str, tuple[str, str]], dict[str, list[str]]]
 
 
 def sankey_panels(panels: list[Panel], unit: str | None) -> tuple[Drawn, list[str]]:
-    """One sankey per `(title, edges, node_keys)` panel, stacked top to bottom
+    """One sankey per `(title, edges, node_keys, members)` panel, stacked top to bottom
     under a title row each, with the loop notes prefixed by the panel's title.
 
     Each panel is as tall as `sankey` would draw it alone; the chart is as
@@ -265,8 +315,10 @@ def sankey_panels(panels: list[Panel], unit: str | None) -> tuple[Drawn, list[st
     titles: list[dict[str, Any]] = []
     notes: list[str] = []
     offset = 0
-    for title, edges, node_keys in panels:
-        series, height, loop_notes = _panel(edges, node_keys, unit)
+    widths: list[int] = []
+    for title, edges, node_keys, members in panels:
+        series, height, loop_notes = _panel(edges, node_keys, unit, members)
+        widths.append(series.pop("minWidth"))
         notes.extend(f"{title}: {n}" for n in loop_notes)
         titles.append(
             {
@@ -285,7 +337,8 @@ def sankey_panels(panels: list[Panel], unit: str | None) -> tuple[Drawn, list[st
         series["bottom"] = offset - floor + MARGIN
     option: dict[str, Any] = {
         "title": titles,
-        "tooltip": _tooltip(unit),
+        "tooltip": dict(_TOOLTIP),
         "series": [series for series, _ in series_list],
+        "minWidth": max(widths),
     }
     return Drawn(option, offset), notes

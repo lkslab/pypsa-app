@@ -33,6 +33,7 @@ from pypsa_app.backend.services.charts.compilers.frames import color_key
 from pypsa_app.backend.services.charts.compilers.sankey import (
     MARGIN,
     Edge,
+    columns,
     feedback_arcs,
     sankey,
 )
@@ -176,26 +177,6 @@ def _ordered(drawn: list[Flow], sectors: dict[Key, str]) -> list[Flow]:
     """`drawn` grouped by the sector of the bus each flow touches, in the
     sector order, so ECharts starts every column sector by sector."""
     return sorted(drawn, key=lambda f: sector_rank(sectors.get(f.bus, OTHER)))
-
-
-def columns(edges: list[Edge]) -> dict[str, int]:
-    """Each node's column as ECharts' left alignment places it: one past the
-    furthest of the nodes feeding it, a node fed by none in the first.
-    `edges` must form a DAG."""
-    into: dict[str, list[str]] = {}
-    for e in edges:
-        into.setdefault(e.target, []).append(e.source)
-    column: dict[str, int] = {}
-
-    def place(node: str) -> int:
-        if node not in column:
-            column[node] = 1 + max((place(s) for s in into.get(node, [])), default=-1)
-        return column[node]
-
-    for e in edges:
-        place(e.source)
-        place(e.target)
-    return column
 
 
 def _height(edges: list[Edge], column: dict[str, int]) -> int:

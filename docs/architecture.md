@@ -424,6 +424,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `currency.py`: Lettering a chart's money unit with the records' currency.
 - `definition.py`: A chart definition: which source draws which form of what query on which networks.
 - `directive.py`: The inline `::chart{...}` report directive: write and parse.
+- `display_names.py`: Carriers as a Result plot letters them: the rules of `carrier_names.json`, the same table the client's `carrier-names.ts` applies to every chart. Ids in queries and specs stay raw; this is for the words a note or a merge compares.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
 - `ledger.py`: The chart ledger: every plot a scope can show, each row drawable or not with the reason.
 - `profile.py`: The record profile: what a network is, read once per record for every chart.

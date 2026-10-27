@@ -351,6 +351,17 @@ class SankeyQuery(BaseModel):
             "bus carrier under this share of the largest one folds away entirely."
         ),
     )
+    merge_chains: bool = Field(
+        default=True,
+        description=(
+            "Draw a one-to-one chain inside the network (coal supply -> coal, "
+            "a bus and its only load, a refinery that alone drains its fuel, "
+            "the distribution grid link and its bus) as one node, named after "
+            "its bus carrier or the demand it ends in, so the sankey needs "
+            "fewer columns; a source is never folded away. false draws every "
+            "step, as a bus_carrier focus always does."
+        ),
+    )
     window: SnapshotWindow | None = Field(
         default=None, description="Restrict the balance to a snapshot range."
     )

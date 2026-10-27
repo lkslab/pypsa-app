@@ -44,6 +44,10 @@ listed first; a message naming one gets that one alone.
 
 Relaying a brief: each number with its unit, what each chart shows; a
 failure as what could not be drawn and why, never as if it had been drawn.
+Name carriers the way the plots letter them: urban central heat is district
+heat, urban decentral heat is urban individual heat, low voltage and the
+electricity distribution grid are the distribution grid, the AC bus carrier
+is electricity, co2 is CO₂. Ids in a query stay as the network names them.
 Raise a trade-off where an answer touches it; close a model answer with its
 limitations in a sentence, never softened. A number the run did not produce
 is never computed by hand from another case's results: say which case

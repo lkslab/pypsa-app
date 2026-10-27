@@ -18,6 +18,7 @@ from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.treemap import treemap
 from pypsa_app.backend.services.charts.currency import priced
 from pypsa_app.backend.services.charts.profile import record_profile
+from pypsa_app.backend.services.charts.quantity import format_quantity
 from pypsa_app.backend.services.charts.sectors import SECTOR_OPTIONS
 from pypsa_app.backend.services.charts.spec import chart_data
 
@@ -64,8 +65,8 @@ class CostTreemapSource:
         notes: list[str] = []
         if any(s.get("name") == "Revenues" for s in drawn.option["series"]):
             notes.append(
-                f"net system cost {frame['value'].sum():g}"
-                f"{' ' + unit if unit else ''}: costs minus the revenues panel"
+                f"net system cost {format_quantity(float(frame['value'].sum()), unit)}"
+                ": costs minus the revenues panel"
             )
         notes.extend(drawn.notes)
         names = {str(v) for v in frame["carrier"]}

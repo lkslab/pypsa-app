@@ -2,6 +2,7 @@ import { useMemo } from "react"
 import type { ComponentDataResponse, NetworkDetail } from "@/lib/api/client"
 import { useComponentData, useNetworkDetail } from "@/lib/api/queries"
 import { hashColor, staticStyle } from "./style"
+import { displayCarrier } from "./carrier-names"
 
 export { hashColor }
 
@@ -115,7 +116,8 @@ export function useCarrierColors(projectId: string | undefined, path: string | u
     return {
       carriers: map,
       colorFor: (name: string | null | undefined) => resolveCarrier(map, name).color,
-      nameFor: (name: string) => resolveCarrier(map, name).niceName,
+      // lettered by the same convention as the charts ("District heat")
+      nameFor: (name: string) => displayCarrier(resolveCarrier(map, name).niceName),
     }
   }, [network, table])
 }

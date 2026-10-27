@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { bindFigure, breakAtHyphens, figureColorings, LABELS_AT_REST, pieceFor, probeTooltip, stepLabel, type FigureSpec, type FigureStyle, fitBandKeys, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
+import { bindFigure, breakAtHyphens, wrapLabel, figureColorings, LABELS_AT_REST, pieceFor, probeTooltip, stepLabel, type FigureSpec, type FigureStyle, fitBandKeys, fitGraphHeight, fitMapHeight, GRAPH_LAYOUT_WIDTH, GRAPH_MAX_HEIGHT, MAP_MAX_HEIGHT } from "./figure-spec"
 import { formatQuantity } from "./format"
 import { AMOUNT_SIZE, CREDIT_SIZE, FONT_SIZE, textWidth } from "./house-style"
 
@@ -366,9 +366,9 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(html).toContain("Onshore Wind")
     expect(html).toContain("12.35")
     expect(html).toContain("GW")
-    // the raw id is shown only as the muted tail after its display name, never in its place
-    expect(html).toMatch(/Onshore Wind <span[^>]*>onwind<\/span>/)
-    expect(html.replace(/<span[^>]*>onwind<\/span>/g, "")).not.toContain("onwind")
+    // each name once, by its display name: the raw id is the Source view's
+    expect(html).not.toContain("onwind")
+    expect(html.match(/Onshore Wind/g)).toHaveLength(1)
   })
 
   it("takes the unit from the series' own value axis and shows only the y of a numeric-x point", () => {
@@ -447,8 +447,8 @@ describe("bindFigure display names, item colours and maps", () => {
     })
     const out = bindFigure(input, style).option as { tooltip: { formatter: (p: unknown) => string } }
     const html = out.tooltip.formatter({ name: "onwind", value: 3, percent: 40 })
-    // the display name, then the network's own id in muted type, then the template's tail
-    expect(html).toMatch(/^Onshore Wind <span[^>]*>onwind<\/span>: 3 TWh \(40%\)$/)
+    // the display name once, then the template's tail with its own unit
+    expect(html).toBe("Onshore Wind: 3 TWh (40%)")
   })
 
   it("colours pie slices, sankey nodes and per-category bars by item name", () => {
@@ -507,7 +507,7 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(gas.itemStyle).toBeUndefined()
     expect(out.series[0].label.formatter({ name: "onwind" })).toBe("Onshore Wind")
     expect(out.series[0].upperLabel.formatter({ name: "Power" })).toBe("Power")
-    expect(out.tooltip.formatter({ name: "onwind", value: 3 })).toMatch(/^Onshore Wind <span[^>]*>onwind<\/span>: 3 bn EUR\/a$/)
+    expect(out.tooltip.formatter({ name: "onwind", value: 3 })).toBe("Onshore Wind: 3 bn EUR/a")
   })
 
   it("routes a compiler's bare {b} treemap labels and graph node labels through the display name", () => {
@@ -557,8 +557,8 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(out.series[0].label.formatter(leaf)).toBe("wind\n{amount|2.5 bn EUR · 60 %}")
     expect(out.series[0].upperLabel.formatter({ name: "Power", data: { share: 0.7 } })).toBe("Power  {share|70 %}")
     const tip = out.tooltip.formatter({ ...leaf, seriesName: "System cost", seriesType: "treemap", seriesIndex: 0 })
-    expect(tip).toContain("2,500,000,000</b> EUR")
-    expect(tip).toContain("(60 %)")
+    // the leaf once, in the same word step as its label; the series name is the panel's title
+    expect(tip).toBe("wind <b>2.5 bn</b> EUR (60 %)")
   })
 
   it("inks a treemap leaf against its dark-adapted fill", () => {
@@ -1802,5 +1802,173 @@ describe("bindFigure comparisons", () => {
   it("letters money changes in words", () => {
     expect(stepLabel({ delta: 2.5e9 }, 1, (v) => `${v / 1e9}bn`)).toBe("+2.5bn")
     expect(stepLabel({}, 1)).toBe("")
+  })
+})
+
+describe("hovers and names by the naming convention", () => {
+  // what chartStyle does: a display name per id, and the name before the convention
+  const DISPLAY: Record<string, string> = {
+    "low voltage": "Distribution grid",
+    "electricity distribution grid": "Distribution grid",
+    onwind: "Onshore wind",
+    "oil primary": "Oil primary",
+    "oil refining": "Oil refining",
+    "oil primary supply": "Oil primary supply",
+    oil: "Oil",
+  }
+  const PLAIN: Record<string, string> = { "low voltage": "Low voltage", "electricity distribution grid": "Electricity distribution grid" }
+  const convention: FigureStyle = {
+    colorFor: () => undefined,
+    nameFor: (n) => DISPLAY[n] ?? n,
+    plainNameFor: (n) => PLAIN[n] ?? DISPLAY[n] ?? n,
+  }
+  type Tip = { tooltip: { formatter: (p: unknown) => string } }
+
+  it("keeps the names before the convention for two ids it letters alike in one chart", () => {
+    const bars = (...names: string[]) =>
+      spec({
+        option: {
+          legend: {},
+          series: names.map((name) => ({ type: "bar", name, colorKey: { dimension: "carrier", value: name }, data: [1] })),
+        },
+        datasets: {},
+      })
+    const both = bindFigure(bars("low voltage", "electricity distribution grid", "onwind"), convention).option as {
+      legend: { formatter: (n: string) => string }
+    }
+    expect(both.legend.formatter("low voltage")).toBe("Low voltage")
+    expect(both.legend.formatter("electricity distribution grid")).toBe("Electricity distribution grid")
+    expect(both.legend.formatter("onwind")).toBe("Onshore wind")
+    const one = bindFigure(bars("low voltage", "onwind"), convention).option as { legend: { formatter: (n: string) => string } }
+    expect(one.legend.formatter("low voltage")).toBe("Distribution grid")
+  })
+
+  // one case per series type: the name once, money in word steps, energy in its SI scale
+  const valueAxis = (name: string) => ({ xAxis: { type: "category", data: ["DE"] }, yAxis: { type: "value", name } })
+  it.each([
+    {
+      what: "a bar, item-triggered",
+      option: { ...valueAxis("EUR"), tooltip: { trigger: "item" }, series: [{ type: "bar", name: "onwind", data: [2.5e9] }] },
+      params: { seriesIndex: 0, seriesName: "onwind", seriesType: "bar", name: "DE", value: 2.5e9 },
+      shows: "Onshore wind · DE <b>2.5 bn</b> EUR",
+    },
+    {
+      what: "a bar, axis-triggered",
+      option: { ...valueAxis("EUR"), tooltip: { trigger: "axis" }, series: [{ type: "bar", name: "onwind", data: [2.5e9] }] },
+      params: [{ seriesIndex: 0, seriesName: "onwind", seriesType: "bar", value: 2.5e9, axisValueLabel: "DE", axisType: "xAxis.category" }],
+      shows: "DE<br/>Onshore wind <b>2.5 bn</b> EUR",
+    },
+    {
+      what: "a line in energy, axis-triggered",
+      option: { ...valueAxis("MWh"), tooltip: { trigger: "axis" }, series: [{ type: "line", name: "onwind", data: [1.5e6] }] },
+      params: [{ seriesIndex: 0, seriesName: "onwind", seriesType: "line", value: 1.5e6, axisValueLabel: "DE", axisType: "xAxis.category" }],
+      shows: "DE<br/>Onshore wind <b>1.5</b> TWh",
+    },
+    {
+      what: "a price under a thousand",
+      option: { ...valueAxis("EUR/MWh"), tooltip: { trigger: "item" }, series: [{ type: "bar", name: "onwind", data: [120.456] }] },
+      params: { seriesIndex: 0, seriesName: "onwind", seriesType: "bar", name: "DE", value: 120.456 },
+      shows: "Onshore wind · DE <b>120.46</b> EUR/MWh",
+    },
+    {
+      what: "a pie slice",
+      option: { tooltip: { trigger: "item" }, series: [{ type: "pie", name: "Supply", data: [{ name: "onwind", value: 3 }] }] },
+      params: { seriesIndex: 0, seriesName: "Supply", seriesType: "pie", name: "onwind", value: 3, percent: 40 },
+      shows: "Onshore wind <b>3</b> (40%)",
+    },
+    {
+      what: "a dot on a dot row",
+      option: {
+        xAxis: { type: "value", name: "EUR/MWh" },
+        yAxis: { type: "category", data: ["onwind"] },
+        tooltip: { trigger: "item" },
+        series: [{ type: "scatter", name: "2030", encode: { x: 1, y: 0 }, data: [["onwind", 61.5]] }],
+      },
+      params: { seriesIndex: 0, seriesName: "2030", seriesType: "scatter", value: ["onwind", 61.5], encode: { x: [1], y: [0] } },
+      shows: "2030 · Onshore wind <b>61.5</b> EUR/MWh",
+    },
+  ])("names $what once, with its amount scaled", ({ option, params, shows }) => {
+    const out = bindFigure(spec({ option, datasets: {} }), convention).option as unknown as Tip
+    expect(out.tooltip.formatter(params)).toBe(shows)
+  })
+
+  const sankey = (width?: number) => {
+    const input: FigureSpec = {
+      version: 1,
+      unit: "MWh",
+      option: {
+        tooltip: { trigger: "item" },
+        series: [
+          {
+            type: "sankey",
+            name: "Energy",
+            left: 28,
+            right: 28,
+            data: [
+              { name: "oil primary", value: 3.69e8, members: ["oil primary supply", "oil refining"] },
+              { name: "oil", value: 3.61e8 },
+              { name: "electricity distribution grid connection point", value: 1e6 },
+            ],
+            links: [
+              { source: "oil primary", target: "oil", value: 3.61e8 },
+              { source: "oil", target: "electricity distribution grid connection point", value: 1e6 },
+            ],
+            label: { overflow: "truncate", width: 150 },
+          },
+        ],
+      },
+      datasets: {},
+    }
+    return bindFigure(input, convention, { width }).option as unknown as Tip & {
+      series: Array<{
+        label: { width: number; formatter: (p: unknown) => string }
+        emphasis: { label: { formatter: (p: unknown) => string } }
+      }>
+    }
+  }
+
+  it("names a sankey node once, says what its chain took in, and letters a link by its two ends", () => {
+    const out = sankey()
+    const node = { name: "oil primary", value: 3.69e8, data: { name: "oil primary", members: ["oil primary supply", "oil refining"] } }
+    expect(out.tooltip.formatter({ ...node, seriesIndex: 0, seriesName: "Energy", seriesType: "sankey", dataType: "node" })).toBe(
+      'Oil primary <b>369</b> TWh<br/><span style="opacity:.65;font-size:.9em">via Oil primary supply, Oil refining</span>',
+    )
+    const link = { source: "oil primary", target: "oil", value: 3.61e8 }
+    const tip = out.tooltip.formatter({ seriesIndex: 0, seriesName: "Energy", seriesType: "sankey", dataType: "edge", name: "oil primary > oil", value: 3.61e8, data: link })
+    expect(tip).toBe("Oil primary → Oil <b>361</b> TWh")
+  })
+
+  it("wraps a long sankey name onto two lines of its column room, and the hover card shows it whole", () => {
+    const out = sankey(300)
+    const room = out.series[0].label.width
+    expect(room).toBeLessThan(150)
+    const long = "electricity distribution grid connection point"
+    const lines = out.series[0].label.formatter({ name: long, value: 1e6 }).split("\n")
+    // two lines of name, then the amount row
+    expect(lines).toHaveLength(3)
+    expect(lines[2]).toBe("{amount|1 TWh}")
+    for (const line of lines.slice(0, 2)) expect(textWidth(line, FONT_SIZE)).toBeLessThanOrEqual(room)
+    expect(lines[1].endsWith("…")).toBe(true)
+    const card = out.series[0].emphasis.label.formatter({ name: "oil primary", value: 3.69e8, data: { name: "oil primary", members: ["oil refining"] } })
+    expect(card).toBe("Oil primary\n{amount|369 TWh}\n{amount|via Oil refining}")
+  })
+
+  it("letters no amount on the hover card of a structure-only sankey", () => {
+    const input: FigureSpec = {
+      version: 1,
+      option: {
+        series: [{ type: "sankey", amounts: false, data: [{ name: "oil", value: 3 }], links: [], label: { width: 150 } }],
+      },
+      datasets: {},
+    }
+    const out = bindFigure(input, convention).option as { series: Array<{ emphasis: { label: { formatter: (p: unknown) => string } } }> }
+    expect(out.series[0].emphasis.label.formatter({ name: "oil", value: 3, data: { name: "oil" } })).toBe("Oil")
+  })
+
+  it("wraps at words and keeps a name that fits on one line", () => {
+    expect(wrapLabel("Oil", 40)).toBe("Oil")
+    expect(wrapLabel("District heat", Infinity)).toBe("District heat")
+    const wrapped = wrapLabel("Solid biomass for industry", textWidth("Solid biomass", FONT_SIZE))
+    expect(wrapped).toBe("Solid biomass\nfor industry")
   })
 })

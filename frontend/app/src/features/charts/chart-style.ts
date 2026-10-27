@@ -1,6 +1,7 @@
 /** The `FigureStyle` for one rendered chart: carrier colours from tokens, record, then hash; other dimensions from the palette. */
 import type { FigureStyle } from "@/components/chart"
 import type { ChartRenderResponse } from "@/lib/api/client"
+import { displayCarrier } from "@/lib/registry/carrier-names"
 import { hashColor } from "@/lib/registry/carriers"
 import { CARRIER_TOKENS, chartTheme } from "@/lib/registry/chart-tokens"
 import { liftForDark } from "@/lib/registry/colour"
@@ -49,11 +50,6 @@ function tokenFor(id: string) {
   return TOKENS_LOWER.get(lower) ?? (alias ? CARRIER_TOKENS[alias] : undefined)
 }
 
-/** A raw id made presentable for display: the first letter of each word capitalised, the rest kept. */
-function humanize(id: string): string {
-  return id.replace(/(^|\s)(\p{L})/gu, (_, space: string, letter: string) => space + letter.toUpperCase())
-}
-
 /** The colour of step `index` of `count` along `ramp`, skipping its palest steps (they vanish on the page). */
 export function rampStep(ramp: string[], index: number, count: number): string {
   const usable = ramp.slice(Math.min(2, Math.max(0, ramp.length - count)))
@@ -97,15 +93,20 @@ export function chartStyle(chart: Pick<ChartRenderResponse, "networks" | "spec">
   }
   // A very dark carrier colour (navy demand) vanishes on the dark ground.
   const carrierColor = (id: string) => (isDark ? liftForDark(resolveColor(id)) : resolveColor(id))
-  const carrierName = (id: string) => {
+  // The token's name, the record's, or the id itself; the naming convention
+  // (`carrier-names.json`) letters whichever it is, so a carrier no table
+  // knows still reads "District foo pump".
+  const plainCarrierName = (id: string) => {
     for (const candidate of candidates(id)) {
       const token = tokenFor(candidate)?.niceName
       if (token) return token
       const record = records[candidate]?.nice_name
       if (record) return record
     }
-    return humanize(candidates(id).at(-1)!)
+    return candidates(id).at(-1)!
   }
+  const carrierName = (id: string, dimension?: string) => displayCarrier(plainCarrierName(id), dimension)
+  const isCarrier = (dimension?: string) => dimension === undefined || CARRIER_DIMENSIONS.has(dimension)
 
   return {
     theme,
@@ -121,8 +122,13 @@ export function chartStyle(chart: Pick<ChartRenderResponse, "networks" | "spec">
     },
     nameFor: (name, dimension) => {
       if (dimension === NETWORK_DIMENSION) return networkNames.get(name) ?? name
-      if (dimension === undefined || CARRIER_DIMENSIONS.has(dimension)) return carrierName(name)
+      if (isCarrier(dimension)) return carrierName(name, dimension)
       return records[name]?.nice_name || name
+    },
+    plainNameFor: (name, dimension) => {
+      if (!isCarrier(dimension)) return records[name]?.nice_name || name
+      const plain = plainCarrierName(name)
+      return plain.charAt(0).toUpperCase() + plain.slice(1)
     },
   }
 }

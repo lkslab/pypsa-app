@@ -1,0 +1,34 @@
+{
+  "about": "How a carrier is lettered on a Result plot. Each rule rewrites a phrase of the resolved name (token, record nice_name or the id itself), whole words, ignoring case, in order; `dimension` limits a rule to one colorKey dimension and `whole` to a name that is the phrase alone. pypsa's `-Carrier` suffix is dropped first, and the name is sentence-cased after. The client's copy, frontend/app/src/lib/registry/carrier-names.json, must stay identical (tests/charts/test_display_names.py).",
+  "rules": [
+    { "phrase": "urban central heat", "name": "district heat" },
+    { "phrase": "urban central", "name": "district" },
+    { "phrase": "urban decentral heat", "name": "urban individual heat" },
+    { "phrase": "urban decentral", "name": "urban individual" },
+    { "phrase": "electricity distribution grid", "name": "distribution grid" },
+    { "phrase": "low voltage", "name": "distribution grid" },
+    { "phrase": "co2", "name": "CO₂" },
+    { "phrase": "BEV charger", "name": "EV charger" },
+    { "phrase": "AC", "name": "electricity", "dimension": "bus_carrier", "whole": true }
+  ],
+  "examples": [
+    ["urban central heat", null, "District heat"],
+    ["Urban central gas boiler", null, "District gas boiler"],
+    ["urban central water tanks discharger", "carrier", "District water tanks discharger"],
+    ["urban central foo pump", null, "District foo pump"],
+    ["urban decentral heat", "bus_carrier", "Urban individual heat"],
+    ["residential urban decentral heat pump", null, "Residential urban individual heat pump"],
+    ["low voltage", "bus_carrier", "Distribution grid"],
+    ["Electricity distribution grid", "carrier", "Distribution grid"],
+    ["co2 stored", "bus_carrier", "CO₂ stored"],
+    ["Co2", null, "CO₂"],
+    ["BEV charger", "carrier", "EV charger"],
+    ["AC", "bus_carrier", "Electricity"],
+    ["AC", "carrier", "AC"],
+    ["AC line", "bus_carrier", "AC line"],
+    ["oil primary", null, "Oil primary"],
+    ["Offshore Wind (DC)", "carrier", "Offshore Wind (DC)"],
+    ["urban decentral gas boiler", null, "Urban individual gas boiler"],
+    ["hydrogen-Carrier", null, "Hydrogen"]
+  ]
+}

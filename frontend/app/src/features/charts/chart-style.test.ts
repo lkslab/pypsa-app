@@ -129,9 +129,33 @@ describe("chartStyle through bindFigure", () => {
     expect(dark).not.toBe(light)
   })
 
+  it("letters token, record and unknown carriers by the naming convention", () => {
+    const spec = chart({ carriers: { "my heat": { nice_name: "urban central my heat", color: "#123456" } } })
+    const { nameFor } = chartStyle(spec, false)
+    // the token's "Urban central heat", the record's own name, and an id no table knows
+    expect(nameFor("urban central heat", "bus_carrier")).toBe("District heat")
+    expect(nameFor("my heat", "carrier")).toBe("District my heat")
+    expect(nameFor("urban central foo pump", "carrier")).toBe("District foo pump")
+    expect(nameFor("low voltage", "bus_carrier")).toBe("Distribution grid")
+    expect(nameFor("co2", "bus_carrier")).toBe("CO₂")
+    // AC reads "Electricity" as a bus carrier only: AC lines stay AC
+    expect(nameFor("AC", "bus_carrier")).toBe("Electricity")
+    expect(nameFor("AC", "carrier")).toBe("AC")
+    // a sector or a network is not a carrier
+    expect(nameFor("urban central heat", "sector")).toBe("urban central heat")
+  })
+
+  it("keeps the colour of a renamed carrier and its name before the convention", () => {
+    const style = chartStyle(chart({}), false)
+    expect(style.colorFor("low voltage", "bus_carrier")).toBe(CARRIER_TOKENS["low voltage"].color)
+    expect(style.colorFor("urban central heat", "carrier")).toBe(CARRIER_TOKENS["urban central heat"].color)
+    expect(style.plainNameFor?.("low voltage", "bus_carrier")).toBe("Low voltage")
+    expect(style.plainNameFor?.("electricity distribution grid", "carrier")).toBe("Electricity distribution grid")
+  })
+
   it("drops the -Carrier suffix from the displayed name", () => {
     const spec = chart({ option: {} })
-    expect(chartStyle(spec, false).nameFor("foo bar-Carrier", "carrier")).toBe("Foo Bar")
+    expect(chartStyle(spec, false).nameFor("foo bar-Carrier", "carrier")).toBe("Foo bar")
   })
 
   it("paints treemap labels in the ink that reads on each fill", () => {

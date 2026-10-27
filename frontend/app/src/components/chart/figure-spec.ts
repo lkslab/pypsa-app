@@ -5,7 +5,7 @@
  */
 import type { ECharts, EChartsOption } from "echarts"
 import { inkOn, shade, withAlpha } from "@/lib/registry/colour"
-import { axisScale, displayUnit, formatCompact, formatQuantity, formatTickWords, isScalable } from "./format"
+import { axisScale, displayUnit, formatCompact, formatQuantity, formatTickWords, formatWords, isScalable } from "./format"
 import { AMOUNT_SIZE, applyHouseStyle, CREDIT_SIZE, FONT_SIZE, SANKEY_NODE_WIDTH, textWidth } from "./house-style"
 import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, legendNames, type LegendBox } from "./legend-layout"
 
@@ -88,6 +88,12 @@ export interface FigureStyle {
   colorFor: (name: string, dimension?: string) => string | undefined
   /** The display name for a raw id; the id itself when nothing names it better. */
   nameFor: (name: string, dimension?: string) => string
+  /**
+   * The name before the naming convention rewrote it, for two ids it letters
+   * alike in one chart (`low voltage` and `electricity distribution grid`
+   * both "Distribution grid"). Absent: `nameFor` is used as it is.
+   */
+  plainNameFor?: (name: string, dimension?: string) => string
   /** Chrome colours and ramps. Absent: the option keeps ECharts' own. */
   theme?: ChartTheme
 }
@@ -412,6 +418,26 @@ function sankeyColumns(links: GraphLink[]): number {
 }
 
 /**
+ * `name` on at most two lines of `room` px: the words that fit on the first,
+ * the rest on the second, cut with an ellipsis when they overflow it. A first
+ * word wider than the room is left whole for ECharts' own truncation.
+ */
+export function wrapLabel(name: string, room: number, size: number = FONT_SIZE): string {
+  if (!Number.isFinite(room) || textWidth(name, size) <= room) return name
+  const words = name.split(" ")
+  let first = words[0]
+  let next = 1
+  while (next < words.length && textWidth(`${first} ${words[next]}`, size) <= room) first = `${first} ${words[next++]}`
+  if (next >= words.length) return first
+  let rest = words.slice(next).join(" ")
+  if (textWidth(rest, size) > room) {
+    while (rest.length > 1 && textWidth(`${rest}…`, size) > room) rest = rest.slice(0, -1).trimEnd()
+    rest = `${rest}…`
+  }
+  return `${first}\n${rest}`
+}
+
+/**
  * A sankey's labels fitted to its columns at `width`. A name wider than the
  * gap to the next column is cut with an ellipsis rather than lost: ECharts
  * drops the smaller node's label of two that overlap, and a long name runs
@@ -435,10 +461,24 @@ function fitSankeyLabels(
       const room = Math.floor(pitch - SANKEY_NODE_WIDTH - SANKEY_LABEL_GAP)
       if (room < given && room >= SANKEY_LABEL_MIN) entry.label = { ...label, width: room, overflow: "truncate" }
     }
+    // the hover card: the whole name on one line, the amount (a structure-only
+    // sankey has none to letter), and what a merged chain took in
+    const lettered = entry.amounts !== false
+    const card = (p: { name?: string; value?: unknown; data?: unknown }) => {
+      const via = viaText(p.data, nameFor)
+      const amount = lettered && typeof p.value === "number" ? `\n{amount|${formatQuantity(p.value, unit)}}` : ""
+      return `${nameFor(p.name ?? "")}${amount}${via ? `\n{amount|${via}}` : ""}`
+    }
+    if (typeof entry.label?.formatter === "function") {
+      const emphasis = (entry.emphasis ?? {}) as { label?: object }
+      entry.emphasis = { ...emphasis, label: { ...emphasis.label, formatter: card } }
+    }
     for (const node of asList<StyledItem & { value?: unknown; emphasis?: { label?: object } }>(entry.data)) {
       if (!node?.name) continue
       const rows = [textWidth(nameFor(node.name), FONT_SIZE)]
       if (typeof node.value === "number") rows.push(textWidth(formatQuantity(node.value, unit), AMOUNT_SIZE))
+      const via = viaText(node, nameFor)
+      if (via) rows.push(textWidth(via, AMOUNT_SIZE))
       node.emphasis = { ...node.emphasis, label: { ...node.emphasis?.label, width: Math.max(...rows) } }
     }
   }
@@ -687,7 +727,13 @@ const formatNumber = (value: unknown): string => {
   return value.toLocaleString("en-US", { maximumFractionDigits: 2 })
 }
 
+/** Where `formatWords` takes its first step, `k`. */
+const WORD_STEP_FLOOR = 999.5
+/** A hover's amount in a unit no prefix moves: a word step from a thousand up (15.6 bn), the plain number under it (120.5). */
+const wordAmount = (value: number) => (Math.abs(value) >= WORD_STEP_FLOOR ? formatWords(value) : formatNumber(value))
+
 interface TooltipParams {
+  dataType?: string
   seriesIndex?: number
   seriesName?: string
   seriesType?: string
@@ -771,6 +817,30 @@ export function shareText(data: unknown, before = "", after = ""): string {
   return `${before}${percent.toFixed(digits)} %${after}`
 }
 
+/** Series types whose series name titles the whole panel, so a hover names the item alone. */
+const WHOLE_PART = new Set(["treemap", "pie", "sankey", "graph"])
+
+/** A sankey or graph link's two ends, raw; undefined for anything else. */
+function linkEnds(p: TooltipParams): [string, string] | undefined {
+  if (p.dataType !== "edge") return undefined
+  const data = p.data as { source?: unknown; target?: unknown } | null | undefined
+  return typeof data?.source === "string" && typeof data.target === "string" ? [data.source, data.target] : undefined
+}
+
+/**
+ * "via …": the nodes a sankey node took in when its chain was drawn as one
+ * (`members`), by display name, leaving out any that reads like the node.
+ */
+function viaText(data: unknown, nameFor: (raw: string) => string): string {
+  const item = (data && typeof data === "object" ? data : {}) as { name?: unknown; members?: unknown }
+  if (!Array.isArray(item.members)) return ""
+  const own = typeof item.name === "string" ? nameFor(item.name) : ""
+  const names = [
+    ...new Set(item.members.filter((m): m is string => typeof m === "string").map(nameFor)),
+  ].filter((n) => n !== own)
+  return names.length ? `via ${names.join(", ")}` : ""
+}
+
 /** A tooltip with display names and the value axis unit beside each number; a figure-carried template keeps its own unit. */
 function tooltipFormatter(
   template: string | undefined,
@@ -780,13 +850,8 @@ function tooltipFormatter(
   roleOf: (p: TooltipParams) => string | undefined = () => undefined,
 ) {
   const muted = (text: string) => `<span style="opacity:.65;font-size:.9em">${escapeHtml(text)}</span>`
-  // The display name, with the network's own id after it in muted type when
-  // the two differ: the chart reads "District heat", the hover still says
-  // which carrier that is.
-  const shown = (raw: string) => {
-    const display = nameFor(raw)
-    return display === raw || !raw ? escapeHtml(display) : `${escapeHtml(display)} ${muted(raw)}`
-  }
+  // Each name once, as the chart letters it: the raw id stays in the Source view.
+  const shown = (raw: string) => escapeHtml(nameFor(raw))
   const fill = (p: TooltipParams, axisTriggered = false) => {
     const role = roleOf(p)
     const data = (p.data && typeof p.data === "object" ? p.data : {}) as Record<string, unknown>
@@ -795,17 +860,22 @@ function tooltipFormatter(
     const values = role === "step" && typeof data.delta === "number" ? [data.delta] : pointValues(p, axisTriggered)
     const number = values.map(formatNumber).join(" / ")
     // 1,060,000,000 t_co2 reads 1,060 Mt CO₂ at the tooltip's own precision; a
-    // unit the prefix cannot move keeps its plain number
+    // unit the prefix cannot move (money) takes a word step, 15.6 bn EUR, as
+    // the chart's own labels do
     const amountOf = (unit: string) => {
-      if (unit && isScalable(unit) && values.every((v) => typeof v === "number")) {
-        const scale = axisScale(Math.max(...values.map((v) => Math.abs(v as number))), unit)
-        const scaled = values.map((v) => formatNumber((v as number) / scale.divisor)).join(" / ")
+      const numbers = values.every((v) => typeof v === "number") ? (values as number[]) : undefined
+      if (unit && numbers && isScalable(unit)) {
+        const scale = axisScale(Math.max(...numbers.map((v) => Math.abs(v))), unit)
+        const scaled = numbers.map((v) => formatNumber(v / scale.divisor)).join(" / ")
         return `<b>${scaled}</b> ${escapeHtml(scale.unit)}`
       }
+      if (unit && numbers) return `<b>${numbers.map(wordAmount).join(" / ")}</b> ${escapeHtml(displayUnit(unit))}`
       return `<b>${number}</b>${unit ? ` ${escapeHtml(displayUnit(unit))}` : ""}`
     }
-    const series = role === "step" ? "" : shown(p.seriesName ?? "")
-    const name = shown(itemName(p))
+    // a treemap's, pie's, sankey's or graph's series name is its panel's title, drawn already
+    const series = role === "step" || WHOLE_PART.has(p.seriesType ?? "") ? "" : shown(p.seriesName ?? "")
+    const ends = linkEnds(p)
+    const name = ends ? `${shown(ends[0])} → ${shown(ends[1])}` : shown(itemName(p))
     if (template) {
       return template
         .replace(/\{a\}/g, series)
@@ -816,7 +886,8 @@ function tooltipFormatter(
     }
     const amount = amountOf(unitFor(p))
     const detail = itemDetail(p)
-    const tail = detail ? `<br/>${muted(detail)}` : ""
+    const via = viaText(data, nameFor)
+    const tail = [detail, via].filter(Boolean).map((line) => `<br/>${muted(line)}`).join("")
     if (p.percent != null) return `${p.marker ?? ""}${name} ${amount} (${formatNumber(p.percent)}%)${tail}`
     const share = shareText(p.data, " (", ")")
     const label = !axisTriggered && series && name && series !== name ? `${series} · ${name}` : series || name
@@ -1239,10 +1310,25 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       renamedNodes.set(node.name, { raw: key.value, dimension: key.dimension, suffix: node.name.slice(key.value.length) })
     }
   }
+  // Two ids the naming convention letters alike in one chart (`low voltage`
+  // and `electricity distribution grid`, both "Distribution grid") keep the
+  // names they had before it, so no two marks of one chart read the same.
+  const clashing = new Set<string>()
+  if (style.plainNameFor) {
+    const owner = new Map<string, string>()
+    for (const [name, dimension] of dims) {
+      const shown = style.nameFor(name, dimension)
+      const other = owner.get(shown)
+      if (other === undefined) owner.set(shown, name)
+      else if (other !== name) clashing.add(name).add(other)
+    }
+  }
+  const display = (name: string, dimension?: string) =>
+    clashing.has(name) && style.plainNameFor ? style.plainNameFor(name, dimension) : style.nameFor(name, dimension)
   const nameFor = (name: string) => {
     const part = renamedNodes.get(name)
-    if (part) return `${style.nameFor(part.raw, part.dimension)}${part.suffix}`
-    return style.nameFor(name, dims.get(name))
+    if (part) return `${display(part.raw, part.dimension)}${part.suffix}`
+    return display(name, dims.get(name))
   }
 
   for (const dataset of asList<DatasetEntry>(option.dataset)) {
@@ -1340,8 +1426,15 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
                   ? `\n{amount|${formatQuantity(value, spec.unit)}${shareText(data, " · ")}}`
                   : ""
             : () => ""
-      // a graph's nodes are carriers whatever hue they take, so they read by their carrier name
-      const nodeName = entry.type === "graph" ? (name: string) => style.nameFor(name, "carrier") : nameFor
+      // a graph's nodes are carriers whatever hue they take, so they read by their carrier name;
+      // a sankey's wrap onto two lines of the column room `fitSankeyLabels` gives them
+      const sankey = entry
+      const nodeName =
+        entry.type === "graph"
+          ? (name: string) => style.nameFor(name, "carrier")
+          : entry.type === "sankey"
+            ? (name: string) => wrapLabel(nameFor(name), typeof sankey.label?.width === "number" ? sankey.label.width : Infinity)
+            : nameFor
       entry.label = {
         ...entry.label,
         formatter: (p: { name?: string; value?: unknown; data?: unknown }) =>
@@ -1443,8 +1536,8 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     return units.get(String(raw ?? ""))
   }
   const unitFor = (p: TooltipParams) => {
-    if (p.seriesType === "treemap") return spec.unit ?? ""
-    if (p.seriesType === "pie" || p.seriesType === "sankey") return ""
+    if (p.seriesType === "treemap" || p.seriesType === "sankey") return spec.unit ?? ""
+    if (p.seriesType === "pie") return ""
     const entry = p.seriesIndex === undefined ? undefined : series[p.seriesIndex]
     if (entry) {
       const y = yAxes[axisIndex(entry.yAxisIndex)]

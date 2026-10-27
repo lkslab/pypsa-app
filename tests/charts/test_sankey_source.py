@@ -10,6 +10,7 @@ import pytest
 
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts import aggregate
+from pypsa_app.backend.services.charts.compilers import sankey as sankey_compiler
 from pypsa_app.backend.services.charts.compilers.sankey import (
     Edge,
     break_cycles,
@@ -94,7 +95,8 @@ def test_registered_after_attribute() -> None:
 def test_supply_flows_equal_engine_supply(
     stats_fixtures: FixtureStore, fixture: str
 ) -> None:
-    spec = render(stats_fixtures, fixture, threshold=0)
+    # every step drawn: the parity is between the engine's rows and the edges
+    spec = render(stats_fixtures, fixture, threshold=0, merge_chains=False)
     drawn = drawn_supply(spec)
     expected = engine_supply(stats_fixtures, fixture)
     assert drawn.keys() == expected.keys()
@@ -106,7 +108,7 @@ def test_supply_flows_equal_engine_supply(
 def test_every_item_carries_color_key_and_raw_name(
     stats_fixtures: FixtureStore,
 ) -> None:
-    spec = render(stats_fixtures, "storage_hvdc")
+    spec = render(stats_fixtures, "storage_hvdc", merge_chains=False)
     series = spec["option"]["series"][0]
     assert series["type"] == "sankey"
     for node in series["data"]:
@@ -267,7 +269,7 @@ def test_cycle_is_cut_into_a_return_arc_and_keeps_every_flow() -> None:
     assert len(kept) == 3
     assert sum(e.value for e in [*kept, *returns]) == sum(e.value for e in edges)
     assert len(notes) == 1
-    assert "c → a" in notes[0]
+    assert "C → A" in notes[0]
     assert "looping back" in notes[0]
 
 
@@ -326,7 +328,7 @@ def test_large_network_excludes_mass_and_keeps_self_named_flows(
     f = stats_fixtures.get(fixture)
     mass = record_profile(f.records[0]).mass_bus_carriers
     assert mass
-    spec = render(stats_fixtures, fixture, threshold=0)
+    spec = render(stats_fixtures, fixture, threshold=0, merge_chains=False)
     series = spec["option"]["series"][0]
     names = {n["name"] for n in series["data"]}
     assert not names & set(mass)
@@ -454,7 +456,9 @@ def test_period_must_exist_and_the_record_be_multi_period(
 def test_sankey_panels_stack_with_titles_and_floors() -> None:
     edges = [Edge("a", "b", 1.0, "x")]
     keys = {"a": ("carrier", "a"), "b": ("bus_carrier", "b")}
-    drawn, notes = sankey_panels([("2030", edges, keys), ("2040", edges, keys)], "MWh")
+    drawn, notes = sankey_panels(
+        [("2030", edges, keys, {}), ("2040", edges, keys, {})], "MWh"
+    )
     assert notes == []
     first, second = drawn.option["series"]
     # a title row, then the margin, above each panel; floors chain
@@ -643,3 +647,188 @@ def test_pooled_amounts_read_in_a_scaled_unit(
     spec = render(stats_fixtures, "ac_dc_meshed", threshold=0.05)
     assert any("(6 TWh)" in n for n in spec["notes"]), spec["notes"]
     assert not any("e+" in n for n in spec["notes"]), spec["notes"]
+
+
+def _keys(edges: list[Edge], buses: set[str]) -> dict[str, tuple[str, str]]:
+    """Each node's colorKey as the source assigns it: a bus by its own name,
+    a renamed node (`gas supply`) by the carrier its name starts with."""
+    keys: dict[str, tuple[str, str]] = {}
+    for e in edges:
+        for node in (e.source, e.target):
+            if node in buses:
+                keys[node] = ("bus_carrier", node)
+            else:
+                named = [b for b in buses if node.startswith(f"{b} ")]
+                raw = max(named, key=len, default=node)
+                keys[node] = ("carrier", raw)
+    return keys
+
+
+def _merge(
+    edges: list[Edge], buses: set[str]
+) -> tuple[dict[tuple[str, str], float], dict[str, list[str]]]:
+    merged, members = sankey_source.merge_chains(edges, _keys(edges, buses), buses)
+    drawn: dict[tuple[str, str], float] = {}
+    for e in merged:
+        drawn[e.source, e.target] = drawn.get((e.source, e.target), 0.0) + e.value
+    return drawn, members
+
+
+def test_merge_draws_a_one_to_one_chain_as_its_bus() -> None:
+    # oil primary supply -> oil primary -> oil refining -> oil, which more feed
+    buses = {"oil primary", "oil"}
+    drawn, members = _merge(
+        [
+            Edge("oil primary supply", "oil primary", 10.0, "oil primary"),
+            Edge("oil primary", "oil refining", 10.0, "oil refining"),
+            Edge("oil refining", "oil", 9.0, "oil refining"),
+            Edge("biomass to liquid", "oil", 2.0, "biomass to liquid"),
+            Edge("oil", "kerosene", 6.0, "kerosene"),
+            Edge("oil", "naphtha", 5.0, "naphtha"),
+        ],
+        buses,
+    )
+    assert drawn == {
+        ("oil primary", "oil"): 9.0,
+        ("biomass to liquid", "oil"): 2.0,
+        ("oil", "kerosene"): 6.0,
+        ("oil", "naphtha"): 5.0,
+    }
+    assert members == {"oil primary": ["oil primary supply", "oil refining"]}
+
+
+def test_merge_keeps_a_whole_flow_as_a_flow() -> None:
+    # nothing else touches this chain: it splits after its first bus carrier
+    buses = {"coal", "coal for industry"}
+    drawn, members = _merge(
+        [
+            Edge("coal supply", "coal", 4.0, "coal"),
+            Edge("coal", "coal for industry", 4.0, "coal for industry"),
+            Edge("coal for industry", "coal for industry load", 4.0, "coal"),
+        ],
+        buses,
+    )
+    assert drawn == {("coal", "coal for industry"): 4.0}
+    assert members == {
+        "coal": ["coal supply"],
+        "coal for industry": ["coal for industry load"],
+    }
+
+
+def test_merge_names_a_chain_by_the_demand_it_ends_in() -> None:
+    buses = {"low voltage", "EV battery"}
+    drawn, members = _merge(
+        [
+            Edge("solar", "low voltage", 8.0, "solar"),
+            Edge("low voltage", "BEV charger", 3.0, "BEV charger"),
+            Edge("low voltage", "electricity", 5.0, "electricity"),
+            Edge("BEV charger", "EV battery", 3.0, "BEV charger"),
+            Edge("EV battery", "land transport EV", 3.0, "land transport EV"),
+        ],
+        buses,
+    )
+    assert ("low voltage", "land transport EV") in drawn
+    assert members["land transport EV"] == ["BEV charger", "EV battery"]
+
+
+def test_merge_joins_the_steps_the_convention_letters_alike() -> None:
+    # the distribution grid link and the low voltage bus read "Distribution
+    # grid"; rooftop solar also feeds the bus, so this is not one-to-one
+    buses = {"AC", "low voltage"}
+    drawn, members = _merge(
+        [
+            Edge("wind", "AC", 6.0, "wind"),
+            Edge("solar", "AC", 3.0, "solar"),
+            Edge("AC", "electricity distribution grid", 6.0, "grid"),
+            Edge("AC", "AC load", 3.0, "AC"),
+            Edge("electricity distribution grid", "low voltage", 6.0, "grid"),
+            Edge("solar rooftop", "low voltage", 2.0, "solar rooftop"),
+            Edge("low voltage", "electricity", 5.0, "electricity"),
+            Edge("low voltage", "heat pump", 3.0, "heat pump"),
+        ],
+        buses,
+    )
+    assert drawn[("AC", "low voltage")] == 6.0
+    assert members == {"low voltage": ["electricity distribution grid"]}
+
+
+def test_merge_keeps_a_bus_and_its_load_apart_when_the_bus_feeds_more() -> None:
+    buses = {"gas"}
+    drawn, members = _merge(
+        [
+            Edge("gas supply", "gas", 5.0, "gas"),
+            Edge("biogas", "gas", 1.0, "biogas"),
+            Edge("gas", "gas load", 2.0, "gas"),
+            Edge("gas", "boiler", 4.0, "boiler"),
+        ],
+        buses,
+    )
+    assert members == {}
+    assert len(drawn) == 4
+
+
+def test_merge_leaves_a_loop_drawable() -> None:
+    # electricity -> electrolysis -> hydrogen -> turbine -> electricity: the
+    # chain folds into hydrogen, and the loop it closes is still cut as an arc
+    buses = {"AC", "H2"}
+    edges = [
+        Edge("wind", "AC", 10.0, "wind"),
+        Edge("AC", "electrolysis", 4.0, "electrolysis"),
+        Edge("electrolysis", "H2", 3.0, "electrolysis"),
+        Edge("H2", "turbine", 3.0, "turbine"),
+        Edge("turbine", "AC", 1.5, "turbine"),
+        Edge("AC", "AC load", 7.5, "AC"),
+    ]
+    merged, members = sankey_source.merge_chains(edges, _keys(edges, buses), buses)
+    assert members == {"H2": ["electrolysis", "turbine"]}
+    assert all(e.source != e.target for e in merged)
+    kept, returns, _notes = break_cycles(merged)
+    assert find_cycle(kept) is None
+    assert len(returns) == 1
+
+
+def test_merged_sankey_needs_fewer_columns_and_says_what_it_merged(
+    stats_fixtures: FixtureStore,
+) -> None:
+    every = render(stats_fixtures, "carbon_management", merge_chains=False)
+    merged = render(stats_fixtures, "carbon_management")
+
+    def columns_of(spec: dict[str, Any]) -> int:
+        series = spec["option"]["series"][0]
+        edges = [
+            Edge(x["source"], x["target"], x["value"], "") for x in series["links"]
+        ]
+        return max(sankey_compiler.columns(edges).values()) + 1
+
+    assert columns_of(merged) < columns_of(every)
+    assert merged["option"]["minWidth"] < every["option"]["minWidth"]
+    nodes = merged["option"]["series"][0]["data"]
+    names = {n["name"] for n in nodes}
+    taken = [m for n in nodes for m in n.get("members", [])]
+    assert taken
+    # a merged-away node is drawn nowhere, and the one that took it in is
+    assert not names & set(taken)
+    assert names < {n["name"] for n in every["option"]["series"][0]["data"]}
+
+
+def test_sankey_tooltip_leaves_the_lettering_to_the_client(
+    stats_fixtures: FixtureStore,
+) -> None:
+    spec = render(stats_fixtures, "storage_hvdc")
+    assert spec["option"]["tooltip"] == {"trigger": "item"}
+    assert spec["unit"]
+
+
+def test_merge_never_folds_away_a_source() -> None:
+    # wind alone feeds AC: it is what produces, so it stays drawn
+    buses = {"AC"}
+    drawn, members = _merge(
+        [
+            Edge("wind", "AC", 10.0, "wind"),
+            Edge("AC", "AC load", 8.0, "AC"),
+            Edge("AC", "battery net charge", 2.0, "battery"),
+        ],
+        buses,
+    )
+    assert members == {}
+    assert ("wind", "AC") in drawn

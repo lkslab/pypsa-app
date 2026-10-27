@@ -11,6 +11,7 @@ from pypsa_app.backend.services.charts.compilers.frames import (
     number,
 )
 from pypsa_app.backend.services.charts.encoding import FOLDED
+from pypsa_app.backend.services.charts.quantity import format_quantity
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
@@ -173,14 +174,13 @@ def treemap(
     if costs.empty and revenues.empty:
         msg = "every value is zero; nothing to draw"
         raise ChartRenderError(msg)
-    suffix = f" {unit}" if unit else ""
     notes: list[str] = []
     cost_total = float(costs["value"].sum())
     revenue_total = float(-revenues["value"].sum())
     small_revenues = revenue_total < REVENUE_SHARE * cost_total
     if not costs.empty and not revenues.empty and small_revenues:
         notes.append(
-            f"revenues of {revenue_total:.3g}{suffix} "
+            f"revenues of {format_quantity(revenue_total, unit)} "
             f"({100 * revenue_total / cost_total:.2g} % of the cost) are not drawn"
         )
         revenues = revenues.iloc[0:0]

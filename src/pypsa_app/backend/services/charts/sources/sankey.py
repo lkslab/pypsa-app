@@ -6,7 +6,9 @@ its own node or merges with another bus; a member with no carrier at all counts
 as its bus carrier's own. The record profile decides what is drawn at all: an
 unsolved record is refused, mass bus carriers are left out, the flows are laid
 out sector by sector, and a multi-period record draws one panel per period
-(or the one `period` asked for).
+(or the one `period` asked for). A one-to-one chain (a supply and its bus, a
+bus and its only load) is drawn as one node (`merge_chains`), so a sector
+network needs about half the columns and its names room to be read.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from pypsa_app.backend.services.charts.compilers.sankey import (
     sankey,
     sankey_panels,
 )
+from pypsa_app.backend.services.charts.display_names import display_name
 from pypsa_app.backend.services.charts.profile import record_profile, refuse_undrawable
 from pypsa_app.backend.services.charts.quantity import (
     display_unit,
@@ -344,19 +347,19 @@ class SankeySource:
             if not rows:
                 notes.append(f"{period}: no energy flow in this period")
                 continue
-            edges, node_keys, panel_notes, panel_details = _panel_edges(
+            edges, node_keys, members, panel_notes, panel_details = _panel_edges(
                 rows, params, unit
             )
             prefix = f"{period}: " if period is not None else ""
             notes.extend(prefix + n for n in panel_notes)
             details.extend(prefix + n for n in panel_details)
-            panels.append((period or "", edges, node_keys))
+            panels.append((period or "", edges, node_keys, members))
         if params.period is not None:
             all_periods = ", ".join(str(p) for p in profile.periods)
             notes.append(f"period {params.period} drawn alone of {all_periods}")
         if len(panels) == 1:
-            [(_title, edges, node_keys)] = panels
-            drawn, loop_notes = sankey(edges, node_keys, unit)
+            [(_title, edges, node_keys, members)] = panels
+            drawn, loop_notes = sankey(edges, node_keys, unit, members)
             columns = ["source", "target", "value"]
             data_rows: list[list[object]] = [
                 [e.source, e.target, e.value] for e in edges
@@ -366,11 +369,13 @@ class SankeySource:
             columns = ["period", "source", "target", "value"]
             data_rows = [
                 [title, e.source, e.target, e.value]
-                for title, edges, _keys in panels
+                for title, edges, _keys, _members in panels
                 for e in edges
             ]
         carriers = {
-            value for _t, _e, node_keys in panels for _d, value in node_keys.values()
+            value
+            for _t, _e, node_keys, _m in panels
+            for _d, value in node_keys.values()
         }
         return ChartSpec(
             source=self.name,
@@ -404,10 +409,17 @@ def _mass_note(mass: dict[str, str]) -> str:
 
 def _panel_edges(
     rows: list[tuple[str, str, str, float]], params: SankeyQuery, unit: str
-) -> tuple[list[Edge], dict[str, tuple[str, str]], list[str], list[str]]:
-    """The edges of one period's `rows`, each node's colorKey, the notes a
-    reader needs (own flows renamed, the smallest flows pooled) and the
-    details only the agent does (own ports dropped, float noise).
+) -> tuple[
+    list[Edge],
+    dict[str, tuple[str, str]],
+    dict[str, list[str]],
+    list[str],
+    list[str],
+]:
+    """The edges of one period's `rows`, each node's colorKey, the nodes each
+    merged node took in, the notes a reader needs (own flows renamed, the
+    smallest flows pooled) and the details only the agent does (own ports
+    dropped, float noise).
     """
     own_flows = _own_flows(rows)
     bus_carriers = {b for _, _, b, _ in rows}
@@ -440,7 +452,8 @@ def _panel_edges(
     edges = pooling.edges
     share = format_share(params.threshold)
     if pooling.minor:
-        names = ", ".join(pooling.minor[:_LISTED]) + (
+        minor = [display_name(b, "bus_carrier") for b in pooling.minor]
+        names = ", ".join(minor[:_LISTED]) + (
             f" and {len(pooling.minor) - _LISTED} more"
             if len(pooling.minor) > _LISTED
             else ""
@@ -474,7 +487,160 @@ def _panel_edges(
                 if node in bus_carriers
                 else ("carrier", raw.get(node, node))
             )
-    return edges, keys, notes, details
+    members: dict[str, list[str]] = {}
+    # a focused chart is one bus carrier's balance: every step of it is drawn,
+    # and the carrier asked for is never folded into its neighbour
+    if params.merge_chains and params.bus_carrier is None:
+        edges, members = merge_chains(edges, keys, bus_carriers)
+    return edges, keys, members, notes, details
+
+
+def merge_chains(
+    edges: list[Edge], keys: dict[str, tuple[str, str]], bus_carriers: set[str]
+) -> tuple[list[Edge], dict[str, list[str]]]:
+    """`edges` with the redundant steps of a chain drawn as one node, and the
+    nodes each kept node took in.
+
+    Two neighbours are one step when the first sends to nothing but the
+    second and the second takes from nothing but the first, and they are one
+    carrier (`coal supply` -> `coal`, `urban decentral heat` -> its load) or
+    the first is fed itself (`oil primary` -> `oil refining`, a charger into
+    its battery); a source the network starts from (wind into AC) is never
+    folded away. So are two the display convention letters alike when the
+    first sends to nothing but the second (the `electricity distribution
+    grid` link into the `low voltage` bus, which rooftop solar feeds too:
+    both "Distribution grid"). Every such step would cost the drawing a column. A
+    merged node keeps the name and colour of the demand it ends in, or else of
+    its upstream-most bus carrier (`_head`). A chain that is a whole flow from
+    a source to a sink is split after its first bus carrier, so it still draws
+    as a flow: `coal supply -> coal -> coal for industry -> coal for industry
+    load` reads Coal -> Coal for industry.
+    """
+    steps = _steps(edges, keys)
+    order = list(dict.fromkeys(n for e in edges for n in (e.source, e.target)))
+    sinks = set(order) - {e.source for e in edges}
+    keep: dict[str, str] = {}
+    members: dict[str, list[str]] = {}
+    for group in _split_whole_flows(_chains(order, steps), edges, steps, bus_carriers):
+        head = _head(_path(group, steps), keys, bus_carriers, sinks)
+        keep.update(dict.fromkeys(group, head))
+        if len(group) > 1:
+            members[head] = [n for n in group if n != head]
+    merged: dict[tuple[str, str, str], float] = {}
+    for e in edges:
+        source, target = keep[e.source], keep[e.target]
+        if source != target:
+            key = (source, target, e.carrier)
+            merged[key] = merged.get(key, 0.0) + e.value
+    return [Edge(s, t, v, c) for (s, t, c), v in merged.items()], members
+
+
+def _steps(edges: list[Edge], keys: dict[str, tuple[str, str]]) -> set[tuple[str, str]]:
+    """The `(source, target)` pairs `merge_chains` draws as one node."""
+    targets: dict[str, set[str]] = {}
+    sources: dict[str, set[str]] = {}
+    for e in edges:
+        targets.setdefault(e.source, set()).add(e.target)
+        sources.setdefault(e.target, set()).add(e.source)
+
+    def shown(node: str) -> str:
+        dimension, value = keys[node]
+        return display_name(value if node == value else node, dimension)
+
+    def joins(e: Edge) -> bool:
+        if e.source == e.target or e.source in targets.get(e.target, set()):
+            return False
+        # a pass-through: the source sends nowhere else, so nothing is hidden
+        if targets[e.source] != {e.target}:
+            return False
+        # one carrier on both sides (`coal supply` and the `coal` bus, the
+        # `gas for industry` bus and its load), or a converter inside the
+        # network (`oil refining`, a charger); never a source the network
+        # starts from (wind into AC), which is what the sankey is for
+        same = keys[e.source][1] == keys[e.target][1]
+        fed = e.source in sources
+        if sources[e.target] == {e.source} and (same or fed):
+            return True
+        return shown(e.source) == shown(e.target)
+
+    return {(e.source, e.target) for e in edges if joins(e)}
+
+
+def _chains(order: list[str], steps: set[tuple[str, str]]) -> list[list[str]]:
+    """The nodes of `order` grouped along `steps`, each group in `order`."""
+    parent = {n: n for n in order}
+
+    def root(node: str) -> str:
+        while parent[node] != node:
+            node = parent[node]
+        return node
+
+    for source, target in sorted(steps):
+        parent[root(target)] = root(source)
+    groups: dict[str, list[str]] = {}
+    for node in order:
+        groups.setdefault(root(node), []).append(node)
+    return list(groups.values())
+
+
+def _split_whole_flows(
+    groups: list[list[str]],
+    edges: list[Edge],
+    steps: set[tuple[str, str]],
+    bus_carriers: set[str],
+) -> list[list[str]]:
+    """`groups`, each one that no edge leaves (merged whole it would draw as
+    no flow at all) split after its first bus carrier, or before its last
+    node when that is the only bus carrier."""
+    out: list[list[str]] = []
+    for group in groups:
+        inside = set(group)
+        closed = len(group) > 1 and not any(
+            (e.source in inside) != (e.target in inside) for e in edges
+        )
+        if not closed:
+            out.append(group)
+            continue
+        path = _path(group, steps)
+        cut = next(
+            (i for i, n in enumerate(path[:-1]) if n in bus_carriers), len(path) - 2
+        )
+        out.extend([path[: cut + 1], path[cut + 1 :]])
+    return out
+
+
+def _path(group: list[str], steps: set[tuple[str, str]]) -> list[str]:
+    """The nodes of `group` in flow order along its `steps`: a group is merged
+    one-to-one or by name, so its steps never branch upstream of a node."""
+    inside = set(group)
+    after = {s: t for s, t in steps if s in inside and t in inside}
+    fed = set(after.values())
+    path = [next((n for n in group if n not in fed), group[0])]
+    while path[-1] in after and after[path[-1]] not in path:
+        path.append(after[path[-1]])
+    return path + [n for n in group if n not in path]
+
+
+def _head(
+    path: list[str],
+    keys: dict[str, tuple[str, str]],
+    bus_carriers: set[str],
+    sinks: set[str],
+) -> str:
+    """The node a merged chain `path` keeps. A chain that ends in a demand
+    reads by that demand: the demand itself when it is a carrier of its own
+    (`land transport EV` after the EV battery), else the last bus carrier
+    (`shipping methanol` after `methanol`, `gas for industry` for its load).
+    Any other chain reads by its upstream-most bus carrier (`coal` for its
+    supply, `oil primary` before its refinery), else its first node."""
+    buses = [n for n in path if n in bus_carriers]
+    last = path[-1]
+    if last in sinks:
+        if last not in bus_carriers and keys[last][1] not in buses:
+            return last
+        if buses:
+            return buses[-1]
+    return buses[0] if buses else path[0]
 
 
 SOURCE = SankeySource()
