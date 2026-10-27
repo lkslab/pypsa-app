@@ -10,6 +10,7 @@ import { AuthProvider } from "@/stores/auth-provider"
 import { useLastSettingsSection } from "@/features/settings/sections"
 import { useDialogStore } from "@/stores/dialogs"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
+import { useBreadcrumbStore } from "@/stores/breadcrumb"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import {
@@ -801,7 +802,9 @@ describe("AppRoutes run page", () => {
     expect(await screen.findByRole("heading", { name: "per_sample" })).toBeInTheDocument()
   })
 
-  it("holds only Projects and the project in the breadcrumb, like every other tab", async () => {
+  it("holds only the project in the breadcrumb trail, like every other tab", async () => {
+    // The desktop workspace shows no header row, so the trail is read from
+    // the store the header's breadcrumbs render from below md.
     setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route(`/api/v1/runs/${RUN_ID}`, RUN)
@@ -820,11 +823,8 @@ describe("AppRoutes run page", () => {
     })
 
     await screen.findByRole("tab", { name: /overview/i })
-    const nav = screen.getByRole("navigation", { name: /breadcrumb/i })
-    await waitFor(() => expect(within(nav).getByText("Acme")).toBeInTheDocument())
-    expect(within(nav).getAllByRole("listitem")).toHaveLength(2)
-    expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument()
-    expect(within(nav).queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: /breadcrumb/i })).not.toBeInTheDocument()
+    await waitFor(() => expect(useBreadcrumbStore.getState().segments.map((s) => s.label)).toEqual(["Acme"]))
   })
 
   it("titles the tab from the run's config basename", async () => {

@@ -19,6 +19,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "@/com
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { IconButton } from "@/components/icon-button"
 import { PageSkeleton } from "@/components/skeletons"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useBaselineTitle } from "@/lib/document-title"
 import { KEYS } from "@/lib/keys"
 import { GITHUB_ISSUES_URL } from "@/lib/links"
@@ -150,9 +151,15 @@ export function AppShell() {
   useRunCompletionNotices(runsEnabled)
   // The layout store stays the source of truth. The provider mirrors it.
   const expanded = useWorkspaceLayout((s) => s.sidebar)
-  // The chat toggle sits here, not in the panel, so it outlives the panel
-  // unmounting and can bring it back. Only a project workspace has a chat.
+  // The header row holds the sidebar trigger, the breadcrumbs and, in a
+  // project workspace, the chat toggle (here, not in the panel, so it outlives
+  // the panel unmounting and can bring it back). A desktop workspace does
+  // without the row: the tabs are its header, the sidebar toggles with mod+B
+  // or its rail, the chat with mod+alt+B or the palette. Below md it stays,
+  // its toggle being the one way to swap the frame between editor and chat.
   const inWorkspace = useMatch("/projects/:projectId/*")
+  const isMobile = useIsMobile()
+  const header = !inWorkspace || isMobile
 
   return (
     <>
@@ -167,21 +174,23 @@ export function AppShell() {
           <Sidebar />
           <CloseMobileSidebarOnDialog />
           <SidebarInset className="min-w-0 bg-editor">
-            <div className="flex h-11 shrink-0 items-center gap-2 border-b border-chrome-border px-2">
-              <Tooltip>
-                <TooltipTrigger render={<SidebarTrigger />} />
-                <TooltipContent side="bottom">
-                  Toggle sidebar <Kbd>{KEYS.sidebar}</Kbd>
-                </TooltipContent>
-              </Tooltip>
-              <div className="h-4 w-px bg-border" />
-              <ShellBreadcrumbs />
-              {inWorkspace && (
-                <div className="ml-auto flex items-center">
-                  <ChatToggle />
-                </div>
-              )}
-            </div>
+            {header && (
+              <div className="flex h-11 shrink-0 items-center gap-2 border-b border-chrome-border px-2">
+                <Tooltip>
+                  <TooltipTrigger render={<SidebarTrigger />} />
+                  <TooltipContent side="bottom">
+                    Toggle sidebar <Kbd>{KEYS.sidebar}</Kbd>
+                  </TooltipContent>
+                </Tooltip>
+                <div className="h-4 w-px bg-border" />
+                <ShellBreadcrumbs />
+                {inWorkspace && (
+                  <div className="ml-auto flex items-center">
+                    <ChatToggle />
+                  </div>
+                )}
+              </div>
+            )}
             <main className="flex min-h-0 flex-1 flex-col">
               <Suspense fallback={<PageSkeleton />}>
                 <Outlet />

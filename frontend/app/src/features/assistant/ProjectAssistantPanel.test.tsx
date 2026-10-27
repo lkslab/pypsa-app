@@ -26,6 +26,32 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
+// The breakpoint, flippable per test: the shell header (and its chat toggle)
+// exists in a workspace below md only.
+const mobileFlag = vi.hoisted(() => {
+  let value = false
+  const listeners = new Set<() => void>()
+  return {
+    get: () => value,
+    set: (v: boolean) => {
+      value = v
+      listeners.forEach((l) => l())
+    },
+    subscribe: (l: () => void) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+  }
+})
+
+vi.mock("@/hooks/use-mobile", async () => {
+  const { useSyncExternalStore } = await import("react")
+  return {
+    useIsMobile: () => useSyncExternalStore(mobileFlag.subscribe, mobileFlag.get),
+    isMobileViewport: () => mobileFlag.get(),
+  }
+})
+
 const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 const BETA = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 const ME = "u1"
@@ -58,6 +84,7 @@ let http: FetchStub
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mobileFlag.set(false)
   useWorkspaceLayout.setState({ activeSessions: {}, chat: true, sidebar: true, sizes: {} })
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useNewChatIntent.setState({ projectId: null })
@@ -897,19 +924,35 @@ describe("shell header chat toggle", () => {
   /** Every chat toggle on screen, open or closed state. */
   const toggles = () => screen.queryAllByRole("button", { name: /(hide|show) chat/i })
 
-  it("shows one toggle on a workspace route and it closes the panel", async () => {
+  /** mod+alt+B, the desktop way to hide and show the chat without the header. */
+  const pressChatKey = () =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true, altKey: true }))
+    })
+
+  it("shows no header row on a desktop workspace route; mod+alt+B still closes the panel", async () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderShell(`/projects/${ALPHA}`)
 
     // Scoped to the main landmark, since other regions may share the "New chat" name.
     const main = (await screen.findAllByRole("main"))[0]
     await within(main).findByRole("button", { name: "New chat" })
-    const toggle = await screen.findByRole("button", { name: /hide chat/i })
-    expect(toggles()).toHaveLength(1)
-    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    expect(toggles()).toHaveLength(0)
+    expect(screen.queryByRole("navigation", { name: /breadcrumb/i })).not.toBeInTheDocument()
 
-    await userEvent.click(toggle)
+    pressChatKey()
     expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+  })
+
+  it("keeps the header row with its toggle below md", async () => {
+    mobileFlag.set(true)
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderShell(`/projects/${ALPHA}`)
+
+    await screen.findByText("editor area")
+    expect(await screen.findByRole("button", { name: /show chat/i })).toBeInTheDocument()
+    expect(toggles()).toHaveLength(1)
+    expect(screen.getByRole("navigation", { name: /breadcrumb/i })).toBeInTheDocument()
   })
 
   it("survives the closed panel and reopens it", async () => {
@@ -919,11 +962,9 @@ describe("shell header chat toggle", () => {
 
     await screen.findByText("editor area")
     const main = (await screen.findAllByRole("main"))[0]
-    const toggle = await screen.findByRole("button", { name: /show chat/i })
-    expect(toggle).toHaveAttribute("aria-pressed", "false")
     expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
 
-    await userEvent.click(toggle)
+    pressChatKey()
     expect(await within(main).findByRole("button", { name: "New chat" })).toBeInTheDocument()
   })
 
@@ -953,35 +994,36 @@ describe("shell header chat toggle", () => {
     const first = ScriptedEventSource.instances[0]
     expect(first.url).toContain("message=m-live")
 
-    await userEvent.click(await screen.findByRole("button", { name: /hide chat/i }))
+    pressChatKey()
     await waitFor(() => expect(first.closed).toBe(true))
 
-    await userEvent.click(await screen.findByRole("button", { name: /show chat/i }))
+    pressChatKey()
     await waitFor(() => expect(ScriptedEventSource.instances).toHaveLength(2))
     expect(ScriptedEventSource.instances[1].url).toContain("message=m-live")
     expect(ScriptedEventSource.instances[1].closed).toBe(false)
     expect(await screen.findByText("Replayed answer.")).toBeVisible()
   })
 
-  it("stays off non-workspace routes", async () => {
+  it("keeps the header row, without a chat toggle, on non-workspace routes", async () => {
     routes()
     renderShell("/networks")
 
     await screen.findByText("networks page")
     await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/version/")).toBe(true))
     expect(toggles()).toHaveLength(0)
+    expect(screen.getByRole("navigation", { name: /breadcrumb/i })).toBeInTheDocument()
   })
 
-  it("keeps the toggle and fills the frame with the placeholder when unconfigured", async () => {
+  it("fills the frame with the placeholder when unconfigured", async () => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
     routes({ agent: "unconfigured" })
     renderShell(`/projects/${ALPHA}`)
 
     expect(await screen.findByText("Assistant not configured")).toBeInTheDocument()
-    expect(await screen.findByRole("button", { name: /hide chat/i })).toBeInTheDocument()
+    expect(toggles()).toHaveLength(0)
   })
 
-  it("disables the toggle once the preset tab closes, keeping the chat visible", async () => {
+  it("keeps the chat visible once the preset tab closes, and mod+alt+B cannot hide it", async () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderShell(`/projects/${ALPHA}`)
 
@@ -989,8 +1031,7 @@ describe("shell header chat toggle", () => {
     await within(main).findByRole("button", { name: "New chat" })
     act(() => useTabStore.getState().close("g1", "network:n1"))
 
-    const toggle = await screen.findByRole("button", { name: /hide chat/i })
-    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    pressChatKey()
     expect(within(main).getByRole("button", { name: "New chat" })).toBeInTheDocument()
   })
 })
