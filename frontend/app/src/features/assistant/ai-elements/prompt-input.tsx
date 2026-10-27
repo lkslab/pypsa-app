@@ -20,6 +20,11 @@ interface PromptInputProps {
   focusSignal?: number
   /** Rendered in the toolbar's right cluster, before the send/stop button. */
   modelSlot?: ReactNode
+  /**
+   * Stacks the box over what is tucked under it (the landing's study-type
+   * panel): an opaque fill and a deeper shadow cast down onto that surface.
+   */
+  elevated?: boolean
 }
 
 /**
@@ -40,6 +45,7 @@ function PromptInput({
   autoFocus,
   focusSignal,
   modelSlot,
+  elevated,
 }: PromptInputProps) {
   const streaming = status === "streaming"
   const canSubmit = !disabled && !streaming && value.trim().length > 0
@@ -78,11 +84,16 @@ function PromptInput({
   }
 
   return (
-    <div className={cn("relative", className)}>
+    <div className={cn("relative", elevated && "z-10", className)}>
       <form
         data-slot="ai-prompt-input"
         onSubmit={submit}
-        className="flex flex-col gap-1.5 rounded-2xl border border-border bg-background/80 p-1.5 shadow-sm backdrop-blur focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
+        className={cn(
+          "flex flex-col gap-1.5 rounded-2xl border border-border p-1.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring",
+          elevated
+            ? "bg-background shadow-[0_6px_14px_-4px_oklch(0_0_0/0.16),0_2px_4px_oklch(0_0_0/0.06)]"
+            : "bg-background/80 shadow-sm backdrop-blur",
+        )}
       >
         <Textarea
           ref={textareaRef}

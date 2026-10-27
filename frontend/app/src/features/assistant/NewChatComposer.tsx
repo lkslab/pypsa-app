@@ -9,12 +9,13 @@ import { studyType } from "./study-types"
 import { StudyTypeTiles } from "./StudyTypeTiles"
 
 /**
- * The no-session hero (Direction A): a centered heading, the composer, the
- * study-type tiles and the model picker. There is no session yet, so the first
- * send creates one with the model chosen here, then hands the message back to
- * the parent, which swaps in the conversation. A tile is a way of asking:
- * picking one seeds its sentence into the composer (after any text already
- * there), the reader edits and sends, and the session learns nothing of it.
+ * The no-session hero (Direction A): a centered heading, the composer with the
+ * study-type panel tucked under it, and the model picker. There is no session
+ * yet, so the first send creates one with the model chosen here, then hands
+ * the message back to the parent, which swaps in the conversation. A tile is a
+ * way of asking: picking one seeds its sentence into the composer (after any
+ * text already there), the reader edits and sends, and the session learns
+ * nothing of it.
  * Without a `projectId` (the zero-projects landing), the first send creates
  * the project too, before the session. `onStarted`'s third argument names
  * whichever project the session landed in, so a caller that never passed one
@@ -86,27 +87,31 @@ export function NewChatComposer({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-stretch justify-center gap-6 px-6">
         <h2 className="text-center text-2xl font-semibold">Where would you like to start?</h2>
-        <PromptInput
-          className="mx-auto w-full max-w-3xl"
-          value={input}
-          onChange={changeInput}
-          onSubmit={submit}
-          status="ready"
-          onStop={() => {}}
-          disabled={sending || noWorkingModel}
-          placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
-          autoFocus
-          focusSignal={focusSignal}
-          modelSlot={
-            <ModelPicker value={pendingModel ?? agentModels[0]} onChange={setPendingModel} />
-          }
-        />
+        {/* The study-type panel tucks under the composer, so the two read as one stacked object. */}
+        <div className="flex flex-col">
+          <PromptInput
+            className="mx-auto w-full max-w-3xl"
+            elevated
+            value={input}
+            onChange={changeInput}
+            onSubmit={submit}
+            status="ready"
+            onStop={() => {}}
+            disabled={sending || noWorkingModel}
+            placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
+            autoFocus
+            focusSignal={focusSignal}
+            modelSlot={
+              <ModelPicker value={pendingModel ?? agentModels[0]} onChange={setPendingModel} />
+            }
+          />
+          <StudyTypeTiles onPick={pickTile} />
+        </div>
         {noWorkingModel && (
           <p className="text-center text-xs text-muted-foreground">
             <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />
           </p>
         )}
-        <StudyTypeTiles onPick={pickTile} />
       </div>
     </div>
   )

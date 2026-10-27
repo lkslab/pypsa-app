@@ -16,6 +16,18 @@ describe("StudyTypeTiles", () => {
     for (const b of buttons) expect(b.querySelector("svg")).toBeTruthy()
   })
 
+  it("draws every icon two-tone, its own glyph, hidden from the accessible name", () => {
+    render(<StudyTypeTiles onPick={vi.fn()} />)
+
+    const svgs = [...screen.getByRole("group", { name: "Study type" }).querySelectorAll("svg")]
+    for (const svg of svgs) {
+      expect(svg).toHaveAttribute("aria-hidden", "true")
+      expect(svg).toHaveAttribute("stroke", "currentColor")
+      expect(svg.querySelector('[class*="-chart-"]')).toBeTruthy()
+    }
+    expect(new Set(svgs.map((s) => s.innerHTML)).size).toBe(16)
+  })
+
   it("hands the picked tile's id to the parent and keeps no selection", async () => {
     const onPick = vi.fn()
     render(<StudyTypeTiles onPick={onPick} />)
