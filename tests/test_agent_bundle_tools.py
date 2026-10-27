@@ -12,7 +12,7 @@ import uuid
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from pypsa_app.backend.agent import bundle_tools, tools
+from pypsa_app.backend.agent import bundle_tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.errors import (
     ConflictError,
@@ -25,6 +25,7 @@ from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.results import AgentBundleSubmitResponse
 from runner.percall.models import ExecConfig
 from tests.helpers.agent import collect_events, deps_for, make_turn, tool_names
+from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_services import stub_service
 
 RUN_ID = uuid.UUID("8a3a2e6e-0000-0000-0000-000000000000")
@@ -162,7 +163,9 @@ async def test_submit_bundle_surfaces_an_unexpected_exception(
 # --- instructions ------------------------------------------------------------
 
 
-async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> None:
+async def test_bundle_instructions_reach_the_model(
+    monkeypatch: pytest.MonkeyPatch, project: ProjectDirInfo
+) -> None:
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -170,8 +173,8 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
         yield "ok"
 
     request = make_turn(prompt="submit the bundle", project=project, skills=["study"])
-    with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(request)
 
     assert received
     instructions = received[0][-1].instructions or ""

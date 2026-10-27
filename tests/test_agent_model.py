@@ -4,8 +4,8 @@ import asyncio
 
 import httpx
 
-from pypsa_app.backend.agent import llm
-from pypsa_app.backend.agent.llm import LLM_REQUEST_TIMEOUT, build_model
+from pypsa_app.backend.agent import model as agent_model
+from pypsa_app.backend.agent.model import LLM_REQUEST_TIMEOUT, build_model
 from pypsa_app.backend.schemas.turn import ModelConfig
 
 
@@ -35,14 +35,14 @@ async def test_models_share_one_client_per_event_loop_carrying_the_timeout() -> 
     first = build_model(config).client  # type: ignore[attr-defined]
     second = build_model(config).client  # type: ignore[attr-defined]
 
-    client = llm._http_client()
+    client = agent_model._http_client()
     assert client.timeout == LLM_REQUEST_TIMEOUT
     assert first._client is client
     assert second._client is client
 
 
 async def test_a_new_event_loop_gets_its_own_client() -> None:
-    here = llm._http_client()
+    here = agent_model._http_client()
 
     there = await asyncio.to_thread(lambda: asyncio.run(_client_of_a_fresh_loop()))
 
@@ -50,4 +50,4 @@ async def test_a_new_event_loop_gets_its_own_client() -> None:
 
 
 async def _client_of_a_fresh_loop() -> httpx.AsyncClient:
-    return llm._http_client()
+    return agent_model._http_client()

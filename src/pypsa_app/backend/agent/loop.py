@@ -19,7 +19,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.usage import UsageLimits
 
-from pypsa_app.backend.agent import telemetry
+from pypsa_app.backend.agent import model, telemetry
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.events import (
@@ -29,7 +29,6 @@ from pypsa_app.backend.agent.events import (
     stream_nodes,
     usage_event,
 )
-from pypsa_app.backend.agent.llm import build_model
 from pypsa_app.backend.agent.tools import TOOL_CALL_BUDGET, agent
 from pypsa_app.backend.schemas.turn import (
     HistoryEntry,
@@ -146,14 +145,14 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEve
     telemetry.configure()
     with telemetry.turn_span(str(turn.session_id), str(turn.message_id)) as span:
         try:
-            model = build_model(role_config(turn.roles, "chat"))
-            deps.model = model
+            built = model.build_model(role_config(turn.roles, "chat"))
+            deps.model = built
             history = to_history(turn.history)
             budget_message: str | None = None
             async with agent.iter(
                 turn.prompt,
                 deps=deps,
-                model=model,
+                model=built,
                 message_history=history,
                 usage_limits=UsageLimits(
                     tool_calls_limit=TOOL_CALL_BUDGET,

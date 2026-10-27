@@ -100,7 +100,7 @@ The base stack runs five services (`api`, `worker`, `exec-host`, `postgres`, `re
 the assistant's turns. The stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service
 `fakellm`) instead of a real provider, wired in by the `compose/compose.fakellm.yaml` overlay. The
 `Makefile`'s `COMPOSE_TEST` and `COMPOSE_ISO` always add it; `COMPOSE` (the dev stack) and the
-preview stacks never do.
+preview stacks never do. In-process tests patch `build_model` through `tests/helpers/agent_llm.patch_build_model`, and stack tests use `fakellm`. Unit tests seed `AgentModel` rows (`seed_agent_models`) rather than fetch `/models`, and only the settings-route tests fake that endpoint (`stub_llm_endpoint`).
 
 **Slurm.** The `slurm-ssh` compute backend has its own opt-in stack shape:
 `SLURM_STACK=1 make test-stack-up` adds a single-node slurmctld/slurmd/slurmdbd fixture cluster

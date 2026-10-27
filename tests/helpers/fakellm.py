@@ -1,7 +1,7 @@
 """Scripted OpenAI-compatible fake model server, standard library only.
 
 Drives the assistant black-box over HTTP in the integration suite. It reads
-the `tools` a request carries only to spot an emulated decision's
+the `tools` a request carries only to spot a judged decision's
 `final_result`, and otherwise scripts eight of the tools the agent registers
 (`run_shell`, `run_python`, `snakemake`, `clone_workflow`, `run_config`,
 `load_skill`, `write_artifact`, `submit_bundle`), picked from a directive in
@@ -125,7 +125,7 @@ def reply_for(messages: list[dict], tools: list[dict] | None = None) -> Reply:
     """Script the next assistant turn from the conversation's last message.
 
     A request whose `tools` include pydantic-ai's `final_result` output tool
-    with an `answer` property (an emulated decision) gets a `final_result`
+    with an `answer` property (a judged decision) gets a `final_result`
     call answering `no`, ahead of any directive parsing. Other structured
     outputs, which pydantic-ai names `final_result` too, are not intercepted.
 

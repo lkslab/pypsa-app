@@ -20,6 +20,7 @@ from pypsa_app.backend.agent.events import (
 from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn_events import TextDeltaEvent, ToolResultEvent
 from pypsa_app.backend.services.agent.turn_sink import NewPart
+from tests.helpers.agent_llm import patch_build_model
 
 
 def _model(tool: str = "write_file") -> FunctionModel:
@@ -116,7 +117,7 @@ async def test_closing_the_turn_stream_cancels_a_running_tool(
         return "pong"
 
     monkeypatch.setattr(loop, "agent", child)
-    monkeypatch.setattr(loop, "build_model", lambda cfg: _model())
+    patch_build_model(monkeypatch, _model())
     request = make_turn(
         roles={"chat": ModelConfig(model="x", api_key="k", base_url="http://x/")}
     )

@@ -15,7 +15,6 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
-import pypsa_app.backend.agent.compaction as compaction
 from pypsa_app.backend.agent.compaction import (
     TRANSCRIPT_RESULT_CAP,
     context_tokens,
@@ -23,6 +22,7 @@ from pypsa_app.backend.agent.compaction import (
     summarize,
 )
 from pypsa_app.backend.schemas.turn import ModelConfig
+from tests.helpers.agent_llm import patch_build_model
 
 ROLES = {"chat": ModelConfig(model="m", api_key="k", base_url="http://llm")}
 
@@ -97,7 +97,7 @@ async def test_summarize_returns_the_stripped_answer(
         seen.append(messages)
         return ModelResponse(parts=[TextPart(content="  the summary \n")])
 
-    monkeypatch.setattr(compaction, "build_model", lambda _: FunctionModel(reply))
+    patch_build_model(monkeypatch, FunctionModel(reply))
     out = await summarize(
         ROLES,
         [ModelRequest(parts=[UserPromptPart(content="hello there")])],
@@ -114,7 +114,7 @@ async def test_summarize_swallows_a_model_error(
     async def boom(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         raise RuntimeError("provider down")
 
-    monkeypatch.setattr(compaction, "build_model", lambda _: FunctionModel(boom))
+    patch_build_model(monkeypatch, FunctionModel(boom))
     with caplog.at_level(logging.WARNING):
         out = await summarize(
             ROLES,
@@ -132,7 +132,7 @@ async def test_summarize_returns_none_on_an_empty_answer(
     async def blank(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[TextPart(content="  ")])
 
-    monkeypatch.setattr(compaction, "build_model", lambda _: FunctionModel(blank))
+    patch_build_model(monkeypatch, FunctionModel(blank))
     out = await summarize(
         ROLES, [ModelRequest(parts=[UserPromptPart(content="x")])], session_id="s1"
     )

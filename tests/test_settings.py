@@ -221,3 +221,7 @@ def test_worker_kinds_accept_the_in_loop_kinds() -> None:
     assert s.worker_caps["turn"] == 0
     with pytest.raises(ValidationError):
         Settings(worker_cell_runs=-1)
+
+
+def test_decision_url_defaults_to_none_so_decisions_run_as_structured_output() -> None:
+    assert Settings().agent_decision_url is None

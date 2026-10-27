@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.errors import NotFoundError, UnprocessableError
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.listing import (
     FieldMap,
     FieldSpec,
@@ -36,9 +36,9 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.access.resolve import resolve_access
-from pypsa_app.backend.services.agent.llm import agent_capability
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
 from pypsa_app.backend.services.agent.versions import active_messages
+from pypsa_app.backend.services.llm import validated_model
 from pypsa_app.backend.workdir.paths import create_session_dir
 
 if TYPE_CHECKING:
@@ -272,14 +272,6 @@ def get_session_message(
         msg = "Message not found"
         raise NotFoundError(msg)
     return row
-
-
-def validated_model(db: Session, model: str | None) -> str | None:
-    """``model`` unchanged when it is unset or on the allowed list, else 422."""
-    if model is not None and model not in agent_capability(db).models:
-        msg = "Model is not in the allowed list"
-        raise UnprocessableError(msg)
-    return model
 
 
 def bound_report_id(db: Session, project: Project, report_id: uuid.UUID) -> uuid.UUID:

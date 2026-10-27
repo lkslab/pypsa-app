@@ -25,6 +25,7 @@ from pypsa_app.backend.observability.health import (
     healthy,
     unhealthy,
 )
+from pypsa_app.backend.services.llm import sync_on_boot
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.services.runs.exec_host import (
     ExecHostHealthProbe,
@@ -91,6 +92,16 @@ async def _sync_backends() -> None:
         db.close()
     if not any(row.is_active for row in rows):
         logger.info("No compute backends configured")
+
+
+async def _sync_agent_models() -> None:
+    """Seed the model catalogue from an env-set connection, off the turn hot path."""
+
+    def sync() -> None:
+        with new_session() as db:
+            sync_on_boot(db)
+
+    await asyncio.to_thread(sync)
 
 
 def _start_liveness(kinds: Sequence[JobKind]) -> asyncio.Task[None]:
@@ -286,6 +297,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
         heartbeat_task = _start_liveness(sorted(worker.kinds) if worker else ())
         try:
             await _sync_backends()
+            await _sync_agent_models()
 
             await verify_exec_host_runtime(settings)
 

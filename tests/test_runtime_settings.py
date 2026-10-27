@@ -1,11 +1,8 @@
-"""The instance-wide assistant connection and curated-model routes.
+"""The instance-wide assistant connection and curated-model routes, with `/models` faked
+by `stub_llm_endpoint`.
 
-Every case that exercises curation goes through HTTP, `/models` faked by the
-shared `stub_models_fetch` helper (the seam this suite has always used, moved
-to `tests/helpers/` so other agent test modules share it). Authorization uses
-the same 401/403 ladder as the other admin-gated routers
-(`test_admin_authorization.py`), and the local-mode fixture proves every
-route also works through the synthetic admin with no auth header at all.
+Authorization uses the 401/403 ladder of the other admin-gated routers, and the
+local-mode fixture proves each route works through the synthetic admin.
 """
 
 import pytest
@@ -18,13 +15,13 @@ from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import AgentModel
-from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent import llm
+from pypsa_app.backend.services import llm, runtime_settings
+from pypsa_app.backend.services.llm import catalogue
 from pypsa_app.backend.settings import Settings
 from tests.helpers.agent_llm import (
     seed_agent_models,
     stub_decision_post,
-    stub_models_fetch,
+    stub_llm_endpoint,
 )
 from tests.helpers.users import add_user, anonymous, authenticate_as
 
@@ -65,13 +62,9 @@ def _mark_base_url_set_via_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
-    """Empty the discovery cache each side of a test and default the fetch to a
-    no-network stub, so no test reaches a real provider or leaks cache state."""
-    llm._discovery_cache.clear()
-    stub_models_fetch(monkeypatch, {"data": []})
-    yield
-    llm._discovery_cache.clear()
+def _isolate_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default the fetch to a no-network stub, so no test reaches a real provider."""
+    stub_llm_endpoint(monkeypatch, {"data": []})
 
 
 def _by_id(body: dict) -> dict[str, dict]:
@@ -144,7 +137,7 @@ def test_get_agent_llm_never_leaks_the_key(local_app: TestClient) -> None:
 def test_put_api_key_persists_and_survives_new_session(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
 
     res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-secret"})
 
@@ -160,7 +153,7 @@ def test_put_api_key_persists_and_survives_new_session(
 def test_saved_base_url_with_no_key_configures(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
 
     res = local_app.put(
         f"{API}/settings/agent-llm", json={"base_url": "http://localhost:11434/v1"}
@@ -265,13 +258,11 @@ def test_decision_model_set_alongside_a_base_url_change_is_kept(
 
 # --- decision connection -----------------------------------------------------
 
-DEFAULT_DECISION_URL = "https://openrouter.ai/api/alpha/decisions"
-
 
 def test_get_shows_the_default_decision_connection(local_app: TestClient) -> None:
     body = local_app.get(f"{API}/settings/agent-llm").json()
 
-    assert body["decision_url"] == DEFAULT_DECISION_URL
+    assert body["decision_url"] is None
     assert body["has_decision_api_key"] is False
 
 
@@ -321,7 +312,7 @@ def test_null_and_blank_decision_url_clear_back_to_env(
 
     res = local_app.put(url, json={"decision_url": cleared})
 
-    assert res.json()["decision_url"] == DEFAULT_DECISION_URL
+    assert res.json()["decision_url"] is None
     with new_session() as db:
         assert runtime_settings.get_value(db, runtime_settings.KEY_DECISION_URL) is None
 
@@ -341,6 +332,18 @@ def test_decision_url_change_clears_the_decision_model(local_app: TestClient) ->
 
     res = local_app.put(url, json={"decision_url": "http://other-decide/v1"})
 
+    assert res.json()["decision_model"] is None
+
+
+def test_clearing_the_decision_url_drops_the_decision_model(
+    local_app: TestClient,
+) -> None:
+    url = f"{API}/settings/agent-llm"
+    local_app.put(url, json={"decision_url": "http://d/v1", "decision_model": "jev-1"})
+
+    res = local_app.put(url, json={"decision_url": None})
+
+    assert res.json()["decision_url"] is None
     assert res.json()["decision_model"] is None
 
 
@@ -382,6 +385,28 @@ def test_resolve_decision_is_none_without_a_model(local_app: TestClient) -> None
         assert llm.resolve_decision(db) is None
 
 
+def test_resolve_decision_without_a_url_is_chat_kind_on_the_chat_base_url(
+    local_app: TestClient,
+) -> None:
+    url = f"{API}/settings/agent-llm"
+    local_app.put(
+        url,
+        json={
+            "base_url": "http://Proxy:8000/v1",
+            "api_key": "sk-chat",
+            "decision_model": "jev-1",
+        },
+    )
+
+    with new_session() as db:
+        assert llm.resolve_decision(db) == llm.DecisionConnection(
+            base_url="http://Proxy:8000/v1",
+            api_key="sk-chat",
+            model="jev-1",
+            kind="chat",
+        )
+
+
 def test_resolve_decision_key_is_own_then_same_host_chat_key_else_none(
     local_app: TestClient,
 ) -> None:
@@ -398,7 +423,10 @@ def test_resolve_decision_key_is_own_then_same_host_chat_key_else_none(
     with new_session() as db:
         resolved = llm.resolve_decision(db)
         assert resolved == llm.DecisionConnection(
-            url="http://proxy:8000/decide", api_key="sk-chat", model="jev-1"
+            base_url="http://proxy:8000/decide",
+            api_key="sk-chat",
+            model="jev-1",
+            kind="decision",
         )
         # The inherited chat key is never reported as an own key.
         assert llm.decision_settings(db) == ("http://proxy:8000/decide", False)
@@ -422,9 +450,9 @@ def test_env_only_connection_lists_fetched_models(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
 
-    res = local_app.get(f"{API}/settings/agent-models")
+    res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
     assert res.status_code == 200, res.text
     ids = [m["id"] for m in res.json()["models"]]
@@ -435,11 +463,11 @@ def test_bootstrap_with_a_succeeding_probe_enables_and_stars_the_candidate(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    calls = stub_models_fetch(
+    calls = stub_llm_endpoint(
         monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]}
     )
 
-    res = local_app.get(f"{API}/settings/agent-models")
+    res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
     models = _by_id(res.json())
     assert models["llama3"]["enabled"] is True
@@ -457,13 +485,13 @@ def test_bootstrap_with_a_refused_probe_enables_nothing_and_shows_the_refusal(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    calls = stub_models_fetch(
+    calls = stub_llm_endpoint(
         monkeypatch,
         {"data": [{"id": "llama3"}, {"id": "mistral"}]},
         probes={"llama3": "model llama3 is not available to this key"},
     )
 
-    res = local_app.get(f"{API}/settings/agent-models")
+    res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
     body = res.json()
     models = _by_id(body)
@@ -475,10 +503,11 @@ def test_bootstrap_with_a_refused_probe_enables_nothing_and_shows_the_refusal(
     assert body["bootstrap_refusal"]["checked_at"] is not None
     assert calls["probes"] == ["llama3"]
 
-    # A stored refusal stops the per-request re-probe...
-    local_app.get(f"{API}/settings/agent-models")
+    # A plain read reports the stored refusal and probes nothing...
+    plain = local_app.get(f"{API}/settings/agent-models").json()
+    assert plain["bootstrap_refusal"]["message"] == body["bootstrap_refusal"]["message"]
     assert calls["probes"] == ["llama3"]
-    # ...until an explicit Refresh retries the bootstrap probe.
+    # ...and the next refresh retries the bootstrap probe.
     local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
     assert calls["probes"] == ["llama3", "llama3"]
 
@@ -487,13 +516,15 @@ def test_bootstrap_refusal_shows_the_providers_sentence_from_a_json_body(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(
+    stub_llm_endpoint(
         monkeypatch,
         {"data": [{"id": "llama3"}]},
         probes={"llama3": '{"error": {"message": "no access to llama3", "code": 1}}'},
     )
 
-    body = local_app.get(f"{API}/settings/agent-models").json()
+    body = local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    ).json()
 
     assert body["bootstrap_refusal"]["message"] == "no access to llama3"
 
@@ -502,12 +533,14 @@ def test_starring_probes_once_and_a_refused_star_still_saves(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    calls = stub_models_fetch(
+    calls = stub_llm_endpoint(
         monkeypatch,
         {"data": [{"id": "llama3"}, {"id": "mistral"}]},
         probes={"mistral": "no access to mistral"},
     )
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
     calls["probes"].clear()
 
     res = local_app.patch(
@@ -528,10 +561,12 @@ def test_enabling_into_a_non_empty_table_does_not_probe(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    calls = stub_models_fetch(
+    calls = stub_llm_endpoint(
         monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]}
     )
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
     assert calls["probes"] == ["llama3"]
 
     res = local_app.patch(
@@ -547,12 +582,14 @@ def test_enabling_into_an_empty_table_stars_and_probes_the_row(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    calls = stub_models_fetch(
+    calls = stub_llm_endpoint(
         monkeypatch,
         {"data": [{"id": "llama3"}, {"id": "mistral"}]},
         probes={"llama3": "refused"},
     )
-    local_app.get(f"{API}/settings/agent-models")  # bootstrap refused, table empty
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstrap refused, table empty
     calls["probes"].clear()
 
     res = local_app.patch(
@@ -573,8 +610,10 @@ def test_an_unlisted_id_can_be_added_and_starred_and_is_marked_unlisted(
     """An id the endpoint does not list is enabled anyway (a proxy's `/models`
     is no authority on what it serves), shown as unavailable, and can be starred."""
     _mark_base_url_set_via_env(monkeypatch)
-    calls = stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
     calls["probes"].clear()
 
     add_res = local_app.patch(
@@ -583,8 +622,12 @@ def test_an_unlisted_id_can_be_added_and_starred_and_is_marked_unlisted(
     assert add_res.status_code == 200, add_res.text
     added = _by_id(add_res.json())["hidden-model"]
     assert added["enabled"] is True
-    assert added["available"] is False
     assert _by_id(add_res.json())["llama3"]["default"] is True
+    listed = _by_id(
+        local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"}).json()
+    )
+    assert listed["hidden-model"]["available"] is False
+    calls["probes"].clear()
 
     star_res = local_app.patch(
         f"{API}/settings/agent-models", json={"id": "hidden-model", "default": True}
@@ -592,7 +635,6 @@ def test_an_unlisted_id_can_be_added_and_starred_and_is_marked_unlisted(
     assert star_res.status_code == 200, star_res.text
     starred = _by_id(star_res.json())["hidden-model"]
     assert starred["default"] is True
-    assert starred["available"] is False
     assert starred["probe_status"] == "ok"
     assert calls["probes"] == ["hidden-model"]
 
@@ -604,38 +646,40 @@ def test_bootstrap_losing_a_race_to_a_competing_default_is_ignored(
     commit trips the partial unique index; the loser swallows it and the
     winner's row survives."""
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
-    real_probe = llm.probe_model
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
+    real_probe = catalogue.probe_model
 
     def probe_then_lose_race(connection, model_id):
         result = real_probe(connection, model_id)
         with new_session() as rival:
-            rival.add(llm.AgentModel(id="winner", is_default=True))
+            rival.add(AgentModel(id="winner", is_default=True))
             rival.commit()
         return result
 
-    monkeypatch.setattr(llm, "probe_model", probe_then_lose_race)
+    monkeypatch.setattr(catalogue, "probe_model", probe_then_lose_race)
 
-    res = local_app.get(f"{API}/settings/agent-models")
+    res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
     assert res.status_code == 200, res.text
     with new_session() as db:
-        defaults = [m.id for m in db.query(llm.AgentModel).filter_by(is_default=True)]
+        defaults = [m.id for m in db.query(AgentModel).filter_by(is_default=True)]
         assert defaults == ["winner"]
-        assert db.query(llm.AgentModel).count() == 1
+        assert db.query(AgentModel).count() == 1
 
 
 def test_refresh_reprobes_the_current_default_only(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
     local_app.patch(
         f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
     )
 
-    calls = stub_models_fetch(
+    calls = stub_llm_endpoint(
         monkeypatch,
         {"data": [{"id": "llama3"}, {"id": "mistral"}]},
         probes={"llama3": "key revoked"},
@@ -649,51 +693,37 @@ def test_refresh_reprobes_the_current_default_only(
     assert models["mistral"]["probe_status"] is None
 
 
-def test_probe_results_are_not_reprobed_on_a_cache_miss(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _mark_base_url_set_via_env(monkeypatch)
-    calls = stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
-    first = _by_id(local_app.get(f"{API}/settings/agent-models").json())["llama3"]
-    assert first["probe_status"] == "ok"
-
-    llm._discovery_cache.clear()
-    second = _by_id(local_app.get(f"{API}/settings/agent-models").json())["llama3"]
-
-    assert second["probe_status"] == "ok"
-    assert second["probe_checked_at"] == first["probe_checked_at"]
-    assert calls["probes"] == ["llama3"]
-
-
 def test_base_url_change_wipe_clears_a_stored_refusal_so_the_probe_reruns(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(
+    stub_llm_endpoint(
         monkeypatch,
         {"data": [{"id": "llama3"}]},
         probes={"llama3": "no access"},
     )
-    refused = local_app.get(f"{API}/settings/agent-models").json()
+    refused = local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    ).json()
     assert refused["bootstrap_refusal"]["message"] == "no access"
 
-    calls = stub_models_fetch(monkeypatch, {"data": [{"id": "gpt-x"}]})
+    calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "gpt-x"}]})
     put_res = local_app.put(
         f"{API}/settings/agent-llm", json={"base_url": "http://new-proxy/v1"}
     )
     assert put_res.status_code == 200, put_res.text
+    # The save's sync re-bootstraps the wiped table with the one probe.
+    assert calls["probes"] == ["gpt-x"]
 
     body = local_app.get(f"{API}/settings/agent-models").json()
     assert body["bootstrap_refusal"] is None
     models = _by_id(body)
     assert models["gpt-x"]["default"] is True
     assert models["gpt-x"]["probe_status"] == "ok"
-    # The save's connection test only lists, so the re-bootstrap is the one probe.
-    assert calls["probes"] == ["gpt-x"]
 
 
 def test_no_connection_lists_no_models(local_app: TestClient) -> None:
-    res = local_app.get(f"{API}/settings/agent-models")
+    res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
     assert res.status_code == 200, res.text
     body = res.json()
@@ -701,20 +731,106 @@ def test_no_connection_lists_no_models(local_app: TestClient) -> None:
     assert body["error"] is None
 
 
-def test_refresh_bypasses_cache_plain_get_does_not(
+# --- the network is touched by a save and a refresh only -------------------
+
+
+def test_only_a_save_and_a_refresh_fetch_and_probe(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    calls = stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
+    with new_session() as db:
+        seed_agent_models(db, "llama3")
 
-    local_app.get(f"{API}/settings/agent-models")
-    assert calls["n"] == 1
+    for path in ("/version/", "/settings/agent-llm", "/settings/agent-models"):
+        assert local_app.get(f"{API}{path}").status_code == 200
+    local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
+    )
+    local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "enabled": False}
+    )
+    assert calls["n"] == 0
+    assert calls["probes"] == []
 
-    local_app.get(f"{API}/settings/agent-models")
+    put = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-new"})
+    assert put.status_code == 200, put.text
     assert calls["n"] == 1
+    assert calls["probes"] == ["llama3"]
 
     local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
     assert calls["n"] == 2
+    assert calls["probes"] == ["llama3", "llama3"]
+
+    local_app.get(f"{API}/version/")
+    local_app.get(f"{API}/settings/agent-models")
+    assert calls["n"] == 2
+
+
+def test_a_plain_read_lists_the_curated_rows_without_the_endpoint(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
+    with new_session() as db:
+        seed_agent_models(db, "alpha", "beta", default="beta")
+
+    body = local_app.get(f"{API}/settings/agent-models").json()
+
+    assert [m["id"] for m in body["models"]] == ["beta", "alpha"]
+    assert all(m["available"] is True for m in body["models"])
+    assert all(m["context_length"] is None for m in body["models"])
+    assert body["error"] is None
+    assert calls["n"] == 0
+
+
+def test_a_plain_read_reports_the_refusal_while_the_table_is_empty(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    stub_llm_endpoint(
+        monkeypatch, {"data": [{"id": "llama3"}]}, probes={"llama3": "no access"}
+    )
+    local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
+
+    body = local_app.get(f"{API}/settings/agent-models").json()
+
+    assert body["models"] == []
+    assert body["bootstrap_refusal"]["message"] == "no access"
+
+
+def test_a_save_retries_a_refused_bootstrap(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    stub_llm_endpoint(
+        monkeypatch, {"data": [{"id": "llama3"}]}, probes={"llama3": "no access"}
+    )
+    refused = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-a"})
+    assert refused.status_code == 200, refused.text
+    shown = local_app.get(f"{API}/settings/agent-models").json()
+    assert shown["bootstrap_refusal"]["message"] == "no access"
+
+    calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.put(f"{API}/settings/agent-llm", json={"decision_model": "jev-1"})
+
+    assert calls["probes"] == ["llama3"]
+    body = local_app.get(f"{API}/settings/agent-models").json()
+    assert body["bootstrap_refusal"] is None
+    assert _by_id(body)["llama3"]["default"] is True
+
+
+def test_refresh_without_a_connection_is_the_empty_view(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
+
+    body = local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    ).json()
+
+    assert body == {"models": [], "bootstrap_refusal": None, "error": None}
+    assert calls["n"] == 0
 
 
 # --- curation PATCH ----------------------------------------------------------
@@ -724,8 +840,10 @@ def test_enable_and_star_via_patch(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
 
     enable_res = local_app.patch(
         f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
@@ -745,16 +863,17 @@ def test_enable_and_star_via_patch(
     disable_res = local_app.patch(
         f"{API}/settings/agent-models", json={"id": "llama3", "enabled": False}
     )
-    disabled = _by_id(disable_res.json())
-    assert disabled["llama3"]["enabled"] is False
+    assert "llama3" not in _by_id(disable_res.json())
 
 
 def test_starring_a_disabled_model_enables_it(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
 
     res = local_app.patch(
         f"{API}/settings/agent-models", json={"id": "mistral", "default": True}
@@ -770,8 +889,10 @@ def test_disabling_the_default_is_422(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
 
     res = local_app.patch(
         f"{API}/settings/agent-models", json={"id": "llama3", "enabled": False}
@@ -786,13 +907,15 @@ def test_starring_an_enabled_but_vanished_model_moves_the_default(
     """An enabled row the endpoint stopped returning can still be made the
     default, the star moving off the old one."""
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
     local_app.patch(
         f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
     )
 
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
     local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
     res = local_app.patch(
@@ -802,8 +925,11 @@ def test_starring_an_enabled_but_vanished_model_moves_the_default(
     assert res.status_code == 200, res.text
     models = _by_id(res.json())
     assert models["mistral"]["default"] is True
-    assert models["mistral"]["available"] is False
     assert models["llama3"]["default"] is False
+    listed = _by_id(
+        local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"}).json()
+    )
+    assert listed["mistral"]["available"] is False
 
 
 # --- base URL change, availability, failed fetch ----------------------------
@@ -813,23 +939,26 @@ def test_base_url_change_clears_models_then_rebootstraps(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
 
-    calls = stub_models_fetch(monkeypatch, {"data": [{"id": "gpt-x"}, {"id": "gpt-y"}]})
+    calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "gpt-x"}, {"id": "gpt-y"}]})
     put_res = local_app.put(
         f"{API}/settings/agent-llm", json={"base_url": "http://new-proxy/v1"}
     )
     assert put_res.status_code == 200, put_res.text
 
-    res = local_app.get(f"{API}/settings/agent-models")
+    # The save's sync re-bootstraps the wiped table with the one probe.
+    assert calls["probes"] == ["gpt-x"]
+
+    res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
     models = _by_id(res.json())
     assert "llama3" not in models
     assert models["gpt-x"]["default"] is True
     assert models["gpt-x"]["enabled"] is True
     assert models["gpt-x"]["probe_status"] == "ok"
-    # The save's connection test only lists, so the re-bootstrap is the one probe.
-    assert calls["probes"] == ["gpt-x"]
     assert models["gpt-y"]["enabled"] is False
 
 
@@ -840,8 +969,10 @@ def test_base_url_change_is_a_single_commit(
     failure between them (a crash, a lost connection) cannot save the new
     URL while leaving the old provider's rows in place."""
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
 
     from sqlalchemy.orm import Session as OrmSession
 
@@ -863,13 +994,15 @@ def test_refresh_marks_a_vanished_enabled_model_unavailable(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
     local_app.patch(
         f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
     )
 
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
     res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
     models = _by_id(res.json())
@@ -887,10 +1020,12 @@ def test_failed_fetch_reports_error_and_keeps_enabled_models_available(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
-    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(
+        f"{API}/settings/agent-models", params={"refresh": "true"}
+    )  # bootstraps llama3 as default
 
-    stub_models_fetch(monkeypatch)
+    stub_llm_endpoint(monkeypatch)
     res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
     assert res.status_code == 200, res.text
@@ -916,7 +1051,7 @@ def _test(client: TestClient, **body: str | None) -> dict:
 def test_connection_test_unreachable_on_transport_error(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_models_fetch(monkeypatch, None)
+    stub_llm_endpoint(monkeypatch, None)
 
     body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
 
@@ -929,7 +1064,7 @@ def test_connection_test_unreachable_on_transport_error(
 def test_connection_test_unreachable_on_another_status(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
-    stub_models_fetch(
+    stub_llm_endpoint(
         monkeypatch,
         {"error": {"message": "ChatGPT API error"}},
         models_status=status,
@@ -946,7 +1081,7 @@ def test_connection_test_unreachable_on_another_status(
 def test_connection_test_key_rejected_on_models(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
-    stub_models_fetch(
+    stub_llm_endpoint(
         monkeypatch, {"error": {"message": "bad key"}}, models_status=status
     )
 
@@ -960,7 +1095,7 @@ def test_connection_test_key_rejected_on_models(
 def test_connection_test_redacts_a_key_echoed_by_the_provider(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_models_fetch(
+    stub_llm_endpoint(
         monkeypatch,
         {"error": {"message": "Invalid token sk-secret-123"}},
         models_status=401,
@@ -976,7 +1111,7 @@ def test_connection_test_redacts_a_key_echoed_by_the_provider(
 def test_connection_test_ok_with_count(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_models_fetch(monkeypatch, TWO_MODELS)
+    stub_llm_endpoint(monkeypatch, TWO_MODELS)
 
     body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
 
@@ -991,7 +1126,7 @@ def test_connection_test_ok_with_count(
 def test_connection_test_ok_on_an_empty_listing(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = stub_models_fetch(monkeypatch, {"data": []})
+    calls = stub_llm_endpoint(monkeypatch, {"data": []})
 
     body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
 
@@ -1004,7 +1139,7 @@ def test_connection_test_blank_fields_fall_back_to_the_saved_values(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-saved"})
-    calls = stub_models_fetch(monkeypatch, TWO_MODELS)
+    calls = stub_llm_endpoint(monkeypatch, TWO_MODELS)
 
     _test(local_app, api_key="  ")
     _test(local_app, api_key="sk-typed")
@@ -1017,7 +1152,7 @@ def test_connection_test_never_probes_an_unlisted_starred_default(
 ) -> None:
     with new_session() as db:
         seed_agent_models(db, "gone", default="gone")
-    calls = stub_models_fetch(monkeypatch, TWO_MODELS, probes={"alpha": "refused"})
+    calls = stub_llm_endpoint(monkeypatch, TWO_MODELS, probes={"alpha": "refused"})
 
     body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
 
@@ -1029,7 +1164,7 @@ def test_connection_test_never_probes_an_unlisted_starred_default(
 def test_connection_test_has_no_side_effects(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_models_fetch(monkeypatch, TWO_MODELS)
+    stub_llm_endpoint(monkeypatch, TWO_MODELS)
     with new_session() as db:
         before = (
             runtime_settings.get_value(db, runtime_settings.KEY_BASE_URL),
@@ -1038,7 +1173,6 @@ def test_connection_test_has_no_side_effects(
 
     _test(local_app, base_url="http://other/v1", api_key="sk-new")
 
-    assert llm._discovery_cache == {}
     with new_session() as db:
         assert db.query(AgentModel).count() == 0
         assert (
@@ -1052,7 +1186,7 @@ def test_connection_test_leaves_curated_rows_and_probe_columns(
 ) -> None:
     with new_session() as db:
         seed_agent_models(db, "alpha")
-    stub_models_fetch(monkeypatch, TWO_MODELS)
+    stub_llm_endpoint(monkeypatch, TWO_MODELS)
 
     _test(local_app, base_url="http://x/v1", api_key="sk-a")
 
@@ -1062,13 +1196,12 @@ def test_connection_test_leaves_curated_rows_and_probe_columns(
         assert row.probe_status is None
         assert row.probe_checked_at is None
         assert db.query(AgentModel).count() == 1
-    assert llm._discovery_cache == {}
 
 
 def test_connection_test_response_never_carries_the_key(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_models_fetch(
+    stub_llm_endpoint(
         monkeypatch, {"error": {"message": "bad key sk-secret"}}, models_status=401
     )
 
@@ -1080,7 +1213,7 @@ def test_connection_test_response_never_carries_the_key(
 def test_put_attaches_the_test_and_still_saves_on_a_failing_provider(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_models_fetch(monkeypatch, None)
+    stub_llm_endpoint(monkeypatch, None)
 
     res = local_app.put(
         f"{API}/settings/agent-llm",
@@ -1117,7 +1250,7 @@ def test_put_with_a_new_key_reprobes_the_starred_default(
     _mark_base_url_set_via_env(monkeypatch)
     with new_session() as db:
         seed_agent_models(db, "gone", default="gone")
-    calls = stub_models_fetch(monkeypatch, TWO_MODELS)
+    calls = stub_llm_endpoint(monkeypatch, TWO_MODELS)
 
     res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-new"})
 
@@ -1137,7 +1270,7 @@ def test_put_with_a_new_key_still_saves_when_the_reprobe_is_refused(
     _mark_base_url_set_via_env(monkeypatch)
     with new_session() as db:
         seed_agent_models(db, "gone", default="gone")
-    stub_models_fetch(monkeypatch, TWO_MODELS, probes={"gone": "no access"})
+    stub_llm_endpoint(monkeypatch, TWO_MODELS, probes={"gone": "no access"})
 
     res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-new"})
 
@@ -1151,27 +1284,27 @@ def test_put_with_a_new_key_still_saves_when_the_reprobe_is_refused(
 @pytest.mark.parametrize(
     "update", [{"api_key": "sk-same"}, {"decision_model": "jev-1"}]
 )
-def test_put_without_a_key_change_does_not_probe(
+def test_put_without_a_key_change_still_reprobes_the_default(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch, update: dict
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
     local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-same"})
     with new_session() as db:
         seed_agent_models(db, "gone", default="gone")
-    calls = stub_models_fetch(monkeypatch, TWO_MODELS)
+    calls = stub_llm_endpoint(monkeypatch, TWO_MODELS)
 
     res = local_app.put(f"{API}/settings/agent-llm", json=update)
 
     assert res.status_code == 200, res.text
-    assert calls["probes"] == []
-    assert _probe_columns("gone")[0] is None
+    assert calls["probes"] == ["gone"]
+    assert _probe_columns("gone")[0] == "ok"
 
 
 def test_put_with_a_new_key_and_no_starred_model_does_not_probe(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    calls = stub_models_fetch(monkeypatch, {"data": []})
+    calls = stub_llm_endpoint(monkeypatch, {"data": []})
 
     res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-new"})
 
@@ -1185,7 +1318,7 @@ def test_put_with_a_new_base_url_and_key_wipes_rows_and_does_not_probe(
     _mark_base_url_set_via_env(monkeypatch)
     with new_session() as db:
         seed_agent_models(db, "gone", default="gone")
-    calls = stub_models_fetch(monkeypatch, {"data": []})
+    calls = stub_llm_endpoint(monkeypatch, {"data": []})
 
     res = local_app.put(
         f"{API}/settings/agent-llm",
@@ -1201,7 +1334,7 @@ def test_put_with_a_new_base_url_and_key_wipes_rows_and_does_not_probe(
 def test_put_attaches_a_key_rejected_test(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_models_fetch(monkeypatch, {"error": {"message": "bad key"}}, models_status=401)
+    stub_llm_endpoint(monkeypatch, {"error": {"message": "bad key"}}, models_status=401)
 
     res = local_app.put(
         f"{API}/settings/agent-llm",
@@ -1229,6 +1362,9 @@ NOUL_ANSWER = {"answers": {"check": {"type": "noul", "noul": "0.9", "confidence"
 
 
 def _decision_test(client: TestClient, **body: str | None) -> dict:
+    """Post the test button, naming a Decisions endpoint unless `decision_url` is
+    given."""
+    body.setdefault("decision_url", "http://decide/v1")
     res = client.post(DECISION_TEST_URL, json=body)
     assert res.status_code == 200, res.text
     return res.json()
@@ -1260,6 +1396,48 @@ def test_decision_test_ok_posts_the_given_url_model_and_key(
             "check": {"type": "noul", "instructions": "Is this a connection test?"}
         },
     }
+
+
+def test_decision_test_without_a_url_sends_one_chat_completion_for_the_model(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _save(local_app, base_url="http://proxy/v1", api_key="sk-chat")
+    calls = stub_llm_endpoint(monkeypatch, {"data": []})
+
+    body = _decision_test(local_app, decision_url=None, decision_model="jev-1")
+
+    assert body == {"outcome": "ok", "status_code": None, "message": None}
+    assert calls["probes"] == ["jev-1"]
+    assert calls["auth"] == ["Bearer sk-chat"]
+
+
+def test_decision_test_without_a_url_key_rejected_on_401(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _save(local_app, base_url="http://proxy/v1", api_key="sk-chat")
+    stub_llm_endpoint(
+        monkeypatch,
+        {"data": []},
+        {"jev-1": '{"error": {"message": "bad key sk-chat"}}'},
+        probe_status=401,
+    )
+
+    body = _decision_test(local_app, decision_url=None, decision_model="jev-1")
+
+    assert body["outcome"] == "key_rejected"
+    assert body["status_code"] == 401
+    assert "sk-chat" not in body["message"]
+
+
+def test_decision_test_without_a_url_unreachable_on_transport_error(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_llm_endpoint(monkeypatch, None)
+
+    body = _decision_test(local_app, decision_url=None, decision_model="jev-1")
+
+    assert body["outcome"] == "unreachable"
+    assert body["status_code"] is None
 
 
 def test_decision_test_blank_fields_use_the_saved_values(

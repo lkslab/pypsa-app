@@ -25,21 +25,16 @@ from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import Instance, User, UserRole, UserStatus
-from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.worker.loop import Worker
-from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.agent_llm import forbid_http, seed_agent_models, stub_llm_endpoint
 from tests.helpers.settings import settings_override
 
 
 @pytest.fixture(autouse=True)
-def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
-    """Empty the discovery cache each side of a test and default the fetch to
-    fail, so no test reaches a real provider or leaks cache state."""
-    llm._discovery_cache.clear()
-    stub_models_fetch(monkeypatch)
-    yield
-    llm._discovery_cache.clear()
+def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test here reaches a provider, any `httpx.Client` raises."""
+    forbid_http(monkeypatch)
 
 
 # Server mode wants postgres plus redis. Nothing connects: create_app only
@@ -231,7 +226,7 @@ def test_version_agent_flags_flip_after_a_settings_put(
     """Local capability is per-request, so a saved LLM config takes immediately."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     _migrate(monkeypatch, tmp_path)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "gpt-4o"}]})
+    stub_llm_endpoint(monkeypatch, {"data": [{"id": "gpt-4o"}]})
     # The PUT below needs SYSTEM_MANAGE, resolved from the auth-disabled
     # synthetic admin normally provisioned by ensure_system_user, which this
     # build() never runs (no lifespan) and which would need the real
@@ -257,60 +252,33 @@ def test_version_agent_flags_flip_after_a_settings_put(
 def test_version_reports_agent_state_in_server_mode(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """No usable model is unconfigured, a saved key makes it ready."""
+    """No enabled model is unconfigured, an enabled row makes it ready."""
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     _migrate(monkeypatch, tmp_path)
-    stub_models_fetch(monkeypatch, {"data": [{"id": "gpt-4o"}]})
-
-    # The version route reads the module-global settings, so the state is
-    # driven by patching those rather than the app's own Settings.
     client = TestClient(build_authenticated())
 
     assert client.get(VERSION_PATH).json()["agent"] == "unconfigured"
 
-    monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
+    with new_session() as db:
+        seed_agent_models(db, "gpt-4o")
     assert client.get(VERSION_PATH).json()["agent"] == "ready"
 
 
-def test_version_lists_enabled_models_default_first_and_keeps_unlisted(
+def test_version_lists_enabled_models_default_first_without_the_endpoint(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """`agent_models` mirrors `allowed_models`, default first, rest sorted,
-    and a later fetch that stops listing an enabled model keeps it: the
-    curated table is the allowlist, not the endpoint's `/models`."""
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    _migrate(monkeypatch, tmp_path)
-    monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
-    stub_models_fetch(monkeypatch, {"data": [{"id": "a"}, {"id": "b"}]})
-    with new_session() as db:
-        seed_agent_models(db, "a", "b", default="b")
-    client = TestClient(build())
-
-    assert client.get(VERSION_PATH).json()["agent_models"] == ["b", "a"]
-
-    # The endpoint stops listing "a", which stays allowed.
-    stub_models_fetch(monkeypatch, {"data": [{"id": "b"}]})
-    llm._discovery_cache.clear()
-
-    assert client.get(VERSION_PATH).json()["agent_models"] == ["b", "a"]
-
-
-def test_version_keeps_every_enabled_model_when_the_fetch_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A failed `/models` fetch must not empty the allowlist a turn already
-    trusts, every curated row stays allowed and the assistant stays ready."""
+    """`agent_models` mirrors `allowed_models` from curated rows alone, so an
+    unreachable endpoint cannot empty the allowlist."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     _migrate(monkeypatch, tmp_path)
     monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
     with new_session() as db:
-        seed_agent_models(db, "a", "b")
+        seed_agent_models(db, "a", "b", "c", default="b")
 
-    # No stub call, the file's autouse fixture defaults the fetch to fail.
     body = TestClient(build()).get(VERSION_PATH).json()
 
     assert body["agent"] == "ready"
-    assert set(body["agent_models"]) == {"a", "b"}
+    assert body["agent_models"] == ["b", "a", "c"]
 
 
 REGISTER_PATH = f"{API_V1_PREFIX}/projects/register"
@@ -424,6 +392,21 @@ def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(
 
     assert task.done()
     assert task.exception() is None
+
+
+def test_lifespan_seeds_the_catalogue_from_an_env_connection(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An env-only connection is ready after boot, no admin visit to the models page."""
+    app_factory(agent_llm_api_key="sk-test")
+    calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "gpt-4o"}]})
+
+    with TestClient(create_app()) as client:
+        body = client.get(VERSION_PATH).json()
+
+    assert body["agent"] == "ready"
+    assert body["agent_models"] == ["gpt-4o"]
+    assert calls["n"] == 1
 
 
 def test_local_lifespan_installs_a_memory_nudge_and_hands_it_to_the_worker(

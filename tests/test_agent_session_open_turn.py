@@ -15,6 +15,7 @@ from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
+    AgentModel,
     AgentSession,
     Job,
     Project,
@@ -25,7 +26,6 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.agent import AgentMessageCreate
-from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import session as session_service
 from pypsa_app.backend.services.agent.session import apply_generated_title
 from pypsa_app.backend.services.agent.skills import close_study
@@ -35,21 +35,22 @@ from tests.helpers.agent import (
     open_regenerate,
     seed_first_exchange_session,
 )
-from tests.helpers.agent_llm import stub_models_fetch
+from tests.helpers.agent_llm import seed_agent_models
 
 
 @pytest.fixture
-def app(app_factory, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
-    """No routers: these tests call `open_turn` directly, never over HTTP.
-
-    The endpoint is stubbed: the capability check bootstraps a default from
-    the fetched list and probes it, which must not reach a live provider.
-    """
-    stub_models_fetch(monkeypatch, {"data": [{"id": "stub-model"}]})
+def app(app_factory) -> FastAPI:
+    """No routers, these tests call `open_turn` directly."""
     return app_factory(
         mode="server",
         agent_llm_api_key="sk-test",
     )
+
+
+@pytest.fixture(autouse=True)
+def _default_model(db: Session) -> None:
+    """One curated row keeps the assistant ready."""
+    seed_agent_models(db, "stub-model")
 
 
 def _user(db: Session) -> User:
@@ -212,12 +213,11 @@ def test_open_interactive_turn_titles_session_history_ends_with_user_message(
     }
 
 
-def test_open_interactive_turn_without_a_usable_model_raises(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_open_interactive_turn_without_a_usable_model_raises(db: Session) -> None:
     user = _user(db)
     session = _session(db, user)
-    monkeypatch.setattr(llm, "allowed_models", lambda _db: [])
+    db.query(AgentModel).delete()
+    db.commit()
 
     with pytest.raises(ConflictError):
         open_interactive_turn(db, session, "hello", uuid.uuid4())

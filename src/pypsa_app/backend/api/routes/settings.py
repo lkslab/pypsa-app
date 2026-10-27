@@ -23,7 +23,7 @@ from pypsa_app.backend.schemas.settings import (
     AgentModelsResponse,
     AgentModelUpdate,
 )
-from pypsa_app.backend.services import settings as settings_service
+from pypsa_app.backend.services import llm
 
 router = APIRouter()
 
@@ -34,7 +34,7 @@ def get_agent_llm_settings(
     admin: Annotated[User, Depends(require_admin)],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentLLMSettingsResponse:
     """The resolved connections. Never returns a key, only whether one is set."""
-    return settings_service.llm_settings(db)
+    return llm.llm_settings(db)
 
 
 @router.put("/agent-llm")
@@ -51,7 +51,7 @@ def update_agent_llm_settings(
     model unless the same request sets one. The connection test covers the
     chat connection only, and a failing one never refuses the save.
     """
-    return settings_service.save_llm_settings(db, body)
+    return llm.save_llm_settings(db, body)
 
 
 @router.post("/agent-llm/test")
@@ -61,7 +61,7 @@ def test_agent_llm_connection(
     admin: Annotated[User, Depends(require_admin)],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentConnectionTestResult:
     """Test a connection without saving it. Blank fields use the saved values."""
-    return settings_service.test_llm_connection(db, body)
+    return llm.test_llm_connection(db, body)
 
 
 @router.post("/agent-llm/decision-test")
@@ -70,8 +70,8 @@ def test_agent_decision_connection(
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_admin)],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentDecisionTestResult:
-    """Post one question to the decision endpoint without saving anything."""
-    return settings_service.test_llm_decision(db, body)
+    """Post one question to the Decisions endpoint without saving anything."""
+    return llm.test_llm_decision(db, body)
 
 
 @router.get("/agent-models")
@@ -82,7 +82,7 @@ def get_agent_models(
     refresh: bool = False,
 ) -> AgentModelsResponse:
     """The endpoint's catalogue merged with the curated rows."""
-    return settings_service.agent_models(db, refresh=refresh)
+    return llm.agent_models(db, refresh=refresh)
 
 
 @router.patch("/agent-models")
@@ -92,4 +92,4 @@ def patch_agent_model(
     admin: Annotated[User, Depends(require_admin)],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentModelsResponse:
     """Enable, disable or star one model."""
-    return settings_service.update_agent_model(db, body)
+    return llm.update_agent_model(db, body)

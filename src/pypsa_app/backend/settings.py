@@ -517,14 +517,21 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Agent"},
     )
-    agent_decision_url: str = Field(
-        default="https://openrouter.ai/api/alpha/decisions",
+    agent_decision_url: str | None = Field(
+        default=None,
         description=(
-            "Endpoint of the agent's decision role, which has its own "
-            "connection beside chat. Without its own key it reuses the chat "
-            "key when the host matches the chat base URL's."
+            "Decisions API endpoint of the agent's decision role. Unset, the "
+            "decision model answers yes/no questions as structured output "
+            "over the chat base URL. Set, one Decisions API request answers "
+            "them and a failure is an error, with no fallback. Without its "
+            "own key it reuses the chat key when the host matches the chat "
+            "base URL's."
         ),
-        json_schema_extra={"server_only": True, "category": "Agent"},
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "example": "https://openrouter.ai/api/alpha/decisions",
+        },
     )
     agent_decision_api_key: str | None = Field(
         default=None,

@@ -19,7 +19,6 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.liveness import as_instance
 from pypsa_app.backend.models import AgentMessage, Job, MessageStatus
-from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, reap_stale_turns
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_sink import TurnSink
@@ -45,18 +44,11 @@ if TYPE_CHECKING:
     from pypsa_app.backend.settings import JobKind
 
 
-@pytest.fixture(autouse=True)
-def _isolate_discovery() -> None:
-    llm._discovery_cache.clear()
-
-
 @pytest.fixture
-def replicas(
-    app_factory, monkeypatch: pytest.MonkeyPatch, fakellm_server: str
-) -> tuple[FastAPI, FastAPI]:
+def replicas(app_factory, fakellm_server: str) -> tuple[FastAPI, FastAPI]:
     """Two api replicas on one database and one turn log."""
     a = app_factory((agent_router, AGENT_PREFIX))
-    make_fakellm_ready(monkeypatch, fakellm_server)
+    make_fakellm_ready(fakellm_server)
     a.state.turn_log = MemoryTurnLog()
     b = FastAPI()
     install_exception_handlers(b)

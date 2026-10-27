@@ -18,27 +18,18 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.networks.verdicts import read_verdicts
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import project_dir
 from tests.helpers.agent import seed_turn
-from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.users import add_member, add_project, add_user
 
 
-@pytest.fixture(autouse=True)
-def _isolate_discovery():
-    llm._discovery_cache.clear()
-    yield
-    llm._discovery_cache.clear()
-
-
-def _ready(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+def _ready(db: Session) -> None:
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
-    stub_models_fetch(monkeypatch, {"data": [{"id": "m1"}]})
     seed_agent_models(db, "m1")
 
 
@@ -64,9 +55,9 @@ def _job_done(db: Session, message: AgentMessage) -> bool:
 
 
 def test_a_queued_turn_returns_its_input_and_reads_streaming(
-    engine_db: Session, monkeypatch: pytest.MonkeyPatch
+    engine_db: Session,
 ) -> None:
-    _ready(engine_db, monkeypatch)
+    _ready(engine_db)
     message = _queued(engine_db)
 
     turn = begin_turn(message.id)
@@ -126,9 +117,9 @@ def test_a_deleted_turn_marks_its_job_done(engine_db: Session) -> None:
 
 
 def test_a_disabled_user_is_refused_and_the_turn_settles_in_error(
-    engine_db: Session, monkeypatch: pytest.MonkeyPatch
+    engine_db: Session,
 ) -> None:
-    _ready(engine_db, monkeypatch)
+    _ready(engine_db)
     user = add_user(engine_db, status=UserStatus.DISABLED)
     message = _queued(engine_db, user=user)
 
@@ -139,10 +130,8 @@ def test_a_disabled_user_is_refused_and_the_turn_settles_in_error(
     assert _job_done(engine_db, message)
 
 
-def test_a_viewer_is_refused(
-    engine_db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _ready(engine_db, monkeypatch)
+def test_a_viewer_is_refused(engine_db: Session) -> None:
+    _ready(engine_db)
     project: Project = add_project(engine_db, add_user(engine_db))
     viewer: User = add_user(engine_db)
     add_member(engine_db, project, viewer, ProjectRole.VIEWER)
@@ -180,7 +169,7 @@ def test_a_turn_over_an_unjudged_non_network_file_begins_and_records_the_verdict
         )
         get_engine().dispose()
     monkeypatch.setattr(settings, "data_dir", str(tmp_path))
-    _ready(engine_db, monkeypatch)
+    _ready(engine_db)
     message = _queued(engine_db)
     project = message.session.project
     workdir = project_dir(project)

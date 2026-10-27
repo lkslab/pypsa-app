@@ -14,15 +14,13 @@ from typing import Literal
 from pydantic import BaseModel
 from pydantic_ai import Agent
 
-from pypsa_app.backend.agent import telemetry
+from pypsa_app.backend.agent import model, telemetry
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.decide import (
     DecisionRequest,
-    NoulAnswer,
     NoulQuestion,
     decide,
 )
-from pypsa_app.backend.agent.llm import build_model
 from pypsa_app.backend.schemas.turn import ModelConfig, TitlePlan, role_config
 from pypsa_app.backend.services.agent.turn_sink import TitleProposed
 
@@ -88,7 +86,7 @@ def accept_title(title: str) -> str:
 
 
 async def generate_title(request: TitleRequest) -> str:
-    model = build_model(request.model)
+    built = model.build_model(request.model)
     user_text = request.user_text[:TITLE_INPUT_BUDGET]
     assistant_text = request.assistant_text[:TITLE_INPUT_BUDGET]
     prompt = (
@@ -96,7 +94,7 @@ async def generate_title(request: TitleRequest) -> str:
     )
     agent = _AGENTS_BY_KIND[request.kind]
     with telemetry.role_span("title"):
-        result = await agent.run(prompt, model=model)
+        result = await agent.run(prompt, model=built)
     output = result.output.strip()
     if "\n" in output:
         return ""
@@ -130,7 +128,6 @@ async def _drifted(
     response = await decide(
         DecisionRequest(
             model=role_config(roles, "decision"),
-            fallback=role_config(roles, "chat"),
             state=state,
             questions={
                 _DRIFT_QUESTION: NoulQuestion(
@@ -141,7 +138,7 @@ async def _drifted(
         )
     )
     answer = response.answers[_DRIFT_QUESTION]
-    return isinstance(answer, NoulAnswer) and answer.p_yes > RETITLE_THRESHOLD
+    return answer.p_yes > RETITLE_THRESHOLD
 
 
 def _kept(result: str | BaseException | None, kind: str, session_id: str) -> str | None:

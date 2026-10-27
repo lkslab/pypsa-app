@@ -12,7 +12,7 @@ class AgentLLMSettingsResponse(BaseModel):
     has_api_key: bool
     # True when a connection resolves and at least one model is allowed.
     configured: bool
-    decision_url: str
+    decision_url: str | None
     # Its own key only, never the chat key it may inherit.
     has_decision_api_key: bool
     # The model id assigned to the decision role, None while unset.

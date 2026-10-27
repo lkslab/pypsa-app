@@ -471,6 +471,7 @@ def test_backend_layer_contracts_are_declared() -> None:
         "charts",
         "networks | statistics",
         "runs",
+        "llm",
     ]
     assert set(contracts["schemas-are-pure"]["forbidden_modules"]) == {
         "pypsa_app.backend.services",

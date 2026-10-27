@@ -15,6 +15,26 @@ The worker executes tool calls through `runner.percall`: over the exec host's ca
 execution shapes: per-job transports and per-call `runner.percall`. The worker holds no VM and no KVM
 device.
 
+## Models
+
+`services/llm` owns the instance's model connections: `connection` resolves the saved and env
+settings and serves the settings page, `catalogue` curates the `AgentModel` rows every read uses
+(no read fetches `/models`), and `probe` holds the httpx calls (list, probe, the test buttons).
+Boot syncs an empty catalogue once from the resolved connection, so an env-configured instance is
+ready without an admin opening the models page.
+`backend/agent/model.py` builds the in-process model from a `ModelConfig`.
+
+A turn carries two roles. `chat` serves the conversation, titles and compaction. `decision`
+answers the retitle's yes/no drift check and is optional: without a saved decision model it falls
+back to `chat`. The decision URL (`AGENT_DECISION_URL`, or the settings page) picks its transport.
+Unset, the decision model answers as a structured yes/no over the chat base URL. Set, one
+Decisions API request answers, and a failure is an error with no fallback to the structured path.
+Changing the decision URL drops the saved decision model.
+
+Tests meet two seams: `patch_build_model` replaces the one in-process model builder, and
+`stub_llm_endpoint` / `stub_decision_post` fake the provider endpoints for the settings-route
+tests and `decide`. `forbid_http` proves a path stays off the network.
+
 ## Instruction text
 
 `src/pypsa_app/backend/agent/context/` is the assistant's whole instruction text, markdown instead of Python string

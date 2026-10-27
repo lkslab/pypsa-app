@@ -16,7 +16,6 @@ from pypsa_app.backend.agent.diagnostician import Diagnosis
 from pypsa_app.backend.agent.events import TurnEvent
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.agent.subagents import REGISTRY, SALVAGE_PROMPT
-from pypsa_app.backend.agent.tools import agent
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -51,6 +50,7 @@ from tests.helpers.agent import (
     tool_description,
     tool_names,
 )
+from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_services import stub_service
 
 USER_ID = uuid.UUID("0000beef-0000-0000-0000-000000000000")
@@ -310,8 +310,8 @@ async def _run(
     workdir: Path, executor: RecordingExecutor, monkeypatch: pytest.MonkeyPatch
 ) -> list[TurnEvent]:
     _serve_run(monkeypatch)
-    with agent.override(model=FunctionModel(stream_function=_model)):
-        return await _events(_request(workdir), executor)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=_model))
+    return await _events(_request(workdir), executor)
 
 
 def _results(events: list[TurnEvent], name: str) -> list[ToolResultEvent]:
@@ -434,8 +434,8 @@ async def test_a_live_run_yields_not_diagnosable_from_the_child(
         ),
     )
     executor = RecordingExecutor()
-    with agent.override(model=FunctionModel(stream_function=_model)):
-        events = await _events(_request(workdir), executor)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=_model))
+    events = await _events(_request(workdir), executor)
 
     (end,) = _ends(events)
     assert end.status == "succeeded"

@@ -1764,7 +1764,7 @@ export interface paths {
         put?: never;
         /**
          * Test Agent Decision Connection
-         * @description Post one question to the decision endpoint without saving anything.
+         * @description Post one question to the Decisions endpoint without saving anything.
          */
         post: operations["test_agent_decision_connection_api_v1_settings_agent_llm_decision_test_post"];
         delete?: never;
@@ -2086,7 +2086,7 @@ export interface components {
             /** Decision Model */
             decision_model: string | null;
             /** Decision Url */
-            decision_url: string;
+            decision_url: string | null;
             /** Has Api Key */
             has_api_key: boolean;
             /** Has Decision Api Key */
@@ -2102,7 +2102,7 @@ export interface components {
             /** Decision Model */
             decision_model: string | null;
             /** Decision Url */
-            decision_url: string;
+            decision_url: string | null;
             /** Has Api Key */
             has_api_key: boolean;
             /** Has Decision Api Key */

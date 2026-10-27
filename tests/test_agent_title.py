@@ -9,19 +9,38 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 import pypsa_app.backend.agent.title as title_module
-from pypsa_app.backend.agent.decide import DecisionRequest, DecisionResponse, NoulAnswer
+from pypsa_app.backend.agent.decide import (
+    DecisionRequest,
+    DecisionResponse,
+    NoulAnswer,
+)
 from pypsa_app.backend.agent.title import (
     TITLE_INPUT_BUDGET,
     TitleRequest,
     accept_title,
     clean_title,
     generate_title,
-    project_title_agent,
-    title_agent,
     title_turn,
 )
 from pypsa_app.backend.schemas.turn import ModelConfig, TitlePlan
 from pypsa_app.backend.services.agent.turn_sink import TitleProposed
+from tests.helpers.agent_llm import patch_build_model, stub_decision_post
+
+
+def _titles(
+    session: str | None = "Session Title", project: str | None = "Project Title"
+) -> FunctionModel:
+    """One model answering both title agents by their instructions, `None` fails that
+    agent's request."""
+
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        text = project if "study/project name" in (info.instructions or "") else session
+        if text is None:
+            msg = "model down"
+            raise RuntimeError(msg)
+        return ModelResponse(parts=[TextPart(content=text)])
+
+    return FunctionModel(reply)
 
 
 def _model_config() -> ModelConfig:
@@ -48,20 +67,24 @@ def test_whitespace_only_output_returns_the_empty_string() -> None:
     assert clean_title("   \n\t  ") == ""
 
 
-async def test_generate_title_cleans_the_model_output() -> None:
+async def test_generate_title_cleans_the_model_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     request = TitleRequest(
         model=_model_config(),
         user_text="How much storage do we need?",
         assistant_text="It depends on the resolution.",
     )
 
-    with title_agent.override(model=TestModel(custom_output_text='"Storage Needs."')):
-        title = await generate_title(request)
+    patch_build_model(monkeypatch, TestModel(custom_output_text='"Storage Needs."'))
+    title = await generate_title(request)
 
     assert title == "Storage Needs"
 
 
-async def test_generate_title_defaults_to_session_kind() -> None:
+async def test_generate_title_defaults_to_session_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     request = TitleRequest(
         model=_model_config(),
         user_text="How much storage do we need?",
@@ -70,18 +93,15 @@ async def test_generate_title_defaults_to_session_kind() -> None:
 
     assert request.kind == "session"
 
-    with (
-        title_agent.override(model=TestModel(custom_output_text="Session Title")),
-        project_title_agent.override(
-            model=TestModel(custom_output_text="Project Title")
-        ),
-    ):
-        title = await generate_title(request)
+    patch_build_model(monkeypatch, _titles())
+    title = await generate_title(request)
 
     assert title == "Session Title"
 
 
-async def test_generate_title_project_kind_uses_the_project_agent() -> None:
+async def test_generate_title_project_kind_uses_the_project_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     request = TitleRequest(
         model=_model_config(),
         user_text="How much storage do we need?",
@@ -89,18 +109,15 @@ async def test_generate_title_project_kind_uses_the_project_agent() -> None:
         kind="project",
     )
 
-    with (
-        title_agent.override(model=TestModel(custom_output_text="Session Title")),
-        project_title_agent.override(
-            model=TestModel(custom_output_text='"Storage Study."')
-        ),
-    ):
-        title = await generate_title(request)
+    patch_build_model(monkeypatch, _titles(project='"Storage Study."'))
+    title = await generate_title(request)
 
     assert title == "Storage Study"
 
 
-async def test_generate_title_rejects_an_echoed_reply() -> None:
+async def test_generate_title_rejects_an_echoed_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A model that answers the exchange instead of naming it yields the
     empty string, which both name writers skip."""
     reply = (
@@ -113,11 +130,13 @@ async def test_generate_title_rejects_an_echoed_reply() -> None:
         assistant_text=reply,
         kind="project",
     )
-    with project_title_agent.override(model=TestModel(custom_output_text=reply)):
-        assert await generate_title(request) == ""
+    patch_build_model(monkeypatch, TestModel(custom_output_text=reply))
+    assert await generate_title(request) == ""
 
 
-async def test_generate_title_rejects_a_multi_line_reply() -> None:
+async def test_generate_title_rejects_a_multi_line_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A multi-line echo with a short opening line is rejected before
     clean_title can shrink it to that line."""
     reply = "Sure, I can help.\nHere's a Python script that prints a greeting."
@@ -127,8 +146,8 @@ async def test_generate_title_rejects_a_multi_line_reply() -> None:
         assistant_text=reply,
         kind="project",
     )
-    with project_title_agent.override(model=TestModel(custom_output_text=reply)):
-        assert await generate_title(request) == ""
+    patch_build_model(monkeypatch, TestModel(custom_output_text=reply))
+    assert await generate_title(request) == ""
 
 
 def test_accept_title_bounds() -> None:
@@ -137,7 +156,9 @@ def test_accept_title_bounds() -> None:
     assert accept_title("x" * 61) == ""
 
 
-async def test_long_inputs_are_truncated_before_reaching_the_model() -> None:
+async def test_long_inputs_are_truncated_before_reaching_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     captured: list[list[ModelMessage]] = []
 
     def capture(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -150,8 +171,8 @@ async def test_long_inputs_are_truncated_before_reaching_the_model() -> None:
         assistant_text="a" * (TITLE_INPUT_BUDGET + 500),
     )
 
-    with title_agent.override(model=FunctionModel(capture)):
-        await generate_title(request)
+    patch_build_model(monkeypatch, FunctionModel(capture))
+    await generate_title(request)
 
     prompt = captured[0][-1].parts[-1].content
     assert "u" * TITLE_INPUT_BUDGET in prompt
@@ -172,26 +193,24 @@ def _failing_model() -> FunctionModel:
     return FunctionModel(boom)
 
 
-async def test_title_turn_first_names_the_session() -> None:
+async def test_title_turn_first_names_the_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     plan = TitlePlan(kind="first", user_text="How much storage do we need?")
-    with (
-        title_agent.override(model=TestModel(custom_output_text='"Storage Needs."')),
-        project_title_agent.override(model=_failing_model()),
-    ):
-        proposals = await title_turn(plan, _roles(), "It depends.")
+    patch_build_model(monkeypatch, _titles(session='"Storage Needs."', project=None))
+    proposals = await title_turn(plan, _roles(), "It depends.")
 
     assert proposals == TitleProposed("Storage Needs", None)
 
 
-async def test_title_turn_first_with_project_names_both() -> None:
+async def test_title_turn_first_with_project_names_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     plan = TitlePlan(kind="first", user_text="Storage?", name_project=True)
-    with (
-        title_agent.override(model=TestModel(custom_output_text="Storage Needs")),
-        project_title_agent.override(
-            model=TestModel(custom_output_text="Storage Study")
-        ),
-    ):
-        proposals = await title_turn(plan, _roles(), "It depends.")
+    patch_build_model(
+        monkeypatch, _titles(session="Storage Needs", project="Storage Study")
+    )
+    proposals = await title_turn(plan, _roles(), "It depends.")
 
     assert proposals == TitleProposed("Storage Needs", "Storage Study")
 
@@ -214,8 +233,8 @@ async def test_title_turn_drift_retitles_only_above_the_threshold(
     plan = TitlePlan(
         kind="drift", user_text="Now wind?", state="Title: Solar\nuser: hi"
     )
-    with title_agent.override(model=TestModel(custom_output_text="Wind Study")):
-        proposals = await title_turn(plan, _roles(), "x" * 3000)
+    patch_build_model(monkeypatch, TestModel(custom_output_text="Wind Study"))
+    proposals = await title_turn(plan, _roles(), "x" * 3000)
 
     assert (proposals is not None) is retitled
     if proposals is not None:
@@ -226,14 +245,46 @@ async def test_title_turn_drift_retitles_only_above_the_threshold(
     assert "x" * 1501 not in request.state
 
 
+async def test_title_turn_drift_keeps_the_title_when_the_decision_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = stub_decision_post(monkeypatch, {"error": "boom"}, status=500)
+    patch_build_model(monkeypatch, TestModel(custom_output_text="Wind Study"))
+    roles = {
+        **_roles(),
+        "decision": ModelConfig(
+            model="jev-1", base_url="http://decide/v1", kind="decision"
+        ),
+    }
+    plan = TitlePlan(kind="drift", user_text="Now wind?", state="Title: Solar")
+
+    assert await title_turn(plan, roles, "x") is None
+    assert calls["n"] == 1
+
+
+async def test_title_turn_drift_retitles_on_a_yes_from_the_decisions_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = {"answers": {"drifted": {"type": "noul", "noul": 0.95, "confidence": 1}}}
+    stub_decision_post(monkeypatch, body)
+    patch_build_model(monkeypatch, TestModel(custom_output_text="Wind Study"))
+    roles = {
+        **_roles(),
+        "decision": ModelConfig(
+            model="jev-1", base_url="http://decide/v1", kind="decision"
+        ),
+    }
+    plan = TitlePlan(kind="drift", user_text="Now wind?", state="Title: Solar")
+
+    assert await title_turn(plan, roles, "x") == TitleProposed("Wind Study", None)
+
+
 async def test_title_turn_failure_returns_none_and_warns(
-    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     plan = TitlePlan(kind="first", user_text="Storage?")
-    with (
-        title_agent.override(model=_failing_model()),
-        caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.title"),
-    ):
+    patch_build_model(monkeypatch, _failing_model())
+    with caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.title"):
         proposals = await title_turn(plan, _roles(), "x", session_id="sess-1")
 
     assert proposals is None
@@ -242,14 +293,11 @@ async def test_title_turn_failure_returns_none_and_warns(
 
 
 async def test_title_turn_keeps_the_session_title_when_only_the_project_fails(
-    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     plan = TitlePlan(kind="first", user_text="Storage?", name_project=True)
-    with (
-        title_agent.override(model=TestModel(custom_output_text="Storage Needs")),
-        project_title_agent.override(model=_failing_model()),
-        caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.title"),
-    ):
+    patch_build_model(monkeypatch, _titles(session="Storage Needs", project=None))
+    with caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.title"):
         proposals = await title_turn(plan, _roles(), "It depends.", session_id="s1")
 
     assert proposals == TitleProposed("Storage Needs", None)

@@ -113,6 +113,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   2. `charts`
   3. `networks | statistics`
   4. `runs`
+  5. `llm`
 - Ignored imports:
   - `pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store`
 
@@ -151,15 +152,15 @@ The assistant loop for pypsa-app.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
-- `decide.py`: Structured decisions over a state: named questions in, typed answers out.
+- `decide.py`: Yes/no decisions over a state, one transport per `request.model.kind`.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `effects.py`: Tool effects declared at registration, carried on each `tool-result`.
 - `events.py`: The turn event union and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
-- `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into typed wire events and sink signals.
+- `model.py`: Build a PydanticAI model from the per-turn config, over the OpenAI chat completions protocol.
 - `policy_tools.py`: Policy registry tools over `agent.projections`.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
@@ -300,7 +301,6 @@ Backend services: the root holds only `execution.py`, the rest live in packages.
 
 - `redis_admin.py`: Redis cache inspection and clearing for the admin routes.
 - `runtime_settings.py`: Generic global key-value settings store.
-- `settings.py`: The assistant connection and model catalogue settings, as the API reports them.
 - `version.py`: The bootstrap payload the frontend branches on.
 
 ### src/pypsa_app/backend/services/access
@@ -332,7 +332,6 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `errors.py`: Agent-session errors shared across modules.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `history.py`: Turn a session's message log into the model's history entries.
-- `llm.py`: The instance-wide assistant connections and the curated model catalogue.
 - `model_profile.py`: Generic mechanics of a bundle run's targets, verify networks and config.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
@@ -397,6 +396,14 @@ Sources: one module per chart source, each exposing a `SOURCE` instance.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
 - `statistics.py`: The `statistics` source: any statistics query, drawn as one of six forms.
+
+### src/pypsa_app/backend/services/llm
+
+The model connections and the curated catalogue, off the turn hot path.
+
+- `catalogue.py`: The curated model catalogue, one `agent_models` row per enabled model.
+- `connection.py`: Resolve the instance's chat and decision connections and serve the settings page.
+- `probe.py`: The httpx calls to the model endpoints. No database, no rows.
 
 ### src/pypsa_app/backend/services/map
 

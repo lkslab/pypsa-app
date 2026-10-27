@@ -16,7 +16,6 @@ from pypsa_app.backend.agent import calls, chart_tools, tools
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.effects import touched
 from pypsa_app.backend.agent.loop import GENERIC_FAILURE, RATE_LIMITED, turn_deps
-from pypsa_app.backend.agent.tools import agent
 from pypsa_app.backend.errors import (
     ForbiddenError,
     NotFoundError,
@@ -69,6 +68,7 @@ from pypsa_app.backend.services.agent.turn_sink import History, NewPart
 from runner.percall.executor import ExecResult, LocalExecutor
 from runner.percall.models import ExecConfig
 from tests.helpers.agent import collect_events, make_turn, of, tool_calls
+from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_services import stub_service
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -201,11 +201,11 @@ def _stub_networks(monkeypatch: pytest.MonkeyPatch):
     return stub_service(monkeypatch, tools, "list_project_networks", returns=NETWORKS)
 
 
-async def test_plain_text_turn() -> None:
-    with agent.override(
-        model=TestModel(call_tools=[], custom_output_text="Hello there")
-    ):
-        events = await collect_events(_request())
+async def test_plain_text_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_build_model(
+        monkeypatch, TestModel(call_tools=[], custom_output_text="Hello there")
+    )
+    events = await collect_events(_request())
     text_deltas = of(events, TextDeltaEvent)
     assert len(text_deltas) > 1
     assert "".join(d.delta for d in text_deltas) == "Hello there"
@@ -225,8 +225,8 @@ async def test_tool_call_turn_emits_tool_events(
         else:
             yield "You have one network."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
 
     calls = tool_calls(events)
     assert [c.name for c in calls] == ["list_networks"]
@@ -247,8 +247,8 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return(
 
     _stub_networks(monkeypatch)
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
 
     history_events = of(events, History)
     assert len(history_events) == 1
@@ -277,8 +277,8 @@ async def test_replaying_recorded_history_hands_tool_return_to_the_model(
 
     _stub_networks(monkeypatch)
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        first_events = await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    first_events = await collect_events(_exec_request())
 
     recorded_messages = of(first_events, History)[0].messages
 
@@ -292,8 +292,8 @@ async def test_replaying_recorded_history_hands_tool_return_to_the_model(
         prompt="anything else?",
         history=[RecordedEntry(messages=recorded_messages)],
     )
-    with agent.override(model=FunctionModel(stream_function=stream_model_2)):
-        await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model_2))
+    await collect_events(request)
 
     assert received, "the second turn never reached the model"
     seen_parts = [part.part_kind for m in received[0] for part in m.parts]
@@ -301,7 +301,9 @@ async def test_replaying_recorded_history_hands_tool_return_to_the_model(
     assert "tool-return" in seen_parts
 
 
-async def test_text_entry_history_becomes_user_and_assistant_messages() -> None:
+async def test_text_entry_history_becomes_user_and_assistant_messages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -315,8 +317,8 @@ async def test_text_entry_history_becomes_user_and_assistant_messages() -> None:
             TextEntry(role="assistant", content="earlier answer"),
         ],
     )
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(request)
 
     assert received
     seen = received[0]
@@ -337,7 +339,9 @@ async def test_invalid_recorded_history_yields_a_failure_and_no_done() -> None:
     assert not of(events, DoneEvent)
 
 
-async def test_session_instructions_reach_the_model_request() -> None:
+async def test_session_instructions_reach_the_model_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -345,42 +349,48 @@ async def test_session_instructions_reach_the_model_request() -> None:
         yield "ok"
 
     request = _request(instructions="Answer in French.")
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(request)
 
     assert received
     assert "Answer in French." in received[0][-1].instructions
 
 
-async def test_missing_session_instructions_do_not_break_the_request() -> None:
+async def test_missing_session_instructions_do_not_break_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
         received.append(list(messages))
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_request())
 
     assert received
     assert received[0][-1].instructions is not None
 
 
-async def test_retrieval_discipline_reaches_the_model_request() -> None:
+async def test_retrieval_discipline_reaches_the_model_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
         received.append(list(messages))
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_request())
 
     assert received
     assert "Retrieval discipline" in received[0][-1].instructions
 
 
-async def test_root_instructions_reach_every_request() -> None:
+async def test_root_instructions_reach_every_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The root prose and the skill catalog are always on."""
     received: list[list] = []
 
@@ -388,9 +398,9 @@ async def test_root_instructions_reach_every_request() -> None:
         received.append(list(messages))
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_request())
-        await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_request())
+    await collect_events(_exec_request())
 
     assert len(received) == 2
     for messages in received:
@@ -399,15 +409,17 @@ async def test_root_instructions_reach_every_request() -> None:
         assert "- study:" in messages[-1].instructions
 
 
-async def test_first_request_orders_system_opening_body_then_catalog() -> None:
+async def test_first_request_orders_system_opening_body_then_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
         received.append(list(messages))
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_request())
 
     instructions = received[0][-1].instructions
     assert instructions is not None
@@ -419,15 +431,17 @@ async def test_first_request_orders_system_opening_body_then_catalog() -> None:
     assert opening < body_idx < catalog_idx
 
 
-async def test_primary_body_names_only_registered_tools() -> None:
+async def test_primary_body_names_only_registered_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     infos: list[AgentInfo] = []
 
     async def stream_model(messages, info: AgentInfo):
         infos.append(info)
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_request())
 
     mentioned = set(re.findall(r"`([a-z][a-z0-9_]*)`", TREE.default.body))
     assert "load_skill" in mentioned
@@ -436,17 +450,17 @@ async def test_primary_body_names_only_registered_tools() -> None:
     assert named <= registered, named - registered
 
 
-async def test_study_instructions_reach_the_model_request_when_study_skill_loaded() -> (
-    None
-):
+async def test_study_instructions_reach_the_model_request_when_study_skill_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
         received.append(list(messages))
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request(skills=["study"]))
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request(skills=["study"]))
 
     assert received
     instructions = received[0][-1].instructions
@@ -454,7 +468,9 @@ async def test_study_instructions_reach_the_model_request_when_study_skill_loade
     assert "submit_bundle" in instructions
 
 
-async def test_study_instructions_absent_in_light_mode() -> None:
+async def test_study_instructions_absent_in_light_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The study body stays off without the skill, even with a project."""
     received: list[list] = []
 
@@ -462,8 +478,8 @@ async def test_study_instructions_absent_in_light_mode() -> None:
         received.append(list(messages))
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request())
 
     assert received
     instructions = received[0][-1].instructions
@@ -472,7 +488,7 @@ async def test_study_instructions_absent_in_light_mode() -> None:
 
 
 async def test_unknown_skill_is_dropped_with_a_warning(
-    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A stale skill name runs as if the request had no skills."""
     received: list[list] = []
@@ -483,10 +499,8 @@ async def test_unknown_skill_is_dropped_with_a_warning(
         infos.append(info)
         yield "ok"
 
-    with (
-        caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.loop"),
-        agent.override(model=FunctionModel(stream_function=stream_model)),
-    ):
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    with caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.loop"):
         events = await collect_events(_request(skills=["gone"]))
 
     assert "submit_bundle" not in received[0][-1].instructions
@@ -511,7 +525,9 @@ def _tool_names(info: AgentInfo) -> set[str]:
     return {t.name for t in info.function_tools}
 
 
-async def test_load_skill_widens_the_next_request_in_the_same_run() -> None:
+async def test_load_skill_widens_the_next_request_in_the_same_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     infos: list[AgentInfo] = []
     instructions: list[str] = []
 
@@ -524,8 +540,8 @@ async def test_load_skill_widens_the_next_request_in_the_same_run() -> None:
         else:
             yield "Loaded."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request())
 
     assert len(infos) == 2
     assert "load_skill" in _tool_names(infos[0])
@@ -539,7 +555,9 @@ async def test_load_skill_widens_the_next_request_in_the_same_run() -> None:
     assert line in instructions[1]
 
 
-async def test_request_skills_offer_study_tools_without_a_load_call() -> None:
+async def test_request_skills_offer_study_tools_without_a_load_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     infos: list[AgentInfo] = []
     instructions: list[str] = []
 
@@ -548,14 +566,16 @@ async def test_request_skills_offer_study_tools_without_a_load_call() -> None:
         instructions.append(messages[-1].instructions or "")
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request(skills=["study"]))
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request(skills=["study"]))
 
     assert STUDY_TOOLS <= _tool_names(infos[0])
     assert TREE.skill("study").body.strip() in instructions[0]
 
 
-async def test_load_skill_unknown_name_retries_and_keeps_tools() -> None:
+async def test_load_skill_unknown_name_retries_and_keeps_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     infos: list[AgentInfo] = []
     retries: list[str] = []
 
@@ -567,15 +587,15 @@ async def test_load_skill_unknown_name_retries_and_keeps_tools() -> None:
             retries.append(str(messages[-1].parts[0].content))
             yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request())
 
     assert "No skill named 'nope'. Known skills: study." in retries[0]
     assert not STUDY_TOOLS & _tool_names(infos[1])
     assert "load_skill" in _tool_names(infos[1])
 
 
-async def test_load_skill_twice_is_a_noop() -> None:
+async def test_load_skill_twice_is_a_noop(monkeypatch: pytest.MonkeyPatch) -> None:
     results: list[str] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -585,8 +605,8 @@ async def test_load_skill_twice_is_a_noop() -> None:
             results.append(str(messages[-1].parts[0].content))
             yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request())
 
     assert "'already': True" in results[0]
 
@@ -603,8 +623,8 @@ async def test_halt_strips_the_load_tool_too(monkeypatch: pytest.MonkeyPatch) ->
         else:
             yield "Dispatched."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request())
 
     assert "load_skill" in _tool_names(infos[0])
     assert infos[1].function_tools == []
@@ -631,8 +651,8 @@ async def test_clone_workflow_does_not_halt_the_turn(
         else:
             yield "Cloning."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request())
 
     assert len(infos) == 2
     assert len(infos[1].function_tools) > 0
@@ -640,7 +660,9 @@ async def test_clone_workflow_does_not_halt_the_turn(
     assert "Tools are off" not in instructions[1]
 
 
-async def test_monitor_instructions_reach_the_model_request() -> None:
+async def test_monitor_instructions_reach_the_model_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The armed list and the settled notes both land in the model's
     instructions, in the wording `monitor_instructions` renders."""
     received: list[list] = []
@@ -672,8 +694,8 @@ async def test_monitor_instructions_reach_the_model_request() -> None:
             notes=["Monitor mon-3 on run b.yaml (run-2) cleared: CANCELLED."],
         )
     )
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(request)
 
     assert received
     instructions = received[0][-1].instructions
@@ -691,7 +713,9 @@ async def test_monitor_instructions_reach_the_model_request() -> None:
     assert "Monitor mon-3 on run b.yaml (run-2) cleared: CANCELLED." in instructions
 
 
-async def test_monitor_instructions_empty_without_a_context() -> None:
+async def test_monitor_instructions_empty_without_a_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """No `monitors` block on the request renders no monitor instructions."""
     received: list[list] = []
 
@@ -699,8 +723,8 @@ async def test_monitor_instructions_empty_without_a_context() -> None:
         received.append(list(messages))
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_request())
 
     assert received
     instructions = received[0][-1].instructions
@@ -708,11 +732,13 @@ async def test_monitor_instructions_empty_without_a_context() -> None:
     assert "Since your last turn" not in instructions
 
 
-async def test_usage_carries_cache_token_counts() -> None:
-    with agent.override(
-        model=TestModel(call_tools=[], custom_output_text="Hello there")
-    ):
-        events = await collect_events(_request())
+async def test_usage_carries_cache_token_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_build_model(
+        monkeypatch, TestModel(call_tools=[], custom_output_text="Hello there")
+    )
+    events = await collect_events(_request())
 
     usage = of(events, UsageEvent)[0]
     assert usage.cache_read_tokens == 0
@@ -731,7 +757,9 @@ def _touched(events: list) -> list:
     return of(events, ToolResultEvent)[0].touched
 
 
-async def _report_turn(calls: list[tuple[str, dict]]) -> list:
+async def _report_turn(
+    monkeypatch: pytest.MonkeyPatch, calls: list[tuple[str, dict]]
+) -> list:
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
             yield {
@@ -741,8 +769,8 @@ async def _report_turn(calls: list[tuple[str, dict]]) -> list:
         else:
             yield "Done."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        return await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    return await collect_events(_request())
 
 
 async def test_save_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -754,7 +782,7 @@ async def test_save_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> 
             report_id=RID, name="Findings", updated_at=datetime(2024, 1, 1, tzinfo=UTC)
         ),
     )
-    events = await _report_turn([("save_report", {"markdown": "## A\nx"})])
+    events = await _report_turn(monkeypatch, [("save_report", {"markdown": "## A\nx"})])
     refs = _ref_parts(events)
     assert len(refs) == 1
     assert refs[0].report_id == RID
@@ -775,7 +803,7 @@ async def test_edit_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> 
         ),
     )
     events = await _report_turn(
-        [("edit_report", {"old_string": "", "new_string": "y"})]
+        monkeypatch, [("edit_report", {"old_string": "", "new_string": "y"})]
     )
     refs = _ref_parts(events)
     assert len(refs) == 1
@@ -793,7 +821,7 @@ async def test_edit_report_422_emits_no_report_ref(
         raises=UnprocessableError("Snippet not found."),
     )
     events = await _report_turn(
-        [("edit_report", {"old_string": "q", "new_string": "y"})]
+        monkeypatch, [("edit_report", {"old_string": "q", "new_string": "y"})]
     )
     assert not _ref_parts(events)
     assert "not found" in of(events, ToolResultEvent)[0].summary
@@ -823,8 +851,8 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_ref(
         else:
             yield "Saved."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_request())
 
     assert not _ref_parts(events)
     summary = of(events, ToolResultEvent)[0].summary
@@ -846,8 +874,8 @@ async def test_snakemake_execute_yields_a_tool_result(
         else:
             yield "Dispatched."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
 
     assert of(events, ToolResultEvent)
 
@@ -866,8 +894,8 @@ async def test_run_config_passes_the_route_kwargs(
         else:
             yield "Dispatched."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request())
 
     assert route.called
     assert route.kwargs == {
@@ -893,8 +921,8 @@ async def test_run_config_posts_the_named_backend(
         else:
             yield "Dispatched."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request())
 
     assert route.kwargs["backend"] == "zecm"
 
@@ -915,8 +943,8 @@ async def test_snakemake_execute_posts_the_named_backend(
         else:
             yield "Dispatched."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request())
 
     assert route.kwargs["backend"] == "zecm"
 
@@ -941,8 +969,8 @@ async def test_run_config_backend_refusal_is_an_error_result_without_a_halt(
             tools_on_retry.append([t.name for t in info.function_tools])
             yield "That backend is not available."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
 
     result = of(events, ToolResultEvent)[0]
     assert detail in result.summary
@@ -977,8 +1005,8 @@ async def test_run_config_available_without_exec_config(
         else:
             yield "Dispatched."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(request)
 
     result = of(events, ToolResultEvent)[0]
     assert str(RUN_ID) in result.summary
@@ -1001,8 +1029,8 @@ async def test_run_config_unknown_configfile_surfaces_error(
         else:
             yield "That config does not exist."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
 
     result = of(events, ToolResultEvent)[0]
     assert "does-not-exist" in result.summary
@@ -1033,8 +1061,8 @@ async def test_submit_bundle_summary_names_the_run(
         else:
             yield "Bundle dispatched."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request(skills=["study"]))
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request(skills=["study"]))
 
     result = of(events, ToolResultEvent)[0]
     assert str(RUN_ID) in result.summary
@@ -1062,13 +1090,15 @@ async def test_snakemake_dry_run_yields_a_tool_result(
         else:
             yield "Dry run done."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request(project))
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request(project))
 
     assert of(events, ToolResultEvent)
 
 
-async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
+async def test_turn_events_uses_the_injected_executor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """`executor=` overrides TurnDeps' default LocalExecutor for the whole turn."""
     project = ProjectDirInfo(
         project_id=str(PROJECT_ID), workflow_url="http://repo", workdir=str(tmp_path)
@@ -1082,8 +1112,8 @@ async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
         else:
             yield "done"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        await collect_events(_exec_request(project), executor=executor)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    await collect_events(_exec_request(project), executor=executor)
 
     assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
 
@@ -1145,8 +1175,8 @@ async def test_create_chart_emits_chart_event(
         ),
     )
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(request)
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(request)
 
     charts = [e.part for e in of(events, NewPart) if isinstance(e.part, ChartPart)]
     assert route.called
@@ -1159,29 +1189,33 @@ async def test_create_chart_emits_chart_event(
     assert "lint" not in created.model_dump()
 
 
-async def test_provider_error_becomes_error_event() -> None:
+async def test_provider_error_becomes_error_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def stream_boom(messages, info: AgentInfo):
         msg = "rate limited"
         raise RuntimeError(msg)
         yield ""  # pragma: no cover - unreachable, keeps this an async generator
 
-    with agent.override(model=FunctionModel(stream_function=stream_boom)):
-        events = await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_boom))
+    events = await collect_events(_request())
     failure = of(events, FailureEvent)[0]
     assert events[-1] == failure
     assert failure.message == GENERIC_FAILURE
     assert not of(events, DoneEvent)
 
 
-async def test_provider_http_error_event_carries_its_status() -> None:
+async def test_provider_http_error_event_carries_its_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def stream_refused(messages, info: AgentInfo):
         raise ModelHTTPError(
             status_code=401, model_name="llama3", body={"error": "bad key"}
         )
         yield ""  # pragma: no cover - unreachable, keeps this an async generator
 
-    with agent.override(model=FunctionModel(stream_function=stream_refused)):
-        events = await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_refused))
+    events = await collect_events(_request())
 
     error = of(events, FailureEvent)[0]
     assert error.kind == "provider"
@@ -1189,7 +1223,9 @@ async def test_provider_http_error_event_carries_its_status() -> None:
     assert error.message == "The model provider refused the request (HTTP 401)."
 
 
-async def test_a_429_becomes_the_rate_limit_sentence() -> None:
+async def test_a_429_becomes_the_rate_limit_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def stream_limited(messages, info: AgentInfo):
         raise ModelHTTPError(
             status_code=429,
@@ -1198,23 +1234,25 @@ async def test_a_429_becomes_the_rate_limit_sentence() -> None:
         )
         yield ""  # pragma: no cover - unreachable, keeps this an async generator
 
-    with agent.override(model=FunctionModel(stream_function=stream_limited)):
-        events = await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_limited))
+    events = await collect_events(_request())
 
     error = of(events, FailureEvent)[0]
     assert error.message == RATE_LIMITED
     assert error.status == 429
 
 
-async def test_a_long_provider_message_is_cut_to_500_characters() -> None:
+async def test_a_long_provider_message_is_cut_to_500_characters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def stream_refused(messages, info: AgentInfo):
         raise ModelHTTPError(
             status_code=400, model_name="llama3", body={"error": {"message": "x" * 900}}
         )
         yield ""  # pragma: no cover - unreachable, keeps this an async generator
 
-    with agent.override(model=FunctionModel(stream_function=stream_refused)):
-        events = await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_refused))
+    events = await collect_events(_request())
 
     assert of(events, FailureEvent)[0].message == "x" * 500
 
@@ -1224,26 +1262,29 @@ async def test_a_long_provider_message_is_cut_to_500_characters() -> None:
     [{"message": "model not allowed"}, {"error": {"message": "model not allowed"}}],
 )
 async def test_provider_http_error_event_carries_the_providers_message(
+    monkeypatch: pytest.MonkeyPatch,
     body: dict,
 ) -> None:
     async def stream_refused(messages, info: AgentInfo):
         raise ModelHTTPError(status_code=400, model_name="llama3", body=body)
         yield ""  # pragma: no cover - unreachable, keeps this an async generator
 
-    with agent.override(model=FunctionModel(stream_function=stream_refused)):
-        events = await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_refused))
+    events = await collect_events(_request())
 
     assert of(events, FailureEvent)[0].message == "model not allowed"
 
 
-async def test_non_http_provider_failure_event_has_null_status() -> None:
+async def test_non_http_provider_failure_event_has_null_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def stream_boom(messages, info: AgentInfo):
         msg = "connection reset"
         raise RuntimeError(msg)
         yield ""  # pragma: no cover - unreachable, keeps this an async generator
 
-    with agent.override(model=FunctionModel(stream_function=stream_boom)):
-        events = await collect_events(_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_boom))
+    events = await collect_events(_request())
 
     error = of(events, FailureEvent)[0]
     assert error.kind == "provider"
@@ -1281,8 +1322,8 @@ async def test_run_config_monitor_halts_and_hides_every_tool(
         else:
             yield "Dispatched, I'll let you know."
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
 
     assert len(received_info) == 2
     assert len(received_info[0].function_tools) > 0
@@ -1306,8 +1347,8 @@ async def test_tool_call_budget_exhausted_yields_budget_error(
     async def stream_model(messages, info: AgentInfo):
         yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
 
     assert len(tool_calls(events)) == 25
     error = of(events, FailureEvent)[0]
@@ -1334,8 +1375,8 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
     async def stream_model(messages, info: AgentInfo):
         yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = await collect_events(_exec_request())
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
 
     error = of(events, FailureEvent)[0]
     assert events.index(of(events, UsageEvent)[0]) < events.index(error)
