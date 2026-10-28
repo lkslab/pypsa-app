@@ -182,3 +182,41 @@ def test_the_title_names_the_family() -> None:
     assert default_title(plain) == "Technology costs"
     heat = plain.model_copy(update={"query": {"family": "building_heat"}})
     assert default_title(heat) == "Technology costs, building heat"
+
+
+def test_an_industry_network_compares_its_process_steam(tmp_path: Path) -> None:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2013-01-01", periods=1, freq="h"))
+    band = "heat100-200 industry"
+    steam = [f"{band} {s}" for s in ("gas", "solid biomass", "electric boiler steam")]
+    n.add("Carrier", ["AC", "gas", band, *steam, f"{band} gas CC"])
+    n.add("Bus", "elec bus", carrier="AC")
+    n.add("Bus", "gas bus", carrier="gas")
+    n.add("Bus", "steam bus", carrier=band)
+    for carrier in steam:
+        n.add(
+            "Link",
+            f"{carrier} link",
+            bus0="gas bus",
+            bus1="steam bus",
+            carrier=carrier,
+            p_nom=1,
+        )
+    record = tmp_path / "industry"
+    write_network_record(n, record)
+    spec = _render(record, family="industry_steam")
+    rows = _rows(spec)
+    order = _order(spec)
+    assert order[0] == "gas boiler steam"
+    assert set(order) == {
+        "gas boiler steam",
+        "solid biomass boiler steam",
+        "electric boiler steam",
+    }
+    assert rows["gas boiler steam", "Investment"] == pytest.approx(57.5516)
+    assert rows["electric boiler steam", "Efficiency"] == pytest.approx(0.99)
+    # electricity is the run's to price: only its O&M is drawn
+    assert rows["electric boiler steam", "Running cost"] == pytest.approx(1.1079)
+    assert rows["gas boiler steam", "CO2 on site"] == pytest.approx(0.198 / 0.93)
+    notes = " ".join(spec["notes"])
+    assert "a capture plant the run adds" in notes

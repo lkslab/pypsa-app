@@ -34,18 +34,39 @@ def test_network_carriers_find_their_rows() -> None:
         "SMR CC": "SMR CC",
         "CCGT": "CCGT",
         "biomass to liquid": "BtL",
+        "heat100-200 industry gas": "gas boiler steam",
+        "heat100-200 industry solid biomass": "solid biomass boiler steam",
+        "heat100-200 industry electric boiler steam": "electric boiler steam",
+        "heat100-200 industry industrial heat pump high temperature": (
+            "industrial heat pump high temperature"
+        ),
+        "heat200-500 industry gas": "direct firing gas",
+        "heat500+ industry gas": "direct firing gas",
+        "heat200-500 industry solid biomass": "direct firing solid fuels",
     }
     for carrier, row in cases.items():
         assert table.row_of(carrier) == row, carrier
     # storage, grids and loads sit in no family
     for carrier in ("battery", "AC", "H2 pipeline", "urban central heat", "PHS"):
         assert table.row_of(carrier) is None
+    # the capture variants add a capture plant the cost table does not hold,
+    # and hydrogen firing is the model's placeholder
+    for carrier in (
+        "heat100-200 industry gas CC",
+        "heat200-500 industry solid biomass CC",
+        "heat500+ industry hydrogen",
+    ):
+        assert table.row_of(carrier) is None, carrier
 
 
 def test_every_family_names_a_reference_of_its_own() -> None:
     table = technology_table()
     for family in table.families.values():
         assert table.rows[family.reference].family == family.id
+        # drawn without a network: its own rows, the reference first
+        assert family.shown[0] == family.reference
+        assert len(family.shown) >= 2
+        assert {table.rows[r].family for r in family.shown} == {family.id}
     assert {row.family for row in table.rows.values()} <= set(table.families)
 
 
@@ -102,6 +123,7 @@ def test_the_table_fits_its_technology_data_version() -> None:
     assert set(table.rows) <= known, sorted(set(table.rows) - known)
     investment = costs[costs["parameter"] == "investment"].set_index("technology")
     for family in table.families.values():
-        # every reference is drawn: it has a per-kW investment
-        unit = investment.loc[family.reference, "unit"]
-        assert capacity_unit(str(unit), table.unit_aliases) is not None, family.id
+        # every row shown without a network is drawn: it has a per-kW investment
+        for row in family.shown:
+            unit = investment.loc[row, "unit"]
+            assert capacity_unit(str(unit), table.unit_aliases) is not None, row

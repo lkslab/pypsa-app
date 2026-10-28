@@ -374,7 +374,8 @@ class TechnologyCostsSource:
         "cost: investment and fixed O&M per kW out, running cost per MWh out, "
         "efficiency and CO2 on site. One family at a time (building_heat, "
         "district_heat, hydrogen_supply, firm_power, wind_solar, "
-        "synthetic_fuels); `technologies` adds rows of the same family."
+        "synthetic_fuels, industry_steam, industry_firing); `technologies` adds "
+        "rows of the same family."
     )
     query_model = TechnologyCostsQuery
 
@@ -452,6 +453,8 @@ class TechnologyCostsSource:
                 f"{', '.join(legacy)}: from older PyPSA cost assumptions, with no "
                 "catalogue behind them"
             )
+        if family.note:
+            notes.append(family.note)
         if year_note:
             notes.append(year_note)
         notes.append(

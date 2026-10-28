@@ -72,8 +72,9 @@ fig-extra: the source whose description fits (cost_treemap for one
 scenario's cost split by sector, conversion_graph for the model's
 structure, technology_costs for what one family of its technologies was
 assumed to cost: family building_heat, district_heat, hydrogen_supply,
-firm_power, wind_solar or synthetic_fuels; technologies adds rows of that
-family only), else statistics with the metric that answers it and the form
+firm_power, wind_solar, synthetic_fuels, industry_steam (process steam
+100-200 °C) or industry_firing (direct firing above 200 °C); technologies
+adds rows of that family only), else statistics with the metric that answers it and the form
 that fits: stacked_bar for system_cost by carrier across scenarios, one
 stacked bar per scenario (revenues stack below zero), duration_curve for marginal
 prices sorted over the share of hours (metric prices, one series per

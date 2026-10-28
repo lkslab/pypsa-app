@@ -53,6 +53,10 @@ class Family:
     output: str
     reference: str
     description: str
+    shown: tuple[str, ...]
+    """The rows drawn when no network says which it has, reference first."""
+    note: str | None = None
+    """What the chart says about the family's rows the cost table lacks."""
 
 
 @dataclass(frozen=True)
@@ -129,7 +133,16 @@ def technology_table() -> TechnologyTable:
     return TechnologyTable(
         version=raw["version"],
         families={
-            key: Family(id=key, **value) for key, value in raw["families"].items()
+            key: Family(
+                id=key,
+                title=value["title"],
+                output=value["output"],
+                reference=value["reference"],
+                description=value["description"],
+                shown=tuple(value["shown"]),
+                note=value.get("note"),
+            )
+            for key, value in raw["families"].items()
         },
         rows={
             name: TechnologyRow(family=row["family"], input=row["input"])

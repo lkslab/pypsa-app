@@ -352,8 +352,8 @@ def _emissions() -> bytes:
 
 # technology-data rows (v0.15.0, 2030) the technology cost chart reads: the
 # four heating technologies, the hydrogen pair, two of wind and solar, the
-# fuel rows, and the units the chart converts or refuses. The 2050 table
-# halves the heat pump's investment.
+# industry steam and direct firing rows, the fuel rows, and the units the
+# chart converts or refuses. The 2050 table halves the heat pump's investment.
 _DEA = "Danish Energy Agency, inputs/technologydata_heating_2018.xlsx"
 _OLD = " from old pypsa cost assumptions"
 _BOILER = "decentral gas boiler"
@@ -361,6 +361,16 @@ _PUMP = "decentral air-sourced heat pump"
 _HEATER = "decentral resistive heater"
 _SOLAR = "decentral solar thermal"
 _SCHABER = "Schaber thesis"
+_STEAM = "Danish Energy Agency, inputs/technology_data_for_industrial_process_heat.xlsx"
+# (investment EUR/kW, FOM %/year, VOM EUR/MWh, efficiency)
+_INDUSTRY_HEAT = {
+    "gas boiler steam": (57.5516, 4.18, 1.2661, 0.93),
+    "electric boiler steam": (88.6295, 1.4571, 1.1079, 0.99),
+    "industrial heat pump high temperature": (1183.28, 0.0931, 4.0516, 3.05),
+    "solid biomass boiler steam": (748.1712, 6.0754, 3.5768, 0.89),
+    "direct firing gas": (18.992, 1.1818, 0.3514, 1.0),
+    "direct firing solid fuels": (278.5499, 1.5, 0.4182, 1.0),
+}
 COST_ROWS: tuple[tuple[str, str, float, str, str, str], ...] = (
     (_BOILER, "investment", 396.4958, "EUR/kW_th", _DEA, "202 gas boiler"),
     (_BOILER, "FOM", 6.6924, "%/year", _DEA, ""),
@@ -386,6 +396,16 @@ COST_ROWS: tuple[tuple[str, str, float, str, str, str], ...] = (
     ("onwind", "VOM", 1.8033, "EUR/MWh", "Danish Energy Agency", ""),
     ("solar-utility", "investment", 482.4785, "EUR/kW_e", "Danish Energy Agency", ""),
     ("solar-utility", "FOM", 2.4757, "%/year", "Danish Energy Agency", ""),
+    *(
+        (tech, param, value, unit, _STEAM, "")
+        for tech, values in _INDUSTRY_HEAT.items()
+        for param, value, unit in zip(
+            ("investment", "FOM", "VOM", "efficiency"),
+            values,
+            ("EUR/kW", "%/year", "EUR/MWh", "per unit"),
+            strict=True,
+        )
+    ),
     ("gas", "fuel", 28.4158, "EUR/MWh_th", "World Bank (2025) Commodity Markets", ""),
     ("gas", "CO2 intensity", 0.198, "tCO2/MWh_th", "Stoichiometric calculation", ""),
 )

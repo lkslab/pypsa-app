@@ -1,5 +1,5 @@
 {
-  "about": "Technology-data rows sorted into the families the technology cost chart compares, drafted by scripts/draft_technology_table.py and reviewed by hand. `input` is the carrier a row takes in (None: none priced), `carrier_rules` map a network's carriers to rows (first match wins; a carrier that is a row name needs none).",
+  "about": "Technology-data rows sorted into the families the technology cost chart compares, drafted by scripts/draft_technology_table.py and reviewed by hand. `input` is the carrier a row takes in (None: none priced), a family's `shown` the rows drawn without a network (reference first) and its `note` what the chart says about rows the cost table lacks, `carrier_rules` map a network's carriers to rows (first match wins; a carrier that is a row name needs none).",
   "version": "v0.15.0",
   "unit_aliases": {
     "EUR/kWhth": "EUR/kW_th",
@@ -12,37 +12,97 @@
       "title": "Heat in a building",
       "output": "heat",
       "reference": "decentral gas boiler",
-      "description": "heat made in or at one building: decentral boilers, heat pumps, resistive heaters and solar thermal collectors"
+      "description": "heat made in or at one building: decentral boilers, heat pumps, resistive heaters and solar thermal collectors",
+      "shown": [
+        "decentral gas boiler",
+        "decentral air-sourced heat pump",
+        "decentral resistive heater",
+        "biomass boiler"
+      ]
     },
     "district_heat": {
       "title": "District heat supply",
       "output": "heat",
       "reference": "central gas boiler",
-      "description": "heat fed into a district heating network by heat-only plants: central boilers, large heat pumps, central resistive heaters, central solar thermal, geothermal heat sources"
+      "description": "heat fed into a district heating network by heat-only plants: central boilers, large heat pumps, central resistive heaters, central solar thermal, geothermal heat sources",
+      "shown": [
+        "central gas boiler",
+        "central air-sourced heat pump",
+        "central resistive heater",
+        "biomass HOP"
+      ]
     },
     "hydrogen_supply": {
       "title": "Hydrogen supply",
       "output": "hydrogen",
       "reference": "SMR",
-      "description": "plants that make hydrogen: electrolysers, steam methane reforming with or without capture"
+      "description": "plants that make hydrogen: electrolysers, steam methane reforming with or without capture",
+      "shown": [
+        "SMR",
+        "SMR CC",
+        "electrolysis",
+        "solid biomass to hydrogen"
+      ]
     },
     "firm_power": {
       "title": "Firm electricity",
       "output": "electricity",
       "reference": "CCGT",
-      "description": "power plants that run when called, burning a fuel or splitting uranium: gas turbines, coal and lignite plants, nuclear, oil plants, hydrogen fuel cells"
+      "description": "power plants that run when called, burning a fuel or splitting uranium: gas turbines, coal and lignite plants, nuclear, oil plants, hydrogen fuel cells",
+      "shown": [
+        "CCGT",
+        "OCGT",
+        "coal",
+        "nuclear"
+      ]
     },
     "wind_solar": {
       "title": "Wind and solar",
       "output": "electricity",
       "reference": "onwind",
-      "description": "wind turbines and solar photovoltaics, whose output follows the weather"
+      "description": "wind turbines and solar photovoltaics, whose output follows the weather",
+      "shown": [
+        "onwind",
+        "offwind",
+        "solar-utility",
+        "solar-rooftop"
+      ]
     },
     "synthetic_fuels": {
       "title": "Synthetic fuels",
       "output": "fuel",
       "reference": "Fischer-Tropsch",
-      "description": "plants that make a liquid or gaseous fuel from hydrogen, CO2 or biomass: Fischer-Tropsch, methanolisation, methanation, biomass-to-liquid"
+      "description": "plants that make a liquid or gaseous fuel from hydrogen, CO2 or biomass: Fischer-Tropsch, methanolisation, methanation, biomass-to-liquid",
+      "shown": [
+        "Fischer-Tropsch",
+        "methanolisation",
+        "methanation",
+        "BtL"
+      ]
+    },
+    "industry_steam": {
+      "title": "Industrial steam, 100-200 °C",
+      "output": "heat",
+      "reference": "gas boiler steam",
+      "description": "process steam for industry between 100 and 200 °C: gas and solid biomass steam boilers, electric steam boilers and high-temperature industrial heat pumps",
+      "shown": [
+        "gas boiler steam",
+        "electric boiler steam",
+        "industrial heat pump high temperature",
+        "solid biomass boiler steam"
+      ],
+      "note": "gas and solid biomass with carbon capture are these boilers plus a capture plant the run adds; not drawn"
+    },
+    "industry_firing": {
+      "title": "Industrial direct firing, above 200 °C",
+      "output": "heat",
+      "reference": "direct firing gas",
+      "description": "process heat for industry above 200 °C, fired directly: gas and solid biomass burners",
+      "shown": [
+        "direct firing gas",
+        "direct firing solid fuels"
+      ],
+      "note": "hydrogen firing has no technology-data row: the model prices it at ten times gas direct firing, a placeholder"
     }
   },
   "carrier_rules": [
@@ -93,6 +153,26 @@
     [
       "^DAC$",
       "direct air capture"
+    ],
+    [
+      "^heat100-200 industry gas$",
+      "gas boiler steam"
+    ],
+    [
+      "^heat100-200 industry solid biomass$",
+      "solid biomass boiler steam"
+    ],
+    [
+      "^heat100-200 industry (electric boiler steam|industrial heat pump high temperature)$",
+      "\\1"
+    ],
+    [
+      "^heat(?:200-500|500\\+) industry gas$",
+      "direct firing gas"
+    ],
+    [
+      "^heat200-500 industry solid biomass$",
+      "direct firing solid fuels"
     ]
   ],
   "rows": {
@@ -294,6 +374,30 @@
     },
     "solid biomass to hydrogen": {
       "family": "hydrogen_supply",
+      "input": "solid biomass"
+    },
+    "direct firing gas": {
+      "family": "industry_firing",
+      "input": "gas"
+    },
+    "direct firing solid fuels": {
+      "family": "industry_firing",
+      "input": "solid biomass"
+    },
+    "electric boiler steam": {
+      "family": "industry_steam",
+      "input": "electricity"
+    },
+    "gas boiler steam": {
+      "family": "industry_steam",
+      "input": "gas"
+    },
+    "industrial heat pump high temperature": {
+      "family": "industry_steam",
+      "input": "electricity"
+    },
+    "solid biomass boiler steam": {
+      "family": "industry_steam",
       "input": "solid biomass"
     },
     "BioSNG": {

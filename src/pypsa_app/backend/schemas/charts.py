@@ -401,8 +401,9 @@ class TechnologyCostsQuery(BaseModel):
         default=None,
         description=(
             "The trade-off to compare (building_heat, district_heat, "
-            "hydrogen_supply, firm_power, wind_solar, synthetic_fuels); default: "
-            "the family with the largest capital cost in the network."
+            "hydrogen_supply, firm_power, wind_solar, synthetic_fuels, "
+            "industry_steam, industry_firing); default: the family with the "
+            "largest capital cost in the network."
         ),
     )
     technologies: list[str] | None = Field(
