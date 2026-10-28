@@ -91,6 +91,28 @@ channel `jobs` in server mode and an in-process event in local mode, so the next
 at once. The poll is the source of truth and the nudge a hint: a lost nudge costs at most one
 interval.
 
+The `jobs` table has six kinds, each with a lease and a carrier (a worker child process, or an
+in-loop task in the worker itself):
+
+| Kind | Lease | Carrier | Cap |
+|---|---|---|---|
+| `run` | 60 s | child | `WORKER_RUNS` |
+| `task` | 60 s | child | `WORKER_TASKS` |
+| `settle` | 60 s | child | rides under `task` |
+| `turn` | 30 s | in-loop | `WORKER_TURNS` |
+| `cell_run` | 30 s | in-loop | `WORKER_CELL_RUNS` |
+| `delivery` | 30 s | in-loop | rides under `turn` |
+
+`settle` is a worker child that a terminal `transition()` on a bundle run enqueues; it writes the
+run's one `BundleRunVerdict` row. `delivery` is an in-loop job beside `turn`, one per session with an
+undelivered monitor wake; its body opens one `event` message and queues the reply turn. Only
+`WORKER_KINDS` names (`run`, `task`, `turn`, `cell_run`) are configurable; a rider is claimed
+whenever its host kind is.
+
+The periodic tick (`tasks/tick.py`) runs three phases in order, each isolated so one failure never
+skips the next: reap (stale owners, finished jobs), reconcile (stuck runs) and evaluate (settle the
+monitors and enqueue a `delivery` job for each session with a pending wake).
+
 A worker claims only the kinds in `WORKER_KINDS` (default `run,task`), at most `WORKER_RUNS` runs
 and `WORKER_TASKS` short tasks at once (default 2 each; 0 never claims that kind). A claimed run
 is alive: the reconcile sweep (`services/runs/reconcile.py`) reads it as such, and only the run

@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0059
+Revision ID: 0061
 Revises:
-Create Date: 2026-10-20 12:01:49.718040
+Create Date: 2026-10-28 20:17:29.398785
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0059"
+revision: str = "0061"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -557,9 +557,8 @@ def upgrade() -> None:
         ),
         sa.Column("settled_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("early_fired_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("delivered_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("delivered_message_id", sa.Uuid(), nullable=True),
-        sa.Column("claimed_by_instance_id", sa.Uuid(), nullable=True),
+        sa.Column("early_delivered_message_id", sa.Uuid(), nullable=True),
         sa.ForeignKeyConstraint(
             ["session_id"], ["agent_sessions.id"], ondelete="CASCADE"
         ),
@@ -569,6 +568,12 @@ def upgrade() -> None:
         op.f("ix_agent_monitors_delivered_message_id"),
         "agent_monitors",
         ["delivered_message_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_agent_monitors_early_delivered_message_id"),
+        "agent_monitors",
+        ["early_delivered_message_id"],
         unique=False,
     )
     op.create_index(
@@ -680,6 +685,16 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_agent_runs_session_id"), "agent_runs", ["session_id"], unique=False
+    )
+    op.create_table(
+        "bundle_run_verdicts",
+        sa.Column("run_id", sa.Uuid(), nullable=False),
+        sa.Column("verdict", sa.String(length=16), nullable=False),
+        sa.Column("findings", sa.JSON(), nullable=False),
+        sa.Column("cause", sa.Text(), nullable=True),
+        sa.Column("settled_at", sa.TIMESTAMP(), nullable=False),
+        sa.ForeignKeyConstraint(["run_id"], ["runs.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("run_id"),
     )
     op.create_table(
         "feedback",

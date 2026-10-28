@@ -11,12 +11,12 @@ lease lapsed on a row still this instance's (re-acquired), or another instance
 re-claimed it (child terminated). A child that exits with its job open has its lease
 released for the next claim, and a failed spawn leaves the lease to expire.
 
-``run`` and ``task`` jobs run in a child process. ``turn`` and ``cell_run`` jobs
-(``INLOOP_KINDS``) run as an asyncio task of a ``runners`` entry, which gets the job and
-its ``JobSignals``. ``cancel`` is set when a renewal sees the cancel flag, ``stop`` when
-the worker stops. A worker without a runner for an in-loop kind never claims it. A
-runner that raises is logged and its job row is left to the reaper. A lost lease
-cancels the task.
+``run``, ``task`` and ``settle`` jobs run in a child process. ``turn``, ``cell_run`` and
+``delivery`` jobs (``INLOOP_KINDS``) run as an asyncio task of a ``runners`` entry,
+which gets the job and its ``JobSignals``. ``cancel`` is set when a renewal sees the
+cancel flag, ``stop`` when the worker stops. A worker without a runner for an in-loop
+kind never claims it. A runner that raises is logged and its job row is left to the
+reaper. A lost lease cancels the task.
 
 ``request_stop`` stops claiming, terminates every child, releases every held lease at
 once as a handover (the claim's attempt is given back) and waits for the children, so
@@ -50,6 +50,7 @@ from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import Job
 from pypsa_app.backend.process.command import spawn_service
 from pypsa_app.backend.services.tasks.queue import settle_cancelled
+from pypsa_app.backend.settings import RIDERS
 from pypsa_app.backend.tasks.tick import TickHealth, tick_once
 
 if TYPE_CHECKING:
@@ -66,7 +67,7 @@ HEARTBEAT_INTERVAL = 10.0
 # In-loop tasks renew faster, so a cancel reaches a turn within seconds.
 INLOOP_HEARTBEAT_INTERVAL = 2.0
 # Job kinds that run as a task in the worker loop instead of a child process.
-INLOOP_KINDS: frozenset[JobKind] = frozenset({"turn", "cell_run"})
+INLOOP_KINDS: frozenset[JobKind] = frozenset({"turn", "cell_run", "delivery"})
 # How long a stop waits for terminated children to exit before killing them. With
 # KILL_AFTER and BACKGROUND_GRACE the whole stop stays under the supervisor's 25 s
 # sigint timeout and the compose 30 s stop_grace_period.
@@ -139,7 +140,8 @@ class Worker:
     """Claims jobs of ``kinds`` under per-kind ``caps``, supervising the children.
 
     ``kinds`` is the served subset: kinds capped at 0 and in-loop kinds without a
-    ``runners`` entry are dropped.
+    ``runners`` entry are dropped. A rider (``RIDERS``) is served whenever its carrier
+    is, and counts against the carrier's cap.
     """
 
     def __init__(  # noqa: PLR0913 keyword-only knobs, tests vary each
@@ -156,6 +158,7 @@ class Worker:
     ) -> None:
         self._runners: Mapping[JobKind, InLoopRunner] = runners or {}
         capped = frozenset(k for k in kinds if caps.get(k, 0) > 0)
+        capped |= frozenset(r for r, carrier in RIDERS.items() if carrier in capped)
         self.kinds = frozenset(
             k for k in capped if k not in INLOOP_KINDS or k in self._runners
         )
@@ -177,10 +180,14 @@ class Worker:
 
     @property
     def held(self) -> dict[JobKind, int]:
-        """Running children and in-loop tasks per kind, none present as 0."""
-        counts: dict[JobKind, int] = dict.fromkeys(self.kinds, 0)
+        """Running children and in-loop tasks per capped kind, a rider counted under
+        its carrier, none present as 0."""
+        counts: dict[JobKind, int] = dict.fromkeys(
+            (k for k in self.kinds if k not in RIDERS), 0
+        )
         for held in self._held.values():
-            counts[held.kind] = counts.get(held.kind, 0) + 1
+            carrier = RIDERS.get(held.kind, held.kind)
+            counts[carrier] = counts.get(carrier, 0) + 1
         return counts
 
     def request_stop(self) -> None:
@@ -246,7 +253,11 @@ class Worker:
 
     def _free_kinds(self) -> list[JobKind]:
         held = self.held
-        return [k for k in self.kinds if held.get(k, 0) < self._caps.get(k, 0)]
+        return [
+            k
+            for k in self.kinds
+            if held.get(RIDERS.get(k, k), 0) < self._caps.get(RIDERS.get(k, k), 0)
+        ]
 
     @staticmethod
     def _claim_one(kinds: list[JobKind], exclude: list[uuid.UUID]) -> Job | None:

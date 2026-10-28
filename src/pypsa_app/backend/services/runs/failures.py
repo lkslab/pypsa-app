@@ -1,7 +1,7 @@
 """Summarises a failed run's jobs for the assistant.
 
-``failed_jobs_block`` renders the ``Failed jobs:`` block the run-finished
-monitor event leads with: one line per distinct exception, the innermost
+``failed_jobs_block`` renders the ``Failed jobs:`` block a failed run's report
+leads with, shown to the agent: one line per distinct exception, the innermost
 traceback frame beside it, and the tail of a job's ``log:`` file when the job
 raised no in-process exception. ``status_failed_jobs`` is the capped
 drill-down list the agent run-status route returns.

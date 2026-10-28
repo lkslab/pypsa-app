@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from unittest import mock
 
 from pypsa_app.backend.agent.turn_job import run_turn
+from pypsa_app.backend.services.agent.resume import run_delivery
 from pypsa_app.backend.services.reports.cell_job import run_cell_run
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import Worker
@@ -31,10 +32,11 @@ def inloop_runners(
     log: TurnLog,
     exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> dict[JobKind, InLoopRunner]:
-    """The `turn` and `cell_run` runners over the worker's log and call surface."""
+    """The `turn`, `cell_run` and `delivery` runners over a log and call surface."""
     return {
         "turn": partial(run_turn, log=log, exec=exec),
         "cell_run": partial(run_cell_run, exec=exec),
+        "delivery": run_delivery,
     }
 
 

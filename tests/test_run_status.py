@@ -8,11 +8,12 @@ without writing a terminal.
 import uuid
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunStatus
+from pypsa_app.backend.models import Job, Project, Run, RunStatus
 from pypsa_app.backend.services.runs.status import (
     TERMINAL_STATUSES,
     apply_backend_status,
@@ -278,3 +279,54 @@ def test_losing_terminal_transition_leaves_the_job_alone(db: Session) -> None:
 
     assert lost is None
     assert jobs.open_job(db, "run", run.id) is not None
+
+
+def _settle_jobs(db: Session, run_id: uuid.UUID) -> list[Job]:
+    return list(
+        db.scalars(
+            select(Job).where(
+                Job.kind == "settle", Job.ref_id == run_id, Job.done_at.is_(None)
+            )
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "to",
+    sorted(TERMINAL_STATUSES, key=lambda status: status.value),
+    ids=lambda status: status.value,
+)
+def test_terminal_transition_of_a_bundle_run_enqueues_one_settle_job(
+    db: Session, to: RunStatus
+) -> None:
+    run = _run(db, RunStatus.RUNNING, kind="bundle")
+
+    won = transition(db, run.id, to)
+    db.commit()
+
+    assert won is not None
+    (job,) = _settle_jobs(db, run.id)
+    assert job.group_key == f"run:{run.id}"
+
+
+def test_terminal_transition_of_a_plain_run_enqueues_no_settle_job(
+    db: Session,
+) -> None:
+    run = _run(db, RunStatus.RUNNING)
+
+    transition(db, run.id, RunStatus.COMPLETED)
+    db.commit()
+
+    assert _settle_jobs(db, run.id) == []
+
+
+def test_losing_transition_of_a_bundle_run_enqueues_no_settle_job(
+    db: Session,
+) -> None:
+    run = _run(db, RunStatus.CANCELLED, kind="bundle")
+
+    lost = transition(db, run.id, RunStatus.FAILED)
+    db.commit()
+
+    assert lost is None
+    assert _settle_jobs(db, run.id) == []

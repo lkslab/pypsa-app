@@ -18,6 +18,7 @@ from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.migrations import verify_schema
 from pypsa_app.backend.observability.bootstrap import bootstrap
+from pypsa_app.backend.services.agent.resume import run_delivery
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
 from pypsa_app.backend.services.reports.cell_job import run_cell_run
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
@@ -68,6 +69,7 @@ async def serve() -> None:
         runners={
             "turn": partial(run_turn, log=log, exec=surface),
             "cell_run": partial(run_cell_run, exec=surface),
+            "delivery": run_delivery,
         },
         nudge=nudge,
     )

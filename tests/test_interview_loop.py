@@ -48,6 +48,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.services.agent import monitors as monitors_module
+from pypsa_app.backend.services.agent.outcomes import outcome_text
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.workdir.paths import create_session_dir
 from tests.helpers.agent import capture_opened_turns, deps_for
@@ -230,8 +231,8 @@ def _registered_project(
 
 
 async def _wait_for_terminal(run_id: uuid.UUID) -> Run:
-    """Execute the queued run job off the loop, then read the settled row."""
-    await asyncio.to_thread(drain_jobs, kinds=("run",))
+    """Execute the queued run job and its settle job off the loop, then read the row."""
+    await asyncio.to_thread(drain_jobs, kinds=("run", "settle"))
     with new_session() as db:
         row = db.get(Run, run_id)
     assert row is not None
@@ -299,8 +300,8 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     settled = await _wait_for_terminal(run_id)
     assert settled.status is RunStatus.COMPLETED
 
-    # 6. arming and evaluating a monitor for the run settles the bundle
-    # and reports the verdict through its outcome text.
+    # 6. the settle job wrote the bundle verdict, so a monitor armed on the
+    # run fires and reports it through its outcome text.
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
@@ -311,7 +312,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     )
     await monitors_module.evaluate_monitors()
     db.refresh(monitor)
-    text = monitors_module.outcome_text(db, monitor)
+    text = outcome_text(db, monitor)
     assert "Bundle verdict: pass" in text
 
     # The check carries the specs verdict alone, and a session with no report passes.

@@ -62,7 +62,7 @@ def test_worker_kinds_parse_a_subset() -> None:
     assert s.worker_kind_set == {"task"}
 
 
-@pytest.mark.parametrize("kinds", ["bogus", "run,bogus", ""])
+@pytest.mark.parametrize("kinds", ["bogus", "run,bogus", "", "settle", "delivery"])
 def test_worker_kinds_reject_unknown_or_empty(kinds: str) -> None:
     with pytest.raises(ValidationError, match="WORKER_KINDS"):
         Settings(worker_kinds=kinds)

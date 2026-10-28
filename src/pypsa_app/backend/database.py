@@ -131,6 +131,7 @@ class SweepLock(enum.IntEnum):
 
     REAPER = 0x7079_7073_0000_0001
     RECONCILE = 0x7079_7073_0000_0002
+    MONITORS = 0x7079_7073_0000_0003
 
 
 def try_advisory_xact_lock(db: Session, key: SweepLock) -> bool:

@@ -83,7 +83,15 @@ def test_the_lease_table_covers_every_job_kind() -> None:
     assert set(jobs.LEASE) == set(JOB_KINDS)
 
 
-@pytest.mark.parametrize(("kind", "low", "high"), [("turn", 25, 35), ("run", 55, 65)])
+@pytest.mark.parametrize(
+    ("kind", "low", "high"),
+    [
+        ("turn", 25, 35),
+        ("run", 55, 65),
+        ("delivery", 25, 35),
+        ("settle", 55, 65),
+    ],
+)
 def test_a_claim_leases_for_its_kinds_duration(engine_db, kind, low, high) -> None:
     _enqueue(engine_db, kind)
     claimed = _claim(engine_db, kinds=(kind,))
@@ -423,4 +431,49 @@ def test_one_open_turn_per_session_refuses_a_second_insert(
 
     with pytest.raises(IntegrityError):
         _turn_row(engine_db, second, session=session)
+    engine_db.rollback()
+
+
+@pytest.mark.parametrize(("kind", "sibling"), [("delivery", "turn"), ("settle", None)])
+def test_a_rider_kind_waits_for_its_group_and_is_claimable_after(
+    engine_db, kind: JobKind, sibling: JobKind | None
+) -> None:
+    group = f"session:{uuid.uuid4()}" if sibling else f"run:{uuid.uuid4()}"
+    held = None
+    if sibling:
+        held = _enqueue(engine_db, sibling, group=group, age=10)
+        assert _claim(engine_db, kinds=(sibling,)).id == held.id
+    rider = _enqueue(engine_db, kind, group=group, age=5)
+    if held is not None:
+        assert _claim(engine_db, OTHER, kinds=(kind,)) is None
+        assert jobs.mark_done(engine_db, sibling, held.ref_id)
+        engine_db.commit()
+    claimed = _claim(engine_db, OTHER, kinds=(kind,))
+    assert claimed is not None
+    assert claimed.id == rider.id
+
+
+@pytest.mark.parametrize("kind", ["delivery", "settle"])
+def test_an_expired_rider_lease_is_reclaimed_by_another_instance(
+    engine_db, kind: JobKind
+) -> None:
+    job = _enqueue(engine_db, kind, group=f"g:{uuid.uuid4()}")
+    assert _claim(engine_db, kinds=(kind,)).id == job.id
+    assert _claim(engine_db, OTHER, kinds=(kind,)) is None
+    _expire(engine_db, job.id)
+    again = _claim(engine_db, OTHER, kinds=(kind,))
+    assert again is not None
+    assert again.id == job.id
+    assert again.claimed_by == OTHER
+    assert again.attempts == 2
+
+
+def test_one_open_delivery_per_session(engine_db) -> None:
+    session_id = uuid.uuid4()
+    group = f"session:{session_id}"
+    jobs.enqueue(engine_db, "delivery", session_id, group_key=group)
+    engine_db.commit()
+    jobs.enqueue(engine_db, "delivery", session_id, group_key=group)
+    with pytest.raises(IntegrityError):
+        engine_db.commit()
     engine_db.rollback()

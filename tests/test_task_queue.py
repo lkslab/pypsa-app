@@ -268,7 +268,7 @@ def test_list_drops_rows_past_the_retention(app: FastAPI, db: Session):
 # --- cancel -----------------------------------------------------------------
 
 
-def test_cancel_of_an_unclaimed_task_settles_it_and_clears_the_monitor(
+def test_cancel_of_an_unclaimed_task_settles_it_and_leaves_the_monitor_armed(
     app: FastAPI, db: Session
 ):
     caller = admin_user(db)
@@ -283,7 +283,7 @@ def test_cancel_of_an_unclaimed_task_settles_it_and_clears_the_monitor(
     assert task.status is TaskStatus.CANCELLED
     assert task.finished_at is not None
     assert jobs.open_job(db, "task", task.id) is None
-    assert monitor.state == MonitorState.CLEARED
+    assert monitor.state == MonitorState.ARMED
 
 
 def test_cancel_of_a_held_task_only_sets_the_flag(app: FastAPI, db: Session):
@@ -302,7 +302,7 @@ def test_cancel_of_a_held_task_only_sets_the_flag(app: FastAPI, db: Session):
     job = jobs.open_job(db, "task", task.id)
     assert job is not None
     assert job.cancel_requested is True
-    assert monitor.state == MonitorState.CLEARED
+    assert monitor.state == MonitorState.ARMED
 
 
 def test_cancel_of_a_finished_task_changes_nothing(app: FastAPI, db: Session):
