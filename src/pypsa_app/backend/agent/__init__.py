@@ -1,5 +1,5 @@
 """The assistant loop for pypsa-app.
 
-Runs inside the worker as the `turn` and `cell_run` job runners (`runners.py`),
+Runs inside the worker as the `turn` job runner (`turn_job.py`),
 calling services directly with the turn's own `Access`.
 """

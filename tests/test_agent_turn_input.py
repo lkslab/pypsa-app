@@ -32,12 +32,12 @@ from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.agent.turn_input import (
     TurnInput,
     build_turn_input,
-    project_networks_payload,
 )
 from pypsa_app.backend.services.agent.turn_open import open_spec
-from pypsa_app.backend.services.projects.workflow import default_workflow_url
+from pypsa_app.backend.services.execution.view import project_networks_payload
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.helpers.agent import seed_turn
 from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.networks import add_network

@@ -32,7 +32,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.agent.turn_input import (
+from pypsa_app.backend.services.execution.view import (
     exec_payload,
     live_run_id,
     project_networks_payload,

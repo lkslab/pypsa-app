@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from pypsa_app.backend.services.projects.workflow import resolve_workflow_selection
 from pypsa_app.backend.workflows import profile as profile_module
 from pypsa_app.backend.workflows.profile import (
     GENERIC_CONFIG,
@@ -21,6 +20,7 @@ from pypsa_app.backend.workflows.profile import (
     resolve_workflow,
     supported_ids,
 )
+from pypsa_app.backend.workflows.selection import resolve_workflow_selection
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PACKAGED_EUR = REPO_ROOT / "src/pypsa_app/backend/workflows/profiles/pypsa-eur.yaml"

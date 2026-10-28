@@ -191,6 +191,17 @@ async def test_a_deleted_row_reports_false(engine_db: Session, run: _Run) -> Non
     assert await run.sink().put(CellStarted(index=0, hash="h0")) is False
 
 
+async def test_a_put_on_a_gone_row_sets_gone(engine_db: Session, run: _Run) -> None:
+    engine_db.delete(engine_db.get(ReportCellRun, run.id))
+    engine_db.commit()
+    sink = run.sink()
+    assert not sink.gone.is_set()
+
+    assert await sink.put(CellStarted(index=0, hash="h0")) is False
+
+    assert sink.gone.is_set()
+
+
 async def test_a_gone_run_closes_its_job(engine_db: Session, run: _Run) -> None:
     row = engine_db.get(ReportCellRun, run.id)
     assert row is not None

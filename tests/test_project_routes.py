@@ -43,10 +43,7 @@ from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
-from pypsa_app.backend.services.projects.workflow import (
-    clone_workflow,
-    default_workflow_url,
-)
+from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import (
     project_dir,
@@ -54,6 +51,7 @@ from pypsa_app.backend.workdir.paths import (
     write_report_file,
 )
 from pypsa_app.backend.workflows.profile import PROFILES
+from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.helpers.git import git, mark_checkout
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.networks import add_network

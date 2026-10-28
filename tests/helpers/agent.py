@@ -34,7 +34,6 @@ from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.turn_input import (
     TurnInput,
     build_turn_input,
-    project_networks_payload,
 )
 from pypsa_app.backend.services.agent.turn_open import (
     open_interactive_turn,
@@ -42,6 +41,7 @@ from pypsa_app.backend.services.agent.turn_open import (
 )
 from pypsa_app.backend.services.agent.turn_sink import NewPart
 from pypsa_app.backend.services.agent.versions import prompt_text
+from pypsa_app.backend.services.execution.view import project_networks_payload
 from pypsa_app.backend.workdir.paths import create_session_dir
 from runner.envstore import EnvRef
 from runner.percall.executor import Executor, LocalExecutor

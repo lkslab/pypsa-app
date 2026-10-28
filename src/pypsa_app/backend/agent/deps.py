@@ -2,9 +2,7 @@
 
 import asyncio
 import uuid
-from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
 
 from pydantic_ai.models import Model
 
@@ -25,49 +23,6 @@ from pypsa_app.backend.schemas.turn import (
 from runner.envstore import DisabledEnvs, EnvSurface
 from runner.percall.executor import Executor, LocalExecutor
 from runner.percall.models import ExecConfig
-
-
-class JobRef(Protocol):
-    """The part of a claimed worker job a runner reads, without importing the model."""
-
-    @property
-    def ref_id(self) -> uuid.UUID: ...
-
-
-@dataclass
-class JobSignals:
-    """What the worker tells an in-loop runner, ``cancel`` or ``stop``.
-
-    ``stop`` only announces the drain, the grace lapsing cancels the task.
-    """
-
-    cancel: asyncio.Event
-    stop: asyncio.Event
-
-
-InLoopRunner = Callable[[JobRef, JobSignals], Coroutine[Any, Any, None]]
-
-Waited = Literal["gone", "cancelled", "finished"]
-
-
-async def wait_for(
-    task: asyncio.Task[None], signals: JobSignals, gone: asyncio.Event
-) -> Waited:
-    """Wait for `task` to end, or for the row to go or a cancel.
-
-    The worker's stop does not end it, the drain grace is for finishing.
-    """
-    watchers = [asyncio.create_task(event.wait()) for event in (gone, signals.cancel)]
-    try:
-        await asyncio.wait({task, *watchers}, return_when=asyncio.FIRST_COMPLETED)
-        if gone.is_set():
-            return "gone"
-        return "finished" if task.done() else "cancelled"
-    finally:
-        for pending in (task, *watchers):
-            pending.cancel()
-        # gather still raises if this task is cancelled meanwhile.
-        await asyncio.gather(task, *watchers, return_exceptions=True)
 
 
 @dataclass
