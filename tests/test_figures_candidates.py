@@ -22,12 +22,20 @@ from pypsa_app.backend.services.agent.figures.candidates import (
     TURN_NETWORKS,
     Candidate,
     CandidateInput,
+    TopicPin,
     build_candidates,
     inputs_open,
+    topic_pins,
     topic_slugs,
 )
+from pypsa_app.backend.services.charts.board import fingerprint
 from pypsa_app.backend.services.charts.catalogue import PLOTS
-from pypsa_app.backend.services.charts.inputs.catalogue import INPUT_PLOTS
+from pypsa_app.backend.services.charts.definition import parse_definition
+from pypsa_app.backend.services.charts.inputs.catalogue import (
+    INPUT_PLOTS,
+    input_definition,
+    input_plot,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -71,7 +79,7 @@ def _build(
     board_fingerprints: set[str] | None = None,
     board_slugs_older: set[str] | None = None,
     topic: str | None = None,
-    topic_plot_ids: Sequence[str] = (),
+    topic_plot_ids: Sequence[str | TopicPin] = (),
     stage: Stage = "post-oracle",
     specs_text: str | None = None,
     networks: Sequence[str] | None = None,
@@ -139,7 +147,7 @@ def test_topic_plots_count_only_with_a_topic() -> None:
 def test_topic_slugs_resolve_card_ids_once_and_skip_unknown_ones() -> None:
     assert topic_slugs(
         ("price_duration", "price_heatmap", "unknown", "network_map")
-    ) == ["09-price-duration-curve", "i06-transmission-grid"]
+    ) == ["09-price-duration-curve", "14-capacity-by-region", "i06-transmission-grid"]
     every = {*SLUGS, *INPUT_SLUGS}
     assert all(s in every for slugs in TOPIC_PLOT_SLUGS.values() for s in slugs)
 
@@ -260,9 +268,14 @@ def test_candidates_carry_the_rows_identity_and_cache_flag() -> None:
 
 
 def _input(
-    slug: str, scope: str = "planned-1", *, solved: bool = True
+    slug: str,
+    scope: str = "planned-1",
+    *,
+    solved: bool = True,
+    with_definition: bool = False,
 ) -> CandidateInput:
     plot = next(p for p in INPUT_PLOTS if p.slug == slug)
+    definition = input_definition(plot, ["DE"], None) if with_definition else None
     return CandidateInput(
         row_id=f"inputs/planned/{scope}#{slug}",
         slug=slug,
@@ -272,10 +285,88 @@ def _input(
         run_id=None,
         solved=solved,
         role=plot.role,
-        fingerprint=f"fp:{scope}:{slug}",
+        fingerprint=fingerprint(definition) if definition else f"fp:{scope}:{slug}",
         version=f"{plot.dataset}:1",
         family="inputs",
         scope_kind="planned",
+        definition=definition,
+    )
+
+
+STEAM = TopicPin("technology_costs", {"family": "industry_steam"})
+FIRING = TopicPin("technology_costs", {"family": "industry_firing"})
+
+
+def _pinned_fingerprint(query: dict[str, str]) -> str:
+    plot = input_plot("i16-technology-costs")
+    assert plot is not None
+    base = input_definition(plot, ["DE"], None)
+    return fingerprint(parse_definition(base.source, base.form, query, []))
+
+
+def test_a_topic_pin_is_a_candidate_per_pin_with_its_query_fixed() -> None:
+    rows = [
+        _input("i16-technology-costs", with_definition=True),
+        _input("i06-transmission-grid"),
+    ]
+    pinned = _build(rows, stage="scoping", topic="t", topic_plot_ids=(STEAM, FIRING))
+    costs = [c for c in pinned if c.slug == "i16-technology-costs"]
+    assert [c.query for c in costs] == [
+        {"family": "industry_steam"},
+        {"family": "industry_firing"},
+    ]
+    assert all(c.prior == PRIOR_TOPIC for c in costs)
+    assert {c.row_id for c in costs} == {
+        "inputs/planned/planned-1#i16-technology-costs"
+    }
+    assert len({c.alias for c in costs}) == 2
+    assert [c.fingerprint for c in costs] == [
+        _pinned_fingerprint({"family": "industry_steam"}),
+        _pinned_fingerprint({"family": "industry_firing"}),
+    ]
+    # the row as it stands is no candidate while the topic pins it
+    assert all(c.query is not None for c in costs)
+    assert topic_pins((STEAM, "capacity_mix", FIRING)) == {
+        "i16-technology-costs": [STEAM.query, FIRING.query],
+        "11-technology-assumptions": [STEAM.query, FIRING.query],
+    }
+    assert topic_slugs((STEAM, FIRING)) == [
+        "11-technology-assumptions",
+        "i16-technology-costs",
+    ]
+
+
+def test_a_pin_on_the_board_drops_that_pin_alone() -> None:
+    rows = [_input("i16-technology-costs", with_definition=True)]
+    left = _build(
+        rows,
+        stage="scoping",
+        topic="t",
+        topic_plot_ids=(STEAM, FIRING),
+        board_fingerprints={_pinned_fingerprint({"family": "industry_steam"})},
+    )
+    assert [c.query for c in left] == [{"family": "industry_firing"}]
+
+
+def test_a_pin_without_a_definition_or_that_does_not_parse_is_dropped() -> None:
+    bad = TopicPin("technology_costs", {"family": "industry_steam", "n": 99})
+    assert (
+        _build(
+            [_input("i16-technology-costs", with_definition=True)],
+            stage="scoping",
+            topic="t",
+            topic_plot_ids=(bad,),
+        )
+        == []
+    )
+    assert (
+        _build(
+            [_input("i16-technology-costs")],
+            stage="scoping",
+            topic="t",
+            topic_plot_ids=(STEAM,),
+        )
+        == []
     )
 
 

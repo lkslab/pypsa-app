@@ -9,6 +9,7 @@ from pypsa_app.backend.services.charts.definition import FORMS, query_model
 from pypsa_app.backend.services.charts.inputs import (
     emission_history,
     energy_balance,
+    industry_heat,
     plant_fleet,
     resource_map,
     technology_assumptions,
@@ -61,6 +62,7 @@ INPUTS: dict[Source, InputSource] = {
         plant_fleet.SOURCE,
         emission_history.SOURCE,
         energy_balance.SOURCE,
+        industry_heat.SOURCE,
         technology_assumptions.SOURCE,
     )
 }

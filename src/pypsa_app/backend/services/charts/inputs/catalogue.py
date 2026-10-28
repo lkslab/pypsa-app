@@ -3,7 +3,8 @@ app can always draw, from its dataset store and no run (lkslab/pypsa-app#496).
 
 Each plot is one store-backed `resource_map` layer, or a chart of a store
 table (the `plant_fleet` bars beside the plant map, the emission history, the
-energy balance, the technology costs), framed on the countries a study talks
+energy balance, the industrial heat bands, the technology costs), framed on
+the countries a study talks
 about (or the fork's default countries while none are settled).
 A plot that `decides` a field leaves it to the decision model, as a Results
 plot does (`catalogue.Plot.decides`): the technology costs' family, which no
@@ -217,6 +218,18 @@ INPUT_PLOTS: Final = (
         form="bar",
         store="costs",
         decides=("family",),
+    ),
+    InputPlot(
+        17,
+        "i17-industry-heat-by-temperature-band",
+        "Industrial heat demand by temperature band",
+        "How much process heat the industry of the countries under discussion "
+        "needs below 100, at 100-200, 200-500 and above 500 °C at today's "
+        "production, sector by sector: the demand each band's heat pumps, "
+        "boilers, biomass, gas or hydrogen compete to serve.",
+        "industry_heat",
+        source="industry_heat",
+        form="bar",
     ),
 )
 # The chart sources the input plots draw with.

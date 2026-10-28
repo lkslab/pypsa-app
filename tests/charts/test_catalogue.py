@@ -77,8 +77,8 @@ def profile(**overrides: Any) -> RecordProfile:
     return RecordProfile(**{**fields, **overrides})
 
 
-def test_the_thirteen_in_order_with_clean_slugs() -> None:
-    assert [p.number for p in PLOTS] == list(range(1, 14))
+def test_the_fourteen_in_order_with_clean_slugs() -> None:
+    assert [p.number for p in PLOTS] == list(range(1, 15))
     assert len({p.slug for p in PLOTS}) == len(PLOTS)
     assert all(
         "--" not in p.slug and p.slug.startswith(f"{p.number:02d}-") for p in PLOTS
@@ -109,7 +109,7 @@ def test_a_solved_hourly_year_gets_every_built_plot() -> None:
     entries = catalogue(profile(), "n")
     by_number = {e.plot.number: e for e in entries}
     drawn = {n for n, e in by_number.items() if e.definition is not None}
-    assert drawn == {1, 2, 3, 4, 5, 6, 7, 9, 13}
+    assert drawn == {1, 2, 3, 4, 5, 6, 7, 9, 13, 14}
     week = by_number[4].definition
     assert week is not None
     assert week.query["filters"] == {"bus_carrier": "AC"}
@@ -268,3 +268,13 @@ def test_every_plot_has_a_role_sentence() -> None:
     roles = [p.role for p in PLOTS]
     assert all(r and r[0].isupper() and r.endswith(".") for r in roles)
     assert len(set(roles)) == len(roles)
+
+
+def test_capacity_by_region_draws_every_sector_of_a_sector_coupled_model() -> None:
+    plot = next(p for p in PLOTS if p.slug == "14-capacity-by-region")
+    one = plot.definition(profile(), "n")
+    assert (one.source, one.form, one.query) == ("capacity_map", "capacity_map", {})
+    coupled = profile(bus_carriers=(bus("AC"), bus("heat", sector="Heat")))
+    assert plot.definition(coupled, "n").query == {"sector": ["all"]}
+    assert plot.applies(profile(multi_period=True)) is not None
+    assert plot.applies(profile(solved=False)) is not None

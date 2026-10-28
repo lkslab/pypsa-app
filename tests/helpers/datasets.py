@@ -38,6 +38,7 @@ naei_point_sources,2024,primary,latest supported,2026-10-26,,https://naei.energy
 dh_areas,341.5,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/dh_areas/341.5/dh_areas.gpkg
 limberger_temperature,2026,primary,latest supported,2026-10-10,,https://zenodo.org/records/22149195/files/temperature_voxel.nc
 eurostat_balances,2026-02,archive,latest supported,2026-02-09,,https://data.pypsa.org/workflows/eur/eurostat_balances/2026-02/nrg_bal_c
+jrc_idees,2023-v1,archive,latest supported,2026-02-09,,https://data.pypsa.org/workflows/eur/jrc_idees/2023-v1/JRC-IDEES-2023.zip
 eea_ghg_inventory,v33,primary,latest supported,2026-10-26,,https://sdi.eea.europa.eu/datashare/s/fcKN2f9KK2AsARD/download?path=%2F&files=UNFCCC_33_csv.zip
 ghg_emissions,v23,archive,latest supported,2026-01-13,,https://data.pypsa.org/workflows/eur/ghg_emissions/v23/UNFCCC_v23.csv
 costs,v0.15.0,archive,latest supported,2026-06-09,,https://data.pypsa.org/workflows/eur/costs/v0.15.0
@@ -52,6 +53,7 @@ DH_VERSION = "dh_areas-341.5"
 TEMPERATURE_VERSION = "limberger_temperature-2026"
 BALANCE_VERSION = "eurostat_balances-2026-02"
 EMISSION_VERSION = "eea_ghg_inventory-v33_ghg_emissions-v23"
+INDUSTRY_HEAT_VERSION = "jrc_idees-2023-v1"
 # ... and technology-data's cost tables.
 COSTS_VERSION = "v0.15.0"
 
@@ -89,6 +91,9 @@ data:
     version: latest
   limberger_temperature:
     source: primary
+    version: latest
+  jrc_idees:
+    source: archive
     version: latest
   eurostat_balances:
     source: archive

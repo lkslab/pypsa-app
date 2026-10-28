@@ -203,6 +203,7 @@ STORE_LAYERS: dict[str, str] = {
     # the store tables the input charts read (no map layer)
     "emission_history": "emission_history",
     "energy_balance": "energy_balance_summary",
+    "industry_heat": "industry_heat_demand",
 }
 # The pinned config's values each store layer's notes quote.
 _SETTINGS: dict[str, tuple[str, ...]] = {
@@ -217,6 +218,7 @@ _SETTINGS: dict[str, tuple[str, ...]] = {
     ),
     "emission_history": ("co2_budget.emissions_scope", "energy.base_emissions_year"),
     "energy_balance": ("energy.energy_totals_year",),
+    "industry_heat": ("industry.reference_year", "sector.industry_t.endogen"),
 }
 # The one file each table layer reads, and the others by role.
 _TABLES: dict[str, tuple[str, dict[str, str]]] = {
@@ -224,6 +226,7 @@ _TABLES: dict[str, tuple[str, dict[str, str]]] = {
     "geothermal_temperature": ("geothermal_temperature.nc", {}),
     "emission_history": ("emission_history.csv", {}),
     "energy_balance": ("energy_balance_summary.csv", {}),
+    "industry_heat": ("industry_heat_demand.csv", {}),
 }
 _CORINE = "corine.tif"
 _NUTS3 = "nuts3_population.geojson"

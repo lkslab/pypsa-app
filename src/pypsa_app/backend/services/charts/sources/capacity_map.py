@@ -9,14 +9,23 @@ a link within a site is a converter and is not.
 Coordinates outside lon/lat (projected metres) or at exactly (0, 0) do not
 place a bus. With any site placed the map stands on the window's OSM context
 (`inputs/osm.py`), anywhere on the globe; with none the network floats on the
-card in a layout of its own, its sites named. Only generators and storage
-units are sliced: a store's capacity is energy, not power. An unsolved
-network draws its installed capacity.
+card in a layout of its own, its sites named. A store's capacity is energy,
+not power, so stores are never sliced. An unsolved network draws its
+installed capacity.
+
+Which capacity a pie holds is the query's `sector`: unset, a sector-coupled
+model draws its power sector (generators and storage units on the power
+buses; the fuel on a gas or biomass bus is supply, not plant) and a model of
+one sector everything; a list of sectors (or `all`) draws every sector named,
+the converters within a site (heat pumps, boilers, electrolysers, the
+industry heat links) sliced at their input rating beside the generators and
+storage units, and the pipelines of those sectors drawn between sites.
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, cast
 
 import pandas as pd
@@ -34,12 +43,13 @@ from pypsa_app.backend.services.charts.compilers.network_map import (
 )
 from pypsa_app.backend.services.charts.inputs import osm
 from pypsa_app.backend.services.charts.profile import record_profile
+from pypsa_app.backend.services.charts.sectors import SECTOR_OPTIONS
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.errors import ComponentNotFoundError
 from recordstats.views import record_sql
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from pydantic import BaseModel
@@ -58,6 +68,8 @@ if TYPE_CHECKING:
 _SHEDDING = frozenset({"load shedding", "load"})
 _SITED = ("Generator", "StorageUnit")
 """The components whose capacity is MW at a bus; a Store is MWh, so not drawn."""
+ALL_SECTORS = "all"
+"""The `sector` entry that asks for every sector."""
 # Coordinates this close are one place (about 10 m).
 _DECIMALS = 4
 # The rating of a branch: installed (static) and optimised (output) attribute.
@@ -164,44 +176,67 @@ def sites_of(
     return site_of, position, foreign
 
 
+def _ends(
+    sql: RecordSQL, component: str, *, optimised: bool, expanded: bool = False
+) -> pd.DataFrame | None:
+    """`bus0, bus1, carrier, r` of every two-ended member of `component`: its
+    rating the optimised one when `optimised` and the record has it, else the
+    installed one; with `expanded`, the optimised rating less the installed.
+    None when the record has no such component."""
+    if component not in sql.components or component not in sql.connections:
+        return None
+    nom, opt = _RATINGS[component]
+    if nom not in sql.static_columns(component):
+        return None
+    conn = sql.connections_of(component)
+    rating = f"s.{nom}"
+    if optimised:
+        best = f"SELECT MAX(o.value) FROM {sql.output(opt)} o WHERE o.name = s.name"  # noqa: S608
+        rating = f"COALESCE(({best}), s.{nom})"
+        if expanded:
+            rating = f"({rating} - s.{nom})"
+    elif expanded:
+        rating = "0.0"
+    carrier = "s.carrier" if "carrier" in sql.static_columns(component) else "NULL"
+    return sql.query(
+        f"SELECT a.bus AS bus0, b.bus AS bus1, {carrier} AS carrier, {rating} AS r "  # noqa: S608 our own views
+        f"FROM {sql.static(component)} s "
+        f"JOIN {conn} a ON a.name = s.name AND a.order_key = 0 "
+        f"JOIN {conn} b ON b.name = s.name AND b.order_key = 1"
+    )
+
+
 def _branches(
     sql: RecordSQL,
     site_of: dict[str, str],
     *,
     optimised: bool,
     power: set[str] | None = None,
+    wanted: Callable[[str], bool] | None = None,
 ) -> list[Branch]:
     """Lines (and transformers) and links between two different sites, summed
     per site pair and kind; a link within one site converts and is left out,
-    and with `power` (the power buses of a sector-coupled model) so is a link
-    not between two of them: a pipeline is another sector's. A branch's ends
-    are its first two ports; its rating the optimised one when `optimised` and
-    the record has it, else the installed one."""
+    and so is a link `wanted` refuses by its carrier (the sectors asked for)
+    or, without `wanted`, one not between two `power` buses (the power buses
+    of a sector-coupled model): a pipeline is another sector's. A branch's
+    ends are its first two ports; its rating the optimised one when
+    `optimised` and the record has it, else the installed one."""
     sums: dict[tuple[str, str, str], float] = {}
-    for component, (nom, opt) in _RATINGS.items():
-        if component not in sql.components or component not in sql.connections:
+    for component in _RATINGS:
+        rows = _ends(sql, component, optimised=optimised)
+        if rows is None:
             continue
-        if nom not in sql.static_columns(component):
-            continue
-        conn = sql.connections_of(component)
-        rating = f"s.{nom}"
-        if optimised:
-            best = f"SELECT MAX(o.value) FROM {sql.output(opt)} o WHERE o.name = s.name"  # noqa: S608
-            rating = f"COALESCE(({best}), s.{nom})"
-        rows = sql.query(
-            f"SELECT a.bus AS bus0, b.bus AS bus1, {rating} AS r "  # noqa: S608 our own views
-            f"FROM {sql.static(component)} s "
-            f"JOIN {conn} a ON a.name = s.name AND a.order_key = 0 "
-            f"JOIN {conn} b ON b.name = s.name AND b.order_key = 1"
-        )
         kind = "link" if component == "Link" else "line"
-        for bus0, bus1, r in rows.itertuples(index=False):
+        for bus0, bus1, carrier, r in rows.itertuples(index=False):
             a, b = site_of.get(str(bus0)), site_of.get(str(bus1))
             if a is None or b is None or a == b:
                 continue
-            if (
-                power is not None
-                and kind == "link"
+            if kind == "link" and wanted is not None:
+                if not wanted(str(carrier)):
+                    continue
+            elif (
+                kind == "link"
+                and power is not None
                 and not {str(bus0), str(bus1)} <= power
             ):
                 continue
@@ -217,6 +252,51 @@ def _branches(
         for (kind, a, b), value in sorted(sums.items())
         if value > 0 or not built
     ]
+
+
+def _converters(
+    sql: RecordSQL, site_of: dict[str, str], *, optimised: bool, expanded: bool
+) -> pd.DataFrame:
+    """`bus, carrier, value` of every link whose first two ports are at one
+    site (a converter: a heat pump, a boiler, an electrolyser, a CHP), its
+    capacity the rating at its input, the first port."""
+    rows = _ends(sql, "Link", optimised=optimised, expanded=expanded)
+    if rows is None or rows.empty:
+        return pd.DataFrame(columns=["bus", "carrier", "value"])
+    sites0 = rows["bus0"].astype(str).map(site_of)
+    sites1 = rows["bus1"].astype(str).map(site_of)
+    within = rows[(sites0 == sites1) & sites0.notna()]
+    value = pd.to_numeric(within["r"], errors="coerce").fillna(0.0)
+    return pd.DataFrame(
+        {
+            "bus": within["bus0"].astype(str),
+            "carrier": within["carrier"].astype(str),
+            "value": value.to_numpy(),
+        }
+    )
+
+
+def sectors_asked(sector: Sequence[str] | None) -> set[str] | None:
+    """The sectors the query draws, None for the default reading (the power
+    sector of a sector-coupled model) and the empty set for every sector;
+    a name outside the sector vocabulary is refused."""
+    if sector is None:
+        return None
+    if any(s.strip().lower() == ALL_SECTORS for s in sector):
+        return set()
+    by_lower = {s.lower(): s for s in SECTOR_OPTIONS}
+    asked: set[str] = set()
+    for name in sector:
+        known = by_lower.get(name.strip().lower())
+        if known is None:
+            msg = (
+                f"no sector {name!r}; the sectors are "
+                + ", ".join(SECTOR_OPTIONS)
+                + f" (or {ALL_SECTORS})"
+            )
+            raise ChartRenderError(msg)
+        asked.add(known)
+    return asked
 
 
 def power_buses(buses: pd.DataFrame, profile: RecordProfile) -> set[str] | None:
@@ -261,6 +341,35 @@ def _power_sites(
     return kept, {s: p for s, p in position.items() if s in powered}
 
 
+def _sector_rows(
+    frame: pd.DataFrame,
+    asked: set[str],
+    sector_of: Callable[[str, str | None], str],
+    notes: list[str],
+) -> pd.DataFrame:
+    """The rows of the sectors asked for (every row for the empty set), with
+    a note on what the pies hold; a converter is rated at its input."""
+    if asked:
+        sectors = [
+            sector_of(str(c), str(b))
+            for c, b in zip(frame["carrier"], frame["bus"], strict=True)
+        ]
+        frame = frame[[s in asked for s in sectors]]
+        notes.append(
+            "the pies show the "
+            + ", ".join(sorted(asked))
+            + " sector(s): generators, storage units and the converters at a "
+            "site, a converter rated at its input"
+        )
+    else:
+        notes.append(
+            "the pies show every sector: generators, storage units and the "
+            "converters at a site (heat pumps, boilers, electrolysers), a "
+            "converter rated at its input"
+        )
+    return frame
+
+
 def _stores_left_out(
     records: Sequence[Path], network_ids: Sequence[str], metric: Metric
 ) -> int:
@@ -276,6 +385,69 @@ def _stores_left_out(
     return int((frame["value"] > 0).sum())
 
 
+@dataclass(frozen=True)
+class Survey:
+    """What one record's buses and branches say about its sites."""
+
+    site_of: dict[str, str]
+    position: dict[str, tuple[float, float] | None]
+    foreign: int
+    floating: bool
+    power: set[str] | None
+    branches: list[Branch]
+    converters: pd.DataFrame | None
+    sector_of: Callable[[str, str | None], str]
+
+
+def _survey(
+    record: Path,
+    profile: RecordProfile,
+    *,
+    asked: set[str] | None,
+    optimised: bool,
+    expanded: bool,
+) -> Survey:
+    """Read the sites, the branches between them and, with sectors asked
+    for, the converters within them."""
+    with record_sql(record) as sql:
+        buses = _buses(sql)
+        if buses.empty:
+            msg = "the network has no buses; nothing to draw"
+            raise ChartRenderError(msg)
+        site_of, position, foreign = sites_of(buses)
+        floating = all(p is None for p in position.values())
+        # without geography every bus is structure; on a map a sector model
+        # draws its power system unless sectors are asked for
+        power = None if floating or asked is not None else power_buses(buses, profile)
+        bus_carrier = {
+            str(n): str(c) for n, c in zip(buses["name"], buses["carrier"], strict=True)
+        }
+
+        def sector_of(carrier: str, bus: str | None = None) -> str:
+            return profile.carrier_sector(
+                carrier, bus_carrier.get(bus) if bus is not None else None
+            )
+
+        def wanted(carrier: str) -> bool:
+            return asked is not None and (not asked or sector_of(carrier) in asked)
+
+        branches = _branches(
+            sql,
+            site_of,
+            optimised=optimised,
+            power=power,
+            wanted=wanted if asked is not None else None,
+        )
+        converters = (
+            _converters(sql, site_of, optimised=optimised, expanded=expanded)
+            if asked is not None
+            else None
+        )
+    return Survey(
+        site_of, position, foreign, floating, power, branches, converters, sector_of
+    )
+
+
 class CapacityMapSource:
     """Capacity of one network as pies on a map."""
 
@@ -284,9 +456,11 @@ class CapacityMapSource:
         "Capacity of one network as a pie per site on a map, sliced by "
         "carrier, with its lines and links between sites. Buses at one "
         "location are one site. Anywhere on the globe; a network without "
-        "coordinates is laid out on its own. metric picks optimal or installed "
-        "capacity (an unsolved network draws installed), carrier keeps some "
-        "carriers."
+        "coordinates is laid out on its own. metric picks optimal, installed "
+        "or expanded capacity (an unsolved network draws installed), carrier "
+        "keeps some carriers, sector draws the sectors named (Power, Heat, "
+        "Industry, Hydrogen, ...; all for every one) with their converters and "
+        "pipelines; unset, a sector-coupled model draws its power sector."
     )
     query_model = CapacityMapQuery
 
@@ -303,9 +477,10 @@ class CapacityMapSource:
         params = cast("CapacityMapQuery", query)  # parse_definition validated it
         notes: list[str] = []
         metric: Metric = params.metric
+        asked = sectors_asked(params.sector)
         profile = record_profile(records[0])
         solved = profile.solved
-        if metric == "optimal_capacity" and not solved:
+        if metric != "installed_capacity" and not solved:
             metric = "installed_capacity"
             notes.append("the network is not solved: installed capacity is drawn")
         frame, unit = pair_frame(
@@ -331,24 +506,26 @@ class CapacityMapSource:
             if frame.empty:
                 msg = "no capacity to draw for this carrier selection; check the names"
                 raise ChartRenderError(msg)
-        with record_sql(records[0]) as sql:
-            buses = _buses(sql)
-            if buses.empty:
-                msg = "the network has no buses; nothing to draw"
-                raise ChartRenderError(msg)
-            site_of, position, foreign = sites_of(buses)
-            floating = all(p is None for p in position.values())
-            # without geography every bus is structure; on a map a sector
-            # model draws its power system
-            power = None if floating else power_buses(buses, profile)
-            branches = _branches(
-                sql,
-                site_of,
-                optimised=solved and metric == "optimal_capacity",
-                power=power,
+        optimised = solved and metric != "installed_capacity"
+        survey = _survey(
+            records[0],
+            profile,
+            asked=asked,
+            optimised=optimised,
+            expanded=metric == "expanded_capacity",
+        )
+        site_of, position, power = survey.site_of, survey.position, survey.power
+        floating, branches = survey.floating, survey.branches
+        sector_of = survey.sector_of
+        if survey.converters is not None:
+            converters = survey.converters
+            frame = pd.concat(
+                [frame, converters[converters["value"] > 0]], ignore_index=True
             )
         if power is not None:
             frame, position = _power_sites(frame, power, site_of, position, notes)
+        if asked is not None:
+            frame = _sector_rows(frame, asked, sector_of, notes)
         capacity: dict[str, dict[str, float]] = {}
         for bus, carrier, value in zip(
             frame["bus"], frame["carrier"], frame["value"], strict=True
@@ -364,7 +541,7 @@ class CapacityMapSource:
             for name, point in sorted(position.items())
             if point is not None
         ]
-        notes.extend(_notes(position, capacity, foreign, floating=floating))
+        notes.extend(_notes(position, capacity, survey.foreign, floating=floating))
         stores = _stores_left_out(records, network_ids, metric)
         if stores:
             notes.append(

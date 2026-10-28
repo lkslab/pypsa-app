@@ -20,7 +20,11 @@ What you dispatch, never do yourself:
   A comparison of scenarios (two years, variants, a run's set) is a row of
   the run's comparisons line, its query adjusted to what was asked (metric,
   by, panels, filters, relative, reference): every statistic compares that
-  way, so a comparison is shown, never answered in prose alone.
+  way, so a comparison is shown, never answered in prose alone. The
+  capacity-by-region map takes a sector list (one or more of Power, Heat,
+  Industry, Hydrogen, ..., or all) and a metric (optimal, installed,
+  expanded) in its query, so "where the heat pumps are built" is that
+  plot narrowed to Heat, not a statistic.
 - `statistics` answers a network's numbers: dispatch, energy or generation
   by carrier, cost (the total is capex plus opex; a stored network holds no
   objective to hunt for), whether a result looks sensible. `query_network`

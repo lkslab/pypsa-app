@@ -24,6 +24,7 @@ from pypsa_app.backend.schemas.charts import (
     EmissionHistoryQuery,
     EmissionsQuery,
     EnergyBalanceQuery,
+    IndustryHeatQuery,
     PlantFleetQuery,
     PriceMapQuery,
     ResourceMapQuery,
@@ -260,6 +261,15 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             needs_networks=False,
         )
     },
+    "industry_heat": {
+        "bar": FormRule(
+            "Today's industrial process heat of the countries per temperature "
+            "band, in TWh a year: one bar per band, stacked by sector or by "
+            "country.",
+            0,
+            needs_networks=False,
+        )
+    },
 }
 
 _QUERY_MODELS: dict[Source, type[BaseModel]] = {
@@ -278,6 +288,7 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "compare": CompareQuery,
     "emission_history": EmissionHistoryQuery,
     "energy_balance": EnergyBalanceQuery,
+    "industry_heat": IndustryHeatQuery,
     "technology_costs": TechnologyCostsQuery,
     "technology_assumptions": TechnologyCostsQuery,
 }

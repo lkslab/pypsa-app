@@ -444,6 +444,27 @@ STORE_CASES: tuple[InputCase, ...] = (
         {"window": {"countries": ["DE", "FR"]}, "by": "country"},
         bare=True,
     ),
+    InputCase(
+        "store-industry-heat-bands",
+        "industry_heat",
+        "bar",
+        {"window": _DE},
+        bare=True,
+    ),
+    InputCase(
+        "store-industry-heat-countries",
+        "industry_heat",
+        "bar",
+        {"window": {"countries": ["DE", "FR"]}, "by": "country"},
+        bare=True,
+    ),
+    InputCase(
+        "store-technology-assumptions-steam",
+        "technology_assumptions",
+        "bar",
+        {"family": "industry_steam"},
+        bare=True,
+    ),
 )
 
 

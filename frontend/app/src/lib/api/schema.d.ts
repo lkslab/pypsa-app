@@ -2877,7 +2877,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "conversion_sankey" | "dispatch" | "emissions" | "resource_map" | "price_map" | "plant_fleet" | "compare" | "emission_history" | "energy_balance" | "technology_costs" | "technology_assumptions";
+            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph" | "conversion_sankey" | "dispatch" | "emissions" | "resource_map" | "price_map" | "plant_fleet" | "compare" | "emission_history" | "energy_balance" | "industry_heat" | "technology_costs" | "technology_assumptions";
         };
         /**
          * ChartFormInfo

@@ -91,7 +91,7 @@ def test_the_ledger_route_lists_every_plot(
     )
     assert r.status_code == 200, r.text
     rows = r.json()
-    assert len(rows) == 13
+    assert len(rows) == 14
     by_slug = {row["plot"]["slug"]: row for row in rows}
     assert by_slug[SANKEY]["available"] is True
     assert by_slug[SANKEY]["row_id"] == f"{path}#{SANKEY}"

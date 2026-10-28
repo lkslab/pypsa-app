@@ -166,6 +166,15 @@ DATASETS: Final[Mapping[str, DatasetSpec]] = {
             script="scripts/precompute_input_tables.py",
         ),
         DatasetSpec(
+            name="industry_heat_demand",
+            title="today's industrial heat demand by temperature band",
+            files=("industry_heat_demand.csv",),
+            byte_cap=4 * _MB,
+            synthetic=True,
+            derived_from=("jrc_idees",),
+            script="scripts/precompute_input_tables.py",
+        ),
+        DatasetSpec(
             name="cell_capacity_factor",
             title="the capacity factor per weather cell",
             files=tuple(f"capacity_factor_{tech}.nc" for tech in CELL_CF_TECHS),

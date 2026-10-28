@@ -1727,6 +1727,7 @@
        "compare",
        "emission_history",
        "energy_balance",
+       "industry_heat",
        "technology_costs",
        "technology_assumptions"
       ],

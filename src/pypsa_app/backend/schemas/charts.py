@@ -59,6 +59,7 @@ Source = Literal[
     "compare",
     "emission_history",
     "energy_balance",
+    "industry_heat",
     "technology_costs",
     "technology_assumptions",
 ]
@@ -140,16 +141,30 @@ class AttributeQuery(BaseModel):
 
 
 class CapacityMapQuery(BaseModel):
-    """Which capacity to draw, and for which carriers."""
+    """Which capacity to draw, for which carriers and sectors."""
 
     model_config = ConfigDict(extra="forbid")
 
-    metric: Literal["optimal_capacity", "installed_capacity"] = Field(
-        default="optimal_capacity",
-        description="optimal_capacity needs a solved network.",
+    metric: Literal["optimal_capacity", "installed_capacity", "expanded_capacity"] = (
+        Field(
+            default="optimal_capacity",
+            description=(
+                "optimal_capacity and expanded_capacity (optimal less installed) "
+                "need a solved network."
+            ),
+        )
     )
     carrier: list[str] | None = Field(
         default=None, description="Keep only these carriers; unset keeps all."
+    )
+    sector: list[str] | None = Field(
+        default=None,
+        description=(
+            "The sectors the pies hold (Power, Heat, Transport, Industry, "
+            "Hydrogen, Fuels, Carbon, Other; `all` for every one), their "
+            "converters within a site and their pipelines between sites "
+            "included; unset, a sector-coupled model draws its power sector."
+        ),
     )
 
 
@@ -364,6 +379,24 @@ class EnergyBalanceQuery(BaseModel):
         description="sector: one bar per sector (industry, households, road "
         "transport, ...) stacked by carrier; country: one bar per country, its "
         "whole final use stacked by carrier.",
+    )
+
+
+class IndustryHeatQuery(BaseModel):
+    """Whose industrial heat demand to draw, split how."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    window: WindowBox | WindowRegion | WindowCountries | None = Field(
+        default=None,
+        description="Whose industry, summed: a list of countries or a country "
+        "(region); unset sums the fork's default countries. A bbox counts the "
+        "countries it touches.",
+    )
+    by: Literal["sector", "country"] = Field(
+        default="sector",
+        description="sector: each temperature band stacked by industrial sector "
+        "(steel, chemicals, cement, ...); country: each band stacked by country.",
     )
 
 

@@ -35,6 +35,7 @@ from tests.helpers.datasets import (
     COSTS_VERSION,
     DH_VERSION,
     EMISSION_VERSION,
+    INDUSTRY_HEAT_VERSION,
     INDUSTRY_VERSION,
     NUTS3_VERSION,
     TEMPERATURE_VERSION,
@@ -327,6 +328,26 @@ def _balances() -> bytes:
     return frame.to_csv(index=False).encode()
 
 
+# country, sector, band, TWh a year
+INDUSTRY_HEAT_ROWS = (
+    ("DE", "Chemicals", "heat<100", 20.0),
+    ("DE", "Chemicals", "heat100-200", 60.0),
+    ("DE", "Chemicals", "heat200-500", 15.0),
+    ("DE", "Cement and lime", "heat500+", 30.0),
+    ("DE", "Food and drink", "heat<100", 10.0),
+    ("DE", "Food and drink", "heat100-200", 25.0),
+    ("FR", "Chemicals", "heat100-200", 30.0),
+    ("FR", "Cement and lime", "heat500+", 12.0),
+)
+
+
+def _industry_heat() -> bytes:
+    frame = pd.DataFrame(
+        INDUSTRY_HEAT_ROWS, columns=["country", "sector", "band", "twh"]
+    )
+    return frame.to_csv(index=False).encode()
+
+
 def _emissions() -> bytes:
     rows = []
     for country, scale, last in (
@@ -481,6 +502,12 @@ def write_demo_store() -> None:
         "emission_history",
         EMISSION_VERSION,
         {"emission_history.csv": _emissions()},
+        origin="backend:z3",
+    )
+    write_dataset(
+        "industry_heat_demand",
+        INDUSTRY_HEAT_VERSION,
+        {"industry_heat_demand.csv": _industry_heat()},
         origin="backend:z3",
     )
     write_dataset(

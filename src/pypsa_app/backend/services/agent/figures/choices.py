@@ -59,13 +59,20 @@ def param_key(alias: str, name: str) -> str:
 def read_choices(project: Project, candidates: Sequence[Candidate]) -> Choices:
     """The decided fields of the candidates whose plot leaves one to the
     decision model, with the values their network offers (every value for
-    an input plot)."""
+    an input plot); a field the candidate's pin fixes is not asked."""
     out: Choices = {}
     for candidate in candidates:
+        pinned = set(candidate.query or ())
         if candidate.family == "inputs":
             inputs = input_plot(candidate.slug)
             if inputs is not None and inputs.decides:
-                out[candidate.alias] = input_decision_options(inputs)
+                options = {
+                    k: v
+                    for k, v in input_decision_options(inputs).items()
+                    if k not in pinned
+                }
+                if options:
+                    out[candidate.alias] = options
             continue
         if candidate.family != "results":
             continue
@@ -82,6 +89,7 @@ def read_choices(project: Project, candidates: Sequence[Candidate]) -> Choices:
                 "figure ranker: no options for %s", candidate.row_id, exc_info=True
             )
             continue
+        options = {k: v for k, v in options.items() if k not in pinned}
         if options:
             out[candidate.alias] = options
     return out

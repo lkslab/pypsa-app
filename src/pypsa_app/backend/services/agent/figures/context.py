@@ -19,6 +19,7 @@ from sqlalchemy import select
 from pypsa_app.backend.models import AgentMessage
 from pypsa_app.backend.referee.specs import settled_entries
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
+from pypsa_app.backend.services.agent.figures.candidates import TopicPin
 from pypsa_app.backend.services.agent.figures.digest import (
     MESSAGE_BUDGET,
     TURNS_KEPT,
@@ -70,7 +71,7 @@ class PlanInputs:
     stage: Stage
     specs_text: str | None
     topic: str | None
-    topic_plot_ids: list[str]
+    topic_plot_ids: list[str | TopicPin]
     study_scope: LedgerScope | None = None
     """The session's Inputs scope (planned run or run), None outside a study."""
     landing: list[str] = field(default_factory=list)
@@ -79,9 +80,10 @@ class PlanInputs:
     history: History = field(default_factory=lambda: History(0, None, 0, ()))
 
 
-def topic_plot_ids(topic: str | None) -> list[str]:
+def topic_plot_ids(topic: str | None) -> list[str | TopicPin]:
     """The `plots[].id` of the topic card `topic`, the first model section that
-    lists any; empty for no topic or an unreadable card."""
+    lists any, an entry with a `query` as a `TopicPin`; empty for no topic or
+    an unreadable card."""
     if not topic:
         return []
     try:
@@ -98,12 +100,21 @@ def topic_plot_ids(topic: str | None) -> list[str]:
     return []
 
 
-def _section_plot_ids(card: Any, model: str) -> list[str]:
+def _section_plot_ids(card: Any, model: str) -> list[str | TopicPin]:
     try:
         plots = card.section(model).plots
     except Exception:  # noqa: BLE001 - no section for that model
         return []
-    return [str(p["id"]) for p in plots if isinstance(p, dict) and "id" in p]
+    out: list[str | TopicPin] = []
+    for p in plots:
+        if not isinstance(p, dict) or "id" not in p:
+            continue
+        query = p.get("query")
+        if isinstance(query, dict) and query:
+            out.append(TopicPin(str(p["id"]), dict(query)))
+        else:
+            out.append(str(p["id"]))
+    return out
 
 
 def _landing_lines(db: Session, project: Project) -> list[str]:

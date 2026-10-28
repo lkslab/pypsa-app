@@ -117,7 +117,7 @@ class Plan:
     cost: float | None = None
     skipped: str | None = None
     items: dict[str, BoardItem] = field(default_factory=dict)
-    """The fired candidates' rendered board items by row id."""
+    """The fired candidates' rendered board items by alias."""
     choices: Choices = field(default_factory=dict)
     """The fields the candidates' plots left to the model, and their values."""
 
@@ -206,18 +206,21 @@ def _render_fired(
     outcome: GateOutcome,
     answers: dict[str, DecisionAnswer] | None,
     choices: Choices,
+    candidates: Sequence[Candidate],
 ) -> dict[str, BoardItem]:
-    """The fired candidates' board items, each rendered once (cache warm),
-    with the fields the model chose merged into the query; a candidate that
-    refuses to render is dropped with a warning."""
+    """The fired candidates' board items by alias, each rendered once (cache
+    warm), with the topic's pin and the fields the model chose merged into
+    the query; a candidate that refuses to render is dropped with a warning."""
     items: dict[str, BoardItem] = {}
+    by_alias = {c.alias: c for c in candidates}
     for fired in outcome.fired:
         row = inputs.rows.get(fired.row_id)
-        if row is None:
+        candidate = by_alias.get(fired.alias)
+        if row is None or candidate is None:
             continue
-        query = chosen(answers, fired.alias, choices)
+        query = {**(candidate.query or {}), **chosen(answers, fired.alias, choices)}
         try:
-            items[fired.row_id] = item_from_row(project, row, query=query or None)
+            items[fired.alias] = item_from_row(project, row, query=query or None)
         except DomainError:
             logger.warning(
                 "figure ranker: %s does not render", fired.row_id, exc_info=True
@@ -288,7 +291,7 @@ async def plan_figures(request: RankRequest) -> Plan:
     )
     outcome = gate(scored, context, request.constants, answers)
     items = await asyncio.to_thread(
-        _render_fired, project, inputs, outcome, answers, choices
+        _render_fired, project, inputs, outcome, answers, choices, candidates
     )
     return Plan(
         request=request,
@@ -336,7 +339,7 @@ def commit_figures(
     fired_log: list[FiredEntry] = []
     ref: BoardChart | None = None
     for fired in plan.fired:
-        item = plan.items.get(fired.row_id)
+        item = plan.items.get(fired.alias)
         if item is None:
             continue
         (entry,) = add_entries(

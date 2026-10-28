@@ -103,6 +103,7 @@ def _candidate_dump(
         "alias": c.alias,
         "row_id": c.row_id,
         "slug": c.slug,
+        **({"query": dict(c.query)} if c.query else {}),
         "scope_kind": c.scope_kind,
         "scope_id": c.scope_id,
         "family": c.family,

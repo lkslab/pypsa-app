@@ -78,6 +78,10 @@ def default_title(definition: ChartDefinition) -> str:  # noqa: PLR0911 - a retu
             if definition.query.get("by") == "country"
             else "Final energy use by sector"
         )
+    if definition.source == "industry_heat":
+        return "Industrial heat demand by temperature band" + (
+            ", by country" if definition.query.get("by") == "country" else ""
+        )
     subject = definition.query.get("metric") or definition.query.get("attribute")
     head = _words(str(subject)) if subject else _words(definition.source)
     if (definition.source, definition.form) in _HEADS:

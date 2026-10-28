@@ -1,6 +1,6 @@
-"""Precompute four input datasets for the store: district heating areas, the
-subsurface temperature at three depths, the final energy balances and the
-greenhouse gas history.
+"""Precompute five input datasets for the store: district heating areas, the
+subsurface temperature at three depths, the final energy balances, the
+greenhouse gas history and today's industrial heat demand by temperature band.
 
 The raw files are the fork's own downloads (`data/versions.csv`), too large or
 too raw to draw from directly: an 8,000-polygon GeoPackage in metres, a 90 MB
@@ -20,7 +20,13 @@ writes one small store folder per dataset:
   and carrier in TWh;
 - `emission_history/eea_ghg_inventory-<v>_ghg_emissions-<v>/`:
   `emission_history.csv`, emissions per country, year, gas and sector in Mt
-  (GB from the older inventory, the newer one has no UK).
+  (GB from the older inventory, the newer one has no UK);
+- `industry_heat_demand/jrc_idees-<v>/`: `industry_heat_demand.csv`, the
+  process heat of each country's industry per sector and temperature band in
+  TWh a year, today's production (the fork's
+  `industrial_production_per_country`) at the fork's endogenous sector ratios
+  (`industry_sector_ratios_endogenous`, the Fleiter et al. 2025 band shares),
+  the two resources built here by the fork's own rules.
 
 Each folder has a manifest, its version named by the versions.csv datasets it
 derives from (the app's `DatasetSpec.derived_from`). Runs inside a pypsa-eur
@@ -145,6 +151,9 @@ class Job:
     files: tuple[str, ...]
     build: Callable[[Path, dict[str, Path], Path], None]
     """(fork root, raw inputs by dataset, out folder) -> writes `files`."""
+    targets: tuple[str, ...] = ()
+    """Fork resources the build reads instead of raw files: rule outputs
+    snakemake builds in the checkout, relative to its root."""
 
 
 def _sha256(path: Path) -> str:
@@ -467,6 +476,81 @@ def build_emissions(root: Path, raw: dict[str, Path], out: Path) -> None:  # noq
     )
 
 
+# A JRC-IDEES process to the sector the heat plot stacks, named as the
+# industrial sites map names its sectors (`inputs/industry.py`).
+INDUSTRY_SECTORS: dict[str, str] = {
+    "Electric arc": "Iron and steel",
+    "Integrated steelworks": "Iron and steel",
+    "DRI + Electric arc": "Iron and steel",
+    "Other chemicals": "Chemicals",
+    "Pharmaceutical products etc.": "Chemicals",
+    "Ammonia": "Chemicals",
+    "HVC": "Chemicals",
+    "HVC (mechanical recycling)": "Chemicals",
+    "HVC (chemical recycling)": "Chemicals",
+    "Chlorine": "Chemicals",
+    "Methanol": "Chemicals",
+    "Cement": "Cement and lime",
+    "Ceramics & other NMM": "Glass, ceramics and other minerals",
+    "Glass production": "Glass, ceramics and other minerals",
+    "Pulp production": "Pulp and paper",
+    "Paper production": "Pulp and paper",
+    "Printing and media reproduction": "Pulp and paper",
+    "Food, beverages and tobacco": "Food and drink",
+    "Alumina production": "Non-ferrous metals",
+    "Aluminium - primary production": "Non-ferrous metals",
+    "Aluminium - secondary production": "Non-ferrous metals",
+    "Other non-ferrous metals": "Non-ferrous metals",
+}
+OTHER_INDUSTRY = "Other industry"
+HEAT_BANDS = ("heat<100", "heat100-200", "heat200-500", "heat500+")
+RATIOS = "resources/industry_sector_ratios_endogenous.csv"
+PRODUCTION = "resources/industrial_production_per_country.csv"
+
+
+def build_industry_heat(root: Path, raw: dict[str, Path], out: Path) -> None:  # noqa: ARG001
+    """Country x sector x band in TWh a year: the band rows of the endogenous
+    sector ratios (MWh per tonne, per country and process) times today's
+    production (kt a year per country and process)."""
+    import pandas as pd  # noqa: PLC0415 fork env only
+
+    ratios = pd.read_csv(root / RATIOS, header=[0, 1], index_col=0)
+    ratios = ratios.drop(index="MWh/t", errors="ignore")  # the unit row
+    ratios = ratios.apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    bands = ratios.reindex([b for b in HEAT_BANDS if b in ratios.index])
+    production = pd.read_csv(root / PRODUCTION, index_col=0)
+    production = production.apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    rows = []
+    for (country, process), ratio in bands.items():
+        if country not in production.index or process not in production.columns:
+            continue
+        kt = float(production.loc[country, process])
+        if kt <= 0:
+            continue
+        sector = INDUSTRY_SECTORS.get(process, OTHER_INDUSTRY)
+        for band, mwh_per_t in ratio.items():
+            twh = kt * 1e3 * float(mwh_per_t) / 1e6
+            if twh > 0:
+                rows.append((country, sector, band, twh))
+    table = (
+        pd.DataFrame(rows, columns=["country", "sector", "band", "twh"])
+        .groupby(["country", "sector", "band"], as_index=False)["twh"]
+        .sum()
+        .sort_values(["country", "sector", "band"])
+    )
+    table["twh"] = table["twh"].round(4)
+    table.to_csv(out / "industry_heat_demand.csv", index=False)
+    per_band = table.groupby("band")["twh"].sum()
+    de = table[table["country"] == "DE"].groupby("band")["twh"].sum()
+    log.info(
+        "industry heat: %d rows, %d countries; all countries %s TWh; DE %s TWh",
+        len(table),
+        table["country"].nunique(),
+        {b: round(float(per_band.get(b, 0.0)), 1) for b in HEAT_BANDS},
+        {b: round(float(de.get(b, 0.0)), 1) for b in HEAT_BANDS},
+    )
+
+
 JOBS = (
     Job(
         "dh_areas_map",
@@ -491,6 +575,13 @@ JOBS = (
         ("eea_ghg_inventory", "ghg_emissions"),
         ("emission_history.csv",),
         build_emissions,
+    ),
+    Job(
+        "industry_heat_demand",
+        ("jrc_idees",),
+        ("industry_heat_demand.csv",),
+        build_industry_heat,
+        targets=(RATIOS, PRODUCTION),
     ),
 )
 
@@ -564,15 +655,17 @@ def precompute(root: Path, out_root: Path, cores: int, only: set[str]) -> None:
     if not pending:
         return
     raw: dict[str, Path] = {}
+    targets: set[str] = set()
     for job, _, _ in pending:
+        targets.update(job.targets)
         for name in job.derived_from:
             source, version = versions[name]
-            raw[name] = root / (
-                EUROSTAT
-                if name == "eurostat_balances"
-                else _raw_path(name, source, version)
-            )
-    _retrieve(root, sorted({str(p.relative_to(root)) for p in raw.values()}), cores)
+            if name == "eurostat_balances":
+                raw[name] = root / EUROSTAT
+            elif name in RAW_FILES:
+                raw[name] = root / _raw_path(name, source, version)
+    targets.update(str(p.relative_to(root)) for p in raw.values())
+    _retrieve(root, sorted(targets), cores)
     for job, version, folder in pending:
         with tempfile.TemporaryDirectory(dir=out_root) as tmp:
             staged = Path(tmp)

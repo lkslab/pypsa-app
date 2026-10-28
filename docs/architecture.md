@@ -474,6 +474,7 @@ Input sources: charts of the files a run reads, not of the networks it writes.
 - `grid.py`: The grid a run starts from: the lines, DC links and substations of its base network, and the model bus each substation folds into.
 - `heat.py`: District heating areas and the rock temperature at depth, from the app's dataset store.
 - `industry.py`: Today's industrial sites, from the app's dataset store.
+- `industry_heat.py`: Today's industrial heat demand by temperature band, from the app's dataset store.
 - `netcdf.py`: One reader at a time for a run's netCDF files.
 - `osm.py`: The map context of a window from OpenStreetMap: coast and water, forest, built-up land, rivers, roads, rail, borders and towns.
 - `plant_fleet.py`: The existing capacity by fuel: the plant map's companion in numbers.

@@ -16,17 +16,22 @@ the database.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from pypsa_app.backend.referee.specs import settled_entries
+from pypsa_app.backend.services.charts.board import fingerprint
 from pypsa_app.backend.services.charts.catalogue import PLOTS
+from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.inputs.catalogue import INPUT_PLOTS
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from pypsa_app.backend.schemas.boards import PlotFamily, ScopeKind
+    from pypsa_app.backend.schemas.charts import ChartDefinition
     from pypsa_app.backend.schemas.turn import Stage
     from pypsa_app.backend.services.agent.figures.gate import Mode
 
@@ -75,26 +80,29 @@ FIRST_LOOK_SLUGS: Final[frozenset[str]] = frozenset(
 )
 
 # A topic card's `plots[].id` to the catalogue slugs that stand for it. The
-# spatial cards (`network_map`, `flow_map`) have no catalogue plot yet;
-# `capacity_mix` is read through the annual energy flows until a capacity
-# plot exists.
+# `flow_map` card has no catalogue plot yet.
 TOPIC_PLOT_SLUGS: Final[Mapping[str, tuple[str, ...]]] = {
     # Before a network exists the existing fleet stands in for its mix.
-    "capacity_mix": ("02-annual-energy-flows", "i07-capacity-by-fuel"),
+    "capacity_mix": (
+        "14-capacity-by-region",
+        "02-annual-energy-flows",
+        "i07-capacity-by-fuel",
+    ),
     "compare_system_cost": ("06-cost-treemap",),
     "dispatch_weeks": ("04-energy-balance-week", "12-storage-dispatch"),
     "price_duration": ("09-price-duration-curve",),
     "price_heatmap": ("09-price-duration-curve",),
     "marginal_prices": ("07-commodity-prices", "10-price-by-region"),
-    "region_map": ("10-price-by-region",),
+    "region_map": ("14-capacity-by-region", "10-price-by-region"),
     # Before a network exists the grid it starts from stands in for its map.
-    "network_map": ("i06-transmission-grid",),
+    "network_map": ("14-capacity-by-region", "i06-transmission-grid"),
     "flow_map": (),
     "industrial_sites": ("i11-industrial-sites",),
     "district_heating_areas": ("i12-district-heating-areas",),
     "geothermal_temperature": ("i13-geothermal-temperature",),
     "emission_history": ("i14-emission-history",),
     "energy_balance": ("i15-final-energy-use",),
+    "industry_heat_demand": ("i17-industry-heat-by-temperature-band",),
     # A run's own costs once its network exists, technology-data's before.
     "technology_costs": ("11-technology-assumptions", "i16-technology-costs"),
 }
@@ -117,6 +125,7 @@ PLOT_SPEC_KEYS: Final[Mapping[str, tuple[str, ...]]] = {
     "11-technology-assumptions": ("assumptions",),
     "12-storage-dispatch": _TIME_AXIS_KEYS,
     "13-generator-dispatch": _TIME_AXIS_KEYS,
+    "14-capacity-by-region": (*_HORIZON_KEYS, "spatial_resolution"),
     # every input map frames the study's countries
     **{plot.slug: ("countries",) for plot in INPUT_PLOTS},
     # the cost table is the first horizon's; countries play no part
@@ -152,6 +161,18 @@ class CandidateInput:
     cached: bool = False
     """The chart cache holds the row's definition for this record version;
     the caller reads the cache key, this module only carries the flag."""
+    definition: ChartDefinition | None = None
+    """The row's definition, what a topic's pin is merged over."""
+
+
+@dataclass(frozen=True)
+class TopicPin:
+    """A topic card's plot entry that fixes part of the plot's query: the
+    same plot id may be listed several times with different pins, and each
+    pin is a candidate of its own."""
+
+    plot_id: str
+    query: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -173,17 +194,66 @@ class Candidate:
     cached: bool
     family: PlotFamily = "results"
     scope_kind: ScopeKind = "network"
+    query: Mapping[str, Any] | None = None
+    """The query fields a topic's pin fixes, merged over the row's definition
+    when the candidate fires; None for the row as it stands."""
 
 
-def topic_slugs(topic_plot_ids: Iterable[str]) -> list[str]:
+logger = logging.getLogger(__name__)
+
+
+def _plot_id(entry: str | TopicPin) -> str:
+    return entry if isinstance(entry, str) else entry.plot_id
+
+
+def topic_slugs(topic_plot_ids: Iterable[str | TopicPin]) -> list[str]:
     """The catalogue slugs a topic card's plot ids resolve to, in card order,
     each once; unknown ids resolve to nothing."""
     slugs: list[str] = []
-    for plot_id in topic_plot_ids:
-        for slug in TOPIC_PLOT_SLUGS.get(plot_id, ()):
+    for entry in topic_plot_ids:
+        for slug in TOPIC_PLOT_SLUGS.get(_plot_id(entry), ()):
             if slug not in slugs:
                 slugs.append(slug)
     return slugs
+
+
+def topic_pins(
+    topic_plot_ids: Iterable[str | TopicPin],
+) -> dict[str, list[Mapping[str, Any]]]:
+    """Per catalogue slug the queries the topic pins on it, in card order; a
+    slug the card lists only unpinned is absent."""
+    pins: dict[str, list[Mapping[str, Any]]] = {}
+    for entry in topic_plot_ids:
+        if not isinstance(entry, TopicPin):
+            continue
+        for slug in TOPIC_PLOT_SLUGS.get(entry.plot_id, ()):
+            pins.setdefault(slug, []).append(entry.query)
+    return pins
+
+
+def pinned_fingerprint(entry: CandidateInput, query: Mapping[str, Any]) -> str | None:
+    """The fingerprint of `entry`'s definition with `query` merged over it,
+    None when the row has no definition or the pin does not parse."""
+    if entry.definition is None:
+        return None
+    definition = entry.definition
+    try:
+        pinned = parse_definition(
+            definition.source,
+            definition.form,
+            {**definition.query, **query},
+            definition.networks,
+            definition.facet,
+        )
+    except (ChartRenderError, ValueError):
+        logger.warning(
+            "figure ranker: the topic's pin %r on %s does not parse",
+            dict(query),
+            entry.slug,
+            exc_info=True,
+        )
+        return None
+    return fingerprint(pinned)
 
 
 def prior(slug: str, topic_order: Mapping[str, int]) -> float:
@@ -235,7 +305,7 @@ def build_candidates(  # noqa: PLR0913
     board_fingerprints: set[str],
     board_slugs_older: set[str],
     topic: str | None,
-    topic_plot_ids: Sequence[str],
+    topic_plot_ids: Sequence[str | TopicPin],
     stage: Stage,
     specs_text: str | None,
     networks: Sequence[str] | None,
@@ -253,7 +323,10 @@ def build_candidates(  # noqa: PLR0913
     (drawable ones only). The topic card's plots (`topic_plot_ids`, ignored
     without a `topic`) lead in card order, then the first-look sets, then the
     rest in catalogue order (results before inputs); the scopes keep their
-    input order within a plot. `cap` keeps the highest.
+    input order within a plot. A plot the topic pins (`TopicPin` entries) is
+    one candidate per pin, its query fixed and its fingerprint the pinned
+    definition's, and not a candidate as the row stands. `cap` keeps the
+    highest.
     """
     if networks is None and mode == "turn":
         networks = _turn_networks(inputs)
@@ -261,6 +334,7 @@ def build_candidates(  # noqa: PLR0913
     topic_order = (
         {slug: i for i, slug in enumerate(topic_slugs(topic_plot_ids))} if topic else {}
     )
+    pins = topic_pins(topic_plot_ids) if topic else {}
     settled = settled_entries(specs_text) if specs_text else None
     scope_order = {e.scope_id: i for i, e in reversed(list(enumerate(inputs)))}
 
@@ -269,19 +343,27 @@ def build_candidates(  # noqa: PLR0913
             return with_inputs
         return kept is None or entry.scope_id in kept
 
-    rows: list[CandidateInput] = [
-        entry
+    def variants(
+        entry: CandidateInput,
+    ) -> list[tuple[CandidateInput, Mapping[str, Any] | None, str | None]]:
+        if entry.slug not in pins:
+            return [(entry, None, entry.fingerprint)]
+        pinned = [(entry, q, pinned_fingerprint(entry, q)) for q in pins[entry.slug]]
+        return [(e, q, fp) for e, q, fp in pinned if fp is not None]
+
+    rows = [
+        (entry, query, fp)
         for entry in inputs
-        if entry.solved
-        and wanted(entry)
-        and not (entry.fingerprint and entry.fingerprint in board_fingerprints)
+        if entry.solved and wanted(entry)
+        for entry, query, fp in variants(entry)
+        if not (fp and fp in board_fingerprints)
     ]
     rows.sort(
-        key=lambda e: (
-            -prior(e.slug, topic_order),
-            topic_order.get(e.slug, len(topic_order)),
-            _CATALOGUE_ORDER.get(e.slug, 1000),
-            scope_order[e.scope_id],
+        key=lambda r: (
+            -prior(r[0].slug, topic_order),
+            topic_order.get(r[0].slug, len(topic_order)),
+            _CATALOGUE_ORDER.get(r[0].slug, 1000),
+            scope_order[r[0].scope_id],
         )
     )
     return [
@@ -292,7 +374,7 @@ def build_candidates(  # noqa: PLR0913
             scope_id=entry.scope_id,
             scope_name=entry.scope_name,
             role=entry.role,
-            fingerprint=entry.fingerprint,
+            fingerprint=fp,
             alias=f"f{i}",
             prior=prior(entry.slug, topic_order),
             novelty=NOVELTY_OLDER if entry.slug in board_slugs_older else 1.0,
@@ -303,8 +385,9 @@ def build_candidates(  # noqa: PLR0913
             cached=entry.cached,
             family=entry.family,
             scope_kind=entry.scope_kind,
+            query=query,
         )
-        for i, entry in enumerate(rows[:cap], start=1)
+        for i, (entry, query, fp) in enumerate(rows[:cap], start=1)
     ]
 
 

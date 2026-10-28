@@ -15,10 +15,15 @@ import pytest
 from pypsa_app.backend.schemas.charts import (
     EmissionHistoryQuery,
     EnergyBalanceQuery,
+    IndustryHeatQuery,
     ResourceMapQuery,
 )
 from pypsa_app.backend.services.charts.definition import parse_definition
-from pypsa_app.backend.services.charts.inputs import emission_history, energy_balance
+from pypsa_app.backend.services.charts.inputs import (
+    emission_history,
+    energy_balance,
+    industry_heat,
+)
 from pypsa_app.backend.services.charts.inputs.catalogue import (
     INPUT_SOURCES,
     input_definition,
@@ -29,7 +34,12 @@ from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import default_title
 from tests.helpers.rundata import FIXTURE
 from tests.helpers.settings import settings_override
-from tests.helpers.storedata import BALANCE_ROWS, DH_AREAS, write_demo_store
+from tests.helpers.storedata import (
+    BALANCE_ROWS,
+    DH_AREAS,
+    INDUSTRY_HEAT_ROWS,
+    write_demo_store,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -256,6 +266,45 @@ def test_balance_names_switzerland_outside_eurostat() -> None:
     assert any("CH: the model reads the Swiss BFE" in n for n in spec["notes"])
 
 
+# --- industrial heat bands ----------------------------------------------------
+
+
+def _heat(**query: Any) -> dict[str, Any]:
+    return industry_heat.SOURCE.render(
+        "bar", IndustryHeatQuery(**query), Path()
+    ).model_dump()
+
+
+def test_heat_bands_in_temperature_order_stacked_by_sector() -> None:
+    spec = _heat(window={"countries": ["DE"]})
+    assert spec["option"]["xAxis"]["data"] == [
+        "below 100 °C",
+        "100 to 200 °C",
+        "200 to 500 °C",
+        "above 500 °C",
+    ]
+    series = {s["name"]: s["data"] for s in spec["option"]["series"]}
+    assert list(series) == ["Cement and lime", "Chemicals", "Food and drink"]
+    expected = sum(r[3] for r in INDUSTRY_HEAT_ROWS if r[0] == "DE")
+    drawn = sum(v for d in series.values() for v in d if isinstance(v, (int, float)))
+    assert drawn == pytest.approx(expected)
+    assert (
+        spec["notes"][0]
+        == f"DE: {expected:,.0f} TWh of process heat a year at today's production"
+    )
+    assert any("81% of it above 100 °C" in n for n in spec["notes"])
+    assert spec["encoding"] == {"x": "band", "series": "sector", "time": False}
+    assert spec["carriers"]["Chemicals"]["color"] == "#1f9a7a"
+
+
+def test_heat_bands_by_country_and_a_country_the_table_lacks() -> None:
+    spec = _heat(window={"countries": ["DE", "FR", "CH"]}, by="country")
+    assert {s["name"] for s in spec["option"]["series"]} == {"Germany", "France"}
+    assert any("no industrial production figure for CH" in n for n in spec["notes"])
+    with pytest.raises(ChartRenderError, match="no figure for CH"):
+        _heat(window={"countries": ["CH"]})
+
+
 # --- catalogue, titles, tokens ---------------------------------------------
 
 
@@ -280,6 +329,12 @@ def test_balance_names_switzerland_outside_eurostat() -> None:
             "energy_balance",
             "bar",
             "Final energy use by sector",
+        ),
+        (
+            "i17-industry-heat-by-temperature-band",
+            "industry_heat",
+            "bar",
+            "Industrial heat demand by temperature band",
         ),
     ],
 )
@@ -311,5 +366,9 @@ def test_the_chart_sources_parse_as_definitions() -> None:
         "energy_balance", "bar", {"by": "country", "year": 2024}, []
     )
     assert default_title(definition) == "Final energy use by country"
+    heat = parse_definition("industry_heat", "bar", {"by": "country"}, [])
+    assert (
+        default_title(heat) == "Industrial heat demand by temperature band, by country"
+    )
     co2 = parse_definition("emission_history", "area", {"gas": "co2"}, [])
     assert default_title(co2) == "CO2 emissions since 1990"

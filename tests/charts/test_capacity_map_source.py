@@ -254,6 +254,52 @@ def test_a_hub_without_a_power_bus_is_no_place(tmp_path: Path) -> None:
     assert any("without a power bus" in note for note in spec["notes"])
 
 
+def test_sectors_asked_slice_the_converters_within_a_site(tmp_path: Path) -> None:
+    record = write(_colocated(), tmp_path)
+    spec = draw(record, metric="installed_capacity", sector=["all"])
+    # the boiler at DE0 and the OCGT at DE1 convert within their site and are
+    # sliced at their input rating; the gas bus's supply counts as fuel
+    assert pies(spec) == {
+        "DE0": {"wind": 10.0, "gas": 4.0, "gas boiler": 2.0},
+        "DE1": {"wind": 3.0, "OCGT": 2.0},
+    }
+    assert any("every sector" in note for note in spec["notes"])
+    heat = draw(record, metric="installed_capacity", sector=["Heat"])
+    assert pies(heat) == {"DE0": {"gas boiler": 2.0}}
+    assert any("Heat sector" in note for note in heat["notes"])
+    with pytest.raises(ChartRenderError, match="no sector 'Plumbing'"):
+        draw(record, sector=["Plumbing"])
+
+
+def test_a_pipeline_of_a_sector_asked_for_is_a_branch(tmp_path: Path) -> None:
+    n = _colocated()
+    n.add("Carrier", ["gas pipeline"])
+    n.add("Bus", "EU gas", carrier="gas", x=-5.5, y=46.0, location="EU")
+    n.add(
+        "Link", "pipe", bus0="EU gas", bus1="DE0 gas", carrier="gas pipeline", p_nom=9.0
+    )
+    record = write(n, tmp_path)
+    assert not strokes(draw(record, metric="installed_capacity"), "gridLink")
+    [pipe] = strokes(
+        draw(record, metric="installed_capacity", sector=["all"]), "gridLink"
+    )
+    assert sorted(pipe["coords"]) == [[-5.5, 46.0], [10.0, 50.0]]
+    # the power sector alone draws no gas pipeline
+    assert not strokes(
+        draw(record, metric="installed_capacity", sector=["Power"]), "gridLink"
+    )
+
+
+def test_expanded_capacity_is_what_the_solve_added(
+    stats_fixtures: FixtureStore,
+) -> None:
+    optimal = pies(render(stats_fixtures, "ac_dc_meshed", metric="optimal_capacity"))
+    expanded = pies(render(stats_fixtures, "ac_dc_meshed", metric="expanded_capacity"))
+    for site, slices in expanded.items():
+        for carrier, value in slices.items():
+            assert 0 < value <= optimal[site][carrier] + 1e-9
+
+
 def test_two_locations_at_one_point_are_one_site(tmp_path: Path) -> None:
     n = _colocated()
     n.buses.loc["DE0 heat", ["x", "y", "location"]] = (10.0, 50.0, "DE0 heat site")

@@ -33,4 +33,5 @@ def candidate_input(row: LedgerRow) -> CandidateInput:
         version=row.version,
         family=row.plot.family,
         scope_kind=row.scope.kind,
+        definition=row.definition,
     )

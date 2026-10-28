@@ -136,7 +136,7 @@ class _Scripted:
 def test_labels_load_into_a_spec(labels_file: Path) -> None:
     spec = load_spec(labels_file)
     assert spec.turns == 4
-    assert len(spec.rows) == 13
+    assert len(spec.rows) == 14
     assert spec.labels[f"networks/opt.record#{TREEMAP}"] == Label(
         ideal=2, window=(2, 3)
     )

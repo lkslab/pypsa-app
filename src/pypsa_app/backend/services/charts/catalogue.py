@@ -278,6 +278,18 @@ def _price_map_applies(profile: RecordProfile) -> str | None:
     )
 
 
+def _capacity_map_applies(profile: RecordProfile) -> str | None:
+    return _first(_solved(profile), ONE_TOTAL if profile.multi_period else None)
+
+
+def _capacity_map_definition(profile: RecordProfile, network: str) -> ChartDefinition:
+    """Every sector's capacity for a sector-coupled model (its converters
+    included), the plain map for a model of one sector."""
+    sectors = {profile.bus_sector(b.name) for b in profile.bus_carriers}
+    query = {"sector": ["all"]} if len(sectors) >= 2 else {}  # noqa: PLR2004
+    return parse_definition("capacity_map", "capacity_map", query, [network])
+
+
 def _not_built(_: RecordProfile) -> str | None:
     return NOT_BUILT
 
@@ -537,5 +549,17 @@ PLOTS: Final[tuple[Plot, ...]] = (
         "generator",
         _generator_applies,
         _plain("dispatch", "generator"),
+    ),
+    Plot(
+        14,
+        "14-capacity-by-region",
+        "Capacity by region",
+        "How much of each technology stands in each model region, every sector "
+        "of the model: where the wind and solar, the heat pumps, boilers and "
+        "electrolysers are built.",
+        "capacity_map",
+        "capacity_map",
+        _capacity_map_applies,
+        _capacity_map_definition,
     ),
 )
