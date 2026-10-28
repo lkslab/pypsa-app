@@ -139,12 +139,12 @@ the tab can also show its instructions (its `agents/<name>.md`, `mode: nested`) 
   `failed_jobs`, inspection, a dry-run-validated config fix, over `exec_tools.py`'s impls; never
   dispatches.
 - `results_analyst.py` (`analyse_results`): resolves each scenario's network to its record
-  (`get_scenarios`, the run status plus `list_networks`), renders each of the four Results
-  charts from a chart source (`create_chart` over `POST /charts/render`, the same engine the
-  report page draws from), reads the numbers behind them with `network_statistics`
-  (`workdir_actions.network_statistics`, `n.statistics` by name with an app-side `resample`, capped),
-  and returns each chart's `::chart{...}` directive with a `headline`/`gist` pair the dispatching
-  agent offers for the Project report.
+  (`get_scenarios`, the run status plus `list_networks`; a pathway's other horizons are the
+  run's solved records beside it), reads the headline numbers with `network_statistics`
+  (`workdir_actions.network_statistics`, `n.statistics` by name with an app-side `resample`, capped)
+  and `query_network`, and returns them with the settlement's findings and a plain summary. It
+  draws no chart: a landed network's figures are its Results board, seeded by
+  `tasks/figure_seed.py`, and a run's comparisons its compare board.
 - `runner.py` (`compile_bundle`): the only writer of `bundle.yaml`, iteration 1 at pre-bundle and
   every later iteration, a diagnostician fix or a user's refinement or sensitivity; it reads
   `specs.yaml`, the topic, carrier and method cards the specs names, writes through the artifact

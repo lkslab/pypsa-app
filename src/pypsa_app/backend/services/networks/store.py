@@ -107,11 +107,17 @@ def _display_name(stamp: ConversionStamp | None, path: str) -> str:
 def _role(
     stamp: ConversionStamp | None, path: str
 ) -> Literal["scenario", "intermediate"] | None:
-    """A run's record is a scenario network when the run named it (its name
-    differs from the file's), else an intermediate; no run, no role."""
+    """A run's record is a scenario network when the run named it (a
+    scenario's own name, or a pathway horizon's file name), else an
+    intermediate; no run, no role. A record stamped before the stamp said
+    who named it counts as named when its name differs from the file's."""
     if stamp is None or not stamp.run_id:
         return None
-    named = bool(stamp.name) and stamp.name != PurePosixPath(path).stem
+    named = (
+        bool(stamp.name) and stamp.name != PurePosixPath(path).stem
+        if stamp.named is None
+        else stamp.named
+    )
     return "scenario" if named else "intermediate"
 
 

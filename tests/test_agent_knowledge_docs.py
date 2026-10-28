@@ -356,8 +356,6 @@ def test_subagents_index_names_each_with_its_tools() -> None:
         "name": "results_analyst",
         "tools": [
             "get_scenarios",
-            "list_chart_sources",
-            "create_chart",
             "network_statistics",
             "query_network",
         ],
@@ -378,21 +376,19 @@ def test_a_subagents_instructions_are_its_own_text() -> None:
 
 def test_a_subagents_tools_index_and_one_definition_render_as_documents() -> None:
     index = _doc("subagents/results_analyst/tools")
-    one = _doc("subagents/results_analyst/tools/create_chart")
+    one = _doc("subagents/results_analyst/tools/network_statistics")
 
     assert index.kind == "tools"
     assert index.source == "src/pypsa_app/backend/agent/results_analyst.py"
     assert [row["name"] for row in yaml.safe_load(index.content)] == [
         "get_scenarios",
-        "list_chart_sources",
-        "create_chart",
         "network_statistics",
         "query_network",
     ]
-    assert one.path == "subagents/results_analyst/tools/create_chart"
+    assert one.path == "subagents/results_analyst/tools/network_statistics"
     body = yaml.safe_load(one.content)
-    assert body["name"] == "create_chart"
-    assert "source" in body["parameters"]["properties"]
+    assert body["name"] == "network_statistics"
+    assert "specs" in body["parameters"]["properties"]
 
 
 @pytest.mark.parametrize(
@@ -428,8 +424,6 @@ def test_session_subagents_list_the_analyst_with_its_tools() -> None:
     )
     assert [t.name for t in summaries[3].tools] == [
         "get_scenarios",
-        "list_chart_sources",
-        "create_chart",
         "network_statistics",
         "query_network",
     ]

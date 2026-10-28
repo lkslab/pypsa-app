@@ -36,8 +36,10 @@ import copy
 import hashlib
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 import yaml
@@ -1369,16 +1371,14 @@ def _manifest_scenarios(
     return results
 
 
-def scenario_network_names(db: Session, run: Run) -> dict[str, str]:
-    """Each scenario's name keyed by the workdir path of its solved network,
-    the first `solved` verify path its manifest entry declares (a bundle's own
-    verify networks lead the profile's, so a method's variant network wins
-    over the base solve it builds on). Empty for any run that is not a
-    bundle run or whose manifest cannot be read.
-
-    The conversion lists those records under the scenario's name, so a study's
-    networks read as its scenarios wherever the app names them.
-    """
+def scenario_solved_paths(db: Session, run: Run) -> dict[str, list[str]]:
+    """Each scenario's `solved` verify paths (workdir-relative, in the order
+    its manifest entry declares them), keyed by scenario name. Two paths with
+    one file name are one network twice over (a bundle's own verify networks
+    lead the profile's, so a method's variant `solved.nc` comes before the
+    base solve it builds on): the first is kept, the rest left out. Scenarios
+    without one are left out; empty for any run that is not a bundle run or
+    whose manifest cannot be read."""
     if run.kind != "bundle" or run.configfile is None:
         return {}
     key = bundle_run_key(run.configfile)
@@ -1388,20 +1388,57 @@ def scenario_network_names(db: Session, run: Run) -> dict[str, str]:
     if isinstance(resolved, Verdict):
         return {}
     _project, _session_id, manifest = resolved
-    names: dict[str, str] = {}
+    solved: dict[str, list[str]] = {}
     for entry in _scenario_entries(manifest):
         name = str(entry.get("name") or DEFAULT_SCENARIO)
-        solved = next(
-            (
-                str(v.get("path", ""))
-                for v in entry.get("verify") or []
-                if isinstance(v, dict) and v.get("stage") == "solved"
-            ),
-            None,
-        )
-        if solved and solved not in names:
-            names[solved] = name
+        by_stem: dict[str, str] = {}
+        for v in entry.get("verify") or []:
+            if not isinstance(v, dict) or v.get("stage") != "solved":
+                continue
+            path = str(v.get("path") or "")
+            if path:
+                by_stem.setdefault(PurePosixPath(path).stem, path)
+        if by_stem and name not in solved:
+            solved[name] = list(by_stem.values())
+    return solved
+
+
+def scenario_network_names(db: Session, run: Run) -> dict[str, str]:
+    """The name of each solved network a run's scenarios declare, keyed by
+    its workdir path. A scenario with one solved path lends it its own name
+    (a study's variants read as its scenarios wherever the app names them);
+    a scenario with several (a pathway's horizons) names each after its file
+    (`solved_2030`), or `<scenario> <year>` when the run has other scenarios
+    too, so two scenarios' horizons never share a name. A path two scenarios
+    declare keeps the first scenario's name.
+
+    The conversion stamps those records with these names, which makes each of
+    them a scenario network of the run (`NetworkEntry.role`).
+    """
+    solved = scenario_solved_paths(db, run)
+    names: dict[str, str] = {}
+    for name, paths in solved.items():
+        for path in paths:
+            if path in names:
+                continue
+            names[path] = (
+                name if len(paths) == 1 else _horizon_name(name, path, len(solved))
+            )
     return names
+
+
+_HORIZON_YEAR = re.compile(r"(?<!\d)(20\d\d)(?!\d)")
+
+
+def _horizon_name(scenario: str, path: str, scenarios: int) -> str:
+    """What one horizon of a pathway is called: its file's stem when the run
+    has the one scenario, else the scenario and the year the stem names (the
+    stem itself when it names none)."""
+    stem = PurePosixPath(path).stem
+    if scenarios == 1:
+        return stem
+    years = _HORIZON_YEAR.findall(stem)
+    return f"{scenario} {years[-1]}" if years else f"{scenario} {stem}"
 
 
 def bundle_run_submission(db: Session, run: Run) -> BundleRunSubmission | None:

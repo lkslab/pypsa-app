@@ -204,6 +204,11 @@ class ConversionStamp(BaseModel):
     source_size: int | None = None
     source_mtime_ns: int | None = None
     run_id: str | None = None
+    # Whether `name` was given by the run that wrote the source (a scenario's
+    # name, a pathway horizon's file name) rather than read off the network:
+    # what makes a run's record one of its scenario networks. None on a
+    # record stamped before the field existed.
+    named: bool | None = None
     rename_note: str | None = None
     # The ISO 4217 code the record's costs are in, the producing workflow's;
     # none for an upload, or a record converted before stamps carried one.
@@ -408,6 +413,7 @@ def convert_to_record(  # noqa: PLR0913
     stamp = ConversionStamp(
         format=RECORD_FORMAT,
         name=name or _own_name(n.name) or Path(display_name).stem,
+        named=name is not None,
         origin=origin,
         source_path=source_path,
         source_size=stat.st_size,

@@ -1,17 +1,17 @@
-"""The results analyst: a nested agent that reads a settled scenario set and charts it.
+"""The results analyst: a nested agent that reads a settled scenario set's numbers.
 
-The consultant never reads a solved network or draws a result chart
-itself. It hands the settled submission's run id to the analyst, which
-reads where each scenario's network landed (its record, what the chart
-sources read), renders each results chart from a chart source
-(`create_chart`: the app extracts the numbers and lays the chart out),
-reads the numbers behind them with `network_statistics`, and returns the
-charts, each with a headline and a gist, and the headline numbers. The
-consultant relays the numbers and offers the charts for the Project report.
+The consultant never reads a solved network itself. It hands the settled
+submission's run id to the analyst, which reads where each scenario's
+network landed (its record; a pathway's horizons are the run's solved
+records beside it), computes the headline numbers with
+`network_statistics` and `query_network`, and returns them with the
+settlement's findings and a plain summary. It draws nothing: a landed
+network's figures are its Results board, seeded by the app, and a run's
+comparisons its compare board; the consultant relays the numbers and says
+where the figures are.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
-tool call forwarded to the outer stream tagged "results_analyst". Each
-rendered chart also goes out as a live `chart` chip.
+tool call forwarded to the outer stream tagged "results_analyst".
 """
 
 from dataclasses import dataclass, field
@@ -24,10 +24,6 @@ from pydantic_ai.usage import RunUsage
 
 from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.artifact_tools import SPECS_HEADING, read_specs
-from pypsa_app.backend.agent.chart_tools import (
-    create_chart_impl,
-    list_chart_sources_impl,
-)
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.subagent import run_nested
@@ -43,39 +39,20 @@ _RESULTS_METHOD = TREE.nested("results_analyst").body
 
 RESULTS_INSTRUCTIONS = _RESULTS_METHOD
 
-# get_scenarios, a sources listing, then per chart a render with a retry,
-# four charts, a statistics call per headline number and a free-form
-# fig-extra to spare.
+# get_scenarios, then a statistics call per headline number with a retry
+# each, a query per emissions cap, and the brief.
 RESULTS_REQUEST_LIMIT = TREE.nested("results_analyst").request_limit
 
 # A run's network file converts to a record next to it (`kernel.workdir`).
 _RECORD_SUFFIX = ".record"
 
 
-class ResultFigure(BaseModel):
-    """One rendered results chart and the anchor it belongs at."""
-
-    # fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks, or
-    # fig-extra for a chart the user asked for after the series.
-    anchor: str
-    # The `::chart{...}` line that embeds the chart, as create_chart returned it.
-    directive: str
-    title: str = ""
-    caption: str = ""
-    # What the Project report shows above the chart: the finding in plain words, and
-    # the clause with the number behind it.
-    headline: str = ""
-    gist: str = ""
-    numbers: dict[str, Any] = Field(default_factory=dict)
-
-
 class ResultsBrief(BaseModel):
-    """A settled set's charts and numbers, for the consultant's Results."""
+    """A settled set's numbers and findings, for the consultant to relay."""
 
     run_id: str
     primary_scenario: str
     scenarios: list[str] = Field(default_factory=list)
-    figures: list[ResultFigure] = Field(default_factory=list)
     headline_numbers: dict[str, Any] = Field(default_factory=dict)
     gaps: list[str] = Field(default_factory=list)
     plain_summary: str
@@ -94,9 +71,13 @@ class ScenarioInSet(BaseModel):
     verdict: str | None = None
     # The network file the run wrote, checkout-relative.
     network_path: str | None = None
-    # Its record, what create_chart and network_statistics read; None until
+    # Its record, what network_statistics and query_network read; None until
     # the app has converted the file.
     record_path: str | None = None
+    # Every ready solved record of the scenario, `record_path` first: a
+    # pathway's planning horizons sit beside the picked one in the run's
+    # output folder. Empty while the picked record is not ready.
+    record_paths: list[str] = Field(default_factory=list)
     # The settlement's warn and fail lines on this scenario, "code: msg":
     # a cap that did not bind, a change that did not land, a scenario
     # solved like the reference.
@@ -116,7 +97,8 @@ class ResultsDeps:
 
     @property
     def record_paths(self) -> list[str]:
-        return [s.record_path for s in self.scenarios.values() if s.record_path]
+        """Every ready record of the set, scenario by scenario, horizons in turn."""
+        return [p for s in self.scenarios.values() for p in s.record_paths]
 
 
 results_agent: Agent[ResultsDeps, ResultsBrief | ResultsFailure] = Agent(
@@ -136,7 +118,8 @@ def record_path_for(network_path: str) -> str:
 @effects.tool(results_agent, touches=frozenset())
 async def get_scenarios(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
     """Every scenario of the set with its verdict and its network's record
-    path (what create_chart and network_statistics take), and which one is
+    path (what network_statistics and query_network take; a pathway lists one
+    record per planning horizon under record_paths), and which one is
     primary. Call it first."""
     deps = ctx.deps
     status = await get_run_status_impl(deps.turn, deps.run_id)
@@ -152,15 +135,25 @@ async def get_scenarios(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
     ready = {
         str(raw.get("path")) for raw in listed if raw.get("state", "ready") == "ready"
     }
+    # The run's other solved records: a pathway's horizons, beside the pick.
+    run_solved = sorted(
+        str(raw.get("path"))
+        for raw in listed
+        if str(raw.get("run_id") or "") == str(deps.run_id)
+        and raw.get("solved")
+        and str(raw.get("path")) in ready
+    )
     not_ready: list[str] = []
     for raw in status.get("scenarios") or []:
         network_path = raw.get("network_path")
         record = record_path_for(network_path) if network_path else None
+        ready_record = record if record in ready else None
         entry = ScenarioInSet(
             name=str(raw.get("name") or "study"),
             verdict=raw.get("verdict"),
             network_path=network_path,
-            record_path=record if record in ready else None,
+            record_path=ready_record,
+            record_paths=_horizons(ready_record, run_solved),
             findings=[
                 f"{f.get('code')}: {f.get('msg')}"
                 for f in raw.get("findings") or []
@@ -186,56 +179,16 @@ async def get_scenarios(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
     }
 
 
-@effects.tool(results_agent, touches=frozenset())
-async def list_chart_sources(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
-    """Every chart source: its description, the forms it draws (how many
-    networks each takes, whether it needs a time axis) and its query schema.
-    Read a source's query_schema before filling create_chart's query."""
-    return await list_chart_sources_impl(ctx.deps.turn)
-
-
-@effects.tool(results_agent, touches=frozenset(), retries=2)
-async def create_chart(  # noqa: PLR0913, PLR0917 the model passes keywords
-    ctx: RunContext[ResultsDeps],
-    source: str,
-    networks: list[str],
-    name: str,
-    title: str,
-    caption: str = "",
-    query: dict[str, Any] | None = None,
-    form: str | None = None,
-    facet: str | None = None,
-) -> dict[str, Any]:
-    """Render one results chart from a source and store nothing: the
-    result's `directive` is the whole chart.
-
-    `source` is one of list_chart_sources; `networks` the scenarios' record
-    paths from get_scenarios, in scenario order; `query` the source's
-    parameters (a statistics metric and its options); `form` the visual
-    form (the source's own when omitted); `facet` "network" to split a
-    statistics chart into one panel per scenario. `name` is the anchor
-    (fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks or
-    fig-extra), `title` the chart's heading, `caption` one line naming the
-    scenario(s) and the quantity. Returns the `::chart{...}` directive, the
-    title and a lint (the encoding resolved, series_count, notes); a refusal
-    names what to change. Calling again under the same anchor replaces the
-    earlier chart.
-    """
-    deps = ctx.deps
-    if not deps.scenarios:
-        return {"error": _CALL_GET_SCENARIOS}
-    unknown = [p for p in networks if p not in deps.record_paths]
-    if unknown:
-        return {
-            "error": f"{', '.join(unknown)} is not a ready record of this set; "
-            "use the record paths get_scenarios lists"
-        }
-    result = await create_chart_impl(
-        deps.turn, source, networks, query=query, form=form, facet=facet
-    )
-    if "error" in result:
-        return result
-    return {**result, "anchor": name, "caption": caption, "heading": title}
+def _horizons(record: str | None, run_solved: list[str]) -> list[str]:
+    """A scenario's ready records: its picked one first, then the run's other
+    solved records in the same folder (a pathway's planning horizons)."""
+    if record is None:
+        return []
+    folder = PurePosixPath(record).parent
+    beside = [
+        p for p in run_solved if p != record and PurePosixPath(p).parent == folder
+    ]
+    return [record, *beside]
 
 
 # The most networks one statistics call takes (`MAX_AGENT_STATISTICS_NETWORKS`).
@@ -248,8 +201,8 @@ async def network_statistics(
     specs: list[dict[str, Any]],
     network_paths: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Compute pypsa statistics over the scenarios' records, the numbers
-    behind a chart and the headline numbers.
+    """Compute pypsa statistics over the scenarios' records: the headline
+    numbers.
 
     `specs` are `{"key", "statistic", "parameters", "resample", "drop",
     "groups"}` entries: statistic one of installed_capacity,
@@ -300,26 +253,23 @@ async def run_results_analyst(
     *,
     run_id: str,
     primary: str | None = None,
-    request: str | None = None,
     usage: RunUsage,
     parent_id: str | None = None,
 ) -> ResultsBrief | ResultsFailure:
-    """Chart one settled set's results, returning the brief or why not."""
+    """Read one settled set's numbers, returning the brief or why not."""
     if not run_id:
         return ResultsFailure(error="no run id given")
     lines = [
         f"Settled set: run {run_id}, every scenario in one run",
         f"Primary scenario: {primary or 'the reference, the first of the set'}",
     ]
-    if request:
-        lines.append(f"Request: {request.strip()}")
     specs = await read_specs(deps, reader="results analyst")
     lines.append("")
     lines.append(SPECS_HEADING)
     lines.append(
         specs
         if specs is not None
-        else "no specs readable; chart optimised capacity and say so in gaps"
+        else "no specs readable; report optimised capacity and say so in gaps"
     )
     return await run_nested(
         results_agent,

@@ -17,6 +17,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.kernel.workdir import record_rel_for
+from pypsa_app.backend.services.agent.bundle import scenario_solved_paths
 from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.networks.store import optional_network
 
@@ -34,8 +35,9 @@ HANDOVER_LINE = (
 ANALYSE_LINE = (
     "Call analyse_results({run_id}) now, unasked: relay its [WARN] lines first "
     "(a case solved like the reference, a slack cap: results, never softened), "
-    "then the headline numbers scenario against scenario, and say the charts "
-    "are in the chat."
+    "then the headline numbers scenario against scenario, and say in one "
+    "sentence that each network's figures are on its Results tab and the "
+    "scenarios' comparisons on the run's Results tab."
 )
 UNSOLVED_LINE = "Scenarios without a solved network: {names}; the study stays open."
 RECORD_MISSING_LINE = (
@@ -74,17 +76,25 @@ def complete_study(db: Session, run: Run, settled: SettledBundleRun) -> str | No
     if unsolved:
         return UNSOLVED_LINE.format(names=", ".join(unsolved))
 
+    # Every solved network the scenarios declare (a pathway's horizons too),
+    # the settlement's own pick first; each must be a record in the project.
+    declared = scenario_solved_paths(db, run)
     names: list[str] = []
     for result in settlement.results:
-        record_rel = record_rel_for(result.network_path or "")
-        if optional_network(session.project, record_rel) is None:
-            logger.warning(
-                "Study handover: no record for run %s output",
-                run.id,
-                extra={"run_id": str(run.id), "path": record_rel},
-            )
-            return RECORD_MISSING_LINE.format(path=record_rel)
-        names.append(f"{result.name}: {record_rel}")
+        picked = result.network_path or ""
+        others = (p for p in declared.get(result.name, []) if p != picked)
+        records: list[str] = []
+        for path in (picked, *others):
+            record_rel = record_rel_for(path)
+            if optional_network(session.project, record_rel) is None:
+                logger.warning(
+                    "Study handover: no record for run %s output",
+                    run.id,
+                    extra={"run_id": str(run.id), "path": record_rel},
+                )
+                return RECORD_MISSING_LINE.format(path=record_rel)
+            records.append(record_rel)
+        names.append(f"{result.name}: {', '.join(records)}")
 
     close_study(db, run)
     db.commit()

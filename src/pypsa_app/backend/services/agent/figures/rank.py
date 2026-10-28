@@ -20,6 +20,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.referee.specs import settled_entries
+from pypsa_app.backend.schemas.boards import BoardScope
 from pypsa_app.backend.schemas.decision import NoulAnswer
 from pypsa_app.backend.services.agent.figures.candidates import build_candidates
 from pypsa_app.backend.services.agent.figures.choices import chosen, read_choices
@@ -44,6 +45,7 @@ from pypsa_app.backend.services.charts.board import (
     BoardItem,
     add_entries,
     item_from_row,
+    list_board,
 )
 
 if TYPE_CHECKING:
@@ -392,6 +394,26 @@ def commit_plan(plan: Plan, *, suppress_ref: bool = False) -> Committed:
             db.refresh(entry)
             db.expunge(entry)
         return committed
+
+
+def landed_boards(
+    project_id: UUID, networks: Sequence[str], run_ids: Sequence[str]
+) -> dict[tuple[str, str], list[UUID]]:
+    """The entries on the boards a finished run landed: each of `networks`'
+    Results board and each run's compare board, keyed by `(kind, id)`, in
+    board order; a board still empty (its seed not through yet) is left out.
+    What the turn announcing the run tells the client to open."""
+    scopes = [
+        *(BoardScope(kind="network", id=path) for path in networks),
+        *(BoardScope(kind="compare", id=run_id) for run_id in run_ids),
+    ]
+    with new_session() as db:
+        project = _project(db, project_id)
+        boards = {
+            (scope.kind, scope.id): [e.id for e in list_board(db, project, scope)]
+            for scope in scopes
+        }
+    return {scope: ids for scope, ids in boards.items() if ids}
 
 
 async def rank_and_commit(

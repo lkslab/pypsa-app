@@ -19,10 +19,16 @@ from pypsa_app.backend.services.agent.figures.gate import GateConstants
 from pypsa_app.backend.services.agent.figures.questions import SCALE
 from pypsa_app.backend.services.agent.figures.rank import (
     RankRequest,
+    landed_boards,
     plan_figures,
     rank_and_commit,
 )
-from pypsa_app.backend.services.charts.board import list_board
+from pypsa_app.backend.services.charts.board import (
+    add_entries,
+    item_from_row,
+    list_board,
+)
+from pypsa_app.backend.services.charts.ledger import resolve_row
 from tests.helpers.networks import (
     add_record_network,
     dispatch_network,
@@ -397,3 +403,23 @@ async def test_the_model_picks_the_family_of_a_planned_runs_cost_chart(
     decision = engine_db.get(FigureDecision, committed.decision_id)
     assert decision is not None
     assert decision.gate["params"][asked]["choice"] == "industry_steam"
+
+
+# the boards a finished run landed
+
+
+def test_landed_boards_list_the_filled_boards_and_leave_empty_ones_out(
+    engine_db: Session, project: Project, path: str
+) -> None:
+    """The turn announcing a finished run tells the client which of the
+    landed boards hold entries: a seeded network board with its entry ids,
+    never a board still empty (a compare board whose seed is not through)."""
+    item = item_from_row(
+        project, resolve_row(project, f"{path}#02-annual-energy-flows")
+    )  # type: ignore[arg-type]
+    (entry,) = add_entries(engine_db, project, [item], origin="seeded", message_id=None)
+
+    landed = landed_boards(project.id, [path, "networks/none.record"], ["run-1"])
+
+    assert landed == {("network", path): [entry.id]}
+    assert landed_boards(project.id, [], ["run-1"]) == {}

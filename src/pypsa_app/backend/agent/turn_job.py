@@ -31,8 +31,10 @@ from pypsa_app.backend.schemas.turn_events import (
     TextDeltaEvent,
 )
 from pypsa_app.backend.services.agent.figures.rank import (
+    Committed,
     Plan,
     commit_plan,
+    landed_boards,
     plan_figures,
 )
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
@@ -190,41 +192,70 @@ async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
         sink.put(Compacted(text))
 
 
-async def _figures(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
-    """Commit the figure plan that began at turn start and put, before the sink
-    finishes, a `board` event per board that gained entries (either tier) and
-    the chart-ref part the ref tier fired. A late plan is dropped; nothing
-    here fails the turn."""
+async def _committed_figures(turn: TurnInput, run: _Run) -> Committed | None:
+    """The figure plan that began at turn start, committed; None when there
+    was none, it came late or failed. The ref tier is held back on a turn
+    that drew with `show_plots` (its cards are the chart's) and on the turn
+    announcing a finished run: that turn's figures are the boards the run
+    landed, which the client opens on the `board` events, with no card."""
     if run.figures is None:
-        return
+        return None
     try:
         plan = await asyncio.wait_for(run.figures, FIGURES_TIMEOUT)
     except TimeoutError:
         logger.warning(
             "Figure plan late, skipped", extra={"session_id": str(turn.session_id)}
         )
-        return
+        return None
     except Exception:
         logger.warning(
             "Figure plan failed, skipped",
             extra={"session_id": str(turn.session_id)},
             exc_info=True,
         )
-        return
+        return None
+    suppress_ref = "show_plots" in run.tool_names or bool(turn.event_run_ids)
     try:
-        committed = await asyncio.to_thread(
-            commit_plan, plan, suppress_ref="show_plots" in run.tool_names
-        )
+        return await asyncio.to_thread(commit_plan, plan, suppress_ref=suppress_ref)
     except Exception:
         logger.warning(
             "Figure commit failed, skipped",
             extra={"session_id": str(turn.session_id)},
             exc_info=True,
         )
-        return
+        return None
+
+
+async def _landed_boards(turn: TurnInput) -> "dict[tuple[str, str], list[uuid.UUID]]":
+    """On the turn announcing a finished run, the boards it landed that hold
+    entries already (the seeds are background tasks: a board still empty is
+    the client's board watch to catch up on); empty otherwise."""
+    if not turn.event_run_ids:
+        return {}
+    try:
+        return await asyncio.to_thread(
+            landed_boards, turn.project_id, turn.event_networks, turn.event_run_ids
+        )
+    except Exception:
+        logger.warning(
+            "Landed boards not read, skipped",
+            extra={"session_id": str(turn.session_id)},
+            exc_info=True,
+        )
+        return {}
+
+
+async def _figures(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
+    """Commit the figure plan that began at turn start and put, before the sink
+    finishes, a `board` event per board that gained entries (either tier) or
+    that a finished run landed, and the chart-ref part the ref tier fired.
+    A late plan is dropped; nothing here fails the turn."""
+    committed = await _committed_figures(turn, run)
     boards: dict[tuple[str, str], list[uuid.UUID]] = {}
-    for entry in committed.entries:
+    for entry in committed.entries if committed is not None else []:
         boards.setdefault((entry.scope_kind, entry.scope_id), []).append(entry.id)
+    for scope, entry_ids in (await _landed_boards(turn)).items():
+        boards.setdefault(scope, entry_ids)
     for (scope_kind, scope_id), entry_ids in boards.items():
         sink.put(
             BoardEvent(
@@ -234,7 +265,7 @@ async def _figures(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
                 entry_ids=entry_ids,
             )
         )
-    if committed.ref is None:
+    if committed is None or committed.ref is None:
         return
     ref = committed.ref
     for part in chart_ref_parts(

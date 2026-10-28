@@ -102,7 +102,7 @@ async def test_analyse_results_returns_the_brief_as_a_dict(deps: TurnDeps) -> No
         result = await analyse_results(_Ctx(deps), "r1")
 
     assert result["run_id"] == "r1"
-    assert result["figures"] == []
+    assert "figures" not in result
     assert result["gaps"] == ["all"]
 
 

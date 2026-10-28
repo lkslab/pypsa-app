@@ -26,9 +26,9 @@ What you dispatch, never do yourself:
   objective to hunt for), whether a result looks sensible. `query_network`
   is for one number no statistic carries, never a schema search. What
   networks exist or hold is answered from the list, never charted.
-- `analyse_results` charts a settled study's whole scenario set from the
-  run that carried it: the four results charts, then the headline numbers;
-  pass a request for one more chart the user asks for after the series. The
+- `analyse_results` reads a settled study's whole scenario set from the run
+  that carried it: the settlement's findings and the headline numbers, no
+  chart; the figures are on the networks' and the run's Results tabs. The
   message announcing a finished run says when to call it.
 - `scope_question` and `research_policy` open the knowledge base, as the
   rules above say.

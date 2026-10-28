@@ -69,6 +69,7 @@ from pypsa_app.backend.services.agent.bundle import (
     preview_submission,
     read_manifest,
     scenario_network_names,
+    scenario_solved_paths,
     settle_bundle_run,
     stage_bundle,
     submit_bundle,
@@ -2339,8 +2340,9 @@ def test_scenario_network_names_label_each_scenarios_solved_network(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     """The conversion lists a scenario's solved network under the scenario's
-    name: the first `solved` verify path of each manifest entry, so a
-    method's own variant network (listed first) wins over the base solve."""
+    name. Two solved paths with one file name are one network twice over
+    (a method's own variant, listed first, and the base solve it builds on):
+    the first is the scenario's, the other stays unnamed."""
     user, project, session = _system_session(db, tmp_path)
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
     _write_manifest(
@@ -2358,10 +2360,56 @@ def test_scenario_network_names_label_each_scenarios_solved_network(
         },
     )
 
+    assert scenario_solved_paths(db, run) == {
+        "hourly-90": ["results/h90/cfe/solved.nc"]
+    }
     assert scenario_network_names(db, run) == {"results/h90/cfe/solved.nc": "hourly-90"}
 
     run.kind = "workflow"
     assert scenario_network_names(db, run) == {}
+
+
+def test_a_pathways_horizons_are_named_after_their_files(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """One scenario with several solved networks (planning horizons) names
+    each after its file; with a second scenario, after the scenario and the
+    year, so two pathways' horizons never share a name."""
+    user, project, session = _system_session(db, tmp_path)
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    horizons = [
+        {"stage": "solved", "path": "results/study/networks/solved_2030.nc"},
+        {"stage": "solved", "path": "results/study/networks/solved_2040.nc"},
+    ]
+    _write_manifest(project, session.id, run, verify=horizons)
+
+    assert scenario_network_names(db, run) == {
+        "results/study/networks/solved_2030.nc": "solved_2030",
+        "results/study/networks/solved_2040.nc": "solved_2040",
+    }
+
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[],
+        scenarios={
+            "study": horizons,
+            "high-gas": [
+                {"stage": "solved", "path": "results/hg/networks/solved_2030.nc"},
+                {"stage": "solved", "path": "results/hg/networks/solved_2040.nc"},
+            ],
+            "reference": [{"stage": "solved", "path": "results/ref/solved.nc"}],
+        },
+    )
+
+    assert scenario_network_names(db, run) == {
+        "results/study/networks/solved_2030.nc": "study 2030",
+        "results/study/networks/solved_2040.nc": "study 2040",
+        "results/hg/networks/solved_2030.nc": "high-gas 2030",
+        "results/hg/networks/solved_2040.nc": "high-gas 2040",
+        "results/ref/solved.nc": "reference",
+    }
 
 
 def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(

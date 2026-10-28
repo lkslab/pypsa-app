@@ -35,28 +35,22 @@ async def analyse_results(
     ctx: RunContext[TurnDeps],
     run_id: str,
     primary: str | None = None,
-    request: str | None = None,
 ) -> dict[str, Any]:
-    """Chart a settled scenario set's results and read its headline numbers.
+    """Read a settled scenario set's headline numbers and findings.
 
     A nested analyst reads each scenario's solved network from the one run
-    that carried the set, computes the numbers with pypsa and attaches the
-    four results charts (the result chart, which is the scenario comparison
-    across the set when there is more than one scenario, the optimised
-    fleet, the energy flows, the dispatch), each under its anchor name.
-    Returns the figures, each with its id, caption, headline and gist ready
-    for `edit_report`, headline_numbers, gaps, and a plain_summary. The
-    charts show in the chat as they attach; tell the user the headline
-    numbers plainly, scenario against scenario, and offer the figures for
-    the Project report.
+    that carried the set (a pathway's planning horizons each) and computes
+    the numbers with pypsa. Returns headline_numbers, the settlement's
+    findings, gaps and a plain_summary; it draws no chart. The figures are
+    on the boards: each network's Results tab and the run's Results tab.
+    Tell the user the headline numbers plainly, scenario against scenario,
+    and say in a sentence where the figures are.
 
     Args:
         run_id: The settled submission's run id, from the resume message.
         primary: The scenario the question is about when it is not the
-            reference, by name; the single-scenario charts read it.
-            Defaults to the reference, the first of the set.
-        request: A chart the user asked for after the series, in words;
-            the analyst draws that one instead of the four.
+            reference, by name. Defaults to the reference, the first of
+            the set.
     """
     if ctx.deps.model is None:
         return {"error": _NO_MODEL}
@@ -64,7 +58,6 @@ async def analyse_results(
         ctx.deps,
         run_id=run_id,
         primary=primary,
-        request=request,
         usage=ctx.usage,
         parent_id=ctx.tool_call_id,
     )

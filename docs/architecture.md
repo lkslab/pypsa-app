@@ -183,9 +183,9 @@ The assistant loop for pypsa-app.
 - `project_tools.py`: The project floor: networks, the workflow clone, files.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `prompt.py`: The instruction text a turn hands the model, composed from the context tree.
-- `question_tools.py`: The consultant's question card: `ask_user` puts one scoping question in the chat as a typed card the client renders (lkslab/pypsa-app, the interview widgets designed 2026-10-12) and ends the turn waiting for the answer.
+- `question_tools.py`: The consultant's question cards: `ask_user` puts one scoping question in the chat as a typed card the client renders (lkslab/pypsa-app, the interview widgets designed 2026-10-12); a turn may put up to `MAX_CARDS` of them, a batch the user answers together.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
-- `results_analyst.py`: The results analyst: a nested agent that reads a settled scenario set and charts it.
+- `results_analyst.py`: The results analyst: a nested agent that reads a settled scenario set's numbers.
 - `run_tools.py`: The post-oracle results analysis, a nested `results_analyst` dispatch.
 - `runner.py`: The Runner: a nested agent that writes bundle.yaml, the recipe a submission runs.
 - `runner_tools.py`: The compile_bundle tool: the consultant's one way to get bundle.yaml written.
@@ -400,6 +400,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 The figure ranker's pure core: which result charts to show unasked, and when.
 
 - `candidates.py`: Layer 0: the deterministic prior over the figures a decision can show. Pure.
+- `choices.py`: The query fields a paradigm-2 plot leaves to the decision model.
 - `compare_seed.py`: A run's first Compare board: a fixed set of comparisons, no ranker.
 - `context.py`: The database reader of the ranker: everything a decision needs, read once into plain values for the pure core (lkslab/pypsa-app#495).
 - `digest.py`: Layer 1's state: the digest the figure questions are asked over. Pure.
@@ -436,6 +437,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `sectors.py`: The sector a bus carrier belongs to, read off its name, and the sector order.
 - `source.py`: The protocol every chart source satisfies.
 - `spec.py`: The rendered chart's engine constants, error and frame conversion.
+- `technology_table.py`: The technology table: technology-data rows sorted into the families the technology cost chart compares, with each row's input carrier, the rules from a network's carriers to rows, and the unit typos read past.
 - `titles.py`: A chart's default title, derived from its definition.
 
 ### src/pypsa_app/backend/services/charts/compilers
@@ -465,9 +467,12 @@ Input sources: charts of the files a run reads, not of the networks it writes.
 
 - `catalogue.py`: The input plot catalogue: the figures of what a run starts from that the app can always draw, from its dataset store and no run (lkslab/pypsa-app#496).
 - `cells.py`: Weather-cell rasters of a run: the capacity factor and the land open to a technology, one value per 0.3° cutout cell inside a window.
+- `emission_history.py`: The greenhouse gas emissions since 1990: the history a target is measured against.
+- `energy_balance.py`: The final energy use by sector and carrier: what the countries consume today.
 - `files.py`: Which run files each input layer reads, resolved inside the project workdir.
 - `forest.py`: The bundled forest mask: forests for a map context whose tiles have none.
 - `grid.py`: The grid a run starts from: the lines, DC links and substations of its base network, and the model bus each substation folds into.
+- `heat.py`: District heating areas and the rock temperature at depth, from the app's dataset store.
 - `industry.py`: Today's industrial sites, from the app's dataset store.
 - `netcdf.py`: One reader at a time for a run's netCDF files.
 - `osm.py`: The map context of a window from OpenStreetMap: coast and water, forest, built-up land, rivers, roads, rail, borders and towns.
@@ -477,6 +482,7 @@ Input sources: charts of the files a run reads, not of the networks it writes.
 - `raster.py`: The eligibility grid of a run as an image pinned to a lon/lat window.
 - `resource_map.py`: The resource map: one input layer of a run drawn over its map context.
 - `shapes.py`: A run's shapes fitted to a map window: its countries, its model regions.
+- `technology_assumptions.py`: The technology costs before any network: what technology-data says the technologies of one family cost, read from the app's dataset store.
 - `windows.py`: Windows and ground for the input maps that need no run.
 
 ### src/pypsa_app/backend/services/charts/sources
@@ -496,6 +502,7 @@ Sources: one module per chart source, each exposing a `SOURCE` instance.
 - `price_map.py`: The `price_map` source: a network's electricity price per site on a map.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
 - `statistics.py`: The `statistics` source: any statistics query, drawn as one of six forms.
+- `technology_costs.py`: The `technology_costs` source: what technology-data says a few comparable technologies of one network cost.
 
 ### src/pypsa_app/backend/services/datasets
 

@@ -225,9 +225,10 @@ class NetworkEntry(BaseModel):
     converting or failed and has no record yet.
 
     `role` places a run's record among the run's outputs: a `scenario` network
-    is one the run named after its scenario (the solved network of a bundle
-    run's scenario), an `intermediate` one keeps its file's name (the base
-    solve a scenario builds on). Unset on a network no run produced.
+    is one the run named (a scenario's solved network after the scenario, a
+    pathway's horizons after their files), an `intermediate` one the run left
+    unnamed (the base solve a scenario builds on). Unset on a network no run
+    produced.
     """
 
     path: str

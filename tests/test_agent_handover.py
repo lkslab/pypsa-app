@@ -157,6 +157,40 @@ def test_a_passed_submission_with_its_record_closes_the_study(
     assert "study" not in session.skills
 
 
+@pytest.mark.usefixtures("app", "clean_asserts")
+def test_a_pathways_handover_names_every_horizons_record(
+    db: Session, tmp_path: Path, nc_file: Path, sample_network: pypsa.Network
+) -> None:
+    """A scenario solved over several horizons hands every horizon's record
+    over, the settlement's pick first, each under the name the run stamped."""
+    later = "results/networks/solved_2040.nc"
+    _user, project, session, run = _study_session(
+        db, tmp_path, nc_file, sample_network, stage="solved", path=SOLVED
+    )
+    dest = project_dir(project) / later
+    shutil.copyfile(nc_file, dest)
+    rel_later = record_rel_for(later)
+    add_record_network(project, rel_later, sample_network)
+    stamp_record(project, rel_later, name="solved_2040", run_id=run.id)
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[
+            {"stage": "solved", "path": SOLVED},
+            {"stage": "solved", "path": later},
+        ],
+    )
+
+    settled = settle_bundle_run(db, run)
+    line = complete_study(db, run, settled)
+
+    rel = record_rel_for(SOLVED)
+    assert line == HANDOVER_LINE.format(names=f"study: {rel}, {rel_later}")
+    db.refresh(session)
+    assert "study" not in session.skills
+
+
 @pytest.mark.usefixtures("clean_asserts")
 def test_the_resume_turn_after_a_handover_runs_without_the_study_skill(
     app: FastAPI,

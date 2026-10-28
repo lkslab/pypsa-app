@@ -369,6 +369,7 @@ def stamp_record(
             name=name,
             origin="converted",
             run_id=str(run_id) if run_id else None,
+            named=run_id is not None,
         ),
     )
 

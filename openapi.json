@@ -4710,7 +4710,7 @@
     "type": "object"
    },
    "NetworkEntry": {
-    "description": "One network in a project's listing.\n\n`path` is the record path, or the source file's path while the network is\nconverting or failed and has no record yet.\n\n`role` places a run's record among the run's outputs: a `scenario` network\nis one the run named after its scenario (the solved network of a bundle\nrun's scenario), an `intermediate` one keeps its file's name (the base\nsolve a scenario builds on). Unset on a network no run produced.",
+    "description": "One network in a project's listing.\n\n`path` is the record path, or the source file's path while the network is\nconverting or failed and has no record yet.\n\n`role` places a run's record among the run's outputs: a `scenario` network\nis one the run named (a scenario's solved network after the scenario, a\npathway's horizons after their files), an `intermediate` one the run left\nunnamed (the base solve a scenario builds on). Unset on a network no run\nproduced.",
     "properties": {
      "error": {
       "anyOf": [

@@ -122,10 +122,7 @@ def tool_result(part: ToolReturnPart | RetryPromptPart) -> ToolResultEvent:
 
 
 def ref_part(name: str | None, content: object) -> NewPart | None:
-    """The chip part a tool result adds to the message, if any.
-
-    A nested agent's own `create_chart` counts too, so its chart shows live.
-    """
+    """The chip part a tool result adds to the message, if any."""
     if not isinstance(content, dict):
         return None
     if name == "create_chart" and "directive" in content:

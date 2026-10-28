@@ -1,7 +1,7 @@
-"""The results analyst: finds the set's records, renders the charts, returns numbers.
+"""The results analyst: finds the set's records and returns their numbers.
 
-The analyst's model is scripted; the run view, the network listing, the chart
-render and the specs read are the stubbed services the tools call.
+The analyst's model is scripted; the run view, the network listing, the
+statistics and the specs read are the stubbed services the tools call.
 """
 
 import asyncio
@@ -17,7 +17,6 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from pypsa_app.backend.agent import chart_tools
 from pypsa_app.backend.agent.artifact_tools import SPECS_HEADING
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.events import TurnEvent
@@ -31,23 +30,16 @@ from pypsa_app.backend.agent.results_analyst import (
     run_results_analyst,
 )
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.schemas.agent import ChartPart
-from pypsa_app.backend.schemas.charts import (
-    ChartDefinition,
-    ChartLint,
-    ChartRenderRequest,
-    ChartRenderResponse,
-)
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import artifacts, turn_actions, workdir_actions
 from pypsa_app.backend.services.agent.artifacts import ArtifactNotFoundError
 from pypsa_app.backend.services.agent.results import (
     AgentNetworkListed,
+    AgentNetworkStatisticsResponse,
     AgentRunStatusResponse,
 )
-from pypsa_app.backend.services.agent.turn_sink import NewPart
 from runner.percall.models import ExecConfig
-from tests.helpers.agent import deps_for, of
+from tests.helpers.agent import deps_for
 from tests.helpers.agent_services import Stub, stub_service
 
 RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
@@ -128,8 +120,11 @@ def _mock_status(
     )
 
 
-def _mock_listing(monkeypatch: pytest.MonkeyPatch, names: list[str]) -> Stub:
-    """The records the app converted the run's network files into."""
+def _mock_listing(
+    monkeypatch: pytest.MonkeyPatch, names: list[str], paths: list[str] = ()
+) -> Stub:
+    """The records the app converted the run's network files into: each
+    scenario's by name, plus any other record `paths` of the run."""
     return stub_service(
         monkeypatch,
         workdir_actions,
@@ -142,52 +137,25 @@ def _mock_listing(monkeypatch: pytest.MonkeyPatch, names: list[str]) -> Stub:
                 run_id=uuid.UUID(RUN_ID),
             )
             for name in names
+        ]
+        + [
+            AgentNetworkListed(
+                path=path, name=Path(path).stem, solved=True, run_id=uuid.UUID(RUN_ID)
+            )
+            for path in paths
         ],
     )
 
 
-def _rendered(request: ChartRenderRequest) -> ChartRenderResponse:
-    networks = "[" + ", ".join(f'"{p}"' for p in request.networks) + "]"
-    return ChartRenderResponse.model_construct(
-        definition=ChartDefinition(
-            source=request.source,
-            form=request.form,
-            query=request.query,
-            networks=request.networks,
-            facet=request.facet,
-        ),
-        spec={"option": {"series": []}},
-        networks=[],
-        directive=f"::chart{{source=\"{request.source}\" networks='{networks}'}}",
-        title="Chart",
-        lint=ChartLint(
-            x=None,
-            series=None,
-            series_count=2,
-            points=0,
-            unit=None,
-            notes=[],
-            facet=request.facet,
-            panels=1,
+def _mock_statistics(monkeypatch: pytest.MonkeyPatch) -> Stub:
+    return stub_service(
+        monkeypatch,
+        workdir_actions,
+        "network_statistics",
+        returns=AgentNetworkStatisticsResponse(
+            results={"cost": {"ok": {"index": ["reference"], "data": [[91.2]]}}}
         ),
     )
-
-
-def _mock_render(monkeypatch: pytest.MonkeyPatch, *, refuse: bool = False) -> Stub:
-    stub = Stub()
-
-    def render(*args: object, **kwargs: object) -> ChartRenderResponse:
-        stub.calls.append((args, kwargs))
-        if refuse:
-            raise DomainError(
-                "facet: add network to split the scenarios", status_code=422
-            )
-        request = args[1]
-        assert isinstance(request, ChartRenderRequest)
-        return _rendered(request)
-
-    monkeypatch.setattr(chart_tools, "render_chart_response", render)
-    return stub
 
 
 @pytest.fixture
@@ -237,44 +205,33 @@ def _drain(deps: TurnDeps) -> list[TurnEvent]:
     return events
 
 
-def _chips(deps: TurnDeps) -> list[ChartPart]:
-    """The chart chips the analyst's renders add to the message."""
-    return [e.part for e in of(_drain(deps), NewPart) if isinstance(e.part, ChartPart)]
-
-
 REFERENCE_RECORD = record_path_for(_network_path("reference"))
 TIGHT_RECORD = record_path_for(_network_path("tight-cap"))
 
 
-async def test_finds_the_records_charts_and_returns_the_brief(
+async def test_finds_the_records_reads_the_numbers_and_returns_the_brief(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mock_status(monkeypatch, [("reference", True), ("tight-cap", True)])
     _mock_listing(monkeypatch, ["reference", "tight-cap"])
     _mock_specs(monkeypatch)
-    render = _mock_render(monkeypatch)
+    statistics = _mock_statistics(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         if len(messages) == 1:
             return _call("get_scenarios")
-        if _last_part(messages, "create_chart", ToolReturnPart) is None:
+        if _last_part(messages, "network_statistics", ToolReturnPart) is None:
             seen["scenarios"] = _last_part(
                 messages, "get_scenarios", ToolReturnPart
             ).content
             return _call(
-                "create_chart",
-                source="statistics",
-                form="bar",
-                facet="network",
-                networks=[REFERENCE_RECORD, TIGHT_RECORD],
-                query={"metric": "optimal_capacity", "groupby": ["carrier"]},
-                name="fig-result",
-                title="Offshore wind by scenario",
-                caption="reference and tight-cap: optimised capacity",
+                "network_statistics",
+                specs=[{"key": "cost", "statistic": "system_cost"}],
             )
-        seen["render"] = _last_part(messages, "create_chart", ToolReturnPart).content
-        rendered = seen["render"]
+        seen["numbers"] = _last_part(
+            messages, "network_statistics", ToolReturnPart
+        ).content
         return _final(
             info,
             "ResultsBrief",
@@ -282,17 +239,7 @@ async def test_finds_the_records_charts_and_returns_the_brief(
                 "run_id": RUN_ID,
                 "primary_scenario": "reference",
                 "scenarios": ["reference", "tight-cap"],
-                "figures": [
-                    {
-                        "anchor": "fig-result",
-                        "directive": rendered["directive"],
-                        "title": "Offshore wind by scenario",
-                        "caption": "reference and tight-cap: optimised capacity",
-                        "headline": "Offshore wind barely moves",
-                        "gist": "91 GW against 95 GW",
-                    }
-                ],
-                "headline_numbers": {"onwind_gw": {"reference": 91.2}},
+                "headline_numbers": {"system_cost_bn": {"reference": 91.2}},
                 "gaps": [],
                 "plain_summary": "Two cases, close together.",
             },
@@ -304,6 +251,8 @@ async def test_finds_the_records_charts_and_returns_the_brief(
         )
 
     assert isinstance(outcome, ResultsBrief)
+    assert outcome.headline_numbers == {"system_cost_bn": {"reference": 91.2}}
+    assert "figures" not in outcome.model_dump()
     scenarios = seen["scenarios"]
     assert scenarios["primary"] == "reference"
     assert scenarios["reference"] == "reference"
@@ -311,41 +260,73 @@ async def test_finds_the_records_charts_and_returns_the_brief(
         REFERENCE_RECORD,
         TIGHT_RECORD,
     ]
+    assert [s["record_paths"] for s in scenarios["scenarios"]] == [
+        [REFERENCE_RECORD],
+        [TIGHT_RECORD],
+    ]
     assert scenarios["scenarios"][1]["findings"] == [
         "scenario-no-effect: solved like the reference"
     ]
     assert scenarios["not_ready"] == []
-    posted = render.calls[0][0][1]
-    assert posted.networks == [REFERENCE_RECORD, TIGHT_RECORD]
-    assert posted.facet == "network"
-    assert posted.project_id == deps.project_id
-    assert outcome.figures[0].anchor == "fig-result"
-    assert outcome.figures[0].directive.startswith('::chart{source="statistics"')
-    chips = _chips(deps)
-    assert [c.directive for c in chips] == [outcome.figures[0].directive]
-    assert chips[0].project_id == deps.project_id
-    assert "spec" not in chips[0].model_dump()
+    # the whole set in one statistics call, scenario order kept
+    assert statistics.calls[0][0][1] == [REFERENCE_RECORD, TIGHT_RECORD]
+    assert "cost" in seen["numbers"]["results"]
 
 
-async def test_a_render_before_get_scenarios_is_refused(
+async def test_a_pathways_horizons_are_the_scenarios_records(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's other solved records in the picked record's folder are the
+    scenario's planning horizons, listed after it; one elsewhere is not."""
+    later = "results/reference/networks/solved_2050.record"
+    _mock_status(monkeypatch, [("reference", True)])
+    _mock_listing(
+        monkeypatch, ["reference"], paths=[later, "results/other/solved.record"]
+    )
+    _mock_specs(monkeypatch)
+    statistics = _mock_statistics(monkeypatch)
+    seen: dict[str, object] = {}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return _call("get_scenarios")
+        if _last_part(messages, "network_statistics", ToolReturnPart) is None:
+            seen["scenarios"] = _last_part(
+                messages, "get_scenarios", ToolReturnPart
+            ).content
+            return _call(
+                "network_statistics",
+                specs=[{"key": "cost", "statistic": "system_cost"}],
+            )
+        return _final(info, "ResultsFailure", {"error": "stop"})
+
+    with results_agent.override(model=FunctionModel(model_fn)):
+        await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
+
+    (scenario,) = seen["scenarios"]["scenarios"]
+    assert scenario["record_path"] == REFERENCE_RECORD
+    assert scenario["record_paths"] == [REFERENCE_RECORD, later]
+    assert statistics.calls[0][0][1] == [REFERENCE_RECORD, later]
+
+
+async def test_statistics_before_get_scenarios_are_refused(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mock_status(monkeypatch, [("reference", True)])
     _mock_listing(monkeypatch, ["reference"])
     _mock_specs(monkeypatch)
-    render = _mock_render(monkeypatch)
+    statistics = _mock_statistics(monkeypatch)
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         if len(messages) == 1:
             return _call(
-                "create_chart",
-                source="capacity_map",
-                networks=[REFERENCE_RECORD],
-                name="fig-capacity-map",
-                title="Map",
+                "network_statistics",
+                specs=[{"key": "cost", "statistic": "system_cost"}],
             )
-        seen["refusal"] = _last_part(messages, "create_chart", ToolReturnPart).content
+        seen["refusal"] = _last_part(
+            messages, "network_statistics", ToolReturnPart
+        ).content
         return _final(info, "ResultsFailure", {"error": "stop"})
 
     with results_agent.override(model=FunctionModel(model_fn)):
@@ -354,69 +335,7 @@ async def test_a_render_before_get_scenarios_is_refused(
     assert seen["refusal"] == {
         "error": "Call get_scenarios first: the set's networks are not known."
     }
-    assert not render.called
-
-
-async def test_a_record_outside_the_set_is_refused_locally(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _mock_status(monkeypatch, [("reference", True)])
-    _mock_listing(monkeypatch, ["reference"])
-    _mock_specs(monkeypatch)
-    render = _mock_render(monkeypatch)
-    seen: dict[str, object] = {}
-
-    def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        if len(messages) == 1:
-            return _call("get_scenarios")
-        if _last_part(messages, "create_chart", ToolReturnPart) is None:
-            return _call(
-                "create_chart",
-                source="sankey",
-                networks=["elsewhere.record"],
-                name="fig-energy-flows",
-                title="Flows",
-            )
-        seen["refusal"] = _last_part(messages, "create_chart", ToolReturnPart).content
-        return _final(info, "ResultsFailure", {"error": "stop"})
-
-    with results_agent.override(model=FunctionModel(model_fn)):
-        await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
-
-    assert seen["refusal"]["error"].startswith("elsewhere.record is not a ready record")
-    assert not render.called
-
-
-async def test_a_refused_render_comes_back_as_an_error_to_fix(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _mock_status(monkeypatch, [("reference", True), ("tight-cap", True)])
-    _mock_listing(monkeypatch, ["reference", "tight-cap"])
-    _mock_specs(monkeypatch)
-    _mock_render(monkeypatch, refuse=True)
-    seen: dict[str, object] = {}
-
-    def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        if len(messages) == 1:
-            return _call("get_scenarios")
-        if _last_part(messages, "create_chart", ToolReturnPart) is None:
-            return _call(
-                "create_chart",
-                source="statistics",
-                form="bar",
-                networks=[REFERENCE_RECORD, TIGHT_RECORD],
-                query={"metric": "optimal_capacity"},
-                name="fig-result",
-                title="Capacity",
-            )
-        seen["error"] = _last_part(messages, "create_chart", ToolReturnPart).content
-        return _final(info, "ResultsFailure", {"error": "stop"})
-
-    with results_agent.override(model=FunctionModel(model_fn)):
-        await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
-
-    assert seen["error"] == {"error": "facet: add network to split the scenarios"}
-    assert _chips(deps) == []
+    assert not statistics.called
 
 
 async def test_a_scenario_without_a_record_is_reported(
@@ -497,14 +416,13 @@ async def test_the_request_and_the_specs_frame_the_analyst(
             deps,
             run_id=RUN_ID,
             primary="tight-cap",
-            request="prices over a week",
             usage=RunUsage(),
         )
 
     prompt = seen["prompt"]
     assert prompt.startswith(
         f"Settled set: run {RUN_ID}, every scenario in one run\n"
-        "Primary scenario: tight-cap\nRequest: prices over a week\n"
+        "Primary scenario: tight-cap\n"
     )
     assert SPECS_HEADING in prompt
     assert "offshore wind" in prompt
@@ -524,7 +442,7 @@ async def test_an_unreadable_specs_leaves_the_framing_out(
     with results_agent.override(model=FunctionModel(model_fn)):
         await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
-    tail = "no specs readable; chart optimised capacity and say so in gaps"
+    tail = "no specs readable; report optimised capacity and say so in gaps"
     assert seen["prompt"].endswith(f"{SPECS_HEADING}\n{tail}")
 
 
@@ -557,28 +475,31 @@ def test_the_analyst_is_registered_for_the_context_tab() -> None:
     assert "run_python" not in RESULTS_INSTRUCTIONS
 
 
-def test_the_instructions_name_the_anchors_and_their_sources() -> None:
+def test_the_instructions_name_the_numbers_tools_and_no_chart() -> None:
     text = RESULTS_INSTRUCTIONS
-    for anchor in [
-        "fig-result",
-        "fig-capacity-map",
-        "fig-energy-flows",
-        "fig-dispatch-weeks",
-        "fig-extra",
-    ]:
-        assert anchor in text
-    assert "stacked_bar" in text
-    assert "one stacked bar per" in text
-    # a year at snapshot resolution is never an area: the window or the step
-    assert '"window"' in text
-    assert '"step": "W"' in text
-    assert "capacity_map" in text
-    assert "sankey" in text
-    assert "energy_balance" in text
-    assert "create_chart" in text
     assert "network_statistics" in text
     assert "query_network" in text
-    assert "draw_figure" not in text
+    assert "record_paths" in text
+    assert "Results tab" in text
+    for gone in ["create_chart", "::chart", "fig-result", "draw_figure", "sankey"]:
+        assert gone not in text
+
+
+async def test_the_analyst_has_the_numbers_tools_only(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_status(monkeypatch, [("reference", True)])
+    _mock_specs(monkeypatch)
+    seen: dict[str, set[str]] = {}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        seen["tools"] = {t.name for t in info.function_tools}
+        return _final(info, "ResultsFailure", {"error": "stop"})
+
+    with results_agent.override(model=FunctionModel(model_fn)):
+        await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
+
+    assert seen["tools"] == {"get_scenarios", "network_statistics", "query_network"}
 
 
 def test_record_path_sits_next_to_the_network_file() -> None:

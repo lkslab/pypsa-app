@@ -822,6 +822,30 @@ def test_a_runs_record_carries_its_role(env, db: Session) -> None:
     assert by_path["results/base.record"]["role"] is None
 
 
+def test_a_pathways_horizons_are_scenario_networks(env, db: Session) -> None:
+    """A run that names its horizon networks after their files (`solved_2030`)
+    still makes them scenario networks: the name the run stamps decides the
+    role, not whether it differs from the file's."""
+    app, project, root = env
+    run = add_live_run(db, project, RunStatus.COMPLETED)
+    for year in (2030, 2040):
+        write_nc(tiny("solved"), root / "results" / "s" / f"solved_{year}.nc")
+
+    store.convert_due(
+        project,
+        run=run,
+        names={
+            "results/s/solved_2030.nc": "solved_2030",
+            "results/s/solved_2040.nc": "solved_2040",
+        },
+    )
+
+    by_path = listing(TestClient(app), project)
+    for year in (2030, 2040):
+        entry = by_path[f"results/s/solved_{year}.record"]
+        assert (entry["name"], entry["role"]) == (f"solved_{year}", "scenario")
+
+
 def test_a_non_dict_stamp_with_an_existing_source_is_not_swept(env) -> None:
     app, project, root = env
     write_nc(tiny(), root / "study.nc")

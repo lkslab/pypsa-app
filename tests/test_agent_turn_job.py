@@ -496,7 +496,7 @@ def _fake_ranker(
             )
         return Committed(
             entries=entries,
-            ref=None if not ref or empty else entry,  # type: ignore[arg-type]
+            ref=None if not ref or empty or suppress_ref else entry,  # type: ignore[arg-type]
             decision_id=_uuid.uuid4(),
         )
 
@@ -593,4 +593,63 @@ async def test_entries_on_two_scopes_put_one_board_event_each(
     assert [(b["scope_kind"], b["scope_id"], b["entry_ids"]) for b in boards] == [
         ("network", "networks/opt.record", [str(seen["entry_id"])]),
         ("planned", "s1", [str(seen["board_entry_id"])]),
+    ]
+
+
+# the turn announcing a finished run
+
+
+def _as_event_turn(db: Session, reply: AgentMessage, run_id: str) -> None:
+    """Make the reply's prompt row the event row a finished run delivers:
+    role `event`, a run-ref part naming the run."""
+    prompt = db.get(AgentMessage, reply.prompt_id)
+    assert prompt is not None
+    prompt.role = "event"
+    prompt.parts = {
+        "version": 1,
+        "parts": [
+            {"type": "text", "text": f"Run {run_id} finished with status completed."},
+            {"type": "run-ref", "run_id": run_id, "name": "Run 1"},
+        ],
+    }
+    db.commit()
+
+
+async def test_a_finished_runs_turn_announces_the_landed_boards_without_a_card(
+    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On the resume turn after a run, the ranker's ref tier is held back (no
+    chart-ref card) and the boards the run landed, seeded in the background,
+    are announced beside the ranker's own; a scope the ranker filled keeps
+    its own ids."""
+    import uuid as _uuid
+
+    seen = _fake_ranker(monkeypatch)
+    run_id = str(_uuid.uuid4())
+    landed_id = _uuid.uuid4()
+    asked: dict[str, Any] = {}
+
+    def fake_landed(project_id: Any, networks: Any, run_ids: Any) -> dict[Any, Any]:
+        asked["args"] = (networks, run_ids)
+        return {
+            ("network", "networks/opt.record"): [_uuid.uuid4()],
+            ("network", "networks/landed.record"): [landed_id],
+        }
+
+    monkeypatch.setattr(turn_job, "landed_boards", fake_landed)
+    reply = _enqueue(ready, "ignored")
+    _as_event_turn(ready, reply, run_id)
+
+    async with _worker(log):
+        row = await _settled(reply.id)
+
+    assert row.status == MessageStatus.COMPLETE
+    assert seen["suppress_ref"] is True
+    assert [p for p in row.parts["parts"] if p["type"] == "chart-ref"] == []
+    assert asked["args"] == ((), (run_id,))
+    frames = await log.read_after(reply.id, 0)
+    boards = [json.loads(f.data) for f in frames if f.event == "board"]
+    assert [(b["scope_kind"], b["scope_id"], b["entry_ids"]) for b in boards] == [
+        ("network", "networks/opt.record", [str(seen["entry_id"])]),
+        ("network", "networks/landed.record", [str(landed_id)]),
     ]
