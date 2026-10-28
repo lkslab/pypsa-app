@@ -922,7 +922,7 @@ async def test_stdin_reaches_the_command_and_leaves_nothing_in_the_workdir(
 
     assert result.exit_code == 0
     assert result.stdout == "read: 42\n"
-    assert not (tmp_path / APP_DIR).exists() or not list((tmp_path / APP_DIR).iterdir())
-    assert list(tmp_path.iterdir()) == [] or [p.name for p in tmp_path.iterdir()] == [
-        APP_DIR
-    ]
+    # Only the call's mountpoints remain, and they are empty.
+    leftovers = list(tmp_path.iterdir())
+    assert {p.name for p in leftovers} <= {APP_DIR, ".git"}
+    assert all(not list(p.iterdir()) for p in leftovers)

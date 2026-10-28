@@ -21,7 +21,9 @@ JobClass = Literal["tool", "dryrun", "install", "run"]
 class Call(BaseModel):
     """One command to run: argv in `cwd`, bounded by `timeout` and `output_cap`.
 
-    `stdin`, when set, is fed to the command's standard input.
+    `stdin`, when set, is fed to the command's standard input. `drop_past_cap`
+    stops yielding stdout once `output_cap` bytes have gone out, while the
+    command still runs to its exit code.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -32,6 +34,7 @@ class Call(BaseModel):
     output_cap: int
     job: JobClass = "tool"
     stdin: str | None = None
+    drop_past_cap: bool = False
     policy: MountPolicy = MountPolicy()
 
 
@@ -50,7 +53,8 @@ async def collect(executor: "Executor", call: Call) -> ExecResult:
     kept = bytearray()
     capped = False
     result: ExecResult | None = None
-    async for item in executor.stream(call):
+    # Dropped at the source, since a flood of short lines outlasts the timeout.
+    async for item in executor.stream(call.model_copy(update={"drop_past_cap": True})):
         if isinstance(item, ExecResult):
             result = item
         elif not capped:

@@ -541,3 +541,26 @@ async def test_an_unsupported_call_raises_before_anything_boots(
 
     assert fake_sdk.create_calls == []
     _assert_clean(started_host)
+
+
+async def test_drop_past_cap_stops_lines_but_keeps_the_exit_code(
+    runtime: MicroVMRuntime, fake_sdk: FakeSandboxSDK, workdir: Path
+) -> None:
+    fake_sdk.exec_events = [
+        FakeExecEvent(ExecEventType.STDOUT, data=b"aaa\nbbb\nccc\n"),
+        FakeExecEvent(ExecEventType.STDOUT, data=b"ddd\npartial"),
+        FakeExecEvent(ExecEventType.EXITED, code=3),
+    ]
+
+    items = [
+        item
+        async for item in runtime.surface().executor.stream(
+            _call(["sh"], workdir, output_cap=5, drop_past_cap=True)
+        )
+    ]
+
+    assert items[:-1] == ["aaa", "bbb"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 3
+    assert not result.truncated

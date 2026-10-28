@@ -8,6 +8,7 @@ host; `runner.vm.executor.MicroVMExecutor` runs them in a microVM.
 
 import asyncio
 import contextlib
+import functools
 import os
 import signal
 from collections.abc import AsyncGenerator, AsyncIterator
@@ -127,34 +128,47 @@ async def _stream_lines_bounded(
     proc: asyncio.subprocess.Process,
     timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
     outcome: _LineStreamOutcome,
+    drop_after: int | None = None,
 ) -> AsyncIterator[str]:
     """Yield decoded stdout lines until `timeout` bounds the child's wall clock.
 
     The deadline applies per read, not as one `asyncio.timeout` across yields,
-    which would cancel a slow consumer instead of the child.
+    which would cancel a slow consumer instead of the child. Past `drop_after`
+    bytes, stdout is drained in chunks and nothing more is yielded.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
+    sent = 0
+    read = stdout.readline
+    dropping = False
     try:
         while True:
             remaining = deadline - loop.time()
             if remaining <= 0:
                 outcome.timed_out = proc.returncode is None
                 _kill_process_group(proc)
-                async for tail_line in _drain_buffered_lines(stdout, outcome):
-                    yield tail_line
+                if not dropping:
+                    async for tail_line in _drain_buffered_lines(stdout, outcome):
+                        yield tail_line
                 return
             try:
-                line = await asyncio.wait_for(stdout.readline(), timeout=remaining)
+                line = await asyncio.wait_for(read(), timeout=remaining)
             except TimeoutError:
                 outcome.timed_out = proc.returncode is None
                 _kill_process_group(proc)
-                async for tail_line in _drain_buffered_lines(stdout, outcome):
-                    yield tail_line
+                if not dropping:
+                    async for tail_line in _drain_buffered_lines(stdout, outcome):
+                        yield tail_line
                 return
             if not line:
                 break
+            if dropping:
+                continue
             yield line.decode(errors="replace").rstrip("\n")
+            sent += len(line)
+            if drop_after is not None and sent > drop_after:
+                dropping = True
+                read = functools.partial(stdout.read, 65536)
     except ValueError:
         # a line grew past STREAM_LINE_CAP with no newline in sight
         outcome.truncated = True
@@ -229,7 +243,11 @@ class LocalExecutor:
 
         try:
             async for line in _stream_lines_bounded(
-                stdout, proc, call.timeout, line_outcome
+                stdout,
+                proc,
+                call.timeout,
+                line_outcome,
+                output_cap if call.drop_past_cap else None,
             ):
                 yield line
             timed_out = line_outcome.timed_out

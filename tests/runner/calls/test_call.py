@@ -152,3 +152,16 @@ async def test_collect_only_the_trailing_newline_crossing_the_cap_is_truncated()
 
     assert result.stdout == "aaaa"
     assert result.truncated
+
+
+async def test_collect_asks_the_executor_to_drop_stdout_past_the_cap() -> None:
+    seen: list[Call] = []
+
+    class _Recording(_Scripted):
+        async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
+            seen.append(call)
+            yield _result()
+
+    await collect(_Recording(), _call())
+
+    assert seen[0].drop_past_cap

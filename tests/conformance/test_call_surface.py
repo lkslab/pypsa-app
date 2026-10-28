@@ -200,6 +200,29 @@ async def test_output_over_the_cap_is_truncated(
     assert len(result.stdout.encode()) == 100
 
 
+async def test_drop_past_cap_stops_lines_but_keeps_the_exit_code(
+    executor: Executor, workdir: Path
+) -> None:
+    items = [
+        item
+        async for item in executor.stream(
+            _call(
+                ["/bin/sh", "-c", "echo aaa; echo bbb; echo ccc; seq 100000; exit 3"],
+                workdir,
+                timeout=10,
+                output_cap=5,
+                drop_past_cap=True,
+            )
+        )
+    ]
+
+    assert items[:-1] == ["aaa", "bbb"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 3
+    assert not result.timed_out
+
+
 async def test_stream_yields_lines_then_one_result(
     executor: Executor, workdir: Path
 ) -> None:

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -52,24 +53,29 @@ async def stream_events(
     output_cap: int,
     stderr_buf: bytearray,
     outcome: StreamOutcome,
+    *,
+    drop_past_cap: bool = False,
 ) -> AsyncIterator[str]:
     """Yield complete decoded stdout lines from one exec's event stream.
 
     Stderr collects into `stderr_buf` and the result into `outcome`. A line
     past `STREAM_LINE_CAP` with no newline sets `outcome.truncated` and stops.
+    With `drop_past_cap`, stdout past `output_cap` bytes is drained unsplit.
     """
     stdout_carry = bytearray()
+    drop_after = output_cap if drop_past_cap else math.inf
+    sent = 0
     async for event in handle:
         if event.event_type == ExecEventType.STDOUT:
-            if not event.data:
+            if not event.data or sent > drop_after:
                 continue
             stdout_carry.extend(event.data)
-            while True:
-                idx = stdout_carry.find(b"\n")
-                if idx == -1:
-                    break
+            while (idx := stdout_carry.find(b"\n")) != -1 and sent <= drop_after:
                 yield bytes(stdout_carry[:idx]).decode(errors="replace")
                 del stdout_carry[: idx + 1]
+                sent += idx + 1
+            if sent > drop_after:
+                stdout_carry.clear()
             if len(stdout_carry) > STREAM_LINE_CAP:
                 outcome.truncated = True
                 stdout_carry.clear()

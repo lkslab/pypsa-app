@@ -255,7 +255,13 @@ class MicroVMExecutor:
                 if isinstance(started, ExecResult):
                     start_failure = started
                 else:
-                    events = stream_events(started, output_cap, stderr_buf, outcome)
+                    events = stream_events(
+                        started,
+                        output_cap,
+                        stderr_buf,
+                        outcome,
+                        drop_past_cap=call.drop_past_cap,
+                    )
                     queue: asyncio.Queue[str | None] = asyncio.Queue()
                     pump = asyncio.create_task(
                         pump_events(events, queue, outcome, started, vm.name)
