@@ -394,14 +394,11 @@ ignore_imports = [
 name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
-layers = ["agent", "projects | map", "reports", "charts | execution", "networks | statistics", "runs", "llm"]
+layers = ["agent", "projects | map", "reports | tasks", "charts | execution", "networks | statistics", "runs", "monitor_subjects | llm"]
 # A run's finalize converts the networks it produced, which `runs.dispatch`
 # reaches through the run flow.
 ignore_imports = [
     "pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store",
-    # #295 homes monitor_subjects below runs and drops these two lines.
-    "pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitor_subjects",
-    "pypsa_app.backend.services.tasks.queue -> pypsa_app.backend.services.agent.monitor_subjects",
 ]
 
 [tool.ruff]

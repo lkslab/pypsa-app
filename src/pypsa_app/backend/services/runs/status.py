@@ -2,8 +2,9 @@
 
 ``transition`` is the one writer of an existing row's status, a guarded conditional
 UPDATE so one writer wins and one callback fires. A terminal status also closes the
-run's open ``jobs`` row. ``apply_backend_status`` copies the backend's git fields and
-moves QUEUED to RUNNING through it, and never writes a terminal.
+run's open ``jobs`` row and queues a ``settle`` job for a bundle run.
+``apply_backend_status`` copies the backend's git fields and moves QUEUED to RUNNING
+through it, and never writes a terminal.
 """
 
 import uuid
@@ -102,7 +103,7 @@ def transition(
         update(Run)
         .where(Run.id == run_id, guard)
         .values(**values)
-        .returning(Run.callback_url)
+        .returning(Run.callback_url, Run.kind)
         .execution_options(synchronize_session=False)
     ).first()
     instance = db.identity_map.get(db.identity_key(Run, run_id))
@@ -112,6 +113,8 @@ def transition(
         return None
     if to in TERMINAL_STATUSES:
         jobs.mark_done(db, "run", run_id)
+        if row[1] == "bundle":
+            jobs.enqueue(db, "settle", run_id, group_key=f"run:{run_id}")
     return Transitioned(pending_callback(run_id, to, row[0]))
 
 

@@ -24,6 +24,7 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs import RUN_ATTEMPTS_CAP, TASK_ATTEMPTS_CAP
 from pypsa_app.backend.models import Run, RunStatus, Task
+from pypsa_app.backend.services.agent.bundle import settle_given_up
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.status import (
     REASON_WORKER_LOST,
@@ -40,6 +41,7 @@ from pypsa_app.backend.tasks.run_job import (
     stop_deferred,
 )
 from pypsa_app.backend.tasks.scope import job_scope
+from pypsa_app.backend.tasks.settle_job import execute_settle
 from pypsa_app.backend.tasks.task_job import execute_task
 
 if TYPE_CHECKING:
@@ -50,7 +52,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_USAGE = "usage: python -m pypsa_app.worker.child (run|task) <ref_id>"
+_USAGE = "usage: python -m pypsa_app.worker.child (run|task|settle) <ref_id>"
 
 
 def _on_sigterm(signum: int, frame: FrameType | None) -> None:
@@ -116,24 +118,46 @@ def _task_job(task_id: uuid.UUID) -> int:
     return 0
 
 
+def _settle_job(run_id: uuid.UUID) -> int:
+    with new_session() as db:
+        if db.get(Run, run_id) is None:
+            jobs.mark_done(db, "settle", run_id)
+            db.commit()
+            return 0
+    attempts = _attempts("settle", run_id)
+    if attempts > TASK_ATTEMPTS_CAP:
+        logger.warning("Settle gave up after %d attempts", attempts)
+        with new_session() as db:
+            settle_given_up(db, run_id, attempts)
+            jobs.mark_done(db, "settle", run_id)
+            db.commit()
+        return 0
+    execute_settle(run_id)
+    return 0
+
+
+def _dispatch(kind: str, ref_id: uuid.UUID) -> int:
+    if kind == "task":
+        with job_scope(task_id=ref_id):
+            return _task_job(ref_id)
+    with job_scope(run_id=ref_id):
+        return _run_job(ref_id) if kind == "run" else _settle_job(ref_id)
+
+
 def main(argv: Sequence[str]) -> int:
-    """Run the job named by ``argv`` (``run <ref_id>`` or ``task <ref_id>``)."""
+    """Run the job named by ``argv``, ``<run|task|settle> <ref_id>``."""
     try:
         kind, raw_id = argv
         ref_id = uuid.UUID(raw_id)
     except ValueError:
         sys.stderr.write(f"{_USAGE}\n")
         return 2
-    if kind not in ("run", "task"):
+    if kind not in ("run", "task", "settle"):
         sys.stderr.write(f"{_USAGE}\n")
         return 2
     previous = signal.signal(signal.SIGTERM, _on_sigterm)
     try:
-        if kind == "run":
-            with job_scope(run_id=ref_id):
-                return _run_job(ref_id)
-        with job_scope(task_id=ref_id):
-            return _task_job(ref_id)
+        return _dispatch(kind, ref_id)
     except WorkerStopping:
         logger.info(
             "Stopped by the worker, the job is left for adoption",

@@ -1,9 +1,9 @@
-"""Instance registration, heartbeat and owner-gone checks."""
+"""Instance registration, and heartbeat."""
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
-from sqlalchemy import ColumnElement, Uuid, literal, select, update
+from sqlalchemy import update
 
 from pypsa_app.backend import liveness
 from pypsa_app.backend.database import db_now, new_session
@@ -54,45 +54,12 @@ def test_live_instance_ids_excludes_stale(engine_db) -> None:
         assert instance_id not in set(s.scalars(liveness.live_instance_ids()))
 
 
-def test_owner_gone(engine_db) -> None:
-    live = liveness.register()
-    stale = uuid.uuid4()
-    with new_session() as s:
-        s.add(
-            Instance(
-                id=stale,
-                started_at=utc_old(),
-                heartbeat_at=utc_old(),
-                hostname="h",
-                pid=1,
-            )
-        )
-        s.commit()
-        gone = {
-            None: True,
-            uuid.uuid4(): True,
-            stale: True,
-            live: False,
-        }
-        for owner, expected in gone.items():
-            result = s.scalar(select(liveness.owner_gone(_lit(owner))))
-            assert bool(result) is expected, owner
-
-
 def test_as_instance_overrides_current_id() -> None:
     other = uuid.uuid4()
     outside = liveness.current_instance_id()
     with liveness.as_instance(other):
         assert liveness.current_instance_id() == other
     assert liveness.current_instance_id() == outside
-
-
-def utc_old() -> datetime:
-    return datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
-
-
-def _lit(value: uuid.UUID | None) -> ColumnElement[uuid.UUID | None]:
-    return literal(value, Uuid())
 
 
 def test_live_worker_exists_sees_only_fresh_serving_instances(engine_db) -> None:

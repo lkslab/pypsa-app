@@ -1,8 +1,7 @@
-"""Unit tests for the periodic tick, which reaps, sweeps, evaluates monitors and
-resumes.
+"""Unit tests for the periodic tick, which reaps, sweeps and evaluates monitors.
 
-``tick_once`` runs its phases each isolated in its own try/except (the monitor phase in
-two). ``sweep_stuck_runs`` itself is covered by ``test_run_reconcile.py``.
+``tick_once`` runs its phases each isolated in its own try/except.
+``sweep_stuck_runs`` itself is covered by ``test_run_reconcile.py``.
 """
 
 from __future__ import annotations
@@ -36,12 +35,12 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.backend_sync import LOCAL_BACKEND_NAME
 from pypsa_app.backend.tasks import tick
 from tests.helpers.agent import capture_opened_turns
+from tests.helpers.jobs import drain_jobs
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -100,18 +99,13 @@ async def test_tick_runs_phases_in_order(
     async def _evaluate() -> None:
         calls.append("evaluate")
 
-    def _claim() -> list[Delivery]:
-        calls.append("claim")
-        return []
-
     monkeypatch.setattr(tick, "reap", lambda: calls.append("reap"))
     monkeypatch.setattr(tick, "sweep_stuck_runs", _sweep)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
-    monkeypatch.setattr(tick, "claim_deliveries", _claim)
 
     await _ticks()
 
-    assert calls == ["reap", "sweep", "evaluate", "claim"]
+    assert calls == ["reap", "sweep", "evaluate"]
 
 
 async def test_failed_reap_counts_once_and_later_phases_still_run(
@@ -149,17 +143,12 @@ async def test_tick_without_runs_still_evaluates_monitors(
     async def _evaluate() -> None:
         calls.append("evaluate")
 
-    def _claim() -> list[Delivery]:
-        calls.append("claim")
-        return []
-
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
-    monkeypatch.setattr(tick, "claim_deliveries", _claim)
 
     await _ticks(reconcile=False)
 
-    assert calls == ["evaluate", "claim"]
+    assert calls == ["evaluate"]
 
 
 async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
@@ -174,48 +163,37 @@ async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
     async def _evaluate() -> None:
         calls.append("evaluate")
 
-    def _claim() -> list[Delivery]:
-        return []
-
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
-    monkeypatch.setattr(tick, "claim_deliveries", _claim)
 
     await _ticks()
 
     assert calls == ["evaluate"]
 
 
-async def test_tick_monitor_failure_does_not_skip_resume_delivery_for_claimed(
+async def test_tick_evaluate_failure_counts_once_after_the_earlier_phases_ran(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``evaluate_monitors`` raising must not stop ``claim_deliveries`` (a
-    separate try within the same phase), nor the resume-delivery phase for
-    whatever it still claims."""
-    delivered: list[Delivery] = []
-    delivery = Delivery(session_id=uuid.uuid4(), monitor_ids=[uuid.uuid4()])
+    """``evaluate_monitors`` raising is the last phase's failure, one count."""
+    calls: list[str] = []
 
     async def _reconcile() -> list[PendingCallback]:
+        calls.append("sweep")
         return []
 
     async def _evaluate() -> None:
         msg = "boom"
         raise RuntimeError(msg)
 
-    def _claim() -> list[Delivery]:
-        return [delivery]
-
-    def _start_resume_turn(d: Delivery) -> None:
-        delivered.append(d)
-
+    monkeypatch.setattr(tick, "reap", lambda: calls.append("reap"))
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
-    monkeypatch.setattr(tick, "claim_deliveries", _claim)
-    monkeypatch.setattr(tick, "start_resume_turn", _start_resume_turn)
+    health = tick.TickHealth()
 
-    await _ticks()
+    await _ticks(health=health)
 
-    assert delivered == [delivery]
+    assert calls == ["reap", "sweep"]
+    assert health.consecutive_failures == 1
 
 
 # --- failure escalation -------------------------------------------------
@@ -327,8 +305,8 @@ async def test_tick_recovers_after_failures_resets_counter(
 async def test_tick_settles_and_delivers_a_run_monitor(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The tick that settles a linked run also evaluates its monitor, fires it, claims
-    the delivery and starts the resume turn.
+    """The tick that settles a linked run also evaluates its monitor, fires it and
+    enqueues the delivery, which a drain then carries into the session.
     """
     user = add_user(db)
     project = Project(name="p")
@@ -366,13 +344,13 @@ async def test_tick_settles_and_delivers_a_run_monitor(
     turn_calls = capture_opened_turns(monkeypatch)
 
     await _ticks()
+    assert drain_jobs(kinds=("delivery",)) == 1
 
     assert len(turn_calls) == 1
     assert turn_calls[0].session_id == session.id
     with new_session() as fresh:
         fresh_monitor = fresh.get(AgentMonitor, monitor.id)
         assert fresh_monitor.state == MonitorState.FIRED
-        assert fresh_monitor.delivered_at is not None
         assert fresh_monitor.delivered_message_id is not None
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.FAILED

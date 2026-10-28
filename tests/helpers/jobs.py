@@ -8,8 +8,10 @@ from collections.abc import Callable, Sequence
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs import claim_job
 from pypsa_app.backend.models import Run, RunStatus
+from pypsa_app.backend.services.agent.resume import deliver
 from pypsa_app.backend.settings import JobKind
 from pypsa_app.backend.tasks.run_job import execute_run
+from pypsa_app.backend.tasks.settle_job import execute_settle
 from pypsa_app.backend.tasks.task_job import execute_task
 
 logger = logging.getLogger(__name__)
@@ -32,6 +34,8 @@ def _execute_run_job(run_id: uuid.UUID) -> object:
 _EXECUTORS: dict[JobKind, Callable[[uuid.UUID], object]] = {
     "task": execute_task,
     "run": _execute_run_job,
+    "settle": execute_settle,
+    "delivery": deliver,
 }
 
 

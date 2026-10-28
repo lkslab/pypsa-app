@@ -1,4 +1,4 @@
-"""Which api instances are alive: registration, heartbeat and owner-gone checks.
+"""Which api instances are alive: registration and heartbeat.
 
 The heartbeat runs on its own task so a slow tick never ages the instance.
 """
@@ -13,8 +13,8 @@ import uuid
 from collections.abc import Iterator, Sequence
 from datetime import timedelta
 
-from sqlalchemy import ColumnElement, Select, delete, exists, or_, select, update
-from sqlalchemy.orm import QueryableAttribute, Session
+from sqlalchemy import Select, delete, exists, select, update
+from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.models import Instance
@@ -119,16 +119,6 @@ async def run_heartbeat_loop() -> None:
 def live_instance_ids() -> Select[tuple[uuid.UUID]]:
     """Ids of instances whose heartbeat is within ``STALE_AFTER`` of the DB clock."""
     return select(Instance.id).where(Instance.heartbeat_at >= db_now(-STALE_AFTER))
-
-
-def owner_gone(
-    column: ColumnElement[uuid.UUID | None] | QueryableAttribute[uuid.UUID | None],
-) -> ColumnElement[bool]:
-    """True when ``column`` is NULL or names no live instance.
-
-    NULL is explicit because ``NOT IN`` with a NULL operand would drop unowned rows.
-    """
-    return or_(column.is_(None), column.not_in(live_instance_ids()))
 
 
 def live_worker_exists(db: Session, kind: str) -> bool:

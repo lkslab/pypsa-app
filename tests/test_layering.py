@@ -259,7 +259,22 @@ def test_workdir_root_names_are_confined_to_settings_and_projects_workdir() -> N
     assert not offenders, offenders
 
 
-_MONITOR_WRITER_ALLOWED_FILE = "pypsa_app/backend/services/agent/monitors.py"
+_MONITOR_WRITER_ALLOWED_FILES = frozenset(
+    {
+        "pypsa_app/backend/services/agent/monitors.py",
+        "pypsa_app/backend/services/agent/resume.py",
+    }
+)
+_MONITOR_STATE_ATTRS = frozenset(
+    {
+        "state",
+        "outcome",
+        "settled_at",
+        "early_fired_at",
+        "delivered_message_id",
+        "early_delivered_message_id",
+    }
+)
 
 
 def _monitor_write_calls(path: Path) -> set[str]:
@@ -285,17 +300,56 @@ def _monitor_write_calls(path: Path) -> set[str]:
     return hits
 
 
-def test_monitor_rows_are_written_only_by_monitors() -> None:
-    """`services/agent/monitors.py` is the only module allowed to construct or
-    write an `AgentMonitor` row. A new writer elsewhere, or one that regresses
-    back to `resume.py`, is caught here instead of drifting back silently. A
-    `select(AgentMonitor)` read stays allowed everywhere.
+def _monitor_attr_writes(source: str, filename: str = "<source>") -> set[str]:
+    """The attribute assignments to a monitor state column in a module naming
+    `AgentMonitor` or `MonitorState`, where a write bypasses the update calls above."""
+    tree = ast.parse(source, filename=filename)
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} | {
+        node.name for node in ast.walk(tree) if isinstance(node, ast.alias)
+    }
+    if not names & {"AgentMonitor", "MonitorState"}:
+        return set()
+    hits: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AugAssign):
+            targets = [node.target]
+        else:
+            continue
+        hits.update(
+            f".{target.attr} = ..."
+            for target in targets
+            if isinstance(target, ast.Attribute) and target.attr in _MONITOR_STATE_ATTRS
+        )
+    return hits
+
+
+def test_monitor_attr_write_guard_flags_a_write_and_ignores_other_modules() -> None:
+    offender = (
+        "from m import MonitorState\n\n"
+        "def f(row):\n    row.state = MonitorState.FIRED\n"
+    )
+    bystander = "def f(row):\n    row.state = 1\n"
+    counted = "from m import AgentMonitor\n\ndef f(row):\n    row.outcome |= {}\n"
+    assert _monitor_attr_writes(offender) == {".state = ..."}
+    assert _monitor_attr_writes(bystander) == set()
+    assert _monitor_attr_writes(counted) == {".outcome = ..."}
+
+
+def test_monitor_rows_are_written_only_by_monitors_and_resume() -> None:
+    """`services/agent/monitors.py` and `resume.py` (the delivery stamps) are the only
+    modules allowed to construct or write an `AgentMonitor` row, by call or by
+    attribute write. A `select(AgentMonitor)` read stays allowed everywhere.
     """
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
         for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
-        if str(path.relative_to(SRC_ROOT)) != _MONITOR_WRITER_ALLOWED_FILE
-        for hits in [_monitor_write_calls(path)]
+        if str(path.relative_to(SRC_ROOT)) not in _MONITOR_WRITER_ALLOWED_FILES
+        for hits in [
+            _monitor_write_calls(path)
+            | _monitor_attr_writes(path.read_text(), str(path))
+        ]
         if hits
     }
     assert not offenders, offenders
@@ -467,11 +521,11 @@ def test_backend_layer_contracts_are_declared() -> None:
     assert contracts["service-domains"]["layers"] == [
         "agent",
         "projects | map",
-        "reports",
+        "reports | tasks",
         "charts | execution",
         "networks | statistics",
         "runs",
-        "llm",
+        "monitor_subjects | llm",
     ]
     assert set(contracts["schemas-are-pure"]["forbidden_modules"]) == {
         "pypsa_app.backend.services",

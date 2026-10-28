@@ -278,3 +278,12 @@ async def test_a_turn_only_worker_runs_a_turn_and_leaves_a_run_job_unclaimed(
         job = db.query(Job).filter_by(kind="run", ref_id=run_ref).one()
         assert job.claimed_by is None
         assert job.done_at is None
+
+
+async def test_the_worker_boots_with_the_delivery_runner_registered(
+    engine_db,
+) -> None:
+    log = MemoryTurnLog()
+    assert {"turn", "cell_run", "delivery"} <= set(inloop_runners(log=log, exec=None))
+    async with serving_worker(kinds=frozenset({"turn"}), log=log, exec=None) as worker:
+        assert {"turn", "delivery"} <= worker.kinds

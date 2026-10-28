@@ -50,7 +50,7 @@ from pypsa_app.backend.services.access.policy import (
     resolved_role,
     visible_projects_clause,
 )
-from pypsa_app.backend.services.agent.monitor_subjects import armed_subject_ids
+from pypsa_app.backend.services.monitor_subjects import armed_subject_ids
 from pypsa_app.backend.services.runs import record
 from pypsa_app.backend.services.runs.callback import redacted_callback_url
 from pypsa_app.backend.settings import settings

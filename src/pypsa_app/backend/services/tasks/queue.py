@@ -27,10 +27,7 @@ from pypsa_app.backend.schemas.task import (
     TaskStatusResponse,
 )
 from pypsa_app.backend.services.access.policy import is_admin
-from pypsa_app.backend.services.agent.monitor_subjects import (
-    armed_subject_ids,
-    clear_subject_monitors,
-)
+from pypsa_app.backend.services.monitor_subjects import armed_subject_ids
 from pypsa_app.backend.settings import API_V1_PREFIX
 
 if TYPE_CHECKING:
@@ -249,14 +246,14 @@ def settle_failed(db: Session, task_id: uuid.UUID, error: str) -> bool:
 
 
 def cancel_task(db: Session, task_id: uuid.UUID) -> MessageResponse:
-    """Cancel a task and drop any armed monitor on it, idempotent.
+    """Cancel a task, idempotent.
 
-    A held task is only flagged and its worker settles it.
+    A held task is only flagged and its worker settles it. An armed monitor
+    on it clears as CANCELLED on the next evaluate pass.
     """
     target = jobs.request_cancel(db, "task", task_id)
     if target.found and not target.held:
         settle_cancelled(db, task_id)
-    clear_subject_monitors(db, task_id)
     db.commit()
     return MessageResponse(message="Task cancellation requested.")
 

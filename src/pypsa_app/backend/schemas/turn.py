@@ -104,8 +104,8 @@ class MonitorContext(BaseModel):
 
     armed: list[ArmedMonitor] = Field(default_factory=list)
     # One line per monitor settled since the last turn that no event message
-    # carried (a cancelled or cleared watch, or one the reconcile tick fired
-    # or expired but never got to deliver as its own turn).
+    # carried (a cancelled or cleared watch, or one the evaluate phase fired
+    # or expired whose delivery has not run yet).
     notes: list[str] = Field(default_factory=list)
 
 

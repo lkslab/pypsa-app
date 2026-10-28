@@ -198,6 +198,7 @@ def build_worker(app: FastAPI) -> "Worker | None":
     if not settings.is_local:
         return None
     from pypsa_app.backend.agent.turn_job import run_turn  # noqa: PLC0415
+    from pypsa_app.backend.services.agent.resume import run_delivery  # noqa: PLC0415
     from pypsa_app.backend.services.reports.cell_job import (  # noqa: PLC0415
         run_cell_run,
     )
@@ -212,6 +213,7 @@ def build_worker(app: FastAPI) -> "Worker | None":
         runners={
             "turn": partial(run_turn, log=app.state.turn_log, exec=surface),
             "cell_run": partial(run_cell_run, exec=surface),
+            "delivery": run_delivery,
         },
         nudge=app.state.job_nudge,
     )

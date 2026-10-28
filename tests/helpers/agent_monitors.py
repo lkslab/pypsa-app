@@ -5,7 +5,16 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.models import AgentSession, Run, RunStatus
+from pypsa_app.backend.models import (
+    AgentMonitor,
+    AgentSession,
+    MonitorKind,
+    Run,
+    RunJob,
+    RunJobStatus,
+    RunStatus,
+)
+from pypsa_app.backend.services.agent.monitors import arm_monitor
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -42,3 +51,29 @@ def add_run(
     db.add(run)
     db.commit()
     return run
+
+
+def arm_run(db: Session, session: AgentSession, run: Run) -> AgentMonitor:
+    """Arm a run monitor on ``session`` over ``run``."""
+    return arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+
+
+def fail_job(db: Session, run: Run, job_id: int = 2) -> None:
+    """Record a FAILED job of ``run``, the early wake's trigger."""
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=job_id,
+            rule="write_output",
+            status=RunJobStatus.FAILED,
+            error_message="Error in rule write_output:",
+        )
+    )
+    db.commit()

@@ -25,8 +25,19 @@ DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
 # The job kinds a worker can claim, one per business row type.
-JobKind = Literal["run", "task", "turn", "cell_run"]
-JOB_KINDS: tuple[JobKind, ...] = ("run", "task", "turn", "cell_run")
+JobKind = Literal["run", "task", "turn", "cell_run", "settle", "delivery"]
+JOB_KINDS: tuple[JobKind, ...] = (
+    "run",
+    "task",
+    "turn",
+    "cell_run",
+    "settle",
+    "delivery",
+)
+# The kinds an operator names in WORKER_KINDS and caps.
+WORKER_KIND_NAMES: tuple[JobKind, ...] = ("run", "task", "turn", "cell_run")
+# A kind claimed under another kind's name and cap.
+RIDERS: dict[JobKind, JobKind] = {"settle": "task", "delivery": "turn"}
 
 # Database pool settings (PostgreSQL only)
 DB_POOL_SIZE = 20
@@ -718,11 +729,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_worker_kinds(self) -> Self:
-        unknown = sorted(set(self._parse_worker_kinds()) - set(JOB_KINDS))
+        unknown = sorted(set(self._parse_worker_kinds()) - set(WORKER_KIND_NAMES))
         if unknown or not self._parse_worker_kinds():
             msg = (
                 f"WORKER_KINDS {self.worker_kinds!r} must name one or more of "
-                f"{', '.join(JOB_KINDS)}"
+                f"{', '.join(WORKER_KIND_NAMES)}"
             )
             raise ValueError(msg)
         return self

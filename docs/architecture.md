@@ -113,15 +113,13 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `agent`
   2. `projects | map`
-  3. `reports`
+  3. `reports | tasks`
   4. `charts | execution`
   5. `networks | statistics`
   6. `runs`
-  7. `llm`
+  7. `monitor_subjects | llm`
 - Ignored imports:
   - `pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store`
-  - `pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitor_subjects`
-  - `pypsa_app.backend.services.tasks.queue -> pypsa_app.backend.services.agent.monitor_subjects`
 
 ## src/pypsa_app
 
@@ -141,7 +139,7 @@ PyPSA App
 - `inloop.py`: The in-loop job contract and `drive`, which runs and settles one job.
 - `jobs.py`: Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
 - `jobs_nudge.py`: Wakeup hints for the worker loop, sent when a commit enqueues a job.
-- `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.
+- `liveness.py`: Which api instances are alive: registration and heartbeat.
 - `main.py`: The ASGI application factory.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
 - `settings.py`: Application configuration using environment variables
@@ -305,6 +303,7 @@ Pydantic schemas for API request/response models.
 
 Backend services, one package per domain.
 
+- `monitor_subjects.py`: The read other service domains use to mark monitored subjects, by subject id.
 - `redis_admin.py`: Redis cache inspection and clearing for the admin routes.
 - `runtime_settings.py`: Generic global key-value settings store.
 - `version.py`: The bootstrap payload the frontend branches on.
@@ -338,10 +337,10 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `history.py`: Turn a session's message log into the model's history entries.
 - `model_profile.py`: Generic mechanics of a bundle run's targets, verify networks and config.
-- `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
-- `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
+- `monitors.py`: The monitor state machine (arm, evaluate, fire, expire, clear, early wake).
+- `outcomes.py`: Model-facing prose for a settled monitor, read from the database only.
 - `results.py`: Result shapes the agent's session actions and tools return.
-- `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
+- `resume.py`: Deliver settled monitors into their session: the ``delivery`` job and the fold.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
@@ -513,9 +512,10 @@ Background work: the short task bodies and the job bodies of tasks and runs.
 - `reaper.py`: The reaper: settle rows whose owner stopped renewing, prune finished jobs.
 - `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
+- `settle_job.py`: The body of a claimed ``settle`` job, writing a bundle run's verdict row.
 - `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.
 - `task_job.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
-- `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
+- `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors.
 
 ### src/pypsa_app/backend/utils
 

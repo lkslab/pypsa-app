@@ -30,7 +30,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn import ModelConfig, MonitorContext, ProjectDirInfo
 from pypsa_app.backend.services.agent.history import build_history
-from pypsa_app.backend.services.agent.monitors import monitor_context
+from pypsa_app.backend.services.agent.resume import monitor_context
 from pypsa_app.backend.services.agent.turn_input import (
     TurnInput,
     build_turn_input,
@@ -323,6 +323,7 @@ def opened_turn(db: Session, message_id: uuid.UUID) -> OpenedTurn:
     message = db.get(AgentMessage, message_id)
     assert message is not None
     session = message.session
+    assert message.prompt_id is not None
     prompt_row = db.get(AgentMessage, message.prompt_id)
     opened = OpenedTurn(
         session_id=session.id,

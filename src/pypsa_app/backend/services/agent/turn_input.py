@@ -24,7 +24,7 @@ from pypsa_app.backend.schemas.turn import (
     TitlePlan,
 )
 from pypsa_app.backend.services.agent.history import build_history
-from pypsa_app.backend.services.agent.monitors import monitor_context
+from pypsa_app.backend.services.agent.resume import monitor_context
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.agent.titles import title_plan
 from pypsa_app.backend.services.agent.versions import prompt_text
@@ -118,14 +118,15 @@ _HISTORY = TypeAdapter(list[HistoryEntry])
 def build_turn_input(
     db: Session, message: AgentMessage, networks: list[dict[str, str]]
 ) -> TurnInput:
-    """Assemble the input of the turn ``message`` opens, claiming any settled monitor,
-    so the caller commits."""
+    """Assemble the input of the turn ``message`` opens, folding any pending monitor
+    wake into its prompt, so the caller commits."""
     session = db.get(AgentSession, message.session_id)
     if session is None:
         msg = "Session not found"
         raise NotFoundError(msg)
     project = db.get(Project, session.project_id)
-    prompt_row = db.get(AgentMessage, message.prompt_id) if message.prompt_id else None
+    assert message.prompt_id is not None, "a queued turn always has a prompt"  # noqa: S101
+    prompt_row = db.get(AgentMessage, message.prompt_id)
     workflow_url = project.workflow_url if project is not None else None
     workflow = resolve_workflow(workflow_url or default_workflow_url())
     profile = workflow.profile

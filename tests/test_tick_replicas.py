@@ -2,8 +2,8 @@
 
 Two simulated instances (``as_instance``) run full tick passes concurrently over
 one DB, sqlite and postgres alike. Job control, the callback sender and the
-resume turn are patched to recorders, so each test counts the side effects the
-passes would have fired.
+the delivery jobs are real rows, so each test counts the side effects the passes
+would have fired.
 """
 
 from __future__ import annotations
@@ -39,16 +39,16 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
 )
+from pypsa_app.backend.services.agent.monitors import evaluate_monitors
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.status import REASON_TIMED_OUT
 from pypsa_app.backend.tasks import tick
-from tests.helpers.agent_monitors import add_run, add_session
+from tests.helpers.agent_monitors import add_run, add_session, arm_run
 from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.services.agent.monitors import Delivery
     from pypsa_app.backend.services.runs.callback import PendingCallback
 
 _HOOK = "http://listener.invalid/hook"
@@ -60,21 +60,16 @@ class _Recorder:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.callbacks: list[PendingCallback] = []
         self.stopped: list[uuid.UUID] = []
-        self.deliveries: list[Delivery] = []
         self.tasks: list[asyncio.Task[Any]] = []
 
         async def _send(pending: PendingCallback) -> None:
             self.callbacks.append(pending)
-
-        def _resume(delivery: Delivery) -> None:
-            self.deliveries.append(delivery)
 
         async def _stop(run_id: uuid.UUID) -> None:
             self.stopped.append(run_id)
 
         monkeypatch.setattr(reconcile, "stop_job", _stop)
         monkeypatch.setattr(tick, "send_async", _send)
-        monkeypatch.setattr(tick, "start_resume_turn", _resume)
 
     async def tick(self, instances: tuple[uuid.UUID, ...]) -> list[tick.TickHealth]:
         """One full tick pass per instance, all started together."""
@@ -128,7 +123,7 @@ def _running(db: Session, project: Any, *, age: dict[str, int], **extra: Any) ->
     return run
 
 
-def test_the_sweep_and_the_delivery_claims_are_not_taken_twice(
+def test_the_sweep_fires_each_callback_once_and_each_session_gets_one_delivery(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings_module.settings, "run_max_duration", 60)
@@ -186,7 +181,7 @@ def test_the_sweep_and_the_delivery_claims_are_not_taken_twice(
     early_id = early.id
 
     instance_a, instance_b = _live(), _live()
-    # Two rounds: the second delivers whatever the first only just settled.
+    # Two rounds, the second sees whatever the first only just settled.
     healths = asyncio.run(_two_rounds(rec, (instance_a, instance_b)))
 
     assert [h.total_failures for h in healths] == [0, 0]
@@ -201,16 +196,18 @@ def test_the_sweep_and_the_delivery_claims_are_not_taken_twice(
             RunStatus.FAILED,
             REASON_TIMED_OUT,
         )
-    siblings = engine_db.scalars(
-        select(AgentMonitor).where(
-            AgentMonitor.subject_id == watched.id,
-            AgentMonitor.session_id == early_id,
-        )
-    ).all()
-    assert sum(1 for m in siblings if m.state == MonitorState.FIRED) == 1
-    delivered = Counter(i for d in rec.deliveries for i in d.monitor_ids)
-    sibling_id = next(m.id for m in siblings if m.state == MonitorState.FIRED)
-    assert delivered == dict.fromkeys([*settled_ids, sibling_id], 1)
+    early_monitor = engine_db.scalars(
+        select(AgentMonitor).where(AgentMonitor.session_id == early_id)
+    ).one()
+    assert early_monitor.state == MonitorState.ARMED
+    assert early_monitor.early_fired_at is not None
+    delivery_jobs = engine_db.scalars(select(Job).where(Job.kind == "delivery")).all()
+    watching = {
+        engine_db.get(AgentMonitor, monitor_id).session_id for monitor_id in settled_ids
+    }
+    assert Counter(job.ref_id for job in delivery_jobs) == dict.fromkeys(
+        [*watching, early_id], 1
+    )
 
 
 async def _two_rounds(
@@ -220,7 +217,7 @@ async def _two_rounds(
     return await rec.tick(instances)
 
 
-def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
+def test_a_stopped_instances_turn_is_reaped_and_a_live_ones_stays(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rec = _Recorder(monkeypatch)
@@ -228,7 +225,7 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
     project = add_project(engine_db, user)
     instance_a, instance_b = _live(), _live()
 
-    def _rows(owner: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
+    def _turn(owner: uuid.UUID) -> uuid.UUID:
         session = add_session(engine_db, user, project)
         message = AgentMessage(
             session_id=session.id,
@@ -236,18 +233,7 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
             parts={"version": 1, "parts": []},
             status=MessageStatus.STREAMING,
         )
-        claim_session = add_session(engine_db, user, project)
-        run = _running(engine_db, project, age={"started_at": 1})
-        monitor = AgentMonitor(
-            session_id=claim_session.id,
-            kind=MonitorKind.RUN,
-            subject_id=run.id,
-            name="m",
-            message="m",
-            delivered_at=db_now(),
-            claimed_by_instance_id=owner,
-        )
-        engine_db.add_all([message, monitor])
+        engine_db.add(message)
         engine_db.flush()
         job = jobs.enqueue(
             engine_db, "turn", message.id, group_key=f"session:{session.id}"
@@ -255,16 +241,15 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
         job.claimed_by = owner
         job.lease_until = db_now(jobs.LEASE["turn"])
         engine_db.commit()
-        return message.id, monitor.id
+        return message.id
 
-    a_message, a_monitor = _rows(instance_a)
-    b_message, b_monitor = _rows(instance_b)
+    a_message = _turn(instance_a)
+    b_message = _turn(instance_b)
 
     # Both live: a pass from either leaves everything alone.
     asyncio.run(rec.tick((instance_b,)))
     engine_db.expire_all()
     assert engine_db.get(AgentMessage, a_message).status == MessageStatus.STREAMING
-    assert engine_db.get(AgentMonitor, a_monitor).delivered_at is not None
 
     # A stops heartbeating and its lease lapses; B's next tick reaps A's rows only.
     with new_session() as db:
@@ -281,12 +266,7 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
     a_msg = engine_db.get(AgentMessage, a_message)
     assert a_msg.status == MessageStatus.INTERRUPTED
     assert a_msg.completed_at is not None
-    a_mon = engine_db.get(AgentMonitor, a_monitor)
-    assert (a_mon.delivered_at, a_mon.claimed_by_instance_id) == (None, None)
     assert engine_db.get(AgentMessage, b_message).status == MessageStatus.STREAMING
-    b_mon = engine_db.get(AgentMonitor, b_monitor)
-    assert b_mon.delivered_at is not None
-    assert b_mon.claimed_by_instance_id == instance_b
     assert engine_db.get(Instance, instance_a) is None
     assert engine_db.get(Instance, instance_b) is not None
 
@@ -321,3 +301,31 @@ def test_a_held_reconcile_lock_makes_the_sweep_a_no_op(
     assert rec.stopped == [run_id]
     engine_db.expire_all()
     assert engine_db.get(Run, run_id).status == RunStatus.FAILED
+
+
+def test_a_held_monitors_lock_makes_the_evaluate_pass_a_no_op(
+    engine_db: Session,
+) -> None:
+    if engine_db.get_bind().dialect.name != "postgresql":
+        pytest.skip("advisory locks are Postgres-only")
+    user = add_user(engine_db)
+    project = add_project(engine_db, user)
+    session = add_session(engine_db, user, project)
+    run = add_run(engine_db, project=project, status=RunStatus.COMPLETED)
+    monitor = arm_run(engine_db, session, run)
+    monitor_id, session_id = monitor.id, session.id
+
+    async def _passes() -> None:
+        with new_session() as holder:
+            assert try_advisory_xact_lock(holder, SweepLock.MONITORS)
+            await evaluate_monitors()
+            engine_db.expire_all()
+            assert engine_db.get(AgentMonitor, monitor_id).state == MonitorState.ARMED
+            assert jobs.open_job(engine_db, "delivery", session_id) is None
+        await evaluate_monitors()
+
+    asyncio.run(_passes())
+
+    engine_db.expire_all()
+    assert engine_db.get(AgentMonitor, monitor_id).state == MonitorState.FIRED
+    assert jobs.open_job(engine_db, "delivery", session_id) is not None

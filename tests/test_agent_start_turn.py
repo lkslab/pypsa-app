@@ -1,4 +1,4 @@
-"""`start_turn`, the one way a turn starts, chat and monitor resume alike: the
+"""`start_turn`, the one way a chat turn starts, and the delivery job's turn: the
 queued row and its `turn` job commit together and the worker takes it from there.
 """
 
@@ -21,15 +21,11 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent.monitors import (
-    arm_monitor,
-    claim_deliveries,
-    evaluate_monitors,
-)
-from pypsa_app.backend.services.agent.resume import start_resume_turn
+from pypsa_app.backend.services.agent.monitors import arm_monitor, evaluate_monitors
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn, start_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent_llm import seed_agent_models
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_project, admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -113,7 +109,9 @@ def test_a_nothing_to_open_returns_none(app: FastAPI) -> None:
     assert start_turn(lambda _id: False) is None
 
 
-async def test_a_resume_turn_starts_through_the_same_path(app: FastAPI) -> None:
+async def test_a_delivery_turn_queues_its_row_and_job_the_same_way(
+    app: FastAPI,
+) -> None:
     _ready()
     session_id = _new_session()
     with new_session() as db:
@@ -136,9 +134,7 @@ async def test_a_resume_turn_starts_through_the_same_path(app: FastAPI) -> None:
             message="watching",
         )
     await evaluate_monitors()
-    (delivery,) = claim_deliveries()
-
-    start_resume_turn(delivery)
+    assert drain_jobs(kinds=("delivery",)) == 1
 
     with new_session() as db:
         message_id = db.scalar(

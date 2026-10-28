@@ -939,7 +939,7 @@ def test_plugin_to_bundle_verdict_chain(
     assert "State: FAILED" in job.traceback[verdict:]
 
     assert "[external-transient]" in failed_jobs_block(project, [job])
-    assert settle_bundle_run(db, run).startswith("Bundle verdict: transient")
+    assert settle_bundle_run(db, run).verdict == "transient"
 
 
 def test_cause_class_enum_matches_contract() -> None:

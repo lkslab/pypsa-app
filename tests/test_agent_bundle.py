@@ -6,7 +6,6 @@ exercised through the back-channel with a minted turn token and a fake
 `pixi` shim.
 """
 
-import asyncio
 import os
 import shutil
 import uuid
@@ -18,13 +17,16 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import pypsa_app.backend.services.agent.bundle as bundle_module
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
     BackendType,
+    BundleRunVerdict,
     ComputeBackendRow,
     MonitorKind,
     MonitorState,
@@ -36,18 +38,16 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.bundle import (
     build_run_spec,
-    bundle_verdict,
     gate_bundle,
     read_manifest,
     settle_bundle_run,
+    settle_given_up,
     submit_bundle,
-    verdict_block,
 )
-from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.agent.turn_actions import submit_session_bundle
+from pypsa_app.backend.tasks.settle_job import execute_settle
 from pypsa_app.backend.workdir.networks import record_dest
 from pypsa_app.backend.workdir.paths import (
     MANIFEST_NAME,
@@ -57,7 +57,6 @@ from pypsa_app.backend.workdir.paths import (
     project_dir,
 )
 from pypsa_app.backend.workdir.record import convert_to_record
-from tests.helpers.agent import capture_opened_turns
 from tests.helpers.bundle import (
     MODEL,
     bundle_run,
@@ -66,6 +65,7 @@ from tests.helpers.bundle import (
     registered_project,
     write_manifest,
 )
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import editor_access
 
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -661,16 +661,15 @@ def test_settle_bundle_run_unprofiled_run_passes_with_no_network_declared(
     run = bundle_run(db, user=user, project=project, session_id=session.id)
     write_manifest(project, session.id, 1, run, verify=[])
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert "Bundle verdict: pass" in text
-    manifest = read_manifest(project, session.id, 1)
-    assert manifest["verdict"] == "pass"
+    assert row.verdict == "pass"
+    assert row.verdict == "pass"
     assert {
         "level": "skip",
         "code": "no-network-declared",
         "msg": "no verify network declared -- post-run network checks skipped",
-    } in manifest["findings"]
+    } in row.findings
 
 
 def test_build_run_spec_renders_invocation_extra_targets(
@@ -927,8 +926,8 @@ def _place_network(project: Project, relpath: str, *, convert: bool = True) -> N
         )
 
 
-def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_settle_bundle_run_pass_writes_the_verdict_row_and_leaves_the_manifest(
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     # Verifying at the prepared stage gives a clean pass, since the solved
     # stage for this variant also carries a failing and a raising assert.
@@ -950,38 +949,60 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
         verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
     )
 
-    text = settle_bundle_run(db, run)
+    manifest_before = read_manifest(project, session.id, 1)
 
-    assert "Bundle verdict: pass" in text
-    assert "Manifest: runs/1/manifest.json (session artifact)" in text
+    row = settle_bundle_run(db, run)
+    db.commit()
 
+    assert row.run_id == run.id
+    assert row.verdict == "pass"
+    assert "assert-pass" in [f["code"] for f in row.findings]
+    assert db.get(BundleRunVerdict, run.id) is not None
     manifest = read_manifest(project, session.id, 1)
-    assert manifest["verdict"] == "pass"
-    codes = [f["code"] for f in manifest["findings"]]
-    assert "assert-pass" in codes
-    assert "settled_at" in manifest
+    assert "verdict" not in manifest
+    assert manifest == manifest_before
 
-    monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.RUN,
-        subject_id=run.id,
-        name=run.configfile or run.workflow,
-        message="watching the bundle run",
+
+@pytest.mark.parametrize("status", [RunStatus.COMPLETED, RunStatus.FAILED])
+def test_settle_bundle_run_holds_no_transaction_after_resolving_reads(
+    app: FastAPI,
+    db: Session,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: RunStatus,
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = create_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    run = bundle_run(
+        db, user=user, project=project, session_id=session.id, status=status
     )
+    write_manifest(project, session.id, 1, run, verify=[])
 
-    calls = capture_opened_turns(monkeypatch)
+    seen: list[bool] = []
+    original_write = bundle_module._write_verdict
+    original_completed = bundle_module._settle_completed
 
-    asyncio.run(monitors_module.evaluate_monitors())
-    deliveries = monitors_module.claim_deliveries()
-    assert len(deliveries) == 1
-    start_resume_turn(deliveries[0])
+    def spy_write(*args, **kwargs):
+        seen.append(db.in_transaction())
+        return original_write(*args, **kwargs)
 
-    db.refresh(session)
-    prompt_text = session.messages[0].parts["parts"][0]["text"]
-    assert "Bundle verdict: pass" in prompt_text
-    assert "Manifest: runs/1/manifest.json (session artifact)" in prompt_text
-    assert len(calls) == 1
+    def spy_completed(*args, **kwargs):
+        seen.append(db.in_transaction())
+        return original_completed(*args, **kwargs)
+
+    monkeypatch.setattr(bundle_module, "_write_verdict", spy_write)
+    monkeypatch.setattr(bundle_module, "_settle_completed", spy_completed)
+
+    settle_bundle_run(db, run)
+
+    assert seen
+    assert not any(seen)
 
 
 def test_settle_bundle_run_failing_assert_settles_fail(
@@ -1005,14 +1026,13 @@ def test_settle_bundle_run_failing_assert_settles_fail(
         verify=[{"stage": "solved", "path": "results/networks/solved.nc"}],
     )
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert "Bundle verdict: fail" in text
-    assert "offshore DC wind generators should appear" in text
+    assert row.verdict == "fail"
+    assert "offshore DC wind generators should appear" in str(row.findings)
 
-    manifest = read_manifest(project, session.id, 1)
-    assert manifest["verdict"] == "fail"
-    codes = [f["code"] for f in manifest["findings"]]
+    assert row.verdict == "fail"
+    codes = [f["code"] for f in row.findings]
     assert "assert-failed" in codes
     assert "assert-error" in codes
 
@@ -1041,10 +1061,9 @@ def test_settle_bundle_run_missing_solved_falls_back_to_prepared(
         ],
     )
 
-    settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    manifest = read_manifest(project, session.id, 1)
-    findings = manifest["findings"]
+    findings = row.findings
     assert any(
         f["level"] == "warn"
         and f["code"] == "artifact-missing"
@@ -1052,7 +1071,7 @@ def test_settle_bundle_run_missing_solved_falls_back_to_prepared(
         for f in findings
     )
     assert any(f["code"] == "assert-pass" for f in findings)
-    assert manifest["verdict"] == "pass"
+    assert row.verdict == "pass"
 
 
 def test_settle_bundle_run_directory_verify_path_is_artifact_missing(
@@ -1076,9 +1095,9 @@ def test_settle_bundle_run_directory_verify_path_is_artifact_missing(
         verify=[{"stage": "solved", "path": "results/networks/solved.nc"}],
     )
 
-    settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    findings = read_manifest(project, session.id, 1)["findings"]
+    findings = row.findings
     assert any(f["code"] == "artifact-missing" for f in findings)
 
 
@@ -1103,14 +1122,13 @@ def test_settle_bundle_run_unconverted_network_fails_network_missing(
         verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
     )
 
-    settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    manifest = read_manifest(project, session.id, 1)
-    assert manifest["verdict"] == "fail"
+    assert row.verdict == "fail"
     assert any(
         f["code"] == "network-missing"
         and f["msg"] == "the network has no current record"
-        for f in manifest["findings"]
+        for f in row.findings
     )
 
 
@@ -1138,11 +1156,10 @@ def test_settle_bundle_run_stale_record_fails_network_missing(
         verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
     )
 
-    settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    manifest = read_manifest(project, session.id, 1)
-    assert manifest["verdict"] == "fail"
-    assert any(f["code"] == "network-missing" for f in manifest["findings"])
+    assert row.verdict == "fail"
+    assert any(f["code"] == "network-missing" for f in row.findings)
 
 
 def test_settle_bundle_run_no_network_at_all_fails(
@@ -1165,14 +1182,12 @@ def test_settle_bundle_run_no_network_at_all_fails(
         verify=[{"stage": "solved", "path": "results/networks/solved.nc"}],
     )
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert "Bundle verdict: fail" in text
-    assert "no-network" in text
+    assert row.verdict == "fail"
 
-    manifest = read_manifest(project, session.id, 1)
-    assert manifest["verdict"] == "fail"
-    assert any(f["code"] == "no-network" for f in manifest["findings"])
+    assert row.verdict == "fail"
+    assert any(f["code"] == "no-network" for f in row.findings)
 
 
 def test_settle_bundle_run_failed_status_settles_fail_and_writes_manifest(
@@ -1189,15 +1204,10 @@ def test_settle_bundle_run_failed_status_settles_fail_and_writes_manifest(
     )
     write_manifest(project, session.id, 1, run, verify=[])
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert text == (
-        "Bundle verdict: fail\nManifest: runs/1/manifest.json (session artifact)"
-    )
-    manifest = read_manifest(project, session.id, 1)
-    assert manifest["verdict"] == "fail"
-    assert manifest["findings"] == []
-    assert "settled_at" in manifest
+    assert row.verdict == "fail"
+    assert row.findings == []
 
 
 def test_settle_bundle_run_crashed_status_settles_infra_error_and_writes_manifest(
@@ -1214,15 +1224,10 @@ def test_settle_bundle_run_crashed_status_settles_infra_error_and_writes_manifes
     )
     write_manifest(project, session.id, 1, run, verify=[])
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert text == (
-        "Bundle verdict: infra-error\nManifest: runs/1/manifest.json (session artifact)"
-    )
-    manifest = read_manifest(project, session.id, 1)
-    assert manifest["verdict"] == "infra-error"
-    assert manifest["findings"] == []
-    assert "settled_at" in manifest
+    assert row.verdict == "infra-error"
+    assert row.findings == []
 
 
 def test_settle_bundle_run_missing_manifest_settles_infra_error(
@@ -1237,11 +1242,13 @@ def test_settle_bundle_run_missing_manifest_settles_infra_error(
     db.commit()
     run = bundle_run(db, user=user, project=project, session_id=session.id)
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert "Bundle verdict: infra-error" in text
-    assert "runs/1/manifest.json" in text
-    assert str(project_dir(project)) not in text
+    assert row.verdict == "infra-error"
+    (finding,) = row.findings
+    assert finding["code"] == "manifest-unreadable"
+    assert "runs/1/manifest.json" in finding["msg"]
+    assert str(project_dir(project)) not in finding["msg"]
 
 
 def test_settle_bundle_run_corrupt_manifest_settles_infra_error(
@@ -1260,10 +1267,10 @@ def test_settle_bundle_run_corrupt_manifest_settles_infra_error(
         b"\xff\xfe not valid json or utf-8"
     )
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert "Bundle verdict: infra-error" in text
-    assert "runs/1/manifest.json" in text
+    assert row.verdict == "infra-error"
+    assert row.findings[0]["code"] in ("manifest-unreadable", "project-missing")
 
 
 def test_settle_bundle_run_project_gone_settles_infra_error(
@@ -1284,10 +1291,10 @@ def test_settle_bundle_run_project_gone_settles_infra_error(
     db.add(run)
     db.commit()
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert "Bundle verdict: infra-error" in text
-    assert "runs/1/manifest.json" in text
+    assert row.verdict == "infra-error"
+    assert row.findings[0]["code"] in ("manifest-unreadable", "project-missing")
 
 
 def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
@@ -1313,12 +1320,10 @@ def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
         verify=[{"stage": "collected", "path": "results/summary.csv"}],
     )
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert "no-network" not in text
-    manifest = read_manifest(project, session.id, 1)
-    assert manifest["verdict"] == "pass"
-    assert not any(f["code"] == "no-network" for f in manifest["findings"])
+    assert row.verdict == "pass"
+    assert not any(f["code"] == "no-network" for f in row.findings)
 
 
 def test_settle_bundle_run_extraction_runs_and_validates_outputs(
@@ -1355,27 +1360,14 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
         verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
     )
 
-    settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
     outdir = bundle_run_file(project, session.id, 1, "extraction")
     assert (outdir / "result.csv").is_file()
 
-    manifest = read_manifest(project, session.id, 1)
-    codes = [f["code"] for f in manifest["findings"]]
+    codes = [f["code"] for f in row.findings]
     assert "script-ran" in codes
     assert "output" in codes
-
-
-@pytest.mark.parametrize("verdict", ["pass", "fail", "infra-error", "transient"])
-def test_bundle_verdict_round_trips_the_verdict_block(verdict: str) -> None:
-    text = verdict_block(verdict, None, "runs/1/manifest.json", cause="boom")
-
-    assert bundle_verdict(text) == verdict
-
-
-@pytest.mark.parametrize("text", ["", "Run finished", "Bundle verdict: bogus\nx"])
-def test_bundle_verdict_is_none_for_foreign_text(text: str) -> None:
-    assert bundle_verdict(text) is None
 
 
 @pytest.mark.parametrize(
@@ -1392,19 +1384,15 @@ def test_settle_bundle_run_failed_job_cause_sets_verdict_and_cause_line(
     cause_class: RunJobCauseClass,
     verdict: str,
 ) -> None:
-    run, project, session = failed_run_with_job(
+    run, _project, _session = failed_run_with_job(
         db, tmp_path, cause_class, "HTTP 503 from the data server"
     )
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert text == (
-        f"Bundle verdict: {verdict}\nCause: HTTP 503 from the data server\n"
-        "Manifest: runs/1/manifest.json (session artifact)"
-    )
-    manifest = read_manifest(project, session.id, 1)
-    assert manifest["verdict"] == verdict
-    (finding,) = manifest["findings"]
+    assert row.cause == "HTTP 503 from the data server"
+    assert row.verdict == verdict
+    (finding,) = row.findings
     assert finding["code"] == cause_class.value
     assert finding["level"] == "warn"
     assert "HTTP 503 from the data server" in finding["msg"]
@@ -1413,17 +1401,15 @@ def test_settle_bundle_run_failed_job_cause_sets_verdict_and_cause_line(
 def test_settle_bundle_run_transient_without_a_cause_text_still_names_one(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    run, project, session = failed_run_with_job(
+    run, _project, _session = failed_run_with_job(
         db, tmp_path, RunJobCauseClass.EXTERNAL_TRANSIENT, None
     )
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert text == (
-        "Bundle verdict: transient\nCause: solve failed: external-transient\n"
-        "Manifest: runs/1/manifest.json (session artifact)"
-    )
-    (finding,) = read_manifest(project, session.id, 1)["findings"]
+    assert row.verdict == "transient"
+    assert row.cause == "solve failed: external-transient"
+    (finding,) = row.findings
     assert finding["code"] == "external-transient"
 
 
@@ -1434,11 +1420,89 @@ def test_settle_bundle_run_other_failed_job_causes_settle_fail(
     tmp_path: Path,
     cause_class: RunJobCauseClass | None,
 ) -> None:
-    run, project, session = failed_run_with_job(db, tmp_path, cause_class, "oom")
+    run, _project, _session = failed_run_with_job(db, tmp_path, cause_class, "oom")
 
-    text = settle_bundle_run(db, run)
+    row = settle_bundle_run(db, run)
 
-    assert text == (
-        "Bundle verdict: fail\nManifest: runs/1/manifest.json (session artifact)"
+    assert row.verdict == "fail"
+    assert row.cause is None
+    assert row.findings == []
+
+
+def test_settle_bundle_run_cancelled_status_settles_infra_error_with_cause(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    run, _project, _session = failed_run_with_job(db, tmp_path, None)
+    run.status = RunStatus.CANCELLED
+    db.commit()
+
+    row = settle_bundle_run(db, run)
+
+    assert row.verdict == "infra-error"
+    assert row.cause == "The run was cancelled before it finished"
+    assert row.findings == []
+
+
+def test_settle_given_up_writes_an_infra_error_row(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    run, _project, _session = failed_run_with_job(db, tmp_path, None)
+
+    settle_given_up(db, run.id, 4)
+    db.commit()
+
+    row = db.get(BundleRunVerdict, run.id)
+    assert row is not None
+    assert row.verdict == "infra-error"
+    assert row.cause == "settlement gave up after 4 attempts"
+    assert row.findings == []
+
+
+def test_execute_settle_writes_a_pass_row_and_is_idempotent(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    project = registered_project(db, user, local_git_repo(tmp_path))
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    (create_session_dir(project, session.id) / "bundle.yaml").write_text(_bundle_text())
+    _place_network(project, "results/networks/prepared.nc")
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(
+        project,
+        session.id,
+        1,
+        run,
+        verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
     )
-    assert read_manifest(project, session.id, 1)["findings"] == []
+    jobs.enqueue(db, "settle", run.id, group_key=f"run:{run.id}")
+    db.commit()
+    manifest_before = read_manifest(project, session.id, 1)
+
+    assert drain_jobs(kinds=("settle",)) == 1
+    db.expire_all()
+    row = db.get(BundleRunVerdict, run.id)
+    assert row is not None
+    assert row.verdict == "pass"
+    assert "assert-pass" in [f["code"] for f in row.findings]
+    assert read_manifest(project, session.id, 1) == manifest_before
+    assert jobs.open_job(db, "settle", run.id) is None
+
+    execute_settle(run.id)
+    db.expire_all()
+    assert len(db.scalars(select(BundleRunVerdict)).all()) == 1
+
+
+def test_execute_settle_of_a_missing_run_only_closes_the_job(
+    app: FastAPI, db: Session
+) -> None:
+    run_id = uuid.uuid4()
+    jobs.enqueue(db, "settle", run_id, group_key=f"run:{run_id}")
+    db.commit()
+
+    assert drain_jobs(kinds=("settle",)) == 1
+
+    db.expire_all()
+    assert jobs.open_job(db, "settle", run_id) is None
+    assert db.scalars(select(BundleRunVerdict)).all() == []

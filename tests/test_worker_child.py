@@ -18,6 +18,7 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.jobs import RUN_ATTEMPTS_CAP, TASK_ATTEMPTS_CAP
 from pypsa_app.backend.models import (
     BackendType,
+    BundleRunVerdict,
     ComputeBackendRow,
     Project,
     Run,
@@ -26,7 +27,7 @@ from pypsa_app.backend.models import (
     TaskStatus,
 )
 from pypsa_app.backend.services.runs.status import REASON_WORKER_LOST
-from pypsa_app.backend.tasks import run_job, task_job
+from pypsa_app.backend.tasks import run_job, settle_job, task_job
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker import child
 from runner.models import JobStatusResponse
@@ -419,6 +420,66 @@ def test_a_crashing_body_other_than_the_task_exits_one(
     monkeypatch.setattr(child, "execute_task", boom)
 
     assert child.main(["task", str(task.id)]) == 1
+
+
+def _bundle_run(db: Session, status: RunStatus = RunStatus.FAILED) -> Run:
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
+    db.add(project)
+    db.flush()
+    run = Run(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        workflow="w",
+        status=status,
+        kind="bundle",
+        configfile="x",
+    )
+    db.add(run)
+    jobs.enqueue(db, "settle", run.id, group_key=f"run:{run.id}")
+    db.commit()
+    return run
+
+
+def test_a_settle_job_of_a_missing_run_only_closes_its_job(db: Session) -> None:
+    run_id = uuid.uuid4()
+    jobs.enqueue(db, "settle", run_id, group_key=f"run:{run_id}")
+    db.commit()
+
+    assert child.main(["settle", str(run_id)]) == 0
+
+    db.expire_all()
+    assert jobs.open_job(db, "settle", run_id) is None
+    assert db.get(BundleRunVerdict, run_id) is None
+
+
+def test_a_settle_job_writes_the_verdict_row(db: Session) -> None:
+    run = _bundle_run(db)
+
+    assert child.main(["settle", str(run.id)]) == 0
+
+    db.expire_all()
+    row = db.get(BundleRunVerdict, run.id)
+    assert row is not None
+    assert row.verdict == "infra-error"
+    assert jobs.open_job(db, "settle", run.id) is None
+
+
+def test_a_settle_job_past_the_attempts_cap_writes_the_give_up_row(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _bundle_run(db)
+    _set_attempts(db, "settle", run.id, TASK_ATTEMPTS_CAP + 1)
+    monkeypatch.setattr(settle_job, "settle_bundle_run", pytest.fail)
+
+    assert child.main(["settle", str(run.id)]) == 0
+
+    db.expire_all()
+    row = db.get(BundleRunVerdict, run.id)
+    assert row is not None
+    assert row.verdict == "infra-error"
+    assert row.cause == f"settlement gave up after {TASK_ATTEMPTS_CAP + 1} attempts"
+    assert row.findings == []
+    assert jobs.open_job(db, "settle", run.id) is None
 
 
 @pytest.mark.parametrize(

@@ -242,8 +242,7 @@ class AgentRun(Base):
 
 
 class MonitorKind(enum.StrEnum):
-    """What an ``AgentMonitor`` watches, a run's own flow-run id or a
-    background task's."""
+    """What an ``AgentMonitor`` watches, a run or a background task."""
 
     RUN = "run"
     TASK = "task"
@@ -265,10 +264,12 @@ class MonitorState(enum.StrEnum):
 class AgentMonitor(Base):
     """One armed watch over a run or task, owned by a chat session.
 
-    Settling (fired, expired, cleared) stamps ``settled_at``, and a later turn that
-    carries the outcome to the model stamps ``delivered_at`` and
-    ``delivered_message_id``. A settled monitor without ``delivered_message_id`` is
-    pending, a cleared one never is.
+    A monitor wakes the model twice at most. The early wake goes out for the
+    run's first failed job and stamps ``early_fired_at`` and
+    ``early_delivered_message_id``. The settled wake follows once the monitor
+    settles (fired, expired, cleared), which stamps ``settled_at``, and a message
+    carrying the outcome stamps ``delivered_message_id``. A settled monitor without
+    ``delivered_message_id`` is pending, a cleared one never is.
     """
 
     __tablename__ = "agent_monitors"
@@ -280,7 +281,6 @@ class AgentMonitor(Base):
     )
     session: Mapped["AgentSession"] = relationship(back_populates="monitor_rows")
 
-    # The flow-run id being watched.
     subject_id: Mapped[uuid.UUID] = mapped_column(index=True)
     kind: Mapped[MonitorKind] = mapped_column(str_enum(MonitorKind))
     # Display name, e.g. a run's configfile or `workflow clone`.
@@ -299,14 +299,31 @@ class AgentMonitor(Base):
     settled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     # Set once the monitor's one early wake went out for the run's first failed job.
     early_fired_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    delivered_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     # The resume event message carrying this outcome. No FK, it would be circular
     # with agent_messages in the squashed migration, so the service cascades.
     delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
         index=True, default=None
     )
-    # Instance ids carry no FK, so deletes can be in any order.
-    claimed_by_instance_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # The event message carrying the early wake, no FK for the same reason.
+    early_delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        index=True, default=None
+    )
+
+
+class BundleRunVerdict(Base):
+    """The settled verdict of one bundle run, written by its settle job."""
+
+    __tablename__ = "bundle_run_verdicts"
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    # The ``BundleVerdict`` literal word.
+    verdict: Mapped[str] = mapped_column(String(16))
+    # ``Finding.model_dump()`` dicts.
+    findings: Mapped[Any] = mapped_column(JSON, default=list)
+    cause: Mapped[str | None] = mapped_column(Text, default=None)
+    settled_at: Mapped[datetime] = mapped_column(TIMESTAMP)
 
 
 class Feedback(Base):
