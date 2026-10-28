@@ -22,9 +22,7 @@ def _settings(
     monkeypatch.setattr(
         worker_main,
         "settings",
-        SimpleNamespace(
-            exec_active=active, exec_host_url=url, exec_host_secret=secret
-        ),
+        SimpleNamespace(exec_active=active, exec_host_url=url, exec_host_secret=secret),
     )
 
 
