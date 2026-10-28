@@ -70,6 +70,9 @@ _SITED = ("Generator", "StorageUnit")
 """The components whose capacity is MW at a bus; a Store is MWh, so not drawn."""
 ALL_SECTORS = "all"
 """The `sector` entry that asks for every sector."""
+# The sectors whose generators are supply balances (a biomass potential, a
+# gas or oil supply, a CO2 vent), not plant, when every sector is asked for.
+_BALANCE_SECTORS = frozenset({"Fuels", "Carbon"})
 # Coordinates this close are one place (about 10 m).
 _DECIMALS = 4
 # The rating of a branch: installed (static) and optimised (output) attribute.
@@ -260,20 +263,24 @@ def _converters(
     *,
     optimised: bool,
     expanded: bool,
-    power_in: Callable[[str], bool],
+    converts: Callable[[str, str], bool],
 ) -> pd.DataFrame:
     """`bus, carrier, value` of every link whose first two ports are at one
-    site (a converter: a heat pump, a boiler, an electrolyser, a CHP), its
-    capacity the rating at its input, the first port; a link fed from a bus
-    `power_in` refuses (a mass bus: tonnes of steel, CO2 or chemicals a year)
-    is a process balance, not a plant, and is left out."""
+    site and that `converts` between its two buses (a heat pump, a boiler, an
+    electrolyser, a CHP), its capacity the rating at its input, the first
+    port. A link `converts` refuses (fed from a mass bus, or wiring within
+    one sector: a distribution grid, a fuel upgrade) is a balance, not a
+    plant."""
     rows = _ends(sql, "Link", optimised=optimised, expanded=expanded)
     if rows is None or rows.empty:
         return pd.DataFrame(columns=["bus", "carrier", "value"])
     sites0 = rows["bus0"].astype(str).map(site_of)
     sites1 = rows["bus1"].astype(str).map(site_of)
-    powered = rows["bus0"].astype(str).map(power_in)
-    within = rows[(sites0 == sites1) & sites0.notna() & powered]
+    kept = [
+        converts(str(a), str(b))
+        for a, b in zip(rows["bus0"], rows["bus1"], strict=True)
+    ]
+    within = rows[(sites0 == sites1) & sites0.notna() & pd.Series(kept, rows.index)]
     value = pd.to_numeric(within["r"], errors="coerce").fillna(0.0)
     return pd.DataFrame(
         {
@@ -373,7 +380,8 @@ def _sector_rows(
         notes.append(
             "the pies show every sector: generators, storage units and the "
             "converters at a site (heat pumps, boilers, electrolysers), a "
-            "converter rated at its input"
+            "converter rated at its input; fuel and CO2 balances (biomass and "
+            "gas supply, vents) and wiring within a sector are not plant"
         )
     return frame
 
@@ -405,6 +413,9 @@ class Survey:
     branches: list[Branch]
     converters: pd.DataFrame | None
     sector_of: Callable[[str, str | None], str]
+    plant_bus: Callable[[str], bool]
+    """Whether a bus's generators and storage units are plant (every sector
+    asked for) rather than a fuel or carbon balance."""
 
 
 def _survey(
@@ -448,8 +459,19 @@ def _survey(
         )
         mass = {b.name for b in profile.bus_carriers if b.mass}
 
-        def power_in(bus: str) -> bool:
-            return bus_carrier.get(bus) not in mass
+        def bus_sector(bus: str) -> str:
+            return profile.bus_sector(bus_carrier.get(bus) or "")
+
+        def converts(bus0: str, bus1: str) -> bool:
+            if bus_carrier.get(bus0) in mass:
+                return False
+            return bus_sector(bus0) != bus_sector(bus1)
+
+        def plant_bus(bus: str) -> bool:
+            """A bus whose generators are plant: energy, and no fuel or
+            carbon balance (a biomass potential, a gas supply, a CO2 vent)."""
+            carrier = bus_carrier.get(bus)
+            return carrier not in mass and bus_sector(bus) not in _BALANCE_SECTORS
 
         converters = (
             _converters(
@@ -457,13 +479,21 @@ def _survey(
                 site_of,
                 optimised=optimised,
                 expanded=expanded,
-                power_in=power_in,
+                converts=converts,
             )
             if asked is not None
             else None
         )
     return Survey(
-        site_of, position, foreign, floating, power, branches, converters, sector_of
+        site_of,
+        position,
+        foreign,
+        floating,
+        power,
+        branches,
+        converters,
+        sector_of,
+        plant_bus,
     )
 
 
@@ -537,6 +567,8 @@ class CapacityMapSource:
         floating, branches = survey.floating, survey.branches
         sector_of = survey.sector_of
         if survey.converters is not None:
+            # every sector asked: the plants, not the fuel and carbon balances
+            frame = frame[frame["bus"].astype(str).map(survey.plant_bus)]
             converters = survey.converters
             frame = pd.concat(
                 [frame, converters[converters["value"] > 0]], ignore_index=True

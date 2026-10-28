@@ -258,9 +258,9 @@ def test_sectors_asked_slice_the_converters_within_a_site(tmp_path: Path) -> Non
     record = write(_colocated(), tmp_path)
     spec = draw(record, metric="installed_capacity", sector=["all"])
     # the boiler at DE0 and the OCGT at DE1 convert within their site and are
-    # sliced at their input rating; the gas bus's supply counts as fuel
+    # sliced at their input rating; the gas bus's supply is a fuel balance
     assert pies(spec) == {
-        "DE0": {"wind": 10.0, "gas": 4.0, "gas boiler": 2.0},
+        "DE0": {"wind": 10.0, "gas boiler": 2.0},
         "DE1": {"wind": 3.0, "OCGT": 2.0},
     }
     assert any("every sector" in note for note in spec["notes"])
@@ -285,11 +285,23 @@ def test_a_process_balance_on_a_mass_bus_is_no_converter(tmp_path: Path) -> None
         p_nom=1e6,
     )
     n.add("Link", "dac", bus0="DE0", bus1="DE0 co2 stored", carrier="DAC", p_nom=5.0)
+    n.add("Carrier", ["low voltage", "electricity distribution grid"])
+    n.add("Bus", "DE0 low voltage", carrier="low voltage", location="DE0")
+    n.add(
+        "Link",
+        "grid",
+        bus0="DE0",
+        bus1="DE0 low voltage",
+        carrier="electricity distribution grid",
+        p_nom=40.0,
+    )
     spec = draw(write(n, tmp_path), metric="installed_capacity", sector=["all"])
     de0 = pies(spec)["DE0"]
-    # the tonnes a year through the storage are a balance, not a plant; the
-    # capture plant fed from the power bus is
+    # the tonnes a year through the storage are a balance, not a plant, and
+    # the distribution grid is wiring within the power sector; the capture
+    # plant fed from the power bus is a plant
     assert "co2 sequestered" not in de0
+    assert "electricity distribution grid" not in de0
     assert de0["DAC"] == 5.0
 
 
