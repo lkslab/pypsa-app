@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.services.agent.retitle as retitle
+import pypsa_app.backend.services.agent.titles as titles
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -15,8 +15,7 @@ from pypsa_app.backend.models import (
     TitleSource,
     utcnow,
 )
-from pypsa_app.backend.services.agent.retitle import title_plan
-from pypsa_app.backend.services.agent.session import apply_generated_title
+from pypsa_app.backend.services.agent.titles import apply_generated_title, title_plan
 from tests.helpers.agent import seed_first_exchange_session
 
 
@@ -169,14 +168,14 @@ def test_state_is_trimmed_and_oldest_dropped(
         )
         db.add(AgentMessage(session_id=session.id, role="assistant", parts=_text("y")))
     db.commit()
-    monkeypatch.setattr(retitle, "STATE_TOTAL_BUDGET", 2000)
+    monkeypatch.setattr(titles, "STATE_TOTAL_BUDGET", 2000)
     plan = _plan(db, session.id)
     assert plan is not None
     assert plan.state is not None
     assert len(plan.state) <= 2000
     assert "1xxx" in plan.state
     assert "0xxx" not in plan.state
-    assert "x" * (retitle.STATE_MESSAGE_BUDGET + 1) not in plan.state
+    assert "x" * (titles.STATE_MESSAGE_BUDGET + 1) not in plan.state
 
 
 def test_a_window_without_a_user_message_is_never_due(db: Session) -> None:

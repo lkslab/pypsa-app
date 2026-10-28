@@ -26,9 +26,9 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.agent import AgentMessageCreate
-from pypsa_app.backend.services.agent import session as session_service
-from pypsa_app.backend.services.agent.session import apply_generated_title
+from pypsa_app.backend.services.agent import titles
 from pypsa_app.backend.services.agent.skills import close_study
+from pypsa_app.backend.services.agent.titles import apply_generated_title
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from tests.helpers.agent import (
     open_interactive,
@@ -293,7 +293,7 @@ def test_apply_generated_title_loses_to_a_rename_between_read_and_write(
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
     open_interactive_turn(db, session, "What is the peak load?", uuid.uuid4())
-    real_derive = session_service.derive_title
+    real_derive = titles.derive_title
 
     def derive_then_rename(title: str) -> str:
         # Runs after the fresh read, before the UPDATE.
@@ -304,7 +304,7 @@ def test_apply_generated_title_loses_to_a_rename_between_read_and_write(
             renaming.commit()
         return real_derive(title)
 
-    monkeypatch.setattr(session_service, "derive_title", derive_then_rename)
+    monkeypatch.setattr(titles, "derive_title", derive_then_rename)
 
     result = apply_generated_title(db, session.id, "Peak load analysis")
 

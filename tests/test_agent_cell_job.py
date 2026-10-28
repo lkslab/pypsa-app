@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.agent import cell_job
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Job,
@@ -21,7 +20,7 @@ from pypsa_app.backend.models import (
     ReportRunStatus,
 )
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from pypsa_app.backend.services.reports import cell_runs
+from pypsa_app.backend.services.reports import cell_job, cell_runs
 from pypsa_app.backend.workdir.paths import project_dir, write_report_outputs
 from pypsa_app.worker import loop
 from runner.errors import ExecutorError

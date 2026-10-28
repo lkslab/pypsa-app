@@ -74,7 +74,7 @@ zero projects, same as any other action that doesn't itself create one.
 ## The assistant's Access
 
 The assistant holds no credential. Each tool call resolves a fresh `Access` for the
-session's user and project and passes it to a service (`backend/agent/calls.py`), so a role
+session's user and project and passes it to a service (through `calls.call` in `backend/agent/calls.py`), so a role
 revoked mid-turn takes effect on the next call. Services that write open with
 `require(access, ProjectRole.EDITOR)`, and no service acts without an `Access`. The sandbox
 boundary and the worker's trust are in [threat-model.md](threat-model.md).

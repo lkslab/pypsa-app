@@ -5,8 +5,9 @@ Where the assistant runs, where its instructions and knowledge come from, and ho
 ## Where it runs
 
 The assistant runs inside the worker, in both deployment modes: local mode's in-process worker
-loop and the server-mode `worker` service claim `turn` jobs (`backend/agent/runners.py`) and run
-each as an asyncio task. The agent calls services directly with the turn's own `Access`; there is no
+loop and the server-mode `worker` service claim `turn` jobs and run
+each as an asyncio task: `backend/inloop.py` (`drive`) is the one driver for turns and report cell
+runs, called from `backend/agent/turn_job.py` and `services/reports/cell_job.py`. The agent calls services directly with the turn's own `Access`; there is no
 HTTP between it and the api.
 
 The worker executes tool calls through `runner.percall`: over the exec host's call surface
@@ -120,7 +121,9 @@ through `TurnSink`. Events land in the turn log (Redis Streams, or memory in loc
 replica serves the SSE from it, resuming on `Last-Event-ID`. One open (queued or streaming) turn per
 session, enforced by a partial unique index. Cancel is a flag on the turn's job: the api settles an
 unclaimed job `cancelled` at once and leaves a held one to its worker, which sees the flag within
-seconds. The reaper interrupts a turn whose 30 s job lease lapsed.
+seconds. The reaper interrupts a turn when its 30 s `turn` job lease lapsed, or when its open row is older
+than `agent_turn_timeout` plus 120 s, which covers a live worker whose turn is stuck in a thread
+past its `asyncio.timeout`.
 
 The turn stream is typed. `schemas/turn_events.py` defines the eight wire events (`snapshot`,
 `text-delta`, `part`, `tool-result`, `usage`, `title`, `failure`, `done`) and `WireEvent`, their
@@ -132,4 +135,5 @@ so the frontend shows it as sent.
 
 Report cell runs take the same shape: the api inserts a `report_runs` row (one running per
 report, partial unique index) and a `cell_run` job, the worker runs the cells and lands each event
-on the row and the outputs sidecar, and the reaper errors a cell run the same way.
+on the row and the outputs sidecar, and the reaper settles a cell run `error` when its job lease lapsed, or `timeout` when its row is
+older than `report_run_job_timeout` plus 120 s.

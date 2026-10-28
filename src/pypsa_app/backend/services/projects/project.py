@@ -54,7 +54,6 @@ from pypsa_app.backend.services.access.policy import (
     resolved_role,
     visible_projects_clause,
 )
-from pypsa_app.backend.services.agent.session import delete_agent_session
 from pypsa_app.backend.services.networks.verdicts import prune_verdicts
 from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.services.reports.report import report_network_paths
@@ -158,7 +157,8 @@ def _delete_reports_and_sessions_sync(
         delete_report_file(project, report.id)
         delete_report_outputs(project, report.id)
     for session in contents.sessions:
-        delete_agent_session(session, db)
+        db.delete(session)
+    db.commit()
 
 
 def _delete_verdicts_and_project_sync(project: Project, db: Session) -> None:

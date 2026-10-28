@@ -22,12 +22,9 @@ from pypsa_app.backend.services.access.resolve import (
     resolve_access,
 )
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
-from pypsa_app.backend.services.agent.turn_input import (
-    TurnInput,
-    build_turn_input,
-    project_networks_payload,
-)
+from pypsa_app.backend.services.agent.turn_input import TurnInput, build_turn_input
 from pypsa_app.backend.services.agent.turn_sink import interrupt_turn
+from pypsa_app.backend.services.execution.view import project_networks_payload
 
 if TYPE_CHECKING:
     import uuid

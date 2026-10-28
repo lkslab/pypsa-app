@@ -55,7 +55,6 @@ from pypsa_app.backend.schemas.turn_events import (
     UsageEvent,
 )
 from pypsa_app.backend.services.agent import turn_actions
-from pypsa_app.backend.services.agent.errors import ReportConflictError
 from pypsa_app.backend.services.agent.results import (
     AgentBundleSubmitResponse,
     AgentReportResponse,
@@ -63,6 +62,7 @@ from pypsa_app.backend.services.agent.results import (
     AgentRunCreatedResponse,
     AgentWorkflowClonedResponse,
 )
+from pypsa_app.backend.services.agent.session_report import ReportConflictError
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import History, NewPart
 from runner.percall.executor import ExecResult, LocalExecutor

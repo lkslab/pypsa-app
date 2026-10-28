@@ -18,13 +18,15 @@ from pypsa_app.backend.errors import ConflictError, UnprocessableError
 from pypsa_app.backend.models import Project, Task, TaskStatus
 from pypsa_app.backend.services.projects.workflow import (
     clone_workflow,
-    default_workflow_url,
-    resolve_workflow_selection,
     workflow_status,
 )
 from pypsa_app.backend.settings import Settings, settings
 from pypsa_app.backend.workdir.paths import has_workflow, project_dir
 from pypsa_app.backend.workflows.profile import PROFILES
+from pypsa_app.backend.workflows.selection import (
+    default_workflow_url,
+    resolve_workflow_selection,
+)
 from tests.helpers.git import git, mark_checkout
 
 if TYPE_CHECKING:

@@ -13,7 +13,6 @@ import pytest
 from fastapi import FastAPI
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.agent.runners import agent_runners
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
@@ -38,7 +37,7 @@ from tests.helpers.turn_api import (
 )
 from tests.helpers.users import admin_user, authenticate_as
 from tests.helpers.waiting import async_wait_for
-from tests.helpers.worker import INLOOP_HEARTBEAT, serving_worker
+from tests.helpers.worker import INLOOP_HEARTBEAT, inloop_runners, serving_worker
 
 if TYPE_CHECKING:
     from pypsa_app.backend.settings import JobKind
@@ -160,7 +159,7 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
         caps={"turn": 2},
         tick_interval=1000.0,
         reconcile=False,
-        runners=agent_runners(log=a.state.turn_log, runtime=DisabledRuntime()),
+        runners=inloop_runners(log=a.state.turn_log, runtime=DisabledRuntime()),
         claim_interval=0.05,
     )
     async with viewer(a) as client:

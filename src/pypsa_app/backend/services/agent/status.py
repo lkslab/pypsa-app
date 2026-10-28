@@ -5,8 +5,11 @@
 insert in ``turn_open.open_spec`` and ``turn_begin``'s queued-to-streaming move
 are the only other status writes.
 
-``reap_stale_turns`` is the reaper's bulk form for turns whose job lease
-lapsed.
+``reap_stale_turns`` is the reaper's bulk form. It interrupts a turn by two
+rules: its ``turn`` job lease lapsed, or its open row is older than
+``agent_turn_timeout`` plus ``TURN_BACKSTOP_SLACK`` (120 s). The second covers a
+live worker whose turn is stuck in a thread past its ``asyncio.timeout``, and a
+row no worker claimed.
 """
 
 from __future__ import annotations

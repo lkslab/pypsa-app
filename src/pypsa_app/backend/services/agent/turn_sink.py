@@ -42,9 +42,9 @@ from pypsa_app.backend.schemas.turn_events import (
     UsageEvent,
     WireEvent,
 )
-from pypsa_app.backend.services.agent.session import apply_generated_title
 from pypsa_app.backend.services.agent.skills import record_loads
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
+from pypsa_app.backend.services.agent.titles import apply_title
 from pypsa_app.backend.services.agent.turn_log import LogEntry, TurnLog
 from pypsa_app.backend.services.projects.git import (
     anchor_ref,
@@ -52,7 +52,6 @@ from pypsa_app.backend.services.projects.git import (
     diff_summary,
     snapshot_tree,
 )
-from pypsa_app.backend.services.projects.project import apply_generated_project_name
 from pypsa_app.backend.workdir.paths import has_workflow
 
 if TYPE_CHECKING:
@@ -219,34 +218,6 @@ def _run_from(
         cache_write_tokens=signal.cache_write_tokens,
         started_at=signal.started_at,
         finished_at=utcnow(),
-    )
-
-
-def apply_title(
-    db: Session, session_id: uuid.UUID, proposed: TitleProposed
-) -> TitleEvent | None:
-    """Write the proposed names through their guards, inside the caller's
-    transaction. The event to log, or None when neither write landed."""
-    session = db.get(AgentSession, session_id)
-    assert session is not None  # noqa: S101 - the locked row's FK
-    applied_session = (
-        apply_generated_title(db, session_id, proposed.session_title, commit=False)
-        if proposed.session_title is not None
-        else None
-    )
-    applied_project = (
-        apply_generated_project_name(
-            db, session.project_id, proposed.project_name, commit=False
-        )
-        if proposed.project_name is not None
-        else None
-    )
-    if applied_session is None and applied_project is None:
-        return None
-    return TitleEvent(
-        session_title=applied_session,
-        project_name=applied_project,
-        project_id=session.project_id,
     )
 
 
