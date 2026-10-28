@@ -41,6 +41,10 @@ __all__ = ["BANDS", "SOURCE", "IndustryHeatSource", "demand"]
 
 _LAYER: Final = "industry_heat"
 _UNIT: Final = "TWh/a"
+# The series dimension of the sector stack: not `sector`, which the client
+# colours from the model's sector palette (Power, Heat, ...), so the
+# industrial sectors keep the colours of the industrial sites map.
+_SECTOR: Final = "industry_sector"
 # The table's bands in temperature order and how the chart names them.
 BANDS: Final[dict[str, str]] = {
     "heat<100": "below 100 °C",
@@ -115,13 +119,14 @@ class IndustryHeatSource:
             order = sorted(set(summed["country"]))
             styles = {}
         rank = {s: i for i, s in enumerate(order)}
+        dimension = _SECTOR if series == "sector" else series
         frame = (
             summed.assign(rank=summed[series].map(rank))
             .sort_values(["rank", "band"])
-            .rename(columns={"twh": "value"})
+            .rename(columns={"twh": "value", series: dimension})
             .drop(columns="rank")
         )
-        encoding = Encoding(x="band", series=series)
+        encoding = Encoding(x="band", series=dimension)
         categories = [name for key, name in BANDS.items() if key in set(table["band"])]
         drawn = bars(frame, encoding, _UNIT, stacked=True, categories=categories)
         notes = _notes(table, missing, label, files.settings)

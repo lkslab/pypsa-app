@@ -293,7 +293,13 @@ def test_heat_bands_in_temperature_order_stacked_by_sector() -> None:
         == f"DE: {expected:,.0f} TWh of process heat a year at today's production"
     )
     assert any("81% of it above 100 °C" in n for n in spec["notes"])
-    assert spec["encoding"] == {"x": "band", "series": "sector", "time": False}
+    # not the model's `sector` dimension: the client would colour it from the
+    # Power/Heat palette, not from the industrial sectors' own colours
+    assert spec["encoding"] == {"x": "band", "series": "industry_sector", "time": False}
+    assert spec["option"]["series"][0]["colorKey"] == {
+        "dimension": "industry_sector",
+        "value": "Cement and lime",
+    }
     assert spec["carriers"]["Chemicals"]["color"] == "#1f9a7a"
 
 
