@@ -6,12 +6,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from microsandbox import ExecEventType, ExecTimeoutError, MicrosandboxError
 
-from runner.percall.executor import DRAIN_TIMEOUT, STREAM_LINE_CAP
+from runner.calls.executor import DRAIN_TIMEOUT, STREAM_LINE_CAP
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -19,27 +20,6 @@ if TYPE_CHECKING:
     from runner.vm.handle import VmExec
 
 logger = logging.getLogger(__name__)
-
-
-async def drain_events(
-    handle: VmExec, output_cap: int, stdout_buf: bytearray, stderr_buf: bytearray
-) -> int:
-    """Consume one exec's event stream into the caller's buffers, returning its exit
-    code (-1 on FAILED)."""
-    async for event in handle:
-        if event.event_type == ExecEventType.STDOUT:
-            if event.data and len(stdout_buf) <= output_cap:
-                stdout_buf.extend(event.data)
-        elif event.event_type == ExecEventType.STDERR:
-            if event.data and len(stderr_buf) <= output_cap:
-                stderr_buf.extend(event.data)
-        elif event.event_type == ExecEventType.EXITED:
-            return event.code if event.code is not None else -1
-        elif event.event_type == ExecEventType.FAILED:
-            if event.data:
-                stderr_buf.extend(event.data)
-            return -1
-    return -1
 
 
 # Bounds the pump's in-flight backlog instead of the queue, since a bounded
@@ -73,24 +53,29 @@ async def stream_events(
     output_cap: int,
     stderr_buf: bytearray,
     outcome: StreamOutcome,
+    *,
+    drop_past_cap: bool = False,
 ) -> AsyncIterator[str]:
     """Yield complete decoded stdout lines from one exec's event stream.
 
     Stderr collects into `stderr_buf` and the result into `outcome`. A line
     past `STREAM_LINE_CAP` with no newline sets `outcome.truncated` and stops.
+    With `drop_past_cap`, stdout past `output_cap` bytes is drained unsplit.
     """
     stdout_carry = bytearray()
+    drop_after = output_cap if drop_past_cap else math.inf
+    sent = 0
     async for event in handle:
         if event.event_type == ExecEventType.STDOUT:
-            if not event.data:
+            if not event.data or sent > drop_after:
                 continue
             stdout_carry.extend(event.data)
-            while True:
-                idx = stdout_carry.find(b"\n")
-                if idx == -1:
-                    break
+            while (idx := stdout_carry.find(b"\n")) != -1 and sent <= drop_after:
                 yield bytes(stdout_carry[:idx]).decode(errors="replace")
                 del stdout_carry[: idx + 1]
+                sent += idx + 1
+            if sent > drop_after:
+                stdout_carry.clear()
             if len(stdout_carry) > STREAM_LINE_CAP:
                 outcome.truncated = True
                 stdout_carry.clear()

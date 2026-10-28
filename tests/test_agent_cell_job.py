@@ -23,8 +23,8 @@ from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.reports import cell_job, cell_runs
 from pypsa_app.backend.workdir.paths import project_dir, write_report_outputs
 from pypsa_app.worker import loop
+from runner.calls.runtime import ProcessRuntime
 from runner.errors import ExecutorError
-from runner.percall.runtime import ProcessRuntime
 from tests.helpers.users import add_project, add_user
 from tests.helpers.waiting import async_wait_for
 from tests.helpers.worker import serving_worker
@@ -122,11 +122,11 @@ def _make(db: Session, *codes: str) -> _Run:
     return _Run(db, list(codes))
 
 
-def _worker() -> Any:
+def _worker(*, with_exec: bool = True) -> Any:
     return serving_worker(
         kinds=frozenset({"cell_run"}),
         log=MemoryTurnLog(),
-        runtime=ProcessRuntime(),
+        exec=ProcessRuntime().surface() if with_exec else None,
     )
 
 
@@ -249,6 +249,20 @@ async def test_an_executor_failure_ends_with_the_error_outcome_and_its_detail(
 
     assert row.status == ReportRunStatus.ERROR
     assert row.reason == "the sandbox is unreachable"
+    assert run.job_done()
+
+
+async def test_a_worker_without_exec_settles_the_run_error_without_running(
+    engine_db: Session,
+) -> None:
+    run = _make(engine_db, "print('never')")
+
+    async with _worker(with_exec=False):
+        row = await run.settled()
+
+    assert row.status == ReportRunStatus.ERROR
+    assert row.reason == "Code execution is disabled on this instance."
+    assert row.cell_index in (None, 0)
     assert run.job_done()
 
 

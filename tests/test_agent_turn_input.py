@@ -173,7 +173,6 @@ def test_build_turn_input_project_maps_fields(db: Session) -> None:
         "profiled": True,
         "workdir": str(project_dir(session.project)),
         "networks": [],
-        "live_run_id": None,
         "stage": "scoping",
     }
 
@@ -194,11 +193,7 @@ def test_build_turn_input_networks_lists_ready_records_keyed_by_path(
     request = _build(db, seed_turn(db, project=project))
 
     assert [n.model_dump() for n in request.project.networks] == [
-        {
-            "path": path,
-            "name": "Present",
-            "record_path": str(project_dir(project) / path),
-        }
+        {"path": path, "name": "Present"}
     ]
 
 
@@ -483,7 +478,6 @@ def test_build_turn_input_passes_the_session_project(db: Session) -> None:
         "profiled": True,
         "workdir": str(project_dir(project)),
         "networks": [],
-        "live_run_id": None,
         "stage": "scoping",
     }
 

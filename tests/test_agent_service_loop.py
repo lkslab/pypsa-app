@@ -37,6 +37,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartLint,
     ChartRenderResponse,
 )
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import (
@@ -65,8 +66,11 @@ from pypsa_app.backend.services.agent.results import (
 from pypsa_app.backend.services.agent.session_report import ReportConflictError
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import History, NewPart
-from runner.percall.executor import ExecResult, LocalExecutor
-from runner.percall.models import ExecConfig
+from runner.calls.call import Call, ExecResult
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
+from runner.calls.runtime import CallSurface
+from runner.envstore import DisabledEnvs
 from tests.helpers.agent import collect_events, make_turn, of, tool_calls
 from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_services import stub_service
@@ -82,20 +86,10 @@ class _RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
 
-    async def run(
-        self,
-        argv,
-        cwd,
-        timeout,  # noqa: ASYNC109 matches the Executor protocol
-        output_cap,
-        *,
-        job="tool",
-        stage=None,
-        policy=None,
-    ):
-        self.calls.append(argv)
-        return ExecResult(
-            stdout="ok", stderr="", exit_code=0, truncated=False, timed_out=False
+    async def stream(self, call: Call):
+        self.calls.append(call.argv)
+        yield ExecResult(
+            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
         )
 
 
@@ -513,7 +507,9 @@ async def test_unknown_skill_is_dropped_with_a_warning(
 
 async def test_loop_drops_an_invoked_skill_the_tree_does_not_carry() -> None:
     request = _request(skills=["study", "gone"], invoked_skills=["study", "gone"])
-    deps = turn_deps(request, executor=LocalExecutor())
+    deps = turn_deps(
+        request, CallSurface(LocalExecutor("pixi", WorkdirLocks()), DisabledEnvs())
+    )
     assert deps.skills == {"study"}
     assert deps.invoked_skills == frozenset({"study"})
 

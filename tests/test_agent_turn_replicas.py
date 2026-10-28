@@ -12,7 +12,6 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import MessageStatus
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from runner.percall.runtime import DisabledRuntime
 from tests.helpers.fakellm_server import make_fakellm_ready
 from tests.helpers.turn_api import (
     AGENT_PREFIX,
@@ -54,7 +53,7 @@ async def test_a_turn_started_on_one_replica_is_served_and_cancelled_from_the_ot
         serving_worker(
             kinds=frozenset({"turn"}),
             log=a.state.turn_log,
-            runtime=DisabledRuntime(),
+            exec=None,
         ),
         viewer(a) as client_a,
         viewer(b) as client_b,

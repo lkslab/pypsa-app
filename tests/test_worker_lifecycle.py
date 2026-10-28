@@ -23,7 +23,6 @@ from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_sink import TurnSink
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import Worker
-from runner.percall.runtime import DisabledRuntime
 from tests.helpers.fakellm_server import make_fakellm_ready
 from tests.helpers.turn_api import (
     AGENT_PREFIX,
@@ -64,7 +63,7 @@ def _turn_worker(app: FastAPI, kinds: frozenset[JobKind] = frozenset({"turn"})):
     return serving_worker(
         kinds=kinds,
         log=app.state.turn_log,
-        runtime=DisabledRuntime(),
+        exec=None,
     )
 
 
@@ -159,7 +158,7 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
         caps={"turn": 2},
         tick_interval=1000.0,
         reconcile=False,
-        runners=inloop_runners(log=a.state.turn_log, runtime=DisabledRuntime()),
+        runners=inloop_runners(log=a.state.turn_log, exec=None),
         claim_interval=0.05,
     )
     async with viewer(a) as client:

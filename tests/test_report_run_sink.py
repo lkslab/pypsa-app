@@ -16,13 +16,19 @@ from pypsa_app.backend.models import (
     Report,
     ReportCellRun,
     ReportRunStatus,
+    RunStatus,
 )
 from pypsa_app.backend.services.reports import cell_runs
+from pypsa_app.backend.services.reports.cell_events import (
+    CellResult,
+    CellRunEnd,
+    CellStarted,
+)
 from pypsa_app.backend.services.reports.cell_runs import begin_cell_run
 from pypsa_app.backend.services.reports.run_sink import CellRunSink
 from pypsa_app.backend.workdir.paths import read_report_outputs, write_report_outputs
-from runner.percall.cell_events import CellResult, CellRunEnd, CellStarted
 from tests.helpers.users import add_project, add_user
+from tests.helpers.workdir import add_live_run
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -286,20 +292,20 @@ def test_begin_rebuilds_the_request_from_the_row(run: _Run) -> None:
     assert [c.model_dump() for c in request.cells] == CELLS
     assert request.exec.python == "python3"
     assert request.project.project_id == str(run.project.id)
-    assert request.project.live_run_id is None
+    assert request.workdir_readonly is False
     assert run.job().done_at is None
     assert run.row().status == ReportRunStatus.RUNNING
 
 
-def test_begin_carries_the_live_run_of_the_project(
-    engine_db: Session, run: _Run, monkeypatch: pytest.MonkeyPatch
+def test_begin_marks_the_workdir_readonly_with_a_live_run(
+    engine_db: Session, run: _Run
 ) -> None:
-    monkeypatch.setattr(cell_runs, "live_run_id", lambda _db, _pid: "run-1")
+    add_live_run(engine_db, run.project, RunStatus.RUNNING)
 
     begun = begin_cell_run(run.id)
 
     assert begun is not None
-    assert begun.request.project.live_run_id == "run-1"
+    assert begun.request.workdir_readonly is True
 
 
 @pytest.mark.parametrize(

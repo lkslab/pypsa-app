@@ -38,7 +38,10 @@ from pypsa_app.backend.schemas.turn_events import (
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import DelegationEnd, History, NewPart
-from runner.percall.executor import LocalExecutor
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
+from runner.calls.runtime import CallSurface
+from runner.envstore import DisabledEnvs
 from tests.helpers.agent import make_turn, of, tool_calls
 from tests.helpers.agent_llm import patch_build_model
 
@@ -204,7 +207,9 @@ def _request(roles: dict[str, ModelConfig] | None = None) -> TurnInput:
 
 
 def _events(turn: TurnInput) -> Any:
-    deps = turn_deps(turn, executor=LocalExecutor())
+    deps = turn_deps(
+        turn, CallSurface(LocalExecutor("pixi", WorkdirLocks()), DisabledEnvs())
+    )
     return turn_events(turn, deps)
 
 

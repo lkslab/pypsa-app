@@ -35,7 +35,7 @@ from pypsa_app.backend.services.runs.exec_host import (
 from pypsa_app.backend.settings import JobKind, settings
 from pypsa_app.backend.tasks.tick import ReconcileProbe
 from pypsa_app.backend.workdir.paths import pixi_store_dir
-from runner.percall.runtime import DisabledRuntime, ExecRuntime, ProcessRuntime
+from runner.calls.runtime import CallSurface, ProcessRuntime
 from runner.pixi import PixiLayout
 
 if TYPE_CHECKING:
@@ -180,14 +180,14 @@ def _log_worker_exit(task: asyncio.Task[None]) -> None:
         logger.error("Worker loop crashed", exc_info=exc)
 
 
-def _local_runtime() -> ExecRuntime:
-    """The in-process exec runtime, with the shared pixi env store when exec is on."""
+def _local_exec() -> CallSurface | None:
+    """The in-process call surface with the shared pixi env store, None without exec."""
     if not settings.exec_active:
-        return DisabledRuntime()
+        return None
     return ProcessRuntime(
         pixi=PixiLayout.from_root(str(pixi_store_dir())),
         pixi_path=settings.pixi_path,
-    )
+    ).surface()
 
 
 def build_worker(app: FastAPI) -> "Worker | None":
@@ -203,15 +203,15 @@ def build_worker(app: FastAPI) -> "Worker | None":
     )
     from pypsa_app.worker.loop import Worker  # noqa: PLC0415
 
-    runtime = _local_runtime()
+    surface = _local_exec()
     return Worker(
         kinds=settings.worker_kind_set,
         caps=settings.worker_caps,
         tick_interval=settings.run_sync_interval,
         reconcile=settings.runs_enabled,
         runners={
-            "turn": partial(run_turn, log=app.state.turn_log, runtime=runtime),
-            "cell_run": partial(run_cell_run, runtime=runtime),
+            "turn": partial(run_turn, log=app.state.turn_log, exec=surface),
+            "cell_run": partial(run_cell_run, exec=surface),
         },
         nudge=app.state.job_nudge,
     )

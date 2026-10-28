@@ -228,7 +228,7 @@ class ExecHostSettings(BaseSettings):
         description=(
             "Runtime the exec host runs jobs and tool calls under: microvm "
             "confines each to a libkrun microVM, unsafe-process runs them "
-            "unconfined on the host, disabled refuses them."
+            "unconfined on the host, disabled serves no tool calls."
         ),
         json_schema_extra={"category": _CATEGORY},
     )

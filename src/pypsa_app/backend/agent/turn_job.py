@@ -34,7 +34,7 @@ from pypsa_app.backend.services.agent.turn_sink import (
     TurnSink,
     fail_turn,
 )
-from runner.percall.runtime import ExecRuntime
+from runner.calls.runtime import CallSurface
 
 logger = logging.getLogger(__name__)
 
@@ -58,12 +58,12 @@ class _Run:
 
 async def _forward(
     turn: TurnInput,
-    runtime: ExecRuntime,
+    surface: CallSurface | None,
     sink: TurnSink,
     run: _Run,
 ) -> None:
     """Put the run's events on the sink, under the turn timeout."""
-    deps = turn_deps(turn, executor=runtime.executor(), envs=runtime.envs())
+    deps = turn_deps(turn, surface)
     try:
         async with asyncio.timeout(turn.timeout):
             async with contextlib.aclosing(turn_events(turn, deps)) as events:
@@ -160,9 +160,7 @@ async def _extras_until_stop(
         )
 
 
-async def _begin(
-    ref_id: uuid.UUID, *, log: TurnLog, runtime: ExecRuntime
-) -> TurnInput | None:
+async def _begin(ref_id: uuid.UUID, *, log: TurnLog, exec_on: bool) -> TurnInput | None:
     """Claim the turn, or fail it as refused, and drop exec the worker cannot run."""
     begun = await asyncio.to_thread(begin_turn, ref_id)
     if begun is None:
@@ -170,7 +168,7 @@ async def _begin(
     if isinstance(begun, TurnRefused):
         await fail_turn(log, ref_id, FailureEvent(kind="refused", message=begun.detail))
         return None
-    return begun if runtime.exec_allowed else replace(begun, exec=None)
+    return begun if exec_on else replace(begun, exec=None)
 
 
 async def _run(
@@ -178,12 +176,12 @@ async def _run(
     sink: TurnSink,
     signals: JobSignals,
     *,
-    runtime: ExecRuntime,
+    surface: CallSurface | None,
     state: _Run,
 ) -> Outcome:
     """Run the turn, then its title and compaction, and return its outcome."""
     try:
-        await _forward(turn, runtime, sink, state)
+        await _forward(turn, surface, sink, state)
     except Exception:
         logger.exception("Turn job failed", extra={"message_id": str(turn.message_id)})
         state.outcome = "error"
@@ -200,16 +198,16 @@ async def run_turn(
     signals: JobSignals,
     *,
     log: TurnLog,
-    runtime: ExecRuntime,
+    exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> None:
     """Claim and run the turn of ``job.ref_id``, the `turn` kind's in-loop runner."""
     state = _Run()
 
     async def run(turn: TurnInput, sink: TurnSink, signals: JobSignals) -> Outcome:
-        return await _run(turn, sink, signals, runtime=runtime, state=state)
+        return await _run(turn, sink, signals, surface=exec, state=state)
 
     async def begin(ref_id: uuid.UUID) -> TurnInput | None:
-        return await _begin(ref_id, log=log, runtime=runtime)
+        return await _begin(ref_id, log=log, exec_on=exec is not None)
 
     await drive(
         job,

@@ -24,12 +24,13 @@ from microsandbox import Sandbox
 
 from runner import control
 from runner.backend import HEARTBEAT_STALE, ShellBackend
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
 from runner.errors import JobNotFoundError, LaunchError, RunnerBusyError
 from runner.exechost.settings import VmSettings
 from runner.models import JobCreate
-from runner.percall.executor import LocalExecutor
 from runner.pixi import PixiLayout
 from runner.vm import MicroVMTransport, VmCap, VmHost
 from runner.vm.host import LABEL_KIND
@@ -101,7 +102,9 @@ async def _backend(
         pixi=PixiLayout.from_root(str(pixi_dir)),
     )
     assert config.pixi is not None
-    envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
+    envs = EnvStore(
+        config.pixi, LocalExecutor("pixi", WorkdirLocks()), config.pixi_path
+    )
     host = VmHost(vm, VmCap(max_vms, 1.0))
     await host.start()
     return ShellBackend(MicroVMTransport(config, host), config, envs)

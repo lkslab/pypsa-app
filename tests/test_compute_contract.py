@@ -29,13 +29,14 @@ from pypsa_app.backend.services.runs.compute.adapter import (
     slurm_backend,
 )
 from runner.backend import ShellBackend
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
+from runner.calls.runtime import ProcessRuntime
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
 from runner.events import parse_events
 from runner.exechost.settings import VmSettings
 from runner.models import JobCreate
-from runner.percall.executor import LocalExecutor
-from runner.percall.runtime import ProcessRuntime
 from runner.pixi import PixiLayout
 from runner.transports.process import ProcessTransport
 from runner.transports.slurm_ssh import SlurmSshTransport
@@ -130,7 +131,9 @@ async def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellB
         run_memory_mib=1024,
     )
     assert config.pixi is not None
-    envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
+    envs = EnvStore(
+        config.pixi, LocalExecutor("pixi", WorkdirLocks()), config.pixi_path
+    )
     host = VmHost(vm, VmCap(2, 0))
     await host.start()
     return ShellBackend(MicroVMTransport(config, host), config, envs)
@@ -198,7 +201,7 @@ async def make_backend(
             launch_timeout=5.0,
             pixi=layout,
         )
-        envs = EnvStore(layout, LocalExecutor(), config.pixi_path)
+        envs = EnvStore(layout, LocalExecutor("pixi", WorkdirLocks()), config.pixi_path)
         shell = ShellBackend(ProcessTransport(10.0), config, envs)
         if kind == "http":
             return await _http_backend(shell)

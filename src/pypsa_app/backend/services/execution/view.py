@@ -11,7 +11,6 @@ from pypsa_app.backend.services.networks.store import (
     scan_project_networks,
 )
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
-from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workflows.selection import default_workflow_url
 
@@ -50,20 +49,8 @@ def project_networks_payload(project: Project) -> list[dict[str, str]]:
         # A record deleted since the scan drops its entry, not the payload.
         record = optional_network(project, entry.path)
         if record is not None:
-            payload.append(
-                {"path": entry.path, "name": entry.name, "record_path": str(record)}
-            )
+            payload.append({"path": entry.path, "name": entry.name})
     return payload
-
-
-def live_run_id(db: Session, project_id: uuid.UUID) -> str | None:
-    """The id of the run live on the project, or None when idle.
-
-    Its presence makes the agent mount the workdir read-only for the call.
-    """
-    project = db.get(Project, project_id)
-    run = live_run(db, project) if project is not None else None
-    return str(run.id) if run is not None else None
 
 
 def backends_payload(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:

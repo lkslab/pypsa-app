@@ -15,14 +15,14 @@ from microsandbox import HostPermissions, MountConfig, MountKind
 
 from runner import control
 from runner.caching import output_cache_path
+from runner.calls.policy import LIVE_WRITABLE_DIRS, MountPolicy
 from runner.control import APP_DIR
 from runner.errors import ExecutorError
-from runner.percall.policy import LIVE_WRITABLE_DIRS, MountPolicy
 
 if TYPE_CHECKING:
+    from runner.calls.call import JobClass
     from runner.exechost.settings import VmSettings
     from runner.pixi import PixiLayout
-    from runner.vm.spec import JobClass
 
 GUEST_HOME = "/home/appuser"
 
@@ -247,10 +247,8 @@ def tool_volumes(
                 raise ExecutorError(msg)
             # Each sub-bind carries the full quota, so total writes can reach ~3x.
             volumes[str(sub)] = workdir_mount(str(sub), quota)
-    for scratch in map(Path, policy.writable_paths):
-        volumes[str(scratch)] = workdir_mount(str(scratch), quota)
-    for record_path in map(Path, policy.readonly_paths):
-        volumes[str(record_path)] = readonly_mount(str(record_path))
+    for record_path in policy.readonly_paths:
+        volumes[os.path.realpath(record_path)] = readonly_mount(record_path)
     return volumes
 
 

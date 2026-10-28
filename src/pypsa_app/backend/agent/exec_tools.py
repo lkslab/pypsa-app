@@ -4,7 +4,6 @@ They live apart from `agent.tools` so a subagent can call them without a cycle.
 """
 
 import re
-from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -12,20 +11,30 @@ from typing import Any
 from pydantic_ai import ModelRetry
 
 from pypsa_app.backend.agent import calls
-from pypsa_app.backend.agent.calls import CallError
+from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
-from pypsa_app.backend.agent.project_dir import LiveRun, live_run_or_error
+from pypsa_app.backend.agent.project_dir import live_run_or_error
 from pypsa_app.backend.agent.project_dir import (
     require_project_dir as _require_project_dir,
 )
-from pypsa_app.backend.agent.project_dir import safe_read_path as _safe_read_path
-from pypsa_app.backend.agent.project_dir import safe_write_path as _safe_write_path
+from pypsa_app.backend.errors import ErrorCode
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.projects.workdir import (
+    read_workdir_file,
+    write_workdir_file,
+)
+from pypsa_app.backend.utils.uploads import max_upload_bytes
+from runner.calls.call import Call, ExecResult, JobClass, collect
+from runner.calls.executor import Executor
 from runner.errors import ExecutorError
-from runner.percall.executor import ExecResult, JobClass, stage_path
-from runner.percall.files import open_verified as _open_verified
-from runner.percall.models import ExecConfig
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args, render
+
+
+def _executor(deps: TurnDeps) -> Executor:
+    """The turn's executor, set once `require_project_dir` has passed."""
+    assert deps.executor is not None  # noqa: S101 require_project_dir guarantees it
+    return deps.executor
 
 
 def _exec_result(result: ExecResult) -> dict[str, Any]:
@@ -40,7 +49,7 @@ async def _run_exec(
     *,
     timeout: int | None = None,  # noqa: ASYNC109 asyncio, not trio/anyio
     job: JobClass = "tool",
-    stage: Mapping[str, str] | None = None,
+    stdin: str | None = None,
 ) -> dict[str, Any]:
     """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
 
@@ -53,14 +62,17 @@ async def _run_exec(
     assert deps.project is not None  # noqa: S101 _require_project_dir guarantees it
     policy = deps.project.policy(workdir_readonly=live is not None)
     try:
-        result = await deps.executor.run(
-            argv,
-            root,
-            timeout if timeout is not None else exec_config.timeout,
-            exec_config.output_cap,
-            job=job,
-            stage=stage,
-            policy=policy,
+        result = await collect(
+            _executor(deps),
+            Call(
+                argv=argv,
+                cwd=root,
+                timeout=timeout if timeout is not None else exec_config.timeout,
+                output_cap=exec_config.output_cap,
+                job=job,
+                stdin=stdin,
+                policy=policy,
+            ),
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -126,7 +138,7 @@ async def snakemake_impl(
         except ExecutorError as e:
             return {"error": e.detail}
         argv = [
-            deps.executor.pixi,
+            _executor(deps).pixi,
             "run",
             "--manifest-path",
             ref.manifest_path,
@@ -235,18 +247,10 @@ async def run_config_impl(
 
 
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
-    """Run a Python script, staged through the executor into the project dir.
-
-    Nothing is written by this process.
-    """
+    """Run a Python script fed to `python -` on stdin, writing nothing to disk."""
     exec_config, root = await _require_project_dir(deps)
-    script_rel = stage_path(".py")
     return await _run_exec(
-        deps,
-        exec_config,
-        [exec_config.python, str(root / script_rel)],
-        root,
-        stage={script_rel: script},
+        deps, exec_config, [exec_config.python, "-"], root, stdin=script
     )
 
 
@@ -288,68 +292,73 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
     return await _run_exec(deps, exec_config, ["/bin/sh", "-c", command], root)
 
 
-async def read_file_impl(deps: TurnDeps, path: str) -> str:
-    """Read a project-dir file, capped at the configured output size."""
-    exec_config, root = await _require_project_dir(deps)
-    target = _safe_read_path(root, path)
-    cap = exec_config.output_cap
+async def _read(deps: TurnDeps, path: str, limit: int) -> bytes:
+    """A visible project file's first `limit` bytes, a refusal as a `ModelRetry`."""
     try:
-        # read one byte past the cap so a huge artifact never goes fully resident
-        with _open_verified(target) as handle:
-            data = handle.read(cap + 1)
-    except OSError as e:
+        return await calls.call(
+            deps,
+            lambda _db, access: read_workdir_file(access.project, path, limit),
+            action="read_file",
+            write=False,
+        )
+    except CallRefusal as e:
+        raise ModelRetry(e.detail) from e
+    except CallError as e:
         msg = f"Could not read {path!r}: {e}"
         raise ModelRetry(msg) from e
+
+
+def _refuse_hidden(path: str) -> None:
+    """A `ModelRetry` for a dot-prefixed segment, which writes never reach."""
+    if any(part.startswith(".") and part != ".." for part in PurePosixPath(path).parts):
+        msg = (
+            f"{path!r} is hidden and not writable (dot-prefixed path segments "
+            "are refused), pick a visible path"
+        )
+        raise ModelRetry(msg)
+
+
+async def _write(deps: TurnDeps, path: str, content: str, action: str) -> str | None:
+    """Write through the workdir service: None on success, else the live-run error.
+
+    Any other refusal is a `ModelRetry`, so the model picks a different path.
+    """
+    try:
+        await calls.call(
+            deps,
+            lambda db, access: write_workdir_file(db, access, path, content),
+            action=action,
+        )
+    except CallRefusal as e:
+        if e.code == ErrorCode.WORKFLOW_NOT_READY:
+            raise ModelRetry((await calls.workflow_not_ready(deps))["error"]) from e
+        run_id = e.body.get("run_id")
+        if run_id is None:
+            raise ModelRetry(e.detail) from e
+        return (
+            f"{e.detail}. Call cancel_run({run_id}) if this session dispatched it, "
+            "otherwise ask the user to cancel it from the run page or wait."
+        )
+    return None
+
+
+async def read_file_impl(deps: TurnDeps, path: str) -> str:
+    """Read a project-dir file, capped at the configured output size."""
+    exec_config, _ = await _require_project_dir(deps)
+    cap = exec_config.output_cap
+    # read one byte past the cap so a huge artifact never goes fully resident
+    data = await _read(deps, path, cap + 1)
     if len(data) > cap:
         return data[:cap].decode(errors="replace") + "...[truncated]"
     return data.decode(errors="replace")
 
 
-async def _write_through_executor(
-    deps: TurnDeps, root: Path, target: Path, content: str, live: LiveRun | None
-) -> None:
-    """The one write path both write tools share, through the executor.
-
-    A refusal comes back as a `ModelRetry` so the model picks a different path.
-    """
-    rel = target.relative_to(root.resolve()).as_posix()  # noqa: ASYNC240 single cheap local-FS resolve
-    assert deps.project is not None  # noqa: S101 _require_project_dir guarantees it
-    policy = deps.project.policy(workdir_readonly=live is not None)
-    try:
-        await deps.executor.write_text(rel, content, root, policy=policy)
-    except ExecutorError as e:
-        raise ModelRetry(e.detail) from e
-
-
-async def _live_run_refusal(
-    deps: TurnDeps,
-) -> tuple[LiveRun | None, dict[str, Any] | None]:
-    """The live run and an error result when one is live, which a write would race."""
-    run = await live_run_or_error(deps)
-    if isinstance(run, dict):
-        return None, run
-    if run is None:
-        return None, None
-    label = f"{run.name} ({run.run_id})" if run.name else run.run_id
-    head = f"Run {label} is {run.status}, so project files cannot be changed now: "
-    if run.cancellable:
-        tail = f"call cancel_run({run.run_id}) first or wait for it to finish."
-    else:
-        tail = (
-            "the assistant cannot cancel it; ask the user to cancel it from "
-            "the run page or wait."
-        )
-    return run, {"error": head + tail}
-
-
 async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
     """Write a project-dir file, creating parent directories inside it."""
-    _, root = await _require_project_dir(deps)
-    target = _safe_write_path(root, path)
-    live, refusal = await _live_run_refusal(deps)
-    if refusal:
-        return refusal
-    await _write_through_executor(deps, root, target, content, live)
+    await _require_project_dir(deps)
+    _refuse_hidden(path)
+    if error := await _write(deps, path, content, "write_file"):
+        return {"error": error}
     return {"path": path, "bytes_written": len(content.encode())}
 
 
@@ -357,17 +366,18 @@ async def edit_file_impl(
     deps: TurnDeps, path: str, old_string: str, new_string: str
 ) -> dict[str, Any]:
     """Replace the single occurrence of old_string in a project-dir file."""
-    _, root = await _require_project_dir(deps)
-    target = _safe_write_path(root, path)
-    live, refusal = await _live_run_refusal(deps)
-    if refusal:
-        return refusal
+    await _require_project_dir(deps)
+    _refuse_hidden(path)
+    limit = max_upload_bytes()
+    data = await _read(deps, path, limit + 1)
+    if len(data) > limit:
+        msg = f"{path} is too large to edit, use write_file or a script"
+        raise ModelRetry(msg)
     try:
-        with _open_verified(target) as handle:
-            content = handle.read().decode()
-    except OSError as e:
-        msg = f"Could not read {path!r}: {e}"
-        raise ModelRetry(msg) from e
+        content = data.decode()
+    except UnicodeDecodeError as err:
+        msg = f"{path} is not UTF-8 text, use write_file or a script"
+        raise ModelRetry(msg) from err
     count = content.count(old_string)
     if count == 0:
         msg = f"old_string not found in {path}"
@@ -375,7 +385,8 @@ async def edit_file_impl(
     if count > 1:
         msg = f"old_string is not unique in {path} ({count} matches), add more context"
         raise ModelRetry(msg)
-    await _write_through_executor(
-        deps, root, target, content.replace(old_string, new_string), live
-    )
+    if error := await _write(
+        deps, path, content.replace(old_string, new_string), "edit_file"
+    ):
+        return {"error": error}
     return {"path": path, "replacements": 1}

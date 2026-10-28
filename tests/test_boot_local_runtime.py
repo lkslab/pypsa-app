@@ -1,4 +1,4 @@
-"""Local boot wires the shared pixi env store into the in-process exec runtime."""
+"""Local boot wires the shared pixi env store into the in-process call surface."""
 
 import asyncio
 from pathlib import Path
@@ -7,11 +7,10 @@ from types import SimpleNamespace
 import pytest
 
 from pypsa_app.backend import boot
-from runner.errors import ExecutorError
 from tests.runner.fakes import write_fake_pixi
 
 
-async def test_local_runtime_installs_envs_into_the_pixi_store(
+async def test_local_exec_installs_envs_into_the_pixi_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = tmp_path / "projects" / ".pixi"
@@ -26,17 +25,16 @@ async def test_local_runtime_installs_envs_into_the_pixi_store(
     (workdir / "pixi.lock").write_text("version: 6\n")
     (workdir / "pixi.toml").write_text("[project]\nname = 'x'\n")
 
-    ref = await boot._local_runtime().envs().ensure_env(str(workdir))
+    surface = boot._local_exec()
+    assert surface is not None
+    ref = await surface.envs.ensure_env(str(workdir))
 
     manifest = Path(ref.manifest_path)
     assert manifest.is_relative_to(store)
     assert await asyncio.to_thread(manifest.is_file)
 
 
-async def test_local_runtime_is_disabled_without_exec(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_local_exec_is_none_without_exec(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(boot, "settings", SimpleNamespace(exec_active=False))
 
-    with pytest.raises(ExecutorError):
-        await boot._local_runtime().envs().ensure_env("/wf")
+    assert boot._local_exec() is None

@@ -8,13 +8,12 @@ host hands out `Vm` handles sized by `VmSpec`, all counted by one `VmCap`. Only
 from runner.vm.executor import MicroVMRuntime
 from runner.vm.handle import Vm
 from runner.vm.host import KIND_CALL, KIND_RUN, VmCap, VmHost
-from runner.vm.spec import JobClass, VmSpec
+from runner.vm.spec import VmSpec
 from runner.vm.transport import MicroVMTransport
 
 __all__ = [
     "KIND_CALL",
     "KIND_RUN",
-    "JobClass",
     "MicroVMRuntime",
     "MicroVMTransport",
     "Vm",

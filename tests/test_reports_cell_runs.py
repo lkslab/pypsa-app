@@ -31,6 +31,7 @@ from pypsa_app.backend.models import (
     ReportCellRun,
     ReportRunStatus,
 )
+from pypsa_app.backend.schemas.exec import ExecProject, ProjectNetworkInfo
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.reports import cell_runs as report_runs
@@ -43,7 +44,7 @@ from pypsa_app.backend.workdir.paths import (
     report_outputs_path,
     write_report_file,
 )
-from runner.percall.runtime import ProcessRuntime
+from runner.calls.runtime import ProcessRuntime
 from tests.helpers.streaming_asgi import StreamingASGITransport
 from tests.helpers.users import (
     add_member,
@@ -239,7 +240,7 @@ async def worker(app: FastAPI) -> AsyncIterator[None]:
     async with serving_worker(
         kinds=frozenset({"cell_run"}),
         log=MemoryTurnLog(),
-        runtime=ProcessRuntime(),
+        exec=ProcessRuntime().surface(),
     ):
         yield
 
@@ -841,3 +842,20 @@ def test_a_non_member_gets_404_on_every_run_endpoint(
     assert client.post(f"{REPORTS}/{report['id']}/run", json={}).status_code == 404
     assert client.post(f"{REPORTS}/{report['id']}/run/stop").status_code == 404
     assert client.delete(f"{REPORTS}/{report['id']}/outputs").status_code == 404
+
+
+def test_exec_project_policy_joins_workdir_and_path_and_resolves_nothing(
+    tmp_path: Path,
+) -> None:
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path)
+    project = ExecProject(
+        project_id="p",
+        workdir=str(link / "work"),
+        networks=[ProjectNetworkInfo(path="results/base.record", name="base")],
+    )
+
+    policy = project.policy(workdir_readonly=True)
+
+    assert policy.readonly_paths == (f"{link}/work/results/base.record",)
+    assert policy.workdir_readonly is True

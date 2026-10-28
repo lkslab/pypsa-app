@@ -25,7 +25,7 @@ async def test_bad_bearer_is_401(headers: dict[str, str], tmp_path: Path) -> Non
     async with client(headers=headers, projects_root=tmp_path) as http:
         response = await http.get("/jobs/j", params={"workdir": str(tmp_path / "w")})
         call = await http.post(
-            "/calls/run",
+            "/calls/stream",
             json={
                 "argv": ["true"],
                 "cwd": str(tmp_path),

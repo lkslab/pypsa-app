@@ -9,11 +9,12 @@ import httpx
 
 from runner import control
 from runner.backend import ShellBackend
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
+from runner.calls.runtime import ProcessRuntime
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
 from runner.exechost.app import create_app
-from runner.percall.executor import LocalExecutor
-from runner.percall.runtime import ProcessRuntime
 from runner.pixi import PixiLayout
 from tests.helpers.exec_host_asgi import exec_host_settings
 from tests.runner.fakes import FakeTransport, write_fake_pixi
@@ -22,8 +23,8 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from pathlib import Path
 
+    from runner.calls.runtime import ExecRuntime
     from runner.exechost.settings import ExecHostSettings
-    from runner.percall.runtime import ExecRuntime
     from runner.protocols import JobSurface
 
 SECRET = "s3cret-s3cret-s3cret"
@@ -108,7 +109,7 @@ def env_store(
         tools, install_exit_code=install_exit_code, argv_log=argv_log
     )
     layout = PixiLayout.from_root(str(base / "pixi"))
-    return EnvStore(layout, LocalExecutor(), str(pixi)), layout
+    return EnvStore(layout, LocalExecutor("pixi", WorkdirLocks()), str(pixi)), layout
 
 
 def backend_with_envs(envs: EnvStore) -> ShellBackend:

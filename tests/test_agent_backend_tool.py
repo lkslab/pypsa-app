@@ -8,7 +8,10 @@ from pypsa_app.backend.agent.loop import turn_deps
 from pypsa_app.backend.agent.runs_tools import add_backend_impl
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.agent.backends import AddBackendResult
-from runner.percall.executor import LocalExecutor
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
+from runner.calls.runtime import CallSurface
+from runner.envstore import DisabledEnvs
 from tests.helpers.agent import bare_deps, deps_for, make_turn, tool_names
 from tests.helpers.agent_services import stub_service
 
@@ -28,7 +31,9 @@ def test_turn_deps_default_to_server_mode() -> None:
 def test_turn_input_flag_reaches_the_deps(*, local_mode: bool) -> None:
     turn = make_turn(local_mode=local_mode)
 
-    deps = turn_deps(turn, executor=LocalExecutor())
+    deps = turn_deps(
+        turn, CallSurface(LocalExecutor("pixi", WorkdirLocks()), DisabledEnvs())
+    )
 
     assert deps.local_mode is local_mode
 

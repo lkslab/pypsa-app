@@ -76,7 +76,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent_contract`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
-- Open surface: `runner.caching`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.snakemake_args`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.calls`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.snakemake_args`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh`
   - `pypsa_app.backend.services.runs.compute -> runner.transports.ssh`
@@ -168,7 +168,7 @@ The assistant loop for pypsa-app.
 - `loop.py`: Translate one PydanticAI run into typed wire events and sink signals.
 - `model.py`: Build a PydanticAI model from the per-turn config, over the OpenAI chat completions protocol.
 - `policy_tools.py`: Policy registry tools over `agent.projections`.
-- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
+- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates every project-scoped tool shares.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runs_tools.py`: The `runs` toolset: `add_backend`, which registers a cluster from an ssh alias.
@@ -288,6 +288,7 @@ Pydantic schemas for API request/response models.
 - `cache.py`: Cache response schemas
 - `charts.py`: Chart schemas: the render request and response, and the chart wire types.
 - `common.py`: Common response schemas shared across routes
+- `exec.py`: Models for per-call execution: exec limits, records and the project payload.
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `network.py`: Network response schemas
 - `project.py`: Project request and response schemas
@@ -451,7 +452,10 @@ Project lifecycle: creation, membership, registry, git and workflow.
 
 Reports: report documents and the cell runs that execute their code.
 
+- `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
+- `cell_events.py`: The events a report cell run yields, per-cell start and result then an end.
 - `cell_job.py`: The worker's `cell_run` runner: claim the run row, run its cells, persist them.
+- `cell_run.py`: Drives `cell_driver.py` through the generic `stream_script` seam.
 - `cell_runs.py`: Report cell runs: the fence extractor, the run rows, and the sidecar.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
 - `run_sink.py`: The in-process half of a report cell run, folding driver events into its row.
@@ -577,6 +581,17 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
+### src/runner/calls
+
+runner's per-call execution shape: ephemeral, one call, one executor.
+
+- `call.py`: One per-call request, `Call`, and its result, `ExecResult`.
+- `executor.py`: Command execution seam for per-call execution.
+- `locks.py`: The per-host table of workdir locks.
+- `policy.py`: The mount policy of a per-call request.
+- `runtime.py`: The host-side tool-call runtime: `start`, `stop`, `health` and `surface`.
+- `script_run.py`: `stream_script` streams one script's stdout, fed to `python -` on stdin.
+
 ### src/runner/exechost
 
 The exec-host process, serving runner's job and call surfaces over HTTP.
@@ -584,23 +599,9 @@ The exec-host process, serving runner's job and call surfaces over HTTP.
 - `__main__.py`: Serve the exec-host app with uvicorn.
 - `app.py`: The exec-host FastAPI app, `JobSurface` on `/jobs` and `ExecRuntime` on `/calls`.
 - `auth.py`: Bearer-secret auth for every exec-host route but `/health`.
-- `client.py`: HTTP client for the exec host, implementing `JobSurface` and `Executor`.
+- `client.py`: HTTP client for the exec host: a `JobSurface`, an `Executor` and an `EnvSurface`.
 - `settings.py`: The exec host's own environment configuration.
 - `wire.py`: The exec host's wire models and its one exception-to-status table.
-
-### src/runner/percall
-
-runner's per-call execution shape: ephemeral, one call, one executor.
-
-- `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
-- `cell_events.py`: The events a report cell run yields, per-cell start and result then an end.
-- `cell_run.py`: Drives `cell_driver.py` through the generic `stream_script` seam.
-- `executor.py`: Command execution seam for per-call execution.
-- `files.py`: Race-safe file opening for per-call execution and the tools around it.
-- `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
-- `policy.py`: The mount policy of a per-call request and the path checks enforcing it.
-- `runtime.py`: The tool-call execution runtime seam.
-- `script_run.py`: The generic script-running seam: `stream_script` streams one script's stdout line by line, handing it `input_text` as `sys.argv[1]` to read - the shape the IPython cell driver needs. The runner never inspects the script's content, so the same seam works for any model-authored script.
 
 ### src/runner/plugin/snakemake_logger_plugin_pypsa_app
 

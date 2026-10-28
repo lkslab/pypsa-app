@@ -13,6 +13,7 @@ from pypsa_app.backend.agent.events import (
     TreeBudget,
     TurnEvent,
 )
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import (
     BackendInfo,
     KnowledgeConfig,
@@ -20,9 +21,8 @@ from pypsa_app.backend.schemas.turn import (
     MonitorContext,
     ProjectDirInfo,
 )
+from runner.calls.executor import Executor
 from runner.envstore import DisabledEnvs, EnvSurface
-from runner.percall.executor import Executor, LocalExecutor
-from runner.percall.models import ExecConfig
 
 
 @dataclass
@@ -39,7 +39,7 @@ class TurnDeps:
     skills: set[str] = field(default_factory=set)
     # The subset of `skills` the user invoked, read only by the catalog.
     invoked_skills: frozenset[str] = frozenset()
-    executor: Executor = field(default_factory=LocalExecutor)
+    executor: Executor | None = None
     envs: EnvSurface = field(default_factory=DisabledEnvs)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None

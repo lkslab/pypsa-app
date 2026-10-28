@@ -23,19 +23,11 @@ from pypsa_app.backend.services.reports.cell_job import run_cell_run
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.settings import settings
 from pypsa_app.worker.loop import Worker
-from runner.exechost.client import ExecHostClient, RemoteRuntime
-from runner.percall.runtime import DisabledRuntime, ExecRuntime
+from runner.calls.runtime import CallSurface
+from runner.errors import TransportError
+from runner.exechost.client import ExecHostClient
 
 logger = logging.getLogger(__name__)
-
-
-def _build_runtime() -> ExecRuntime:
-    """The runtime turns and cell runs execute on: the exec host when one is set."""
-    if settings.exec_host_url is None or settings.exec_host_secret is None:
-        return DisabledRuntime()
-    return RemoteRuntime(
-        ExecHostClient(settings.exec_host_url, settings.exec_host_secret)
-    )
 
 
 def _sync_backends() -> None:
@@ -44,14 +36,28 @@ def _sync_backends() -> None:
             load_configured_backends(db)
 
 
+async def _exec_surface() -> tuple[ExecHostClient | None, CallSurface | None]:
+    """The exec-host client and its call surface, both `None` when exec is off."""
+    if (
+        not settings.exec_active
+        or settings.exec_host_url is None
+        or settings.exec_host_secret is None
+    ):
+        return None, None
+    client = ExecHostClient(settings.exec_host_url, settings.exec_host_secret)
+    try:
+        await client.start()
+    except TransportError:
+        logger.warning("exec host not reachable yet", exc_info=True)
+    return client, CallSurface(executor=client, envs=client)
+
+
 async def serve() -> None:
     """Register, run the worker loop to a stop, then deregister."""
     log = build_turn_log(settings)
     nudge = build_job_nudge(settings)
     jobs_nudge.install(nudge)
-    runtime = _build_runtime()
-    # A runtime that cannot start refuses the boot.
-    await runtime.start()
+    client, surface = await _exec_surface()
     caps = settings.worker_caps
     await asyncio.to_thread(_sync_backends)
     worker = Worker(
@@ -60,8 +66,8 @@ async def serve() -> None:
         tick_interval=settings.run_sync_interval,
         reconcile=settings.runs_enabled,
         runners={
-            "turn": partial(run_turn, log=log, runtime=runtime),
-            "cell_run": partial(run_cell_run, runtime=runtime),
+            "turn": partial(run_turn, log=log, exec=surface),
+            "cell_run": partial(run_cell_run, exec=surface),
         },
         nudge=nudge,
     )
@@ -89,7 +95,8 @@ async def serve() -> None:
                 exc_info=True,
                 extra={"instance_id": str(liveness.current_instance_id())},
             )
-        await runtime.stop()
+        if client is not None:
+            await client.stop()
         await nudge.aclose()
         await log.aclose()
         get_engine().dispose()

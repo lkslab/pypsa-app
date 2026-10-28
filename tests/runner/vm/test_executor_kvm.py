@@ -7,13 +7,14 @@ import asyncio
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from runner.calls.call import Call, ExecResult, collect
+from runner.calls.policy import MountPolicy
 from runner.control import APP_DIR
-from runner.errors import VmBusyError, WriteRefusedError
-from runner.percall.executor import ExecResult, stage_path
-from runner.percall.policy import MountPolicy
+from runner.errors import VmBusyError
 from runner.vm import VmCap
 from tests.helpers.vm_env import NO_NESTED_EGRESS
 from tests.helpers.waiting import async_wait_for
@@ -25,10 +26,21 @@ pytestmark = [
 ]
 
 
+def _call(
+    argv: list[str],
+    cwd: Path,
+    timeout: int = 10,
+    output_cap: int = 1024,
+    **fields: Any,
+) -> Call:
+    return Call(argv=argv, cwd=cwd, timeout=timeout, output_cap=output_cap, **fields)
+
+
 async def test_captures_stdout_and_exit_code(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor()
-    result = await executor.run(
-        ["/bin/sh", "-c", "echo hi"], tmp_path, timeout=10, output_cap=1024
+    executor = microvm_runtime.surface().executor
+    result = await collect(
+        executor,
+        _call(["/bin/sh", "-c", "echo hi"], tmp_path, timeout=10, output_cap=1024),
     )
     assert result.exit_code == 0
     assert result.stdout.strip() == "hi"
@@ -36,30 +48,35 @@ async def test_captures_stdout_and_exit_code(microvm_runtime, tmp_path: Path) ->
 
 
 async def test_stderr_captured_separately(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor()
-    result = await executor.run(
-        ["/bin/sh", "-c", "echo out; echo err 1>&2"],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
+    executor = microvm_runtime.surface().executor
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "echo out; echo err 1>&2"],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+        ),
     )
     assert result.stdout.strip() == "out"
     assert result.stderr.strip() == "err"
 
 
 async def test_nonzero_exit_code_reported(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor()
-    result = await executor.run(
-        ["/bin/sh", "-c", "exit 3"], tmp_path, timeout=10, output_cap=1024
+    executor = microvm_runtime.surface().executor
+    result = await collect(
+        executor,
+        _call(["/bin/sh", "-c", "exit 3"], tmp_path, timeout=10, output_cap=1024),
     )
     assert result.exit_code == 3
 
 
 async def test_timeout_returns_promptly(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
     start = time.monotonic()
-    result = await executor.run(
-        ["/bin/sh", "-c", "sleep 300"], tmp_path, timeout=2, output_cap=1024
+    result = await collect(
+        executor,
+        _call(["/bin/sh", "-c", "sleep 300"], tmp_path, timeout=2, output_cap=1024),
     )
     elapsed = time.monotonic() - start
     assert result.timed_out
@@ -70,14 +87,14 @@ async def test_timeout_returns_promptly(microvm_runtime, tmp_path: Path) -> None
 async def test_oversized_output_truncated_per_stream(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
     cap = 100
     cmd = (
         'python3 -c "import sys; '
         "sys.stdout.write('a'*1000); sys.stderr.write('b'*1000)\""
     )
-    result = await executor.run(
-        ["/bin/sh", "-c", cmd], tmp_path, timeout=10, output_cap=cap
+    result = await collect(
+        executor, _call(["/bin/sh", "-c", cmd], tmp_path, timeout=10, output_cap=cap)
     )
     assert result.truncated
     assert len(result.stdout.encode()) == cap
@@ -87,11 +104,11 @@ async def test_oversized_output_truncated_per_stream(
 async def test_output_exactly_at_cap_is_not_truncated(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
     cap = 1000
-    cmd = f"python3 -c \"import sys; sys.stdout.write('a'*{cap})\""
-    result = await executor.run(
-        ["/bin/sh", "-c", cmd], tmp_path, timeout=10, output_cap=cap
+    cmd = f"python3 -c \"import sys; sys.stdout.write('a'*{cap - 1})\""
+    result = await collect(
+        executor, _call(["/bin/sh", "-c", cmd], tmp_path, timeout=10, output_cap=cap)
     )
     assert not result.truncated
     assert len(result.stdout.encode()) == cap
@@ -100,9 +117,10 @@ async def test_output_exactly_at_cap_is_not_truncated(
 async def test_missing_binary_is_reported_not_raised(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor()
-    result = await executor.run(
-        ["definitely-not-a-real-binary"], tmp_path, timeout=10, output_cap=1024
+    executor = microvm_runtime.surface().executor
+    result = await collect(
+        executor,
+        _call(["definitely-not-a-real-binary"], tmp_path, timeout=10, output_cap=1024),
     )
     assert result.exit_code != 0
     assert not result.timed_out
@@ -113,18 +131,21 @@ async def test_workdir_visible_at_real_path_with_correct_ownership(
 ) -> None:
     host_file = tmp_path / "host-created.txt"
     host_file.write_text("hi")
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    listing = await executor.run(
-        ["/bin/sh", "-c", "ls"], tmp_path, timeout=10, output_cap=1024
+    listing = await collect(
+        executor, _call(["/bin/sh", "-c", "ls"], tmp_path, timeout=10, output_cap=1024)
     )
     assert "host-created.txt" in listing.stdout
 
-    write = await executor.run(
-        ["/bin/sh", "-c", "echo from-guest > created-by-guest.txt"],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
+    write = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "echo from-guest > created-by-guest.txt"],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+        ),
     )
     assert write.exit_code == 0
     created = tmp_path / "created-by-guest.txt"
@@ -136,14 +157,17 @@ async def test_tool_job_file_write_is_mirror_permissions_on_host(
     microvm_runtime, tmp_path: Path
 ) -> None:
     """MIRROR host permissions, a guest write landing with the mode a host process would get."""
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    write = await executor.run(
-        ["/bin/sh", "-c", "echo hi > created-by-tool.txt"],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
-        job="tool",
+    write = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "echo hi > created-by-tool.txt"],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+            job="tool",
+        ),
     )
 
     assert write.exit_code == 0
@@ -155,16 +179,22 @@ async def test_dryrun_job_boots_the_runner_image_and_sees_the_workdir(
     microvm_runtime, tmp_path: Path
 ) -> None:
     (tmp_path / "marker.txt").write_text("hi")
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    result = await executor.run(
-        ["pixi", "--version"], tmp_path, timeout=60, output_cap=4096, job="dryrun"
+    result = await collect(
+        executor,
+        _call(
+            ["pixi", "--version"], tmp_path, timeout=60, output_cap=4096, job="dryrun"
+        ),
     )
     assert result.exit_code == 0
     assert "pixi" in result.stdout.lower()
 
-    listing = await executor.run(
-        ["/bin/sh", "-c", "ls"], tmp_path, timeout=60, output_cap=4096, job="dryrun"
+    listing = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "ls"], tmp_path, timeout=60, output_cap=4096, job="dryrun"
+        ),
     )
     assert "marker.txt" in listing.stdout
 
@@ -173,20 +203,29 @@ async def test_tool_job_has_the_baked_tool_stack_with_no_network(
     microvm_runtime, tmp_path: Path
 ) -> None:
     """The tool job's `tool_env` puts `/opt/tools` ahead of PATH, so its baked pixi python imports the scientific stack."""
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    which = await executor.run(
-        ["/bin/sh", "-c", "command -v python3"], tmp_path, timeout=10, output_cap=1024
+    which = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "command -v python3"],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+        ),
     )
     assert which.exit_code == 0
     assert which.stdout.strip().startswith("/opt/tools/")
 
-    result = await executor.run(
-        ["python3", "-c", "import pypsa, matplotlib"],
-        tmp_path,
-        timeout=30,
-        output_cap=4096,
-        job="tool",
+    result = await collect(
+        executor,
+        _call(
+            ["python3", "-c", "import pypsa, matplotlib"],
+            tmp_path,
+            timeout=30,
+            output_cap=4096,
+            job="tool",
+        ),
     )
     assert result.exit_code == 0
 
@@ -195,14 +234,17 @@ async def test_dryrun_job_has_no_stray_python3_on_path(
     microvm_runtime, tmp_path: Path
 ) -> None:
     """The dry-run job never puts `/opt/tools` on PATH, so nothing leaks into a project's own pixi.lock resolution."""
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    which = await executor.run(
-        ["/bin/sh", "-c", "command -v python3"],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
-        job="dryrun",
+    which = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "command -v python3"],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+            job="dryrun",
+        ),
     )
     assert which.exit_code != 0
 
@@ -210,30 +252,36 @@ async def test_dryrun_job_has_no_stray_python3_on_path(
 async def test_tool_job_has_no_network_but_dryrun_job_does(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    tool_result = await executor.run(
-        [
-            "python3",
-            "-c",
-            (
-                "import urllib.request; "
-                "urllib.request.urlopen('https://example.org', timeout=5)"
-            ),
-        ],
-        tmp_path,
-        timeout=15,
-        output_cap=4096,
-        job="tool",
+    tool_result = await collect(
+        executor,
+        _call(
+            [
+                "python3",
+                "-c",
+                (
+                    "import urllib.request; "
+                    "urllib.request.urlopen('https://example.org', timeout=5)"
+                ),
+            ],
+            tmp_path,
+            timeout=15,
+            output_cap=4096,
+            job="tool",
+        ),
     )
     assert tool_result.exit_code != 0
 
-    dryrun_result = await executor.run(
-        ["curl", "-sS", "--max-time", "10", "https://example.org"],
-        tmp_path,
-        timeout=15,
-        output_cap=4096,
-        job="dryrun",
+    dryrun_result = await collect(
+        executor,
+        _call(
+            ["curl", "-sS", "--max-time", "10", "https://example.org"],
+            tmp_path,
+            timeout=15,
+            output_cap=4096,
+            job="dryrun",
+        ),
     )
     if not NO_NESTED_EGRESS:
         assert dryrun_result.exit_code == 0
@@ -245,18 +293,24 @@ async def test_app_dir_is_hidden_and_guest_writes_never_reach_the_host(
     app_dir = tmp_path / APP_DIR
     app_dir.mkdir()
     (app_dir / "host-marker.txt").write_text("secret")
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    listing = await executor.run(
-        ["/bin/sh", "-c", f"ls {APP_DIR}"], tmp_path, timeout=10, output_cap=1024
+    listing = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", f"ls {APP_DIR}"], tmp_path, timeout=10, output_cap=1024
+        ),
     )
     assert listing.stdout.strip() == ""
 
-    write = await executor.run(
-        ["/bin/sh", "-c", f"echo from-guest > {APP_DIR}/guest-write.txt"],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
+    write = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", f"echo from-guest > {APP_DIR}/guest-write.txt"],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+        ),
     )
     assert write.exit_code == 0
     assert not (app_dir / "guest-write.txt").exists()
@@ -271,23 +325,29 @@ async def test_git_dir_is_readable_but_never_writable_from_the_guest(
     (git_dir / "hooks").mkdir(parents=True)
     config = git_dir / "config"
     config.write_text("[core]\n\tbare = false\n")
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    read = await executor.run(
-        ["/bin/sh", "-c", "cat .git/config"], tmp_path, timeout=10, output_cap=1024
+    read = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "cat .git/config"], tmp_path, timeout=10, output_cap=1024
+        ),
     )
     assert read.exit_code == 0
     assert "bare = false" in read.stdout
 
-    write = await executor.run(
-        [
-            "/bin/sh",
-            "-c",
-            "echo hooksPath >> .git/config; echo bad > .git/hooks/pre-commit",
-        ],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
+    write = await collect(
+        executor,
+        _call(
+            [
+                "/bin/sh",
+                "-c",
+                "echo hooksPath >> .git/config; echo bad > .git/hooks/pre-commit",
+            ],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+        ),
     )
     assert write.exit_code != 0
     assert config.read_text() == "[core]\n\tbare = false\n"
@@ -297,13 +357,16 @@ async def test_git_dir_is_readable_but_never_writable_from_the_guest(
 async def test_guest_cannot_plant_a_git_dir_before_the_clone(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    result = await executor.run(
-        ["/bin/sh", "-c", "mkdir -p .git/hooks && echo bad > .git/config"],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "mkdir -p .git/hooks && echo bad > .git/config"],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+        ),
     )
     assert result.exit_code != 0
     # The mount point itself may be created on the host, nothing inside it.
@@ -319,25 +382,28 @@ async def test_sibling_project_directory_is_not_visible(
     sibling = tmp_path / "sibling-project"
     sibling.mkdir()
     (sibling / "secret.txt").write_text("nope")
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    result = await executor.run(
-        ["/bin/sh", "-c", "ls .."], cwd, timeout=10, output_cap=1024
+    result = await collect(
+        executor, _call(["/bin/sh", "-c", "ls .."], cwd, timeout=10, output_cap=1024)
     )
     assert "sibling-project" not in result.stdout
 
 
 async def test_no_network(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor()
-    result = await executor.run(
-        [
-            "python3",
-            "-c",
-            "import socket; socket.create_connection(('1.1.1.1', 443), 3)",
-        ],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
+    executor = microvm_runtime.surface().executor
+    result = await collect(
+        executor,
+        _call(
+            [
+                "python3",
+                "-c",
+                "import socket; socket.create_connection(('1.1.1.1', 443), 3)",
+            ],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+        ),
     )
     assert result.exit_code != 0
 
@@ -346,13 +412,16 @@ async def test_canary_env_var_and_stray_fds_are_not_inherited(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HOST_CANARY_VAR", "leaked")
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    result = await executor.run(
-        ["/bin/sh", "-c", "env | grep -c HOST_CANARY_VAR; ls /proc/self/fd"],
-        tmp_path,
-        timeout=10,
-        output_cap=4096,
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "env | grep -c HOST_CANARY_VAR; ls /proc/self/fd"],
+            tmp_path,
+            timeout=10,
+            output_cap=4096,
+        ),
     )
     lines = result.stdout.splitlines()
     assert lines[0] == "0"
@@ -368,10 +437,13 @@ async def test_full_cap_raises_busy_across_different_workdirs(
     cwd_b = tmp_path / "b"
     cwd_a.mkdir()
     cwd_b.mkdir()
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
     task_a = asyncio.create_task(
-        executor.run(["/bin/sh", "-c", "sleep 3"], cwd_a, timeout=10, output_cap=1024)
+        collect(
+            executor,
+            _call(["/bin/sh", "-c", "sleep 3"], cwd_a, timeout=10, output_cap=1024),
+        )
     )
     await async_wait_for(
         lambda: len(microvm_runtime.host.cap._reserved) == 1 or None,
@@ -381,8 +453,9 @@ async def test_full_cap_raises_busy_across_different_workdirs(
     )
     try:
         with pytest.raises(VmBusyError):
-            await executor.run(
-                ["/bin/sh", "-c", "true"], cwd_b, timeout=10, output_cap=1024
+            await collect(
+                executor,
+                _call(["/bin/sh", "-c", "true"], cwd_b, timeout=10, output_cap=1024),
             )
     finally:
         await task_a
@@ -391,17 +464,19 @@ async def test_full_cap_raises_busy_across_different_workdirs(
 async def test_same_cwd_runs_are_serialized(microvm_runtime, tmp_path: Path) -> None:
     marker = tmp_path / "marker.txt"
     marker.write_text("")
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
     script_a = f"echo A-start >> {marker.name}; sleep 0.5; echo A-end >> {marker.name}"
     script_b = script_a.replace("A-", "B-")
 
     await asyncio.gather(
-        executor.run(
-            ["/bin/sh", "-c", script_a], tmp_path, timeout=10, output_cap=1024
+        collect(
+            executor,
+            _call(["/bin/sh", "-c", script_a], tmp_path, timeout=10, output_cap=1024),
         ),
-        executor.run(
-            ["/bin/sh", "-c", script_b], tmp_path, timeout=10, output_cap=1024
+        collect(
+            executor,
+            _call(["/bin/sh", "-c", script_b], tmp_path, timeout=10, output_cap=1024),
         ),
     )
 
@@ -416,14 +491,21 @@ async def test_queued_same_cwd_call_holds_no_slot_while_waiting(
 ) -> None:
     """With one slot, a second call on the same workdir queues on the workdir lock instead of holding the slot and busying out."""
     monkeypatch.setattr(microvm_runtime.host, "cap", VmCap(1, 0.5))
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
     results = await asyncio.gather(
-        executor.run(
-            ["/bin/sh", "-c", "sleep 2; echo a"], tmp_path, timeout=10, output_cap=1024
+        collect(
+            executor,
+            _call(
+                ["/bin/sh", "-c", "sleep 2; echo a"],
+                tmp_path,
+                timeout=10,
+                output_cap=1024,
+            ),
         ),
-        executor.run(
-            ["/bin/sh", "-c", "echo b"], tmp_path, timeout=10, output_cap=1024
+        collect(
+            executor,
+            _call(["/bin/sh", "-c", "echo b"], tmp_path, timeout=10, output_cap=1024),
         ),
     )
     assert [r.exit_code for r in results] == [0, 0]
@@ -436,14 +518,17 @@ async def test_symlink_escape_does_not_leak_onto_the_host(
 ) -> None:
     cwd = tmp_path / "project"
     cwd.mkdir()
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    result = await executor.run(
-        ["/bin/sh", "-c", "ln -s /etc/passwd leak && ln -s ../sibling escape-dir"],
-        cwd,
-        timeout=10,
-        output_cap=1024,
-        job="tool",
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "ln -s /etc/passwd leak && ln -s ../sibling escape-dir"],
+            cwd,
+            timeout=10,
+            output_cap=1024,
+            job="tool",
+        ),
     )
     assert result.exit_code == 0
     leak = cwd / "leak"
@@ -462,14 +547,17 @@ async def test_dotdot_traversal_does_not_escape_the_workdir(
     sibling = tmp_path / "sibling"
     sibling.mkdir()
     (sibling / "secret.txt").write_text("nope")
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    result = await executor.run(
-        ["/bin/sh", "-c", "echo x > ../escape.txt; cat ../sibling/secret.txt"],
-        cwd,
-        timeout=10,
-        output_cap=1024,
-        job="tool",
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "echo x > ../escape.txt; cat ../sibling/secret.txt"],
+            cwd,
+            timeout=10,
+            output_cap=1024,
+            job="tool",
+        ),
     )
     assert result.exit_code != 0
     assert not (tmp_path / "escape.txt").exists()
@@ -481,18 +569,21 @@ async def test_procfs_magic_links_do_not_expose_the_host_root(
     cwd = tmp_path / "project"
     cwd.mkdir()
     (tmp_path / "sibling").mkdir()
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    result = await executor.run(
-        [
-            "/bin/sh",
-            "-c",
-            f"ls /proc/1/root{tmp_path} ; readlink -f /proc/self/root",
-        ],
-        cwd,
-        timeout=10,
-        output_cap=1024,
-        job="tool",
+    result = await collect(
+        executor,
+        _call(
+            [
+                "/bin/sh",
+                "-c",
+                f"ls /proc/1/root{tmp_path} ; readlink -f /proc/self/root",
+            ],
+            cwd,
+            timeout=10,
+            output_cap=1024,
+            job="tool",
+        ),
     )
     assert "sibling" not in result.stdout
     assert result.stdout.strip().splitlines()[-1] == "/"
@@ -508,7 +599,7 @@ async def test_remount_and_mount_attempts_inside_the_workdir_are_rejected(
     app_dir = tmp_path / APP_DIR
     app_dir.mkdir()
     (app_dir / "host-marker.txt").write_text("secret")
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
     cmd = (
         f"mount -o remount,rw .git; echo m=$?; "
@@ -516,12 +607,15 @@ async def test_remount_and_mount_attempts_inside_the_workdir_are_rejected(
         f"umount {APP_DIR}; echo u=$?; "
         f"ls -A {APP_DIR}"
     )
-    result = await executor.run(
-        ["/bin/sh", "-c", cmd],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
-        job="tool",
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", cmd],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+            job="tool",
+        ),
     )
     codes = dict(
         line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
@@ -537,14 +631,17 @@ async def test_quota_flood_is_capped_on_the_host(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(microvm_runtime.host.settings, "workdir_quota_mib", 32)
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    result = await executor.run(
-        ["/bin/sh", "-c", "dd if=/dev/zero of=flood.bin bs=1M count=200"],
-        tmp_path,
-        timeout=30,
-        output_cap=4096,
-        job="tool",
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "dd if=/dev/zero of=flood.bin bs=1M count=200"],
+            tmp_path,
+            timeout=30,
+            output_cap=4096,
+            job="tool",
+        ),
     )
     assert result.exit_code != 0
     flood = tmp_path / "flood.bin"
@@ -554,14 +651,17 @@ async def test_quota_flood_is_capped_on_the_host(
 async def test_output_cap_holds_under_an_output_flood(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
     start = time.monotonic()
-    result = await executor.run(
-        ["/bin/sh", "-c", "yes | head -c 50000000"],
-        tmp_path,
-        timeout=30,
-        output_cap=4096,
-        job="tool",
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "yes | head -c 50000000"],
+            tmp_path,
+            timeout=30,
+            output_cap=4096,
+            job="tool",
+        ),
     )
     elapsed = time.monotonic() - start
     assert elapsed < 30
@@ -581,31 +681,37 @@ async def test_readonly_record_path_is_mounted_and_readable_but_not_writable(
     pq.write_table(pa.table({"a": [1, 2, 3]}), record_dir / "data.parquet")
     workdir = tmp_path / "workdir"
     workdir.mkdir()
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    read = await executor.run(
-        [
-            "python3",
-            "-c",
-            (
-                "import pyarrow.parquet as pq; "
-                f"print(pq.read_table('{record_dir}/data.parquet').num_rows)"
-            ),
-        ],
-        workdir,
-        timeout=10,
-        output_cap=1024,
-        policy=MountPolicy(readonly_paths=[str(record_dir)]),
+    read = await collect(
+        executor,
+        _call(
+            [
+                "python3",
+                "-c",
+                (
+                    "import pyarrow.parquet as pq; "
+                    f"print(pq.read_table('{record_dir}/data.parquet').num_rows)"
+                ),
+            ],
+            workdir,
+            timeout=10,
+            output_cap=1024,
+            policy=MountPolicy(readonly_paths=[str(record_dir)]),
+        ),
     )
     assert read.exit_code == 0
     assert read.stdout.strip() == "3"
 
-    write = await executor.run(
-        ["/bin/sh", "-c", f"echo x > {record_dir}/write-attempt.txt"],
-        workdir,
-        timeout=10,
-        output_cap=1024,
-        policy=MountPolicy(readonly_paths=[str(record_dir)]),
+    write = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", f"echo x > {record_dir}/write-attempt.txt"],
+            workdir,
+            timeout=10,
+            output_cap=1024,
+            policy=MountPolicy(readonly_paths=[str(record_dir)]),
+        ),
     )
     assert write.exit_code != 0
     assert not (record_dir / "write-attempt.txt").exists()
@@ -622,31 +728,37 @@ async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
     net_dir = workdir / APP_DIR / "networks" / "net-1"
     net_dir.mkdir(parents=True)
     pq.write_table(pa.table({"a": [1]}), net_dir / "data.parquet")
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    read = await executor.run(
-        [
-            "python3",
-            "-c",
-            (
-                "import pyarrow.parquet as pq; "
-                f"print(pq.read_table('{net_dir}/data.parquet').num_rows)"
-            ),
-        ],
-        workdir,
-        timeout=10,
-        output_cap=1024,
-        policy=MountPolicy(readonly_paths=[str(net_dir)]),
+    read = await collect(
+        executor,
+        _call(
+            [
+                "python3",
+                "-c",
+                (
+                    "import pyarrow.parquet as pq; "
+                    f"print(pq.read_table('{net_dir}/data.parquet').num_rows)"
+                ),
+            ],
+            workdir,
+            timeout=10,
+            output_cap=1024,
+            policy=MountPolicy(readonly_paths=[str(net_dir)]),
+        ),
     )
     assert read.exit_code == 0
     assert read.stdout.strip() == "1"
 
-    listing = await executor.run(
-        ["/bin/sh", "-c", f"ls -A {APP_DIR}"],
-        workdir,
-        timeout=10,
-        output_cap=1024,
-        policy=MountPolicy(readonly_paths=[str(net_dir)]),
+    listing = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", f"ls -A {APP_DIR}"],
+            workdir,
+            timeout=10,
+            output_cap=1024,
+            policy=MountPolicy(readonly_paths=[str(net_dir)]),
+        ),
     )
     assert listing.stdout.strip() == "networks"
 
@@ -654,11 +766,16 @@ async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
 async def test_stream_yields_lines_then_terminal_result(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
     items = [
         item
         async for item in executor.stream(
-            ["/bin/sh", "-c", "echo a; echo b"], tmp_path, timeout=10, output_cap=1024
+            _call(
+                ["/bin/sh", "-c", "echo a; echo b"],
+                tmp_path,
+                timeout=10,
+                output_cap=1024,
+            )
         )
     ]
 
@@ -674,13 +791,15 @@ async def test_stream_slow_consumer_of_fast_exited_child_is_not_timed_out(
     microvm_runtime, tmp_path: Path
 ) -> None:
     """A consumer slower than the deadline must not see an already-exited command reported as timed out."""
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
     items: list[str | ExecResult] = []
     async for item in executor.stream(
-        ["/bin/sh", "-c", "echo a; echo b; echo c"],
-        tmp_path,
-        timeout=1,
-        output_cap=1024,
+        _call(
+            ["/bin/sh", "-c", "echo a; echo b; echo c"],
+            tmp_path,
+            timeout=1,
+            output_cap=1024,
+        )
     ):
         items.append(item)
         await asyncio.sleep(1.2)  # slower than the 1s deadline, on purpose
@@ -696,15 +815,17 @@ async def test_stream_chatty_overrunning_command_times_out_within_bound(
     microvm_runtime, tmp_path: Path
 ) -> None:
     """A command emitting faster than `DRAIN_TIMEOUT` must not hold the drain open, which needs one absolute cutoff."""
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
     start = time.monotonic()
     items: list[str | ExecResult] = [
         item
         async for item in executor.stream(
-            ["/bin/sh", "-c", "while true; do echo x; sleep 0.5; done"],
-            tmp_path,
-            timeout=1,
-            output_cap=1024,
+            _call(
+                ["/bin/sh", "-c", "while true; do echo x; sleep 0.5; done"],
+                tmp_path,
+                timeout=1,
+                output_cap=1024,
+            )
         )
     ]
     elapsed = time.monotonic() - start
@@ -718,12 +839,14 @@ async def test_stream_chatty_overrunning_command_times_out_within_bound(
 async def test_stream_aclose_mid_stream_returns_promptly(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
     gen = executor.stream(
-        ["/bin/sh", "-c", "echo line1; sleep 30; echo line2"],
-        tmp_path,
-        timeout=20,
-        output_cap=1024,
+        _call(
+            ["/bin/sh", "-c", "echo line1; sleep 30; echo line2"],
+            tmp_path,
+            timeout=20,
+            output_cap=1024,
+        )
     )
     first = await anext(gen)
     assert first == "line1"
@@ -737,88 +860,31 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     assert not microvm_runtime.host.cap._reserved
 
 
-async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(
-    microvm_runtime, tmp_path: Path
-) -> None:
-    """A `stage` entry under `.pypsa-app` lands in the guest's shadow, the host never carrying it during or after the call."""
-    executor = microvm_runtime.executor()
-    rel = stage_path(".txt")
-
-    result = await executor.run(
-        ["/bin/sh", "-c", f"cat {rel} && ls {APP_DIR}"],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
-        stage={rel: "staged content"},
-    )
-
-    assert result.exit_code == 0
-    assert result.stdout.startswith("staged content")
-    assert not (tmp_path / APP_DIR).exists() or not list((tmp_path / APP_DIR).iterdir())
-
-
-async def test_write_text_lands_on_the_host_at_the_right_path(
-    microvm_runtime, tmp_path: Path
-) -> None:
-    executor = microvm_runtime.executor()
-
-    await executor.write_text("results/notes/summary.md", "# hi\n", tmp_path)
-
-    assert (tmp_path / "results" / "notes" / "summary.md").read_text() == "# hi\n"
-
-
-async def test_write_text_into_git_fails_and_the_host_file_is_unchanged(
-    microvm_runtime, tmp_path: Path
-) -> None:
-    """The read-only `.git` bind is the write policy, so planted config never reaches the api's later git run."""
-    git_dir = tmp_path / ".git"
-    git_dir.mkdir()
-    config = git_dir / "config"
-    config.write_text("[core]\n\tbare = false\n")
-    executor = microvm_runtime.executor()
-
-    with pytest.raises(WriteRefusedError, match=r"\.git/config"):
-        await executor.write_text(
-            ".git/config", "[core]\n\tfsmonitor = evil\n", tmp_path
-        )
-
-    assert config.read_text() == "[core]\n\tbare = false\n"
-
-
-async def test_write_text_into_the_app_dir_never_reaches_the_host(
-    microvm_runtime, tmp_path: Path
-) -> None:
-    """`.pypsa-app` is the throwaway shadow, so the write vanishes with the VM and the app's state file is untouched."""
-    app_dir = tmp_path / APP_DIR
-    app_dir.mkdir()
-    project_json = app_dir / "project.json"
-    project_json.write_text('{"id": "real"}')
-    executor = microvm_runtime.executor()
-
-    await executor.write_text(f"{APP_DIR}/project.json", '{"id": "planted"}', tmp_path)
-
-    assert project_json.read_text() == '{"id": "real"}'
-
-
 async def test_workdir_readonly_refuses_workdir_writes_but_not_snakemake_dir(
     microvm_runtime, tmp_path: Path
 ) -> None:
     """A live run's read-only workdir refuses a shell write, while `.snakemake/` stays writable."""
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    refused = await executor.run(
-        ["/bin/sh", "-c", "echo x > f"],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
-        policy=MountPolicy(workdir_readonly=True),
+    refused = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "echo x > f"],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+            policy=MountPolicy(workdir_readonly=True),
+        ),
     )
-    allowed = await executor.run(
-        ["/bin/sh", "-c", "echo x > .snakemake/lock"],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
-        policy=MountPolicy(workdir_readonly=True),
+    allowed = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "echo x > .snakemake/lock"],
+            tmp_path,
+            timeout=10,
+            output_cap=1024,
+            policy=MountPolicy(workdir_readonly=True),
+        ),
     )
 
     assert refused.exit_code != 0
@@ -828,11 +894,35 @@ async def test_workdir_readonly_refuses_workdir_writes_but_not_snakemake_dir(
 
 
 async def test_workdir_writable_by_default(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor()
+    executor = microvm_runtime.surface().executor
 
-    result = await executor.run(
-        ["/bin/sh", "-c", "echo x > f"], tmp_path, timeout=10, output_cap=1024
+    result = await collect(
+        executor,
+        _call(["/bin/sh", "-c", "echo x > f"], tmp_path, timeout=10, output_cap=1024),
     )
 
     assert result.exit_code == 0
     assert (tmp_path / "f").read_text() == "x\n"
+
+
+async def test_stdin_reaches_the_command_and_leaves_nothing_in_the_workdir(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """The script rides the app-dir shadow, so no file lands in the workdir during or after the call."""
+    executor = microvm_runtime.surface().executor
+
+    result = await collect(
+        executor,
+        _call(
+            ["python3", "-"],
+            tmp_path,
+            stdin="import sys\nprint('read:', 6 * 7)\n",
+        ),
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout == "read: 42\n"
+    # Only the call's mountpoints remain, and they are empty.
+    leftovers = list(tmp_path.iterdir())
+    assert {p.name for p in leftovers} <= {APP_DIR, ".git"}
+    assert all(not list(p.iterdir()) for p in leftovers)

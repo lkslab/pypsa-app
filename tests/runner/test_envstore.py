@@ -11,13 +11,16 @@ from typing import TYPE_CHECKING
 import pytest
 
 from runner import envstore
+from runner.calls.call import Call, ExecResult
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
 from runner.envstore import DisabledEnvs, EnvStore
 from runner.errors import EnvBusyError, EnvInstallError, ExecutorError, NoLockfileError
-from runner.percall.executor import ExecResult, LocalExecutor
 from runner.pixi import ENV_READY_FILE, REASON_NO_LOCKFILE, PixiLayout, lock_hash
 from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
     from pathlib import Path
 
 
@@ -37,22 +40,15 @@ class RecordingExecutor:
         )
         self.delay = delay
 
-    async def run(
-        self,
-        argv,
-        cwd,
-        timeout,  # noqa: ASYNC109
-        output_cap,
-        *,
-        job="tool",
-        **_kw,
-    ) -> ExecResult:
-        self.calls.append((argv, cwd, job, timeout))
+    async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
+        self.calls.append((call.argv, call.cwd, call.job, call.timeout))
         if self.on_run:
             self.on_run()
         if self.delay:
             await asyncio.sleep(self.delay)
-        return self.result
+        for line in self.result.stdout.splitlines():
+            yield line
+        yield self.result.model_copy(update={"stdout": ""})
 
 
 def _failed(**kw) -> ExecResult:
@@ -318,9 +314,9 @@ async def test_real_executor_runs_install_in_env_dir(
     bin_dir.mkdir()
     log = tmp_path / "argv.log"
     pixi = write_fake_pixi(bin_dir, argv_log=log)
-    ref = await EnvStore(layout, LocalExecutor(), pixi_path=str(pixi)).ensure_env(
-        str(a)
-    )
+    ref = await EnvStore(
+        layout, LocalExecutor("pixi", WorkdirLocks()), pixi_path=str(pixi)
+    ).ensure_env(str(a))
     env_dir = tmp_path / "pixi" / "envs" / ref.hash
     lines = log.read_text().splitlines()
     assert "install --locked" in lines

@@ -1,5 +1,5 @@
-"""Project-directory readiness: the exec/project prepare-gates and the path
-guards every project-scoped tool shares.
+"""Project-directory readiness: the exec/project prepare-gates every
+project-scoped tool shares.
 
 Split out of `agent.tools` so the toolset modules can import these without
 importing `agent.tools` itself, which would cycle back. Nothing here imports
@@ -7,7 +7,7 @@ importing `agent.tools` itself, which would cycle back. Nothing here imports
 """
 
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
@@ -16,17 +16,21 @@ from pypsa_app.backend.agent import calls
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.schemas.agent import STUDY_SKILL
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import turn_actions
-from runner.percall.models import ExecConfig
 
 
 async def exec_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the exec tools unless the turn has an exec config and a project."""
+    """Hide the exec tools unless the turn has an executor, exec config and project."""
     deps = ctx.deps
-    active = deps.exec_config is not None and deps.project is not None
+    active = (
+        deps.exec_config is not None
+        and deps.executor is not None
+        and deps.project is not None
+    )
     return tool_def if active else None
 
 
@@ -74,52 +78,11 @@ def project_dir_path(project: ProjectDirInfo) -> Path:
     return Path(project.workdir)
 
 
-def safe_path(root: Path, user_path: str) -> Path:
-    """Resolve a model-supplied path inside the project dir, rejecting escapes."""
-    if Path(user_path).is_absolute():
-        msg = f"Path must be relative to the project directory, got {user_path!r}."
-        raise ModelRetry(msg)
-    resolved = (root / user_path).resolve()
-    if not resolved.is_relative_to(root.resolve()):
-        msg = f"Path {user_path!r} escapes the project directory."
-        raise ModelRetry(msg)
-    return resolved
-
-
-# The agent layer may not import `workdir`, so the `.pypsa-app` name is restated here
-# (#297).
-def safe_read_path(root: Path, user_path: str) -> Path:
-    """Resolve a read target, refusing the app's `.pypsa-app` control dir.
-
-    Other dot paths (`.snakemake/`) stay readable.
-    """
-    resolved = safe_path(root, user_path)
-    lexical = Path(user_path).parts
-    rel = resolved.relative_to(root.resolve()).parts
-    if any(part.casefold() == ".pypsa-app" for part in (*lexical, *rel)):
-        msg = f"Path {user_path!r} is app-internal and not readable."
-        raise ModelRetry(msg)
-    return resolved
-
-
-def safe_write_path(root: Path, user_path: str) -> Path:
-    """Resolve a model write target, refusing dot-prefixed segments but allowing a `..`
-    that stays in root."""
-    resolved = safe_path(root, user_path)
-    lexical = [part for part in Path(user_path).parts if part != ".."]
-    rel = resolved.relative_to(root.resolve()).parts
-    if any(part.startswith(".") for part in (*lexical, *rel)):
-        msg = (
-            f"Path {user_path!r} has a dot-prefixed segment. Dot paths are "
-            "app-internal and not writable, pick a visible path."
-        )
-        raise ModelRetry(msg)
-    return resolved
-
-
 async def require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
     """The active project directory, or a retryable error the model can act on."""
-    if deps.exec_config is None:  # pragma: no cover, tools hidden without exec config
+    if (
+        deps.exec_config is None or deps.executor is None
+    ):  # pragma: no cover, tools hidden without exec
         msg = "Code execution is disabled."
         raise ModelRetry(msg)
     if deps.project is None:  # pragma: no cover, tools hidden without a project
@@ -134,17 +97,8 @@ async def require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
     return deps.exec_config, root
 
 
-class LiveRun(NamedTuple):
-    """The project's live run, as the session sees it."""
-
-    run_id: str
-    status: str
-    name: str | None
-    cancellable: bool
-
-
-async def live_run(deps: TurnDeps) -> LiveRun | None:
-    """The project's live run, or None when idle.
+async def live_run(deps: TurnDeps) -> str | None:
+    """The project's live run id, or None when idle.
 
     A failed lookup raises `CallError`, so a caller guarding a write fails
     closed.
@@ -157,17 +111,10 @@ async def live_run(deps: TurnDeps) -> LiveRun | None:
         action="live_run",
         write=False,
     )
-    if live.run_id is None:
-        return None
-    return LiveRun(
-        run_id=str(live.run_id),
-        status=str(live.status),
-        name=live.name,
-        cancellable=live.cancellable,
-    )
+    return None if live.run_id is None else str(live.run_id)
 
 
-async def live_run_or_error(deps: TurnDeps) -> LiveRun | dict[str, Any] | None:
+async def live_run_or_error(deps: TurnDeps) -> str | dict[str, Any] | None:
     """`live_run`, or the `{"error": ...}` tool result when the lookup fails."""
     try:
         return await live_run(deps)

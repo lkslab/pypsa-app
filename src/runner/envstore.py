@@ -11,8 +11,9 @@ from typing import IO, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from runner.calls.call import Call, collect
+from runner.calls.executor import Executor
 from runner.errors import EnvBusyError, EnvInstallError, ExecutorError, NoLockfileError
-from runner.percall.executor import Executor
 from runner.pixi import (
     ENV_READY_FILE,
     LOCK_FILES,
@@ -161,18 +162,21 @@ class EnvStore:
 
     async def _run_install(self, source: Path, env_dir: Path) -> None:
         await asyncio.to_thread(self._prepare, source, env_dir)
-        result = await self._executor.run(
-            [
-                "env",
-                f"PIXI_CACHE_DIR={self._layout.cache_dir}",
-                self._pixi_path,
-                "install",
-                "--locked",
-            ],
-            env_dir,
-            self._install_timeout,
-            INSTALL_OUTPUT_CAP,
-            job="install",
+        result = await collect(
+            self._executor,
+            Call(
+                argv=[
+                    "env",
+                    f"PIXI_CACHE_DIR={self._layout.cache_dir}",
+                    self._pixi_path,
+                    "install",
+                    "--locked",
+                ],
+                cwd=env_dir,
+                timeout=self._install_timeout,
+                output_cap=INSTALL_OUTPUT_CAP,
+                job="install",
+            ),
         )
         if result.exit_code != 0 or result.timed_out:
             how = (

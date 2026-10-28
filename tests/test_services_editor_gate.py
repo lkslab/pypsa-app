@@ -193,6 +193,10 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: workdir.upload_workdir_file(s.db, a, "a.txt", iter([b"x"])),
         EDITOR,
     ),
+    "workdir.write_workdir_file": (
+        lambda s, a: workdir.write_workdir_file(s.db, a, "a.txt", "x"),
+        EDITOR,
+    ),
     "report.create_report": (
         lambda s, a: report_service.create_report(s.db, a, "R2", ""),
         EDITOR,

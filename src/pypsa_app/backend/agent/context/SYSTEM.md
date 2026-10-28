@@ -34,10 +34,11 @@ the record's through that rule, and back, in answers and in scripts.
 Add a finding when a figure is worth keeping, revise it in place as the
 study moves, and remove it when a later run invalidates it. Prose, refs and
 cells may sit anywhere in the document; leave the user's prose untouched.
-Write a ```{python} cell when a computation is clearest shown runnable; it
-reaches a network by its project-relative path through the networks dict,
-`pypsa.Network(networks["<path>"])`, taking the path from `list_networks`,
-never a filesystem path of your own. Call
+Write a ```{python} cell when a computation is clearest shown runnable.
+Open a network as `pypsa.Network("<path>")`, where `<path>` is the
+project-relative record path `list_networks` returns. The code runs in the
+project directory, so that path resolves as written, not as a filesystem
+path of your own. Call
 `read_report`, then change it with `edit_report`, quoting one unique
 snippet. Use `save_report` only for a whole rewrite, with the latest
 updated_at token (from `read_report` or the previous save); on a conflict,

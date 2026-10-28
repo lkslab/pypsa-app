@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 
 from runner.backend import ShellBackend
+from runner.calls.runtime import ProcessRuntime
+from runner.envstore import DisabledEnvs
 from runner.exechost.app import build_surfaces, create_app
 from runner.exechost.settings import ExecHostSettings
-from runner.percall.runtime import ProcessRuntime
 from runner.transports.process import ProcessTransport
 from runner.vm import MicroVMRuntime, MicroVMTransport, VmCap, VmHost
 from tests.runner.vm.fake_sdk import install_fake_sdk
@@ -74,6 +76,46 @@ def test_unsafe_process_builds_a_process_backend_and_runtime(
     assert isinstance(shell._transport, ProcessTransport)
     assert isinstance(runtime, ProcessRuntime)
     assert host is None
+
+
+def test_disabled_builds_a_job_surface_and_no_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell, runtime, host = build_surfaces(_settings("disabled", tmp_path, monkeypatch))
+
+    assert isinstance(shell, ShellBackend)
+    assert isinstance(shell._envs, DisabledEnvs)
+    assert runtime is None
+    assert host is None
+
+
+async def test_a_disabled_host_boots_answers_health_and_refuses_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    app = create_app(_settings("disabled", tmp_path, monkeypatch))
+    transport = httpx.ASGITransport(app=app)
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=transport, base_url="http://host") as http,
+    ):
+        health = await http.get("/health")
+        refused = await http.post(
+            "/calls/stream",
+            json={
+                "argv": ["echo"],
+                "cwd": str(project),
+                "timeout": 10,
+                "output_cap": 100,
+            },
+            headers={"Authorization": f"Bearer {SECRET}"},
+        )
+
+    assert health.status_code == 200
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "tool calls are disabled on this exec host"
 
 
 class _Recorder:

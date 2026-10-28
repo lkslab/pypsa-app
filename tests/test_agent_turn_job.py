@@ -27,7 +27,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_log import LogFrame, MemoryTurnLog
 from pypsa_app.worker import loop
-from runner.percall.runtime import DisabledRuntime
 from tests.helpers.agent import enqueue_turn
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.fakellm_server import make_fakellm_ready
@@ -65,7 +64,7 @@ def _worker(log: MemoryTurnLog) -> Any:
     return serving_worker(
         kinds=frozenset({"turn"}),
         log=log,
-        runtime=DisabledRuntime(),
+        exec=None,
     )
 
 
@@ -392,7 +391,7 @@ async def test_a_drain_past_the_grace_interrupts_the_turn_and_propagates(
             SimpleNamespace(ref_id=reply.id),
             signals,
             log=log,
-            runtime=DisabledRuntime(),
+            exec=None,
         )
     )
     await _streaming_text(log, reply.id)

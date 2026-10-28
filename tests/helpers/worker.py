@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.inloop import InLoopRunner
     from pypsa_app.backend.services.agent.turn_log import TurnLog
     from pypsa_app.backend.settings import JobKind
-    from runner.percall.runtime import ExecRuntime
+    from runner.calls.runtime import CallSurface
 
 CLAIM_INTERVAL = 0.05
 INLOOP_HEARTBEAT = 0.1
@@ -27,12 +27,14 @@ STOP_WAIT = 30.0
 
 
 def inloop_runners(
-    *, log: TurnLog, runtime: ExecRuntime
+    *,
+    log: TurnLog,
+    exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> dict[JobKind, InLoopRunner]:
-    """The `turn` and `cell_run` runners over the worker's log and runtime."""
+    """The `turn` and `cell_run` runners over the worker's log and call surface."""
     return {
-        "turn": partial(run_turn, log=log, runtime=runtime),
-        "cell_run": partial(run_cell_run, runtime=runtime),
+        "turn": partial(run_turn, log=log, exec=exec),
+        "cell_run": partial(run_cell_run, exec=exec),
     }
 
 
@@ -41,7 +43,7 @@ async def serving_worker(
     *,
     kinds: frozenset[JobKind],
     log: TurnLog,
-    runtime: ExecRuntime,
+    exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
     caps: Mapping[JobKind, int] | None = None,
     claim_interval: float = CLAIM_INTERVAL,
 ) -> AsyncIterator[Worker]:
@@ -55,7 +57,7 @@ async def serving_worker(
         caps=caps or dict.fromkeys(kinds, 2),
         tick_interval=1000.0,
         reconcile=False,
-        runners=inloop_runners(log=log, runtime=runtime),
+        runners=inloop_runners(log=log, exec=exec),
         claim_interval=claim_interval,
     )
     with mock.patch.object(loop, "INLOOP_HEARTBEAT_INTERVAL", INLOOP_HEARTBEAT):

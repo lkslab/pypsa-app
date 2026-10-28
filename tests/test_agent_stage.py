@@ -19,6 +19,7 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
 )
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import artifacts, turn_input
 from pypsa_app.backend.services.agent.stage import (
@@ -28,8 +29,13 @@ from pypsa_app.backend.services.agent.stage import (
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.workdir.paths import create_session_dir, project_dir
-from runner.percall.models import ExecConfig
-from tests.helpers.agent import bare_deps, run_context, tool_names, turn_input_for
+from tests.helpers.agent import (
+    bare_deps,
+    local_executor,
+    run_context,
+    tool_names,
+    turn_input_for,
+)
 from tests.helpers.agent_llm import seed_agent_models
 from tests.test_agent_artifacts import _SPECS_WITHOUT_EMISSIONS
 from tests.test_referee_specs import GOOD_SPECS
@@ -228,6 +234,7 @@ async def test_a_study_session_walks_through_its_stages(db: Session) -> None:
         deps = bare_deps(
             project=request.project,
             exec_config=exec_config,
+            executor=local_executor(),
             skills=set(request.skills),
         )
         names = await tool_names(deps)

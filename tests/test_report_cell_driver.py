@@ -1,5 +1,5 @@
 """Direct unit tests for `cell_driver` pieces the subprocess-driven
-`test_percall_cell_run.py` suite exercises only indirectly, like `_write_full`'s
+`test_report_cell_run.py` suite exercises only indirectly, like `_write_full`'s
 short-write retry loop.
 """
 
@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from runner.percall import cell_driver
+from pypsa_app.backend.services.reports import cell_driver
 
 
 def test_write_full_retries_short_writes(monkeypatch: pytest.MonkeyPatch) -> None:

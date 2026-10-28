@@ -30,14 +30,16 @@ from pypsa_app.backend.models import (
     ReportRunStatus,
 )
 from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.exec import ExecConfig, ExecProject, ProjectNetworkInfo
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.execution.view import (
     exec_payload,
-    live_run_id,
     project_networks_payload,
 )
+from pypsa_app.backend.services.reports.cell_run import CellRunRequest, CellSpec
 from pypsa_app.backend.services.reports.run_sink import REASON_MAX
+from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import (
     delete_report_outputs,
@@ -46,8 +48,6 @@ from pypsa_app.backend.workdir.paths import (
     read_report_outputs,
     write_report_outputs,
 )
-from runner.percall.cell_run import CellRunRequest, CellSpec
-from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
@@ -92,13 +92,13 @@ _PYTHON_CELL_RE = re.compile(r"^\{python\}")
 
 def _cell_hash(code: str) -> str:
     """SHA-256 hex of `code` with one trailing newline stripped, the hash rule
-    shared with the per-call driver (`runner.percall.cell_run`/`cell_driver`)."""
+    shared with the cell driver (`cell_run`/`cell_driver`)."""
     return hashlib.sha256(code.removesuffix("\n").encode()).hexdigest()
 
 
 def extract_cells(markdown: str) -> list[dict[str, Any]]:
     """Every `{python}` fenced cell in `markdown`, in document order, as
-    `{"index", "hash", "code"}` dicts (`runner.percall.cell_run.CellSpec`'s shape).
+    `{"index", "hash", "code"}` dicts (`cell_run.CellSpec`'s shape).
 
     A fence whose info string does not start with `{python}` (a plain
     `python` fence, a bash fence, an info-string tail after it, ...) is not a
@@ -289,8 +289,8 @@ def _cell_request(
             project_id=str(project.id),
             workdir=str(project_dir(project)),
             networks=[ProjectNetworkInfo.model_validate(n) for n in networks],
-            live_run_id=live_run_id(db, project.id),
         ),
+        workdir_readonly=live_run(db, project) is not None,
     )
 
 

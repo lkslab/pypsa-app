@@ -20,8 +20,8 @@ mount policy. `scripts/check_exec_host_isolation.py` enforces that split on the 
 `unsafe-process` is the documented fallback: tool calls run as plain subprocesses
 with no boundary. It is for single-user local mode and trusted deployments, and it
 is never a defense against model-generated code. The exec host still enforces
-`MountPolicy` there by path: while a run is live in a workdir, `run` and `stream` are
-refused outright and `write_text` is refused by path.
+`MountPolicy` there by path: while a run is live in a workdir, every call is refused
+(`workdir_readonly`).
 
 ## Trusted worker
 
@@ -35,11 +35,11 @@ file and holds no cluster keys. Only code the model writes crosses into the sand
 
 ## Write funnel
 
-Every write an agent tool makes goes through `Executor.write_text`, or `stage` for
-a command's inputs (which writes VM-shadowed scratch). That is the single write
-policy, enforced by the exec host's `MountPolicy` in every executor. Under `microvm` the VM
-mount table enforces it, so a path the policy refuses is also a path the VM cannot write;
-under `unsafe-process` the path check refuses `.git/**` and `.pypsa-app/**` always, and
-everything but `.snakemake/**` while a run is live. Agent tools never write a project path
-with host Python. The app-side writers (reports, artifacts, bundles, study closing) are
-services the agent calls with the turn's `Access`, and each opens with a role check.
+Model-authored file writes take the worker's own guarded path,
+`services/projects/workdir.write_workdir_file`, under the editor gate, `resolve_visible` and the
+refusal while a run is live in the workdir. A command's inputs travel as the call's `stdin` and do
+not touch the checkout. Calls themselves never write through a separate funnel: under `microvm` the
+VM mount table is the write policy, so a path it refuses is also a path the VM cannot write; under
+`unsafe-process` a live run in the workdir makes every call refuse. The app-side writers (reports,
+artifacts, bundles, study closing) are services the agent calls with the turn's `Access`, and each
+opens with a role check.

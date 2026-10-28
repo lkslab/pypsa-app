@@ -20,12 +20,16 @@ def test_missing_secret_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_short_secret_is_refused() -> None:
     with pytest.raises(ValidationError):
-        ExecHostSettings(secret="short", projects_root="/work")
+        ExecHostSettings(
+            secret="short", projects_root="/work", EXEC_RUNTIME="unsafe-process"
+        )
 
 
 def test_relative_projects_root_is_refused() -> None:
     with pytest.raises(ValidationError, match="absolute"):
-        ExecHostSettings(secret=SECRET, projects_root="work")
+        ExecHostSettings(
+            secret=SECRET, projects_root="work", EXEC_RUNTIME="unsafe-process"
+        )
 
 
 def test_runtime_reads_exec_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -40,6 +44,15 @@ def test_runtime_defaults_to_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("EXEC_RUNTIME", raising=False)
 
     assert ExecHostSettings(secret=SECRET, projects_root="/work").runtime == "disabled"
+
+
+def test_runtime_refuses_unknown_values() -> None:
+    with pytest.raises(ValidationError, match="EXEC_RUNTIME"):
+        ExecHostSettings(
+            secret=SECRET,
+            projects_root="/work",
+            EXEC_RUNTIME="exec-host",  # type: ignore[arg-type]
+        )
 
 
 def test_runner_config_derives_cache_dir_from_projects_root() -> None:
@@ -57,7 +70,9 @@ def test_runner_config_derives_cache_dir_from_projects_root() -> None:
 
 
 def test_runner_config_prefers_the_vm_cache_dir() -> None:
-    settings = ExecHostSettings(secret=SECRET, projects_root="/work")
+    settings = ExecHostSettings(
+        secret=SECRET, projects_root="/work", EXEC_RUNTIME="unsafe-process"
+    )
 
     config = settings.runner_config(VmSettings(cache_dir="/cache"))
 
@@ -65,7 +80,9 @@ def test_runner_config_prefers_the_vm_cache_dir() -> None:
 
 
 def test_runner_config_carries_the_vm_install_timeout() -> None:
-    settings = ExecHostSettings(secret=SECRET, projects_root="/work")
+    settings = ExecHostSettings(
+        secret=SECRET, projects_root="/work", EXEC_RUNTIME="unsafe-process"
+    )
 
     config = settings.runner_config(VmSettings(install_timeout=900))
 
@@ -73,7 +90,9 @@ def test_runner_config_carries_the_vm_install_timeout() -> None:
 
 
 def test_runner_config_derives_the_pixi_layout_beneath_the_projects_root() -> None:
-    settings = ExecHostSettings(secret=SECRET, projects_root="/work")
+    settings = ExecHostSettings(
+        secret=SECRET, projects_root="/work", EXEC_RUNTIME="unsafe-process"
+    )
 
     config = settings.runner_config(VmSettings())
 
@@ -81,7 +100,9 @@ def test_runner_config_derives_the_pixi_layout_beneath_the_projects_root() -> No
 
 
 def test_runner_config_prefers_the_vm_pixi_layout() -> None:
-    settings = ExecHostSettings(secret=SECRET, projects_root="/work")
+    settings = ExecHostSettings(
+        secret=SECRET, projects_root="/work", EXEC_RUNTIME="unsafe-process"
+    )
 
     config = settings.runner_config(VmSettings(pixi_dir="/pixi"))
 

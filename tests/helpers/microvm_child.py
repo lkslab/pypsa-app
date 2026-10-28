@@ -22,11 +22,12 @@ import os
 import sys
 
 from runner.backend import ShellBackend
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
 from runner.exechost.settings import VmSettings
 from runner.models import JobCreate
-from runner.percall.executor import LocalExecutor
 from runner.pixi import PixiLayout
 from runner.vm import MicroVMTransport, VmCap, VmHost
 
@@ -56,7 +57,9 @@ async def _main() -> None:
         run_memory_mib=1024,
     )
     assert config.pixi is not None
-    envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
+    envs = EnvStore(
+        config.pixi, LocalExecutor("pixi", WorkdirLocks()), config.pixi_path
+    )
     host = VmHost(vm, VmCap(1, 0.0))
     await host.start()
     backend = ShellBackend(MicroVMTransport(config, host), config, envs)

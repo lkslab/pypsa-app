@@ -13,6 +13,7 @@ from pydantic import TypeAdapter
 from pypsa_app.backend.errors import NotFoundError, UnavailableError
 from pypsa_app.backend.models import AgentMessage, AgentSession, Project
 from pypsa_app.backend.schemas.agent import AgentMessageParts, MessagePart
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import (
     BackendInfo,
     HistoryEntry,
@@ -30,7 +31,6 @@ from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.execution.view import (
     backends_payload,
     exec_payload,
-    live_run_id,
 )
 from pypsa_app.backend.services.llm import (
     allowed_models,
@@ -41,7 +41,6 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.profile import resolve_workflow
 from pypsa_app.backend.workflows.selection import default_workflow_url
-from runner.percall.models import ExecConfig
 
 if TYPE_CHECKING:
     import uuid
@@ -158,7 +157,6 @@ def build_turn_input(
                 "profiled": workflow_url is not None and profile is not None,
                 "workdir": str(project_dir(project)) if project is not None else "",
                 "networks": networks,
-                "live_run_id": live_run_id(db, session.project_id),
                 "stage": session_stage(db, session),
             }
         ),
