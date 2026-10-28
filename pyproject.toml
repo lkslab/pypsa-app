@@ -318,12 +318,13 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "only-runner-imports-microsandbox"
+name = "only-runner-vm-imports-microsandbox"
 type = "forbidden"
-source_modules = ["pypsa_app"]
+source_modules = ["pypsa_app", "agent_contract", "runner", "recordstats"]
 forbidden_modules = ["microsandbox"]
-# Direct imports only: runner reaches it, and consumers reach runner.
+# Direct imports only: runner.vm reaches the SDK, and consumers reach runner.vm.
 allow_indirect_imports = true
+ignore_imports = ["runner.vm.** -> microsandbox"]
 
 [[tool.importlinter.contracts]]
 name = "runner-standalone"
@@ -340,10 +341,7 @@ forbidden_modules = [
     "runner.transport",
     "runner.transports",
     "runner.config",
-    "runner.vmlifecycle",
-    "runner.vmguest",
-    "runner.vmimage",
-    "runner.percall.vm",
+    "runner.vm",
     "runner.exechost.app",
     "runner.exechost.settings",
     "runner.exechost.__main__",

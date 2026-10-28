@@ -117,7 +117,7 @@ CMD ["pypsa-app"]
 # reaches the guest through it. The assistant's tool-call jobs get their own
 # interpreter from a second, baked pixi env at /opt/tools instead (below),
 # kept off this PATH so a dry-run's or a run's own pixi.lock resolution never
-# sees it (`runner.vmguest.tool_env` is what puts it on PATH, for tool-class
+# sees it (`runner.vm.mounts.tool_env` is what puts it on PATH, for tool-class
 # jobs only).
 FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS guest
 
@@ -138,7 +138,7 @@ RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
 # The assistant's tool-call jobs' own interpreter and scientific stack,
 # resolved once from docker/guest/tools/pixi.lock (pinned to the same
 # PIXI_VERSION above) so the build never re-solves. World-readable: the guest
-# uid mirrors the host caller (`runner.vmlifecycle.create_vm`), never this
+# uid mirrors the host caller (`runner.vm.host.VmHost.create`), never this
 # stage's own `appuser`. Pixi's own package cache is cleaned in the same
 # layer so it never bloats the image.
 COPY docker/guest/tools/ /opt/tools/

@@ -37,10 +37,9 @@ from runner.models import JobCreate
 from runner.percall.executor import LocalExecutor
 from runner.percall.runtime import ProcessRuntime
 from runner.pixi import PixiLayout
-from runner.transports.microvm import MicroVMTransport
 from runner.transports.process import ProcessTransport
 from runner.transports.slurm_ssh import SlurmSshTransport
-from runner.vmlifecycle import VmCap
+from runner.vm import MicroVMTransport, VmCap, VmHost
 from tests.helpers.events import progress
 from tests.helpers.exec_host_asgi import exec_host_over_asgi, exec_host_settings
 from tests.helpers.git import git
@@ -113,7 +112,8 @@ def _build_slurm_backend(
     return slurm_backend(slurm_transport(spec), spec)
 
 
-def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend:
+async def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend:
+    """A shell over a started host, so the contract app builds no host of its own."""
     pixi_dir = tmp_path / "pixi-dir"
     pixi_dir.mkdir(exist_ok=True)
     config = RunnerConfig(
@@ -131,7 +131,9 @@ def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend
     )
     assert config.pixi is not None
     envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
-    return ShellBackend(MicroVMTransport(config, vm, VmCap(2, 0)), config, envs)
+    host = VmHost(vm, VmCap(2, 0))
+    await host.start()
+    return ShellBackend(MicroVMTransport(config, host), config, envs)
 
 
 @pytest.fixture
@@ -170,7 +172,7 @@ async def make_backend(
             pixi_dir = tmp_path / "workdir" / ".fake-bin"
             pixi_dir.mkdir(parents=True, exist_ok=True)
             pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
-            shell = _microvm_shell(
+            shell = await _microvm_shell(
                 tmp_path, pixi, request.getfixturevalue("guest_image")
             )
             backend = await _http_backend(shell)

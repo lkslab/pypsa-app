@@ -47,39 +47,39 @@ def _files_under(root: Path) -> list[Path]:
 
 
 class _OneSlotCap:
-    """`VmCap`'s slot contract over one slot, importable without KVM."""
+    """`VmCap`'s `reserve`/`release` contract over one slot, importable without KVM."""
 
     def __init__(self, busy_wait: float) -> None:
         self.busy_wait = busy_wait
         self._lock = asyncio.Lock()
         self._reserved: dict[str, int] = {}
 
-    @contextlib.asynccontextmanager
-    async def slot(self, name: str, *, wait: float) -> AsyncIterator[None]:
+    async def reserve(self, name: str, *, wait: float, busy: type[Exception]) -> None:
         try:
             await asyncio.wait_for(self._lock.acquire(), wait)
         except TimeoutError:
-            raise VmBusyError("All VM slots are busy") from None
+            raise busy("All VM slots are busy") from None
         self._reserved[name] = 1
-        try:
-            yield
-        finally:
-            del self._reserved[name]
-            self._lock.release()
+
+    def release(self, name: str) -> None:
+        del self._reserved[name]
+        self._lock.release()
 
 
 class _SlotExecutor:
-    """Holds one `VmCap` slot per call, like a VM-backed executor does."""
+    """Holds one cap slot per call, like a VM-backed executor does."""
 
     def __init__(self, cap: Any, hold: float) -> None:
         self.cap = cap
         self.hold = hold
 
     async def run(self, *args: object, **kwargs: object) -> ExecResult:
-        async with self.cap.slot(
-            f"call-{uuid.uuid4().hex[:8]}", wait=self.cap.busy_wait
-        ):
+        name = f"call-{uuid.uuid4().hex[:8]}"
+        await self.cap.reserve(name, wait=self.cap.busy_wait, busy=VmBusyError)
+        try:
             await asyncio.sleep(self.hold)
+        finally:
+            self.cap.release(name)
         return ExecResult(
             stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
         )
@@ -301,8 +301,8 @@ async def test_full_cap_answers_busy_within_busy_wait(
             sleeper = ["/bin/true"]
         else:
             runtime = microvm_runtime_for_kind
-            cap = type(runtime.cap)(1, busy_wait)
-            monkeypatch.setattr(runtime, "cap", cap)
+            cap = type(runtime.host.cap)(1, busy_wait)
+            monkeypatch.setattr(runtime.host, "cap", cap)
             executor = runtime.executor()
             sleeper = ["/bin/sh", "-c", "sleep 3"]
 

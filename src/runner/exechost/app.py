@@ -37,10 +37,8 @@ from runner.exechost.wire import (
 from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
 from runner.percall.executor import ExecResult
 from runner.percall.runtime import ExecRuntime, build_runtime
-from runner.percall.vm import MicroVMRuntime
 from runner.protocols import JobSurface
-from runner.transports.microvm import MicroVMTransport
-from runner.vmlifecycle import VmCap
+from runner.vm import MicroVMRuntime, MicroVMTransport, VmCap, VmHost
 
 logger = logging.getLogger(__name__)
 
@@ -54,22 +52,26 @@ class ClientGoneError(Exception):
     """The client disconnected while its call was running."""
 
 
-def build_surfaces(settings: ExecHostSettings) -> tuple[JobSurface, ExecRuntime]:
-    """The shell and runtime for `settings`, sharing one `VmCap` under `microvm`."""
+def build_surfaces(
+    settings: ExecHostSettings,
+) -> tuple[JobSurface, ExecRuntime, VmHost | None]:
+    """The shell, runtime and `VmHost` for `settings`, sharing one `VmCap` under
+    `microvm`."""
     vm = VmSettings()
     config = settings.runner_config(vm)
     if settings.runtime == "microvm":
         cap = VmCap(settings.max_vms, settings.busy_wait)
-        microvm = MicroVMRuntime(vm, cap)
-        shell = ShellBackend(MicroVMTransport(config, vm, cap), config, microvm.envs())
-        return shell, microvm
+        host = VmHost(vm, cap)
+        microvm = MicroVMRuntime(host)
+        shell = ShellBackend(MicroVMTransport(config, host), config, microvm.envs())
+        return shell, microvm, host
     runtime = build_runtime(
         settings.runtime,
         pixi=config.pixi,
         pixi_path=settings.pixi_path,
         install_timeout=config.install_timeout,
     )
-    return build_backend(config, runtime.envs()), runtime
+    return build_backend(config, runtime.envs()), runtime, None
 
 
 async def _until_disconnect[T](request: Request, awaitable: Awaitable[T]) -> T:
@@ -340,26 +342,33 @@ def create_app(
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         active_shell, active_runtime = shell, runtime
+        host: VmHost | None = None
         if active_shell is None or active_runtime is None:
-            built_shell, built_runtime = build_surfaces(settings)
+            built_shell, built_runtime, host = build_surfaces(settings)
             active_shell = active_shell or built_shell
             active_runtime = active_runtime or built_runtime
         app.state.shell = active_shell
         app.state.runtime = active_runtime
         app.state.projects_root = projects_root
-        await active_shell.start()
+        if host is not None:
+            await host.start()
         try:
-            await active_runtime.start()
-        except BaseException:
-            await active_shell.stop()
-            raise
-        try:
-            yield
-        finally:
+            await active_shell.start()
             try:
-                await active_runtime.stop()
-            finally:
+                await active_runtime.start()
+            except BaseException:
                 await active_shell.stop()
+                raise
+            try:
+                yield
+            finally:
+                try:
+                    await active_runtime.stop()
+                finally:
+                    await active_shell.stop()
+        finally:
+            if host is not None:
+                await host.stop()
 
     app = FastAPI(title="pypsa-app exec host", lifespan=lifespan)
     for cls in ERROR_STATUS:

@@ -32,9 +32,8 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.record import write_network_record
 from pypsa_app.worker.loop import Worker
 from runner.exechost.settings import VmSettings
-from runner.percall.vm import MicroVMRuntime
-from runner.vmhost import kvm_available
-from runner.vmlifecycle import VmCap
+from runner.vm import MicroVMRuntime, VmCap, VmHost
+from runner.vm.host import kvm_available
 from tests.helpers.settings import repatch_runs_enabled, settings_override
 
 # Shared workdir-store fixtures (workdir tests).
@@ -541,7 +540,7 @@ async def microvm_runtime(
     """A started `MicroVMRuntime`, shared by the whole `kvm` session.
 
     `loop_scope="session"` keeps it on the same event loop as the tests in
-    `tests/runner/test_percall_vm_executor.py` (which pins the same scope via its
+    `tests/runner/vm/test_executor_kvm.py` (which pins the same scope via its
     own `pytestmark`); pytest-asyncio's default function-scoped loop would
     otherwise tear down between tests while this session-scoped fixture (and
     the VMs/locks it holds) is still alive.
@@ -555,7 +554,7 @@ async def microvm_runtime(
         dryrun_cpus=1,
         dryrun_memory_mib=1024,
     )
-    runtime = MicroVMRuntime(vm, VmCap(4, 1.0))
-    await runtime.start()
-    yield runtime
-    await runtime.stop()
+    host = VmHost(vm, VmCap(4, 1.0))
+    await host.start()
+    yield MicroVMRuntime(host)
+    await host.stop()

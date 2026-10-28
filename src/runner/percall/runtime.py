@@ -2,8 +2,8 @@
 
 `build_runtime` takes the runtime name and returns the matching
 `ExecRuntime`: `unsafe-process` wraps the existing unconfined `LocalExecutor`,
-`disabled` refuses every call. `microvm` has no arm here: `runner.exechost.app`
-builds it, since only the exec host imports `runner.percall.vm`.
+`disabled` refuses every call. `microvm` has no arm here, `runner.exechost.app`
+builds it from `runner.vm`, which only the exec host imports.
 """
 
 from collections.abc import AsyncGenerator, Mapping
