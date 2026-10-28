@@ -14,13 +14,11 @@ the dev and test stacks, and the preview overlay sets it explicitly. Local mode 
 `unsafe-process` in process, with no exec host.
 
 The `exec-host` container's `data/projects` mount carries every network record too, since a record is
-a directory inside its project's workdir, at the same absolute path `ProjectNetworkInfo.record_path`
-stores. Under `microvm`, every exec tool call and the figure-script runner bind those records
-read-only (the mount table is the write policy), so they read a project's networks without
-writing to them. Under `unsafe-process` the same `MountPolicy` is enforced by path: while a run
-is live in the workdir, `run` and `stream` are refused outright and `write_text` is refused by
-path (`.snakemake/**` stays writable, `.git/**` and `.pypsa-app/**` are always
-refused).
+a directory inside its project's workdir. Under `microvm`, every exec tool call and the
+report-cell runner bind those records read-only at `<workdir>/<path>` from the policy's
+`readonly_paths` (the mount table is the write policy), so they read a project's networks without
+writing to them. Under `unsafe-process` a live run in the workdir makes every call refuse
+(`workdir_readonly`).
 
 ## KVM overlay
 

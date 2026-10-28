@@ -1,4 +1,4 @@
-"""A streaming ASGI transport for in-process apps, and an in-process exec host.
+"""A streaming ASGI transport for in-process apps.
 
 Stock `httpx.ASGITransport` buffers the whole body, so streams arrive in one burst
 and a client disconnect never reaches the app.
@@ -7,20 +7,10 @@ and a client disconnect never reaches the app.
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import FastAPI
-
-from runner.exechost.client import RemoteRuntime
-from runner.percall.runtime import ProcessRuntime
-from tests.helpers.exec_host_asgi import (
-    exec_host_over_asgi,
-    exec_host_settings,
-    host_shell,
-)
 
 
 class _Body(httpx.AsyncByteStream):
@@ -136,17 +126,3 @@ class StreamingASGITransport(httpx.AsyncBaseTransport):
         return httpx.Response(
             status, headers=headers, stream=_Body(queue, task, disconnected)
         )
-
-
-@asynccontextmanager
-async def exec_host_runtime(projects_root: Path) -> AsyncIterator[RemoteRuntime]:
-    """A started `RemoteRuntime` over an in-process exec-host app on `projects_root`."""
-    async with exec_host_over_asgi(
-        host_shell(), ProcessRuntime(), exec_host_settings(projects_root)
-    ) as client:
-        runtime = RemoteRuntime(client)
-        await runtime.start()
-        try:
-            yield runtime
-        finally:
-            await runtime.stop()

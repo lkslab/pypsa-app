@@ -1,0 +1,69 @@
+"""One per-call request, `Call`, and its result, `ExecResult`.
+
+`collect` drains `Executor.stream` into one `ExecResult` for callers that want
+the whole output at once.
+"""
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from runner.calls.policy import MountPolicy
+
+if TYPE_CHECKING:
+    from runner.calls.executor import Executor
+
+# Only MicroVMExecutor tells the classes apart. "run" is a workflow VM, never per-call.
+JobClass = Literal["tool", "dryrun", "install", "run"]
+
+
+class Call(BaseModel):
+    """One command to run: argv in `cwd`, bounded by `timeout` and `output_cap`.
+
+    `stdin`, when set, is fed to the command's standard input.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    argv: list[str]
+    cwd: Path
+    timeout: int
+    output_cap: int
+    job: JobClass = "tool"
+    stdin: str | None = None
+    policy: MountPolicy = MountPolicy()
+
+
+class ExecResult(BaseModel):
+    stdout: str
+    stderr: str
+    exit_code: int
+    truncated: bool
+    timed_out: bool
+    # set only when the per-line or backlog cap killed the run, unlike `truncated`
+    line_truncated: bool = False
+
+
+async def collect(executor: "Executor", call: Call) -> ExecResult:
+    """Run `call` to its end, joining streamed lines up to `output_cap` bytes."""
+    kept = bytearray()
+    capped = False
+    result: ExecResult | None = None
+    async for item in executor.stream(call):
+        if isinstance(item, ExecResult):
+            result = item
+        elif not capped:
+            room = call.output_cap - len(kept)
+            data = (item + "\n").encode()
+            kept += data[:room]
+            capped = len(data) > room
+    if result is None:
+        msg = "call stream ended without a result"
+        raise RuntimeError(msg)
+    return result.model_copy(
+        update={
+            "stdout": kept.decode(errors="ignore"),
+            "truncated": result.truncated or capped,
+        }
+    )

@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_contract.knowledge import Model
-from runner.percall.models import ExecProject
+from pypsa_app.backend.schemas.exec import ExecProject
 
 ModelKind = Literal["chat", "decision"]
 

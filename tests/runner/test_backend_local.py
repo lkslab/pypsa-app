@@ -19,12 +19,13 @@ import pytest
 
 from runner import control
 from runner.backend import REASON_NEVER_STARTED, ShellBackend
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
 from runner.errors import LaunchError, WorkdirBusyError
 from runner.events import JobStarted, WorkflowStarted, parse_events
 from runner.models import JobCreate
-from runner.percall.executor import LocalExecutor
 from runner.pixi import PixiLayout
 from runner.plugin import plugin_files
 from runner.transports.process import ProcessTransport
@@ -631,7 +632,7 @@ def _store_backend(pixi: Path, tmp_path: Path) -> tuple[ShellBackend, PixiLayout
     config = RunnerConfig(
         pixi_path=str(pixi), launch_timeout=5.0, local_runtime="unsafe-process"
     )
-    store = EnvStore(layout, LocalExecutor(), str(pixi))
+    store = EnvStore(layout, LocalExecutor("pixi", WorkdirLocks()), str(pixi))
     return ShellBackend(ProcessTransport(10.0), config, store), layout
 
 

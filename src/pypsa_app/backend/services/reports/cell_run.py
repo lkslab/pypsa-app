@@ -7,25 +7,25 @@ from collections.abc import AsyncGenerator
 
 from pydantic import BaseModel
 
-from runner.percall.cell_events import (
+from pypsa_app.backend.schemas.exec import ExecConfig, ExecProject
+from pypsa_app.backend.services.reports.cell_events import (
     CellEvent,
     CellOutcome,
     CellResult,
     CellRunEnd,
     CellStarted,
 )
-from runner.percall.executor import STREAM_LINE_CAP, ExecResult, Executor
-from runner.percall.models import ExecConfig, ExecProject
-from runner.percall.policy import MountPolicy
-from runner.percall.script_run import stream_script
+from runner.calls.call import ExecResult
+from runner.calls.executor import STREAM_LINE_CAP, Executor
+from runner.calls.policy import MountPolicy
+from runner.calls.script_run import stream_script
 
 logger = logging.getLogger(__name__)
 
 # The stderr tail kept in a `CellRunEnd` detail no cell event explains.
 _STDERR_TAIL_BYTES = 4000
 
-# A malformed NDJSON line can itself be up to STREAM_LINE_CAP bytes; log only
-# a short prefix plus the real length rather than the whole thing.
+# a malformed line can be STREAM_LINE_CAP bytes, so log only a prefix
 _LOG_LINE_PREFIX = 200
 
 
@@ -51,14 +51,20 @@ class CellRunRequest(BaseModel):
     cells: list[CellSpec]
     exec: ExecConfig
     project: ExecProject
+    workdir_readonly: bool = False
 
 
-def _driver_source() -> str:
-    return (
-        importlib.resources.files("runner.percall")
+_CELLS_LINE = 'CELLS_JSON = "@@CELLS_JSON@@"'
+
+
+def _driver_source(cells: list[CellSpec]) -> str:
+    source = (
+        importlib.resources.files("pypsa_app.backend.services.reports")
         .joinpath("cell_driver.py")
         .read_text(encoding="utf-8")
     )
+    cells_json = json.dumps([c.model_dump() for c in cells])
+    return source.replace(_CELLS_LINE, f"CELLS_JSON = {cells_json!r}")
 
 
 def _reduce_outcome(
@@ -75,8 +81,7 @@ def _reduce_outcome(
     outcome: CellOutcome
     detail: str | None
     if result is None:
-        # stream_script always ends with one ExecResult; this is defensive,
-        # not a path any real run should reach.
+        # defensive, stream_script always ends with an ExecResult
         outcome, detail = "error", "the driver ended without a result"
     elif result.timed_out:
         outcome, detail = "timeout", None
@@ -93,14 +98,7 @@ def _reduce_outcome(
         # The failing cell's own event already carries the error.
         outcome, detail = "error", None
     elif result.line_truncated:
-        # Every requested cell still reported ok, so this is the process
-        # tripping the per-line or backlog cap after its last requested cell
-        # already reported in, not a protocol problem - and `exit_code`
-        # itself isn't trustworthy here: both streaming executors force it
-        # to -1 whenever `line_truncated` is set, independent of the child's
-        # real exit status. A stderr-only output cap leaves `line_truncated`
-        # false and falls through to the exit-code check below instead.
-        # Report `done`, only logging that the cap was hit.
+        # every cell reported ok before the cap hit, and `exit_code` is forced to -1
         logger.warning(
             "cell_driver run hit the stream cap despite every requested "
             "cell reporting ok",
@@ -124,22 +122,17 @@ async def run_cells(
     policy: MountPolicy,
 ) -> AsyncGenerator[CellEvent]:
     """Run `cells` in one driver process, streaming their events."""
-    networks = {n.path: n.record_path for n in project.networks}
-    driver_input = json.dumps(
-        {"cells": [c.model_dump() for c in cells], "networks": networks}
-    )
-
     last_ok = True
     received = 0
     result: ExecResult | None = None
 
     stream = stream_script(
         executor,
-        script=_driver_source(),
-        input_text=driver_input,
-        exec_config=exec_config,
-        project=project,
+        script=_driver_source(cells),
+        python=exec_config.python,
+        workdir=project.workdir,
         timeout=exec_config.report_run_timeout,
+        output_cap=exec_config.output_cap,
         policy=policy,
     )
     async for item in stream:

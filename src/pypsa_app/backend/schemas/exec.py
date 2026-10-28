@@ -1,9 +1,10 @@
-"""Wire models for per-call execution: the exec limits, a project's network
-records and the project payload a call runs against."""
+"""Models for per-call execution: exec limits, records and the project payload."""
+
+import posixpath
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from runner.percall.policy import MountPolicy
+from runner.calls.policy import MountPolicy
 
 
 class ExecConfig(BaseModel):
@@ -22,25 +23,22 @@ class ProjectNetworkInfo(BaseModel):
 
     path: str
     name: str
-    record_path: str
 
 
 class ExecProject(BaseModel):
-    """The project fields per-call execution needs: where to run and which
-    network records to mount."""
+    """The project fields a call needs: where to run and which records to mount."""
 
     model_config = ConfigDict(extra="forbid")
 
     project_id: str
     workdir: str
     networks: list[ProjectNetworkInfo] = Field(default_factory=list)
-    # The run live on the project when this was built (turn start, figure or
-    # report job); its presence makes the workdir mount read-only.
-    live_run_id: str | None = None
 
     def policy(self, *, workdir_readonly: bool) -> MountPolicy:
-        """The mount policy for a call on this project."""
+        """The mount policy for a call, record paths joined onto the workdir."""
         return MountPolicy(
-            readonly_paths=tuple(n.record_path for n in self.networks),
+            readonly_paths=tuple(
+                posixpath.join(self.workdir, n.path) for n in self.networks
+            ),
             workdir_readonly=workdir_readonly,
         )

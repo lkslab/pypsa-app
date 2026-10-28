@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import pytest_asyncio
 
-from runner.errors import VmBusyError, WorkdirReadonlyError, WriteRefusedError
-from runner.percall.executor import ExecResult, stage_path
-from runner.percall.policy import MountPolicy
-from runner.percall.runtime import ProcessRuntime
+from runner.calls.call import Call, ExecResult, collect
+from runner.calls.policy import MountPolicy
+from runner.calls.runtime import ProcessRuntime
+from runner.errors import VmBusyError, WorkdirReadonlyError
 from tests.helpers.exec_host_asgi import (
     ExecutorRuntime,
     exec_host_over_asgi,
@@ -27,10 +27,10 @@ from tests.helpers.exec_host_asgi import (
 from tests.helpers.streaming_asgi import StreamingASGITransport
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator
     from pathlib import Path
 
-    from runner.percall.executor import Executor
+    from runner.calls.executor import Executor
 
 # Runtimes that enforce `workdir_readonly` by refusing the call.
 REFUSING = ("unsafe-process", "http")
@@ -40,6 +40,16 @@ MICROVM = pytest.param(
 )
 KINDS = ["unsafe-process", "http", MICROVM]
 CAPPED_KINDS = ["http", MICROVM]
+
+
+def _call(
+    argv: list[str],
+    cwd: Path,
+    timeout: int = 10,
+    output_cap: int = 1024,
+    **fields: Any,
+) -> Call:
+    return Call(argv=argv, cwd=cwd, timeout=timeout, output_cap=output_cap, **fields)
 
 
 def _files_under(root: Path) -> list[Path]:
@@ -73,14 +83,14 @@ class _SlotExecutor:
         self.cap = cap
         self.hold = hold
 
-    async def run(self, *args: object, **kwargs: object) -> ExecResult:
+    async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
         name = f"call-{uuid.uuid4().hex[:8]}"
         await self.cap.reserve(name, wait=self.cap.busy_wait, busy=VmBusyError)
         try:
             await asyncio.sleep(self.hold)
         finally:
             self.cap.release(name)
-        return ExecResult(
+        yield ExecResult(
             stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
         )
 
@@ -105,7 +115,7 @@ def microvm_executor(microvm_runtime_for_kind: Any) -> Executor | None:
     """The session VM runtime's executor for the `microvm` kind, else None."""
     if microvm_runtime_for_kind is None:
         return None
-    return microvm_runtime_for_kind.executor()
+    return microvm_runtime_for_kind.surface().executor
 
 
 @pytest.fixture(params=KINDS)
@@ -118,7 +128,7 @@ async def executor(
     kind: str, tmp_path: Path, microvm_executor: Executor | None
 ) -> AsyncIterator[Executor]:
     if kind == "unsafe-process":
-        yield ProcessRuntime().executor()
+        yield ProcessRuntime().surface().executor
     elif kind == "http":
         async with exec_host_over_asgi(
             host_shell(),
@@ -133,8 +143,11 @@ async def executor(
 
 
 async def test_stdout_and_exit_code(executor: Executor, workdir: Path) -> None:
-    result = await executor.run(
-        ["/bin/sh", "-c", "echo hi; exit 3"], workdir, timeout=10, output_cap=1024
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "echo hi; exit 3"], workdir, timeout=10, output_cap=1024
+        ),
     )
 
     assert result.stdout.strip() == "hi"
@@ -143,11 +156,14 @@ async def test_stdout_and_exit_code(executor: Executor, workdir: Path) -> None:
 
 
 async def test_stderr_is_separate(executor: Executor, workdir: Path) -> None:
-    result = await executor.run(
-        ["/bin/sh", "-c", "echo out; echo err 1>&2"],
-        workdir,
-        timeout=10,
-        output_cap=1024,
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "echo out; echo err 1>&2"],
+            workdir,
+            timeout=10,
+            output_cap=1024,
+        ),
     )
 
     assert result.stdout.strip() == "out"
@@ -158,8 +174,9 @@ async def test_timeout_kills_and_reports_timed_out(
     executor: Executor, workdir: Path
 ) -> None:
     start = time.monotonic()
-    result = await executor.run(
-        ["/bin/sh", "-c", "sleep 300"], workdir, timeout=1, output_cap=1024
+    result = await collect(
+        executor,
+        _call(["/bin/sh", "-c", "sleep 300"], workdir, timeout=1, output_cap=1024),
     )
 
     assert result.timed_out
@@ -169,11 +186,14 @@ async def test_timeout_kills_and_reports_timed_out(
 async def test_output_over_the_cap_is_truncated(
     executor: Executor, workdir: Path
 ) -> None:
-    result = await executor.run(
-        ["/bin/sh", "-c", "head -c 1000 /dev/zero | tr '\\0' a"],
-        workdir,
-        timeout=10,
-        output_cap=100,
+    result = await collect(
+        executor,
+        _call(
+            ["/bin/sh", "-c", "head -c 1000 /dev/zero | tr '\\0' a"],
+            workdir,
+            timeout=10,
+            output_cap=100,
+        ),
     )
 
     assert result.truncated
@@ -186,10 +206,12 @@ async def test_stream_yields_lines_then_one_result(
     items = [
         item
         async for item in executor.stream(
-            ["/bin/sh", "-c", "echo a; echo b; echo c"],
-            workdir,
-            timeout=10,
-            output_cap=1024,
+            _call(
+                ["/bin/sh", "-c", "echo a; echo b; echo c"],
+                workdir,
+                timeout=10,
+                output_cap=1024,
+            )
         )
     ]
 
@@ -205,57 +227,27 @@ async def test_early_aclose_of_a_stream_ends_the_call(
 ) -> None:
     """Closing mid-stream stops the command, so the next call is not held up."""
     stream = executor.stream(
-        ["/bin/sh", "-c", "echo first; sleep 60"], workdir, timeout=120, output_cap=1024
+        _call(
+            ["/bin/sh", "-c", "echo first; sleep 60"],
+            workdir,
+            timeout=120,
+            output_cap=1024,
+        )
     )
     assert await anext(stream) == "first"
     await stream.aclose()
 
     start = time.monotonic()
-    after = await executor.run(
-        ["/bin/sh", "-c", "echo ok"], workdir, timeout=20, output_cap=1024
+    after = await collect(
+        executor,
+        _call(["/bin/sh", "-c", "echo ok"], workdir, timeout=20, output_cap=1024),
     )
 
     assert after.stdout.strip() == "ok"
     assert time.monotonic() - start < 20
 
 
-async def test_stage_is_visible_to_the_command_and_leaves_nothing(
-    executor: Executor, workdir: Path
-) -> None:
-    rel = stage_path(".txt")
-
-    result = await executor.run(
-        ["/bin/sh", "-c", f"cat {rel}"],
-        workdir,
-        timeout=10,
-        output_cap=1024,
-        stage={rel: "staged content"},
-    )
-
-    assert result.stdout.strip() == "staged content"
-    assert await asyncio.to_thread(_files_under, workdir) == []
-
-
-async def test_write_text_lands_a_file(executor: Executor, workdir: Path) -> None:
-    await executor.write_text("results/notes/summary.md", "# hi\n", workdir)
-
-    assert (workdir / "results" / "notes" / "summary.md").read_text() == "# hi\n"
-
-
-async def test_readonly_policy_refuses_write_text_outside_live_writable_dirs(
-    executor: Executor, workdir: Path
-) -> None:
-    policy = MountPolicy(workdir_readonly=True)
-
-    with pytest.raises(WriteRefusedError):
-        await executor.write_text("notes.md", "x", workdir, policy=policy)
-    await executor.write_text(".snakemake/lock", "x", workdir, policy=policy)
-
-    assert not (workdir / "notes.md").exists()
-    assert (workdir / ".snakemake" / "lock").read_text() == "x"
-
-
-async def test_readonly_policy_on_run(
+async def test_readonly_policy_on_a_call(
     kind: str, executor: Executor, workdir: Path
 ) -> None:
     """Process runtimes refuse the command, the VM mounts the workdir read-only."""
@@ -264,15 +256,44 @@ async def test_readonly_policy_on_run(
 
     if kind in REFUSING:
         with pytest.raises(WorkdirReadonlyError):
-            await executor.run(
-                argv, workdir, timeout=10, output_cap=1024, policy=policy
+            await collect(
+                executor,
+                _call(argv, workdir, timeout=10, output_cap=1024, policy=policy),
             )
     else:
-        result = await executor.run(
-            argv, workdir, timeout=10, output_cap=1024, policy=policy
+        result = await collect(
+            executor, _call(argv, workdir, timeout=10, output_cap=1024, policy=policy)
         )
         assert result.exit_code != 0
     assert not (workdir / "f").exists()
+
+
+async def test_stdin_reaches_the_command_and_leaves_nothing(
+    executor: Executor, workdir: Path
+) -> None:
+    items = [
+        item
+        async for item in executor.stream(
+            _call(["/bin/sh", "-c", "cat"], workdir, stdin="piped input")
+        )
+    ]
+
+    assert items[:-1] == ["piped input"]
+    result = items[-1]
+    assert isinstance(result, ExecResult)
+    assert result.exit_code == 0
+    assert await asyncio.to_thread(_files_under, workdir) == []
+
+
+async def test_collect_gathers_stdin_output_into_one_result(
+    executor: Executor, workdir: Path
+) -> None:
+    result = await collect(
+        executor, _call(["/bin/sh", "-c", "cat"], workdir, stdin="a\nb\n")
+    )
+
+    assert result.stdout == "a\nb\n"
+    assert result.exit_code == 0
 
 
 @pytest.mark.parametrize("kind", CAPPED_KINDS)
@@ -303,11 +324,11 @@ async def test_full_cap_answers_busy_within_busy_wait(
             runtime = microvm_runtime_for_kind
             cap = type(runtime.host.cap)(1, busy_wait)
             monkeypatch.setattr(runtime.host, "cap", cap)
-            executor = runtime.executor()
+            executor = runtime.surface().executor
             sleeper = ["/bin/sh", "-c", "sleep 3"]
 
         first = asyncio.create_task(
-            executor.run(sleeper, workdir, timeout=10, output_cap=1024)
+            collect(executor, _call(sleeper, workdir, timeout=10, output_cap=1024))
         )
         for _ in range(100):
             if cap._reserved:
@@ -317,7 +338,9 @@ async def test_full_cap_answers_busy_within_busy_wait(
         try:
             start = time.monotonic()
             with pytest.raises(VmBusyError):
-                await executor.run(["/bin/true"], other, timeout=10, output_cap=1024)
+                await collect(
+                    executor, _call(["/bin/true"], other, timeout=10, output_cap=1024)
+                )
             assert time.monotonic() - start < busy_wait + 5
         finally:
             await first

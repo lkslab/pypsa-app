@@ -4,35 +4,36 @@ A call VM is one ephemeral microVM booted for one call, labelled `kind=call`,
 holding a `VmCap` slot until the call ends and destroys it. `tool` calls have
 no network and the image's baked `/opt/tools` env on PATH, `dryrun` has the
 PUBLIC network profile and the shared pixi env store read-only, `install` has
-the PUBLIC profile and only the pixi root read-write. Every model-driven write,
-`write_text` and staged inputs included, goes through the guest filesystem and
-the mount table of `runner.vm.mounts.call_volumes`, so no host Python writes a
-project path and the read-only `.git` holds for every tool. The exec event pump
-lives in `runner.vm.stream`.
+the PUBLIC profile and only the pixi root read-write. `MicroVMExecutor.stream` is
+the one call path, under the mount table of `runner.vm.mounts.call_volumes`. A
+call's `stdin` goes through the VM-private app-dir shadow, never the project.
 """
 
 import asyncio
 import contextlib
 import logging
+import shlex
 import tempfile
-from collections.abc import AsyncGenerator, AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
 from uuid import uuid4
 
-from microsandbox import ExecTimeoutError, MicrosandboxError
+from microsandbox import MicrosandboxError
 
+from runner.calls.call import Call, ExecResult, JobClass
+from runner.calls.executor import decode_capped
+from runner.calls.locks import WorkdirLocks
+from runner.calls.policy import MountPolicy
+from runner.calls.runtime import CallSurface, Runtime, RuntimeHealth
+from runner.control import APP_DIR
 from runner.envstore import EnvStore
-from runner.errors import VmBusyError, VmStartError, WriteRefusedError
-from runner.percall.executor import ExecResult, JobClass, decode_capped, workdir_lock
-from runner.percall.policy import MountPolicy
-from runner.percall.runtime import Runtime, RuntimeHealth
+from runner.errors import VmBusyError, VmStartError
 from runner.vm.handle import Vm, VmExec, remove_shadow_root
 from runner.vm.host import KIND_CALL, LABEL_KIND, VmHost
-from runner.vm.mounts import call_volumes
+from runner.vm.mounts import call_volumes, make_app_dir_shadow
 from runner.vm.stream import (
     StreamOutcome,
     cancel_pump,
-    drain_events,
     kill_after_truncation,
     pump_events,
     stream_events,
@@ -46,11 +47,11 @@ class MicroVMRuntime:
     """The `microvm` runtime over a started `VmHost`."""
 
     name: Runtime = "microvm"
-    exec_allowed = True
 
     def __init__(self, host: VmHost) -> None:
         self.host = host
-        self._envs: EnvStore | None = None
+        self._locks = WorkdirLocks()
+        self._surface: CallSurface | None = None
 
     async def start(self) -> None:
         """A no-op, the host owns the image and was started first."""
@@ -66,34 +67,19 @@ class MicroVMRuntime:
             kvm_available=health.kvm_available,
         )
 
-    def executor(self) -> "MicroVMExecutor":
-        return MicroVMExecutor(self.host)
-
-    def envs(self) -> EnvStore:
-        """The shared env store, installing through this host's executor."""
-        if self._envs is None:
-            self._envs = EnvStore(
-                self.host.pixi,
-                MicroVMExecutor(self.host),
-                "pixi",
-                self.host.settings.install_timeout,
+    def surface(self) -> CallSurface:
+        """The call executor and shared env store over this host and its locks."""
+        if self._surface is None:
+            self._surface = CallSurface(
+                executor=MicroVMExecutor(self.host, self._locks),
+                envs=EnvStore(
+                    self.host.pixi,
+                    MicroVMExecutor(self.host, self._locks),
+                    "pixi",
+                    self.host.settings.install_timeout,
+                ),
             )
-        return self._envs
-
-
-async def _stage_into_guest(vm: Vm, cwd: Path, stage: Mapping[str, str]) -> None:
-    """Write staged inputs into the created VM before its command runs.
-
-    A failed `mkdir` is suppressed since it resurfaces as the write's own error.
-    """
-    for rel, content in stage.items():
-        target = cwd / rel
-        for parent in reversed(target.parents):
-            if parent == cwd or not parent.is_relative_to(cwd):
-                continue
-            with contextlib.suppress(MicrosandboxError):
-                await vm.mkdir(str(parent))
-        await vm.write_text(str(target), content)
+        return self._surface
 
 
 # The guest's own exec timeout is only a backstop past the host deadline. Its timer
@@ -101,19 +87,16 @@ async def _stage_into_guest(vm: Vm, cwd: Path, stage: Mapping[str, str]) -> None
 # event and the call is never reported as timed out.
 _GUEST_TIMEOUT_SLACK = 10
 
-# Bounds a write_text VM's lifetime, generous since no command runs inside.
-_WRITE_TEXT_TIMEOUT = 60
+# a `stdin` call's script, under the app-dir shadow the guest sees at `<cwd>/.pypsa-app`
+_STDIN_FILE = ".stdin"
 
 
-def _staging_failed() -> ExecResult:
-    """The result reported when staged inputs could not be placed in the VM."""
-    return ExecResult(
-        stdout="",
-        stderr="The call's staged inputs could not be written into the VM",
-        exit_code=-1,
-        truncated=False,
-        timed_out=False,
-    )
+def _put_stdin(shadow_root: Path, stdin: str) -> None:
+    """Write a call's script into the VM-private app-dir shadow."""
+    with (make_app_dir_shadow(shadow_root) / _STDIN_FILE).open(
+        "w", encoding="utf-8"
+    ) as handle:
+        handle.write(stdin)
 
 
 def _start_failed(error: MicrosandboxError) -> ExecResult:
@@ -133,8 +116,9 @@ class MicroVMExecutor:
     # The guest PATH carries the pixi env.
     pixi = "pixi"
 
-    def __init__(self, host: VmHost) -> None:
+    def __init__(self, host: VmHost, locks: WorkdirLocks) -> None:
         self._host = host
+        self._locks = locks
 
     @contextlib.asynccontextmanager
     async def _call_vm(
@@ -144,6 +128,7 @@ class MicroVMExecutor:
         policy: MountPolicy,
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         name: str,
+        stdin: str | None,
     ) -> AsyncIterator[Vm]:
         """Boot the call's VM and destroy it on exit, a boot failure being a
         `VmStartError`.
@@ -161,6 +146,8 @@ class MicroVMExecutor:
                 settings=host.settings,
                 policy=policy,
             )
+            if stdin is not None:
+                await asyncio.to_thread(_put_stdin, shadow_root, stdin)
         except BaseException:
             await remove_shadow_root(shadow_root, name)
             raise
@@ -199,32 +186,23 @@ class MicroVMExecutor:
                     "failed to destroy VM", exc_info=True, extra={"vm": name}
                 )
 
-    async def _start_exec(
-        self,
-        vm: Vm,
-        argv: list[str],
-        cwd: Path,
-        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
-        stage: Mapping[str, str] | None,
-    ) -> VmExec | ExecResult:
-        """Stage the inputs and start `argv` in `vm`, or the result for a staging or
-        start failure."""
-        if stage:
-            try:
-                await _stage_into_guest(vm, cwd, stage)
-            except MicrosandboxError:
-                logger.warning(
-                    "failed to stage inputs into the VM",
-                    exc_info=True,
-                    extra={"vm": vm.name},
-                )
-                return _staging_failed()
+    async def _start_exec(self, vm: Vm, call: Call) -> VmExec | ExecResult:
+        """Start `call`'s command in `vm`, or the result for a start failure."""
+        argv = call.argv
+        if call.stdin is not None:
+            guest_path = call.cwd / APP_DIR / _STDIN_FILE
+            argv = [
+                "/bin/sh",
+                "-c",
+                f'exec "$0" "$@" < {shlex.quote(str(guest_path))}',
+                *argv,
+            ]
         try:
             return await vm.exec_stream(
                 argv[0],
                 argv[1:],
-                cwd=str(cwd),
-                timeout=timeout + _GUEST_TIMEOUT_SLACK,
+                cwd=str(call.cwd),
+                timeout=call.timeout + _GUEST_TIMEOUT_SLACK,
             )
         except MicrosandboxError as e:
             logger.warning(
@@ -232,103 +210,48 @@ class MicroVMExecutor:
             )
             return _start_failed(e)
 
-    async def run(
-        self,
-        argv: list[str],
-        cwd: Path,
-        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
-        output_cap: int,
-        *,
-        job: JobClass = "tool",
-        stage: Mapping[str, str] | None = None,
-        policy: MountPolicy = MountPolicy(),
-    ) -> ExecResult:
-        resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
-        stdout_buf = bytearray()
-        stderr_buf = bytearray()
-        exit_code = -1
-        timed_out = False
-        # Lock first, so a queued call holds no VM slot while idle.
-        async with (
-            workdir_lock(resolved_cwd),
-            self._call_vm(
-                job, resolved_cwd, policy, timeout, f"{job}-{uuid4().hex[:12]}"
-            ) as vm,
-        ):
-            started = await self._start_exec(vm, argv, resolved_cwd, timeout, stage)
-            if isinstance(started, ExecResult):
-                return started
-            try:
-                async with asyncio.timeout(timeout):
-                    exit_code = await drain_events(
-                        started, output_cap, stdout_buf, stderr_buf
-                    )
-            except (TimeoutError, ExecTimeoutError):
-                timed_out = True
-                exit_code = -1
-                try:
-                    await started.kill()
-                except MicrosandboxError:
-                    logger.warning(
-                        "failed to kill timed-out VM exec",
-                        exc_info=True,
-                        extra={"vm": vm.name},
-                    )
+    async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
+        """Yield each stdout line, then one terminal `ExecResult`.
 
-        stdout, stdout_truncated = decode_capped(stdout_buf, output_cap)
-        stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)
-        return ExecResult(
-            stdout=stdout,
-            stderr=stderr,
-            exit_code=exit_code,
-            truncated=stdout_truncated or stderr_truncated,
-            timed_out=timed_out,
-        )
-
-    async def stream(
-        self,
-        argv: list[str],
-        cwd: Path,
-        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
-        output_cap: int,
-        *,
-        job: JobClass = "tool",
-        stage: Mapping[str, str] | None = None,
-        policy: MountPolicy = MountPolicy(),
-    ) -> AsyncGenerator[str | ExecResult]:
-        resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
-        gen = self._stream_call(
-            argv, resolved_cwd, timeout, output_cap, job, stage, policy
-        )
+        Raises `ValueError` before anything boots for a `run` job, which is the
+        run transport's, and for `stdin` under `install`, which mounts no workdir.
+        """
+        if call.job == "run":
+            msg = "the run job class is not a per-call class"
+            raise ValueError(msg)
+        if call.stdin is not None and call.job == "install":
+            msg = "an install call mounts no workdir to carry stdin"
+            raise ValueError(msg)
+        resolved = call.model_copy(update={"cwd": call.cwd.resolve()})
+        gen = self._stream_call(resolved)
         # `async for` alone never closes an abandoned generator, leaving the VM
         # undestroyed.
         async with contextlib.aclosing(gen):
             async for item in gen:
                 yield item
 
-    async def _stream_call(
-        self,
-        argv: list[str],
-        cwd: Path,
-        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
-        output_cap: int,
-        job: JobClass,
-        stage: Mapping[str, str] | None,
-        policy: MountPolicy,
-    ) -> AsyncGenerator[str | ExecResult]:
+    async def _stream_call(self, call: Call) -> AsyncGenerator[str | ExecResult]:
         pump: asyncio.Task[None] | None = None
         stderr_buf = bytearray()
         outcome = StreamOutcome()
+        output_cap, timeout = call.output_cap, call.timeout
         # Held, not yielded, so the VM is destroyed before the consumer sees the result.
         start_failure: ExecResult | None = None
 
         # Lock first, so a queued call holds no VM slot while idle.
         async with (
-            workdir_lock(cwd),
-            self._call_vm(job, cwd, policy, timeout, f"{job}-{uuid4().hex[:12]}") as vm,
+            self._locks.lock(call.cwd),
+            self._call_vm(
+                call.job,
+                call.cwd,
+                call.policy,
+                timeout,
+                f"{call.job}-{uuid4().hex[:12]}",
+                call.stdin,
+            ) as vm,
         ):
             try:
-                started = await self._start_exec(vm, argv, cwd, timeout, stage)
+                started = await self._start_exec(vm, call)
                 if isinstance(started, ExecResult):
                     start_failure = started
                 else:
@@ -368,44 +291,3 @@ class MicroVMExecutor:
             timed_out=outcome.timed_out,
             line_truncated=outcome.truncated,
         )
-
-    async def write_text(
-        self,
-        path: str,
-        content: str,
-        cwd: Path,
-        *,
-        policy: MountPolicy = MountPolicy(),
-    ) -> None:
-        """Write one workdir-relative file through a tool-class VM's filesystem, so the
-        mount policy applies."""
-        resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
-        loop = asyncio.get_running_loop()
-        async with workdir_lock(resolved_cwd):
-            started = loop.time()
-            async with self._call_vm(
-                "tool",
-                resolved_cwd,
-                policy,
-                _WRITE_TEXT_TIMEOUT,
-                f"write-{uuid4().hex[:12]}",
-            ) as vm:
-                try:
-                    await _stage_into_guest(vm, resolved_cwd, {path: content})
-                except MicrosandboxError:
-                    logger.warning(
-                        "VM refused a write", exc_info=True, extra={"vm": vm.name}
-                    )
-                    msg = (
-                        f"The write to {path!r} was refused inside the VM. "
-                        "If the path is read-only there, pick a visible path "
-                        "inside the project directory."
-                    )
-                    raise WriteRefusedError(msg) from None
-                logger.info(
-                    "VM write_text completed",
-                    extra={
-                        "vm": vm.name,
-                        "write_seconds": round(loop.time() - started, 3),
-                    },
-                )

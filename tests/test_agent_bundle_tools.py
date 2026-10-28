@@ -20,11 +20,17 @@ from pypsa_app.backend.errors import (
     UnprocessableError,
 )
 from pypsa_app.backend.models import RunStatus
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.results import AgentBundleSubmitResponse
-from runner.percall.models import ExecConfig
-from tests.helpers.agent import collect_events, deps_for, make_turn, tool_names
+from tests.helpers.agent import (
+    collect_events,
+    deps_for,
+    local_executor,
+    make_turn,
+    tool_names,
+)
 from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_services import stub_service
 
@@ -227,6 +233,7 @@ async def test_close_study_shows_only_at_post_oracle(
     deps: TurnDeps, exec_config, stage: str, *, shown: bool
 ) -> None:
     deps.exec_config = exec_config
+    deps.executor = local_executor()
     deps.project = deps.project.model_copy(update={"stage": stage})
 
     assert ("close_study" in await tool_names(deps)) is shown

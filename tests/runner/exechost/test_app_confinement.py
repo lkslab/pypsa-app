@@ -28,7 +28,7 @@ async def test_run_cwd_outside_root_is_403(tmp_path: Path) -> None:
     root = tmp_path / "root"
     root.mkdir()
     async with client(projects_root=root) as http:
-        response = await http.post("/calls/run", json=_call(str(tmp_path)))
+        response = await http.post("/calls/stream", json=_call(str(tmp_path)))
 
     assert response.status_code == 403
     assert response.json()["error"] == "PathOutsideRootError"
@@ -39,7 +39,7 @@ async def test_run_cwd_dotdot_escape_is_403(tmp_path: Path) -> None:
     root = tmp_path / "root"
     root.mkdir()
     async with client(projects_root=root) as http:
-        response = await http.post("/calls/run", json=_call(f"{root}/.."))
+        response = await http.post("/calls/stream", json=_call(f"{root}/.."))
 
     assert response.status_code == 403
 
@@ -47,30 +47,16 @@ async def test_run_cwd_dotdot_escape_is_403(tmp_path: Path) -> None:
 async def test_run_cwd_inside_root_works(tmp_path: Path) -> None:
     (tmp_path / "p").mkdir()
     async with client(projects_root=tmp_path) as http:
-        response = await http.post("/calls/run", json=_call(str(tmp_path / "p")))
+        response = await http.post("/calls/stream", json=_call(str(tmp_path / "p")))
 
     assert response.status_code == 200
 
 
-@pytest.mark.parametrize("route", ["/calls/run", "/calls/stream"])
-async def test_relative_cwd_is_403(route: str, tmp_path: Path) -> None:
+async def test_relative_cwd_is_403(tmp_path: Path) -> None:
     async with client(projects_root=tmp_path) as http:
-        response = await http.post(route, json=_call("."))
+        response = await http.post("/calls/stream", json=_call("."))
 
     assert response.status_code == 403
-
-
-async def test_write_text_cwd_outside_root_is_403(tmp_path: Path) -> None:
-    root = tmp_path / "root"
-    root.mkdir()
-    async with client(projects_root=root) as http:
-        response = await http.post(
-            "/calls/write-text",
-            json={"path": "a.txt", "content": "x", "cwd": str(tmp_path)},
-        )
-
-    assert response.status_code == 403
-    assert not (tmp_path / "a.txt").exists()
 
 
 async def test_relative_workdir_query_is_403(tmp_path: Path) -> None:
@@ -107,7 +93,7 @@ async def test_symlink_inside_root_pointing_out_is_403(tmp_path: Path) -> None:
     root.mkdir()
     (root / "escape").symlink_to(tmp_path)
     async with client(projects_root=root) as http:
-        response = await http.post("/calls/run", json=_call(str(root / "escape")))
+        response = await http.post("/calls/stream", json=_call(str(root / "escape")))
 
     assert response.status_code == 403
 
@@ -117,7 +103,7 @@ async def test_the_root_itself_is_403(suffix: str, tmp_path: Path) -> None:
     root = tmp_path / "root"
     (root / "p").mkdir(parents=True)
     async with client(projects_root=root) as http:
-        run = await http.post("/calls/run", json=_call(f"{root}{suffix}"))
+        run = await http.post("/calls/stream", json=_call(f"{root}{suffix}"))
         job = await http.get("/jobs/job-1", params={"workdir": f"{root}{suffix}"})
 
     assert run.status_code == 403
@@ -126,7 +112,7 @@ async def test_the_root_itself_is_403(suffix: str, tmp_path: Path) -> None:
 
 async def test_nul_byte_path_is_403(tmp_path: Path) -> None:
     async with client(projects_root=tmp_path) as http:
-        run = await http.post("/calls/run", json=_call(f"{tmp_path}/a\x00b"))
+        run = await http.post("/calls/stream", json=_call(f"{tmp_path}/a\x00b"))
         job = await http.get("/jobs/job-1", params={"workdir": f"{tmp_path}/a\x00b"})
 
     assert run.status_code == 403

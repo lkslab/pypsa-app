@@ -39,8 +39,8 @@ from pypsa_app.backend.schemas.turn import (
 from pypsa_app.backend.schemas.turn_events import FailureEvent
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import History
-from runner.envstore import DisabledEnvs, EnvSurface
-from runner.percall.executor import Executor
+from runner.calls.runtime import CallSurface
+from runner.envstore import DisabledEnvs
 
 logger = logging.getLogger(__name__)
 
@@ -101,9 +101,7 @@ def _loaded_skills(turn: TurnInput) -> set[str]:
 
 def turn_deps(
     turn: TurnInput,
-    *,
-    executor: Executor,
-    envs: EnvSurface | None = None,
+    exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> TurnDeps:
     """The `TurnDeps` a turn runs with."""
     skills = _loaded_skills(turn)
@@ -121,8 +119,8 @@ def turn_deps(
         monitors=turn.monitors,
         backends=turn.backends,
         local_mode=turn.local_mode,
-        executor=executor,
-        envs=envs if envs is not None else DisabledEnvs(),
+        executor=exec.executor if exec is not None else None,
+        envs=exec.envs if exec is not None else DisabledEnvs(),
         roles=turn.roles,
     )
 

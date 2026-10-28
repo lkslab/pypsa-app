@@ -12,12 +12,16 @@ if TYPE_CHECKING:
     from pypsa_app.backend.agent.deps import InLoopRunner
     from pypsa_app.backend.services.agent.turn_log import TurnLog
     from pypsa_app.backend.settings import JobKind
-    from runner.percall.runtime import ExecRuntime
+    from runner.calls.runtime import CallSurface
 
 
-def agent_runners(*, log: TurnLog, runtime: ExecRuntime) -> dict[JobKind, InLoopRunner]:
-    """The `turn` and `cell_run` runners over the worker's log and runtime."""
+def agent_runners(
+    *,
+    log: TurnLog,
+    exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
+) -> dict[JobKind, InLoopRunner]:
+    """The `turn` and `cell_run` runners over the worker's log and call surface."""
     return {
-        "turn": partial(run_turn, log=log, runtime=runtime),
-        "cell_run": partial(run_cell_run, runtime=runtime),
+        "turn": partial(run_turn, log=log, exec=exec),
+        "cell_run": partial(run_cell_run, exec=exec),
     }

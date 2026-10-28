@@ -89,10 +89,6 @@ class WorkdirReadonlyError(ExecutorError):
     """
 
 
-class WriteRefusedError(ExecutorError):
-    """The execution environment refused a `write_text`. `detail` names the path."""
-
-
 class PathOutsideRootError(ExecutorError):
     """A caller-supplied path is relative or outside the projects root."""
 

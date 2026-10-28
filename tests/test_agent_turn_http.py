@@ -18,7 +18,6 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentMessage, AgentSession, Job, MessageStatus
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from runner.percall.runtime import DisabledRuntime
 from tests.helpers.fakellm_server import make_fakellm_ready
 from tests.helpers.turn_api import (
     AGENT_PREFIX,
@@ -50,7 +49,7 @@ def _worker(api: FastAPI) -> Any:
     return serving_worker(
         kinds=frozenset({"turn"}),
         log=api.state.turn_log,
-        runtime=DisabledRuntime(),
+        exec=None,
     )
 
 
@@ -206,7 +205,7 @@ async def test_the_first_event_arrives_without_waiting_for_the_poll(
     worker = serving_worker(
         kinds=frozenset({"turn"}),
         log=api.state.turn_log,
-        runtime=DisabledRuntime(),
+        exec=None,
         claim_interval=poll,
     )
     async with worker, viewer(api) as client:

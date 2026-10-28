@@ -11,9 +11,9 @@ from microsandbox import HostPermissions, MountKind
 
 from runner import control
 from runner.caching import output_cache_path
+from runner.calls.policy import MountPolicy
 from runner.control import APP_DIR
 from runner.errors import ExecutorError
-from runner.percall.policy import MountPolicy
 from runner.vm import mounts
 from tests.helpers.git import mark_checkout
 
@@ -475,6 +475,34 @@ def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
         assert mount.host_permissions == HostPermissions.MIRROR
 
 
+def test_tool_volumes_mounts_a_symlinked_record_path_at_its_real_path(
+    tmp_path: Path, vm_settings: Callable[..., VmSettings]
+) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    real = tmp_path / "cache" / "record"
+    real.mkdir(parents=True)
+    link = cwd / "results" / "base.record"
+    link.parent.mkdir()
+    link.symlink_to(real)
+
+    settings = vm_settings()
+    volumes = mounts.tool_volumes(
+        cwd,
+        shadow_root,
+        pixi=settings.pixi_layout,
+        settings=settings,
+        policy=MountPolicy(readonly_paths=[str(link)]),
+    )
+
+    assert str(link) not in volumes
+    mount = volumes[os.path.realpath(link)]
+    assert mount.bind == os.path.realpath(real)
+    assert mount.readonly is True
+
+
 def test_tool_volumes_workdir_readonly_keeps_only_snakemake_writable(
     tmp_path: Path, vm_settings: Callable[..., VmSettings]
 ) -> None:
@@ -608,30 +636,6 @@ def test_tool_volumes_defaults_keep_the_workdir_writable_with_no_sub_binds(
     assert not (cwd / ".snakemake").exists()
 
 
-def test_tool_volumes_writable_paths_add_read_write_binds(
-    tmp_path: Path, vm_settings: Callable[..., VmSettings]
-) -> None:
-    cwd = tmp_path / "project"
-    mark_checkout(cwd)
-    shadow_root = tmp_path / "shadow"
-    shadow_root.mkdir()
-    scratch = tmp_path / "scratch"
-
-    settings = vm_settings(workdir_quota_mib=512)
-    volumes = mounts.tool_volumes(
-        cwd,
-        shadow_root,
-        pixi=settings.pixi_layout,
-        settings=settings,
-        policy=MountPolicy(workdir_readonly=True, writable_paths=[str(scratch)]),
-    )
-
-    mount = volumes[str(scratch)]
-    assert mount.bind == str(scratch)
-    assert mount.readonly is False
-    assert mount.host_permissions == HostPermissions.MIRROR
-
-
 def test_dryrun_volumes_carry_the_workdir_readonly_flags(
     tmp_path: Path, vm_settings: Callable[..., VmSettings]
 ) -> None:
@@ -639,7 +643,6 @@ def test_dryrun_volumes_carry_the_workdir_readonly_flags(
     cwd.mkdir()
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
-    scratch = tmp_path / "scratch"
     vm = vm_settings(pixi_dir=str(tmp_path / "pixi"))
 
     volumes = mounts.dryrun_volumes(
@@ -647,12 +650,11 @@ def test_dryrun_volumes_carry_the_workdir_readonly_flags(
         shadow_root,
         pixi=vm.pixi_layout,
         settings=vm,
-        policy=MountPolicy(workdir_readonly=True, writable_paths=[str(scratch)]),
+        policy=MountPolicy(workdir_readonly=True),
     )
 
     assert volumes[str(cwd)].readonly is True
     assert volumes[str(cwd / ".snakemake")].readonly is False
-    assert str(scratch) in volumes
 
 
 def test_dryrun_volumes_bind_the_env_store_read_only_with_exec(

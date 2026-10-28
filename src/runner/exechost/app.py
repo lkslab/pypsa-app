@@ -15,8 +15,10 @@ from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from runner.backend import ShellBackend, build_backend
+from runner.calls.call import Call, ExecResult
+from runner.calls.runtime import ExecRuntime, build_runtime
 from runner.control import Stream
-from runner.envstore import EnvRef
+from runner.envstore import DisabledEnvs, EnvRef
 from runner.errors import (
     ExecutorError,
     LaunchError,
@@ -28,15 +30,11 @@ from runner.exechost.settings import ExecHostSettings, VmSettings
 from runner.exechost.wire import (
     ERROR_STATUS,
     STREAM_NO_RESULT,
-    CallRequest,
     EnsureEnvRequest,
     ErrorBody,
-    WriteTextRequest,
     error_body,
 )
 from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
-from runner.percall.executor import ExecResult
-from runner.percall.runtime import ExecRuntime, build_runtime
 from runner.protocols import JobSurface
 from runner.vm import MicroVMRuntime, MicroVMTransport, VmCap, VmHost
 
@@ -45,7 +43,8 @@ logger = logging.getLogger(__name__)
 _DISCONNECT_POLL = 0.5
 _CLIENT_CLOSED = 499
 _SERVER_ERROR = 500
-_INSTALL_RESERVED = "the install job class is reserved for the exec host's env store"
+_CALLS_DISABLED = "tool calls are disabled on this exec host"
+_JOB_RESERVED = "the {job} job class is reserved for the exec host"
 
 
 class ClientGoneError(Exception):
@@ -54,16 +53,20 @@ class ClientGoneError(Exception):
 
 def build_surfaces(
     settings: ExecHostSettings,
-) -> tuple[JobSurface, ExecRuntime, VmHost | None]:
+) -> tuple[JobSurface, ExecRuntime | None, VmHost | None]:
     """The shell, runtime and `VmHost` for `settings`, sharing one `VmCap` under
-    `microvm`."""
+    `microvm`. The runtime is `None` under `disabled`, which serves no calls."""
     vm = VmSettings()
     config = settings.runner_config(vm)
+    if settings.runtime == "disabled":
+        return build_backend(config, DisabledEnvs()), None, None
     if settings.runtime == "microvm":
         cap = VmCap(settings.max_vms, settings.busy_wait)
         host = VmHost(vm, cap)
         microvm = MicroVMRuntime(host)
-        shell = ShellBackend(MicroVMTransport(config, host), config, microvm.envs())
+        shell = ShellBackend(
+            MicroVMTransport(config, host), config, microvm.surface().envs
+        )
         return shell, microvm, host
     runtime = build_runtime(
         settings.runtime,
@@ -71,7 +74,7 @@ def build_surfaces(
         pixi_path=settings.pixi_path,
         install_timeout=config.install_timeout,
     )
-    return build_backend(config, runtime.envs()), runtime, None
+    return build_backend(config, runtime.surface().envs), runtime, None
 
 
 async def _until_disconnect[T](request: Request, awaitable: Awaitable[T]) -> T:
@@ -127,7 +130,9 @@ def _get_shell(request: Request) -> JobSurface:
 
 
 def _get_runtime(request: Request) -> ExecRuntime:
-    runtime: ExecRuntime = request.app.state.runtime
+    runtime: ExecRuntime | None = request.app.state.runtime
+    if runtime is None:
+        raise ExecutorError(_CALLS_DISABLED)
     return runtime
 
 
@@ -210,9 +215,9 @@ def _job_routes(secured: APIRouter) -> None:
         return Response(status_code=204)
 
 
-def _refuse_install(body: CallRequest) -> None:
-    if body.job == "install":
-        raise ExecutorError(_INSTALL_RESERVED)
+def _refuse_reserved(call: Call) -> None:
+    if call.job in {"install", "run"}:
+        raise ExecutorError(_JOB_RESERVED.format(job=call.job))
 
 
 def _env_routes(secured: APIRouter) -> None:
@@ -229,39 +234,14 @@ def _env_routes(secured: APIRouter) -> None:
 
 
 def _call_routes(secured: APIRouter) -> None:
-    @secured.post("/calls/run")
-    async def call_run(
-        body: CallRequest, request: Request, active: RuntimeDep, root: RootDep
-    ) -> ExecResult:
-        _refuse_install(body)
-        cwd = confine(body.cwd, root)
-        return await _until_disconnect(
-            request,
-            active.executor().run(
-                body.argv,
-                cwd,
-                body.timeout,
-                body.output_cap,
-                job=body.job,
-                stage=body.stage,
-                policy=body.policy,
-            ),
-        )
-
     @secured.post("/calls/stream")
     async def call_stream(
-        body: CallRequest, request: Request, active: RuntimeDep, root: RootDep
+        body: Call, request: Request, active: RuntimeDep, root: RootDep
     ) -> StreamingResponse:
-        _refuse_install(body)
-        cwd = confine(body.cwd, root)
-        items = active.executor().stream(
-            body.argv,
-            cwd,
-            body.timeout,
-            body.output_cap,
-            job=body.job,
-            stage=body.stage,
-            policy=body.policy,
+        _refuse_reserved(body)
+        confined = confine(str(body.cwd), root)
+        items = active.surface().executor.stream(
+            body.model_copy(update={"cwd": confined})
         )
 
         async def first() -> str | ExecResult:
@@ -307,19 +287,6 @@ def _call_routes(secured: APIRouter) -> None:
 
         return StreamingResponse(body_lines(), media_type="application/x-ndjson")
 
-    @secured.post("/calls/write-text", status_code=204)
-    async def call_write_text(
-        body: WriteTextRequest, request: Request, active: RuntimeDep, root: RootDep
-    ) -> Response:
-        cwd = confine(body.cwd, root)
-        await _until_disconnect(
-            request,
-            active.executor().write_text(
-                body.path, body.content, cwd, policy=body.policy
-            ),
-        )
-        return Response(status_code=204)
-
 
 def _secured_router(settings: ExecHostSettings) -> APIRouter:
     secured = APIRouter(dependencies=[Depends(bearer_dependency(settings.secret))])
@@ -355,7 +322,8 @@ def create_app(
         try:
             await active_shell.start()
             try:
-                await active_runtime.start()
+                if active_runtime is not None:
+                    await active_runtime.start()
             except BaseException:
                 await active_shell.stop()
                 raise
@@ -363,7 +331,8 @@ def create_app(
                 yield
             finally:
                 try:
-                    await active_runtime.stop()
+                    if active_runtime is not None:
+                        await active_runtime.stop()
                 finally:
                     await active_shell.stop()
         finally:

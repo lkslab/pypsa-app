@@ -118,12 +118,7 @@ _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
 _LAYOUT_LITERALS = (".pypsa-app", ".record", "project.json", "manifest.json")
 _APP_DIR_IMPORT = "runner.control.APP_DIR"
 _APP_DIR_IMPORT_ALLOWED = "pypsa_app/backend/services/runs/compute/"
-_LAYOUT_LITERAL_ALLOWED_FILES = frozenset(
-    {
-        # #297's conformance item, the agent layer may not import workdir yet.
-        "pypsa_app/backend/agent/project_dir.py",
-    }
-)
+_LAYOUT_LITERAL_ALLOWED_FILES: frozenset[str] = frozenset()
 
 
 def _docstring_nodes(tree: ast.AST) -> set[int]:

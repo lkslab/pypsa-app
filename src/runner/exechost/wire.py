@@ -19,29 +19,9 @@ from runner.errors import (
     VmStartError,
     WorkdirBusyError,
     WorkdirReadonlyError,
-    WriteRefusedError,
 )
-from runner.percall.executor import JobClass
-from runner.percall.policy import MountPolicy
 
 STREAM_NO_RESULT = "call stream ended without a result"
-
-
-class CallRequest(BaseModel):
-    argv: list[str]
-    cwd: str
-    timeout: int
-    output_cap: int
-    job: JobClass = "tool"
-    stage: dict[str, str] | None = None
-    policy: MountPolicy = MountPolicy()
-
-
-class WriteTextRequest(BaseModel):
-    path: str
-    content: str
-    cwd: str
-    policy: MountPolicy = MountPolicy()
 
 
 class EnsureEnvRequest(BaseModel):
@@ -65,7 +45,6 @@ ERROR_STATUS: dict[type[Exception], int] = {
     LocalRunsDisabledError: 500,
     VmHostError: 500,
     ValueError: 500,
-    WriteRefusedError: 403,
     PathOutsideRootError: 403,
     WorkdirReadonlyError: 403,
     NoLockfileError: 400,

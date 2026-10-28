@@ -21,17 +21,23 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import ErrorCode
+from pypsa_app.backend.errors import ErrorCode, ForbiddenError
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
     Project,
+    ProjectRole,
     Run,
     RunStatus,
 )
 from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects.workdir import (
+    read_workdir_file,
+    write_workdir_file,
+)
 from pypsa_app.backend.services.runs import control
+from pypsa_app.backend.services.runs.live import RunInProgressError
 from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.workdir.paths import project_dir
 from runner.models import JobStatusResponse
@@ -44,6 +50,7 @@ from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import editor_access
 from tests.helpers.waiting import wait_for
+from tests.helpers.workdir import add_live_run
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -580,3 +587,35 @@ def test_run_output_download_serves_a_workdir_file(local_app: TestClient) -> Non
     dl = local_app.get(f"{API}/runs/{run_id}/outputs/results/output.csv", headers=JSON)
     assert dl.status_code == 200
     assert dl.content == b"data"
+
+
+def test_write_workdir_file_writes_under_the_editor_gate(store_env) -> None:
+    db, _user, project = store_env
+    root = project_dir(project)
+
+    entry = write_workdir_file(db, editor_access(project), "a/b.txt", "hello")
+
+    assert entry.path == "a/b.txt"
+    assert (root / "a" / "b.txt").read_text() == "hello"
+    assert read_workdir_file(project, "a/b.txt", 2) == b"he"
+
+
+def test_write_workdir_file_is_refused_for_a_viewer(store_env) -> None:
+    db, _user, project = store_env
+
+    with pytest.raises(ForbiddenError):
+        write_workdir_file(
+            db, editor_access(project, role=ProjectRole.VIEWER), "a.txt", "x"
+        )
+
+
+def test_write_workdir_file_is_refused_under_a_live_run(store_env) -> None:
+    db, _user, project = store_env
+    root = project_dir(project)
+    run = add_live_run(db, project, RunStatus.RUNNING)
+
+    with pytest.raises(RunInProgressError) as refused:
+        write_workdir_file(db, editor_access(project), "a.txt", "x")
+
+    assert refused.value.run_id == run.id
+    assert not (root / "a.txt").exists()

@@ -9,10 +9,13 @@ loop and the server-mode `worker` service claim `turn` jobs (`backend/agent/runn
 each as an asyncio task. The agent calls services directly with the turn's own `Access`; there is no
 HTTP between it and the api.
 
-The worker executes tool calls through `runner.percall`: over the exec host's call surface
-(`POST /calls/{run,stream,write-text}`) in server mode, with `EXEC_HOST_URL` and
-`EXEC_HOST_SECRET`, and in process under `unsafe-process` in local mode. Runner owns both
-execution shapes: per-job transports and per-call `runner.percall`. The worker holds no VM and no KVM
+The worker executes tool calls through `runner.calls`, whose one primitive is `Executor.stream(call)`:
+over the exec host's call surface (`POST /calls/stream`) in server mode, with `EXEC_HOST_URL` and
+`EXEC_HOST_SECRET`, and in process under `unsafe-process` in local mode. A script travels as the
+call's `stdin`: written into the VM-private shadow under `microvm`, piped to the process under
+`unsafe-process`, so it never touches the checkout. The worker holds a call surface only when exec
+is active; an exec host with `EXEC_RUNTIME=disabled` refuses every call. Runner owns both
+execution shapes: per-job transports and per-call `runner.calls`. The worker holds no VM and no KVM
 device.
 
 ## Models

@@ -32,7 +32,7 @@ from pypsa_app.backend.services.agent.turn_sink import (
     TurnSink,
     fail_turn,
 )
-from runner.percall.runtime import ExecRuntime
+from runner.calls.runtime import CallSurface
 
 if TYPE_CHECKING:
     from pypsa_app.backend.schemas.turn_events import Outcome
@@ -57,12 +57,12 @@ class _Run:
 
 async def _forward(
     turn: TurnInput,
-    runtime: ExecRuntime,
+    surface: CallSurface | None,
     sink: TurnSink,
     run: _Run,
 ) -> None:
     """Put the run's events on the sink, under the turn timeout."""
-    deps = turn_deps(turn, executor=runtime.executor(), envs=runtime.envs())
+    deps = turn_deps(turn, surface)
     try:
         async with asyncio.timeout(turn.timeout):
             async with contextlib.aclosing(turn_events(turn, deps)) as events:
@@ -163,13 +163,13 @@ async def _extras_until_stop(
 
 async def _drive(
     turn: TurnInput,
-    runtime: ExecRuntime,
+    surface: CallSurface | None,
     sink: TurnSink,
     signals: JobSignals,
 ) -> None:
     """Run the turn, then its title and compaction, and settle the row."""
     run = _Run()
-    forward = asyncio.create_task(_forward(turn, runtime, sink, run))
+    forward = asyncio.create_task(_forward(turn, surface, sink, run))
     waited = await wait_for(forward, signals, sink.gone)
     if waited == "finished" and (forward.cancelled() or forward.exception()):
         logger.error(
@@ -201,7 +201,7 @@ async def run_turn(
     signals: JobSignals,
     *,
     log: TurnLog,
-    runtime: ExecRuntime,
+    exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> None:
     """Claim and run the turn of ``job.ref_id``, the `turn` kind's in-loop runner.
 
@@ -215,10 +215,10 @@ async def run_turn(
             log, job.ref_id, FailureEvent(kind="refused", message=begun.detail)
         )
         return
-    turn = begun if runtime.exec_allowed else replace(begun, exec=None)
+    turn = begun if exec is not None else replace(begun, exec=None)
     sink = TurnSink(log, turn.message_id, parts=turn.parts)
     try:
-        await _drive(turn, runtime, sink, signals)
+        await _drive(turn, exec, sink, signals)
     except asyncio.CancelledError:
         await asyncio.shield(sink.finish("interrupted"))
         raise

@@ -14,6 +14,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError, UnavailableError
 from pypsa_app.backend.models import AgentMessage, AgentSession, Project, User
 from pypsa_app.backend.schemas.agent import AgentMessageParts, MessagePart
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import (
     BackendInfo,
     HistoryEntry,
@@ -39,11 +40,9 @@ from pypsa_app.backend.services.networks.store import (
 )
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
-from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.profile import resolve_workflow
-from runner.percall.models import ExecConfig
 
 if TYPE_CHECKING:
     import uuid
@@ -144,20 +143,8 @@ def project_networks_payload(project: Project) -> list[dict[str, str]]:
         # A record deleted since the scan drops its entry, not the payload.
         record = optional_network(project, entry.path)
         if record is not None:
-            payload.append(
-                {"path": entry.path, "name": entry.name, "record_path": str(record)}
-            )
+            payload.append({"path": entry.path, "name": entry.name})
     return payload
-
-
-def live_run_id(db: Session, project_id: uuid.UUID) -> str | None:
-    """The id of the run live on the project, or None when idle.
-
-    Its presence makes the agent mount the workdir read-only for the call.
-    """
-    project = db.get(Project, project_id)
-    run = live_run(db, project) if project is not None else None
-    return str(run.id) if run is not None else None
 
 
 def backends_payload(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:
@@ -218,7 +205,6 @@ def build_turn_input(
                 "profiled": workflow_url is not None and profile is not None,
                 "workdir": str(project_dir(project)) if project is not None else "",
                 "networks": networks,
-                "live_run_id": live_run_id(db, session.project_id),
                 "stage": session_stage(db, session),
             }
         ),
@@ -240,6 +226,5 @@ __all__ = [
     "backends_payload",
     "build_turn_input",
     "exec_payload",
-    "live_run_id",
     "project_networks_payload",
 ]

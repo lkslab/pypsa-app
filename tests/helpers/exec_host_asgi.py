@@ -8,11 +8,12 @@ from typing import TYPE_CHECKING, Literal
 import httpx
 
 from runner.backend import ShellBackend
+from runner.calls.runtime import CallSurface, ProcessRuntime, Runtime, RuntimeHealth
 from runner.config import RunnerConfig
+from runner.envstore import DisabledEnvs
 from runner.exechost.app import create_app
 from runner.exechost.client import ExecHostClient
 from runner.exechost.settings import ExecHostSettings
-from runner.percall.runtime import ProcessRuntime, Runtime, RuntimeHealth
 from runner.transports.process import ProcessTransport
 
 if TYPE_CHECKING:
@@ -21,8 +22,7 @@ if TYPE_CHECKING:
 
     from fastapi import FastAPI
 
-    from runner.percall.executor import Executor
-    from runner.percall.runtime import ExecRuntime
+    from runner.calls.runtime import ExecRuntime
     from runner.protocols import JobSurface
 
 DEFAULT_SECRET = "conformance-secret-0000"
@@ -41,13 +41,16 @@ class ExecutorRuntime(ProcessRuntime):
     name: Runtime = "unsafe-process"
 
     def __init__(self, executor: object) -> None:
-        self._executor = executor
+        self._surface = CallSurface(
+            executor=executor,  # type: ignore[arg-type]
+            envs=DisabledEnvs(),
+        )
 
     def health(self) -> RuntimeHealth:
         return RuntimeHealth(runtime="unsafe-process")
 
-    def executor(self) -> Executor:
-        return self._executor  # type: ignore[return-value]
+    def surface(self) -> CallSurface:
+        return self._surface
 
 
 def _buffered(app: FastAPI) -> httpx.AsyncBaseTransport:
@@ -57,7 +60,7 @@ def _buffered(app: FastAPI) -> httpx.AsyncBaseTransport:
 def exec_host_settings(
     tmp_path: Path,
     *,
-    runtime: Literal["disabled", "unsafe-process", "microvm"] = "unsafe-process",
+    runtime: Literal["unsafe-process", "microvm"] = "unsafe-process",
     secret: str = DEFAULT_SECRET,
 ) -> ExecHostSettings:
     """Host settings confining the app to `tmp_path` as its projects root."""

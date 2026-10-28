@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
+import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.diagnostician import Diagnosis
 from pypsa_app.backend.agent.events import TurnEvent
@@ -25,6 +26,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.schemas.turn import (
     ModelConfig,
@@ -38,9 +40,8 @@ from pypsa_app.backend.services.agent.results import (
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
-from runner.percall.executor import ExecResult
-from runner.percall.models import ExecConfig
-from runner.percall.policy import MountPolicy
+from runner.calls.call import Call, ExecResult
+from runner.calls.runtime import CallSurface
 from tests.helpers.agent import (
     FakeEnvs,
     bare_deps,
@@ -52,6 +53,7 @@ from tests.helpers.agent import (
 )
 from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_services import stub_service
+from tests.helpers.workdir import materialize
 
 USER_ID = uuid.UUID("0000beef-0000-0000-0000-000000000000")
 PROJECT_ID = uuid.UUID("dead0000-0000-0000-0000-000000000000")
@@ -78,37 +80,19 @@ IDLE = AgentLiveRunResponse(run_id=None, status=None, name=None, cancellable=Fal
 
 
 class RecordingExecutor:
-    """Records every exec and writes files to disk, like the local backing."""
+    """Records every exec."""
 
     pixi = "pixi"
 
     def __init__(self) -> None:
         self.runs: list[tuple[list[str], str]] = []
-        self.writes: list[tuple[str, str]] = []
 
-    async def run(
-        self,
-        argv: list[str],
-        cwd: Path,
-        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
-        output_cap: int,
-        **kw: Any,
-    ) -> ExecResult:
-        del cwd, timeout, output_cap
-        self.runs.append((argv, kw.get("job", "tool")))
-        return ExecResult(
-            stdout="Job stats: all fine",
-            stderr="",
-            exit_code=0,
-            truncated=False,
-            timed_out=False,
+    async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
+        self.runs.append((call.argv, call.job))
+        yield "Job stats: all fine"
+        yield ExecResult(
+            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
         )
-
-    async def write_text(
-        self, path: str, content: str, cwd: Path, *, policy: MountPolicy = MountPolicy()
-    ) -> None:
-        self.writes.append((path, content))
-        (cwd / path).write_text(content, encoding="utf-8")
 
 
 def final_tool(info: AgentInfo, kind: str) -> str:
@@ -242,9 +226,15 @@ def _exec_config() -> ExecConfig:
 
 
 @pytest.fixture
-def workdir(tmp_path: Path) -> Path:
-    root = tmp_path / "project"
-    (root / "config").mkdir(parents=True)
+def workdir(
+    engine_db, _rows: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+    project = engine_db.get(Project, PROJECT_ID)
+    project.workflow_sha = "a" * 40
+    engine_db.commit()
+    root = materialize(project)
+    (root / "config").mkdir(parents=True, exist_ok=True)
     (root / "config" / "config.yaml").write_text("time_limit: 10\n")
     return root
 
@@ -296,7 +286,7 @@ def _serve_run(
 
 
 async def _events(turn: TurnInput, executor: RecordingExecutor) -> list[TurnEvent]:
-    deps = turn_deps(turn, executor=executor, envs=FakeEnvs())
+    deps = turn_deps(turn, CallSurface(executor, FakeEnvs()))
     return [e async for e in turn_events(turn, deps)]
 
 
@@ -350,13 +340,12 @@ async def test_child_get_run_status_result_carries_the_run(
     assert call.agent == "diagnostician"
 
 
-async def test_edit_file_writes_through_the_executor(
+async def test_edit_file_writes_through_the_workdir_service(
     workdir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     executor = RecordingExecutor()
     await _run(workdir, executor, monkeypatch)
 
-    assert executor.writes == [("config/config.yaml", "time_limit: 100\n")]
     assert (workdir / "config" / "config.yaml").read_text() == "time_limit: 100\n"
 
 
@@ -469,6 +458,7 @@ async def test_delegation_end_carries_the_brief(
 async def test_the_delegate_description_lists_the_catalog(tmp_path: Path) -> None:
     deps = bare_deps(
         exec_config=_exec_config(),
+        executor=RecordingExecutor(),
         project=ProjectDirInfo(
             project_id="p1", workflow_url="http://repo", workdir=str(tmp_path)
         ),
@@ -499,7 +489,11 @@ async def test_delegate_gate(
         if project_on
         else None
     )
-    deps = bare_deps(exec_config=_exec_config() if exec_on else None, project=project)
+    deps = bare_deps(
+        exec_config=_exec_config() if exec_on else None,
+        executor=RecordingExecutor(),
+        project=project,
+    )
     assert ("delegate" in await tool_names(deps)) is visible
 
 

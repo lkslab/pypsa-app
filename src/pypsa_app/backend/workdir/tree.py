@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import stat
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, BinaryIO, Literal, NamedTuple
 
 from pypsa_app.backend.errors import (
     ForbiddenError,
@@ -43,6 +43,32 @@ class WorkdirEntry(NamedTuple):
     path: str
     kind: Literal["dir", "file"]
     size: int | None
+
+
+class FileChangedError(OSError):
+    """The file at a checked path changed identity before it could be opened."""
+
+
+def open_verified(resolved: Path) -> BinaryIO:
+    """Open a resolved path for reading, refusing a symlink swapped in after the check.
+
+    Compares the lstat and fstat inodes around an `O_NOFOLLOW` open.
+    """
+    st = resolved.lstat()
+    if not stat.S_ISREG(st.st_mode):
+        msg = "not a regular file"
+        raise FileChangedError(msg)
+    fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        opened = os.fstat(fd)
+    except BaseException:
+        os.close(fd)
+        raise
+    if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino):
+        os.close(fd)
+        msg = "the file changed while being opened"
+        raise FileChangedError(msg)
+    return os.fdopen(fd, "rb")
 
 
 def read_workflow_layout(project: Project) -> WorkflowLayout | None:
@@ -211,6 +237,11 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
 def resolve_workdir_file(project: Project, rel_path: str) -> Path:
     """Resolve a key to an existing file inside the workdir."""
     return resolve_visible(project, rel_path, must_exist=True)
+
+
+def open_workdir_file(project: Project, rel_path: str) -> BinaryIO:
+    """Open an existing visible workdir file for reading, refusing a swapped-in link."""
+    return open_verified(resolve_visible(project, rel_path, must_exist=True))
 
 
 def write_workdir_file(

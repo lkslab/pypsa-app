@@ -1,22 +1,21 @@
 """The one sizing table, what each of the four job classes boots.
 
-The call seam's `runner.percall.executor.JobClass` is the three-valued subset.
+`JobClass` is defined by the call seam, `runner.calls.call`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from microsandbox import HttpConfig, Network, NetworkProfile
 
 from runner.vm.mounts import guest_env, run_env, tool_env
 
 if TYPE_CHECKING:
+    from runner.calls.call import JobClass
     from runner.exechost.settings import VmSettings
     from runner.vm.image import PreparedImage
-
-JobClass = Literal["tool", "dryrun", "install", "run"]
 
 
 @dataclass(frozen=True)

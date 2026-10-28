@@ -7,27 +7,36 @@ import signal
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from runner.calls.call import Call, ExecResult, collect
+from runner.calls.executor import (
+    STREAM_LINE_CAP,
+    LocalExecutor,
+    decode_capped,
+)
+from runner.calls.locks import WorkdirLocks
+from runner.calls.policy import MountPolicy
 from runner.errors import (
     ExecutorError,
     VmBusyError,
     VmStartError,
     WorkdirReadonlyError,
-    WriteRefusedError,
 )
-from runner.percall.executor import (
-    STREAM_LINE_CAP,
-    ExecResult,
-    LocalExecutor,
-    decode_capped,
-    stage_path,
-    workdir_lock,
-)
-from runner.percall.policy import MountPolicy
 from tests.helpers.procs import pid_alive
 from tests.helpers.waiting import async_wait_for, wait_for
+
+
+def _call(
+    argv: list[str],
+    cwd: Path,
+    timeout: int = 5,
+    output_cap: int = 1024,
+    **fields: Any,
+) -> Call:
+    return Call(argv=argv, cwd=cwd, timeout=timeout, output_cap=output_cap, **fields)
 
 
 def test_decode_capped_returns_text_and_truncated_flag() -> None:
@@ -42,22 +51,6 @@ def test_decode_capped_not_truncated_when_under_cap() -> None:
     assert truncated is False
 
 
-async def test_workdir_lock_returns_the_same_lock_for_the_same_path(
-    tmp_path: Path,
-) -> None:
-    lock_a = workdir_lock(tmp_path)
-    lock_b = workdir_lock(tmp_path)
-    assert lock_a is lock_b
-
-
-async def test_workdir_lock_returns_different_locks_for_different_paths(
-    tmp_path: Path,
-) -> None:
-    lock_a = workdir_lock(tmp_path / "a")
-    lock_b = workdir_lock(tmp_path / "b")
-    assert lock_a is not lock_b
-
-
 def test_executor_error_detail_is_the_model_facing_message() -> None:
     err = ExecutorError("something went wrong")
     assert err.detail == "something went wrong"
@@ -70,8 +63,11 @@ def test_vm_busy_and_start_errors_are_executor_errors() -> None:
 
 
 async def test_captures_stdout_and_exit_code(tmp_path: Path) -> None:
-    result = await LocalExecutor().run(
-        [sys.executable, "-c", "print('hi')"], tmp_path, timeout=5, output_cap=1024
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call(
+            [sys.executable, "-c", "print('hi')"], tmp_path, timeout=5, output_cap=1024
+        ),
     )
     assert result.exit_code == 0
     assert result.stdout.strip() == "hi"
@@ -79,25 +75,31 @@ async def test_captures_stdout_and_exit_code(tmp_path: Path) -> None:
 
 
 async def test_nonzero_exit_code_reported(tmp_path: Path) -> None:
-    result = await LocalExecutor().run(
-        [sys.executable, "-c", "import sys; sys.exit(3)"],
-        tmp_path,
-        timeout=5,
-        output_cap=1024,
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call(
+            [sys.executable, "-c", "import sys; sys.exit(3)"],
+            tmp_path,
+            timeout=5,
+            output_cap=1024,
+        ),
     )
     assert result.exit_code == 3
 
 
 async def test_stderr_captured_separately(tmp_path: Path) -> None:
-    result = await LocalExecutor().run(
-        [
-            sys.executable,
-            "-c",
-            "import sys; print('out'); print('err', file=sys.stderr)",
-        ],
-        tmp_path,
-        timeout=5,
-        output_cap=1024,
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call(
+            [
+                sys.executable,
+                "-c",
+                "import sys; print('out'); print('err', file=sys.stderr)",
+            ],
+            tmp_path,
+            timeout=5,
+            output_cap=1024,
+        ),
     )
     assert result.stdout.strip() == "out"
     assert result.stderr.strip() == "err"
@@ -109,11 +111,14 @@ async def test_timeout_kills_child_and_returns_promptly(tmp_path: Path) -> None:
     # correct kill still leaves 30x headroom over the ~1s kill path even on a
     # loaded runner
     start = time.monotonic()
-    result = await LocalExecutor().run(
-        [sys.executable, "-c", "import time; time.sleep(300)"],
-        tmp_path,
-        timeout=1,
-        output_cap=1024,
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call(
+            [sys.executable, "-c", "import time; time.sleep(300)"],
+            tmp_path,
+            timeout=1,
+            output_cap=1024,
+        ),
     )
     elapsed = time.monotonic() - start
     assert result.timed_out
@@ -130,11 +135,12 @@ async def test_timeout_returns_partial_output_written_before_hang(
         "sys.stdout.flush()\n"
         "time.sleep(10)\n"
     )
-    result = await LocalExecutor().run(
-        [sys.executable, "-c", script], tmp_path, timeout=1, output_cap=1024
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call([sys.executable, "-c", script], tmp_path, timeout=1, output_cap=1024),
     )
     assert result.timed_out
-    assert result.stdout == "partial"
+    assert result.stdout == "partial\n"
 
 
 async def test_timeout_kills_process_group_including_grandchild(
@@ -151,8 +157,9 @@ async def test_timeout_kills_process_group_including_grandchild(
         f"    f.write(str(pid))\n"
         f"time.sleep(30)\n"
     )
-    result = await LocalExecutor().run(
-        [sys.executable, "-c", script], tmp_path, timeout=1, output_cap=1024
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call([sys.executable, "-c", script], tmp_path, timeout=1, output_cap=1024),
     )
     assert result.timed_out
 
@@ -193,8 +200,9 @@ async def test_returns_success_promptly_despite_escaped_grandchild_holding_pipe(
         # the grandchild is still blocked on the sentinel (which we only
         # create below) at this point, so a success return here proves run()
         # doesn't wait for it to release the pipe
-        result = await LocalExecutor().run(
-            [sys.executable, "-c", script], tmp_path, timeout=1, output_cap=1024
+        result = await collect(
+            LocalExecutor("pixi", WorkdirLocks()),
+            _call([sys.executable, "-c", script], tmp_path, timeout=1, output_cap=1024),
         )
         assert result.exit_code == 0
         assert not result.timed_out
@@ -228,15 +236,18 @@ async def test_returns_success_promptly_despite_escaped_grandchild_holding_pipe(
 
 async def test_oversized_output_truncated_per_stream(tmp_path: Path) -> None:
     cap = 100
-    result = await LocalExecutor().run(
-        [
-            sys.executable,
-            "-c",
-            "import sys; sys.stdout.write('a' * 1000); sys.stderr.write('b' * 1000)",
-        ],
-        tmp_path,
-        timeout=5,
-        output_cap=cap,
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call(
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.stdout.write('a' * 1000); sys.stderr.write('b' * 1000)",
+            ],
+            tmp_path,
+            timeout=5,
+            output_cap=cap,
+        ),
     )
     assert result.truncated
     assert len(result.stdout.encode()) == cap
@@ -245,11 +256,14 @@ async def test_oversized_output_truncated_per_stream(tmp_path: Path) -> None:
 
 async def test_output_exactly_at_cap_is_not_truncated(tmp_path: Path) -> None:
     cap = 1000
-    result = await LocalExecutor().run(
-        [sys.executable, "-c", f"import sys; sys.stdout.write('a' * {cap})"],
-        tmp_path,
-        timeout=5,
-        output_cap=cap,
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call(
+            [sys.executable, "-c", f"import sys; sys.stdout.write('a' * {cap - 1})"],
+            tmp_path,
+            timeout=5,
+            output_cap=cap,
+        ),
     )
     assert not result.truncated
     assert len(result.stdout.encode()) == cap
@@ -257,11 +271,14 @@ async def test_output_exactly_at_cap_is_not_truncated(tmp_path: Path) -> None:
 
 async def test_output_over_cap_by_multiple_chunks_is_truncated(tmp_path: Path) -> None:
     cap = 65536
-    result = await LocalExecutor().run(
-        [sys.executable, "-c", "import sys; sys.stdout.write('a' * 200000)"],
-        tmp_path,
-        timeout=5,
-        output_cap=cap,
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call(
+            [sys.executable, "-c", "import sys; sys.stdout.write('a' * 200000)"],
+            tmp_path,
+            timeout=5,
+            output_cap=cap,
+        ),
     )
     assert result.truncated
     assert len(result.stdout.encode()) == cap
@@ -270,7 +287,7 @@ async def test_output_over_cap_by_multiple_chunks_is_truncated(tmp_path: Path) -
 async def test_same_cwd_runs_are_serialized(tmp_path: Path) -> None:
     marker = tmp_path / "marker.txt"
     marker.write_text("")
-    executor = LocalExecutor()
+    executor = LocalExecutor("pixi", WorkdirLocks())
 
     script = (
         f"import time\n"
@@ -282,11 +299,15 @@ async def test_same_cwd_runs_are_serialized(tmp_path: Path) -> None:
     script_b = script.replace("A-", "B-")
 
     await asyncio.gather(
-        executor.run(
-            [sys.executable, "-c", script], tmp_path, timeout=5, output_cap=1024
+        collect(
+            executor,
+            _call([sys.executable, "-c", script], tmp_path, timeout=5, output_cap=1024),
         ),
-        executor.run(
-            [sys.executable, "-c", script_b], tmp_path, timeout=5, output_cap=1024
+        collect(
+            executor,
+            _call(
+                [sys.executable, "-c", script_b], tmp_path, timeout=5, output_cap=1024
+            ),
         ),
     )
 
@@ -297,10 +318,11 @@ async def test_same_cwd_runs_are_serialized(tmp_path: Path) -> None:
 
 
 async def test_missing_binary_is_reported_not_raised(tmp_path: Path) -> None:
-    executor = LocalExecutor()
+    executor = LocalExecutor("pixi", WorkdirLocks())
 
-    result = await executor.run(
-        ["definitely-not-a-real-binary"], tmp_path, timeout=5, output_cap=1024
+    result = await collect(
+        executor,
+        _call(["definitely-not-a-real-binary"], tmp_path, timeout=5, output_cap=1024),
     )
 
     assert result.exit_code == -1
@@ -312,12 +334,14 @@ async def test_missing_binary_is_reported_not_raised(tmp_path: Path) -> None:
 async def test_stream_reports_a_missing_binary_as_its_terminal_result(
     tmp_path: Path,
 ) -> None:
-    executor = LocalExecutor()
+    executor = LocalExecutor("pixi", WorkdirLocks())
 
     items = [
         item
         async for item in executor.stream(
-            ["definitely-not-a-real-binary"], tmp_path, timeout=5, output_cap=1024
+            _call(
+                ["definitely-not-a-real-binary"], tmp_path, timeout=5, output_cap=1024
+            )
         )
     ]
 
@@ -332,11 +356,13 @@ async def test_stream_yields_lines_in_order_then_terminal_result(
 ) -> None:
     items: list[str | ExecResult] = [
         item
-        async for item in LocalExecutor().stream(
-            [sys.executable, "-c", "print('a'); print('b'); print('c')"],
-            tmp_path,
-            timeout=5,
-            output_cap=1024,
+        async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+            _call(
+                [sys.executable, "-c", "print('a'); print('b'); print('c')"],
+                tmp_path,
+                timeout=5,
+                output_cap=1024,
+            )
         )
     ]
 
@@ -352,11 +378,13 @@ async def test_stream_timeout_kills_child_and_returns_promptly(tmp_path: Path) -
     start = time.monotonic()
     items: list[str | ExecResult] = [
         item
-        async for item in LocalExecutor().stream(
-            [sys.executable, "-c", "import time; time.sleep(300)"],
-            tmp_path,
-            timeout=1,
-            output_cap=1024,
+        async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+            _call(
+                [sys.executable, "-c", "import time; time.sleep(300)"],
+                tmp_path,
+                timeout=1,
+                output_cap=1024,
+            )
         )
     ]
     elapsed = time.monotonic() - start
@@ -379,8 +407,8 @@ async def test_stream_oversized_line_is_truncated_and_kills_run(tmp_path: Path) 
     )
     items: list[str | ExecResult] = [
         item
-        async for item in LocalExecutor().stream(
-            [sys.executable, "-c", script], tmp_path, timeout=10, output_cap=1024
+        async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+            _call([sys.executable, "-c", script], tmp_path, timeout=10, output_cap=1024)
         )
     ]
 
@@ -401,8 +429,8 @@ async def test_stream_aclose_mid_stream_kills_process_group(tmp_path: Path) -> N
         f"sys.stdout.flush()\n"
         f"time.sleep(30)\n"
     )
-    gen = LocalExecutor().stream(
-        [sys.executable, "-c", script], tmp_path, timeout=10, output_cap=1024
+    gen = LocalExecutor("pixi", WorkdirLocks()).stream(
+        _call([sys.executable, "-c", script], tmp_path, timeout=10, output_cap=1024)
     )
     first = await anext(gen)
     assert first == "line1"
@@ -432,11 +460,13 @@ async def test_stream_slow_consumer_of_fast_child_is_not_cancelled(
     reported as timed out.
     """
     items: list[str | ExecResult] = []
-    async for item in LocalExecutor().stream(
-        [sys.executable, "-c", "print('a'); print('b')"],
-        tmp_path,
-        timeout=1,
-        output_cap=1024,
+    async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+        _call(
+            [sys.executable, "-c", "print('a'); print('b')"],
+            tmp_path,
+            timeout=1,
+            output_cap=1024,
+        )
     ):
         items.append(item)
         await asyncio.sleep(1.5)  # longer than the 1s deadline, on purpose
@@ -456,11 +486,13 @@ async def test_stream_slow_consumer_drains_all_lines_of_fast_exited_child(
     arrive and the terminal result must read as a normal finish, not a
     timeout."""
     items: list[str | ExecResult] = []
-    async for item in LocalExecutor().stream(
-        [sys.executable, "-c", "print('a'); print('b'); print('c')"],
-        tmp_path,
-        timeout=1,
-        output_cap=1024,
+    async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+        _call(
+            [sys.executable, "-c", "print('a'); print('b'); print('c')"],
+            tmp_path,
+            timeout=1,
+            output_cap=1024,
+        )
     ):
         items.append(item)
         await asyncio.sleep(1.2)  # slower than the 1s deadline, on purpose
@@ -472,7 +504,7 @@ async def test_stream_slow_consumer_drains_all_lines_of_fast_exited_child(
     assert not result.timed_out
 
 
-async def test_stream_matches_run_when_grandchild_outlives_exited_child(
+async def test_stream_matches_collect_when_grandchild_outlives_exited_child(
     tmp_path: Path,
 ) -> None:
     """The shell child exits almost immediately after backgrounding a
@@ -480,14 +512,17 @@ async def test_stream_matches_run_when_grandchild_outlives_exited_child(
     `run()` already reports this as a clean finish since it keys off the
     child's own returncode, not pipe EOF; `stream()` must match."""
     argv = ["sh", "-c", "sleep 4 & echo done"]
-    run_result = await LocalExecutor().run(argv, tmp_path, timeout=2, output_cap=1024)
+    run_result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call(argv, tmp_path, timeout=2, output_cap=1024),
+    )
     assert run_result.exit_code == 0
     assert not run_result.timed_out
 
     items: list[str | ExecResult] = [
         item
-        async for item in LocalExecutor().stream(
-            argv, tmp_path, timeout=2, output_cap=1024
+        async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+            _call(argv, tmp_path, timeout=2, output_cap=1024)
         )
     ]
     result = items[-1]
@@ -518,8 +553,8 @@ async def test_stream_chatty_grandchild_is_bounded_and_killed(tmp_path: Path) ->
     start = time.monotonic()
     items: list[str | ExecResult] = [
         item
-        async for item in LocalExecutor().stream(
-            argv, tmp_path, timeout=1, output_cap=1024
+        async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+            _call(argv, tmp_path, timeout=1, output_cap=1024)
         )
     ]
     elapsed = time.monotonic() - start
@@ -547,11 +582,13 @@ async def test_stream_overrunning_child_with_slow_consumer_times_out_cleanly(
     deadline: still ends in a terminal `timed_out=True` result, never a
     CancelledError into the consumer."""
     items: list[str | ExecResult] = []
-    async for item in LocalExecutor().stream(
-        [sys.executable, "-c", "print('line'); import time; time.sleep(300)"],
-        tmp_path,
-        timeout=1,
-        output_cap=1024,
+    async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+        _call(
+            [sys.executable, "-c", "print('line'); import time; time.sleep(300)"],
+            tmp_path,
+            timeout=1,
+            output_cap=1024,
+        )
     ):
         items.append(item)
         await asyncio.sleep(1.5)  # slower than the deadline too
@@ -567,11 +604,13 @@ async def test_stream_yields_final_line_with_no_trailing_newline(
 ) -> None:
     items: list[str | ExecResult] = [
         item
-        async for item in LocalExecutor().stream(
-            [sys.executable, "-c", "import sys; sys.stdout.write('no-newline')"],
-            tmp_path,
-            timeout=5,
-            output_cap=1024,
+        async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+            _call(
+                [sys.executable, "-c", "import sys; sys.stdout.write('no-newline')"],
+                tmp_path,
+                timeout=5,
+                output_cap=1024,
+            )
         )
     ]
 
@@ -590,11 +629,13 @@ async def test_stream_does_not_kill_early_when_stdout_closes_before_deadline(
     working must be allowed to run out its own timeout, not the drain bound."""
     items: list[str | ExecResult] = [
         item
-        async for item in LocalExecutor().stream(
-            ["sh", "-c", "echo hi; exec 1>/dev/null; sleep 2; exit 3"],
-            tmp_path,
-            timeout=30,
-            output_cap=1024,
+        async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+            _call(
+                ["sh", "-c", "echo hi; exec 1>/dev/null; sleep 2; exit 3"],
+                tmp_path,
+                timeout=30,
+                output_cap=1024,
+            )
         )
     ]
 
@@ -611,15 +652,17 @@ async def test_stream_stderr_collects_into_terminal_result_capped(
     cap = 100
     items: list[str | ExecResult] = [
         item
-        async for item in LocalExecutor().stream(
-            [
-                sys.executable,
-                "-c",
-                "import sys; print('out'); sys.stderr.write('b' * 1000)",
-            ],
-            tmp_path,
-            timeout=5,
-            output_cap=cap,
+        async for item in LocalExecutor("pixi", WorkdirLocks()).stream(
+            _call(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys; print('out'); sys.stderr.write('b' * 1000)",
+                ],
+                tmp_path,
+                timeout=5,
+                output_cap=cap,
+            )
         )
     ]
 
@@ -637,132 +680,38 @@ async def test_readonly_paths_are_accepted_and_ignored(tmp_path: Path) -> None:
     record_dir = tmp_path / "record"
     record_dir.mkdir()
     (record_dir / "data.txt").write_text("hi")
-    executor = LocalExecutor()
+    executor = LocalExecutor("pixi", WorkdirLocks())
 
-    result = await executor.run(
-        [sys.executable, "-c", f"print(open(r'{record_dir}/data.txt').read())"],
-        tmp_path,
-        timeout=5,
-        output_cap=1024,
-        policy=MountPolicy(readonly_paths=[str(record_dir)]),
+    result = await collect(
+        executor,
+        _call(
+            [sys.executable, "-c", f"print(open(r'{record_dir}/data.txt').read())"],
+            tmp_path,
+            timeout=5,
+            output_cap=1024,
+            policy=MountPolicy(readonly_paths=[str(record_dir)]),
+        ),
     )
 
     assert result.exit_code == 0
     assert result.stdout.strip() == "hi"
 
 
-async def test_staged_file_is_visible_to_the_command(tmp_path: Path) -> None:
-    """A `stage` entry is readable at its workdir-relative path when the
-    command runs."""
-    executor = LocalExecutor()
-    rel = stage_path(".txt")
-
-    result = await executor.run(
-        [sys.executable, "-c", f"print(open({str(tmp_path / rel)!r}).read())"],
-        tmp_path,
-        timeout=5,
-        output_cap=1024,
-        stage={rel: "staged content"},
-    )
-
-    assert result.exit_code == 0
-    assert result.stdout.strip() == "staged content"
-
-
-async def test_staged_files_leave_nothing_in_the_workdir_after_run(
-    tmp_path: Path,
-) -> None:
-    """The local backing's real staged files (and the dirs created for
-    them) are gone once the call ends."""
-    executor = LocalExecutor()
-    rel = stage_path(".py")
-
-    await executor.run(
-        [sys.executable, "-c", "pass"],
-        tmp_path,
-        timeout=5,
-        output_cap=1024,
-        stage={rel: "x = 1"},
-    )
-
-    assert list(tmp_path.rglob("*")) == []
-
-
-async def test_staged_files_leave_nothing_in_the_workdir_after_stream(
-    tmp_path: Path,
-) -> None:
-    executor = LocalExecutor()
-    rel = stage_path(".json")
-
-    stream = executor.stream(
-        [sys.executable, "-c", "print('ok')"],
-        tmp_path,
-        timeout=5,
-        output_cap=1024,
-        stage={rel: "{}"},
-    )
-    lines: list[str] = []
-    async with contextlib.aclosing(stream):
-        async for item in stream:
-            if isinstance(item, ExecResult):
-                break
-            lines.append(item)
-
-    assert lines == ["ok"]
-    assert list(tmp_path.rglob("*")) == []
-
-
-async def test_staging_keeps_a_pre_existing_app_dir(tmp_path: Path) -> None:
-    """Cleanup removes only what staging created. A real project's
-    `.pypsa-app` dir (and its content) survives a staged call."""
-    app_dir = tmp_path / ".pypsa-app"
-    app_dir.mkdir()
-    (app_dir / "project.json").write_text("{}")
-    executor = LocalExecutor()
-    rel = stage_path(".py")
-
-    await executor.run(
-        [sys.executable, "-c", "pass"],
-        tmp_path,
-        timeout=5,
-        output_cap=1024,
-        stage={rel: "x = 1"},
-    )
-
-    assert (app_dir / "project.json").read_text() == "{}"
-    assert sorted(p.name for p in app_dir.iterdir()) == ["project.json"]
-
-
-async def test_write_text_lands_content_creating_parents(tmp_path: Path) -> None:
-    executor = LocalExecutor()
-
-    await executor.write_text("results/notes/summary.md", "# hi\n", tmp_path)
-
-    assert (tmp_path / "results" / "notes" / "summary.md").read_text() == "# hi\n"
-
-
-def test_stage_path_is_a_fresh_name_under_the_app_dir() -> None:
-    """Staged inputs live under `.pypsa-app`, the one guest-writable place
-    the microVM mount table keeps off the host."""
-    first = stage_path(".py")
-    second = stage_path(".py")
-    assert first.startswith(".pypsa-app/")
-    assert first.endswith(".py")
-    assert first != second
-
-
-async def test_run_with_a_readonly_policy_raises_and_spawns_nothing(
+async def test_a_readonly_policy_raises_and_spawns_nothing(
     tmp_path: Path,
 ) -> None:
     marker = tmp_path / "ran"
 
     with pytest.raises(WorkdirReadonlyError, match="A run is live"):
-        await LocalExecutor().run(
-            [sys.executable, "-c", f"open({str(marker)!r}, 'w')"],
-            tmp_path,
-            timeout=5,
-            output_cap=1024,
-            policy=MountPolicy(workdir_readonly=True),
+        await collect(
+            LocalExecutor("pixi", WorkdirLocks()),
+            _call(
+                [sys.executable, "-c", f"open({str(marker)!r}, 'w')"],
+                tmp_path,
+                timeout=5,
+                output_cap=1024,
+                policy=MountPolicy(workdir_readonly=True),
+            ),
         )
 
     assert not marker.exists()
@@ -771,48 +720,48 @@ async def test_run_with_a_readonly_policy_raises_and_spawns_nothing(
 async def test_stream_with_a_readonly_policy_raises_before_yielding(
     tmp_path: Path,
 ) -> None:
-    gen = LocalExecutor().stream(
-        [sys.executable, "-c", "print(1)"],
-        tmp_path,
-        timeout=5,
-        output_cap=1024,
-        policy=MountPolicy(workdir_readonly=True),
+    gen = LocalExecutor("pixi", WorkdirLocks()).stream(
+        _call(
+            [sys.executable, "-c", "print(1)"],
+            tmp_path,
+            timeout=5,
+            output_cap=1024,
+            policy=MountPolicy(workdir_readonly=True),
+        )
     )
 
     with pytest.raises(WorkdirReadonlyError):
         await anext(gen)
 
 
-async def test_run_refuses_a_stage_path_outside_the_app_dir(tmp_path: Path) -> None:
-    with pytest.raises(WriteRefusedError):
-        await LocalExecutor().run(
-            [sys.executable, "-c", "pass"],
-            tmp_path,
-            timeout=5,
-            output_cap=1024,
-            stage={"src/stage.py": "x"},
-        )
+async def test_stdin_reaches_the_child(tmp_path: Path) -> None:
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call(["cat"], tmp_path, stdin="hello\nworld"),
+    )
 
-    assert not (tmp_path / "src").exists()
+    assert result.exit_code == 0
+    assert result.stdout == "hello\nworld\n"
+    assert list(tmp_path.iterdir()) == []
 
 
-async def test_write_text_under_readonly_refuses_workdir_and_allows_live_dirs(
+async def test_a_child_that_never_reads_a_large_stdin_still_exits(
     tmp_path: Path,
 ) -> None:
-    executor = LocalExecutor()
-    policy = MountPolicy(workdir_readonly=True)
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()),
+        _call(["true"], tmp_path, stdin="x" * 5_000_000),
+    )
 
-    with pytest.raises(WriteRefusedError, match=r"notes\.md"):
-        await executor.write_text("notes.md", "x", tmp_path, policy=policy)
-    await executor.write_text(".snakemake/x", "ok", tmp_path, policy=policy)
-
-    assert not (tmp_path / "notes.md").exists()
-    assert (tmp_path / ".snakemake" / "x").read_text() == "ok"
+    assert result.exit_code == 0
+    assert not result.timed_out
 
 
-async def test_write_text_refuses_git_and_app_dir_always(tmp_path: Path) -> None:
-    executor = LocalExecutor()
+async def test_no_stdin_is_devnull(tmp_path: Path) -> None:
+    result = await collect(
+        LocalExecutor("pixi", WorkdirLocks()), _call(["cat"], tmp_path, timeout=5)
+    )
 
-    for rel in (".git/hooks/pre-commit", ".pypsa-app/state"):
-        with pytest.raises(WriteRefusedError):
-            await executor.write_text(rel, "x", tmp_path)
+    assert result.exit_code == 0
+    assert result.stdout == ""
+    assert not result.timed_out

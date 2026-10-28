@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING
 
 from runner import control
 from runner.caching import storage_prefix_path
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
 from runner.envstore import EnvStore
 from runner.errors import (
     JobNotFoundError,
@@ -25,7 +27,6 @@ from runner.errors import (
 )
 from runner.git import hardened_prefix
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
-from runner.percall.executor import LocalExecutor
 from runner.plugin import plugin_files
 from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.transports.process import ProcessTransport
@@ -444,7 +445,7 @@ def _process_envs(config: RunnerConfig) -> EnvSurface | None:
         return None
     return EnvStore(
         config.pixi,
-        LocalExecutor(),
+        LocalExecutor(config.pixi_path, WorkdirLocks()),
         config.pixi_path,
         config.install_timeout,
     )

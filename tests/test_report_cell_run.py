@@ -11,11 +11,22 @@ from typing import Any
 
 import pytest
 
-from runner.percall.cell_events import CellEvent, CellResult, CellRunEnd, CellStarted
-from runner.percall.cell_run import _TRUNCATED_DETAIL, CellSpec, run_cells
-from runner.percall.executor import ExecResult, LocalExecutor
-from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
-from runner.percall.policy import MountPolicy
+from pypsa_app.backend.schemas.exec import ExecConfig, ExecProject
+from pypsa_app.backend.services.reports.cell_events import (
+    CellEvent,
+    CellResult,
+    CellRunEnd,
+    CellStarted,
+)
+from pypsa_app.backend.services.reports.cell_run import (
+    _TRUNCATED_DETAIL,
+    CellSpec,
+    run_cells,
+)
+from runner.calls.call import Call, ExecResult
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
+from runner.calls.policy import MountPolicy
 from tests.helpers.waiting import wait_for
 
 PRINT_CODE = "print('hi')"
@@ -85,9 +96,6 @@ class _BareIntLineExecutor:
     its terminal `ExecResult`, standing in for a driver line that isn't a
     JSON object - without needing a real subprocess to produce one."""
 
-    async def run(self, *args: Any, **kwargs: Any) -> ExecResult:
-        raise NotImplementedError
-
     async def stream(self, *args: Any, **kwargs: Any) -> Any:
         yield "1"
         yield ExecResult(
@@ -100,9 +108,6 @@ class _LinesExecutor:
 
     def __init__(self, *lines: str) -> None:
         self._lines = lines
-
-    async def run(self, *args: Any, **kwargs: Any) -> ExecResult:
-        raise NotImplementedError
 
     async def stream(self, *args: Any, **kwargs: Any) -> Any:
         for line in self._lines:
@@ -117,7 +122,9 @@ async def test_three_cell_fixture_prints_figures_then_stops_on_error(
 ) -> None:
     cells = [_cell(0, PRINT_CODE), _cell(1, FIGURE_CODE), _cell(2, ERROR_CODE)]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     assert [type(e) for e in events] == [
         CellStarted,
@@ -155,7 +162,9 @@ async def test_three_cell_fixture_prints_figures_then_stops_on_error(
 async def test_two_good_cells_end_done(tmp_path: Path) -> None:
     cells = [_cell(0, PRINT_CODE), _cell(1, "1 + 1")]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     assert events[-1] == CellRunEnd(outcome="done", detail=None)
     assert all(e.ok for e in _cell_events(events))
@@ -164,7 +173,9 @@ async def test_two_good_cells_end_done(tmp_path: Path) -> None:
 async def test_each_cell_is_announced_before_it_runs(tmp_path: Path) -> None:
     cells = [_cell(0, PRINT_CODE), _cell(1, "1 + 1")]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     assert [type(e) for e in events] == [
         CellStarted,
@@ -182,7 +193,9 @@ async def test_non_plotting_run_never_imports_pyplot(tmp_path: Path) -> None:
     probe = "import sys\nprint('matplotlib.pyplot' in sys.modules)"
     cells = [_cell(0, PRINT_CODE), _cell(1, probe)]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     cell1 = _cell_events(events)[1]
     stream = next(o for o in cell1.outputs if o["output_type"] == "stream")
@@ -192,7 +205,9 @@ async def test_non_plotting_run_never_imports_pyplot(tmp_path: Path) -> None:
 async def test_expression_cell_yields_execute_result(tmp_path: Path) -> None:
     cells = [_cell(0, "1 + 1")]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     cell0 = _cell_events(events)[0]
     execute_results = [o for o in cell0.outputs if o["output_type"] == "execute_result"]
@@ -200,32 +215,27 @@ async def test_expression_cell_yields_execute_result(tmp_path: Path) -> None:
     assert execute_results[0]["data"]["text/plain"] == "2"
 
 
-async def test_networks_are_available_in_user_namespace_keyed_by_path(
+async def test_a_cell_naming_networks_ends_not_ok_with_a_name_error(
     tmp_path: Path,
 ) -> None:
-    project = _project(
-        tmp_path,
-        networks=[
-            ProjectNetworkInfo(
-                path="results/base.record",
-                name="base",
-                record_path="/data/base.nc",
-            )
-        ],
-    )
-    cells = [_cell(0, "print(networks['results/base.record'])")]
+    cells = [_cell(0, "networks")]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=project)
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     cell0 = _cell_events(events)[0]
-    stream = next(o for o in cell0.outputs if o["output_type"] == "stream")
-    assert "/data/base.nc" in stream["text"]
+    assert not cell0.ok
+    error = next(o for o in cell0.outputs if o["output_type"] == "error")
+    assert error["ename"] == "NameError"
 
 
 async def test_run_stops_at_first_error(tmp_path: Path) -> None:
     cells = [_cell(0, ERROR_CODE), _cell(1, AFTER_ERROR_CODE)]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     cell_events = _cell_events(events)
     assert len(cell_events) == 1
@@ -242,7 +252,9 @@ async def test_raw_fd1_write_does_not_corrupt_the_ndjson_stream(
     raw_write_code = "import os\nos.write(1, b'partial')\n"
     cells = [_cell(0, raw_write_code), _cell(1, PRINT_CODE)]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     assert [type(e) for e in events] == [
         CellStarted,
@@ -271,7 +283,9 @@ async def test_subprocess_inheriting_fd1_does_not_corrupt_the_ndjson_stream(
     subprocess_code = "import subprocess\nsubprocess.run(['printf', 'partial'])\n"
     cells = [_cell(0, subprocess_code), _cell(1, PRINT_CODE)]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     assert [type(e) for e in events] == [
         CellStarted,
@@ -340,7 +354,9 @@ async def test_os_exit_zero_reports_error_not_done(tmp_path: Path) -> None:
     not read as `done`."""
     cells = [_cell(0, "import os\nos._exit(0)\n")]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     assert _cell_events(events) == []
     assert _end(events).outcome == "error"
@@ -350,7 +366,9 @@ async def test_syntax_error_cell_yields_clean_error_no_ansi(tmp_path: Path) -> N
     bad_code = "def f(:\n    pass\n"
     cells = [_cell(0, bad_code)]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     cell0 = _cell_events(events)[0]
     assert cell0.ok is False
@@ -374,7 +392,7 @@ async def test_history_disabled_creates_no_sqlite_file(
 
     report_ipython_dir_code = "import os\nprint(os.environ['IPYTHONDIR'])"
     events = await _collect(
-        LocalExecutor(),
+        LocalExecutor("pixi", WorkdirLocks()),
         cells=[_cell(0, PRINT_CODE), _cell(1, report_ipython_dir_code)],
         project=_project(workdir),
     )
@@ -409,7 +427,9 @@ async def test_execute_result_repr_is_not_formatted_twice(tmp_path: Path) -> Non
     )
     cells = [_cell(0, define_code), _cell(1, "print(R.calls)")]
 
-    events = await _collect(LocalExecutor(), cells=cells, project=_project(tmp_path))
+    events = await _collect(
+        LocalExecutor("pixi", WorkdirLocks()), cells=cells, project=_project(tmp_path)
+    )
 
     cell1 = _cell_events(events)[1]
     stream = next(o for o in cell1.outputs if o["output_type"] == "stream")
@@ -427,7 +447,10 @@ async def test_truncated_stderr_with_all_cells_ok_still_reports_done(
     cells = [_cell(0, code)]
 
     events = await _collect(
-        LocalExecutor(), cells=cells, project=_project(tmp_path), output_cap=10
+        LocalExecutor("pixi", WorkdirLocks()),
+        cells=cells,
+        project=_project(tmp_path),
+        output_cap=10,
     )
 
     assert _cell_events(events)[0].ok is True
@@ -445,7 +468,10 @@ async def test_truncated_stderr_with_missing_cell_reports_stderr_tail(
     cells = [_cell(0, code)]
 
     events = await _collect(
-        LocalExecutor(), cells=cells, project=_project(tmp_path), output_cap=10
+        LocalExecutor("pixi", WorkdirLocks()),
+        cells=cells,
+        project=_project(tmp_path),
+        output_cap=10,
     )
 
     assert _end(events).outcome == "error"
@@ -457,9 +483,6 @@ class _LineTruncatedExecutor:
     """A stub `Executor` whose stream ends immediately on a
     `line_truncated=True` `ExecResult`, standing in for a real per-line or
     backlog cap kill without needing an oversized line to trip it for real."""
-
-    async def run(self, *args: Any, **kwargs: Any) -> ExecResult:
-        raise NotImplementedError
 
     async def stream(self, *args: Any, **kwargs: Any) -> Any:
         yield ExecResult(
@@ -505,7 +528,7 @@ async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None
     cells = [_cell(0, write_pid_code), _cell(1, sleep_code)]
 
     gen = run_cells(
-        LocalExecutor(),
+        LocalExecutor("pixi", WorkdirLocks()),
         cells=cells,
         exec_config=_exec_config(report_run_timeout=60),
         project=_project(tmp_path),
@@ -550,40 +573,33 @@ async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None
     wait_for(_dead, timeout=10, message="child still alive after cancel")
 
 
-class _StageRecordingExecutor:
-    """Records what stream was handed and writes nothing anywhere."""
+class _RecordingExecutor:
+    """Records the `Call` its stream was handed and writes nothing anywhere."""
 
     def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
+        self.calls: list[Call] = []
 
-    async def run(self, *args: Any, **kwargs: Any) -> ExecResult:
-        raise NotImplementedError
-
-    async def stream(
-        self, argv: list[str], cwd: Path, *args: Any, **kwargs: Any
-    ) -> Any:
-        self.calls.append(
-            {"argv": argv, "cwd": cwd, "stage": dict(kwargs.get("stage") or {})}
-        )
+    async def stream(self, call: Call) -> Any:
+        self.calls.append(call)
         yield ExecResult(
             stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
         )
 
 
-async def test_cell_driver_and_input_are_staged_and_the_workdir_stays_untouched(
+async def test_cell_driver_runs_from_stdin_and_the_workdir_stays_untouched(
     tmp_path: Path,
 ) -> None:
-    """The driver source and the cells' JSON reach the run via `stage`; with
+    """The driver source with the cells' JSON reaches the run as `stdin`; with
     an executor that writes nothing, the workdir is unchanged afterwards."""
-    recorder = _StageRecordingExecutor()
+    recorder = _RecordingExecutor()
 
     await _collect(recorder, cells=[_cell(0, PRINT_CODE)], project=_project(tmp_path))
 
     [call] = recorder.calls
-    staged = call["stage"]
-    assert len(staged) == 2
-    assert all(rel.startswith(".pypsa-app/") for rel in staged)
-    contents = list(staged.values())
-    assert any("cells" in text for text in contents)  # the driver's input JSON
-    assert any("def " in text for text in contents)  # the driver source itself
+    assert call.argv[1:] == ["-"]
+    driver = call.stdin
+    assert driver is not None
+    assert "def " in driver  # the driver source itself
+    assert "@@CELLS_JSON@@" not in driver
+    assert "print(" in driver  # the cells' JSON is embedded in the driver
     assert list(tmp_path.rglob("*")) == []

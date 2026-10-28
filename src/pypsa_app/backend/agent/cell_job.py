@@ -11,20 +11,24 @@ import logging
 from typing import assert_never
 
 from pypsa_app.backend.agent.deps import JobRef, JobSignals, wait_for
+from pypsa_app.backend.services.reports.cell_events import (
+    CellResult,
+    CellRunEnd,
+    CellStarted,
+)
+from pypsa_app.backend.services.reports.cell_run import CellRunRequest, run_cells
 from pypsa_app.backend.services.reports.cell_runs import begin_cell_run
 from pypsa_app.backend.services.reports.run_sink import CellRunSink
 from pypsa_app.backend.settings import settings
+from runner.calls.runtime import CallSurface
 from runner.errors import ExecutorError
-from runner.percall.cell_events import CellResult, CellRunEnd, CellStarted
-from runner.percall.cell_run import CellRunRequest, run_cells
-from runner.percall.runtime import ExecRuntime
 
 logger = logging.getLogger(__name__)
 
 
 async def _forward(
     request: CellRunRequest,
-    runtime: ExecRuntime,
+    surface: CallSurface,
     sink: CellRunSink,
     gone: asyncio.Event,
 ) -> None:
@@ -33,12 +37,12 @@ async def _forward(
         async with asyncio.timeout(settings.report_run_job_timeout):
             async with contextlib.aclosing(
                 run_cells(
-                    runtime.executor(),
+                    surface.executor,
                     cells=request.cells,
                     exec_config=request.exec,
                     project=request.project,
                     policy=request.project.policy(
-                        workdir_readonly=request.project.live_run_id is not None
+                        workdir_readonly=request.workdir_readonly
                     ),
                 )
             ) as events:
@@ -62,15 +66,26 @@ async def _forward(
 
 
 async def run_cell_run(
-    job: JobRef, signals: JobSignals, *, runtime: ExecRuntime
+    job: JobRef,
+    signals: JobSignals,
+    *,
+    exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> None:
     """Claim and run the cell run of ``job.ref_id``, the `cell_run` kind's runner."""
     begun = await asyncio.to_thread(begin_cell_run, job.ref_id)
     if begun is None:
         return
     sink = CellRunSink(job.ref_id, begun.report_id)
+    if exec is None:
+        await sink.put_end(
+            CellRunEnd(
+                outcome="error", detail="Code execution is disabled on this instance."
+            )
+        )
+        await sink.finish("error")
+        return
     gone = asyncio.Event()
-    forward = asyncio.create_task(_forward(begun.request, runtime, sink, gone))
+    forward = asyncio.create_task(_forward(begun.request, exec, sink, gone))
     try:
         waited = await wait_for(forward, signals, gone)
         if waited == "gone":

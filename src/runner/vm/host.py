@@ -32,10 +32,11 @@ if TYPE_CHECKING:
 
     from microsandbox import MountConfig, SandboxHandle
 
+    from runner.calls.call import JobClass
     from runner.exechost.settings import VmSettings
     from runner.pixi import PixiLayout
     from runner.vm.image import PreparedImage
-    from runner.vm.spec import JobClass, VmSpec
+    from runner.vm.spec import VmSpec
 
 # One tag for the pixi guest tarball, whatever its own image name.
 GUEST_LOADED_TAG = "pypsa-app-vm:loaded"

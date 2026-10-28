@@ -1,34 +1,23 @@
-"""HTTP client for the exec host, implementing `JobSurface` and `Executor`.
-
-`RemoteRuntime` wraps it as an `ExecRuntime`.
-"""
+"""HTTP client for the exec host: a `JobSurface`, an `Executor` and an `EnvSurface`."""
 
 import json
-import logging
 from collections.abc import AsyncGenerator, Mapping
-from pathlib import Path
 from typing import Any
 
 import httpx
 from pydantic import ValidationError
 
+from runner.calls.call import Call, ExecResult
 from runner.control import Stream
-from runner.envstore import EnvRef, EnvSurface
+from runner.envstore import EnvRef
 from runner.errors import TransportError
 from runner.exechost.wire import (
     STREAM_NO_RESULT,
-    CallRequest,
     EnsureEnvRequest,
     ErrorBody,
-    WriteTextRequest,
     exception_for,
 )
 from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
-from runner.percall.executor import ExecResult, JobClass
-from runner.percall.policy import MountPolicy
-from runner.percall.runtime import Runtime, RuntimeHealth
-
-logger = logging.getLogger(__name__)
 
 # Job-surface calls answer at once; a stalled host must not wedge their callers.
 _JOB_TIMEOUT = httpx.Timeout(10.0, read=30.0)
@@ -162,55 +151,8 @@ class ExecHostClient:
         response = await self._request("GET", "/health")
         return HealthResponse.model_validate(response.json())
 
-    @staticmethod
-    def _call(
-        argv: list[str],
-        cwd: Path,
-        timeout: int,
-        output_cap: int,
-        job: JobClass,
-        stage: Mapping[str, str] | None,
-        policy: MountPolicy,
-    ) -> dict[str, Any]:
-        return CallRequest(
-            argv=argv,
-            cwd=str(cwd),
-            timeout=timeout,
-            output_cap=output_cap,
-            job=job,
-            stage=dict(stage) if stage is not None else None,
-            policy=policy,
-        ).model_dump(mode="json")
-
-    async def run(
-        self,
-        argv: list[str],
-        cwd: Path,
-        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
-        output_cap: int,
-        *,
-        job: JobClass = "tool",
-        stage: Mapping[str, str] | None = None,
-        policy: MountPolicy = MountPolicy(),
-    ) -> ExecResult:
-        body = self._call(argv, cwd, timeout, output_cap, job, stage, policy)
-        response = await self._request(
-            "POST", "/calls/run", json=body, limits=_CALL_TIMEOUT
-        )
-        return ExecResult.model_validate(response.json())
-
-    async def stream(
-        self,
-        argv: list[str],
-        cwd: Path,
-        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
-        output_cap: int,
-        *,
-        job: JobClass = "tool",
-        stage: Mapping[str, str] | None = None,
-        policy: MountPolicy = MountPolicy(),
-    ) -> AsyncGenerator[str | ExecResult]:
-        body = self._call(argv, cwd, timeout, output_cap, job, stage, policy)
+    async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
+        body = call.model_dump(mode="json")
         try:
             async with self._http.stream(
                 "POST", "/calls/stream", json=body, timeout=_CALL_TIMEOUT
@@ -232,54 +174,9 @@ class ExecHostClient:
             raise TransportError(msg) from exc
         raise TransportError(STREAM_NO_RESULT)
 
-    async def write_text(
-        self,
-        path: str,
-        content: str,
-        cwd: Path,
-        *,
-        policy: MountPolicy = MountPolicy(),
-    ) -> None:
-        body = WriteTextRequest(
-            path=path, content=content, cwd=str(cwd), policy=policy
-        ).model_dump(mode="json")
-        await self._request(
-            "POST", "/calls/write-text", json=body, limits=_CALL_TIMEOUT
-        )
-
     async def ensure_env(self, workdir: str) -> EnvRef:
         body = EnsureEnvRequest(workdir=workdir).model_dump(mode="json")
         response = await self._request(
             "POST", "/envs/ensure", json=body, limits=_CALL_TIMEOUT
         )
         return EnvRef.model_validate(response.json())
-
-
-class RemoteRuntime:
-    """An `ExecRuntime` whose executor is an `ExecHostClient`."""
-
-    name: Runtime = "exec-host"
-    exec_allowed = True
-
-    def __init__(self, client: ExecHostClient) -> None:
-        self._client = client
-
-    async def start(self) -> None:
-        try:
-            await self._client.start()
-        except TransportError:
-            logger.warning("exec host not reachable yet", exc_info=True)
-
-    async def stop(self) -> None:
-        await self._client.stop()
-
-    def health(self) -> RuntimeHealth:
-        return RuntimeHealth(
-            runtime="exec-host", image_digest=self._client.image_digest
-        )
-
-    def executor(self) -> ExecHostClient:
-        return self._client
-
-    def envs(self) -> EnvSurface:
-        return self._client

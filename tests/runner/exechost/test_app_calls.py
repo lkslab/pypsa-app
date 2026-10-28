@@ -28,7 +28,7 @@ from tests.runner.exechost.helpers import (
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
-    from runner.percall.executor import ExecResult
+    from runner.calls.call import ExecResult
 
 
 @pytest.fixture
@@ -40,15 +40,6 @@ def project(tmp_path: Path) -> Path:
 
 def _body(cwd: Path | str, argv: list[str]) -> dict[str, Any]:
     return {"argv": argv, "cwd": str(cwd), "timeout": 10, "output_cap": 10_000}
-
-
-async def test_run_echoes_stdout(tmp_path: Path, project: Path) -> None:
-    async with client(projects_root=tmp_path) as http:
-        response = await http.post("/calls/run", json=_body(project, ["echo", "hi"]))
-
-    assert response.status_code == 200
-    assert response.json()["stdout"] == "hi\n"
-    assert response.json()["exit_code"] == 0
 
 
 async def test_stream_yields_lines_then_one_result(
@@ -68,51 +59,18 @@ async def test_stream_yields_lines_then_one_result(
     assert items[-1]["result"]["exit_code"] == 0
 
 
-async def test_write_text_under_readonly_policy_is_403(
-    tmp_path: Path, project: Path
-) -> None:
-    async with client(projects_root=tmp_path) as http:
-        response = await http.post(
-            "/calls/write-text",
-            json={
-                "path": "notes.txt",
-                "content": "x",
-                "cwd": str(project),
-                "policy": {"workdir_readonly": True},
-            },
-        )
-
-    assert response.status_code == 403
-    assert response.json()["error"] == "WriteRefusedError"
-    assert not (project / "notes.txt").exists()
-
-
-async def test_write_text_writes_and_is_204(tmp_path: Path, project: Path) -> None:
-    async with client(projects_root=tmp_path) as http:
-        response = await http.post(
-            "/calls/write-text",
-            json={"path": "notes.txt", "content": "x", "cwd": str(project)},
-        )
-
-    assert response.status_code == 204
-    assert (project / "notes.txt").read_text() == "x"
-
-
-async def test_readonly_run_is_403_workdir_readonly(
+async def test_readonly_stream_is_403_workdir_readonly(
     tmp_path: Path, project: Path
 ) -> None:
     body = _body(project, ["true"]) | {"policy": {"workdir_readonly": True}}
     async with client(projects_root=tmp_path) as http:
-        response = await http.post("/calls/run", json=body)
+        response = await http.post("/calls/stream", json=body)
 
     assert response.status_code == 403
     assert response.json()["error"] == "WorkdirReadonlyError"
 
 
 class _BusyExecutor:
-    async def run(self, *args: object, **kwargs: object) -> ExecResult:
-        raise VmBusyError("no slot")
-
     async def stream(
         self, *args: object, **kwargs: object
     ) -> AsyncGenerator[str | ExecResult]:
@@ -121,36 +79,37 @@ class _BusyExecutor:
 
 
 class _HangingExecutor:
-    """`run` never finishes, and records its own cancellation."""
+    """`stream` never yields, and records its own cancellation."""
 
     def __init__(self) -> None:
         self.started = asyncio.Event()
         self.cancelled = asyncio.Event()
 
-    async def run(self, *args: object, **kwargs: object) -> ExecResult:
+    async def stream(
+        self, *args: object, **kwargs: object
+    ) -> AsyncGenerator[str | ExecResult]:
         self.started.set()
         try:
             await asyncio.sleep(60)
         except asyncio.CancelledError:
             self.cancelled.set()
             raise
-        raise AssertionError
+        yield ""
 
 
-async def test_busy_run_and_stream_are_503(tmp_path: Path, project: Path) -> None:
+async def test_busy_stream_is_503(tmp_path: Path, project: Path) -> None:
     async with client(
         runtime=ExecutorRuntime(_BusyExecutor()), projects_root=tmp_path
     ) as http:
-        run = await http.post("/calls/run", json=_body(project, ["true"]))
         stream = await http.post("/calls/stream", json=_body(project, ["true"]))
 
-    assert run.status_code == 503
-    assert run.json() == {"error": "VmBusyError", "detail": "no slot"}
     assert stream.status_code == 503
-    assert stream.json()["error"] == "VmBusyError"
+    assert stream.json() == {"error": "VmBusyError", "detail": "no slot"}
 
 
-async def test_disconnect_cancels_the_run_task(tmp_path: Path, project: Path) -> None:
+async def test_disconnect_cancels_the_stream_task(
+    tmp_path: Path, project: Path
+) -> None:
     executor = _HangingExecutor()
     app = create_app(
         settings(tmp_path), shell=backend(), runtime=ExecutorRuntime(executor)
@@ -172,8 +131,8 @@ async def test_disconnect_cancels_the_run_task(tmp_path: Path, project: Path) ->
         "http_version": "1.1",
         "method": "POST",
         "scheme": "http",
-        "path": "/calls/run",
-        "raw_path": b"/calls/run",
+        "path": "/calls/stream",
+        "raw_path": b"/calls/stream",
         "query_string": b"",
         "root_path": "",
         "headers": [
@@ -243,7 +202,7 @@ async def test_mapped_server_error_is_logged_at_warning(
         runtime=ExecutorRuntime(_BusyExecutor()), projects_root=tmp_path
     ) as http:
         with caplog.at_level(logging.WARNING, logger="runner.exechost.app"):
-            await http.post("/calls/run", json=_body(project, ["true"]))
+            await http.post("/calls/stream", json=_body(project, ["true"]))
 
     assert any(
         r.levelno == logging.WARNING and "VmBusyError" in r.getMessage()
@@ -275,17 +234,28 @@ async def test_teardown_failure_after_disconnect_is_logged(
     assert any("teardown" in r.getMessage() for r in caplog.records)
 
 
-@pytest.mark.parametrize("route", ["/calls/run", "/calls/stream"])
-async def test_install_job_class_is_reserved_for_the_env_store(
-    route: str, tmp_path: Path, project: Path
+@pytest.mark.parametrize("job", ["install", "run"])
+async def test_install_and_run_job_classes_are_reserved_for_the_exec_host(
+    job: str, tmp_path: Path, project: Path
 ) -> None:
     async with client(projects_root=tmp_path) as http:
         response = await http.post(
-            route, json={**_body(project, ["echo", "hi"]), "job": "install"}
+            "/calls/stream", json={**_body(project, ["echo", "hi"]), "job": job}
         )
 
     assert response.status_code == 400
     assert "reserved" in response.json()["detail"]
+
+
+async def test_stream_feeds_stdin_to_the_command(tmp_path: Path, project: Path) -> None:
+    async with client(projects_root=tmp_path) as http:
+        response = await http.post(
+            "/calls/stream", json={**_body(project, ["cat"]), "stdin": "piped"}
+        )
+
+    items = [json.loads(line) for line in response.text.splitlines()]
+    assert items[0] == {"line": "piped"}
+    assert items[-1]["result"]["exit_code"] == 0
 
 
 async def test_ensure_env_installs_into_the_store(tmp_path: Path) -> None:

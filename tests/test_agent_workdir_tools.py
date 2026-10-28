@@ -9,10 +9,10 @@ import pytest
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
+import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import boot
-from pypsa_app.backend.agent import calls, exec_tools, tools
+from pypsa_app.backend.agent import calls, tools
 from pypsa_app.backend.agent.calls import workflow_not_ready
-from pypsa_app.backend.agent.project_dir import LiveRun
 from pypsa_app.backend.agent.tools import TurnDeps
 from pypsa_app.backend.errors import (
     ConflictError,
@@ -21,8 +21,9 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.models import User, UserStatus
+from pypsa_app.backend.models import Project, ProjectRole, RunStatus, User, UserStatus
 from pypsa_app.backend.schemas.agent import MonitorResponse
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import (
@@ -39,11 +40,12 @@ from pypsa_app.backend.services.agent.results import (
     AgentWorkflowClonedResponse,
 )
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
-from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
-from runner.errors import EnvInstallError, VmBusyError, WriteRefusedError
-from runner.percall.executor import ExecResult, LocalExecutor
-from runner.percall.models import ExecConfig
-from runner.percall.policy import MountPolicy
+from pypsa_app.backend.workdir import tree
+from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, project_dir
+from runner.calls.call import Call, ExecResult
+from runner.calls.executor import LocalExecutor
+from runner.calls.locks import WorkdirLocks
+from runner.errors import EnvInstallError, VmBusyError
 from tests.helpers.agent import (
     MANIFEST,
     FakeEnvs,
@@ -52,6 +54,8 @@ from tests.helpers.agent import (
     tool_names,
 )
 from tests.helpers.agent_services import Stub, stub_service
+from tests.helpers.users import add_member, add_project, add_user
+from tests.helpers.workdir import add_live_run, materialize
 from tests.runner.fakes import write_fake_pixi
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -123,22 +127,34 @@ def exec_config() -> ExecConfig:
 
 
 @pytest.fixture
-def project(tmp_path: Path) -> ProjectDirInfo:
-    # The agent works in place, so the project directory already exists on disk.
-    workdir = tmp_path / "projects" / PROJECT_ID
-    workdir.mkdir(parents=True)
+def project_row(engine_db, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+    row = add_project(engine_db, add_user(engine_db))
+    row.workflow_sha = "a" * 40
+    engine_db.commit()
+    materialize(row)
+    return row
+
+
+@pytest.fixture
+def project(project_row: Project) -> ProjectDirInfo:
     return ProjectDirInfo(
-        project_id=PROJECT_ID, workflow_url="http://repo", workdir=str(workdir)
+        project_id=str(project_row.id), workdir=str(project_dir(project_row))
     )
 
 
 @pytest.fixture
-def deps(engine_db, exec_config: ExecConfig, project: ProjectDirInfo) -> TurnDeps:
+def deps(
+    engine_db, exec_config: ExecConfig, project: ProjectDirInfo, project_row: Project
+) -> TurnDeps:
+    user = engine_db.get(User, project_row.members[0].user_id)
     return deps_for(
         engine_db,
+        user=user,
+        project_row=project_row,
         exec_config=exec_config,
         project=project,
-        executor=LocalExecutor(),
+        executor=LocalExecutor("pixi", WorkdirLocks()),
         envs=FakeEnvs(),
     )
 
@@ -154,7 +170,10 @@ def _missing_project_deps(db, exec_config: ExecConfig, tmp_path: Path) -> TurnDe
         workdir=str(tmp_path / "projects" / "missing"),
     )
     return deps_for(
-        db, exec_config=exec_config, project=missing, executor=LocalExecutor()
+        db,
+        exec_config=exec_config,
+        project=missing,
+        executor=LocalExecutor("pixi", WorkdirLocks()),
     )
 
 
@@ -283,26 +302,21 @@ async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
     assert list(path.glob("*.py")) == []
 
 
-async def test_run_python_stages_the_script_through_the_executor(
+async def test_run_python_passes_the_script_as_stdin_and_leaves_no_stage_file(
     deps: TurnDeps,
 ) -> None:
     """The agent process never writes the temp script into the project tree.
-    The executor gets it via `stage`, keyed under `.pypsa-app`."""
+    The executor gets it as the call's `stdin` to `python -`."""
     rec = RecordingExecutor()
     deps.executor = rec
 
     await tools.run_python_impl(deps, "print(1)")
 
     [call] = rec.calls
-    [(rel, staged)] = call["stage"].items()
-    assert rel.startswith(".pypsa-app/")
-    assert rel.endswith(".py")
-    assert staged == "print(1)"
-    assert call["argv"] == [
-        deps.exec_config.python,
-        str(_project_path(deps) / rel),
-    ]
-    assert list(_project_path(deps).rglob("*")) == []
+    assert call["stdin"] == "print(1)"
+    assert call["argv"] == [deps.exec_config.python, "-"]
+    assert [p for p in _project_path(deps).rglob("*") if ".git" not in p.parts] == []
+    assert list(_project_path(deps).rglob(".stage-*")) == []
 
 
 async def test_run_python_runs_as_the_tool_job_class(deps: TurnDeps) -> None:
@@ -375,39 +389,77 @@ async def test_file_tools_reject_symlink_escape(deps: TurnDeps, tmp_path: Path) 
 
 
 @pytest.mark.parametrize(
-    "dot_path", [".git/config", ".pypsa-app/project.json", "config/.hidden"]
+    "dot_path",
+    [".git/hooks/x", ".pypsa-app/x", "config/.hidden", "../x"],
 )
-async def test_write_tools_refuse_dot_prefixed_paths(
+async def test_write_tools_refuse_hidden_and_escaping_paths(
     deps: TurnDeps, dot_path: str
 ) -> None:
-    target = _project_path(deps) / dot_path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("original")
-
-    with pytest.raises(ModelRetry, match="dot-prefixed"):
+    with pytest.raises(ModelRetry):
         await tools.write_file_impl(deps, dot_path, "planted")
-    with pytest.raises(ModelRetry, match="dot-prefixed"):
+    with pytest.raises(ModelRetry):
         await tools.edit_file_impl(deps, dot_path, "original", "planted")
-    assert target.read_text() == "original"
+    assert not (_project_path(deps) / ".git" / "hooks" / "x").exists()
+    assert not (_project_path(deps) / ".pypsa-app" / "x").exists()
+
+
+@pytest.mark.parametrize("hidden", [".gitignore", ".git/hooks/x", "a/.b/c"])
+async def test_write_tools_say_a_dot_path_is_hidden_not_missing(
+    deps: TurnDeps, hidden: str
+) -> None:
+    with pytest.raises(ModelRetry, match="hidden and not writable"):
+        await tools.write_file_impl(deps, hidden, "x")
+    with pytest.raises(ModelRetry, match="hidden and not writable"):
+        await tools.edit_file_impl(deps, hidden, "a", "b")
+
+
+async def test_write_tools_return_the_workflow_not_ready_guidance(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def not_ready(_deps: TurnDeps) -> dict[str, str]:
+        return {"error": "clone in progress, wait"}
+
+    monkeypatch.setattr(tools.calls, "workflow_not_ready", not_ready)
+    monkeypatch.setattr(tree, "has_workflow", lambda _project: False)
+
+    with pytest.raises(ModelRetry, match="clone in progress, wait"):
+        await tools.write_file_impl(deps, "a.txt", "x")
+
+
+async def test_read_file_on_a_directory_is_a_retry_not_an_error_log(
+    deps: TurnDeps, caplog: pytest.LogCaptureFixture
+) -> None:
+    (_project_path(deps) / "results").mkdir()
+
+    with pytest.raises(ModelRetry, match="not a regular file"):
+        await tools.read_file_impl(deps, "results")
+
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+
+async def test_edit_file_on_a_non_utf8_file_is_retryable(deps: TurnDeps) -> None:
+    (_project_path(deps) / "data.csv").write_bytes(b"\xff\xfe,1\n")
+
+    with pytest.raises(ModelRetry, match="not UTF-8 text"):
+        await tools.edit_file_impl(deps, "data.csv", "a", "b")
 
 
 async def test_write_tools_refuse_a_symlink_into_git(deps: TurnDeps) -> None:
     path = _project_path(deps)
     git_config = path / ".git" / "config"
-    git_config.parent.mkdir()
     git_config.write_text("[core]\n")
     (path / "settings.yaml").symlink_to(git_config)
     (path / "cfg").symlink_to(path / ".git")
 
     for link_path in ("settings.yaml", "cfg/config"):
-        with pytest.raises(ModelRetry, match="dot-prefixed"):
+        with pytest.raises(ModelRetry):
             await tools.write_file_impl(deps, link_path, "planted")
-        with pytest.raises(ModelRetry, match="dot-prefixed"):
+        with pytest.raises(ModelRetry):
             await tools.edit_file_impl(deps, link_path, "[core]", "planted")
     assert git_config.read_text() == "[core]\n"
 
 
-async def test_write_tools_follow_a_visible_symlink_to_its_target(
+async def test_write_tools_replace_a_visible_symlink_not_its_target(
     deps: TurnDeps,
 ) -> None:
     path = _project_path(deps)
@@ -415,19 +467,13 @@ async def test_write_tools_follow_a_visible_symlink_to_its_target(
     (path / "alias.yaml").symlink_to(path / "real.yaml")
 
     await tools.write_file_impl(deps, "alias.yaml", "new value")
-    await tools.edit_file_impl(deps, "alias.yaml", "new", "edited")
 
-    assert (path / "alias.yaml").is_symlink()
-    assert (path / "real.yaml").read_text() == "edited value"
-
-
-async def test_write_file_accepts_a_dotdot_that_stays_visible(deps: TurnDeps) -> None:
-    await tools.write_file_impl(deps, "config/../note.txt", "ok")
-
-    assert (_project_path(deps) / "note.txt").read_text() == "ok"
+    assert not (path / "alias.yaml").is_symlink()
+    assert (path / "alias.yaml").read_text() == "new value"
+    assert (path / "real.yaml").read_text() == "original"
 
 
-async def test_write_file_nests_and_read_file_still_reads_dot_paths(
+async def test_write_file_nests_and_read_file_refuses_dot_paths(
     deps: TurnDeps,
 ) -> None:
     path = _project_path(deps)
@@ -437,27 +483,34 @@ async def test_write_file_nests_and_read_file_still_reads_dot_paths(
     await tools.write_file_impl(deps, "config/sub/file.yaml", "a: 1")
 
     assert (path / "config/sub/file.yaml").read_text() == "a: 1"
-    assert await tools.read_file_impl(deps, ".snakemake/log/run.log") == "hello"
+    with pytest.raises(ModelRetry):
+        await tools.read_file_impl(deps, ".snakemake/log/run.log")
 
 
-async def test_read_file_refuses_the_app_control_dir(deps: TurnDeps) -> None:
-    path = _project_path(deps)
-    (path / ".pypsa-app").mkdir()
-    (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
-
-    with pytest.raises(ModelRetry, match=r"\.pypsa-app"):
-        await tools.read_file_impl(deps, ".pypsa-app/project.json")
-
-
-async def test_read_file_refuses_the_app_control_dir_in_any_case(
-    deps: TurnDeps,
+@pytest.mark.parametrize(
+    "hidden", [".pypsa-app/project.json", ".PYPSA-APP/project.json"]
+)
+async def test_read_file_refuses_the_app_control_dir(
+    deps: TurnDeps, hidden: str
 ) -> None:
     path = _project_path(deps)
     (path / ".pypsa-app").mkdir()
     (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
 
-    with pytest.raises(ModelRetry, match=r"app-internal"):
-        await tools.read_file_impl(deps, ".PYPSA-APP/project.json")
+    with pytest.raises(ModelRetry):
+        await tools.read_file_impl(deps, hidden)
+
+
+async def test_a_viewer_cannot_write(
+    engine_db, deps: TurnDeps, project_row: Project
+) -> None:
+    viewer = add_user(engine_db)
+    add_member(engine_db, project_row, viewer, ProjectRole.VIEWER)
+    deps.user_id = viewer.id
+
+    with pytest.raises(ModelRetry):
+        await tools.write_file_impl(deps, "a.txt", "x")
+    assert not (_project_path(deps) / "a.txt").exists()
 
 
 PIXI_PREFIX = ["pixi", "run", "--manifest-path", MANIFEST, "--no-install"]
@@ -471,30 +524,21 @@ class RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    async def run(
-        self,
-        argv,
-        cwd,
-        timeout,  # noqa: ASYNC109 matches the Executor protocol
-        output_cap,
-        *,
-        job="tool",
-        stage=None,
-        policy=MountPolicy(),
-    ):
+    async def stream(self, call: Call):
         self.calls.append(
             {
-                "argv": argv,
-                "cwd": cwd,
-                "timeout": timeout,
-                "output_cap": output_cap,
-                "job": job,
-                "stage": dict(stage or {}),
-                "workdir_readonly": policy.workdir_readonly,
+                "argv": call.argv,
+                "cwd": call.cwd,
+                "timeout": call.timeout,
+                "output_cap": call.output_cap,
+                "job": call.job,
+                "stdin": call.stdin,
+                "workdir_readonly": call.policy.workdir_readonly,
             }
         )
-        return ExecResult(
-            stdout="dry run", stderr="", exit_code=0, truncated=False, timed_out=False
+        yield "dry run"
+        yield ExecResult(
+            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
         )
 
 
@@ -503,18 +547,9 @@ class BusyExecutor:
 
     pixi = "pixi"
 
-    async def run(
-        self,
-        argv,
-        cwd,
-        timeout,  # noqa: ASYNC109 matches the Executor protocol
-        output_cap,
-        *,
-        job="tool",
-        stage=None,
-        policy=None,
-    ):
+    async def stream(self, call: Call):
         raise VmBusyError("no VM slot available, try again shortly")
+        yield
 
 
 async def test_run_shell_idle_passes_a_writable_workdir(deps: TurnDeps) -> None:
@@ -677,7 +712,7 @@ async def test_snakemake_dry_run_names_a_pixi_it_cannot_start(
     assert result["stderr"].startswith("could not start pixi")
 
 
-async def test_local_runtime_dry_runs_with_the_configured_pixi(
+async def test_local_exec_dry_runs_with_the_configured_pixi(
     deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
@@ -691,9 +726,10 @@ async def test_local_runtime_dry_runs_with_the_configured_pixi(
     workdir = _project_path(deps)
     (workdir / "pixi.lock").write_text("version: 6\n")
     (workdir / "pixi.toml").write_text("[project]\nname = 'x'\n")
-    runtime = boot._local_runtime()
-    deps.executor = runtime.executor()
-    deps.envs = runtime.envs()
+    surface = boot._local_exec()
+    assert surface is not None
+    deps.executor = surface.executor
+    deps.envs = surface.envs
 
     result = await tools.snakemake_impl(deps)
 
@@ -1483,7 +1519,7 @@ async def test_edit_file_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
 
 
 async def test_edit_file_unreadable_is_retryable(deps: TurnDeps) -> None:
-    with pytest.raises(ModelRetry, match="Could not read"):
+    with pytest.raises(ModelRetry):
         await tools.edit_file_impl(deps, "absent.txt", "a", "b")
 
 
@@ -1556,6 +1592,15 @@ async def test_clone_workflow_visible_without_exec_config(deps: TurnDeps) -> Non
 
 async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
     deps.exec_config = None
+
+    names = await tool_names(deps)
+
+    assert names & EXEC_TOOLS == set()
+    assert {"list_networks", "save_report"} <= names
+
+
+async def test_exec_tools_hidden_without_executor(deps: TurnDeps) -> None:
+    deps.executor = None
 
     names = await tool_names(deps)
 
@@ -1637,68 +1682,6 @@ async def test_tools_require_a_project(deps: TurnDeps) -> None:
             await call
 
 
-class WriteRecordingExecutor:
-    """Records write_text calls and writes nothing anywhere."""
-
-    def __init__(self) -> None:
-        self.writes: list[tuple[str, str, Path]] = []
-        self.policies: list[MountPolicy] = []
-
-    async def write_text(
-        self, path: str, content: str, cwd: Path, *, policy: MountPolicy = MountPolicy()
-    ) -> None:
-        self.writes.append((path, content, cwd))
-        self.policies.append(policy)
-
-
-class RefusingWriteExecutor:
-    """Refuses every write, the shape a read-only VM mount produces."""
-
-    async def write_text(
-        self, path: str, content: str, cwd: Path, *, policy: MountPolicy = MountPolicy()
-    ) -> None:
-        msg = f"The write to {path!r} was refused inside the VM"
-        raise WriteRefusedError(msg)
-
-
-async def test_write_file_hands_the_write_to_the_executor(deps: TurnDeps) -> None:
-    """The tool never opens the host path itself. What lands on disk is the
-    executor backing's business (under the microVM, the mount table's)."""
-    recorder = WriteRecordingExecutor()
-    deps.executor = recorder
-
-    result = await tools.write_file_impl(deps, "sub/note.txt", "héllo")
-
-    root = _project_path(deps)
-    assert recorder.writes == [("sub/note.txt", "héllo", root)]
-    assert not (root / "sub").exists()
-    assert result == {"path": "sub/note.txt", "bytes_written": len("héllo".encode())}
-
-
-async def test_edit_file_reads_in_process_and_writes_through_the_executor(
-    deps: TurnDeps,
-) -> None:
-    root = _project_path(deps)
-    (root / "note.txt").write_text("alpha beta gamma")
-    recorder = WriteRecordingExecutor()
-    deps.executor = recorder
-
-    result = await tools.edit_file_impl(deps, "note.txt", "beta", "delta")
-
-    assert result == {"path": "note.txt", "replacements": 1}
-    assert recorder.writes == [("note.txt", "alpha delta gamma", root)]
-    assert (root / "note.txt").read_text() == "alpha beta gamma"
-
-
-async def test_write_refused_by_the_vm_surfaces_as_model_retry(
-    deps: TurnDeps,
-) -> None:
-    deps.executor = RefusingWriteExecutor()
-
-    with pytest.raises(ModelRetry, match=r"'results/a\.txt'"):
-        await tools.write_file_impl(deps, "results/a.txt", "x")
-
-
 async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
     deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1709,7 +1692,7 @@ async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
     root = _project_path(deps)
     (root / "data.txt").symlink_to(outside)
     # simulate the race: the path check saw a regular file at this path
-    monkeypatch.setattr(exec_tools, "_safe_read_path", lambda _root, p: root / p)
+    monkeypatch.setattr(tree, "resolve_visible", lambda _project, p, **_: root / p)
 
     with pytest.raises(ModelRetry, match="Could not read"):
         await tools.read_file_impl(deps, "data.txt")
@@ -1759,35 +1742,19 @@ async def test_cancel_run_refusal_comes_back_as_an_error(
 
 @pytest.mark.parametrize("tool", ["write_file", "edit_file"])
 async def test_file_writes_refuse_while_a_run_is_live(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, tool: str
+    engine_db, deps: TurnDeps, project_row: Project, tool: str
 ) -> None:
-    _live_run(monkeypatch, cancellable=True)
+    run = add_live_run(engine_db, project_row, RunStatus.RUNNING)
     (_project_path(deps) / "a.txt").write_text("old")
-    executor = RecordingWriteExecutor()
-    deps.executor = executor
 
     if tool == "write_file":
         result = await tools.write_file_impl(deps, "a.txt", "new")
     else:
         result = await tools.edit_file_impl(deps, "a.txt", "old", "new")
 
-    assert LIVE_ID in result["error"]
-    assert "RUNNING" in result["error"]
-    assert f"cancel_run({LIVE_ID})" in result["error"]
-    assert executor.writes == []
+    assert str(run.id) in result["error"]
+    assert f"cancel_run({run.id})" in result["error"]
     assert (_project_path(deps) / "a.txt").read_text() == "old"
-
-
-async def test_live_run_refusal_differs_when_not_cancellable(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _live_run(monkeypatch, cancellable=False)
-
-    result = await tools.write_file_impl(deps, "a.txt", "new")
-
-    assert LIVE_ID in result["error"]
-    assert "cancel_run" not in result["error"]
-    assert "cannot cancel it" in result["error"]
 
 
 async def test_idle_writes_go_through(deps: TurnDeps) -> None:
@@ -1795,40 +1762,6 @@ async def test_idle_writes_go_through(deps: TurnDeps) -> None:
 
     assert result["bytes_written"] == 3
     assert (_project_path(deps) / "a.txt").read_text() == "new"
-
-
-@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
-async def test_a_live_run_lookup_failure_fails_the_write(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, tool: str
-) -> None:
-    stub_service(
-        monkeypatch,
-        turn_actions,
-        "session_live_run",
-        raises=UnavailableError("boom"),
-    )
-    (_project_path(deps) / "a.txt").write_text("old")
-
-    call = (
-        tools.write_file_impl(deps, "a.txt", "new")
-        if tool == "write_file"
-        else tools.edit_file_impl(deps, "a.txt", "old", "new")
-    )
-    result = await call
-    assert "error" in result
-    assert (_project_path(deps) / "a.txt").read_text() == "old"
-
-
-class RecordingWriteExecutor:
-    """Records write_text calls without touching disk."""
-
-    def __init__(self) -> None:
-        self.writes: list[tuple[str, str]] = []
-
-    async def write_text(
-        self, rel: str, content: str, root: Path, *, policy: MountPolicy = MountPolicy()
-    ) -> None:
-        self.writes.append((rel, content))
 
 
 async def test_clone_workflow_forwards_an_arbitrary_model_id(
@@ -1841,31 +1774,3 @@ async def test_clone_workflow_forwards_an_arbitrary_model_id(
     await tools.clone_workflow_impl(deps, model="pypsa-brand-new")
 
     assert clone.kwargs == {"workflow": "pypsa-brand-new", "ref": None}
-
-
-async def test_write_through_executor_passes_the_live_run_policy(
-    deps: TurnDeps,
-) -> None:
-    recorder = WriteRecordingExecutor()
-    deps.executor = recorder
-    root = _project_path(deps)
-    live = LiveRun(LIVE_ID, "RUNNING", "base", cancellable=True)
-
-    await exec_tools._write_through_executor(deps, root, root / "a.txt", "x", live)
-
-    assert [p.workdir_readonly for p in recorder.policies] == [True]
-
-
-@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
-async def test_a_write_looks_the_live_run_up_once(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, tool: str
-) -> None:
-    lookup = _live_run(monkeypatch, cancellable=None)
-    (_project_path(deps) / "a.txt").write_text("old")
-
-    if tool == "write_file":
-        await tools.write_file_impl(deps, "a.txt", "new")
-    else:
-        await tools.edit_file_impl(deps, "a.txt", "old", "new")
-
-    assert len(lookup.calls) == 1

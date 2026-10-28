@@ -43,8 +43,10 @@ from pypsa_app.backend.services.agent.turn_open import (
 from pypsa_app.backend.services.agent.turn_sink import NewPart
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.workdir.paths import create_session_dir
-from runner.envstore import EnvRef
-from runner.percall.executor import Executor, LocalExecutor
+from runner.calls.executor import Executor, LocalExecutor
+from runner.calls.locks import WorkdirLocks
+from runner.calls.runtime import CallSurface
+from runner.envstore import DisabledEnvs, EnvRef
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_project, add_user
 
@@ -97,8 +99,9 @@ async def collect_events(
     """Every wire event and signal the turn yields, run over a local executor."""
     deps = turn_deps(
         turn,
-        executor=executor or LocalExecutor(),
-        envs=envs,
+        CallSurface(
+            executor or LocalExecutor("pixi", WorkdirLocks()), envs or DisabledEnvs()
+        ),
     )
     return [event async for event in turn_events(turn, deps)]
 
@@ -111,6 +114,11 @@ def of[T](events: Sequence[object], kind: type[T]) -> list[T]:
 def tool_calls(events: Sequence[object]) -> list[ToolCallPart]:
     """The tool-call parts the events add, in order."""
     return [e.part for e in of(events, NewPart) if isinstance(e.part, ToolCallPart)]
+
+
+def local_executor() -> Executor:
+    """A local executor, for deps whose tools only need one to be shown."""
+    return LocalExecutor("pixi", WorkdirLocks())
 
 
 def bare_deps(**fields: Any) -> TurnDeps:

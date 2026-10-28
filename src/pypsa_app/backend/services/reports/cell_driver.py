@@ -1,24 +1,11 @@
 """Self-contained IPython cell driver for report cell execution.
 
-Stdlib + IPython + optional matplotlib only, no app imports: this script
-ships as VM-runnable code, driven by `runner.percall.cell_run.run_cells` through
-the generic `stream_script` seam, never imported by the app itself.
+Stdlib, IPython and optional matplotlib only, no app imports. `cell_run.run_cells`
+replaces the `CELLS_JSON` line and runs it through `stream_script`.
 
-Reads a JSON payload from argv[1]: `{"cells": [{"index", "hash", "code"}, ...],
-"networks": {path: record_path}}`. Runs each cell in one persistent
-`InteractiveShell`, writing `{"event": "started", "index", "hash"}` to stdout
-before each cell and one NDJSON line per finished cell after it:
-`{"index", "hash", "ok", "outputs": [<Jupyter output objects>]}`. Stops after
-the first cell whose `ok` is false. Always exits 0: a cell's own failure is
-reported in its line, not the process exit code.
-
-The NDJSON stream owns fd 1: at startup the driver dups the original fd 1
-aside as `protocol_fd` and points fd 1 at fd 2, so anything a cell writes
-straight to the raw file descriptor (a subprocess it launches, a C
-extension, `os.write(1, ...)`) lands in the stderr tail instead of splicing
-raw bytes into the middle of an NDJSON line. `capture_output` only swaps the
-Python-level `sys.stdout`/`sys.stderr` objects, so a cell's `print()` is
-unaffected by the dup2 - it's still captured as that cell's `stream` output.
+Each cell runs in one persistent `InteractiveShell`, with a `started` NDJSON line
+before it and a result line after. Stops after the first failed cell and always
+exits 0.
 """
 
 import atexit
@@ -30,18 +17,12 @@ import shutil
 import sys
 import tempfile
 import traceback
-from pathlib import Path
 from typing import Any, cast
 
-# Must run before IPython (or matplotlib) pulls in a GUI backend that needs a
-# display this headless driver never has.
+# set before a GUI backend can be picked, there is no display
 os.environ.setdefault("MPLBACKEND", "Agg")
 
-# IPython otherwise creates $HOME/.ipython/profile_default itself the moment
-# a shell is instantiated - shared and writable across every user under
-# `unsafe-process`. Pointing IPYTHONDIR at a throwaway per-run directory
-# before IPython is imported keeps that write off the invoking user's real
-# home entirely, the same rationale as disabling history in `_build_shell`.
+# keeps IPython's profile write off the real $HOME
 os.environ["IPYTHONDIR"] = tempfile.mkdtemp(prefix="pypsa-app-ipython-")
 
 from IPython.core.displayhook import DisplayHook
@@ -49,19 +30,15 @@ from IPython.core.interactiveshell import InteractiveShell
 from IPython.utils.capture import capture_output
 from traitlets.config import Config
 
-# Removed here, rather than left for the OS's own tmp reaper: this driver is
-# a fresh process per run under `unsafe-process`, so a long-lived agent
-# container would otherwise leak one IPYTHONDIR per run indefinitely.
+# one IPYTHONDIR per run would otherwise leak in a long-lived container
 atexit.register(shutil.rmtree, os.environ["IPYTHONDIR"], ignore_errors=True)
+
+# Replaced wholesale by `run_cells` with the run's cells as a JSON string literal.
+CELLS_JSON = "@@CELLS_JSON@@"
 
 
 class _QuietDisplayHook(DisplayHook):
-    """Fills `ExecutionResult.result` without IPython's own text/prompt
-    printing. `write_format_data` runs inside `capture_output`'s window, so it
-    stashes the formatted mime bundle here instead of publishing it; the
-    driver reads it back as the cell's `execute_result` output rather than
-    re-formatting the value after the capture window has already closed
-    (formatting can itself print, and that second run wouldn't be captured)."""
+    """Stashes the formatted mime bundle instead of printing it."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[no-untyped-call]
@@ -79,9 +56,7 @@ class _QuietDisplayHook(DisplayHook):
 
 
 class _QuietShell(InteractiveShell):
-    """An `InteractiveShell` that never prints its own text: every output
-    this driver reports is built explicitly from `run_cell`'s result, not
-    IPython's own stdout writes (the `Out[n]:` prompt, a colored traceback)."""
+    """An `InteractiveShell` that never prints its own prompt or traceback."""
 
     displayhook_class = _QuietDisplayHook
 
@@ -97,21 +72,11 @@ class _QuietShell(InteractiveShell):
         *args: Any,  # noqa: ARG002 InteractiveShell interface, unused when quiet
         **kwargs: Any,  # noqa: ARG002 same
     ) -> None:
-        # Mirrors showtraceback above: a syntax/indentation error still builds
-        # `result.error_before_exec` (run_cell does that regardless), this
-        # only suppresses the ANSI-coloured traceback print that would
-        # otherwise land in the cell's stream output.
         return None
 
 
 def _build_shell() -> _QuietShell:
-    """One process-lifetime `_QuietShell`, history persistence disabled.
-
-    The default `HistoryManager` writes every cell's code to a
-    `history.sqlite` under `$HOME/.ipython/`, shared across users under
-    `unsafe-process`. Disabling it through config (rather than a hist_file
-    path) means `HistoryManager.init_db` never opens a database at all.
-    """
+    """One process-lifetime `_QuietShell`, with history disabled."""
     config = Config()
     config.HistoryManager.enabled = False
     return _QuietShell.instance(config=config)
@@ -128,11 +93,7 @@ def _b64_bundle(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _figure_outputs() -> list[dict[str, Any]]:
-    """Every open matplotlib figure, as a `display_data` PNG, closed after.
-
-    Skipped unless a cell imported pyplot, since importing it unasked costs
-    a non-plotting run up to two seconds.
-    """
+    """Every open matplotlib figure as a `display_data` PNG."""
     if "matplotlib.pyplot" not in sys.modules:
         return []
     import matplotlib.pyplot as plt  # noqa: PLC0415 already imported by a cell
@@ -206,12 +167,7 @@ def _run_cell(shell: _QuietShell, code: str) -> tuple[list[dict[str, Any]], bool
 
 
 def _write_full(fd: int, data: bytes) -> None:
-    """`os.write(fd, data)`, retried until every byte lands.
-
-    A signal-interrupted write can return short (PEP 475 only retries an
-    `EINTR` that wrote nothing at all), which would otherwise splice an
-    NDJSON line in two.
-    """
+    """`os.write(fd, data)`, retried past short writes that would split a line."""
     view = memoryview(data)
     while view:
         written = os.write(fd, view)
@@ -219,20 +175,14 @@ def _write_full(fd: int, data: bytes) -> None:
 
 
 def main() -> int:
-    # Reserve the real fd 1 for the NDJSON protocol before anything else runs,
-    # then point fd 1 itself at fd 2: a cell writing straight to the raw file
-    # descriptor 1 (a subprocess it launches, a C extension, `os.write(1,
-    # ...)`) now lands in the stderr tail instead of corrupting the protocol
-    # stream. Python-level `sys.stdout` writes (a cell's `print()`) are
-    # unaffected - `capture_output` swaps that object, never fd 1 itself.
+    # raw fd 1 writes from a cell land in stderr, not in the NDJSON stream
     protocol_fd = os.dup(1)
     os.dup2(2, 1)
 
-    payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    cells = json.loads(CELLS_JSON)
     shell = _build_shell()
-    shell.user_ns["networks"] = payload.get("networks", {})
 
-    for cell in payload["cells"]:
+    for cell in cells:
         started = {"event": "started", "index": cell["index"], "hash": cell["hash"]}
         _write_full(protocol_fd, (json.dumps(started) + "\n").encode("utf-8"))
         outputs, ok = _run_cell(shell, cell["code"])

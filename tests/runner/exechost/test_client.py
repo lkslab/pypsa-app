@@ -1,9 +1,8 @@
-"""`ExecHostClient` and `RemoteRuntime` against the exec-host app over ASGI."""
+"""`ExecHostClient` against the exec-host app over ASGI."""
 
 from __future__ import annotations
 
 import json
-import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -12,21 +11,19 @@ import httpx
 import pytest
 
 from runner import control
+from runner.calls.call import Call, ExecResult
+from runner.calls.runtime import ProcessRuntime
 from runner.errors import (
     EnvInstallError,
     JobNotFoundError,
-    PathOutsideRootError,
     RunnerBusyError,
     TransportError,
     VmBusyError,
     WorkdirBusyError,
-    WriteRefusedError,
 )
 from runner.exechost.app import create_app
-from runner.exechost.client import ExecHostClient, RemoteRuntime
+from runner.exechost.client import ExecHostClient
 from runner.models import JobCreate
-from runner.percall.executor import ExecResult, Executor
-from runner.percall.runtime import ProcessRuntime, RuntimeHealth
 from runner.transport import CommandResult
 from tests.helpers.exec_host_asgi import ExecutorRuntime
 from tests.runner.exechost.helpers import (
@@ -43,6 +40,7 @@ from tests.runner.exechost.helpers import (
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator
 
+    from runner.calls.executor import Executor
     from runner.protocols import JobSurface
 
 
@@ -87,12 +85,6 @@ class _Scripted:
             yield item
         if self.then is not None:
             raise self.then
-
-    async def run(self, *args: object, **kwargs: object) -> ExecResult:
-        raise VmBusyError("no slot")
-
-    async def write_text(self, *args: object, **kwargs: object) -> None:
-        raise WriteRefusedError("/x")
 
 
 _OK = ExecResult(stdout="", stderr="", exit_code=0, truncated=False, timed_out=False)
@@ -171,10 +163,12 @@ async def test_unreachable_host_is_transport_error() -> None:
     with pytest.raises(TransportError):
         await client.status("j", "/w")
     with pytest.raises(TransportError):
-        await client.run(["true"], tmp_cwd(), 1, 1)
-    with pytest.raises(TransportError):
-        [i async for i in client.stream(["true"], tmp_cwd(), 1, 1)]
+        [i async for i in client.stream(_call(["true"], tmp_cwd(), 1, 1))]
     await client.stop()
+
+
+def _call(argv: list[str], cwd: Path, timeout: int, output_cap: int) -> Call:
+    return Call(argv=argv, cwd=cwd, timeout=timeout, output_cap=output_cap)
 
 
 def tmp_cwd() -> Path:
@@ -192,22 +186,13 @@ async def test_non_json_error_body_names_status() -> None:
     await client.stop()
 
 
-async def test_run_returns_exec_result(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    project.mkdir()
-    async with _client(tmp_path) as client:
-        result = await client.run(["echo", "hi"], project, 10, 10_000)
-
-    assert isinstance(result, ExecResult)
-    assert result.stdout == "hi\n"
-
-
 async def test_stream_yields_lines_then_result(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
     async with _client(tmp_path) as client:
         items = [
-            i async for i in client.stream(["printf", "a\\nb\\n"], project, 10, 99)
+            i
+            async for i in client.stream(_call(["printf", "a\\nb\\n"], project, 10, 99))
         ]
 
     assert all(isinstance(i, str) for i in items[:-1])
@@ -220,7 +205,7 @@ async def test_mid_stream_error_line_reraises(tmp_path: Path) -> None:
     project.mkdir()
     executor = _Scripted(["x\n"], then=VmBusyError("late"))
     async with _client(tmp_path, executor=executor) as client:
-        stream = client.stream(["true"], project, 10, 99)
+        stream = client.stream(_call(["true"], project, 10, 99))
         seen = [await anext(stream)]
         with pytest.raises(VmBusyError, match="late"):
             await anext(stream)
@@ -233,21 +218,7 @@ async def test_failure_before_first_line_reraises(tmp_path: Path) -> None:
     project.mkdir()
     async with _client(tmp_path, executor=_Scripted([], then=VmBusyError("n"))) as c:
         with pytest.raises(VmBusyError):
-            [i async for i in c.stream(["true"], project, 10, 99)]
-
-
-async def test_write_text_refusal_is_write_refused(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    project.mkdir()
-    async with _client(tmp_path, executor=_Scripted([])) as client:
-        with pytest.raises(WriteRefusedError):
-            await client.write_text("/x", "c", project)
-
-
-async def test_write_text_outside_root_is_refused(tmp_path: Path) -> None:
-    async with _client(tmp_path) as client:
-        with pytest.raises(PathOutsideRootError, match="inside the projects root"):
-            await client.write_text("a", "c", tmp_path.parent)
+            [i async for i in c.stream(_call(["true"], project, 10, 99))]
 
 
 async def test_wrong_secret_is_transport_error_not_crash(tmp_path: Path) -> None:
@@ -269,7 +240,7 @@ async def test_early_aclose_closes_the_response() -> None:
 
     transport = httpx.MockTransport(lambda _r: httpx.Response(200, stream=Body()))
     client = ExecHostClient("http://x", SECRET, transport=transport)
-    stream = client.stream(["true"], tmp_cwd(), 1, 1)
+    stream = client.stream(_call(["true"], tmp_cwd(), 1, 1))
     assert await anext(stream) == "one"
     await stream.aclose()
     await client.stop()
@@ -277,26 +248,18 @@ async def test_early_aclose_closes_the_response() -> None:
     assert closed == [True]
 
 
-async def test_remote_runtime_warns_when_unreachable(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+async def test_start_raises_transport_error_when_unreachable() -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
     client = ExecHostClient("http://x", SECRET, transport=httpx.MockTransport(refuse))
-    runtime = RemoteRuntime(client)
-    with caplog.at_level(logging.WARNING):
-        await runtime.start()
-
-    assert "exec host not reachable" in caplog.text
-    assert runtime.health() == RuntimeHealth(runtime="exec-host", image_digest=None)
-    assert runtime.name == "exec-host"
-    assert runtime.exec_allowed
-    assert runtime.executor() is client
-    await runtime.stop()
+    with pytest.raises(TransportError):
+        await client.start()
+    assert client.image_digest is None
+    await client.stop()
 
 
-async def test_remote_runtime_reports_digest() -> None:
+async def test_start_records_the_hosts_image_digest() -> None:
     body = json.dumps(
         {
             "status": "ok",
@@ -312,13 +275,11 @@ async def test_remote_runtime_reports_digest() -> None:
             lambda _r: httpx.Response(200, content=body.encode())
         ),
     )
-    runtime = RemoteRuntime(client)
-    await runtime.start()
+    await client.start()
     try:
         assert client.image_digest == "sha256:abc"
-        assert runtime.health().image_digest == "sha256:abc"
     finally:
-        await runtime.stop()
+        await client.stop()
 
 
 def _ndjson_client(body: bytes) -> ExecHostClient:
@@ -331,7 +292,7 @@ def _ndjson_client(body: bytes) -> ExecHostClient:
 
 async def test_stream_non_json_line_is_transport_error() -> None:
     client = _ndjson_client(b'{"line": "one"}\n{"line": "tw\n')
-    stream = client.stream(["true"], tmp_cwd(), 1, 1)
+    stream = client.stream(_call(["true"], tmp_cwd(), 1, 1))
     assert await anext(stream) == "one"
     with pytest.raises(TransportError, match="non-JSON"):
         await anext(stream)
@@ -341,7 +302,7 @@ async def test_stream_non_json_line_is_transport_error() -> None:
 async def test_stream_unknown_key_line_is_transport_error() -> None:
     client = _ndjson_client(b'{"mystery": 1}\n')
     with pytest.raises(TransportError, match="unexpected"):
-        [i async for i in client.stream(["true"], tmp_cwd(), 1, 1)]
+        [i async for i in client.stream(_call(["true"], tmp_cwd(), 1, 1))]
     await client.stop()
 
 
@@ -349,7 +310,7 @@ async def test_stream_malformed_result_and_error_are_transport_errors() -> None:
     for body in (b'{"result": {"stdout": 1}}\n', b'{"error": {"nope": 1}}\n'):
         client = _ndjson_client(body)
         with pytest.raises(TransportError, match="malformed"):
-            [i async for i in client.stream(["true"], tmp_cwd(), 1, 1)]
+            [i async for i in client.stream(_call(["true"], tmp_cwd(), 1, 1))]
         await client.stop()
 
 
@@ -372,19 +333,18 @@ async def test_read_timeout_is_bounded_on_jobs_and_health_but_not_on_calls() -> 
 
     def record(request: httpx.Request) -> httpx.Response:
         seen[request.url.path] = request.extensions["timeout"]["read"]
-        if request.url.path == "/calls/run":
-            body = _OK.model_dump()
-        else:
-            body = {"status": "ok", "transport": True, "runtime": "disabled"}
+        if request.url.path == "/calls/stream":
+            return httpx.Response(200, text=json.dumps({"result": _OK.model_dump()}))
+        body = {"status": "ok", "transport": True, "runtime": "disabled"}
         return httpx.Response(200, json=body)
 
     client = ExecHostClient("http://x", SECRET, transport=httpx.MockTransport(record))
     await client.health()
-    await client.run(["true"], tmp_cwd(), 1, 1)
+    [i async for i in client.stream(_call(["true"], tmp_cwd(), 1, 1))]
     await client.stop()
 
     assert seen["/health"] == 30.0
-    assert seen["/calls/run"] is None
+    assert seen["/calls/stream"] is None
 
 
 async def test_ensure_env_round_trips_the_ref(tmp_path: Path) -> None:
@@ -410,6 +370,22 @@ async def test_failed_install_reraises_env_install_error_with_detail(
             await client.ensure_env(str(proj))
 
 
-async def test_remote_runtime_serves_the_client_as_its_env_surface() -> None:
-    client = ExecHostClient("http://x", SECRET)
-    assert RemoteRuntime(client).envs() is client
+async def test_stream_sends_the_call_as_the_body_with_stdin(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with _client(tmp_path) as client:
+        items = [
+            i
+            async for i in client.stream(
+                Call(
+                    argv=["cat"],
+                    cwd=project,
+                    timeout=10,
+                    output_cap=99,
+                    stdin="piped",
+                )
+            )
+        ]
+
+    assert items[0] == "piped"
+    assert isinstance(items[-1], ExecResult)

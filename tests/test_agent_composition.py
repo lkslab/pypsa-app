@@ -23,6 +23,7 @@ from pypsa_app.backend.agent.tools import (
     skill_instructions,
 )
 from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import (
     BackendInfo,
     KnowledgeConfig,
@@ -30,10 +31,10 @@ from pypsa_app.backend.schemas.turn import (
     ProjectDirInfo,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from runner.percall.models import ExecConfig
 from tests.helpers.agent import (
     bare_deps,
     collect_events,
+    local_executor,
     make_turn,
     run_context,
     study_sections,
@@ -667,6 +668,7 @@ def _stage_deps(
     return bare_deps(
         project=project.model_copy(update={"stage": stage}),
         exec_config=exec_config,
+        executor=local_executor(),
         skills={"study"} if study else set(),
     )
 
