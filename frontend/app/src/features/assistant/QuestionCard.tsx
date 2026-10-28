@@ -9,7 +9,9 @@
  * offers readings as chips. An answered card compacts to its chosen row and
  * stands in for the user bubble; an older card nobody answered goes inert.
  * In a batch (several cards on one reply) a card's answer is a pick the
- * card keeps showing, and `QuestionBatchFooter` sends them all at once.
+ * card keeps showing: it starts as what the card shows chosen (its
+ * defaults), a multi or number card reports every change rather than
+ * waiting for a button, and `QuestionBatchFooter` sends them all at once.
  */
 import { ArrowRight, Check, PenLine } from "lucide-react"
 import { useState } from "react"
@@ -17,7 +19,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import type { AnswerPart, QuestionPart } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
-import { answerLabel, eyebrow } from "./question"
+import { answerLabel, defaultValues, eyebrow, formatNumber } from "./question"
 
 /** What a live card sends: the chosen values, or a lead-in for the composer. */
 export interface QuestionCardActions {
@@ -53,7 +55,8 @@ const CHIP =
 const CHIP_OFF = "border-border bg-background text-foreground enabled:hover:border-primary enabled:hover:text-primary"
 const CHIP_ON = "border-primary bg-primary/10 font-medium text-primary"
 
-/** The cards of one reply answered together: how many are picked, and the send. */
+/** The cards of one reply answered together: how many have a pick (a card's
+ * defaults count from the start), and the send. */
 export interface QuestionBatch {
   total: number
   picked: number
@@ -64,7 +67,8 @@ export interface QuestionBatch {
 
 /** The props a card's body reads: whether its rows take clicks, what to call
  * with an answer, the pick recorded so far in a batch, and whether an answer
- * is such a pick (kept on the card) rather than sent at once. */
+ * is such a pick (kept on the card, reported as it changes) rather than sent
+ * at once. */
 interface BodyProps {
   part: QuestionPart
   live: boolean
@@ -104,9 +108,10 @@ export function QuestionCard({
   )
 }
 
-/** Under a reply's batch of cards: the count picked so far and the one Send
- * for them all, enabled once every card has a pick; the composer stays the
- * way to answer the rest in words. */
+/** Under a reply's batch of cards: the count with a pick so far and the one
+ * Send for them all, enabled once every card has one, which cards with a
+ * default have from the start; the composer stays the way to answer the rest
+ * in words. */
 export function QuestionBatchFooter({ batch }: { batch: QuestionBatch }) {
   const done = batch.picked === batch.total
   return (
@@ -192,11 +197,16 @@ function SingleBody({ part, live, actions, picked }: BodyProps) {
   )
 }
 
+/** The checked set in a batch is a pick: each toggle reports it, so the
+ * footer's Send always has the card as it stands and no Done is needed. */
 function MultiBody({ part, live, actions, picked, batch }: BodyProps) {
-  const [chosen, setChosen] = useState<string[]>(() => picked ?? optionsOf(part).filter((o) => o.default).map((o) => o.value))
-  const toggle = (value: string) =>
-    setChosen((cur) => (cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value]))
-  const ordered = optionsOf(part).filter((o) => chosen.includes(o.value)).map((o) => o.value)
+  const [chosen, setChosen] = useState<string[]>(() => picked ?? defaultValues(part))
+  const ordered = (set: string[]) => optionsOf(part).filter((o) => set.includes(o.value)).map((o) => o.value)
+  const toggle = (value: string) => {
+    const next = chosen.includes(value) ? chosen.filter((v) => v !== value) : [...chosen, value]
+    setChosen(next)
+    if (batch) actions?.onAnswer(ordered(next))
+  }
   return (
     <>
       {optionsOf(part).map((o) => {
@@ -216,30 +226,38 @@ function MultiBody({ part, live, actions, picked, batch }: BodyProps) {
           </button>
         )
       })}
-      <Footer part={part} fallback={`${ordered.length} selected`}>
-        <Button type="button" size="xs" shape="pill" disabled={!live || ordered.length === 0} onClick={() => actions?.onAnswer(ordered)}>
-          {batch ? "Done" : "Continue"}
-        </Button>
+      <Footer part={part} fallback={`${ordered(chosen).length} selected`}>
+        {!batch && (
+          <Button type="button" size="xs" shape="pill" disabled={!live || chosen.length === 0} onClick={() => actions?.onAnswer(ordered(chosen))}>
+            Continue
+          </Button>
+        )}
       </Footer>
     </>
   )
 }
 
-function formatNumber(value: number): string {
-  return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100)
-}
-
+/** The value in a batch is a pick: every edit reports it, complete or not (an
+ * empty report is no pick), and a row (the `none` of a cap) replaces it. */
 function NumberBody({ part, live, actions, picked, batch }: BodyProps) {
   const preset = presetsOf(part).find((p) => p.tag === "default") ?? presetsOf(part)[0]
+  const pickedRow = batch ? optionsOf(part).find((o) => picked?.[0] === o.value) : undefined
   const pickedRows = Object.fromEntries((picked ?? []).flatMap((v) => (v.includes("=") ? [v.split("=") as [string, string]] : [])))
-  const [value, setValue] = useState(picked?.[0] && !picked[0].includes("=") ? picked[0] : preset ? formatNumber(preset.value) : "")
+  const [value, setValue] = useState(picked?.[0] && !picked[0].includes("=") && !pickedRow ? picked[0] : preset ? formatNumber(preset.value) : "")
   const [rows, setRows] = useState<Record<string, string>>(() =>
     Object.fromEntries(fieldsOf(part).map((f) => [f.name, pickedRows[f.name] ?? (f.default != null ? formatNumber(f.default) : "")])),
   )
   const perHorizon = fieldsOf(part).length > 0
-  const complete = perHorizon ? fieldsOf(part).every((f) => rows[f.name]?.trim() !== "") : value.trim() !== ""
-  const send = () =>
-    actions?.onAnswer(perHorizon ? fieldsOf(part).map((f) => `${f.name}=${rows[f.name].trim()}`) : [value.trim()])
+  const valuesIn = (v: string, r: Record<string, string>): string[] => {
+    if (perHorizon) return fieldsOf(part).every((f) => r[f.name]?.trim() !== "") ? fieldsOf(part).map((f) => `${f.name}=${r[f.name].trim()}`) : []
+    return v.trim() !== "" ? [v.trim()] : []
+  }
+  const edit = (v: string, r: Record<string, string>) => {
+    setValue(v)
+    setRows(r)
+    if (batch) actions?.onAnswer(valuesIn(v, r))
+  }
+  const complete = valuesIn(value, rows).length > 0
   return (
     <>
       {perHorizon ? (
@@ -250,37 +268,42 @@ function NumberBody({ part, live, actions, picked, batch }: BodyProps) {
             <span>Value</span>
           </div>
           {fieldsOf(part).map((f) => (
-            <FieldRow key={f.name} field={f} unit={part.unit} value={rows[f.name] ?? ""} live={live} onChange={(v) => setRows((cur) => ({ ...cur, [f.name]: v }))} />
+            <FieldRow key={f.name} field={f} unit={part.unit} value={rows[f.name] ?? ""} live={live} onChange={(v) => edit(value, { ...rows, [f.name]: v })} />
           ))}
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2 px-3.5 pb-3">
           {presetsOf(part).map((p) => {
             const text = formatNumber(p.value)
-            const on = value === text
+            const on = !pickedRow && value === text
             return (
-              <button key={text} type="button" aria-pressed={on} className={cn(CHIP, on ? CHIP_ON : CHIP_OFF)} disabled={!live} onClick={() => setValue(text)}>
+              <button key={text} type="button" aria-pressed={on} className={cn(CHIP, on ? CHIP_ON : CHIP_OFF)} disabled={!live} onClick={() => edit(text, rows)}>
                 {text}
                 {p.tag && <span className={cn("text-2xs", on ? "text-primary/80" : "text-muted-foreground")}>{p.tag}</span>}
               </button>
             )
           })}
           <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Input type="number" aria-label={part.unit ? `${part.key} in ${part.unit}` : part.key} value={value} disabled={!live} onChange={(e) => setValue(e.target.value)} className="h-8 w-24 text-sm tabular-nums" />
+            <Input type="number" aria-label={part.unit ? `${part.key} in ${part.unit}` : part.key} value={value} disabled={!live} onChange={(e) => edit(e.target.value, rows)} className="h-8 w-24 text-sm tabular-nums" />
             {part.unit && <span>{part.unit}</span>}
           </label>
         </div>
       )}
-      {optionsOf(part).map((o) => (
-        <button key={o.value} type="button" className={ROW} disabled={!live} onClick={() => actions?.onAnswer([o.value])}>
-          <Mark shape="radio" />
-          <OptionText label={o.label} detail={o.detail} isDefault={o.default} />
-        </button>
-      ))}
+      {optionsOf(part).map((o) => {
+        const on = pickedRow?.value === o.value
+        return (
+          <button key={o.value} type="button" aria-pressed={on} className={cn(ROW, on && "bg-primary/5")} disabled={!live} onClick={() => actions?.onAnswer([o.value])}>
+            <Mark shape="radio" on={on} />
+            <OptionText label={o.label} detail={o.detail} isDefault={o.default} />
+          </button>
+        )
+      })}
       <Footer part={part} fallback="Another value? Type it below.">
-        <Button type="button" size="xs" shape="pill" disabled={!live || !complete} onClick={send}>
-          {batch ? "Done" : "Continue"}
-        </Button>
+        {!batch && (
+          <Button type="button" size="xs" shape="pill" disabled={!live || !complete} onClick={() => actions?.onAnswer(valuesIn(value, rows))}>
+            Continue
+          </Button>
+        )}
       </Footer>
     </>
   )

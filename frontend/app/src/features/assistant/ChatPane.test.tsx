@@ -314,15 +314,17 @@ describe("ChatPane question cards", () => {
       ],
     })
 
-  it("keeps a batch's picks on the cards and sends them together", async () => {
+  it("keeps a batch's picks on the cards, a card's default among them from the start, and sends them together", async () => {
     batchReply()
     const send = await screen.findByRole("button", { name: /Send answers/ })
     expect(send).toBeDisabled()
-    expect(screen.getByText("0 of 2 picked · or type below for the rest.")).toBeInTheDocument()
+    expect(screen.getByText("1 of 2 picked · or type below for the rest.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /All sectors coupled/ })).toHaveAttribute("aria-pressed", "true")
 
     await userEvent.click(screen.getByRole("button", { name: /Electricity only/ }))
     expect(http.requests.filter(isSend)).toHaveLength(0)
     expect(screen.getByRole("button", { name: /Electricity only/ })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: /All sectors coupled/ })).toHaveAttribute("aria-pressed", "false")
     expect(send).toBeDisabled()
     await userEvent.click(screen.getByRole("button", { name: /Hydrogen/ }))
     expect(screen.getByText("All picked.")).toBeInTheDocument()
@@ -335,6 +337,40 @@ describe("ChatPane question cards", () => {
       answers: [
         { question_id: "c1", values: ["electricity"] },
         { question_id: "c2", values: ["h2"] },
+      ],
+    })
+  })
+
+  it("sends a batch's defaults as they stand once the rest is picked", async () => {
+    batchReply()
+    const send = await screen.findByRole("button", { name: /Send answers/ })
+    await userEvent.click(screen.getByRole("button", { name: /Hydrogen/ }))
+    expect(send).toBeEnabled()
+
+    http.reply({ message_id: "m-next" })
+    await userEvent.click(send)
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    expect(http.requests.filter(isSend)[0].body).toEqual({
+      content: "",
+      answers: [
+        { question_id: "c1", values: ["all"] },
+        { question_id: "c2", values: ["h2"] },
+      ],
+    })
+  })
+
+  it("leaves a card's untouched default to a typed reply", async () => {
+    batchReply()
+    const box = await screen.findByPlaceholderText("Your answers, or the rest in your own words…")
+    http.reply({ message_id: "m-next" })
+    await userEvent.type(box, "All sectors, hydrogen{Enter}")
+
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    expect(http.requests.filter(isSend)[0].body).toEqual({
+      content: "All sectors, hydrogen",
+      answers: [
+        { question_id: "c1", values: [] },
+        { question_id: "c2", values: [] },
       ],
     })
   })

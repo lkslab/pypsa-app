@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import type { AnswerPart, QuestionPart } from "@/lib/api/client"
 import { QuestionBatchFooter, QuestionCard, type QuestionCardActions } from "./QuestionCard"
-import { answerLabel, eyebrow } from "./question"
+import { answerLabel, defaultValues, eyebrow } from "./question"
 
 function card(over: Partial<QuestionPart> = {}): QuestionPart {
   return {
@@ -241,19 +241,55 @@ describe("QuestionCard", () => {
     expect(a.onAnswer).toHaveBeenCalledWith(["all"])
   })
 
-  it("labels a batch card's multi button Done, starting from its pick", () => {
+  it("starts a batch multi card from its pick and reports each toggle, with no button to press", async () => {
+    const a = actions()
     render(
       <QuestionCard
         part={card({ kind: "multi", options: [{ value: "heat", label: "Heat", detail: "", default: true }, { value: "industry", label: "Industry", detail: "", default: false }] })}
         state="live"
-        actions={actions()}
+        actions={a}
         picked={["industry"]}
         batch
       />,
     )
     expect(screen.getByRole("checkbox", { name: /Industry/ })).toHaveAttribute("aria-checked", "true")
     expect(screen.getByRole("checkbox", { name: /Heat/ })).toHaveAttribute("aria-checked", "false")
-    expect(screen.getByRole("button", { name: "Done" })).toBeEnabled()
+    expect(screen.queryByRole("button", { name: /Done|Continue/ })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /Heat/ }))
+    expect(a.onAnswer).toHaveBeenLastCalledWith(["heat", "industry"])
+    await userEvent.click(screen.getByRole("checkbox", { name: /Industry/ }))
+    await userEvent.click(screen.getByRole("checkbox", { name: /Heat/ }))
+    expect(a.onAnswer).toHaveBeenLastCalledWith([])
+    expect(screen.getByText("0 selected")).toBeInTheDocument()
+  })
+
+  it("reports a batch number card's every edit, nothing while it is blank, and marks its picked row", async () => {
+    const a = actions()
+    const part = card({
+      key: "spatial_resolution",
+      kind: "number",
+      presets: [{ value: 10, tag: "default" }, { value: 20, tag: null }],
+      unit: "nodes",
+      options: [{ value: "none", label: "No cap", detail: "", default: false }],
+    })
+    const { rerender } = render(<QuestionCard part={part} state="live" actions={a} picked={["10"]} batch />)
+    expect(screen.queryByRole("button", { name: /Done|Continue/ })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^10/ })).toHaveAttribute("aria-pressed", "true")
+
+    await userEvent.click(screen.getByRole("button", { name: /^20/ }))
+    expect(a.onAnswer).toHaveBeenLastCalledWith(["20"])
+    const input = screen.getByRole("spinbutton", { name: "spatial_resolution in nodes" })
+    await userEvent.clear(input)
+    expect(a.onAnswer).toHaveBeenLastCalledWith([])
+    await userEvent.type(input, "64")
+    expect(a.onAnswer).toHaveBeenLastCalledWith(["64"])
+
+    await userEvent.click(screen.getByRole("button", { name: /No cap/ }))
+    expect(a.onAnswer).toHaveBeenLastCalledWith(["none"])
+    rerender(<QuestionCard part={part} state="live" actions={a} picked={["none"]} batch />)
+    expect(screen.getByRole("button", { name: /No cap/ })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: /^20/ })).toHaveAttribute("aria-pressed", "false")
   })
 })
 
@@ -272,6 +308,20 @@ describe("QuestionBatchFooter", () => {
 })
 
 describe("question helpers", () => {
+  it("starts a card from what it shows chosen: its defaults, or nothing", () => {
+    expect(defaultValues(card())).toEqual(["all"])
+    expect(defaultValues(card({ options: [{ value: "a", label: "A", detail: "", default: false }] }))).toEqual([])
+    expect(defaultValues(card({ kind: "multi", options: [{ value: "a", label: "A", detail: "", default: true }, { value: "b", label: "B", detail: "", default: false }, { value: "c", label: "C", detail: "", default: true }] }))).toEqual(["a", "c"])
+    expect(defaultValues(card({ kind: "number", options: [], presets: [{ value: 40, tag: null }, { value: 50.5, tag: "default" }] }))).toEqual(["50.5"])
+    expect(defaultValues(card({ kind: "number", options: [], presets: [{ value: 40, tag: null }] }))).toEqual(["40"])
+    expect(defaultValues(card({ kind: "number", options: [], presets: [] }))).toEqual([])
+    expect(defaultValues(card({ kind: "number", options: [], fields: [{ name: "2030", label: "2030", default: 55 }, { name: "2040", label: "2040", default: 88 }] }))).toEqual(["2030=55", "2040=88"])
+    expect(defaultValues(card({ kind: "number", options: [], fields: [{ name: "2030", label: "2030", default: 55 }, { name: "2040", label: "2040", default: null }] }))).toEqual([])
+    expect(defaultValues(card({ kind: "confirm" }))).toEqual([])
+    expect(defaultValues(card({ kind: "open" }))).toEqual([])
+  })
+
+
   it("labels an answer by its option, its field or its raw value", () => {
     const part = card({
       kind: "number",

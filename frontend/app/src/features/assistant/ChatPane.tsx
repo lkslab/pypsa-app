@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "./ai-elements/conversation"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
-import { questionsOf } from "./question"
+import { defaultValues, questionsOf } from "./question"
 import type { QuestionBatch, QuestionCardActions } from "./QuestionCard"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
@@ -186,13 +186,23 @@ export function ChatPane({
       : []
   const openQuestions = liveQuestions.filter((q) => !answers.has(q.id))
   const openIds = openQuestions.map((q) => q.id).join("|")
-  // A batch's picks so far, kept only while that same set of cards waits: a
-  // single open card posts on its click instead and never records one.
+  // A batch's picks, kept only while that same set of cards waits: a single
+  // open card posts on its click instead and never records one. A card's
+  // pick starts as what it shows chosen (its defaults), so the footer's Send
+  // is live from the first look at a batch the defaults cover; `chosen`
+  // holds only the picks the user made, which is what a typed message
+  // sends, the text answering the rest. The seeds are cached per set of
+  // cards so `picks` keeps its identity across the stream flush ticks.
   const [pickState, setPickState] = useState<{ ids: string; picks: Record<string, string[]> }>({ ids: "", picks: {} })
-  const picks = pickState.ids === openIds ? pickState.picks : NO_PICKS
-  /** Every open card's entry for one message: its pick, or none for the text to answer. */
-  const answersFor = (chosen: Record<string, string[]>) =>
-    openQuestions.map((q) => ({ question_id: q.id, values: chosen[q.id] ?? [] }))
+  const chosen = pickState.ids === openIds ? pickState.picks : NO_PICKS
+  const picksRef = useRef<{ ids: string; chosen: Record<string, string[]>; picks: Record<string, string[]> } | null>(null)
+  if (picksRef.current?.ids !== openIds || picksRef.current.chosen !== chosen) {
+    picksRef.current = { ids: openIds, chosen, picks: { ...Object.fromEntries(openQuestions.map((q) => [q.id, defaultValues(q)])), ...chosen } }
+  }
+  const picks = picksRef.current.picks
+  /** Every open card's entry for one message: its entry in `from`, or none for the text to answer. */
+  const answersFor = (from: Record<string, string[]>) =>
+    openQuestions.map((q) => ({ question_id: q.id, values: from[q.id] ?? [] }))
   // Keeps each persisted message's TurnView identity stable across the ~100ms
   // stream flush ticks, so the memoized ChatMessage below only re-renders the
   // live turn.
@@ -214,12 +224,13 @@ export function ChatPane({
 
   // The stash is cleared at send start so a pane that unmounts mid-flight leaves
   // none behind; only a rejected send puts it back, and the input is cleared only
-  // when one lands. Typed while cards wait, the text answers the cards not
-  // picked on, and the picks ride along.
+  // when one lands. Typed while cards wait, the text answers the cards the
+  // user has not picked on (a default alone is no pick), and the picks the
+  // user made ride along.
   const submit = (message: OutgoingMessage) => {
     clearChatDraft(draftKey)
     const outgoing: OutgoingMessage =
-      openQuestions.length > 0 && !message.answers ? { ...message, answers: answersFor(picks) } : message
+      openQuestions.length > 0 && !message.answers ? { ...message, answers: answersFor(chosen) } : message
     startTurn(
       outgoing,
       () => setInput(""),
