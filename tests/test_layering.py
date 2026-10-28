@@ -458,7 +458,10 @@ def test_backend_layer_contracts_are_declared() -> None:
             "pypsa_app.backend.workdir : pypsa_app.backend.schemas"
             " : pypsa_app.backend.auth"
         ),
-        "pypsa_app.backend.jobs : pypsa_app.backend.liveness",
+        (
+            "pypsa_app.backend.jobs : pypsa_app.backend.liveness"
+            " : pypsa_app.backend.inloop"
+        ),
         "pypsa_app.backend.database | pypsa_app.backend.models",
         (
             "pypsa_app.backend.observability : pypsa_app.backend.process"
@@ -467,8 +470,10 @@ def test_backend_layer_contracts_are_declared() -> None:
         "pypsa_app.backend.errors",
     ]
     assert contracts["service-domains"]["layers"] == [
+        "agent",
         "projects | map",
-        "charts",
+        "reports",
+        "charts | execution",
         "networks | statistics",
         "runs",
         "llm",
