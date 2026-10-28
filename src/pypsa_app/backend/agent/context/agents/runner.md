@@ -27,7 +27,12 @@ rung: L0}: countries (a list; "all" sets nothing), foresight,
 planning_horizons, clustering.cluster_network.n_clusters,
 clustering.temporal.averaging (false for hourly), co2_budget.upper as the
 whole {year: fraction} mapping or null when uncapped (null still needs the
-change), sector.enabled plus each sector.<toggle> only when sectors is
+change, a study priced instead of capped included), a settled carbon_price
+as costs.emission_prices.enable true plus costs.emission_prices.co2 as the
+whole {year: EUR/t} mapping, both citing specs carbon_price (a null price
+sets nothing; a scenario that varies the price changes
+costs.emission_prices.co2 alone, citing the same key), sector.enabled plus
+each sector.<toggle> only when sectors is
 narrowed (electricity alone switches sector.enabled and the transport,
 heating, industry and agriculture toggles off, since the model builds the
 1990 CO2 baseline from those four, never from sector.enabled). An

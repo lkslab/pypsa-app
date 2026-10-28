@@ -47,5 +47,6 @@ specs:
   - spatial_resolution
   - temporal_resolution
   - emissions_target
+  - carbon_price
   min_nodes_all_countries: 40
   single_horizon_overnight: true

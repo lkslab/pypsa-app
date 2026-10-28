@@ -30,7 +30,9 @@ nice name: the app labels carriers from the id.
 The prompt ends with the study framing, the specs' settled keys: question
 (the user's words), extraction (which numbers answer it), carriers (the
 technology the question is about, if one), scenarios (what each case
-changes), emissions_target, sectors. It decides which numbers lead: the
+changes), emissions_target, carbon_price (a run parameter; the CO2 shadow
+price is a result only under a cap), sectors. It decides which numbers
+lead: the
 extraction quantity answers the question, by carrier, the named carriers
 first; with several scenarios, each against the reference; a pathway,
 each horizon in turn. Without a framing, report optimised capacity by

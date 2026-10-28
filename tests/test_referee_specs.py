@@ -278,6 +278,55 @@ def test_emissions_target_shapes_that_no_cap_can_express_fail(
     assert "key-shape" in codes or "value-empty" in codes
 
 
+def _with_price(price: str) -> str:
+    return GOOD_SPECS.replace(
+        UNCAPPED,
+        UNCAPPED + "\n  carbon_price:\n    " + price + '\n    why: "the agreed price"',
+    )
+
+
+@pytest.mark.parametrize(
+    "good",
+    ["value: {2040: 100}", "value: {2030: 50, 2050: 150.5}", "value: null"],
+)
+def test_carbon_price_is_a_year_to_eur_mapping_or_null(
+    tmp_path: Path, good: str
+) -> None:
+    _write(tmp_path, _with_price(good))
+
+    assert check_specs(tmp_path, "pre-bundle", EUR).failed is False
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        'value: "100 EUR/t"',
+        "value: {2040: -5}",
+        "value: {2040: true}",
+        "value: {1850: 100}",
+        "value: {cap: 100}",
+        "value: {}",
+    ],
+)
+def test_carbon_price_shapes_that_no_price_can_express_fail(
+    tmp_path: Path, bad: str
+) -> None:
+    _write(tmp_path, _with_price(bad))
+
+    codes = _fail_codes(check_specs(tmp_path, "pre-bundle", EUR))
+
+    assert "key-shape" in codes or "value-empty" in codes
+
+
+def test_carbon_price_is_never_required(tmp_path: Path) -> None:
+    _write(tmp_path, GOOD_SPECS)
+
+    verdict = check_specs(tmp_path, "pre-bundle", EUR)
+
+    assert verdict.failed is False
+    assert "carbon_price" in specs_scaffold(EUR)
+
+
 def test_wrong_enum_value_for_foresight_fails(tmp_path: Path) -> None:
     text = GOOD_SPECS.replace("value: overnight", "value: bogus")
     _write(tmp_path, text)

@@ -34,6 +34,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentMessageCreate,
     AgentMessageParts,
     AnswerCreate,
+    NumberField,
     QuestionOption,
     QuestionPart,
     QuestionPreset,
@@ -130,6 +131,26 @@ async def test_a_topics_own_card_keeps_its_key_without_a_place() -> None:
     part = event.part
     assert isinstance(part, QuestionPart)
     assert (part.key, part.position, part.total) == ("industry_heat", None, 14)
+
+
+async def test_the_carbon_price_value_card_sits_under_the_emissions_place() -> None:
+    """A price settles carbon_price in item 11's place: it is no fifteenth key."""
+    deps = bare_deps()
+
+    await ask_user(
+        _Ctx(deps, "c10"),
+        "carbon_price",
+        "Which CO2 price per horizon?",
+        "number",
+        fields=[NumberField(name="2040", label="2040")],
+        unit="EUR/tCO2",
+    )
+
+    event = deps.events.get_nowait()
+    assert isinstance(event, NewPart)
+    part = event.part
+    assert isinstance(part, QuestionPart)
+    assert (part.key, part.position, part.total) == ("carbon_price", None, 14)
 
 
 async def test_a_turn_puts_up_a_batch_of_five_cards_then_halts() -> None:

@@ -134,6 +134,117 @@ def test_a_settled_cap_must_match_the_bundles_mapping() -> None:
     assert not flag.failed
 
 
+def _price(value: Any, key: str = "costs.emission_prices.co2") -> dict:
+    return _frame(key, value, "carbon_price")
+
+
+ENABLE = _price(value=True, key="costs.emission_prices.enable")
+PRICED: dict[str, Any] = {**SPECS, "carbon_price": {2040: 100}}
+
+
+def test_a_settled_price_sets_enable_and_co2_in_the_common_changes() -> None:
+    both = check_frame(_bundle([*FRAME, ENABLE, _price({2040: 100})]), PRICED)
+    strings = check_frame(_bundle([*FRAME, ENABLE, _price({"2040": 100.0})]), PRICED)
+    scalar = check_frame(_bundle([*FRAME, ENABLE, _price(100)]), PRICED)
+    no_enable = check_frame(_bundle([*FRAME, _price({2040: 100})]), PRICED)
+    no_co2 = check_frame(_bundle([*FRAME, ENABLE]), PRICED)
+    neither = check_frame(_bundle(FRAME), PRICED)
+
+    assert not both.failed
+    assert _codes(both, "pass").count("frame-ok") == 8
+    assert not strings.failed
+    assert not scalar.failed
+    for verdict, key in (
+        (no_enable, "costs.emission_prices.enable"),
+        (no_co2, "costs.emission_prices.co2"),
+    ):
+        fails = [f for f in verdict.findings if f.code == "frame-missing"]
+        assert [f for f in fails if key in f.msg]
+    assert len([f for f in neither.findings if f.code == "frame-missing"]) == 2
+
+
+def test_a_settled_price_must_match_the_bundles_mapping() -> None:
+    other = check_frame(_bundle([*FRAME, ENABLE, _price({2040: 50})]), PRICED)
+    off = check_frame(
+        _bundle([*FRAME, _price(value=False, key="costs.emission_prices.enable")]),
+        PRICED,
+    )
+    leaf = check_frame(
+        _bundle([*FRAME, ENABLE, _price(100, "costs.emission_prices.co2.2040")]),
+        PRICED,
+    )
+    wrong_leaf = check_frame(
+        _bundle([*FRAME, ENABLE, _price(100, "costs.emission_prices.co2.2050")]),
+        PRICED,
+    )
+    two_years = check_frame(
+        _bundle([*FRAME, ENABLE, _price(100)]),
+        {**SPECS, "carbon_price": {2040: 100, 2050: 100}},
+    )
+    dynamic = _price(value=False, key="costs.emission_prices.dynamic")
+    flag = check_frame(_bundle([*FRAME, ENABLE, _price({2040: 100}), dynamic]), PRICED)
+
+    assert "frame-mismatch" in _codes(other)
+    assert "frame-mismatch" in _codes(off)
+    # A per-year leaf agrees but never stands in for the whole mapping.
+    assert "frame-mismatch" not in _codes(leaf)
+    assert "frame-missing" in _codes(leaf)
+    assert "frame-mismatch" in _codes(wrong_leaf)
+    assert "frame-mismatch" in _codes(two_years)
+    assert not flag.failed
+
+
+def test_a_null_price_needs_no_change_and_forbids_one() -> None:
+    specs = {**SPECS, "carbon_price": None}
+
+    without = check_frame(_bundle(FRAME), specs)
+    enabled = check_frame(_bundle([*FRAME, ENABLE]), specs)
+    priced = check_frame(_bundle([*FRAME, _price({2040: 100})]), specs)
+
+    assert not without.failed
+    for verdict in (enabled, priced):
+        fails = [f for f in verdict.findings if f.code == "frame-mismatch"]
+        assert len(fails) == 1
+        assert "the model default" in fails[0].msg
+
+
+def test_a_scenario_may_vary_the_price() -> None:
+    scenarios = [
+        {"name": "reference", "changes": []},
+        {"name": "high-price", "changes": [_price({2040: 200})]},
+    ]
+    specs = {
+        **PRICED,
+        "scenarios": [
+            {"name": "reference", "varies": "reference case"},
+            {"name": "high-price", "varies": "a doubled CO2 price"},
+        ],
+    }
+
+    verdict = check_frame(
+        _bundle([*FRAME, ENABLE, _price({2040: 100})], scenarios=scenarios), specs
+    )
+
+    assert not verdict.failed
+    assert any("varies in this scenario" in f.msg for f in verdict.findings)
+
+
+def test_a_price_cited_to_a_card_fails() -> None:
+    changes = [
+        *FRAME,
+        ENABLE,
+        _change(
+            "costs.emission_prices.co2", {2040: 100}, "generation_conversion", "wind"
+        ),
+    ]
+
+    verdict = check_frame(_bundle(changes), PRICED)
+
+    fails = [f for f in verdict.findings if f.code == "frame-not-specs"]
+    assert len(fails) == 1
+    assert "card: carbon_price" in fails[0].msg
+
+
 def test_frame_mismatch_names_both_values() -> None:
     changes = [
         c
@@ -402,6 +513,7 @@ def test_methods_must_match_the_specs() -> None:
 
 def test_governing_spec_covers_prefixes_and_exact_keys() -> None:
     assert governing_spec("co2_budget.upper.2040").specs_key == "emissions_target"
+    assert governing_spec("costs.emission_prices.co2").specs_key == "carbon_price"
     assert governing_spec("countries").specs_key == "countries"
     assert governing_spec("sector.heating").specs_key == "sectors"
     assert governing_spec("costs.overwrites").specs_key == "assumptions"

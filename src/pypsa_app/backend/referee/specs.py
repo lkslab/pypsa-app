@@ -48,12 +48,19 @@ SECTORS: tuple[str, ...] = (
 ELECTRICITY_ONLY = "electricity"
 
 # An emissions target is pypsa-eur's co2_budget.upper, a fraction of 1990 emissions
-# per planning year.
+# per planning year; a carbon price is costs.emission_prices.co2, EUR/tCO2 per
+# planning year. Both key on the same year range.
 _CO2_YEAR_MIN, _CO2_YEAR_MAX = 1990, 2100
 _CO2_FRACTION_MAX = 1.5
 # Types whose null is a legal settled value, not an empty entry.
 _NULLABLE = frozenset(
-    {"str-or-null", "list-str-or-null", "scenarios-or-null", "co2-fractions-or-null"}
+    {
+        "str-or-null",
+        "list-str-or-null",
+        "scenarios-or-null",
+        "co2-fractions-or-null",
+        "eur-per-tonne-or-null",
+    }
 )
 
 
@@ -199,6 +206,18 @@ KEYS: tuple[KeySpec, ...] = (
             "the CO2 cap per planning horizon as a fraction of 1990 (pypsa-eur "
             "co2_budget.upper, e.g. {2030: 0.45, 2050: 0.0}); null = an uncapped "
             "run, the why says why"
+        ),
+    ),
+    KeySpec(
+        id="carbon_price",
+        required_from=None,
+        profiled=True,
+        type="eur-per-tonne-or-null",
+        desc=(
+            "a CO2 price per planning horizon in EUR/tCO2 (pypsa-eur "
+            "costs.emission_prices.co2, e.g. {2030: 50}); null or absent = no "
+            "price; settled beside an uncapped emissions_target when the price "
+            "replaces the cap, the why says why"
         ),
     ),
     KeySpec(
@@ -429,6 +448,34 @@ def _shape_error_co2_fractions(value: Any, _spec: KeySpec) -> str | None:
     return None
 
 
+def _planning_year(year: Any) -> int | None:
+    """The year as an int when it is one in range, as int or digit string."""
+    if isinstance(year, bool):
+        return None
+    if isinstance(year, str) and year.strip().isdigit():
+        year = int(year.strip())
+    if isinstance(year, int) and _CO2_YEAR_MIN <= year <= _CO2_YEAR_MAX:
+        return year
+    return None
+
+
+def _shape_error_co2_price(value: Any, _spec: KeySpec) -> str | None:
+    """Null, or a mapping of planning year to a CO2 price in EUR/tCO2."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        return (
+            "want a mapping of year to CO2 price in EUR/tCO2 "
+            f"(e.g. {{2030: 50, 2050: 150}}) or null, got {type(value).__name__}"
+        )
+    for year, price in value.items():
+        if _planning_year(year) is None:
+            return f"{year!r} is not a planning year ({_CO2_YEAR_MIN}-{_CO2_YEAR_MAX})"
+        if isinstance(price, bool) or not isinstance(price, int | float) or price < 0:
+            return f"{price!r} for {year} is not a CO2 price in EUR/tCO2 (0 or more)"
+    return None
+
+
 _SHAPE_CHECKS: dict[str, Callable[[Any, KeySpec], str | None]] = {
     "str": _shape_error_str,
     "enum": _shape_error_enum,
@@ -441,6 +488,7 @@ _SHAPE_CHECKS: dict[str, Callable[[Any, KeySpec], str | None]] = {
     "all-or-list-str": _shape_error_all_or_list_str,
     "scenarios-or-null": _shape_error_scenarios,
     "co2-fractions-or-null": _shape_error_co2_fractions,
+    "eur-per-tonne-or-null": _shape_error_co2_price,
 }
 
 

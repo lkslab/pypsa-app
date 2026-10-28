@@ -73,16 +73,24 @@ bears on:
    cycling, heat and power peaks), so such a question keeps hourly or 3h and
    pays with fewer nodes. State the trade before the user picks; never pick.
 11. emissions_target: settled against the brief's co2-budget method note,
-   never designed. The model already caps CO2 by default (name the shipped
-   fraction of 1990 per study horizon), economy-wide with all sectors on;
-   with sectors narrowed to electricity the Runner switches the baseline's
-   sector toggles off, so the fraction is of 1990 power-sector emissions.
-   Ask which reduction against 1990 the user wants per horizon, or none for
-   an uncapped run, and record {year: fraction}; say in a sentence that a
+   never designed. One single card with three readings: a cap (the model's
+   default, `default: true`; name the shipped fraction of 1990 per study
+   horizon), a carbon price instead (EUR/tCO2 per horizon, no cap), or
+   neither (uncapped, no price). The cap is economy-wide with all sectors
+   on; with sectors narrowed to electricity the Runner switches the
+   baseline's sector toggles off, so the fraction is of 1990 power-sector
+   emissions. A cap or a price then takes its value in the next turn: a
+   number card with fields per horizon (unit "%" of 1990, or "EUR/tCO2"),
+   skipped when the user's words already carry the number; the price card
+   is asked under this place, carbon_price is no fifteenth key. Record a
+   cap as emissions_target {year: fraction} and no carbon_price; a price
+   as carbon_price {year: EUR} and emissions_target null (why: the price
+   replaces the cap); neither as both null. Say in a sentence that a
    fraction of 1990 can sit above what the model emits anyway (a fleet with
    little coal is far below 1990), so the cap may not bind and the results
-   will say so. A "clean share" is nothing the model enforces: turn it into
-   a CO2 reduction with the user, never ask what counts as clean.
+   will say so; and that a price fixes no emissions, the results report
+   what it bought. A "clean share" is nothing the model enforces: turn it
+   into a CO2 reduction with the user, never ask what counts as clean.
 12. extraction: the number or chart that answers the question.
 13. scenarios: the sensitivities. Ask what should vary as the basis of
    comparison: a lever on and off, a parameter at two or three values, a

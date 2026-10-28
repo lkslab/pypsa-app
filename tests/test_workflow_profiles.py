@@ -78,6 +78,7 @@ def test_packaged_pypsa_eur_profile_carries_the_catalog_values() -> None:
     assert profile.specs.min_nodes_all_countries == 40
     assert profile.specs.single_horizon_overnight is True
     assert "emissions_target" in profile.specs.keys
+    assert "carbon_price" in profile.specs.keys
 
 
 def test_get_profile_returns_none_for_an_unknown_id() -> None:

@@ -12,9 +12,11 @@ two node counts), so there the citation is checked but not the value; the
 keys pypsa-eur fixes for a whole submission (foresight, the horizons) are
 refused earlier, by check_bundle. A key
 settled to "all" (every country the model covers) is the model default: it
-needs no change and forbids one. The emissions target is the exception to
-"an explicit absence needs no change": pypsa-eur ships a cap, so an
-uncapped run (null) has to set `co2_budget.upper: null` itself.
+needs no change and forbids one. The emissions target and the carbon price
+are the two keys where null is a model default that cuts both ways:
+pypsa-eur ships a cap, so an uncapped run (null) has to set
+`co2_budget.upper: null` itself; it ships no price, so a null carbon price
+needs no change and forbids one under `costs.emission_prices.*`.
 
 Pure: a parsed bundle and the specs' settled values in, a Verdict out.
 Findings are client-facing and path-free.
@@ -152,6 +154,51 @@ def _co2_needed(_settled: Any) -> tuple[str, ...]:
     return (_CO2_UPPER,)
 
 
+_PRICE_ENABLE = "costs.emission_prices.enable"
+_PRICE_CO2 = "costs.emission_prices.co2"
+
+
+def _emission_price(key: str, settled: Any, value: Any) -> bool:
+    """`costs.emission_prices.*` carries the settled carbon price.
+
+    A settled null is the model default (no price) and takes no change at
+    all. Otherwise `enable` is true, `co2` is the whole mapping, planning
+    year to EUR/tCO2, or a scalar where the settled mapping holds one year
+    at that value; a per-year leaf agrees when the settled mapping holds
+    that year at that value. The other keys (dynamic, rolling_window) are
+    presence-only.
+    """
+    if settled is None:
+        return False
+    if key == _PRICE_ENABLE:
+        return value is True
+    prices = _fractions(settled)
+    if prices is None:
+        return False
+    if key == _PRICE_CO2:
+        return _same_prices(prices, value)
+    if key.startswith(_PRICE_CO2 + "."):
+        return _same_year_price(prices, key.removeprefix(_PRICE_CO2 + "."), value)
+    return True
+
+
+def _same_prices(prices: dict[int, float], value: Any) -> bool:
+    """The whole mapping, or a scalar standing for a one-year mapping."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return len(prices) == 1 and next(iter(prices.values())) == float(value)
+    return _fractions(value) == prices
+
+
+def _same_year_price(prices: dict[int, float], year: str, value: Any) -> bool:
+    if not year.isdigit() or int(year) not in prices:
+        return False
+    return isinstance(value, int | float) and prices[int(year)] == float(value)
+
+
+def _price_needed(_settled: Any) -> tuple[str, ...]:
+    return (_PRICE_ENABLE, _PRICE_CO2)
+
+
 @dataclass(frozen=True)
 class FrameSpec:
     """One specs key and the config keys it governs.
@@ -217,6 +264,14 @@ FRAME_KEYS: tuple[FrameSpec, ...] = (
         required=True,
         needed=_co2_needed,
         null_needs_change=True,
+    ),
+    FrameSpec(
+        "carbon_price",
+        ("costs.emission_prices.",),
+        _emission_price,
+        required=True,
+        required_unless=lambda settled: settled is None,
+        needed=_price_needed,
     ),
     # Settled-only and never required: an accepted default gets no specs
     # entry, and only a changed value becomes a costs.* change citing it.
