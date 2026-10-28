@@ -5,6 +5,7 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from functools import partial
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
@@ -196,18 +197,22 @@ def build_worker(app: FastAPI) -> "Worker | None":
     """
     if not settings.is_local:
         return None
-    from pypsa_app.backend.agent.runners import agent_runners  # noqa: PLC0415
+    from pypsa_app.backend.agent.turn_job import run_turn  # noqa: PLC0415
+    from pypsa_app.backend.services.reports.cell_job import (  # noqa: PLC0415
+        run_cell_run,
+    )
     from pypsa_app.worker.loop import Worker  # noqa: PLC0415
 
+    surface = _local_exec()
     return Worker(
         kinds=settings.worker_kind_set,
         caps=settings.worker_caps,
         tick_interval=settings.run_sync_interval,
         reconcile=settings.runs_enabled,
-        runners=agent_runners(
-            log=app.state.turn_log,
-            exec=_local_exec(),
-        ),
+        runners={
+            "turn": partial(run_turn, log=app.state.turn_log, exec=surface),
+            "cell_run": partial(run_cell_run, exec=surface),
+        },
         nudge=app.state.job_nudge,
     )
 

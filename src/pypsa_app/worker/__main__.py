@@ -10,14 +10,16 @@ import contextlib
 import logging
 import signal
 import sys
+from functools import partial
 
 from pypsa_app.backend import jobs_nudge, liveness
-from pypsa_app.backend.agent.runners import agent_runners
+from pypsa_app.backend.agent.turn_job import run_turn
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.migrations import verify_schema
 from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
+from pypsa_app.backend.services.reports.cell_job import run_cell_run
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.settings import settings
 from pypsa_app.worker.loop import Worker
@@ -63,7 +65,10 @@ async def serve() -> None:
         caps=caps,
         tick_interval=settings.run_sync_interval,
         reconcile=settings.runs_enabled,
-        runners=agent_runners(log=log, exec=surface),
+        runners={
+            "turn": partial(run_turn, log=log, exec=surface),
+            "cell_run": partial(run_cell_run, exec=surface),
+        },
         nudge=nudge,
     )
     liveness.register(sorted(worker.kinds))

@@ -26,9 +26,9 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import TurnStartedResponse
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.agent.session import derive_title
 from pypsa_app.backend.services.agent.skills import invoke_skill
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES
+from pypsa_app.backend.services.agent.titles import derive_title
 from pypsa_app.backend.services.agent.versions import last_prompt, last_reply
 from pypsa_app.backend.services.llm import agent_capability
 

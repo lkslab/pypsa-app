@@ -10,12 +10,9 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from pypsa_app.backend.errors import UnprocessableError
+from pypsa_app.backend.errors import ConflictError, ErrorCode, UnprocessableError
 from pypsa_app.backend.models import AgentSession, ProjectRole, Report
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.agent.errors import (
-    ReportConflictError,
-)
 from pypsa_app.backend.services.agent.results import AgentReportResponse
 from pypsa_app.backend.services.reports.report import (
     edit_report,
@@ -32,6 +29,21 @@ if TYPE_CHECKING:
 
 
 REPORT_NAME = "Findings"
+
+
+class ReportConflictError(ConflictError):
+    """Refused: a save's ``updated_at`` token is missing or stale, answered
+    with the ``current`` report so the caller can merge and retry."""
+
+    code = ErrorCode.REPORT_CONFLICT
+
+    def __init__(self, current: dict[str, Any]) -> None:
+        super().__init__("The report changed since you read it.")
+        self.current = current
+
+    def extras(self) -> dict[str, Any]:
+        """The ``current`` report."""
+        return {"current": self.current}
 
 
 def _current_body(report: Report) -> dict[str, Any]:

@@ -29,7 +29,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.agent import turn_actions
-from pypsa_app.backend.services.agent.errors import ReportConflictError
+from pypsa_app.backend.services.agent.session_report import ReportConflictError
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.users import add_project, add_user, editor_access
 

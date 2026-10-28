@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+CellOutcome = Literal["cancelled", "error"]
+
 OUTCOMES = {
     "done": ReportRunStatus.DONE,
     "error": ReportRunStatus.ERROR,
@@ -94,14 +96,22 @@ class CellRunSink:
     def __init__(self, run_id: uuid.UUID, report_id: uuid.UUID) -> None:
         self._run_id = run_id
         self._report_id = report_id
+        # Set when a put finds the row gone or settled.
+        self.gone = asyncio.Event()
 
     async def put(self, event: CellStarted | CellResult) -> bool:
         """Fold one event into the row. False when the row is gone or not running."""
-        return await asyncio.to_thread(self._put, event)
+        return await self._fold(event)
 
     async def put_end(self, end: CellRunEnd) -> bool:
         """Fold the run's end onto the row, settling its status and reason."""
-        return await asyncio.to_thread(self._put, end)
+        return await self._fold(end)
+
+    async def _fold(self, event: CellEvent) -> bool:
+        kept = await asyncio.to_thread(self._put, event)
+        if not kept:
+            self.gone.set()
+        return kept
 
     def _put(self, event: CellEvent) -> bool:
         with new_session() as db:
@@ -137,11 +147,11 @@ class CellRunSink:
             db.commit()
             return True
 
-    async def finish(self, outcome: Literal["cancelled", "error"]) -> None:
+    async def finish(self, outcome: CellOutcome) -> None:
         """Settle a running row (STOPPED if ``cancelled``, else ERROR) and its job."""
         await asyncio.to_thread(self._finish, outcome)
 
-    def _finish(self, outcome: Literal["cancelled", "error"]) -> None:
+    def _finish(self, outcome: CellOutcome) -> None:
         with new_session() as db:
             stopped = outcome == "cancelled"
             status = ReportRunStatus.STOPPED if stopped else ReportRunStatus.ERROR
@@ -159,3 +169,6 @@ class CellRunSink:
             )
             jobs.mark_done(db, "cell_run", self._run_id)
             db.commit()
+
+    async def aclose(self) -> None:
+        """Nothing to release, the sink opens a session per write."""

@@ -229,7 +229,7 @@ layers = [
     "pypsa_app.backend.api : pypsa_app.backend.agent",
     "pypsa_app.backend.services : pypsa_app.backend.tasks",
     "pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth",
-    "pypsa_app.backend.jobs : pypsa_app.backend.liveness",
+    "pypsa_app.backend.jobs : pypsa_app.backend.liveness : pypsa_app.backend.inloop",
     "pypsa_app.backend.database | pypsa_app.backend.models",
     "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge",
     "pypsa_app.backend.errors",
@@ -394,11 +394,14 @@ ignore_imports = [
 name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
-layers = ["projects | map", "charts", "networks | statistics", "runs", "llm"]
+layers = ["agent", "projects | map", "reports", "charts | execution", "networks | statistics", "runs", "llm"]
 # A run's finalize converts the networks it produced, which `runs.dispatch`
 # reaches through the run flow.
 ignore_imports = [
     "pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store",
+    # #295 homes monitor_subjects below runs and drops these two lines.
+    "pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitor_subjects",
+    "pypsa_app.backend.services.tasks.queue -> pypsa_app.backend.services.agent.monitor_subjects",
 ]
 
 [tool.ruff]

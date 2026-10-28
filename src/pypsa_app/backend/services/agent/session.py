@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend import jobs
@@ -27,7 +27,6 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Report,
     TitleSource,
-    utcnow,
 )
 from pypsa_app.backend.schemas.agent import (
     AgentCancelResponse,
@@ -37,7 +36,6 @@ from pypsa_app.backend.schemas.agent import (
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.access.resolve import resolve_access
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
-from pypsa_app.backend.services.agent.versions import active_messages
 from pypsa_app.backend.services.llm import validated_model
 from pypsa_app.backend.workdir.paths import create_session_dir
 
@@ -45,7 +43,6 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
-    from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import User
@@ -56,75 +53,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _SESSION_FIELD_MAP: FieldMap = {}
-
-TITLE_MAX_LENGTH = 80
-
-
-def derive_title(content: str) -> str:
-    """A one-line session title from the first message."""
-    title = " ".join(content.split())
-    if len(title) > TITLE_MAX_LENGTH:
-        title = title[: TITLE_MAX_LENGTH - 1] + "…"
-    return title
-
-
-def parts_text(parts: Any) -> str:
-    """Concatenate the ``text`` fields of a message's text parts."""
-    return "".join(
-        part["text"] for part in parts.get("parts", []) if part.get("type") == "text"
-    )
-
-
-def titling_guard_text(session: AgentSession) -> str | None:
-    """The session's first user text while its title is still DERIVED, else None."""
-    first_user = next((m for m in active_messages(session) if m.role == "user"), None)
-    if first_user is None:
-        return None
-    user_text = parts_text(first_user.parts)
-    return user_text if session.title_source == TitleSource.DERIVED else None
-
-
-def apply_generated_title(
-    db: Session, session_id: uuid.UUID, title: str, *, commit: bool = True
-) -> str | None:
-    """Write a model-generated title, guarded by a fresh read of the session's
-    ``title_source`` so a user rename during the model call wins.
-
-    Returns the applied (derived) title on a successful write, or ``None``
-    without writing when the session is gone, the session is user-named, or
-    the derived title is empty. With ``commit=False`` the caller owns the
-    transaction, and a refused write is not made, so nothing is rolled back.
-    """
-    session = db.get(AgentSession, session_id)
-    if session is None or session.title_source == TitleSource.USER:
-        return None
-    new_title = derive_title(title)
-    if not new_title:
-        return None
-    # Uses a Core update instead of `session.name = new_title`. Naming
-    # updated_at's prior value explicitly in the SET clause suppresses the
-    # column's own `onupdate`, so the write bumps nothing else on the row.
-    # The WHERE re-checks title_source so a rename committed after the read wins.
-    result = db.execute(
-        update(AgentSession)
-        .where(
-            AgentSession.id == session_id,
-            AgentSession.title_source != TitleSource.USER,
-        )
-        .values(
-            name=new_title,
-            title_source=TitleSource.GENERATED,
-            title_set_at=utcnow(),
-            updated_at=session.updated_at,
-        )
-    )
-    if cast("CursorResult[Any]", result).rowcount != 1:
-        if commit:
-            db.rollback()
-        return None
-    if commit:
-        db.commit()
-    return new_title
 
 
 def request_cancel(

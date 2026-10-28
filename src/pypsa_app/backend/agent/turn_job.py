@@ -1,15 +1,17 @@
 """The worker's `turn` runner: claim the message row, run the turn, persist it.
 
-`run_turn` is an in-loop runner (`agent.deps.InLoopRunner`). The turn ends as
-`complete`, `error`, `cancelled` on the job's cancel flag, or with no write once
-the row is gone. A task cancelled past the drain grace settles `interrupted`.
+`run_turn` is an in-loop runner (`inloop.InLoopRunner`) that makes one
+`inloop.drive` call. The turn ends as `complete`, `error`, `cancelled` on the job's
+cancel flag, or with no write once the row is gone. A task cancelled past the drain
+grace settles `interrupted`.
 """
 
 import asyncio
 import contextlib
 import logging
+import uuid
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
@@ -18,11 +20,11 @@ from pypsa_app.backend.agent.compaction import (
     context_tokens,
     summarize,
 )
-from pypsa_app.backend.agent.deps import JobRef, JobSignals, wait_for
 from pypsa_app.backend.agent.loop import to_history, turn_deps, turn_events
 from pypsa_app.backend.agent.title import title_turn
+from pypsa_app.backend.inloop import JobRef, JobSignals, Outcomes, drive
 from pypsa_app.backend.schemas.turn import SummaryEntry
-from pypsa_app.backend.schemas.turn_events import FailureEvent, TextDeltaEvent
+from pypsa_app.backend.schemas.turn_events import FailureEvent, Outcome, TextDeltaEvent
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_log import TurnLog
@@ -33,9 +35,6 @@ from pypsa_app.backend.services.agent.turn_sink import (
     fail_turn,
 )
 from runner.calls.runtime import CallSurface
-
-if TYPE_CHECKING:
-    from pypsa_app.backend.schemas.turn_events import Outcome
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +49,8 @@ class _Run:
 
     def __init__(self) -> None:
         self.outcome: Outcome = "complete"
+        # The forward returned, so a cancel keeps the outcome.
+        self.answered = False
         self.text: list[str] = []
         # The turn's new messages, from its `history` event.
         self.messages: list[dict[str, Any]] | None = None
@@ -89,10 +90,10 @@ async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
         return
     proposed = None
     try:
-        proposed = await asyncio.wait_for(
-            title_turn(turn.title, turn.roles, text, session_id=str(turn.session_id)),
-            TITLE_TIMEOUT,
-        )
+        async with asyncio.timeout(TITLE_TIMEOUT):
+            proposed = await title_turn(
+                turn.title, turn.roles, text, session_id=str(turn.session_id)
+            )
     except TimeoutError:
         logger.warning("Title timed out", extra={"session_id": str(turn.session_id)})
     if proposed is not None:
@@ -122,10 +123,8 @@ async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
     if not over:
         return
     try:
-        text = await asyncio.wait_for(
-            summarize(turn.roles, history, session_id=str(turn.session_id)),
-            COMPACTION_TIMEOUT,
-        )
+        async with asyncio.timeout(COMPACTION_TIMEOUT):
+            text = await summarize(turn.roles, history, session_id=str(turn.session_id))
     except TimeoutError:
         logger.warning(
             "Compaction timed out",
@@ -161,39 +160,37 @@ async def _extras_until_stop(
         )
 
 
-async def _drive(
+async def _begin(ref_id: uuid.UUID, *, log: TurnLog, exec_on: bool) -> TurnInput | None:
+    """Claim the turn, or fail it as refused, and drop exec the worker cannot run."""
+    begun = await asyncio.to_thread(begin_turn, ref_id)
+    if begun is None:
+        return None
+    if isinstance(begun, TurnRefused):
+        await fail_turn(log, ref_id, FailureEvent(kind="refused", message=begun.detail))
+        return None
+    return begun if exec_on else replace(begun, exec=None)
+
+
+async def _run(
     turn: TurnInput,
-    surface: CallSurface | None,
     sink: TurnSink,
     signals: JobSignals,
-) -> None:
-    """Run the turn, then its title and compaction, and settle the row."""
-    run = _Run()
-    forward = asyncio.create_task(_forward(turn, surface, sink, run))
-    waited = await wait_for(forward, signals, sink.gone)
-    if waited == "finished" and (forward.cancelled() or forward.exception()):
-        logger.error(
-            "Turn job failed",
-            extra={"message_id": str(turn.message_id)},
-            exc_info=None if forward.cancelled() else forward.exception(),
-        )
-        run.outcome = "error"
+    *,
+    surface: CallSurface | None,
+    state: _Run,
+) -> Outcome:
+    """Run the turn, then its title and compaction, and return its outcome."""
+    try:
+        await _forward(turn, surface, sink, state)
+    except Exception:
+        logger.exception("Turn job failed", extra={"message_id": str(turn.message_id)})
+        state.outcome = "error"
         sink.put(FailureEvent(kind="provider", message="Turn failed"))
+    state.answered = True
     # A drain skips the optional extras, or ends them if it starts meanwhile.
-    if waited == "finished" and run.outcome == "complete" and not signals.stop.is_set():
-        waited = await wait_for(
-            asyncio.create_task(_extras_until_stop(turn, run, sink, signals.stop)),
-            signals,
-            sink.gone,
-        )
-        # The answer is complete, so a cancel only ends the extras.
-        if waited == "cancelled":
-            waited = "finished"
-    if waited == "gone":
-        return
-    if waited == "cancelled":
-        run.outcome = "cancelled"
-    await sink.finish(run.outcome)
+    if state.outcome == "complete" and not signals.stop.is_set():
+        await _extras_until_stop(turn, state, sink, signals.stop)
+    return state.outcome
 
 
 async def run_turn(
@@ -203,24 +200,25 @@ async def run_turn(
     log: TurnLog,
     exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> None:
-    """Claim and run the turn of ``job.ref_id``, the `turn` kind's in-loop runner.
+    """Claim and run the turn of ``job.ref_id``, the `turn` kind's in-loop runner."""
+    state = _Run()
 
-    A drain past the grace settles the turn INTERRUPTED under shield, then re-raises.
-    """
-    begun = await asyncio.to_thread(begin_turn, job.ref_id)
-    if begun is None:
-        return
-    if isinstance(begun, TurnRefused):
-        await fail_turn(
-            log, job.ref_id, FailureEvent(kind="refused", message=begun.detail)
-        )
-        return
-    turn = begun if exec is not None else replace(begun, exec=None)
-    sink = TurnSink(log, turn.message_id, parts=turn.parts)
-    try:
-        await _drive(turn, exec, sink, signals)
-    except asyncio.CancelledError:
-        await asyncio.shield(sink.finish("interrupted"))
-        raise
-    finally:
-        await sink.aclose()
+    async def run(turn: TurnInput, sink: TurnSink, signals: JobSignals) -> Outcome:
+        return await _run(turn, sink, signals, surface=exec, state=state)
+
+    async def begin(ref_id: uuid.UUID) -> TurnInput | None:
+        return await _begin(ref_id, log=log, exec_on=exec is not None)
+
+    await drive(
+        job,
+        signals,
+        kind="turn",
+        begin=begin,
+        sink=lambda turn: TurnSink(log, turn.message_id, parts=turn.parts),
+        run=run,
+        outcomes=Outcomes(
+            error="error",
+            drain="interrupted",
+            cancel=lambda: state.outcome if state.answered else "cancelled",
+        ),
+    )

@@ -28,7 +28,7 @@ from pypsa_app.backend.errors import (
     UnprocessableError,
 )
 from pypsa_app.backend.models import RunStatus
-from pypsa_app.backend.services.agent.errors import ReportConflictError
+from pypsa_app.backend.services.agent.session_report import ReportConflictError
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from pypsa_app.backend.services.reports.report import ReportSaveConflictError
 from pypsa_app.backend.services.runs.live import RunInProgressError

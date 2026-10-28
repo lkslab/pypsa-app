@@ -13,9 +13,9 @@ import pytest
 from pypsa_app.backend import jobs
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.agent import turn_job
-from pypsa_app.backend.agent.deps import JobSignals
 from pypsa_app.backend.agent.turn_job import run_turn
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.inloop import JobSignals
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,

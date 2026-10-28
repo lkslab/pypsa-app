@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from functools import partial
 from typing import TYPE_CHECKING
 from unittest import mock
 
-from pypsa_app.backend.agent.runners import agent_runners
+from pypsa_app.backend.agent.turn_job import run_turn
+from pypsa_app.backend.services.reports.cell_job import run_cell_run
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import Worker
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping
 
+    from pypsa_app.backend.inloop import InLoopRunner
     from pypsa_app.backend.services.agent.turn_log import TurnLog
     from pypsa_app.backend.settings import JobKind
     from runner.calls.runtime import CallSurface
@@ -21,6 +24,18 @@ if TYPE_CHECKING:
 CLAIM_INTERVAL = 0.05
 INLOOP_HEARTBEAT = 0.1
 STOP_WAIT = 30.0
+
+
+def inloop_runners(
+    *,
+    log: TurnLog,
+    exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
+) -> dict[JobKind, InLoopRunner]:
+    """The `turn` and `cell_run` runners over the worker's log and call surface."""
+    return {
+        "turn": partial(run_turn, log=log, exec=exec),
+        "cell_run": partial(run_cell_run, exec=exec),
+    }
 
 
 @contextlib.asynccontextmanager
@@ -42,7 +57,7 @@ async def serving_worker(
         caps=caps or dict.fromkeys(kinds, 2),
         tick_interval=1000.0,
         reconcile=False,
-        runners=agent_runners(log=log, exec=exec),
+        runners=inloop_runners(log=log, exec=exec),
         claim_interval=claim_interval,
     )
     with mock.patch.object(loop, "INLOOP_HEARTBEAT_INTERVAL", INLOOP_HEARTBEAT):
