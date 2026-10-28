@@ -450,7 +450,7 @@ describe("useAgentTurn", () => {
     )
     expect(isTabOpen("planned:s1")).toBe(true)
     expect(isTabVisible("planned:s1")).toBe(false)
-    expect(useUnseenStore.getState().keys["planned:s1"]).toBe(true)
+    expect(useUnseenStore.getState().keys["planned:s1"]).toEqual({ inputs: true })
   })
 
   it("applies titles on a title event before done, and done closes the source", () => {

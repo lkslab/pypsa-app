@@ -29,6 +29,7 @@ import { PypsaIcon } from "@/components/PypsaIcon"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
+import { UnseenDot } from "@/components/unseen-dot"
 import {
   createProjectReport,
   isTerminalRun,
@@ -48,6 +49,7 @@ import type { NetworkEntry, PlannedRun } from "@/lib/api/client"
 import { useAuth } from "@/stores/auth"
 import { activeEntry, focusedGroup, openTab, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { showDialog } from "@/stores/dialogs"
+import { useUnseenStore } from "@/stores/unseen"
 import { useWorkspaceLayout, type LinkKind } from "@/stores/workspace-layout"
 import { ExplorerRow, type RowMenuItem } from "./ExplorerRow"
 import { buildLinkIndex, rowLinkState, type LinkRef, type LinkSource } from "./explorer-links"
@@ -241,6 +243,9 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const planned = plannedQuery.data?.session_id ? plannedQuery.data : null
   const open = useOpenInProject(projectId)
   const activeKey = useTabStore((s) => activeEntry(focusedGroup(s))?.key)
+  // Tabs with figures not looked at yet (lkslab/pypsa-app#495): their rows carry the dot
+  // until the board is looked at; opening the row leaves it, only the board's mount clears.
+  const unseenKeys = useUnseenStore((s) => s.keys)
   const activeDesc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
   const [hovered, setHovered] = useState<LinkRef | null>(null)
   const [focused, setFocused] = useState<LinkRef | null>(null)
@@ -375,6 +380,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           icon={<PypsaIcon className="size-3.5 shrink-0 text-muted-foreground" />}
           label={n.name}
           title={n.name}
+          trailing={unseenKeys[key] && <UnseenDot label="New results" />}
         />
       ) : (
         <ExplorerRow
@@ -423,7 +429,12 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           }
           label={g.label}
           title={`${g.label} · ${count}`}
-          trailing={<span className="text-2xs text-muted-foreground">{count}</span>}
+          trailing={
+            <>
+              {unseenKeys[tabKey({ kind: "run", runId: g.runId })] && <UnseenDot label="New results" />}
+              <span className="text-2xs text-muted-foreground">{count}</span>
+            </>
+          }
         />
         {isOpen && leading.map((n) => networkRow(n, pinProps("network", n.path, false), true))}
         {isOpen && more && (
@@ -556,9 +567,12 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
                   label={label}
                   title={label}
                   trailing={
-                    <span className="text-2xs text-muted-foreground">
-                      <DateTime value={run.created_at} />
-                    </span>
+                    <>
+                      {unseenKeys[key] && <UnseenDot label="New results" />}
+                      <span className="text-2xs text-muted-foreground">
+                        <DateTime value={run.created_at} />
+                      </span>
+                    </>
                   }
                 />
               )

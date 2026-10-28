@@ -3,6 +3,7 @@ import {
   focusedGroup,
   groupsOf,
   historyKey,
+  isSectionVisible,
   isTabOpen,
   isTabVisible,
   mergePersistedGroups,
@@ -676,6 +677,18 @@ describe("the tab store", () => {
     expect(isTabOpen("network:n1")).toBe(true)
     expect(isTabVisible("network:n1")).toBe(false)
     expect(isTabOpen("network:n2")).toBe(false)
+  })
+
+  it("isSectionVisible needs the tab on screen with that section in its state", () => {
+    store().open({ kind: "run", runId: "r1" }, { state: { section: "results" } })
+    expect(isSectionVisible("run:r1", "results")).toBe(true)
+    expect(isSectionVisible("run:r1", "inputs")).toBe(false)
+    // A tab with no stored section shows its kind's default, never a named one.
+    store().open({ kind: "network", path: "n1" })
+    expect(isSectionVisible("network:n1", "results")).toBe(false)
+    // Behind the active tab, its stored section counts for nothing.
+    expect(isSectionVisible("run:r1", "results")).toBe(false)
+    expect(isSectionVisible("run:r2", "results")).toBe(false)
   })
 })
 

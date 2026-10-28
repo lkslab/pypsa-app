@@ -12,7 +12,7 @@ import { ErrorState } from "@/components/list-rows"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
 import { keys, useBoard, useLedger } from "@/lib/api/queries"
-import { scopeKey, type BoardScope } from "@/lib/board-scope"
+import { scopeKey, scopeSection, type BoardScope } from "@/lib/board-scope"
 import { requestChatMessage } from "@/features/assistant"
 import { useBoardFocus } from "@/stores/board-focus"
 import { useTabEntry } from "@/stores/tab-context"
@@ -44,8 +44,10 @@ export function BoardView({ projectId, scope, name, subject, emptyTitle, header 
   const ledger = useLedger(projectId, scope, empty)
   const here = scopeKey(scope)
 
-  // The section on screen is the reader looking, so the tab's badge goes.
-  useEffect(() => clearUnseen(tab.key), [tab.key])
+  // The section on screen is the reader looking, so this section's badge goes
+  // (a run tab's other board keeps its own).
+  const section = scopeSection(scope)
+  useEffect(() => clearUnseen(tab.key, section), [tab.key, section])
 
   // A chat card asked for one entry: scroll to it once the board holds it.
   // An entry the board does not list yet gets one refetch, since the card's

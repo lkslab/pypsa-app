@@ -8,8 +8,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 import { toast } from "sonner"
-import { scopeTab, type BoardScope } from "@/lib/board-scope"
-import { isTabVisible, openTab, tabKey } from "@/stores/tabs"
+import { isScopeOnScreen, scopeSection, scopeTab, type BoardScope } from "@/lib/board-scope"
+import { openTab, tabKey } from "@/stores/tabs"
 import { noteBoard } from "@/stores/unseen"
 import { queryClient } from "../query-client"
 import { api, unwrap, unwrapVoid, type ReportResponse, type SeenKind } from "../client"
@@ -39,7 +39,7 @@ const BOARD_WATCH_MS = 30_000
 /**
  * Watch a scope's board for the tab strip's "new" badge: the same board query,
  * refetched every half minute while the scope's tab is mounted, each fetch
- * noted to the unseen store with whether the tab is on screen. Seeded, ranked
+ * noted to the unseen store with whether its section is on screen. Seeded, ranked
  * and event boards have no push outside a turn, so this poll (and the
  * networks listing's) is how they reach the badge.
  */
@@ -52,16 +52,20 @@ export function useBoardWatch(projectId: string | undefined, scope: BoardScope):
     refetchInterval: BOARD_WATCH_MS,
   })
   const key = tabKey(scopeTab(scope))
+  // By the scope's fields, so a caller's fresh scope literal does not re-note.
+  const { kind, id } = scope
   useEffect(() => {
     // A body that is not the board (a stubbed or mis-served route) notes nothing.
     if (!Array.isArray(data)) return
+    const at = { kind, id }
     noteBoard(
       key,
+      scopeSection(at),
       data.map((e) => e.id),
-      isTabVisible(key),
+      isScopeOnScreen(at),
     )
     // Keyed on the fetch time: an unchanged refetch keeps the array's identity.
-  }, [data, dataUpdatedAt, key])
+  }, [data, dataUpdatedAt, key, kind, id])
 }
 
 /** Every plot the scope can show, drawable or with the reason it is not. */

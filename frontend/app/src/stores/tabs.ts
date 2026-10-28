@@ -861,6 +861,16 @@ export function useFocusedNetworkPath(): string | undefined {
 export const isTabVisible = (key: string): boolean =>
   groupsOf(useTabStore.getState()).some((g) => g.activeKey === key)
 
+/**
+ * Whether the tab with `key` is on screen showing `section`: the active entry
+ * of some group of the active project, with that section in its state. A tab
+ * with no stored section shows its kind's default, which is never a board's.
+ */
+export const isSectionVisible = (key: string, section: string): boolean =>
+  groupsOf(useTabStore.getState()).some(
+    (g) => g.activeKey === key && g.entries.find((e) => e.key === key)?.state.section === section,
+  )
+
 /** Whether the tab with `key` is open at all in the active project, on screen or behind another. */
 export const isTabOpen = (key: string): boolean =>
   groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key === key))

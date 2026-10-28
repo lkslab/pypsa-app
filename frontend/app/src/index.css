@@ -622,6 +622,11 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 [data-section-bar] [data-slot="tabs-trigger"] {
   font-size: var(--text-panel);
 }
+/* A section whose board gained figures not looked at yet (lkslab/pypsa-app#495)
+   takes the warning tint, like the tab strip's glow, until its board mounts. */
+[data-section-bar] [data-slot="tabs-trigger"][data-unseen] {
+  color: var(--warning);
+}
 /* The trailing fade masking the bar's scrollable cut edge, a sanctioned
    exception to the no-gradients rule (DESIGN.md §9). */
 [data-section-bar]::after {

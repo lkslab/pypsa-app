@@ -12,7 +12,7 @@ import { useChatMessageIntent } from "@/features/assistant/chat-intents"
 import { requestBoardFocus, useBoardFocus } from "@/stores/board-focus"
 import { TabProvider } from "@/stores/tab-providers"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
-import { isUnseenKey, markUnseen, useUnseenStore } from "@/stores/unseen"
+import { isUnseenKey, isUnseenSection, markUnseen, useUnseenStore } from "@/stores/unseen"
 import { NETWORK_ENTRY, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { adjustMessage } from "@/features/boards"
 import ResultsView from "./ResultsView"
@@ -260,12 +260,14 @@ describe("ResultsView", () => {
     expect(http.requests.filter((r) => r.path === BOARD_PATH).length).toBe(2)
   })
 
-  it("clears the tab's unseen flag on mount", async () => {
+  it("clears the tab's Results flag on mount, and that section only", async () => {
     http.route(BOARD_PATH, [entry()])
-    markUnseen(KEY)
+    markUnseen(KEY, "results")
+    markUnseen(KEY, "tables")
     mount()
     await screen.findByRole("heading", { level: 2 })
-    expect(isUnseenKey(KEY)).toBe(false)
+    expect(isUnseenSection(KEY, "results")).toBe(false)
+    expect(isUnseenKey(KEY)).toBe(true)
   })
 
   it("tells the decision log the first time a figure is on screen", async () => {

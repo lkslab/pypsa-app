@@ -41,7 +41,22 @@ describe("boardEffects", () => {
     expect(isTabVisible(NETWORK_KEY)).toBe(true)
     expect(entries().map((e) => e.key)).toEqual([NETWORK_KEY, "run:r1"])
     expect(entries()[1].state).toEqual({ section: "inputs" })
-    expect(useUnseenStore.getState().keys["run:r1"]).toBe(true)
+    expect(useUnseenStore.getState().keys["run:r1"]).toEqual({ inputs: true })
+  })
+
+  it("flags the Results of a network tab that is on screen but on its map", () => {
+    openTab({ kind: "network", path: PATH })
+    expect(isTabVisible(NETWORK_KEY)).toBe(true)
+    boardEffects("p1", NETWORK, new QueryClient())
+    expect(entries()).toHaveLength(1)
+    expect(useUnseenStore.getState().keys[NETWORK_KEY]).toEqual({ results: true })
+  })
+
+  it("opens a run's comparisons on the run tab's Results and flags that section", () => {
+    openTab({ kind: "network", path: PATH })
+    boardEffects("p1", { kind: "compare", id: "r1" }, new QueryClient())
+    expect(entries()[1].state).toEqual({ section: "results" })
+    expect(useUnseenStore.getState().keys["run:r1"]).toEqual({ results: true })
   })
 
   it("flags an open hidden tab without re-activating it", () => {
@@ -50,13 +65,13 @@ describe("boardEffects", () => {
     boardEffects("p1", PLANNED, new QueryClient())
     expect(isTabVisible(NETWORK_KEY)).toBe(true)
     expect(entries()).toHaveLength(2)
-    expect(useUnseenStore.getState().keys[PLANNED_KEY]).toBe(true)
+    expect(useUnseenStore.getState().keys[PLANNED_KEY]).toEqual({ inputs: true })
   })
 
   it("opens nothing for another project but still flags the key", () => {
     boardEffects("p2", NETWORK, new QueryClient())
     expect(isTabOpen(NETWORK_KEY)).toBe(false)
-    expect(useUnseenStore.getState().keys[NETWORK_KEY]).toBe(true)
+    expect(useUnseenStore.getState().keys[NETWORK_KEY]).toEqual({ results: true })
   })
 
   it("seeds a planned run's tab with no section, it has the one", () => {
@@ -70,6 +85,6 @@ describe("boardEffects", () => {
     boardEffects("p1", NETWORK, new QueryClient())
     boardEffects("p1", NETWORK, new QueryClient())
     expect(entries()).toHaveLength(2)
-    expect(useUnseenStore.getState().keys[NETWORK_KEY]).toBe(true)
+    expect(useUnseenStore.getState().keys[NETWORK_KEY]).toEqual({ results: true })
   })
 })

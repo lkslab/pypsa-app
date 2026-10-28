@@ -542,19 +542,24 @@ describe("RunPage sections", () => {
     expect(screen.queryByText("Bundle")).not.toBeInTheDocument()
   })
 
-  it("renders the section tabs, Inputs and Compare after Overview, in order", async () => {
+  it("renders the section tabs, Inputs and Results after Overview, in order", async () => {
     setup()
     await loaded()
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-    expect(tabs).toEqual(["Overview", "Inputs", "Compare", "Jobs", "Logs", "Outputs", "Config"])
+    expect(tabs).toEqual(["Overview", "Inputs", "Results", "Jobs", "Logs", "Outputs", "Config"])
     expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("tab", { name: /compare/i })).not.toBeInTheDocument()
   })
 
-  it("shows the run's Compare board, asked for by its compare scope", async () => {
+  it("shows the run's comparisons on Results, asked for by its compare scope", async () => {
     http.route(`/api/v1/projects/${PROJECT_ID}/board`, [])
     http.route(`/api/v1/projects/${PROJECT_ID}/ledger`, [])
-    setup({ state: { section: "compare" } })
+    setup({ state: { section: "results" } })
     expect(await screen.findByText("Nothing to compare")).toBeInTheDocument()
+    const request = http.requests.find((r) => r.path === `/api/v1/projects/${PROJECT_ID}/board`)
+    const url = new URL(request!.url)
+    expect(url.searchParams.get("kind")).toBe("compare")
+    expect(url.searchParams.get("id")).toBe(RUN_ID)
   })
 
   it("shows the run's Inputs board, asked for by the run's scope", async () => {

@@ -15,6 +15,7 @@ import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
 import { queryClient } from "@/lib/api/query-client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
+import { isUnseenKey, markUnseen, useUnseenStore } from "@/stores/unseen"
 import { groupsOf, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { EMPTY_CONTENTS, LIST_META, NETWORK_ENTRY, RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
@@ -103,6 +104,7 @@ beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: "A" })
   useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {} })
   useDialogStore.setState({ open: null })
+  useUnseenStore.setState({ keys: {}, baseline: {} })
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
   fetchStub.route(NETWORKS, { data: [] })
@@ -1314,5 +1316,39 @@ describe("SidebarExplorer pins", () => {
     act(() => within(screen.getByTitle("Rep one")).getByRole("button", { name: "Pin" }).focus())
     expect(screen.getByTitle("Net one")).toHaveAttribute("data-link", "fill")
     expect(screen.getByTitle("Net two")).toHaveAttribute("data-link", "fade")
+  })
+})
+
+describe("SidebarExplorer unseen figures", () => {
+  it("dots a ready network row whose tab has unseen results, and a click opens the tab without clearing it", async () => {
+    routeNetworks([network("n1", "Base case"), network("n2", "Other")])
+    markUnseen("network:n1", "results")
+    renderExplorer()
+
+    const row = await screen.findByRole("button", { name: /base case/i })
+    expect(within(row).getByRole("status", { name: "New results" })).toBeInTheDocument()
+    expect(within(screen.getByRole("button", { name: /other/i })).queryByRole("status")).not.toBeInTheDocument()
+
+    await userEvent.click(row)
+    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["network:n1"])
+    // Only the board's mount clears: the row keeps its dot until Results is looked at.
+    expect(isUnseenKey("network:n1")).toBe(true)
+    expect(within(row).getByRole("status", { name: "New results" })).toBeInTheDocument()
+  })
+
+  it("dots a run's group header in Networks and its row in Runs while the run tab has unseen figures", async () => {
+    routeNetworks([network("n1", "Net one", { run_id: "r1" })])
+    markUnseen("run:r1", "results")
+    renderWithRuns([runRow("r1", "config/one.yaml")])
+
+    await screen.findByText("Net one")
+    const group = screen.getByTitle("one.yaml · 1 network")
+    expect(within(group).getByRole("status", { name: "New results" })).toBeInTheDocument()
+    const runRowEl = screen.getByTitle("one.yaml")
+    expect(within(runRowEl).getByRole("status", { name: "New results" })).toBeInTheDocument()
+    expect(within(screen.getByTitle("Net one")).queryByRole("status")).not.toBeInTheDocument()
+
+    act(() => useUnseenStore.getState().clear("run:r1", "results"))
+    await waitFor(() => expect(screen.queryByRole("status", { name: "New results" })).not.toBeInTheDocument())
   })
 })

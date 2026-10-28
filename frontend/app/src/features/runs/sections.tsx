@@ -56,8 +56,8 @@ function InputsSection({ entity: run }: { entity: RunResponse }) {
   )
 }
 
-/** The run's Compare board: its scenarios side by side, one statistic each. */
-function CompareSection({ entity: run }: { entity: RunResponse }) {
+/** The run's Results board: its scenarios side by side, one statistic each (scope kind `compare`). */
+function ResultsSection({ entity: run }: { entity: RunResponse }) {
   const scope = useMemo(() => ({ kind: "compare" as const, id: run.id }), [run.id])
   return (
     <Suspense fallback={<Spinner />}>
@@ -101,7 +101,7 @@ export const RUN_KIND: TabKindDescriptor<RunResponse> = {
   sections: [
     { id: "overview", label: "Overview", component: OverviewSection },
     { id: "inputs", label: "Inputs", component: InputsSection },
-    { id: "compare", label: "Compare", component: CompareSection },
+    { id: "results", label: "Results", component: ResultsSection },
     { id: "jobs", label: "Jobs", component: JobsSection },
     { id: "logs", label: "Logs", component: LogsSection },
     { id: "outputs", label: "Outputs", component: OutputsSection },

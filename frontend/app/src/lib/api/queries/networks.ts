@@ -15,6 +15,13 @@ import { showApiError } from "./shared"
 /** How often the listing refetches while any network is still converting. */
 const CONVERTING_POLL_MS = 2000
 
+/** The project's listing as the server answers it, for `useProjectNetworks` and a one-off `fetchQuery`. */
+export async function fetchProjectNetworks(projectId: string): Promise<ProjectNetworkListResponse> {
+  return unwrap(
+    await api.GET("/api/v1/projects/{project_id}/networks", { params: { path: { project_id: projectId } } }),
+  )
+}
+
 /**
  * A project's networks, one entry per record or pending source file. Polls while
  * any entry converts, and drops the cached reads of an entry whose `version`
@@ -27,9 +34,7 @@ export function useProjectNetworks(projectId: string | undefined, enabled = true
   return useQuery<ProjectNetworkListResponse>({
     queryKey: keys.projectNetworks(projectId),
     queryFn: async () => {
-      const next = unwrap(
-        await api.GET("/api/v1/projects/{project_id}/networks", { params: { path: { project_id: projectId! } } }),
-      )
+      const next = await fetchProjectNetworks(projectId!)
       const before = qc.getQueryData<ProjectNetworkListResponse>(keys.projectNetworks(projectId))
       if (before) {
         const previous = new Map(before.data.map((n) => [n.path, n.version]))

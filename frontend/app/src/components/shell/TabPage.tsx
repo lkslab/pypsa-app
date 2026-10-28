@@ -5,12 +5,16 @@
  * inside a section body.
  */
 import { useState, type ReactElement } from "react"
-import { useTabField } from "@/stores/tab-context"
+import { useTabEntry, useTabField } from "@/stores/tab-context"
+import { unseenSectionsOf, useUnseenStore } from "@/stores/unseen"
 import { SectionBar } from "./SectionBar"
 import { InsideTabPage, type TabKindDescriptor } from "./tab-kind"
 
 export function TabPage<E>({ kind, entity }: { kind: TabKindDescriptor<E>; entity: E }): ReactElement {
   const [raw, setSection] = useTabField("section", "")
+  const { entry } = useTabEntry()
+  // The sections whose board gained figures while off screen (lkslab/pypsa-app#495).
+  const unseen = useUnseenStore((s) => unseenSectionsOf(s, entry.key))
 
   // useState's lazy initializer runs once, off the first entity this tab ever
   // saw, and never recomputes as entity changes underneath the same tab.
@@ -25,7 +29,7 @@ export function TabPage<E>({ kind, entity }: { kind: TabKindDescriptor<E>; entit
   return (
     <div className="flex h-full min-h-0 flex-col">
       {kind.sections.length > 1 && (
-        <SectionBar sections={kind.sections} value={section} onChange={setSection} label="Sections" />
+        <SectionBar sections={kind.sections} value={section} onChange={setSection} label="Sections" unseen={unseen} />
       )}
       <div className="min-h-0 flex-1">
         <InsideTabPage.Provider value={true}>

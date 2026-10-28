@@ -35,11 +35,17 @@ describe("partEffects", () => {
     expect(useUnseenStore.getState().keys[KEY]).toBeUndefined()
   })
 
-  it("leaves a visible network tab unflagged", () => {
-    openTab({ kind: "network", path: PATH })
+  it("leaves a network tab on its Results unflagged", () => {
+    openTab({ kind: "network", path: PATH }, { state: { section: "results" } })
     expect(isTabVisible(KEY)).toBe(true)
     partEffects(ref, new QueryClient())
     expect(useUnseenStore.getState().keys[KEY]).toBeUndefined()
+  })
+
+  it("flags the Results of a network tab on screen on its map", () => {
+    openTab({ kind: "network", path: PATH })
+    partEffects(ref, new QueryClient())
+    expect(useUnseenStore.getState().keys[KEY]).toEqual({ results: true })
   })
 
   it("flags a network tab that is open but behind another", () => {
@@ -47,7 +53,7 @@ describe("partEffects", () => {
     openTab({ kind: "network", path: "results/networks/other.record" })
     expect(isTabVisible(KEY)).toBe(false)
     partEffects(ref, new QueryClient())
-    expect(useUnseenStore.getState().keys[KEY]).toBe(true)
+    expect(useUnseenStore.getState().keys[KEY]).toEqual({ results: true })
     expect(isTabVisible(KEY)).toBe(false)
   })
 
@@ -56,7 +62,7 @@ describe("partEffects", () => {
     partEffects(ref, new QueryClient())
     expect(isTabOpen(KEY)).toBe(true)
     expect(isTabVisible(KEY)).toBe(false)
-    expect(useUnseenStore.getState().keys[KEY]).toBe(true)
+    expect(useUnseenStore.getState().keys[KEY]).toEqual({ results: true })
   })
 
   it("does nothing for any other part", () => {

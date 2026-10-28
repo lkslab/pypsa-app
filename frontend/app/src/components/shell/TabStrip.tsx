@@ -15,8 +15,9 @@ import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-sc
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
 import { useBoardWatch, useProjectNetwork, useReport, useRun } from "@/lib/api/queries"
-import { useUnseenStore } from "@/stores/unseen"
-import { scopeTab, type BoardScope } from "@/lib/board-scope"
+import { unseenSectionsOf, useUnseenStore } from "@/stores/unseen"
+import { scopeKey, scopeTab, type BoardScope } from "@/lib/board-scope"
+import { UnseenDot } from "@/components/unseen-dot"
 import { basename } from "@/lib/format"
 import { runLabel } from "@/lib/run-label"
 import { runStatusLabel } from "@/lib/run-status"
@@ -43,23 +44,37 @@ function NetworkName({ path }: { path: string }) {
   return <>{network?.name || networkFileName(path)}</>
 }
 
-/**
- * The news of a tab whose board gained a figure while the tab was off screen:
- * a network's Results, a run's or planned run's Inputs (lkslab/pypsa-app#495,
- * #496). The tab itself glows (`Tab` reads the same flag); this adds the dot
- * and the status label a glow alone would not carry. Mounting the tab watches
- * its board; the board clears the flag when it is looked at.
- */
-function BoardNews({ scope }: { scope: BoardScope }) {
+/** Watches one board for new entries while its tab is mounted; the unseen store does the rest. */
+function BoardWatch({ scope }: { scope: BoardScope }) {
   const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
-  const key = tabKey(scopeTab(scope))
-  const unseen = useUnseenStore((s) => !!s.keys[key])
   useBoardWatch(projectId, scope)
-  if (!unseen) return null
+  return null
+}
+
+/** The dot's label per section, what a glow alone would not carry. */
+const NEWS_LABEL: Record<string, string> = { results: "New results", inputs: "New inputs" }
+
+/**
+ * The news of a tab whose boards gained a figure while they were off screen:
+ * a network's Results, a run's Inputs and Results (its comparisons), a
+ * planned run's Inputs (lkslab/pypsa-app#495, #496). The tab itself glows
+ * (`Tab` reads the same flag); this adds one dot per unseen section. Mounting
+ * the tab watches each of its boards; a board clears its section when it is
+ * looked at. Every scope lives on this one tab.
+ */
+function BoardNews({ scopes }: { scopes: readonly BoardScope[] }) {
+  const key = tabKey(scopeTab(scopes[0]))
+  const unseen = useUnseenStore((s) => unseenSectionsOf(s, key))
   return (
     <>
-      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
-      <span role="status" aria-label={scope.kind === "network" ? "New results" : "New inputs"} className="sr-only" />
+      {scopes.map((scope) => (
+        <BoardWatch key={scopeKey(scope)} scope={scope} />
+      ))}
+      {Object.keys(unseen)
+        .sort()
+        .map((section) => (
+          <UnseenDot key={section} label={NEWS_LABEL[section] ?? `New ${section}`} />
+        ))}
     </>
   )
 }
@@ -92,7 +107,7 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
         <span className="truncate">
           <NetworkName path={desc.path} />
         </span>
-        <BoardNews scope={{ kind: "network", id: desc.path }} />
+        <BoardNews scopes={[{ kind: "network", id: desc.path }]} />
       </>
     )
   if (desc.kind === "run")
@@ -103,7 +118,12 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
           <RunName runId={desc.runId} />
         </span>
         <RunStatusGlyph runId={desc.runId} />
-        <BoardNews scope={{ kind: "run", id: desc.runId }} />
+        <BoardNews
+          scopes={[
+            { kind: "run", id: desc.runId },
+            { kind: "compare", id: desc.runId },
+          ]}
+        />
       </>
     )
   if (desc.kind === "planned")
@@ -111,7 +131,7 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
       <>
         <CalendarClock className="size-3.5 shrink-0 opacity-60" />
         <span className="truncate">Planned run</span>
-        <BoardNews scope={{ kind: "planned", id: desc.sessionId }} />
+        <BoardNews scopes={[{ kind: "planned", id: desc.sessionId }]} />
       </>
     )
   if (desc.kind === "file")
