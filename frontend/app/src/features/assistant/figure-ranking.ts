@@ -5,7 +5,10 @@
  * value per decision, against two stepped bars: the fire bar the top plot
  * had to beat and the bar a plot needs to reach the chat as a card. A fired
  * plot's point is filled for a chat card and a ring for the board only.
- * Skipped decisions (no provider, no candidates) are gaps.
+ * Skipped decisions (no provider, no candidates) are gaps. Each line keeps
+ * one colour (`lineColors`), so the panel's plot list can show it too. The
+ * panel draws the legend itself, wrapped onto rows, so the chart's own
+ * legend only holds which lines are shown.
  */
 import type { EChartsOption } from "@/components/chart"
 import type { ChartTheme } from "@/components/chart"
@@ -80,6 +83,12 @@ export function shownLines(lines: RankingLine[]): Set<string> {
   return new Set(ordered.slice(0, SHOWN_LINES).map((line) => line.rowId))
 }
 
+/** Each line's colour by ledger row, from the categorical palette in peak order. */
+export function lineColors(lines: RankingLine[], theme: ChartTheme): Map<string, string> {
+  const palette = theme.categorical
+  return new Map(lines.map((line, i) => [line.rowId, palette[i % palette.length]!]))
+}
+
 const fmt = (x: number | null | undefined) => (x == null ? "–" : x.toFixed(2))
 
 export function headroom(candidate: FigureCandidate): number | null {
@@ -121,12 +130,22 @@ function yRange(decisions: FigureDecision[]): { min: number; max: number } {
   return { min: Math.floor(lo * 10) / 10, max: Math.ceil(hi * 10) / 10 }
 }
 
-export function rankingOption(decisions: FigureDecision[], theme: ChartTheme): EChartsOption {
+/** Which lines are shown, by name: the `shownLines` default, then the viewer's toggles. */
+export function selectedLines(lines: RankingLine[], toggled: Record<string, boolean> = {}): Record<string, boolean> {
+  const shown = shownLines(lines)
+  return Object.fromEntries(lines.map((line) => [line.name, toggled[line.name] ?? shown.has(line.rowId)]))
+}
+
+export function rankingOption(
+  decisions: FigureDecision[],
+  theme: ChartTheme,
+  toggled: Record<string, boolean> = {},
+): EChartsOption {
   const lines = rankingLines(decisions)
   const byId = new Map(lines.map((line) => [line.rowId, line]))
   const categories = decisions.map((d) => (d.skipped ? `${decisionLabel(d)}\n${skipLabel(d.skipped)}` : decisionLabel(d)))
-  const shown = shownLines(lines)
-  const selected = Object.fromEntries(lines.map((line) => [line.name, shown.has(line.rowId)]))
+  const colors = lineColors(lines, theme)
+  const selected = selectedLines(lines, toggled)
   const bar = (name: string, pick: (d: FigureDecision) => number | null, type: "dashed" | "dotted", color: string) => ({
     type: "line" as const,
     name,
@@ -141,8 +160,8 @@ export function rankingOption(decisions: FigureDecision[], theme: ChartTheme): E
   return {
     animation: false,
     color: theme.categorical,
-    grid: { left: 48, right: 16, top: 16, bottom: 72 },
-    legend: { type: "scroll", bottom: 0, selected },
+    grid: { left: 48, right: 16, top: 16, bottom: 40 },
+    legend: { show: false, selected },
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "line" },
@@ -178,7 +197,8 @@ export function rankingOption(decisions: FigureDecision[], theme: ChartTheme): E
         z: 2,
         connectNulls: false,
         showAllSymbol: true,
-        lineStyle: { width: 1.5 },
+        lineStyle: { width: 1.5, color: colors.get(line.rowId) },
+        itemStyle: { color: colors.get(line.rowId) },
         data: line.points.map((c) =>
           c == null
             ? null

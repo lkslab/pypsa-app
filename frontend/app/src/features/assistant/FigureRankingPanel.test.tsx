@@ -1,9 +1,9 @@
 /**
  * The Figure ranking panel: the chart over the session's figure decisions and
- * the latest decision's candidates against their bars, or a note while the
- * ranker has decided nothing yet.
+ * the latest decision's candidates against their bars, the wrapped legend
+ * that toggles a line, or a note while the ranker has decided nothing yet.
  */
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
@@ -107,11 +107,23 @@ describe("FigureRankingPanel", () => {
   it("lists the latest decision's candidates with their headroom and tier", async () => {
     setup([DECISION])
 
-    expect(await screen.findByText("System cost (eur)")).toBeInTheDocument()
+    expect(await screen.findByRole("cell", { name: "System cost (eur)" })).toBeInTheDocument()
     expect(screen.getByText("+0.16")).toBeInTheDocument()
     expect(screen.getByText("-0.25")).toBeInTheDocument()
     expect(screen.getByText("chat card")).toBeInTheDocument()
     expect(screen.getByText(/T1 · turn · jev · post-oracle/)).toBeInTheDocument()
+  })
+
+  it("hides a line from its legend entry", async () => {
+    setup([DECISION])
+
+    const entry = await screen.findByRole("button", { name: "System cost (eur)" })
+    expect(entry).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(entry)
+
+    expect(entry).toHaveAttribute("aria-pressed", "false")
+    const last = setOption.mock.calls.at(-1)![0] as { legend: { selected: Record<string, boolean> } }
+    expect(last.legend.selected["System cost (eur)"]).toBe(false)
   })
 
   it("says why a skipped decision ranked nothing", async () => {

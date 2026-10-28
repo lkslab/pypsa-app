@@ -8,6 +8,7 @@ import { chartTheme } from "@/lib/registry/chart-tokens"
 import {
   FIRE_BAR,
   REF_BAR,
+  lineColors,
   SHOWN_LINES,
   decisionLabel,
   rankingLines,
@@ -140,6 +141,26 @@ describe("rankingOption", () => {
     expect(selected["n#early label"]).toBe(true)
     expect(selected["n#top label"]).toBe(true)
     expect(Object.values(selected).filter(Boolean)).toHaveLength(SHOWN_LINES)
+  })
+
+  it("gives each line its own colour, the one the plot list shows", () => {
+    const decisions = [decision(1, [candidate("n#a", 0.9), candidate("n#b", 0.5, { rank: 2 })])]
+    const option = rankingOption(decisions, theme)
+
+    const colors = lineColors(rankingLines(decisions), theme)
+    const [, , a, b] = option.series as { lineStyle: { color: string }; itemStyle: { color: string } }[]
+    expect(a!.lineStyle.color).toBe(colors.get("n#a"))
+    expect(b!.itemStyle.color).toBe(colors.get("n#b"))
+    expect(colors.get("n#a")).not.toBe(colors.get("n#b"))
+  })
+
+  it("lets a toggle hide a shown line and show a hidden one", () => {
+    const many = Array.from({ length: SHOWN_LINES + 1 }, (_, i) => candidate(`n#p${i}`, i / 20))
+    const option = rankingOption([decision(1, many)], theme, { "n#p0 label": true, [`n#p${SHOWN_LINES} label`]: false })
+
+    const selected = (option.legend as { selected: Record<string, boolean> }).selected
+    expect(selected["n#p0 label"]).toBe(true)
+    expect(selected[`n#p${SHOWN_LINES} label`]).toBe(false)
   })
 
   it("reaches below zero when an event's bar does", () => {
