@@ -271,6 +271,28 @@ def test_sectors_asked_slice_the_converters_within_a_site(tmp_path: Path) -> Non
         draw(record, sector=["Plumbing"])
 
 
+def test_a_process_balance_on_a_mass_bus_is_no_converter(tmp_path: Path) -> None:
+    n = _colocated()
+    n.add("Carrier", ["co2", "co2 stored", "co2 sequestered", "DAC"])
+    n.add("Bus", "DE0 co2 stored", carrier="co2 stored", unit="t_co2", location="DE0")
+    n.add("Bus", "co2 atmosphere", carrier="co2", unit="t_co2", location="EU")
+    n.add(
+        "Link",
+        "sequester",
+        bus0="DE0 co2 stored",
+        bus1="co2 atmosphere",
+        carrier="co2 sequestered",
+        p_nom=1e6,
+    )
+    n.add("Link", "dac", bus0="DE0", bus1="DE0 co2 stored", carrier="DAC", p_nom=5.0)
+    spec = draw(write(n, tmp_path), metric="installed_capacity", sector=["all"])
+    de0 = pies(spec)["DE0"]
+    # the tonnes a year through the storage are a balance, not a plant; the
+    # capture plant fed from the power bus is
+    assert "co2 sequestered" not in de0
+    assert de0["DAC"] == 5.0
+
+
 def test_a_pipeline_of_a_sector_asked_for_is_a_branch(tmp_path: Path) -> None:
     n = _colocated()
     n.add("Carrier", ["gas pipeline"])

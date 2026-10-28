@@ -257,6 +257,22 @@ def test_dispatch_moves_the_planned_board_reframed_on_the_run(
     assert planned.session_scope(db, project, session.id).kind == "run"  # type: ignore[union-attr]
 
 
+def test_a_run_without_a_config_snapshot_keeps_the_planned_frame(
+    app: FastAPI, db: Session, owner: User, project: Project
+) -> None:
+    session = _study(db, owner, project, countries=["DE"])
+    access = editor_access(project, owner)
+    show_plots_action(
+        db, access, [ShowPlotItem(row_id=_row(session, GRID))], message_id=None
+    )
+    run = bundle_run(db, user=owner, project=project, session_id=session.id)
+    run.config_snapshot = None
+    db.commit()
+    assert carry_over(db, project, session.id, run) == 1
+    (moved,) = list_board(db, project, BoardScope(kind="run", id=str(run.id)))
+    assert moved.definition["query"]["window"] == {"countries": ["DE"]}
+
+
 def test_a_deleted_session_takes_its_planned_board(
     app: FastAPI, db: Session, owner: User, project: Project
 ) -> None:

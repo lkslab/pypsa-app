@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
@@ -23,7 +24,10 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
-from pypsa_app.backend.services.runs.config_snapshot import fetch_config_snapshot
+from pypsa_app.backend.services.runs.config_snapshot import (
+    fetch_config_snapshot,
+    run_config_snapshot,
+)
 from tests.helpers.users import add_project
 
 WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
@@ -72,6 +76,22 @@ def test_fetch_returns_none_on_timeout() -> None:
 
 def test_fetch_returns_none_for_non_github_host() -> None:
     assert fetch_config_snapshot("https://gitlab.com/foo/bar", CONFIGFILE, None) is None
+
+
+def test_a_bundle_runs_config_is_read_from_the_submission_folder(
+    db: Session,
+) -> None:
+    project = add_project(db, _admin(db))
+    configfile = f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/config.yaml"
+    path = project_dir(project) / configfile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("countries: [DE]\n")
+    assert (
+        run_config_snapshot(project, WORKFLOW, configfile, None) == "countries: [DE]\n"
+    )
+    # an unwritten submission is no snapshot, and no remote fetch either
+    missing = f".pypsa-app/sessions/{uuid.uuid4()}/runs/2/config.yaml"
+    assert run_config_snapshot(project, WORKFLOW, missing, None) is None
 
 
 def test_fetch_returns_none_without_a_configfile() -> None:

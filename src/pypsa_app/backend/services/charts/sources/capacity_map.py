@@ -255,17 +255,25 @@ def _branches(
 
 
 def _converters(
-    sql: RecordSQL, site_of: dict[str, str], *, optimised: bool, expanded: bool
+    sql: RecordSQL,
+    site_of: dict[str, str],
+    *,
+    optimised: bool,
+    expanded: bool,
+    power_in: Callable[[str], bool],
 ) -> pd.DataFrame:
     """`bus, carrier, value` of every link whose first two ports are at one
     site (a converter: a heat pump, a boiler, an electrolyser, a CHP), its
-    capacity the rating at its input, the first port."""
+    capacity the rating at its input, the first port; a link fed from a bus
+    `power_in` refuses (a mass bus: tonnes of steel, CO2 or chemicals a year)
+    is a process balance, not a plant, and is left out."""
     rows = _ends(sql, "Link", optimised=optimised, expanded=expanded)
     if rows is None or rows.empty:
         return pd.DataFrame(columns=["bus", "carrier", "value"])
     sites0 = rows["bus0"].astype(str).map(site_of)
     sites1 = rows["bus1"].astype(str).map(site_of)
-    within = rows[(sites0 == sites1) & sites0.notna()]
+    powered = rows["bus0"].astype(str).map(power_in)
+    within = rows[(sites0 == sites1) & sites0.notna() & powered]
     value = pd.to_numeric(within["r"], errors="coerce").fillna(0.0)
     return pd.DataFrame(
         {
@@ -438,8 +446,19 @@ def _survey(
             power=power,
             wanted=wanted if asked is not None else None,
         )
+        mass = {b.name for b in profile.bus_carriers if b.mass}
+
+        def power_in(bus: str) -> bool:
+            return bus_carrier.get(bus) not in mass
+
         converters = (
-            _converters(sql, site_of, optimised=optimised, expanded=expanded)
+            _converters(
+                sql,
+                site_of,
+                optimised=optimised,
+                expanded=expanded,
+                power_in=power_in,
+            )
             if asked is not None
             else None
         )
@@ -491,7 +510,7 @@ class CapacityMapSource:
             components=_SITED,
             allow_empty=True,
         )
-        frame = frame[frame["value"] > 0]
+        frame = frame[frame["value"].notna() & (frame["value"] > 0)]
         shed = (
             frame["carrier"]
             .astype(str)

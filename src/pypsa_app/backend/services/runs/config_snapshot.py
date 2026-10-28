@@ -12,7 +12,11 @@ from urllib.parse import urlparse
 
 import httpx
 
-from pypsa_app.backend.kernel.workdir import resolve_workdir_file
+from pypsa_app.backend.kernel.workdir import (
+    bundle_run_key,
+    project_dir,
+    resolve_workdir_file,
+)
 from pypsa_app.backend.utils.validation import InvalidPathError
 
 if TYPE_CHECKING:
@@ -65,10 +69,20 @@ def run_config_snapshot(
 ) -> str | None:
     """Snapshot the config the run launches with, preferring the local tree.
 
-    If the configfile already exists in the project's checkout, that is the tree
-    that actually runs, so snapshot it. Otherwise fall back to the remote fetch.
-    Any failure returns None and never breaks run creation.
+    A bundle run's configfile lives in the project's app dir (a study's
+    submission folder), which the workdir keeps out of sight: it is read from
+    there. Otherwise, if the configfile exists in the project's checkout, that
+    is the tree that actually runs, so snapshot it; else fall back to the
+    remote fetch. Any failure returns None and never breaks run creation.
     """
+    if configfile and bundle_run_key(configfile) is not None:
+        try:
+            return (project_dir(project) / configfile).read_text()
+        except OSError:
+            logger.warning(
+                "Config snapshot: the submission's %s is unreadable", configfile
+            )
+            return None
     if configfile:
         try:
             local = resolve_workdir_file(project, configfile)

@@ -392,7 +392,8 @@ def _reframe(
     definition: ChartDefinition, countries: list[str] | None, cutout: str | None
 ) -> ChartDefinition:
     """An input map re-framed on a run's countries (and, for a weather-cell
-    map, its cutout); a map the user framed on a box or region is kept."""
+    map, its cutout); a map the user framed on a box or region is kept, and
+    so is the planned run's country frame when the run names no countries."""
     if definition.source not in INPUT_SOURCES:
         return definition
     window = definition.query.get("window")
@@ -401,6 +402,8 @@ def _reframe(
     query = {k: v for k, v in definition.query.items() if k != "window"}
     if countries:
         query["window"] = {"countries": countries}
+    elif window is not None:
+        query["window"] = window
     if cutout and query.get("layer") == "cell_capacity_factor":
         query["cutout"] = cutout
     return parse_definition(
