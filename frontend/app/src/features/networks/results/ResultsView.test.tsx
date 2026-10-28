@@ -153,25 +153,19 @@ describe("ResultsView", () => {
     await waitFor(() => expect(http.requests.filter((r) => r.path === BOARD_PATH).length).toBe(before + 1))
   })
 
-  it("lists what the catalogue can draw on an empty board, the rest behind a fold", async () => {
+  it("says no figures yet on an empty board, without listing the catalogue", async () => {
     http.route(BOARD_PATH, [])
     http.route(LEDGER_PATH, [
       row("capacity_mix", "Capacity mix", "Which carriers hold the capacity."),
-      row("dispatch_weeks", "Dispatch weeks", "How the system runs in a typical week."),
       row("price_duration", "Price duration", "How often prices spike.", false, "The network has no price results."),
     ])
     mount()
 
     expect(await screen.findByText("No figures yet")).toBeInTheDocument()
-    expect(screen.getByText("Capacity mix")).toBeInTheDocument()
-    expect(screen.getByText("Which carriers hold the capacity.")).toBeInTheDocument()
-    expect(screen.getByText("Dispatch weeks")).toBeInTheDocument()
-    expect(screen.queryByText("Price duration")).not.toBeInTheDocument()
+    expect(screen.getByText("Figures appear here as the assistant draws them.")).toBeInTheDocument()
+    expect(screen.queryByText("Capacity mix")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /not available/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Create|Add|New/ })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole("button", { name: "1 not available" }))
-    expect(await screen.findByText("Price duration")).toBeInTheDocument()
-    expect(screen.getByText("The network has no price results.")).toBeInTheDocument()
   })
 
   it("says why when no plot applies to the network", async () => {

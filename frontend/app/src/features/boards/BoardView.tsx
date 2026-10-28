@@ -1,8 +1,8 @@
 /**
  * A board (lkslab/pypsa-app#495, #496): a network's Results section, or the
  * Inputs section of a run or of a study's planned run. The board's figures
- * top first, each a `BoardFigure`; an empty board lists what its scope could
- * draw, and a scope nothing applies to says why. Mounting clears the tab's
+ * top first, each a `BoardFigure`; an empty board says no figure is up yet,
+ * and a scope nothing applies to says why. Mounting clears the tab's
  * "new" badge, and a focus request from a chat card scrolls to its entry with
  * a short ring, after one refetch if the entry has not landed yet.
  */
@@ -19,7 +19,6 @@ import { useTabEntry } from "@/stores/tab-context"
 import { clearUnseen } from "@/stores/unseen"
 import { BoardFigure } from "./BoardFigure"
 import { boardFigureId } from "./board-text"
-import { EmptyBoard } from "./EmptyBoard"
 
 const RING_MS = 2000
 
@@ -103,7 +102,14 @@ export function BoardView({ projectId, scope, name, subject, emptyTitle, header 
     } else if (ledger.error) {
       body = <ErrorState error={ledger.error} onRetry={() => void ledger.refetch()} className="rounded-lg border p-6" />
     } else if (ledger.data.some((r) => r.available)) {
-      body = <EmptyBoard rows={ledger.data} subject={subject} />
+      body = (
+        <Empty className="border-0">
+          <EmptyHeader>
+            <EmptyTitle>No figures yet</EmptyTitle>
+            <EmptyDescription>Figures appear here as the assistant draws them.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )
     } else {
       body = (
         <Empty className="border-0">
