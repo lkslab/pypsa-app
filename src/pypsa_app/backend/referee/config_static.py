@@ -56,6 +56,7 @@ from pypsa_app.backend.referee.citations import (
     resolve_specs_citation,
 )
 from pypsa_app.backend.referee.verdict import Verdict
+from pypsa_app.backend.workflows.config import MISSING, deep_get, first_present
 from pypsa_app.backend.workflows.profile import (
     GENERIC_CONFIG,
     ConfigLayout,
@@ -64,7 +65,6 @@ from pypsa_app.backend.workflows.profile import (
 
 _NO_KNOWLEDGE = "citation not checked -- no knowledge base covers this workflow"
 _GREP_CAP = 25
-_MISSING = object()
 
 _JSON_TYPES: dict[str, tuple[type, ...]] = {
     "string": (str,),
@@ -115,32 +115,6 @@ def lever_covers(levers: list[Lever], key: str) -> str | None:
     return None
 
 
-def _dict_key(node: dict[Any, Any], part: str) -> Any:
-    """YAML parses unquoted numeric keys as ints, but a dotted path segment is
-    a string. Resolve the string part to the int key when that is what the
-    default config actually holds. Ported from zygon's common._dict_key."""
-    if part in node:
-        return part
-    if part.lstrip("-").isdigit():
-        as_int = int(part)
-        return as_int if as_int in node or part not in node else part
-    return part
-
-
-def _deep_get(cfg: Any, dotted: str) -> Any:
-    """Ported from zygon's common.deep_get. Returns _MISSING, not None, for
-    an absent path -- a config key legitimately defaults to null."""
-    node = cfg
-    for part in dotted.split("."):
-        if not isinstance(node, dict):
-            return _MISSING
-        key = _dict_key(node, part)
-        if key not in node:
-            return _MISSING
-        node = node[key]
-    return node
-
-
 def _load_default_config(
     model_root: Path, layout: ConfigLayout, *, profiled: bool, verdict: Verdict
 ) -> dict[str, Any] | None:
@@ -150,12 +124,10 @@ def _load_default_config(
     default exists.
     """
     candidates = layout.defaults if profiled else (*layout.defaults, *layout.installed)
-    for rel in candidates:
-        candidate = model_root / rel
-        if not candidate.is_file():
-            continue
+    rel = first_present(model_root, candidates)
+    if rel is not None:
         try:
-            doc = yaml.safe_load(candidate.read_text())
+            doc = yaml.safe_load((model_root / rel).read_text())
         except yaml.YAMLError as e:
             verdict.fail("config-default-unparseable", f"{rel}: {e}")
             return None
@@ -256,7 +228,7 @@ def _child_node(
     if extra is not True:
         return None
     if props and default_cfg is not None:
-        return _GATED if _deep_get(default_cfg, dotted) is not _MISSING else None
+        return _GATED if deep_get(default_cfg, dotted) is not MISSING else None
     return _OPEN
 
 
@@ -287,6 +259,13 @@ def _schema_nodes(
             return []
         frontier = nxt
     return frontier
+
+
+def schema_admits(
+    schema: dict[str, Any], dotted: str, default_cfg: dict[str, Any] | None
+) -> bool:
+    """Whether the schema admits the dotted key, given the default config."""
+    return bool(_schema_nodes(schema, dotted, default_cfg))
 
 
 def _branch_allows(branch: dict[str, Any], value: Any) -> bool:
@@ -375,7 +354,7 @@ def _check_key(
     `additionalProperties: true` the default config decides too. Without a
     schema the default config decides. A key the default lacks gets no type check.
     """
-    default = _MISSING if default_cfg is None else _deep_get(default_cfg, key)
+    default = MISSING if default_cfg is None else deep_get(default_cfg, key)
     nodes: list[dict[str, Any]] = []
     if schema is not None:
         nodes = _schema_nodes(schema, key, default_cfg)
@@ -388,7 +367,7 @@ def _check_key(
             return
         verdict.ok("key-exists", f"{addr}: '{key}' found in the config schema")
     elif default_cfg is not None:
-        if default is _MISSING:
+        if default is MISSING:
             verdict.fail(
                 "key-not-in-schema",
                 f"{addr}: '{key}' does not exist in the model's default "
@@ -397,7 +376,7 @@ def _check_key(
             return
         verdict.ok("key-exists", f"{addr}: '{key}' found (default: {default!r})")
 
-    if default is _MISSING:
+    if default is MISSING:
         return
     if not type_compatible(default, value) and not (
         schema is not None and _schema_allows(schema, nodes, value)

@@ -26,7 +26,7 @@ from pypsa_app.backend.referee.bundle import (
     Trigger,
     VersionAnchor,
 )
-from pypsa_app.backend.referee.config_static import check_config_static
+from pypsa_app.backend.referee.config_static import check_config_static, schema_admits
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.workflows.profile import get_profile
 
@@ -722,3 +722,27 @@ def test_unprofiled_carrier_citation_skips_instead_of_failing(
     skips = [f.msg for f in verdict.findings if f.code == "citation-skip"]
     assert any("no knowledge base covers this workflow" in m for m in skips)
     assert verdict.failed is False
+
+
+def test_schema_admits_a_real_key_and_rejects_a_typo() -> None:
+    schema = {
+        "type": "object",
+        "additionalProperties": True,
+        "properties": {
+            "clustering": {
+                "type": "object",
+                "properties": {
+                    "cluster_network": {
+                        "type": "object",
+                        "properties": {"n_clusters": {"type": "integer"}},
+                        "additionalProperties": False,
+                    }
+                },
+            }
+        },
+    }
+    default_cfg = {"clustering": {"cluster_network": {"n_clusters": 50}}}
+    assert schema_admits(schema, "clustering.cluster_network.n_clusters", default_cfg)
+    assert not schema_admits(
+        schema, "clustering.cluster_network.n_cluster", default_cfg
+    )

@@ -1,13 +1,17 @@
 """check_specs: the specs.yaml contract, typed confirmed-only framing keys."""
 
+import re
 from pathlib import Path
 
 import pytest
 import yaml
 
 from pypsa_app.backend.referee.specs import (
+    KEYS,
+    POWER_ONLY,
     check_profile_keys,
     check_specs,
+    key_for_profile,
     runs_rewrite,
     settled_entries,
     settled_value,
@@ -657,3 +661,73 @@ def test_a_profile_naming_an_unknown_or_core_key_fails_the_import_check(
 
     with pytest.raises(ValueError, match=bad):
         check_profile_keys({"x": broken})
+
+
+def test_a_profile_listing_sectors_extends_the_sectors_key() -> None:
+    key = next(k for k in KEYS if k.id == "sectors")
+    assert key.values is None
+
+    assert key_for_profile(key, EUR).values == (
+        POWER_ONLY,
+        "transport",
+        "heating",
+        "biomass",
+        "industry",
+        "shipping",
+        "aviation",
+        "agriculture",
+        "fossil_fuels",
+    )
+    assert key_for_profile(key, None) is key
+
+
+def test_sectors_are_free_text_without_a_profile(tmp_path: Path) -> None:
+    _write(tmp_path, GOOD_SPECS.replace("value: all", "value: [heat]"))
+
+    assert check_specs(tmp_path, "pre-bundle", None).failed is False
+
+
+def test_sectors_are_free_text_when_the_profile_lists_none(tmp_path: Path) -> None:
+    assert EUR is not None
+    bare = EUR.model_copy(update={"specs": SpecsRules(keys=(*EUR.specs.keys,))})
+    _write(tmp_path, GOOD_SPECS.replace("value: all", "value: [heat]"))
+
+    assert check_specs(tmp_path, "pre-bundle", bare).failed is False
+    _write(tmp_path, GOOD_SPECS.replace("value: all", "value: [electricity]"))
+    assert check_specs(tmp_path, "pre-bundle", bare).failed is False
+
+
+def test_a_config_path_naming_a_core_key_fails_the_import_check() -> None:
+    assert EUR is not None
+    broken = EUR.model_copy(
+        update={"specs": SpecsRules(keys=(), config_paths={"question": "a.b"})}
+    )
+
+    with pytest.raises(ValueError, match="question"):
+        check_profile_keys({"x": broken})
+
+
+def _block(scaffold: str, key: str) -> list[str]:
+    lines = scaffold.splitlines()
+    start = next(i for i, r in enumerate(lines) if r.startswith(f"#   {key} "))
+    end = next(
+        (i for i in range(start + 1, len(lines)) if re.match(r"#   \S", lines[i])),
+        len(lines),
+    )
+    return lines[start:end]
+
+
+def test_eur_scaffold_names_the_config_path_and_the_sector_toggles() -> None:
+    scaffold = specs_scaffold(EUR)
+
+    assert "config: clustering.cluster_network.n_clusters" in " ".join(
+        _block(scaffold, "spatial_resolution")
+    )
+    sectors = " ".join(" ".join(_block(scaffold, "sectors")).split())
+    assert "values: electricity | transport | heating" in sectors
+    assert "fossil_fuels" in sectors
+    assert f"config: {EUR.specs.config_paths['sectors']}.<toggle>" in sectors
+
+
+def test_unprofiled_scaffold_has_no_config_line() -> None:
+    assert "config:" not in specs_scaffold(None)

@@ -505,7 +505,7 @@ def test_backend_layer_contracts_are_declared() -> None:
         "pypsa_app.backend.services : pypsa_app.backend.tasks",
         (
             "pypsa_app.backend.workdir : pypsa_app.backend.schemas"
-            " : pypsa_app.backend.auth"
+            " : pypsa_app.backend.auth : pypsa_app.backend.workflows"
         ),
         (
             "pypsa_app.backend.jobs : pypsa_app.backend.liveness"
@@ -517,6 +517,9 @@ def test_backend_layer_contracts_are_declared() -> None:
             " : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge"
         ),
         "pypsa_app.backend.errors",
+    ]
+    assert contracts["backend-layers"]["ignore_imports"] == [
+        "pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile"
     ]
     assert contracts["service-domains"]["layers"] == [
         "agent",

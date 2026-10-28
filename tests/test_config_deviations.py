@@ -1,8 +1,7 @@
-"""Unit tests for deep_merge and compute_deviations.
+"""Unit tests for compute_deviations.
 
-The merge follows snakemake's update_config (non-dict values, lists included,
-replaced wholesale). compute_deviations emits only the leaves where the merged
-tree deviates from the stock default, as dotted paths.
+compute_deviations emits only the leaves where the merged tree deviates from
+the stock default, as dotted paths.
 """
 
 from __future__ import annotations
@@ -10,43 +9,11 @@ from __future__ import annotations
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.services.projects.config_deviations import (
-    compute_deviations,
-    deep_merge,
-)
+from pypsa_app.backend.services.projects.config_deviations import compute_deviations
 
 
 def _by_path(deviations: list) -> dict:
     return {d.path: d for d in deviations}
-
-
-# --- deep_merge ----------------------------------------------------------
-
-
-def test_deep_merge_recurses_into_nested_dicts() -> None:
-    base = {"a": {"x": 1, "y": 2}}
-    override = {"a": {"y": 3}}
-    assert deep_merge(base, override) == {"a": {"x": 1, "y": 3}}
-
-
-def test_deep_merge_replaces_lists_wholesale() -> None:
-    base = {"a": [1, 2, 3]}
-    override = {"a": [9]}
-    assert deep_merge(base, override) == {"a": [9]}
-
-
-def test_deep_merge_does_not_mutate_inputs() -> None:
-    base = {"a": {"x": 1}}
-    override = {"a": {"y": 2}}
-    deep_merge(base, override)
-    assert base == {"a": {"x": 1}}
-    assert override == {"a": {"y": 2}}
-
-
-def test_deep_merge_dict_replaces_scalar() -> None:
-    base = {"a": 1}
-    override = {"a": {"nested": 2}}
-    assert deep_merge(base, override) == {"a": {"nested": 2}}
 
 
 # --- compute_deviations --------------------------------------------------

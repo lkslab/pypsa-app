@@ -7,7 +7,6 @@ then emit only the leaves where the merged tree deviates from the default.
 
 from __future__ import annotations
 
-import copy
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -15,7 +14,8 @@ import yaml
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.schemas.run import ConfigDeviation, ConfigDeviationsResponse
 from pypsa_app.backend.services.projects.git import show_file
-from pypsa_app.backend.workdir.paths import has_workflow
+from pypsa_app.backend.workdir.paths import has_workflow, project_dir
+from pypsa_app.backend.workflows.config import deep_merge, first_present
 from pypsa_app.backend.workflows.profile import GENERIC_CONFIG, resolve_workflow
 
 if TYPE_CHECKING:
@@ -23,22 +23,6 @@ if TYPE_CHECKING:
 
 # Distinguishes a key absent from the default from one explicitly set to None.
 _ABSENT = object()
-
-
-def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    """Recursively merge override into base without mutating either.
-
-    Two dicts at the same key merge recursively. Anything else, lists included,
-    is replaced wholesale, matching snakemake's update_config.
-    """
-    result = copy.deepcopy(base)
-    for key, value in override.items():
-        current = result.get(key)
-        if isinstance(current, dict) and isinstance(value, dict):
-            result[key] = deep_merge(current, value)
-        else:
-            result[key] = copy.deepcopy(value)
-    return result
 
 
 def compute_deviations(default_yaml: str, user_yaml: str) -> list[ConfigDeviation]:
@@ -114,14 +98,12 @@ def run_config_deviations(run: Run) -> ConfigDeviationsResponse:
         raise NotFoundError(msg)
     profile = resolve_workflow(run.project.workflow_url).profile
     candidates = (profile.config if profile else GENERIC_CONFIG).defaults
-    found = (
-        (path, text)
-        for path in candidates
-        if (text := show_file(run.project, pin, path)) is not None
+    default_path = first_present(project_dir(run.project), candidates)
+    default_yaml = (
+        show_file(run.project, pin, default_path) if default_path is not None else None
     )
-    default_path, default_yaml = next(found, (None, None))
     if default_path is None or default_yaml is None:
-        msg = "Default config is absent at the pinned commit"
+        msg = "Default config is absent from the checkout or at the pinned commit"
         raise NotFoundError(msg)
     return ConfigDeviationsResponse(
         base_sha=pin,

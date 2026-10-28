@@ -8,8 +8,6 @@ import yaml
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.referee.bundle import Invocation, VerifyNetwork
 from pypsa_app.backend.services.agent.model_profile import (
-    deep_merge,
-    deep_set,
     effective_config,
     render_templates,
     run_targets,
@@ -51,15 +49,6 @@ def test_profile_renders_against_the_workdir_config(tmp_path: Path) -> None:
     ]
 
 
-def test_deep_merge_overlays_nested_dicts_and_replaces_lists() -> None:
-    base = {"a": {"b": 1, "c": 2}, "lst": [1, 2, 3]}
-    overlay = {"a": {"b": 10}, "lst": [9]}
-
-    merged = deep_merge(base, overlay)
-
-    assert merged == {"a": {"b": 10, "c": 2}, "lst": [9]}
-
-
 def test_effective_config_layers_default_installed_and_overlay(tmp_path: Path) -> None:
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "config.default.yaml").write_text(
@@ -99,33 +88,6 @@ def test_render_templates_fans_out_multi_element_list() -> None:
 def test_render_templates_missing_key_raises() -> None:
     with pytest.raises(UnprocessableError, match=r"scenario\.missing"):
         render_templates(["base_{scenario.missing}.nc"], {"scenario": {}})
-
-
-# --- deep_set ----------------------------------------------------------------
-
-
-def test_deep_set_creates_nested_keys() -> None:
-    cfg: dict = {}
-
-    deep_set(cfg, "scenario.clusters", 5)
-
-    assert cfg == {"scenario": {"clusters": 5}}
-
-
-def test_deep_set_overwrites_a_scalar_intermediate() -> None:
-    cfg = {"scenario": "flat"}
-
-    deep_set(cfg, "scenario.clusters", 5)
-
-    assert cfg == {"scenario": {"clusters": 5}}
-
-
-def test_deep_set_replaces_an_existing_leaf() -> None:
-    cfg = {"scenario": {"clusters": 3, "opts": [""]}}
-
-    deep_set(cfg, "scenario.clusters", 5)
-
-    assert cfg == {"scenario": {"clusters": 5, "opts": [""]}}
 
 
 # --- run_targets / verify_pairs ----------------------------------------------

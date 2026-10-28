@@ -28,27 +28,15 @@ _SCAFFOLD_NOTE = (
 
 # A list-typed frame key set to this keeps the model default, the bundle sets nothing.
 ALL = "all"
+# The generic spelling of a power-only study in `sectors`, legal for every model.
+POWER_ONLY = "electricity"
 
 _ISO2_RE = r"^[A-Z]{2}$"
 # A scenario case name, slugged because it names the run and the bundle entry.
 SCENARIO_SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,39}$"
 
 
-# pypsa-eur's `sector.<toggle>` switches. Power only is spelled ["electricity"].
-SECTORS: tuple[str, ...] = (
-    "transport",
-    "heating",
-    "biomass",
-    "industry",
-    "shipping",
-    "aviation",
-    "agriculture",
-    "fossil_fuels",
-)
-ELECTRICITY_ONLY = "electricity"
-
-# An emissions target is pypsa-eur's co2_budget.upper, a fraction of 1990 emissions
-# per planning year.
+# The CO2 cap is a fraction of 1990 emissions per planning year.
 _CO2_YEAR_MIN, _CO2_YEAR_MAX = 1990, 2100
 _CO2_FRACTION_MAX = 1.5
 # Types whose null is a legal settled value, not an empty entry.
@@ -132,7 +120,6 @@ KEYS: tuple[KeySpec, ...] = (
         required_from="pre-bundle",
         profiled=True,
         type="all-or-list-str",
-        values=(ELECTRICITY_ONLY, *SECTORS),
         desc=(
             '"all" = every sector the model couples (the default), '
             '["electricity"] = power only, or the coupled sectors'
@@ -168,7 +155,7 @@ KEYS: tuple[KeySpec, ...] = (
         required_from="pre-bundle",
         profiled=True,
         type="int",
-        desc="node count (clustering.cluster_network.n_clusters), with its trade",
+        desc="node count, with its trade",
     ),
     KeySpec(
         id="temporal_resolution",
@@ -176,7 +163,7 @@ KEYS: tuple[KeySpec, ...] = (
         profiled=True,
         type="str",
         pattern=r"^(hourly|[0-9]+[hd])$",
-        desc="hourly or an averaging step like 3h, 24h (clustering.temporal.averaging)",
+        desc="hourly or an averaging step like 3h, 24h",
     ),
     KeySpec(
         id="scenarios",
@@ -196,9 +183,9 @@ KEYS: tuple[KeySpec, ...] = (
         profiled=True,
         type="co2-fractions-or-null",
         desc=(
-            "the CO2 cap per planning horizon as a fraction of 1990 (pypsa-eur "
-            "co2_budget.upper, e.g. {2030: 0.45, 2050: 0.0}); null = an uncapped "
-            "run, the why says why"
+            "the CO2 cap per planning horizon as a fraction of 1990 emissions "
+            "(e.g. {2030: 0.45, 2050: 0.0}); null = an uncapped run, the why "
+            "says why"
         ),
     ),
     KeySpec(
@@ -262,7 +249,7 @@ KEYS: tuple[KeySpec, ...] = (
 
 
 def check_profile_keys(profiles: dict[str, WorkflowProfile]) -> None:
-    """Raise `ValueError` when a profile's `specs.keys` names a non-profiled key."""
+    """Raise `ValueError` when a profile's `specs` name a non-profiled key id."""
     profiled = {key.id for key in KEYS if key.profiled}
     for profile in profiles.values():
         bad = [kid for kid in profile.specs.keys if kid not in profiled]
@@ -272,9 +259,23 @@ def check_profile_keys(profiles: dict[str, WorkflowProfile]) -> None:
                 f"unknown or core: {', '.join(bad)}"
             )
             raise ValueError(msg)
+        bad = [kid for kid in profile.specs.config_paths if kid not in profiled]
+        if bad:
+            msg = (
+                f"workflow profile {profile.id!r} lists specs config_paths for "
+                f"keys that are unknown or core: {', '.join(bad)}"
+            )
+            raise ValueError(msg)
 
 
 check_profile_keys(PROFILES)
+
+
+def key_for_profile(key: KeySpec, profile: WorkflowProfile | None) -> KeySpec:
+    """`key` with the profile's vocabulary applied: its sectors extend `sectors`."""
+    if key.id == "sectors" and profile is not None and profile.specs.sectors:
+        return key.model_copy(update={"values": (POWER_ONLY, *profile.specs.sectors)})
+    return key
 
 
 def _required_from(key: KeySpec, profile: WorkflowProfile | None) -> Stage | None:
@@ -471,7 +472,8 @@ def specs_scaffold(profile: WorkflowProfile | None) -> str:
         "# key vocabulary -- write each as `<id>: {value: ..., why: ...}` under keys:,",
         f"# why capped at {_WHY_MAX_WORDS} words:",
     ]
-    for key in KEYS:
+    for base in KEYS:
+        key = key_for_profile(base, profile)
         required = _required_from(key, profile)
         flag = "REQUIRED before BUNDLE READY" if required else "optional"
         lines.append(f"#   {key.id:<20} {_type_str(key):<28} {flag}")
@@ -479,6 +481,21 @@ def specs_scaffold(profile: WorkflowProfile | None) -> str:
             lines += [
                 "#" + " " * 24 + ln
                 for ln in textwrap.wrap(" ".join(key.desc.split()), width=48)
+            ]
+        extra = []
+        if key.values and key.type != "enum":
+            extra.append("values: " + " | ".join(key.values))
+        if profile is not None and key.id in profile.specs.config_paths:
+            path = profile.specs.config_paths[key.id]
+            extra.append(
+                f"config: {path}.<toggle>" if key.id == "sectors" else f"config: {path}"
+            )
+        for item in extra:
+            lines += [
+                "#" + " " * 24 + ln
+                for ln in textwrap.wrap(
+                    item, width=48, break_long_words=False, break_on_hyphens=False
+                )
             ]
     lines += ["", f'schema_version: "{_SCHEMA_VERSION}"', "keys: {}"]
     return "\n".join(lines) + "\n"
@@ -703,7 +720,7 @@ def check_specs(sdir: Path, stage: Stage, profile: WorkflowProfile | None) -> Ve
     if raw_keys is None:
         return verdict
 
-    vocab = {key.id: key for key in KEYS}
+    vocab = {key.id: key_for_profile(key, profile) for key in KEYS}
     entries = _check_entries(raw_keys, vocab, verdict)
     _check_cross_keys(entries, verdict, profile)
     _check_stage_requirements(stage, raw_keys, entries, verdict, profile)

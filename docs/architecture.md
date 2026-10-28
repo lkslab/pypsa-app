@@ -10,11 +10,13 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `pypsa_app.backend.api : pypsa_app.backend.agent`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
-  3. `pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth`
+  3. `pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth : pypsa_app.backend.workflows`
   4. `pypsa_app.backend.jobs : pypsa_app.backend.liveness : pypsa_app.backend.inloop`
   5. `pypsa_app.backend.database | pypsa_app.backend.models`
   6. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge`
   7. `pypsa_app.backend.errors`
+- Ignored imports:
+  - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
 ### lower-layers-never-see-fastapi
 
@@ -539,8 +541,9 @@ The one package that names the project root, the containment guard and the layou
 
 ### src/pypsa_app/backend/workflows
 
-Workflow profiles: per-model data (repo, pin, config layout, run templates).
+Workflow profiles (per-model data: repo, pin, config layout, run templates) and the config dict helpers in `config` that read and merge their configs.
 
+- `config.py`: Dict helpers for workflow configs: merge, dotted get/set, first-present file.
 - `profile.py`: Workflow profiles: per-model data loaded from packaged YAML.
 - `selection.py`: Which workflow repo and ref a request or the instance default resolves to.
 
