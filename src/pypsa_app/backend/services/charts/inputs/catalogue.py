@@ -3,8 +3,11 @@ app can always draw, from its dataset store and no run (lkslab/pypsa-app#496).
 
 Each plot is one store-backed `resource_map` layer, or a chart of a store
 table (the `plant_fleet` bars beside the plant map, the emission history, the
-energy balance), framed on the countries a study talks about (or the fork's
-default countries while none are settled).
+energy balance, the technology costs), framed on the countries a study talks
+about (or the fork's default countries while none are settled).
+A plot that `decides` a field leaves it to the decision model, as a Results
+plot does (`catalogue.Plot.decides`): the technology costs' family, which no
+store says.
 Its role sentence says what the plot answers, for the ranker and the agent;
 they are written for scoping, when a reader is choosing what to model. The
 slugs start with `i` so a ledger row id names its family on its own.
@@ -36,7 +39,9 @@ __all__ = [
 class InputPlot:
     """One input plot: its number, slug, name and role, and the store layer
     (and technology) it draws; `source` and `form` name the chart when it is
-    not the map of that layer, `options` the query fields it fixes."""
+    not the map of that layer, `options` the query fields it fixes, `store`
+    the dataset of a chart that draws no layer, and `decides` the query
+    fields the decision model may set."""
 
     number: int
     slug: str
@@ -47,10 +52,12 @@ class InputPlot:
     source: str = "resource_map"
     form: str = "map"
     options: dict[str, Any] = field(default_factory=dict)
+    store: str | None = None
+    decides: tuple[str, ...] = ()
 
     @property
     def dataset(self) -> str:
-        return STORE_LAYERS[self.layer]
+        return self.store or STORE_LAYERS[self.layer]
 
 
 INPUT_PLOTS: Final = (
@@ -197,6 +204,20 @@ INPUT_PLOTS: Final = (
         source="energy_balance",
         form="bar",
     ),
+    InputPlot(
+        16,
+        "i16-technology-costs",
+        "Technology costs",
+        "What technology-data says the technologies of one trade-off cost to "
+        "build and run, how efficient they are and what they emit on site: the "
+        "cost assumptions the model will choose between, an incumbent against "
+        "its alternatives.",
+        "",
+        source="technology_assumptions",
+        form="bar",
+        store="costs",
+        decides=("family",),
+    ),
 )
 # The chart sources the input plots draw with.
 INPUT_SOURCES: Final = frozenset(p.source for p in INPUT_PLOTS)
@@ -213,6 +234,8 @@ def input_definition(
     """The plot's chart, framed on `countries` (None: the fork's default
     countries) and, for a weather-cell plot, read from `cutout`."""
     window = {"countries": [c.upper() for c in countries]} if countries else None
+    if plot.store is not None:
+        return parse_definition(plot.source, plot.form, dict(plot.options), [])
     if plot.source != "resource_map":
         query = {**plot.options, **({"window": window} if window else {})}
         return parse_definition(plot.source, plot.form, query, [])

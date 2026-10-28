@@ -352,8 +352,8 @@ def _emissions() -> bytes:
 
 # technology-data rows (v0.15.0, 2030) the technology cost chart reads: the
 # four heating technologies, the hydrogen pair, two of wind and solar, the
-# industry steam and direct firing rows, the fuel rows, and the units the
-# chart converts or refuses. The 2050 table halves the heat pump's investment.
+# industry steam and direct firing rows, two gas plants, the fuel rows, and the
+# units the chart converts or refuses. The 2050 table halves the heat pump's investment.
 _DEA = "Danish Energy Agency, inputs/technologydata_heating_2018.xlsx"
 _OLD = " from old pypsa cost assumptions"
 _BOILER = "decentral gas boiler"
@@ -406,6 +406,10 @@ COST_ROWS: tuple[tuple[str, str, float, str, str, str], ...] = (
             strict=True,
         )
     ),
+    ("CCGT", "investment", 1108.7166, "EUR/kW", "Danish Energy Agency", ""),
+    ("CCGT", "efficiency", 0.58, "per unit", "Danish Energy Agency", ""),
+    ("OCGT", "investment", 581.3949, "EUR/kW", "Danish Energy Agency", ""),
+    ("OCGT", "efficiency", 0.41, "per unit", "Danish Energy Agency", ""),
     ("gas", "fuel", 28.4158, "EUR/MWh_th", "World Bank (2025) Commodity Markets", ""),
     ("gas", "CO2 intensity", 0.198, "tCO2/MWh_th", "Stoichiometric calculation", ""),
 )

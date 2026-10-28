@@ -67,7 +67,15 @@ if TYPE_CHECKING:
         TechnologyRow,
     )
 
-__all__ = ["SOURCE", "TechnologyCostsSource"]
+__all__ = [
+    "SOURCE",
+    "TechnologyCostsSource",
+    "draw",
+    "named_family",
+    "read_costs",
+    "with_added",
+    "year_for",
+]
 
 # The year drawn when the network names no planning horizon.
 DEFAULT_YEAR: Final = 2030
@@ -106,19 +114,37 @@ class Measured:
     legacy: bool = False
 
 
-def _year(query: TechnologyCostsQuery, horizon: int | None) -> tuple[int, str | None]:
+def year_for(
+    query: TechnologyCostsQuery,
+    horizon: int | None,
+    *,
+    missing: str = "the network names no planning horizon",
+) -> tuple[int, str | None]:
+    """The cost table's year, snapped to the five-year steps, and the note
+    when neither the query nor the horizon named one (`missing` says which)."""
     if query.year is not None:
         wanted, why = query.year, None
     elif horizon is not None:
         wanted, why = horizon, None
     else:
         wanted = DEFAULT_YEAR
-        why = (
-            f"the network names no planning horizon: technology-data's "
-            f"{DEFAULT_YEAR} table shown"
-        )
+        why = f"{missing}: technology-data's {DEFAULT_YEAR} table shown"
     year = min(COST_YEARS, key=lambda y: (abs(y - wanted), y))
     return year, why
+
+
+def read_costs(table: TechnologyTable, year: int) -> dict[str, Params]:
+    """The pinned cost table of `year`, by row then parameter; refused when
+    the pin reads another technology-data version than the table was
+    reviewed for."""
+    files = dataset_files("costs")
+    if files.version != table.version:
+        msg = (
+            f"the technology table was reviewed for technology-data "
+            f"{table.version}; the pinned workflow reads {files.version}"
+        )
+        raise ChartRenderError(msg)
+    return _read_costs(files.all(), year)
 
 
 def _read_costs(files: Sequence[Path], year: int) -> dict[str, Params]:
@@ -263,6 +289,17 @@ def _capex_by_row(
     return out
 
 
+def named_family(family: str, table: TechnologyTable) -> Family:
+    """The table's family `family`, or a refusal naming the families."""
+    if family not in table.families:
+        msg = (
+            f"no technology family {family}; the families are "
+            f"{', '.join(table.families)}"
+        )
+        raise ChartRenderError(msg)
+    return table.families[family]
+
+
 def _pick_family(
     query: TechnologyCostsQuery,
     found: dict[str, list[str]],
@@ -271,12 +308,7 @@ def _pick_family(
 ) -> Family:
     comparable = {k: v for k, v in found.items() if len(v) >= 2}  # noqa: PLR2004
     if query.family is not None:
-        if query.family not in table.families:
-            msg = (
-                f"no technology family {query.family}; the families are "
-                f"{', '.join(table.families)}"
-            )
-            raise ChartRenderError(msg)
+        named_family(query.family, table)
         if query.family not in found and not query.technologies:
             msg = f"the network has no technology of {query.family}"
             raise ChartRenderError(msg)
@@ -310,6 +342,24 @@ def _pick_rows(
     ranked = sorted(own, key=lambda r: -capex.get(r, 0.0))
     rows = [reference] if reference in own or query.reference else []
     rows += [r for r in ranked if r not in rows][: max(query.n - len(rows), 0)]
+    rows = with_added(rows, query, family, costs, table)
+    if len(rows) < 2:  # noqa: PLR2004
+        msg = f"the network has fewer than two technologies of {family.id}"
+        raise ChartRenderError(msg)
+    return rows
+
+
+def with_added(
+    rows: list[str],
+    query: TechnologyCostsQuery,
+    family: Family,
+    costs: dict[str, Params],
+    table: TechnologyTable,
+) -> list[str]:
+    """`rows` with the query's `technologies` appended, each refused when no
+    row of the table, of another family or missing from the cost table; a
+    `reference` the cost table lacks is refused too."""
+    rows = list(rows)
     for extra in query.technologies or []:
         entry = table.rows.get(extra)
         if entry is None or extra not in costs:
@@ -325,9 +375,6 @@ def _pick_rows(
             rows.append(extra)
     if query.reference is not None and query.reference not in costs:
         msg = f"{query.reference} is no technology-data row"
-        raise ChartRenderError(msg)
-    if len(rows) < 2:  # noqa: PLR2004
-        msg = f"the network has fewer than two technologies of {family.id}"
         raise ChartRenderError(msg)
     return rows
 
@@ -391,87 +438,107 @@ class TechnologyCostsSource:
         """Pick the family and rows, measure them and draw one panel each."""
         params = cast("TechnologyCostsQuery", query)
         table = technology_table()
-        files = dataset_files("costs")
-        if files.version != table.version:
-            msg = (
-                f"the technology table was reviewed for technology-data "
-                f"{table.version}; the pinned workflow reads {files.version}"
-            )
-            raise ChartRenderError(msg)
         profile = record_profile(records[0])
-        year, year_note = _year(params, profile.horizon)
-        costs = _read_costs(files.all(), year)
+        year, year_note = year_for(params, profile.horizon)
+        costs = read_costs(table, year)
         found = table.found(profile.carriers)
         capex = _capex_by_row(records, network_ids, table)
         family = _pick_family(params, found, capex, table)
         rows = _pick_rows(params, family, found, capex, costs, table)
-        measured = [measure(r, costs, table) for r in rows]
+        return draw(
+            self.name,
+            form,
+            family,
+            rows,
+            costs,
+            table,
+            year=year,
+            year_note=year_note,
+            styles=_styles(records, rows, profile.carriers, table),
+        )
 
-        records_frame: list[dict[str, object]] = []
-        panels = []
-        for key, title, unit in _MEASURES:
-            values = [(m.row, getattr(m, key)) for m in measured]
-            if all(v is None for _, v in values) or (
-                key == "co2" and not any(v for _, v in values)
-            ):
-                continue
-            frame = pd.DataFrame(
-                [{"carrier": r, "value": v} for r, v in values if v is not None]
-            )
-            drawn = bars(
-                frame,
-                Encoding(x="carrier"),
-                unit,
-                stacked=False,
-                categories=rows,
-            )
-            panels.append((f"{title} ({unit})", drawn))
-            records_frame.extend(
-                {
-                    "technology": m.row,
-                    "measure": title,
-                    "value": getattr(m, key),
-                    "unit": unit,
-                    "source": m.sources.get(key, ""),
-                }
-                for m in measured
-            )
-        drawn = panelled(panels, "measure", columns=_COLUMNS)
 
-        notes = [gist(measured)]
-        for m in measured:
-            notes.extend(m.notes)
-        unpriced = sorted({m.unpriced for m in measured if m.unpriced})
-        if unpriced:
-            notes.append(
-                f"{', '.join(unpriced)} has no price in the cost table: the run "
-                "sets it, so the running cost leaves it out"
-            )
-        legacy = [m.row for m in measured if m.legacy]
-        if legacy:
-            notes.append(
-                f"{', '.join(legacy)}: from older PyPSA cost assumptions, with no "
-                "catalogue behind them"
-            )
-        if family.note:
-            notes.append(family.note)
-        if year_note:
-            notes.append(year_note)
+def draw(  # noqa: PLR0913 - the chart's whole input, named
+    source: str,
+    form: str,
+    family: Family,
+    rows: Sequence[str],
+    costs: dict[str, Params],
+    table: TechnologyTable,
+    *,
+    year: int,
+    year_note: str | None,
+    styles: dict[str, CarrierStyle],
+) -> ChartSpec:
+    """Measure `rows` of `family` on the cost table of `year` and draw one
+    panel per measure, with the gist and the notes."""
+    measured = [measure(r, costs, table) for r in rows]
+
+    records_frame: list[dict[str, object]] = []
+    panels = []
+    for key, title, unit in _MEASURES:
+        values = [(m.row, getattr(m, key)) for m in measured]
+        if all(v is None for _, v in values) or (
+            key == "co2" and not any(v for _, v in values)
+        ):
+            continue
+        frame = pd.DataFrame(
+            [{"carrier": r, "value": v} for r, v in values if v is not None]
+        )
+        drawn = bars(
+            frame,
+            Encoding(x="carrier"),
+            unit,
+            stacked=False,
+            categories=list(rows),
+        )
+        panels.append((f"{title} ({unit})", drawn))
+        records_frame.extend(
+            {
+                "technology": m.row,
+                "measure": title,
+                "value": getattr(m, key),
+                "unit": unit,
+                "source": m.sources.get(key, ""),
+            }
+            for m in measured
+        )
+    drawn = panelled(panels, "measure", columns=_COLUMNS)
+
+    notes = [gist(measured)]
+    for m in measured:
+        notes.extend(m.notes)
+    unpriced = sorted({m.unpriced for m in measured if m.unpriced})
+    if unpriced:
         notes.append(
-            f"{family.title}: technology-data {table.version}, costs_{year}.csv, "
-            "as the cost table gives them, not the run's processed costs"
+            f"{', '.join(unpriced)} has no price in the cost table: the run "
+            "sets it, so the running cost leaves it out"
         )
-        notes.extend(drawn.notes)
-        return ChartSpec(
-            source=self.name,
-            form=form,
-            option=drawn.option,
-            height=drawn.height,
-            unit=None,
-            notes=notes,
-            carriers=_styles(records, rows, profile.carriers, table),
-            data=chart_data(pd.DataFrame(records_frame)),
+    legacy = [m.row for m in measured if m.legacy]
+    if legacy:
+        notes.append(
+            f"{', '.join(legacy)}: from older PyPSA cost assumptions, with no "
+            "catalogue behind them"
         )
+    if family.note:
+        notes.append(family.note)
+    if year_note:
+        notes.append(year_note)
+    notes.append(
+        f"{family.title}: technology-data {table.version}, costs_{year}.csv, "
+        "as the cost table gives them, not the run's processed costs"
+    )
+    notes.extend(drawn.notes)
+    return ChartSpec(
+        source=source,
+        form=form,
+        option=drawn.option,
+        height=drawn.height,
+        unit=None,
+        notes=notes,
+        carriers=styles,
+        data=chart_data(pd.DataFrame(records_frame)),
+    )
 
 
 def _styles(

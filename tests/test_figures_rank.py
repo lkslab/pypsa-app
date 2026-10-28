@@ -361,3 +361,39 @@ async def test_the_model_picks_the_technology_family_of_a_fired_cost_chart(
     decision = engine_db.get(FigureDecision, committed.decision_id)
     assert decision is not None
     assert decision.gate["params"][asked]["choice"] == "hydrogen_supply"
+
+
+async def test_the_model_picks_the_family_of_a_planned_runs_cost_chart(
+    engine_db: Session,
+    owner: User,
+    project: Project,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+    write_demo_store()
+    study = AgentSession(user_id=owner.id, project_id=project.id, skills=["study"])
+    engine_db.add(study)
+    engine_db.commit()
+    decider = _Choosing("industry_steam")
+    committed = await rank_and_commit(
+        RankRequest(
+            project_id=project.id,
+            mode="turn",
+            session_id=study.id,
+            networks=(),
+            decider=decider,
+            provider="jev",
+            constants=RELAXED,
+        )
+    )
+
+    # no network: the family is asked over every one the table holds
+    (asked,) = [k for k in decider.calls[0]["keys"] if k.endswith("_family")]
+    board = list_board(engine_db, project, BoardScope(kind="planned", id=str(study.id)))
+    (costs,) = [e for e in board if e.slug == "i16-technology-costs"]
+    assert costs.definition["source"] == "technology_assumptions"
+    assert costs.definition["query"] == {"family": "industry_steam"}
+    decision = engine_db.get(FigureDecision, committed.decision_id)
+    assert decision is not None
+    assert decision.gate["params"][asked]["choice"] == "industry_steam"

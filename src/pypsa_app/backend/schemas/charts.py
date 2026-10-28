@@ -60,6 +60,7 @@ Source = Literal[
     "emission_history",
     "energy_balance",
     "technology_costs",
+    "technology_assumptions",
 ]
 
 

@@ -539,6 +539,14 @@
     "niceName": "Demand",
     "color": "#110d63"
   },
+  "direct firing gas": {
+    "niceName": "Gas direct firing",
+    "color": "#853403"
+  },
+  "direct firing solid fuels": {
+    "niceName": "Solid fuel direct firing",
+    "color": "#7a6d26"
+  },
   "district heating": {
     "niceName": "District heating",
     "color": "#e8beac"
@@ -554,6 +562,10 @@
   "e-biomethanol": {
     "niceName": "E-biomethanol",
     "color": "#c9a86a"
+  },
+  "electric boiler steam": {
+    "niceName": "Electric steam boiler",
+    "color": "#2d2a66"
   },
   "electric demand": {
     "niceName": "Electric demand",
@@ -606,6 +618,10 @@
   "gas boiler marginal": {
     "niceName": "Gas boiler marginal",
     "color": "#db6a25"
+  },
+  "gas boiler steam": {
+    "niceName": "Gas steam boiler",
+    "color": "#853403"
   },
   "gas boilers": {
     "niceName": "Gas boilers",
@@ -858,6 +874,10 @@
   "imports": {
     "niceName": "Imports",
     "color": "#70af1d"
+  },
+  "industrial heat pump high temperature": {
+    "niceName": "Industrial heat pump",
+    "color": "#2fb537"
   },
   "industry electricity": {
     "niceName": "Industry electricity",
@@ -1434,6 +1454,10 @@
   "solid biomass": {
     "niceName": "Solid biomass",
     "color": "#baa741"
+  },
+  "solid biomass boiler steam": {
+    "niceName": "Biomass steam boiler",
+    "color": "#7a6d26"
   },
   "solid biomass for industry": {
     "niceName": "Solid biomass for industry",

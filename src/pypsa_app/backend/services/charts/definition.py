@@ -243,6 +243,15 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             needs_networks=False,
         )
     },
+    "technology_assumptions": {
+        "bar": FormRule(
+            "What technology-data says the technologies of one family cost, no "
+            "network needed: investment, fixed O&M, running cost, efficiency "
+            "and CO2 on site, one panel each, the reference technology first.",
+            0,
+            needs_networks=False,
+        )
+    },
     "energy_balance": {
         "bar": FormRule(
             "The final energy use of the countries in one year (Eurostat), in "
@@ -270,6 +279,7 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "emission_history": EmissionHistoryQuery,
     "energy_balance": EnergyBalanceQuery,
     "technology_costs": TechnologyCostsQuery,
+    "technology_assumptions": TechnologyCostsQuery,
 }
 
 

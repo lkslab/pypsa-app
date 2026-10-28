@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 __all__ = [
+    "BASELINE_FAMILY",
     "CapacityUnit",
     "Family",
     "TechnologyRow",
@@ -29,6 +30,8 @@ __all__ = [
 ]
 
 _TABLE = Path(__file__).with_name("technology_table.json")
+# The family drawn without a network when nothing chose one.
+BASELINE_FAMILY = "firm_power"
 # A suffix follows an underscore, or is one of the two the data writes bare
 # (`EUR/kWel`); `EUR/kWh` is energy, not capacity.
 _UNIT = re.compile(r"^EUR/(k|M)W(?:_([A-Za-z0-9]+)|(el|th))?(?:,|$)")

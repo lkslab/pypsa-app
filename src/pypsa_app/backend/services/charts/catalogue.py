@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from pypsa_app.backend.schemas.charts import ChartDefinition, Source
+    from pypsa_app.backend.services.charts.inputs.catalogue import InputPlot
     from pypsa_app.backend.services.charts.profile import (
         BusCarrierProfile,
         RecordProfile,
@@ -285,11 +286,15 @@ def _technology_applies(profile: RecordProfile) -> str | None:
     return None if technology_table().comparable(profile.carriers) else NO_FAMILY
 
 
+def _family_option(key: str) -> str:
+    family = technology_table().families[key]
+    return f"{family.title}: {family.description}"
+
+
 def _family_options(profile: RecordProfile) -> dict[str, str]:
-    table = technology_table()
     return {
-        key: f"{table.families[key].title}: {table.families[key].description}"
-        for key in table.comparable(profile.carriers)
+        key: _family_option(key)
+        for key in technology_table().comparable(profile.carriers)
     }
 
 
@@ -310,6 +315,18 @@ def decision_options(plot: Plot, profile: RecordProfile) -> dict[str, dict[str, 
         if len(options) >= 2:  # noqa: PLR2004
             out[name] = options
     return out
+
+
+# What each field an input plot `decides` may be with no record to narrow it.
+_INPUT_OPTIONS: Final[dict[str, Callable[[], dict[str, str]]]] = {
+    "family": lambda: {key: _family_option(key) for key in technology_table().families},
+}
+
+
+def input_decision_options(plot: InputPlot) -> dict[str, dict[str, str]]:
+    """Per field input `plot` decides, every value the decision model may
+    pick and what each means: no network says which apply."""
+    return {name: _INPUT_OPTIONS[name]() for name in plot.decides}
 
 
 # The definitions.

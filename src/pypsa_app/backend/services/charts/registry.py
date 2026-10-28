@@ -11,6 +11,7 @@ from pypsa_app.backend.services.charts.inputs import (
     energy_balance,
     plant_fleet,
     resource_map,
+    technology_assumptions,
 )
 from pypsa_app.backend.services.charts.sources import (
     attribute,
@@ -60,6 +61,7 @@ INPUTS: dict[Source, InputSource] = {
         plant_fleet.SOURCE,
         emission_history.SOURCE,
         energy_balance.SOURCE,
+        technology_assumptions.SOURCE,
     )
 }
 

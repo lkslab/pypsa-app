@@ -139,7 +139,7 @@ def test_the_planned_ledger_lists_every_input_plot(
         )
         .json()
     )
-    assert [r["plot"]["number"] for r in rows] == list(range(1, 16))
+    assert [r["plot"]["number"] for r in rows] == list(range(1, 17))
     assert all(r["available"] for r in rows)
     assert all(r["plot"]["family"] == "inputs" for r in rows)
     grid = next(r for r in rows if r["plot"]["slug"] == GRID)
@@ -151,6 +151,11 @@ def test_the_planned_ledger_lists_every_input_plot(
     assert fleet["definition"]["source"] == "plant_fleet"
     assert fleet["definition"]["query"]["window"] == {"countries": ["DE"]}
     assert fleet["version"] == "powerplants:0.8.1"
+    # the technology costs read the cost tables, framed on no countries
+    costs = next(r for r in rows if r["plot"]["slug"] == "i16-technology-costs")
+    assert costs["definition"]["source"] == "technology_assumptions"
+    assert costs["definition"]["query"] == {}
+    assert costs["version"].startswith("costs:")
 
 
 def test_a_missing_dataset_is_named_and_its_fetch_queued(

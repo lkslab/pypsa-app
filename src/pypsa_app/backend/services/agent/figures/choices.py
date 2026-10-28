@@ -3,9 +3,12 @@
 A catalogue plot that `decides` a field (the technology costs' `family`) gets
 one `choice` question per candidate in the ranker's first request, over the
 values its network offers (`catalogue.decision_options`), keyed
-`<alias>_<field>`. When the plot fires, the chosen value is merged into its
-query; without an answer the definition's own baseline stands. Seed mode asks
-nothing: there is no conversation to choose for.
+`<alias>_<field>`. An input plot that decides one (i16, the technology costs
+before any network) is asked over every value
+(`catalogue.input_decision_options`): no network narrows them. When the plot
+fires, the chosen value is merged into its query; without an answer the
+definition's own baseline stands. Seed mode asks nothing: there is no
+conversation to choose for.
 """
 
 from __future__ import annotations
@@ -16,7 +19,11 @@ from typing import TYPE_CHECKING, Final
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.schemas.decision import ChoiceAnswer
-from pypsa_app.backend.services.charts.catalogue import decision_options
+from pypsa_app.backend.services.charts.catalogue import (
+    decision_options,
+    input_decision_options,
+)
+from pypsa_app.backend.services.charts.inputs.catalogue import input_plot
 from pypsa_app.backend.services.charts.ledger import plot_by_slug
 from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.networks.store import optional_network
@@ -50,10 +57,16 @@ def param_key(alias: str, name: str) -> str:
 
 
 def read_choices(project: Project, candidates: Sequence[Candidate]) -> Choices:
-    """The decided fields of the results candidates whose plot leaves one to
-    the decision model, with the values their network offers."""
+    """The decided fields of the candidates whose plot leaves one to the
+    decision model, with the values their network offers (every value for
+    an input plot)."""
     out: Choices = {}
     for candidate in candidates:
+        if candidate.family == "inputs":
+            inputs = input_plot(candidate.slug)
+            if inputs is not None and inputs.decides:
+                out[candidate.alias] = input_decision_options(inputs)
+            continue
         if candidate.family != "results":
             continue
         plot = plot_by_slug(candidate.slug)

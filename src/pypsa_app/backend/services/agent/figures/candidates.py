@@ -95,6 +95,8 @@ TOPIC_PLOT_SLUGS: Final[Mapping[str, tuple[str, ...]]] = {
     "geothermal_temperature": ("i13-geothermal-temperature",),
     "emission_history": ("i14-emission-history",),
     "energy_balance": ("i15-final-energy-use",),
+    # A run's own costs once its network exists, technology-data's before.
+    "technology_costs": ("11-technology-assumptions", "i16-technology-costs"),
 }
 
 # The specs keys a plot's drawing depends on: while they are open the figure
@@ -117,6 +119,8 @@ PLOT_SPEC_KEYS: Final[Mapping[str, tuple[str, ...]]] = {
     "13-generator-dispatch": _TIME_AXIS_KEYS,
     # every input map frames the study's countries
     **{plot.slug: ("countries",) for plot in INPUT_PLOTS},
+    # the cost table is the first horizon's; countries play no part
+    "i16-technology-costs": ("planning_horizons",),
 }
 
 # Results plots in catalogue order, then the input plots in theirs.

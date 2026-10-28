@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.services.charts.technology_table import BASELINE_FAMILY
+
 if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import ChartDefinition
 
@@ -65,8 +67,10 @@ def default_title(definition: ChartDefinition) -> str:  # noqa: PLR0911 - a retu
             if gas == "co2"
             else ("Greenhouse gas emissions since 1990")
         )
-    if definition.source == "technology_costs":
+    if definition.source in ("technology_costs", "technology_assumptions"):
         family = definition.query.get("family")
+        if family is None and definition.source == "technology_assumptions":
+            family = BASELINE_FAMILY
         return "Technology costs" + (f", {_words(str(family))}" if family else "")
     if definition.source == "energy_balance":
         return (

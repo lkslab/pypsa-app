@@ -43,9 +43,12 @@ from pypsa_app.backend.schemas.turn import (
     WorkflowStatus,
 )
 from pypsa_app.backend.services.agent.versions import listed
-from pypsa_app.backend.services.charts.catalogue import PLOTS
+from pypsa_app.backend.services.charts.catalogue import (
+    PLOTS,
+    input_decision_options,
+)
 from pypsa_app.backend.services.charts.comparisons import COMPARE_PLOTS
-from pypsa_app.backend.services.charts.inputs.catalogue import INPUT_PLOTS
+from pypsa_app.backend.services.charts.inputs.catalogue import INPUT_PLOTS, InputPlot
 
 _STAGE_FRAGMENTS: dict[Stage, str] = {
     "scoping": "stage-scoping",
@@ -188,8 +191,16 @@ def plots_text(networks: Sequence[ProjectNetwork]) -> list[str]:
 
 
 def input_roles_text() -> str:
-    """The input catalogue legend, one line per plot, off `INPUT_PLOTS`."""
-    return "\n".join(f"{p.slug}: {p.role}" for p in INPUT_PLOTS)
+    """The input catalogue legend, one line per plot, off `INPUT_PLOTS`; a
+    plot that leaves a field open names the values it takes."""
+    return "\n".join(f"{p.slug}: {p.role}{_open_fields(p)}" for p in INPUT_PLOTS)
+
+
+def _open_fields(plot: InputPlot) -> str:
+    return "".join(
+        f" Query `{name}`: {', '.join(options)}."
+        for name, options in input_decision_options(plot).items()
+    )
 
 
 def inputs_text(inputs: StudyInputs | None) -> list[str]:
