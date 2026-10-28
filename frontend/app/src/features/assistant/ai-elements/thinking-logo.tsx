@@ -6,9 +6,9 @@ import { CENTROID_ORIGIN, DOTS, DOT_R } from "./logo-shapes"
 
 type Phase = "pulse" | "spin" | "rest"
 
-/** Between two dots' pulses, short enough that the `thinking-pulse` cycle
- * holds all three before it starts over. */
-const STAGGER_MS = 200
+/** Between two dots' pulses: a third of the `thinking-pulse` cycle, so each dot
+ * pulses alone and the third hands over to the first as the cycle starts over. */
+const STAGGER_MS = 500
 
 /** The reply logo, its dots pulsing in turn clockwise while `thinking`, like a
  * typing indicator, turning once as the answer starts. */
