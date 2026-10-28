@@ -27,11 +27,18 @@ function Conversation({ className, children }: ConversationProps) {
   )
 }
 
-/** The live region, scoped to the messages so scroll chrome stays unannounced. */
+/**
+ * The live region, scoped to the messages so scroll chrome stays unannounced.
+ * The scroller is the messages' containing block: an absolutely placed piece
+ * of a message (a card's sr-only label) otherwise lands against the
+ * conversation's frame and stretches the panel around it into a second
+ * scrollbar.
+ */
 function ConversationContent({ className, children }: ConversationProps) {
   return (
     <StickToBottom.Content
       data-slot="ai-conversation-content"
+      scrollClassName="relative"
       role="log"
       className={cn("flex flex-col gap-4 p-4", className)}
     >
