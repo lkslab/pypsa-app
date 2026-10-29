@@ -11,25 +11,23 @@ from tests.integration.conftest import (
     run_turn,
 )
 
-SPECS = """\
-schema_version: "1"
-keys:
-  question:
-    value: "Does the fixture workflow produce its output?"
-    why: "the user's framing, kept verbatim"
-"""
+SETTLE = (
+    "!settle question\n"
+    '{"value": "Does the fixture workflow produce its output?", '
+    '"why": "the framing, kept verbatim"}'
+)
 
 
-def _assert_artifact_written(text: str) -> None:
-    """`write_artifact` ran, not just a turn that completed.
+def _assert_spec_settled(text: str) -> None:
+    """`settle_spec` ran, not just a turn that completed.
 
     Without the skill's toolset the fake model's call hits an unknown tool, and
     the turn still completes with that retry message as its text.
     """
     assert "Unknown tool" not in text, text
     assert "[FAIL]" not in text, text
-    # The tool's result (`{"name": ..., "verdict": ...}`) is echoed as the answer.
-    assert "specs.yaml" in text, text
+    # The tool's result is echoed.
+    assert '"question"' in text, text
     assert "verdict" in text, text
 
 
@@ -42,12 +40,12 @@ def test_an_invoked_skill_is_loaded_for_the_first_and_every_later_turn(
     turn = run_turn(
         api,
         session_id,
-        f"!artifact specs.yaml\n{SPECS}",
+        SETTLE,
         timeout=TOOL_TIMEOUT,
         skill="study",
     )
     assert turn.status == "complete", turn
-    _assert_artifact_written(turn.text)
+    _assert_spec_settled(turn.text)
 
     session = api.get(f"/api/v1/agent/sessions/{session_id}")
     assert session.status_code == 200, session.text
@@ -57,8 +55,8 @@ def test_an_invoked_skill_is_loaded_for_the_first_and_every_later_turn(
     turn = run_turn(
         api,
         session_id,
-        f"!artifact specs.yaml\n{SPECS}",
+        SETTLE,
         timeout=TOOL_TIMEOUT,
     )
     assert turn.status == "complete", turn
-    _assert_artifact_written(turn.text)
+    _assert_spec_settled(turn.text)

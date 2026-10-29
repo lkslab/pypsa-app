@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import MonitorKind, ProjectRole
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.agent.bundle import read_manifest, submit_bundle
 from pypsa_app.backend.services.agent.monitors import (
     arm_by_subject,
     arm_monitor,
@@ -47,11 +46,8 @@ from pypsa_app.backend.services.runs.dispatch import (
     resolve_run_target,
 )
 from pypsa_app.backend.services.runs.live import live_run, run_label
-from pypsa_app.backend.workdir.paths import (
-    MANIFEST_NAME,
-    bundle_run_relfile,
-    read_report_file,
-)
+from pypsa_app.backend.services.study.submit import submit_bundle
+from pypsa_app.backend.workdir.paths import read_report_file
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -261,19 +257,17 @@ async def clone_session_workflow(
 async def submit_session_bundle(
     db: Session, access: Access, session: AgentSession, *, backend: str | None
 ) -> AgentBundleSubmitResponse:
-    """Gate the session's bundle.yaml and dispatch it as a bundle run.
+    """Gate the open study's bundle and dispatch it as a study run.
 
-    The model and every input are read off the session's own artifacts. Backend
-    selection is ``start_session_run``'s, ``submit_bundle`` then refuses anything
-    but the local backend.
+    The model and every input are read off the study row. Backend selection is
+    ``start_session_run``'s, ``submit_bundle`` then refuses anything but the
+    local backend.
     """
     require(access, ProjectRole.EDITOR)
     run_backend = select_backend(get_user_backends(access.user, db), name=backend)
-    run, index = await submit_bundle(
-        db, access=access, session=session, backend=run_backend
-    )
-    manifest = read_manifest(access.project, session.id, index)
-    name = f"bundle-o{index}"
+    submitted = await submit_bundle(db, access, session, run_backend)
+    run = submitted.run
+    name = f"bundle-o{submitted.ordinal}"
     monitor = arm_monitor(
         db,
         session=session,
@@ -290,10 +284,8 @@ async def submit_session_bundle(
         run_id=run.id,
         name=name,
         status=run.status,
-        model=manifest["model"],
-        configfile=manifest["configfile"],
-        targets=manifest["targets"],
-        manifest_path=bundle_run_relfile(index, MANIFEST_NAME),
+        configfile=run.configfile or "",
+        targets=submitted.spec.targets,
         monitor_id=monitor.id,
     )
 

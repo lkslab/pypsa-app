@@ -63,7 +63,7 @@ dependencies = [
     "platformdirs>=4.10.0,<5",
     "limits>=5.8,<6",
     "argon2-cffi>=25.1,<26",
-    # referee parses tracker/bundle YAML in backend core.
+    # The study layer parses and dumps config YAML in backend core.
     "pyyaml>=6,<7",
     "pydantic-ai-slim[anthropic,openai]>=2,<3",
     "sse-starlette>=3.4.5,<4",
@@ -247,7 +247,6 @@ source_modules = [
     "pypsa_app.backend.listing",
     "pypsa_app.backend.utils",
     "pypsa_app.backend.observability",
-    "pypsa_app.backend.referee",
     "pypsa_app.backend.process",
 ]
 forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
@@ -396,7 +395,7 @@ ignore_imports = [
 name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
-layers = ["agent", "projects | map", "reports | tasks", "charts | execution", "networks | statistics", "runs", "monitor_subjects | llm"]
+layers = ["agent", "study", "projects | map", "reports | tasks", "charts | execution", "networks | statistics", "runs", "monitor_subjects | llm"]
 # A run's finalize converts the networks it produced, which `runs.dispatch`
 # reaches through the run flow.
 ignore_imports = [

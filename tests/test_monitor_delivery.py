@@ -23,7 +23,6 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
-    BundleRunVerdict,
     Job,
     MonitorState,
     Run,
@@ -31,6 +30,7 @@ from pypsa_app.backend.models import (
     RunJobCauseClass,
     RunJobStatus,
     RunStatus,
+    StudyRun,
     User,
     utcnow,
 )
@@ -45,13 +45,8 @@ from pypsa_app.backend.services.runs.status import transition
 from tests.helpers.agent import capture_opened_turns, open_interactive, opened_turn
 from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.agent_monitors import add_run, add_session, arm_run, fail_job
-from tests.helpers.bundle import (
-    bundle_run,
-    local_git_repo,
-    registered_project,
-    write_manifest,
-)
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.study import local_git_repo, registered_project, study_for, study_run
 from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
@@ -564,10 +559,7 @@ def _bundle_sessions(
         db.add(session)
         sessions.append(session)
     db.commit()
-    run = bundle_run(
-        db, user=user, project=project, session_id=sessions[0].id, status=status
-    )
-    write_manifest(project, sessions[0].id, 1, run, verify=[])
+    run = study_run(db, study=study_for(db, sessions[0]), status=status)
     monitors = [arm_run(db, session, run) for session in sessions]
     return run, sessions, monitors
 
@@ -587,7 +579,8 @@ async def test_a_settled_bundle_run_wakes_each_watching_session_exactly_once(
     )
 
     assert drain_jobs(kinds=("settle",)) == 1
-    assert db.scalar(select(func.count()).select_from(BundleRunVerdict)) == 1
+    db.expire_all()
+    assert db.get(StudyRun, run.id).verdict is not None
 
     await monitors_module.evaluate_monitors()
     assert drain_jobs(kinds=("delivery",)) == 2
@@ -670,7 +663,7 @@ async def test_a_bundle_run_swept_failed_gets_a_status_row_and_one_delivery(
     assert db.get(Run, run.id).status == RunStatus.FAILED
 
     assert drain_jobs(kinds=("settle",)) == 1
-    row = db.get(BundleRunVerdict, run.id)
+    row = db.get(StudyRun, run.id)
     assert row is not None
     assert row.verdict == "fail"
     await monitors_module.evaluate_monitors()

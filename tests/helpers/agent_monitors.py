@@ -11,8 +11,11 @@ from pypsa_app.backend.models import (
     MonitorKind,
     Run,
     RunJob,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
+    StudyRun,
+    utcnow,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 
@@ -36,7 +39,7 @@ def add_run(
     run_id: uuid.UUID | None = None,
     status: RunStatus = RunStatus.COMPLETED,
     exit_code: int | None = 0,
-    kind: str = "study",
+    study_id: uuid.UUID | None = None,
     configfile: str | None = None,
 ) -> Run:
     run = Run(
@@ -45,12 +48,36 @@ def add_run(
         workflow="pypsa-eur",
         status=status,
         exit_code=exit_code,
-        kind=kind,
+        study_id=study_id,
         configfile=configfile,
     )
     db.add(run)
     db.commit()
     return run
+
+
+def add_study_run(
+    db: Session,
+    session: AgentSession,
+    run: Run,
+    *,
+    verdict: str | None = None,
+    cause: RunJobCauseClass | None = None,
+) -> StudyRun:
+    """The `StudyRun` row of `run`, settled when `verdict` is given."""
+    row = StudyRun(
+        run_id=run.id,
+        study_id=run.study_id,
+        bundle={},
+        verify=[],
+        submitted_at=utcnow(),
+        verdict=verdict,
+        cause=cause,
+        settled_at=utcnow() if verdict is not None else None,
+    )
+    db.add(row)
+    db.commit()
+    return row
 
 
 def arm_run(db: Session, session: AgentSession, run: Run) -> AgentMonitor:

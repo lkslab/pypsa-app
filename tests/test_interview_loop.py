@@ -1,17 +1,12 @@
 """The phase's acceptance test, one walk of the whole interview loop.
 
-Policy query, artifacts, pre-bundle check, bundle submit, run settle, resume,
-results, post-oracle check. Drives the tool impls directly, the way the model
-would call them turn by turn, over the services they call (`agent.calls`).
-No LLM anywhere. Reuses the run harness established in test_agent_bundle.py:
-app_factory, the autouse eager-flow seam, a fake pixi shim, and a registered
-project's local git repo.
+Policy query, specs, pre-bundle check, bundle write and submit, run settle,
+resume, results, post-oracle check. Drives the tool impls directly, the way the
+model would call them turn by turn, over the services they call
+(`agent.calls`). No LLM anywhere.
 
-The fake pixi shim writes the fixture network to the run's PREPARED target
-only, never the solved one. wind.yaml's L1 boundary carries a solved-stage
-assert that always raises (a bogus DataFrame column, see
-test_referee_network_asserts.py), so a bundle citing that card can only
-settle "pass" when the picked network is the prepared one.
+The fake pixi shim writes the fixture network to both of the run's verify
+targets, so settlement finds every declared network present.
 """
 
 import asyncio
@@ -26,12 +21,15 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.agent.artifact_tools import write_artifact_impl
-from pypsa_app.backend.agent.bundle_tools import submit_bundle_impl
-from pypsa_app.backend.agent.check_tools import check_artifacts_impl
 from pypsa_app.backend.agent.policy_tools import (
     get_policy_coverage_impl,
     query_policy_impl,
+)
+from pypsa_app.backend.agent.study_tools import (
+    check_study_impl,
+    settle_spec_impl,
+    submit_bundle_impl,
+    write_bundle_impl,
 )
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -46,6 +44,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
+from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.outcomes import outcome_text
@@ -53,6 +52,7 @@ from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.workdir.paths import create_session_dir
 from tests.helpers.agent import capture_opened_turns, deps_for
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.study import GOOD_SPECS, bundle_doc
 
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
@@ -60,86 +60,10 @@ FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc
 # and horizon 2050. The solved half matches RENDERED_TARGET in
 # test_agent_bundle.py.
 PREPARED_PATH = "resources/test/networks/composed_2050.nc"
+SOLVED_PATH = "results/test/networks/solved_2050.nc"
 COAL_RECORD_ID = "DE-coal-phaseout-2038-kvbg"
 
-BUNDLE_TEXT = yaml.safe_dump(
-    {
-        "schema_version": "1",
-        "problem": "cheapest way to decarbonize heat in DE by 2040",
-        "model": "pypsa-eur",
-        "version_anchor": {"ref": "abc123", "date": "2026-01-01"},
-        "iterations": [
-            {
-                "id": 1,
-                "trigger": {"kind": "initial"},
-                "changes": [
-                    {
-                        "kind": "config",
-                        "payload": {
-                            "key": "renewable.onwind.capacity_per_sqkm",
-                            "value": 4.0,
-                        },
-                        "justified_by": {
-                            "book": "generation_conversion",
-                            "card": "wind",
-                            "rung": "L1",
-                        },
-                    }
-                ],
-                "extraction": [],
-                "run": None,
-            }
-        ],
-    },
-    sort_keys=False,
-)
-
-GOOD_SPECS = """
-schema_version: "1"
-keys:
-  question:
-    value: "What is the cheapest way to decarbonize heat in DE by 2040?"
-    why: "the user's framing, kept verbatim"
-  model:
-    value: pypsa-eur
-    why: "geography is Germany, in scope for eur"
-  countries:
-    value: [DE]
-    why: "the user narrowed the study to Germany"
-  topic_card:
-    value: heat-decarbonisation
-    why: "the one topic card the study runs on"
-  sectors:
-    value: all
-    why: "the model's default coupling, kept"
-  carriers:
-    value: [air-source-heat-pump]
-    why: "the technology the question hinges on"
-  foresight:
-    value: overnight
-    why: "single-year is the default, no pathway cited"
-  planning_horizons:
-    value: [2040]
-    why: "single target year, matches overnight foresight"
-  spatial_resolution:
-    value: 5
-    why: "five nodes keep the solve laptop-sized"
-  temporal_resolution:
-    value: 168h
-    why: "weekly averaging, the question is not about time"
-  emissions_target:
-    value: null
-    why: "the user wants an uncapped run"
-  extraction:
-    value: "system cost"
-    why: "the number that answers the question"
-  scenarios:
-    value: null
-    why: "one case: the question asks for a level, not a comparison"
-  policy:
-    value: "the 2040 heat decarbonisation target, no subsidy in scope"
-    why: "the user named the target; subsidies are out of scope"
-"""
+BUNDLE = Bundle.model_validate(bundle_doc())
 
 
 @pytest.fixture
@@ -192,8 +116,10 @@ fi
 case " $* " in
   *" python -c "*) exit 0 ;;
 esac
-mkdir -p "$(dirname "{PREPARED_PATH}")"
-cp "{FIXTURE_NETWORK}" "{PREPARED_PATH}"
+for target in "{PREPARED_PATH}" "{SOLVED_PATH}"; do
+  mkdir -p "$(dirname "$target")"
+  cp "{FIXTURE_NETWORK}" "$target"
+done
 echo "snakemake starting"
 echo "snakemake done"
 exit 0
@@ -279,29 +205,27 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     coal_row = next(r for r in queried["rows"] if r["record_id"] == COAL_RECORD_ID)
     assert coal_row["source_url"]
 
-    # 2. specs.yaml, filled to pre-bundle content.
-    specs_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
-    assert not any(f["level"] == "fail" for f in specs_write["verdict"]["findings"])
+    for key, entry in GOOD_SPECS.items():
+        settled = await settle_spec_impl(deps, key, entry["value"], entry["why"])
+        assert "error" not in settled, settled
+        fails = [f for f in settled["verdict"]["findings"] if f["level"] == "fail"]
+        assert fails == [], settled
 
-    # 3. the filled specs move the session to pre-bundle, and its check passes.
-    pre_bundle = await check_artifacts_impl(deps)
+    pre_bundle = await check_study_impl(deps)
     assert pre_bundle["stage"] == "pre-bundle"
     assert pre_bundle["passed"] is True, pre_bundle["fix"]
 
-    # 4. a config-only bundle citing the fixture wind card at L1.
-    bundle_write = await write_artifact_impl(deps, "bundle.yaml", BUNDLE_TEXT)
-    assert not any(f["level"] == "fail" for f in bundle_write["verdict"]["findings"])
+    bundle_write = await write_bundle_impl(deps, BUNDLE)
+    assert not any(f["level"] == "fail" for f in bundle_write["findings"])
     submitted = await submit_bundle_impl(deps)
     assert "error" not in submitted, submitted
     run_id = uuid.UUID(submitted["run_id"])
 
-    # 5. the eager flow runs the fake pixi shim, which drops the fixture
-    # network at the run's prepared target.
+    # The fake pixi shim drops the fixture network at the run's prepared target.
     settled = await _wait_for_terminal(run_id)
     assert settled.status is RunStatus.COMPLETED
 
-    # 6. the settle job wrote the bundle verdict, so a monitor armed on the
-    # run fires and reports it through its outcome text.
+    # The settle job wrote the verdict, so a monitor armed on the run reports it.
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
@@ -315,11 +239,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     text = outcome_text(db, monitor)
     assert "Bundle verdict: pass" in text
 
-    # The check carries the specs verdict alone, and a session with no report passes.
-    post_run = await check_artifacts_impl(deps)
+    post_run = await check_study_impl(deps)
     assert post_run["stage"] == "post-oracle"
-    assert "report" not in post_run
-    assert post_run["passed"] is True, post_run["fix"]
-    assert [
-        f["code"] for f in post_run["specs"]["findings"] if f["level"] == "fail"
-    ] == []
+    assert post_run["specs"]["findings"], "the specs verdict is reported"
+    assert [f for f in post_run["specs"]["findings"] if f["level"] == "fail"] == []

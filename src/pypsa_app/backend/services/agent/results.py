@@ -137,10 +137,8 @@ class AgentBundleSubmitResponse(BaseModel):
     run_id: UUID
     name: str
     status: RunStatus
-    model: str
     configfile: str
     targets: list[str]
-    manifest_path: str
     monitor_id: UUID
 
     @computed_field  # type: ignore[prop-decorator]

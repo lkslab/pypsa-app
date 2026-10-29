@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pypsa_app.backend.agent.diagnostician import Diagnosis
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Project,
@@ -26,8 +27,6 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
 )
-from pypsa_app.backend.referee.verdict import CAUSE_CLASSES
-from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.runs.cause import VERDICT_HEADER
 from pypsa_app.backend.services.runs.failures import failed_jobs_block
 from pypsa_app.backend.services.runs.record import (
@@ -39,6 +38,7 @@ from pypsa_app.backend.services.runs.record import (
     job_rows,
     rule_aggregates,
 )
+from pypsa_app.backend.services.study.settle import settle_study_run
 from runner.events import (
     JobError,
     Rulegraph,
@@ -51,7 +51,6 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandlerSettings,
 )
 from tests.helpers import evidence
-from tests.helpers.bundle import failed_run_with_job
 from tests.helpers.events import (
     TS,
     benchmark,
@@ -61,6 +60,7 @@ from tests.helpers.events import (
     job_started,
     progress,
 )
+from tests.helpers.study import failed_run_with_job
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -939,8 +939,20 @@ def test_plugin_to_bundle_verdict_chain(
     assert "State: FAILED" in job.traceback[verdict:]
 
     assert "[external-transient]" in failed_jobs_block(project, [job])
-    assert settle_bundle_run(db, run).verdict == "transient"
+    assert settle_study_run(db, run).verdict == "transient"
 
 
-def test_cause_class_enum_matches_contract() -> None:
-    assert {c.value for c in RunJobCauseClass} == set(CAUSE_CLASSES)
+CAUSE_CLASSES = [c.value for c in RunJobCauseClass]
+
+
+def test_diagnosis_admits_every_cause_class() -> None:
+    for cause_class in CAUSE_CLASSES:
+        diagnosis = Diagnosis.model_validate(
+            {
+                "run_id": "r",
+                "cause": "c",
+                "cause_class": cause_class,
+                "plain_summary": "s",
+            }
+        )
+        assert diagnosis.cause_class == RunJobCauseClass(cause_class)

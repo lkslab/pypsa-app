@@ -221,9 +221,9 @@ class Run(Base):
     agent_session: Mapped["AgentSession | None"] = relationship(
         foreign_keys=[agent_session_id]
     )
-    # A plain study run, or a bundle's run onto its folded config (see RunKind).
-    kind: Mapped[str] = mapped_column(
-        String(16), default="study", server_default="study", nullable=False, index=True
+    # Set when the run executes a study's bundle.
+    study_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("studies.id", ondelete="SET NULL"), index=True
     )
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()

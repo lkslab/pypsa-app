@@ -13,7 +13,6 @@ from pypsa_app.backend.models.agent import (
     AgentMonitor,
     AgentRun,
     AgentSession,
-    BundleRunVerdict,
     Feedback,
     MessageStatus,
     MonitorKind,
@@ -55,6 +54,7 @@ from pypsa_app.backend.models.runs import (
     RunStatus,
     backend_allowlist,
 )
+from pypsa_app.backend.models.study import Study, StudyRun
 
 __all__ = [
     "DEFAULT_SESSION_NAME",
@@ -65,7 +65,6 @@ __all__ = [
     "AgentSession",
     "BackendType",
     "Base",
-    "BundleRunVerdict",
     "ComputeBackendRow",
     "FederatedIdentity",
     "Feedback",
@@ -89,6 +88,8 @@ __all__ = [
     "RunStatus",
     "RuntimeSetting",
     "SourceOrigin",
+    "Study",
+    "StudyRun",
     "Task",
     "TaskKind",
     "TaskStatus",

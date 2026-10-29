@@ -440,49 +440,6 @@ export interface paths {
         patch: operations["update_session_api_v1_agent_sessions__session_id__patch"];
         trace?: never;
     };
-    "/api/v1/agent/sessions/{session_id}/artifacts/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Check Session Artifacts
-         * @description Run the specs check at the session's derived stage, owner only.
-         *
-         *     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
-         *     an artifact name.
-         */
-        get: operations["check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Session Artifact
-         * @description Peek a session artifact, owner only, without scaffolding a fresh specs.yaml.
-         */
-        get: operations["get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/sessions/{session_id}/cancel": {
         parameters: {
             query?: never;
@@ -957,28 +914,6 @@ export interface paths {
          * @description Update project properties. Owner (or admin) only.
          */
         patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/close-study": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Close Project Study
-         * @description End a completed bundle run's study once its specs settle `solved_network`.
-         *
-         *     Needs the EDITOR role, a viewer is refused.
-         */
-        post: operations["close_project_study_api_v1_projects__project_id__close_study_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/projects/{project_id}/contents": {
@@ -2004,22 +1939,6 @@ export interface components {
              */
             updated_at: string;
         };
-        /**
-         * AgentArtifactCheckResponse
-         * @description The specs check's verdict at one stage of the harness.
-         */
-        AgentArtifactCheckResponse: {
-            /** Passed */
-            passed: boolean;
-            /** Run Prefix */
-            run_prefix: string | null;
-            specs: components["schemas"]["Verdict"];
-            /**
-             * Stage
-             * @enum {string}
-             */
-            stage: "scoping" | "pre-bundle" | "post-oracle";
-        };
         /** AgentBootstrapRefusal */
         AgentBootstrapRefusal: {
             /**
@@ -2332,13 +2251,6 @@ export interface components {
             model?: string | null;
             /** Name */
             name?: string | null;
-        };
-        /** ArtifactContent */
-        ArtifactContent: {
-            /** Content */
-            content: string;
-            /** Name */
-            name: string;
         };
         /**
          * AuthCapabilities
@@ -2661,17 +2573,6 @@ export interface components {
             message: string;
         };
         /**
-         * CloseStudyRequest
-         * @description The bundle run whose study to close.
-         */
-        CloseStudyRequest: {
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-        };
-        /**
          * CompactionPart
          * @description Marks the turn that compacted the history. The summary stays on the row.
          */
@@ -2938,21 +2839,6 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
-        };
-        /**
-         * Finding
-         * @description One reported line: a level, a stable code, and a human message.
-         */
-        Finding: {
-            /** Code */
-            code: string;
-            /**
-             * Level
-             * @enum {string}
-             */
-            level: "pass" | "warn" | "fail" | "skip";
-            /** Msg */
-            msg: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -4117,12 +4003,6 @@ export interface components {
              */
             keep: string[];
             /**
-             * Kind
-             * @default study
-             * @enum {string}
-             */
-            kind: "study" | "bundle";
-            /**
              * Monitored
              * @default false
              */
@@ -4143,6 +4023,8 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Status Reason */
             status_reason?: string | null;
+            /** Study Id */
+            study_id?: string | null;
             /** Telemetry Missing */
             telemetry_missing?: boolean | null;
             /** Total Job Count */
@@ -4199,12 +4081,6 @@ export interface components {
             /** Jobs Finished */
             jobs_finished?: number | null;
             /**
-             * Kind
-             * @default study
-             * @enum {string}
-             */
-            kind: "study" | "bundle";
-            /**
              * Monitored
              * @default false
              */
@@ -4219,6 +4095,8 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Status Reason */
             status_reason?: string | null;
+            /** Study Id */
+            study_id?: string | null;
             /** Telemetry Missing */
             telemetry_missing?: boolean | null;
             /** Total Job Count */
@@ -4770,16 +4648,6 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
-        };
-        /**
-         * Verdict
-         * @description One checker's findings. FAIL-level findings are what fails the run.
-         */
-        Verdict: {
-            /** Checker */
-            checker: string;
-            /** Findings */
-            findings?: components["schemas"]["Finding"][];
         };
         /** VersionResponse */
         VersionResponse: {
@@ -5698,69 +5566,6 @@ export interface operations {
             };
         };
     };
-    check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentArtifactCheckResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArtifactContent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     cancel_api_v1_agent_sessions__session_id__cancel_post: {
         parameters: {
             query?: never;
@@ -6598,40 +6403,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProjectResponse"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    close_project_study_api_v1_projects__project_id__close_study_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CloseStudyRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -13,7 +13,6 @@ from pydantic import (
 )
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunStatus
-from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.common import ListMeta
 
@@ -289,12 +288,3 @@ class AgentCancelResponse(BaseModel):
 class ActiveVersionRequest(BaseModel):
     # 1-based position among the last reply's completed versions, oldest first.
     index: int = Field(ge=1)
-
-
-class AgentArtifactCheckResponse(BaseModel):
-    """The specs check's verdict at one stage of the harness."""
-
-    stage: Stage
-    run_prefix: str | None
-    specs: Verdict
-    passed: bool

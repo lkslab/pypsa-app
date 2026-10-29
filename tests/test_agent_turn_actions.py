@@ -30,6 +30,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.session_report import ReportConflictError
+from pypsa_app.backend.services.study.submit import Submitted
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.users import add_project, add_user, editor_access
 
@@ -437,24 +438,19 @@ async def test_submit_bundle_dispatches_and_arms_its_monitor(
     run_id = uuid.uuid4()
     picked: list[Any] = []
 
-    async def fake_submit(db, *, access, session, backend):
+    async def fake_submit(db, access, session, backend):
         picked.append((access, session.id, backend))
-        return SimpleNamespace(id=run_id, status=RunStatus.QUEUED), 3
+        run = SimpleNamespace(
+            id=run_id, status=RunStatus.QUEUED, configfile="config/b.yaml"
+        )
+        spec = SimpleNamespace(targets=["results/n.nc"])
+        return Submitted(run=run, spec=spec, ordinal=3)
 
     monkeypatch.setattr(turn_actions, "get_user_backends", lambda user, db: ["b1"])
     monkeypatch.setattr(
         turn_actions, "select_backend", lambda available, *, name: f"{available}/{name}"
     )
     monkeypatch.setattr(turn_actions, "submit_bundle", fake_submit)
-    monkeypatch.setattr(
-        turn_actions,
-        "read_manifest",
-        lambda project, session_id, index: {
-            "model": "pypsa-eur",
-            "configfile": "config/b.yaml",
-            "targets": ["results/n.nc"],
-        },
-    )
 
     response = await turn_actions.submit_session_bundle(
         engine_db, turn.access, turn.session, backend="local"
@@ -463,10 +459,8 @@ async def test_submit_bundle_dispatches_and_arms_its_monitor(
     assert picked == [(turn.access, turn.session.id, "['b1']/local")]
     assert response.run_id == run_id
     assert response.name == "bundle-o3"
-    assert response.model == "pypsa-eur"
     assert response.configfile == "config/b.yaml"
     assert response.targets == ["results/n.nc"]
-    assert response.manifest_path.split("/")[-2] == "3"
     (monitor,) = _monitors(engine_db, turn)
     assert response.monitor_id == monitor.id
     assert (monitor.kind, monitor.subject_id, monitor.name) == (

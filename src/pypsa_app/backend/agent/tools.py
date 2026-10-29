@@ -31,11 +31,8 @@ from pypsa_app.backend.agent import (
 from pypsa_app.backend.agent import (
     diagnostician as _diagnostician,  # noqa: F401 registers the subagent
 )
-from pypsa_app.backend.agent.artifact_tools import artifact_toolset
-from pypsa_app.backend.agent.bundle_tools import bundle_toolset
 from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.chart_tools import chart_toolset
-from pypsa_app.backend.agent.check_tools import check_toolset
 from pypsa_app.backend.agent.context import TOOLSET_NAMES, TREE
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.agent.exec_tools import (
@@ -57,6 +54,7 @@ from pypsa_app.backend.agent.project_dir import project_present as _project_pres
 from pypsa_app.backend.agent.project_dir import study_loaded as _study_loaded
 from pypsa_app.backend.agent.runs_tools import runs_toolset
 from pypsa_app.backend.agent.skill_tools import skill_toolset, toolsets_in_effect
+from pypsa_app.backend.agent.study_tools import study_toolset
 from pypsa_app.backend.agent.subagents import (
     DELEGATING_TOOL_NAMES,
     REGISTRY,
@@ -91,9 +89,7 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "policy": policy_toolset,
     "chart": chart_toolset,
     "runs": runs_toolset,
-    "artifact": artifact_toolset,
-    "bundle": bundle_toolset,
-    "check": check_toolset,
+    "study": study_toolset,
 }
 
 if TOOLSETS.keys() != TOOLSET_NAMES:
@@ -273,6 +269,9 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         text = f"{text}\n\n{TREE.render('unprofiled', model=model)}"
     if _study_loaded(deps) and deps.project.stage is not None:
         text = f"{text}\n\n{TREE.render('study-stage', stage=deps.project.stage)}"
+        if deps.project.specs_block is not None:
+            specs = TREE.render("study-specs", specs=deps.project.specs_block)
+            text = f"{text}\n\n{specs}"
     if len(deps.backends) > 1:
         text = f"{text}\n\n{_backends_notice(deps.backends)}"
     chart_guide = TREE.render("chart-guide")

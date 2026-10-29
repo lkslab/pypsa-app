@@ -16,7 +16,7 @@ from pytest_alembic.tests import (  # noqa: F401
     test_single_head_revision,
     test_upgrade,
 )
-from sqlalchemy import Engine, select, text
+from sqlalchemy import Engine, inspect, select, text
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
@@ -46,6 +46,54 @@ def test_verify_schema_passes_on_a_freshly_migrated_database(
     run_migrations()
 
     verify_schema(db_engine)  # no raise
+
+
+def test_the_revision_reproduces_the_study_tables_and_the_dropped_columns(
+    db_engine: Engine,
+) -> None:
+    run_migrations()
+    inspector = inspect(db_engine)
+
+    def columns(table: str) -> set[str]:
+        return {column["name"] for column in inspector.get_columns(table)}
+
+    assert columns("studies") == {
+        "id",
+        "project_id",
+        "session_id",
+        "specs",
+        "bundle",
+        "created_at",
+        "updated_at",
+        "closed_at",
+        "result_run_id",
+    }
+    assert columns("study_runs") == {
+        "run_id",
+        "study_id",
+        "bundle",
+        "verify",
+        "trigger",
+        "submitted_at",
+        "verdict",
+        "findings",
+        "cause",
+        "settled_at",
+    }
+    assert "study_id" in columns("runs")
+    assert "kind" not in columns("runs")
+    assert "study_closed_at" not in columns("agent_sessions")
+    assert "bundle_run_verdicts" not in inspector.get_table_names()
+    study_run_fks = {
+        fk["referred_table"]: fk["options"].get("ondelete")
+        for fk in inspector.get_foreign_keys("study_runs")
+    }
+    assert study_run_fks == {"runs": "CASCADE", "studies": "CASCADE"}
+    run_fks = {
+        fk["referred_table"]: fk["options"].get("ondelete")
+        for fk in inspector.get_foreign_keys("runs")
+    }
+    assert run_fks["studies"] == "SET NULL"
 
 
 def test_verify_schema_flags_a_stray_column(db_engine: Engine) -> None:

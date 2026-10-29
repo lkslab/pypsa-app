@@ -51,6 +51,7 @@ from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import git, mark_checkout
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.study import study_of
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -289,6 +290,24 @@ def test_get_own_run(app: FastAPI, db: Session) -> None:
     assert "owner" not in body
     assert body["backend"]["name"] == "local"
     assert "networks" not in body
+
+
+def test_a_plain_run_has_no_study_id_and_a_study_run_carries_its_study(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    plain = add_run(db, project)
+    study_run = add_run(db, project)
+    study_run.study_id = study_of(db, project).id
+    db.commit()
+    client = TestClient(app)
+
+    assert client.get(f"/runs/{plain.id}").json()["study_id"] is None
+    assert client.get(f"/runs/{study_run.id}").json()["study_id"] == str(
+        study_run.study_id
+    )
+    listed = {r["id"]: r["study_id"] for r in client.get("/runs/").json()["data"]}
+    assert listed == {str(plain.id): None, str(study_run.id): str(study_run.study_id)}
 
 
 def test_get_own_run_carries_exit_code(app: FastAPI, db: Session) -> None:

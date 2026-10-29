@@ -16,7 +16,6 @@ from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import get_engine, new_session
-from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentModel,
@@ -40,7 +39,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorResponse
 from pypsa_app.backend.schemas.turn_events import DoneEvent, TextDeltaEvent
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
 from pypsa_app.backend.services.agent.session_report import save_session_report
 from pypsa_app.backend.services.agent.session_view import session_responses
 from pypsa_app.backend.services.agent.turn_log import LogEntry
@@ -1594,161 +1592,6 @@ def _mark_workflow_cloned(project: Project) -> None:
 
 
 # --- back-channel live run --------------------------------------------------
-
-
-# --- owner-facing artifact routes -------------------------------------------
-
-
-def _session_with_project(db: Session, user: User) -> tuple[str, Project]:
-    """A session in a fresh project owned by user, its clone marker set."""
-    project = _add_project(db, user)
-    session = AgentSession(user_id=user.id, project_id=project.id)
-    db.add(session)
-    db.commit()
-    create_session_dir(project, session.id)
-    _mark_workflow_cloned(project)
-    return str(session.id), project
-
-
-def test_owner_artifact_missing_before_any_write_is_404(
-    agent_client: TestClient, db: Session
-) -> None:
-    session_id, _project = _session_with_project(db, _caller(db))
-
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml")
-
-    assert r.status_code == 404
-
-
-def test_owner_peek_refuses_report_md_as_an_unknown_artifact(
-    agent_client: TestClient, db: Session
-) -> None:
-    session_id, _project = _session_with_project(db, _caller(db))
-    session = db.get(AgentSession, uuid.UUID(session_id))
-    assert session is not None
-    # Even with a bound Findings report, report.md is not an artifact name.
-    save_session_report(
-        db, editor_access(session.project), session, expected=None, markdown="x"
-    )
-
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
-
-    assert r.status_code == 404
-
-
-def test_owner_artifact_reads_back_exact_written_content(
-    agent_client: TestClient, db: Session
-) -> None:
-    session_id, _project = _session_with_project(db, _caller(db))
-    session = db.get(AgentSession, uuid.UUID(session_id))
-    assert session is not None
-    content = 'schema_version: "1"\nkeys: {}\n'
-    write_artifact(db, editor_access(session.project), session, "specs.yaml", content)
-
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml")
-
-    assert r.status_code == 200
-    assert r.json() == {"name": "specs.yaml", "content": content}
-
-
-def test_owner_artifact_bundle_yaml_absent_is_404(
-    agent_client: TestClient, db: Session
-) -> None:
-    session_id, _project = _session_with_project(db, _caller(db))
-
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/bundle.yaml")
-
-    assert r.status_code == 404
-
-
-def test_owner_artifact_unknown_name_is_404(
-    agent_client: TestClient, db: Session
-) -> None:
-    session_id, _project = _session_with_project(db, _caller(db))
-
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/notes.txt")
-
-    assert r.status_code == 404
-
-
-def test_a_strangers_artifact_read_is_404(
-    agent_client: TestClient, other_user_client: TestClient, db: Session
-) -> None:
-    session_id, _project = _session_with_project(db, _caller(db))
-
-    r = other_user_client.get(
-        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml"
-    )
-
-    assert r.status_code == 404
-
-
-def test_owner_artifact_check_reports_the_specs_verdict_and_passed(
-    agent_client: TestClient, db: Session
-) -> None:
-    session_id, _project = _session_with_project(db, _caller(db))
-
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check")
-
-    assert r.status_code == 200
-    body = r.json()
-    assert body["stage"] == "scoping"
-    assert body["run_prefix"] is None
-    assert isinstance(body["passed"], bool)
-    assert set(body) >= {"specs", "passed"}
-    assert "report" not in body
-
-
-def test_owner_artifact_check_derives_the_stage_and_ignores_a_stale_param(
-    agent_client: TestClient, db: Session
-) -> None:
-    session_id, project = _session_with_project(db, _caller(db))
-    run = Run(
-        id=uuid.uuid4(),
-        project_id=project.id,
-        agent_session_id=uuid.UUID(session_id),
-        workflow="https://example.invalid/wf",
-        configfile="config.yaml",
-        kind="bundle",
-        status=RunStatus.COMPLETED,
-    )
-    db.add(run)
-    db.commit()
-
-    r = agent_client.get(
-        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check",
-        params={"stage": "scoping"},
-    )
-
-    assert r.status_code == 200
-    assert r.json()["stage"] == "post-oracle"
-    assert r.json()["run_prefix"] == str(run.id)
-
-
-def test_a_strangers_artifact_check_is_404(
-    agent_client: TestClient, other_user_client: TestClient, db: Session
-) -> None:
-    session_id, _project = _session_with_project(db, _caller(db))
-
-    r = other_user_client.get(
-        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/check",
-    )
-
-    assert r.status_code == 404
-
-
-def test_peek_artifact_leaves_a_fresh_session_dir_without_specs(
-    db: Session,
-) -> None:
-    """The observer route never scaffolds and leaves no trace."""
-    session_id, project = _session_with_project(db, _caller(db))
-    session = db.get(AgentSession, uuid.UUID(session_id))
-    assert session is not None
-
-    with pytest.raises(NotFoundError):
-        peek_artifact(session, "specs.yaml")
-
-    assert not (session_dir(project, uuid.UUID(session_id)) / "specs.yaml").is_file()
 
 
 # --- back-channel workflow ------------------------------------------------

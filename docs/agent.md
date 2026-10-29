@@ -101,7 +101,8 @@ stay typed. Each current family stands on at least one leg:
   (`get_policy_coverage`, `query_policy`): reliability-critical structured ops. Each is the
   per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does
   not mount into the guest.
-- Artifact, bundle and check tools: reliability-critical structured ops over `.pypsa-app/` state.
+- Study tools (`settle_spec`, `drop_spec`, `write_bundle`, `check_study`, `submit_bundle`,
+  `close_study`): reliability-critical structured ops over the study row.
 
 ## Knowledge base
 

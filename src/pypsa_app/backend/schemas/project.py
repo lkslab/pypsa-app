@@ -94,12 +94,6 @@ class ProjectContentsResponse(BaseModel):
     sessions: list[ProjectSessionRef]
 
 
-class CloseStudyRequest(BaseModel):
-    """The bundle run whose study to close."""
-
-    run_id: UUID
-
-
 class WorkdirEntryResponse(BaseModel):
     """One child of a listed workdir directory, keyed by its relative path."""
 

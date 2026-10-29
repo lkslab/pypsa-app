@@ -25,6 +25,7 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
     UserStatus,
+    utcnow,
 )
 from pypsa_app.backend.schemas.turn import role_config
 from pypsa_app.backend.services import llm, runtime_settings
@@ -41,6 +42,7 @@ from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.helpers.agent import seed_turn
 from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.networks import add_network
+from tests.helpers.study import GOOD_SPECS, settle_all, study_for
 from tests.helpers.users import admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -174,7 +176,42 @@ def test_build_turn_input_project_maps_fields(db: Session) -> None:
         "workdir": str(project_dir(session.project)),
         "networks": [],
         "stage": "scoping",
+        "specs_block": None,
     }
+
+
+def test_build_turn_input_carries_the_stage_and_specs_block_of_the_open_study(
+    db: Session,
+) -> None:
+    _ready_model(db)
+    message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
+    session = db.get(AgentSession, message.session_id)
+    settle_all(db, study_for(db, session), GOOD_SPECS)
+
+    turn = _build(db, message)
+
+    assert turn.project.stage == "pre-bundle"
+    block = turn.project.specs_block
+    assert block is not None
+    assert "question (" in block
+    assert "Settled:\nquestion: What is the cheapest way" in block
+    assert "foresight: overnight -- single-year is the default" in block
+
+
+def test_build_turn_input_has_no_specs_block_once_the_study_is_closed(
+    db: Session,
+) -> None:
+    _ready_model(db)
+    message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
+    session = db.get(AgentSession, message.session_id)
+    study = settle_all(db, study_for(db, session), GOOD_SPECS)
+    study.closed_at = utcnow()
+    db.commit()
+
+    turn = _build(db, message)
+
+    assert turn.project.stage == "scoping"
+    assert turn.project.specs_block is None
 
 
 def test_build_turn_input_networks_lists_ready_records_keyed_by_path(
@@ -479,6 +516,7 @@ def test_build_turn_input_passes_the_session_project(db: Session) -> None:
         "workdir": str(project_dir(project)),
         "networks": [],
         "stage": "scoping",
+        "specs_block": None,
     }
 
 

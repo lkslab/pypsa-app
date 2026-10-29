@@ -8,6 +8,7 @@ import pytest
 from pypsa_app.backend.agent.context import (
     CONTEXT_ROOT,
     DEFAULT_REQUEST_LIMIT,
+    FRAGMENTS,
     TREE,
     AgentSpec,
     ContextError,
@@ -188,7 +189,7 @@ def test_packaged_tree_has_one_primary_assistant() -> None:
 def test_packaged_tree_study_is_a_skill_with_its_own_toolsets() -> None:
     assert TREE.skill_names == {"study"}
     study = TREE.skill("study")
-    assert study.allowed_tools == ("artifact", "bundle", "check")
+    assert study.allowed_tools == ("study",)
     assert ".pypsa-app/ inside the project directory is app state" in study.body
     assert "report.md" not in study.body
     assert "Findings" in study.body
@@ -278,8 +279,28 @@ def test_study_skill_sections_stay_within_their_budgets() -> None:
         assert sections[heading].count("\n") <= budget, heading
 
 
-def test_study_skill_never_passes_a_stage_to_check_artifacts() -> None:
-    assert 'check_artifacts("' not in TREE.skill("study").body
+def test_study_skill_never_passes_a_stage_to_check_study() -> None:
+    assert 'check_study("' not in TREE.skill("study").body
+
+
+def test_study_skill_names_the_six_study_tools() -> None:
+    body = TREE.skill("study").body
+
+    for name in (
+        "settle_spec",
+        "drop_spec",
+        "write_bundle",
+        "check_study",
+        "submit_bundle",
+        "close_study",
+    ):
+        assert f"`{name}`" in body, name
+
+
+def test_the_study_specs_fragment_takes_the_specs_block() -> None:
+    assert "study-specs" in FRAGMENTS
+    assert FRAGMENTS["study-specs"] == frozenset({"specs"})
+    assert "SPECS-BLOCK" in TREE.render("study-specs", specs="SPECS-BLOCK")
 
 
 def test_the_compaction_fragments_load_in_the_tree() -> None:

@@ -523,6 +523,7 @@ def test_backend_layer_contracts_are_declared() -> None:
     ]
     assert contracts["service-domains"]["layers"] == [
         "agent",
+        "study",
         "projects | map",
         "reports | tasks",
         "charts | execution",

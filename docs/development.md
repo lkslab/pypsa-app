@@ -39,7 +39,7 @@ bumped id makes an old one refuse to boot). Staging data is disposable.
 Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per model: the repo pin
 and retrieved inputs plus the result-path templates and specs rules (the key list, the `sectors` vocabulary and the
 `config_paths` from a spec key to its config key). Adding a profiled model is a
-new YAML file; a workflow without one runs with generic bundle and referee behavior.
+new YAML file; a workflow without one runs with generic bundle checks.
 
 ## Usage-test preflight
 
@@ -137,11 +137,11 @@ rule, never a filesystem path.
 1. cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed);
 2. a best-effort side effect whose failure must not fail the caller (cancel, callback, cache
    access, startup backend probe);
-3. fault isolation so the rest of a batch, loop, job wrapper, or referee check proceeds;
+3. fault isolation so the rest of a batch, loop, job wrapper, or study check proceeds;
 4. a liveness probe whose `False` return is the whole report.
 
 Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or
-records the failure in the result the caller reads (a referee `Verdict`, a task row's error field).
+records the failure in the result the caller reads (a study `Verdict`, a task row's error field).
 Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with
 `exc_info`, and every such noqa carries a trailing reason.
 

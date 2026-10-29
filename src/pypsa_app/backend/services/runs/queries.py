@@ -85,7 +85,7 @@ def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
     return {
         "id": run.id,
         "status": run.status,
-        "kind": run.kind,
+        "study_id": run.study_id,
         "project_id": run.project_id,
         "effective_role": role,
         "agent_session_id": run.agent_session_id,

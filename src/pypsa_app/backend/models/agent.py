@@ -86,8 +86,6 @@ class AgentSession(Base):
     invoked_skills: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list
     )
-    # A turn begun before a close-study must not re-add the study skill.
-    study_closed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
     # The report outlives its session. SET NULL clears this if the report goes.
     report_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("reports.id", ondelete="SET NULL"),
@@ -308,22 +306,6 @@ class AgentMonitor(Base):
     early_delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
         index=True, default=None
     )
-
-
-class BundleRunVerdict(Base):
-    """The settled verdict of one bundle run, written by its settle job."""
-
-    __tablename__ = "bundle_run_verdicts"
-
-    run_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True
-    )
-    # The ``BundleVerdict`` literal word.
-    verdict: Mapped[str] = mapped_column(String(16))
-    # ``Finding.model_dump()`` dicts.
-    findings: Mapped[Any] = mapped_column(JSON, default=list)
-    cause: Mapped[str | None] = mapped_column(Text, default=None)
-    settled_at: Mapped[datetime] = mapped_column(TIMESTAMP)
 
 
 class Feedback(Base):

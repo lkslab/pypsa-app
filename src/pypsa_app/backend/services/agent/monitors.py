@@ -2,8 +2,8 @@
 
 An ``AgentMonitor`` watches one run or task id on behalf of a chat session. The tick's
 evaluate phase is the only evaluator, calling ``evaluate_monitors`` once per
-pass, deciding run-kind monitors from the ``runs`` table (a bundle run also waits for
-its verdict row) and task-kind monitors from ``tasks``. The same pass enqueues one
+pass, deciding run-kind monitors from the ``runs`` table (a study run also waits for
+its settled verdict) and task-kind monitors from ``tasks``. The same pass enqueues one
 ``delivery`` job per session with a pending wake, which ``services/agent/resume.py``
 carries into the session as a turn.
 """
@@ -35,7 +35,6 @@ from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
-    BundleRunVerdict,
     Job,
     MonitorKind,
     MonitorState,
@@ -44,6 +43,7 @@ from pypsa_app.backend.models import (
     RunJob,
     RunJobStatus,
     RunStatus,
+    StudyRun,
     Task,
     TaskStatus,
     utcnow,
@@ -326,8 +326,11 @@ def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> No
         clear_monitor(monitor, {"status": "CANCELLED"}, now)
         return
     if run.status in RUN_FIRE_STATUSES:
-        # A bundle run's verdict row is written by its settle job, so wait for it.
-        if run.kind != "bundle" or db.get(BundleRunVerdict, run.id) is not None:
+        # A study run's verdict is written by its settle job, so wait for it.
+        study_run = None if run.study_id is None else db.get(StudyRun, run.id)
+        if run.study_id is None or (
+            study_run is not None and study_run.verdict is not None
+        ):
             _fire(
                 monitor,
                 {

@@ -30,6 +30,7 @@ from pypsa_app.backend.services.agent import titles
 from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.agent.titles import apply_generated_title
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
+from pypsa_app.backend.services.study.lifecycle import open_study
 from tests.helpers.agent import (
     open_interactive,
     open_regenerate,
@@ -446,11 +447,12 @@ def test_regenerating_an_invocation_keeps_the_prompt(db: Session) -> None:
 def test_close_study_clears_both_lists(db: Session) -> None:
     session = _session(db, _user(db))
     open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
+    study = open_study(db, session)
     run = Run(
         id=uuid.uuid4(),
         project_id=session.project_id,
         workflow="wf",
-        kind="bundle",
+        study_id=study.id,
         agent_session_id=session.id,
     )
     db.add(run)
@@ -459,7 +461,10 @@ def test_close_study_clears_both_lists(db: Session) -> None:
     close_study(db, run)
     db.commit()
     db.refresh(session)
+    db.refresh(study)
 
+    assert study.closed_at is not None
+    assert study.result_run_id == run.id
     assert session.skills == []
     assert session.invoked_skills == []
 
