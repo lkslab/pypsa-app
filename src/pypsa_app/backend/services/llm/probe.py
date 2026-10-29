@@ -9,11 +9,7 @@ from typing import Literal
 import httpx
 
 from pypsa_app.backend.models import utcnow
-from pypsa_app.backend.schemas.settings import (
-    AgentConnectionTestResult,
-    AgentDecisionTestResult,
-)
-from pypsa_app.backend.schemas.turn import ModelKind
+from pypsa_app.backend.schemas.settings import AgentConnectionTestResult
 
 logger = logging.getLogger(__name__)
 
@@ -27,16 +23,6 @@ FetchedModel = tuple[str, int | None]
 class Connection:
     base_url: str
     api_key: str | None
-
-
-@dataclass(frozen=True)
-class DecisionConnection:
-    """`base_url` is the Decisions endpoint for kind "decision", else the chat URL."""
-
-    base_url: str
-    api_key: str | None
-    model: str
-    kind: ModelKind
 
 
 @dataclass(frozen=True)
@@ -159,84 +145,3 @@ def test_connection(connection: Connection) -> AgentConnectionTestResult:
     that the key was accepted."""
     fetched, label, status = list_endpoint_models(connection)
     return connection_test_result(fetched, label, status, connection.api_key)
-
-
-def _is_decision_answer(raw: object) -> bool:
-    """Whether a 2xx body carries a parseable noul answer for `check`."""
-    answers = raw.get("answers") if isinstance(raw, dict) else None
-    answer = answers.get("check") if isinstance(answers, dict) else None
-    if not isinstance(answer, dict) or answer.get("type") != "noul":
-        return False
-    try:
-        float(answer["noul"])
-        float(answer["confidence"])
-    except (KeyError, TypeError, ValueError, OverflowError):
-        return False
-    return True
-
-
-def test_decision(connection: DecisionConnection) -> AgentDecisionTestResult:
-    """Test the decision model, writing nothing, through the Decisions endpoint or a
-    minimal chat completion per kind."""
-    if connection.kind == "chat":
-        return _test_decision_chat(connection)
-    return _test_decision_endpoint(connection)
-
-
-def _test_decision_chat(connection: DecisionConnection) -> AgentDecisionTestResult:
-    key = connection.api_key
-    result = probe_model(Connection(connection.base_url, key), connection.model)
-    if result.ok:
-        return AgentDecisionTestResult(outcome="ok", status_code=None, message=None)
-    outcome: Literal["key_rejected", "unreachable"] = (
-        "key_rejected" if result.status in (401, 403) else "unreachable"
-    )
-    return AgentDecisionTestResult(
-        outcome=outcome, status_code=result.status, message=_redact(result.message, key)
-    )
-
-
-def _test_decision_endpoint(connection: DecisionConnection) -> AgentDecisionTestResult:
-    body = {
-        "model": connection.model,
-        "state": "Connection test.",
-        "questions": {
-            "check": {"type": "noul", "instructions": "Is this a connection test?"}
-        },
-    }
-    key = connection.api_key
-    headers = {"Authorization": f"Bearer {key}"} if key else {}
-    try:
-        with httpx.Client(timeout=10.0) as client:
-            resp = client.post(connection.base_url, headers=headers, json=body)
-    except (httpx.HTTPError, httpx.InvalidURL) as exc:
-        logger.warning(
-            "Could not test the decision endpoint %s",
-            connection.base_url,
-            exc_info=True,
-        )
-        return AgentDecisionTestResult(
-            outcome="unreachable",
-            status_code=None,
-            message=_redact(type(exc).__name__, key),
-        )
-    status = resp.status_code
-    if resp.is_success:
-        try:
-            parsed = resp.json()
-        except ValueError:
-            parsed = None
-        if _is_decision_answer(parsed):
-            return AgentDecisionTestResult(outcome="ok", status_code=None, message=None)
-        return AgentDecisionTestResult(
-            outcome="unparseable",
-            status_code=None,
-            message="The endpoint did not return a decision answer",
-        )
-    text = refusal_text(resp.text)[:PROBE_MESSAGE_LIMIT] or f"HTTP {status}"
-    outcome: Literal["key_rejected", "unreachable"] = (
-        "key_rejected" if status in (401, 403) else "unreachable"
-    )
-    return AgentDecisionTestResult(
-        outcome=outcome, status_code=status, message=_redact(text, key)
-    )

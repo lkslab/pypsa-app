@@ -162,7 +162,6 @@ class AgentSessionResponse(BaseModel):
     # Null means the instance default model.
     model: str | None
     project_id: UUID
-    instructions: str | None = None
     skills: list[SkillName] = Field(default_factory=list)
     invoked_skills: list[SkillName] = Field(default_factory=list)
 
@@ -203,7 +202,6 @@ class AgentSessionCreate(BaseModel):
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     project_id: UUID
-    instructions: str | None = Field(default=None, max_length=64_000)
     report_id: UUID | None = None
 
 
@@ -211,13 +209,11 @@ class AgentSessionUpdate(BaseModel):
     """Null model resets the session to the instance default.
 
     A session's project is fixed at creation, so there is no ``project_id``
-    here. An omitted ``instructions`` leaves it alone, null clears it. A null
-    ``name`` is a no-op; only a real value renames.
+    here. A null ``name`` is a no-op; only a real value renames.
     """
 
     name: str | None = Field(default=None, max_length=255)
     model: str | None = Field(default=None, max_length=255)
-    instructions: str | None = Field(default=None, max_length=64_000)
 
 
 class AgentSessionAdminResponse(BaseModel):

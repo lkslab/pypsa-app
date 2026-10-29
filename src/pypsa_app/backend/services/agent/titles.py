@@ -5,10 +5,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import update
 
 from pypsa_app.backend.models import (
-    AgentMessage,
     AgentSession,
     MessageStatus,
     Project,
@@ -98,12 +97,6 @@ def apply_generated_title(
     return new_title
 
 
-# Answered turns between checks.
-RETITLE_CADENCE = 3
-# Chars kept per message, and in total (well under a decision model's context).
-STATE_MESSAGE_BUDGET = 1500
-STATE_TOTAL_BUDGET = 24_000
-
 # A first exchange is exactly the prompt and this turn's reply.
 _FIRST_EXCHANGE_MESSAGES = 2
 
@@ -128,65 +121,10 @@ def _first_plan(db: Session, session: AgentSession) -> TitlePlan | None:
     )
 
 
-def _drift_plan(db: Session, session: AgentSession) -> TitlePlan | None:
-    """A drift check when this turn makes the answered count a positive
-    multiple of the cadence. A window holding no user message (resumed turns
-    only) is never due: nothing to name it from."""
-    if session.title_set_at is None:
-        return None
-    messages = db.scalars(
-        select(AgentMessage)
-        .where(
-            AgentMessage.session_id == session.id,
-            AgentMessage.active.is_(True),
-            AgentMessage.role.in_(("user", "assistant")),
-            AgentMessage.created_at > session.title_set_at,
-        )
-        .order_by(AgentMessage.created_at)
-    ).all()
-    answered = 1 + sum(
-        1
-        for m in messages
-        if m.role == "assistant" and m.status == MessageStatus.COMPLETE
-    )
-    if answered % RETITLE_CADENCE:
-        return None
-
-    header = f"Title: {session.name}"
-    lines = [
-        f"{m.role}: {text[:STATE_MESSAGE_BUDGET]}"
-        for m in messages
-        if (text := parts_text(m.parts))
-    ]
-    total = len(header) + sum(len(line) + 1 for line in lines)
-    while lines and total > STATE_TOTAL_BUDGET:
-        total -= len(lines.pop(0)) + 1
-    user_text = next(
-        (
-            text
-            for m in reversed(messages)
-            if m.role == "user" and (text := parts_text(m.parts))
-        ),
-        "",
-    )
-    if not user_text:
-        return None
-    return TitlePlan(
-        kind="drift", user_text=user_text, state="\n".join([header, *lines])
-    )
-
-
 def title_plan(db: Session, session: AgentSession) -> TitlePlan | None:
-    """The titling the agent should do after this turn, or ``None``.
-
-    Called while the turn's reply is still streaming: that reply is the one
-    answer the drift cadence adds, and a first exchange is only the prompt and
-    that reply.
-    """
+    """The first title the agent should propose after this turn, or ``None``."""
     if session.title_source == TitleSource.DERIVED:
         return _first_plan(db, session)
-    if session.title_source == TitleSource.GENERATED:
-        return _drift_plan(db, session)
     return None
 
 

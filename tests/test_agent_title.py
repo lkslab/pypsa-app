@@ -8,12 +8,6 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-import pypsa_app.backend.agent.title as title_module
-from pypsa_app.backend.agent.decide import (
-    DecisionRequest,
-    DecisionResponse,
-    NoulAnswer,
-)
 from pypsa_app.backend.agent.title import (
     TITLE_INPUT_BUDGET,
     TitleRequest,
@@ -24,7 +18,7 @@ from pypsa_app.backend.agent.title import (
 )
 from pypsa_app.backend.schemas.turn import ModelConfig, TitlePlan
 from pypsa_app.backend.services.agent.turn_sink import TitleProposed
-from tests.helpers.agent_llm import patch_build_model, stub_decision_post
+from tests.helpers.agent_llm import patch_build_model
 
 
 def _titles(
@@ -181,10 +175,6 @@ async def test_long_inputs_are_truncated_before_reaching_the_model(
     assert "a" * (TITLE_INPUT_BUDGET + 1) not in prompt
 
 
-def _roles() -> dict[str, ModelConfig]:
-    return {"chat": _model_config()}
-
-
 def _failing_model() -> FunctionModel:
     def boom(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         msg = "model down"
@@ -198,7 +188,7 @@ async def test_title_turn_first_names_the_session(
 ) -> None:
     plan = TitlePlan(kind="first", user_text="How much storage do we need?")
     patch_build_model(monkeypatch, _titles(session='"Storage Needs."', project=None))
-    proposals = await title_turn(plan, _roles(), "It depends.")
+    proposals = await title_turn(plan, _model_config(), "It depends.")
 
     assert proposals == TitleProposed("Storage Needs", None)
 
@@ -210,73 +200,9 @@ async def test_title_turn_first_with_project_names_both(
     patch_build_model(
         monkeypatch, _titles(session="Storage Needs", project="Storage Study")
     )
-    proposals = await title_turn(plan, _roles(), "It depends.")
+    proposals = await title_turn(plan, _model_config(), "It depends.")
 
     assert proposals == TitleProposed("Storage Needs", "Storage Study")
-
-
-@pytest.mark.parametrize(
-    ("p_yes", "retitled"), [(0.9, False), (0.95, True)], ids=["at-threshold", "above"]
-)
-async def test_title_turn_drift_retitles_only_above_the_threshold(
-    monkeypatch: pytest.MonkeyPatch, *, p_yes: float, retitled: bool
-) -> None:
-    seen: list[DecisionRequest] = []
-
-    async def fake_decide(request: DecisionRequest) -> DecisionResponse:
-        seen.append(request)
-        return DecisionResponse(
-            answers={"drifted": NoulAnswer(type="noul", p_yes=p_yes, confidence=1.0)}
-        )
-
-    monkeypatch.setattr(title_module, "decide", fake_decide)
-    plan = TitlePlan(
-        kind="drift", user_text="Now wind?", state="Title: Solar\nuser: hi"
-    )
-    patch_build_model(monkeypatch, TestModel(custom_output_text="Wind Study"))
-    proposals = await title_turn(plan, _roles(), "x" * 3000)
-
-    assert (proposals is not None) is retitled
-    if proposals is not None:
-        assert proposals == TitleProposed("Wind Study", None)
-    (request,) = seen
-    assert request.state.startswith("Title: Solar\nuser: hi\nassistant: xxx")
-    assert request.state.endswith("x" * 1500)
-    assert "x" * 1501 not in request.state
-
-
-async def test_title_turn_drift_keeps_the_title_when_the_decision_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = stub_decision_post(monkeypatch, {"error": "boom"}, status=500)
-    patch_build_model(monkeypatch, TestModel(custom_output_text="Wind Study"))
-    roles = {
-        **_roles(),
-        "decision": ModelConfig(
-            model="jev-1", base_url="http://decide/v1", kind="decision"
-        ),
-    }
-    plan = TitlePlan(kind="drift", user_text="Now wind?", state="Title: Solar")
-
-    assert await title_turn(plan, roles, "x") is None
-    assert calls["n"] == 1
-
-
-async def test_title_turn_drift_retitles_on_a_yes_from_the_decisions_api(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    body = {"answers": {"drifted": {"type": "noul", "noul": 0.95, "confidence": 1}}}
-    stub_decision_post(monkeypatch, body)
-    patch_build_model(monkeypatch, TestModel(custom_output_text="Wind Study"))
-    roles = {
-        **_roles(),
-        "decision": ModelConfig(
-            model="jev-1", base_url="http://decide/v1", kind="decision"
-        ),
-    }
-    plan = TitlePlan(kind="drift", user_text="Now wind?", state="Title: Solar")
-
-    assert await title_turn(plan, roles, "x") == TitleProposed("Wind Study", None)
 
 
 async def test_title_turn_failure_returns_none_and_warns(
@@ -285,7 +211,7 @@ async def test_title_turn_failure_returns_none_and_warns(
     plan = TitlePlan(kind="first", user_text="Storage?")
     patch_build_model(monkeypatch, _failing_model())
     with caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.title"):
-        proposals = await title_turn(plan, _roles(), "x", session_id="sess-1")
+        proposals = await title_turn(plan, _model_config(), "x", session_id="sess-1")
 
     assert proposals is None
     (record,) = [r for r in caplog.records if r.name == "pypsa_app.backend.agent.title"]
@@ -298,7 +224,9 @@ async def test_title_turn_keeps_the_session_title_when_only_the_project_fails(
     plan = TitlePlan(kind="first", user_text="Storage?", name_project=True)
     patch_build_model(monkeypatch, _titles(session="Storage Needs", project=None))
     with caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.title"):
-        proposals = await title_turn(plan, _roles(), "It depends.", session_id="s1")
+        proposals = await title_turn(
+            plan, _model_config(), "It depends.", session_id="s1"
+        )
 
     assert proposals == TitleProposed("Storage Needs", None)
     assert [

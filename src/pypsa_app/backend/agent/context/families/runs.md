@@ -12,7 +12,7 @@ a second read ends the turn. A run can wake you once early when its first
 job fails, before it finishes; read that wake, act on it or end the turn,
 and expect the final wake later.
 
-A one-off run of a chosen config goes through the `run_config` tool. A dispatched run finishes later and the
+Dispatch a one-off run of a chosen config with `run_config`, never the shell; when code execution is on, validate the config with a dry run first. A dispatched run finishes later and the
 conversation resumes automatically when it does, so never wait or poll for
 it. You may
 `cancel_run` only a run this session dispatched; then fix the config and

@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from pypsa_app.backend.agent import exec_tools, runs_tools
+from pypsa_app.backend.agent import runs_tools
 from pypsa_app.backend.agent.calls import workflow_not_ready
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.errors import (
@@ -92,7 +92,7 @@ def _arm(deps: TurnDeps, *run_ids: str) -> None:
     )
 
 
-async def test_snakemake_execute_dispatches_and_returns_reference(
+async def test_run_config_dispatches_and_returns_reference(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
@@ -108,12 +108,11 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
         ),
     )
 
-    result = await exec_tools.snakemake(
+    result = await runs_tools.run_config(
         run_context(deps),
-        targets=["all"],
         configfile="config.yaml",
+        targets=["all"],
         extra_args=["-p"],
-        execute=True,
     )
 
     assert dispatch.called
@@ -133,25 +132,60 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
     assert deps.halt == f"monitor {MONITOR_ID} armed on run run-x"
 
 
-async def test_snakemake_execute_surfaces_an_unexpected_exception(
+async def test_run_config_surfaces_an_unexpected_exception(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stub_service(monkeypatch, turn_actions, "start_session_run", raises=OSError("boom"))
 
-    result = await exec_tools.snakemake(
-        run_context(deps), configfile="config.yaml", execute=True
-    )
+    result = await runs_tools.run_config(run_context(deps), configfile="config.yaml")
 
     assert result == {"error": "run failed: boom"}
     assert deps.halt is None
 
 
-async def test_snakemake_execute_without_a_configfile_is_a_refusal(
+@pytest.mark.parametrize(
+    ("extra_args", "flag"),
+    [(["--unlock"], "--unlock"), (["--profile", "p"], "--profile")],
+)
+async def test_run_config_refuses_listed_flag_before_dispatch(
     deps: TurnDeps,
+    monkeypatch: pytest.MonkeyPatch,
+    extra_args: list[str],
+    flag: str,
 ) -> None:
-    result = await exec_tools.snakemake(run_context(deps), execute=True)
+    dispatch = stub_service(monkeypatch, turn_actions, "start_session_run")
 
-    assert "configfile" in result["error"]
+    result = await runs_tools.run_config(
+        run_context(deps), configfile="config.yaml", extra_args=extra_args
+    )
+
+    assert flag in result["error"]
+    assert not dispatch.called
+
+
+async def test_run_config_dispatches_targets_and_args_without_exec(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dispatch = stub_service(
+        monkeypatch,
+        turn_actions,
+        "start_session_run",
+        returns=AgentRunCreatedResponse(
+            run_id=uuid.uuid4(), status="queued", name="run-x", monitor_id=MONITOR_ID
+        ),
+    )
+    deps.exec = None
+
+    result = await runs_tools.run_config(
+        run_context(deps),
+        configfile="config.yaml",
+        targets=["all"],
+        extra_args=["--cores", "2"],
+    )
+
+    assert dispatch.kwargs["targets"] == ["all"]
+    assert dispatch.kwargs["snakemake_args"] == ["--cores", "2"]
+    assert result["name"] == "run-x"
 
 
 async def test_get_run_status_passes_through_fields(

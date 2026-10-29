@@ -214,88 +214,6 @@
     "title": "AgentConnectionTestResult",
     "type": "object"
    },
-   "AgentDecisionTestRequest": {
-    "properties": {
-     "decision_api_key": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Decision Api Key"
-     },
-     "decision_model": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Decision Model"
-     },
-     "decision_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Decision Url"
-     }
-    },
-    "title": "AgentDecisionTestRequest",
-    "type": "object"
-   },
-   "AgentDecisionTestResult": {
-    "properties": {
-     "message": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Message"
-     },
-     "outcome": {
-      "enum": [
-       "ok",
-       "unreachable",
-       "key_rejected",
-       "unparseable"
-      ],
-      "title": "Outcome",
-      "type": "string"
-     },
-     "status_code": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Status Code"
-     }
-    },
-    "required": [
-     "outcome",
-     "status_code",
-     "message"
-    ],
-    "title": "AgentDecisionTestResult",
-    "type": "object"
-   },
    "AgentLLMSaveResponse": {
     "properties": {
      "base_url": {
@@ -306,34 +224,8 @@
       "title": "Configured",
       "type": "boolean"
      },
-     "decision_model": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Decision Model"
-     },
-     "decision_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Decision Url"
-     },
      "has_api_key": {
       "title": "Has Api Key",
-      "type": "boolean"
-     },
-     "has_decision_api_key": {
-      "title": "Has Decision Api Key",
       "type": "boolean"
      },
      "test": {
@@ -351,9 +243,6 @@
      "base_url",
      "has_api_key",
      "configured",
-     "decision_url",
-     "has_decision_api_key",
-     "decision_model",
      "test"
     ],
     "title": "AgentLLMSaveResponse",
@@ -369,44 +258,15 @@
       "title": "Configured",
       "type": "boolean"
      },
-     "decision_model": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Decision Model"
-     },
-     "decision_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Decision Url"
-     },
      "has_api_key": {
       "title": "Has Api Key",
-      "type": "boolean"
-     },
-     "has_decision_api_key": {
-      "title": "Has Decision Api Key",
       "type": "boolean"
      }
     },
     "required": [
      "base_url",
      "has_api_key",
-     "configured",
-     "decision_url",
-     "has_decision_api_key",
-     "decision_model"
+     "configured"
     ],
     "title": "AgentLLMSettingsResponse",
     "type": "object"
@@ -434,39 +294,6 @@
        }
       ],
       "title": "Base Url"
-     },
-     "decision_api_key": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Decision Api Key"
-     },
-     "decision_model": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Decision Model"
-     },
-     "decision_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Decision Url"
      }
     },
     "title": "AgentLLMSettingsUpdate",
@@ -893,18 +720,6 @@
    "AgentSessionCreate": {
     "description": "A session always names its project explicitly.\n\nA set ``report_id`` must name a report already in that project. It binds\nthe new session to it so the assistant's saves land there.",
     "properties": {
-     "instructions": {
-      "anyOf": [
-       {
-        "maxLength": 64000,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Instructions"
-     },
      "model": {
       "anyOf": [
        {
@@ -979,17 +794,6 @@
       "format": "uuid",
       "title": "Id",
       "type": "string"
-     },
-     "instructions": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Instructions"
      },
      "invoked_skills": {
       "items": {
@@ -1076,20 +880,8 @@
     "type": "object"
    },
    "AgentSessionUpdate": {
-    "description": "Null model resets the session to the instance default.\n\nA session's project is fixed at creation, so there is no ``project_id``\nhere. An omitted ``instructions`` leaves it alone, null clears it. A null\n``name`` is a no-op; only a real value renames.",
+    "description": "Null model resets the session to the instance default.\n\nA session's project is fixed at creation, so there is no ``project_id``\nhere. A null ``name`` is a no-op; only a real value renames.",
     "properties": {
-     "instructions": {
-      "anyOf": [
-       {
-        "maxLength": 64000,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Instructions"
-     },
      "model": {
       "anyOf": [
        {
@@ -13210,7 +13002,7 @@
   },
   "/api/v1/settings/agent-llm": {
    "get": {
-    "description": "The resolved connections. Never returns a key, only whether one is set.",
+    "description": "The resolved connection. Never returns a key, only whether one is set.",
     "operationId": "get_agent_llm_settings_api_v1_settings_agent_llm_get",
     "responses": {
      "200": {
@@ -13230,7 +13022,7 @@
     ]
    },
    "put": {
-    "description": "Set or clear each override. A null field clears it back to env.\nThe decision model has no env default; clearing it unsets it.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider. A decision URL change drops the decision\nmodel unless the same request sets one. The connection test covers the\nchat connection only, and a failing one never refuses the save.",
+    "description": "Set or clear each override. A null field clears it back to env.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider. A failing connection test never refuses the\nsave.",
     "operationId": "update_agent_llm_settings_api_v1_settings_agent_llm_put",
     "requestBody": {
      "content": {
@@ -13265,48 +13057,6 @@
      }
     },
     "summary": "Update Agent Llm Settings",
-    "tags": [
-     "settings"
-    ]
-   }
-  },
-  "/api/v1/settings/agent-llm/decision-test": {
-   "post": {
-    "description": "Post one question to the Decisions endpoint without saving anything.",
-    "operationId": "test_agent_decision_connection_api_v1_settings_agent_llm_decision_test_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentDecisionTestRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentDecisionTestResult"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Test Agent Decision Connection",
     "tags": [
      "settings"
     ]

@@ -34,7 +34,6 @@ from pypsa_app.backend.agent.instructions import (
     monitor_instructions,
     primary_instructions,
     project_instructions,
-    session_instructions,
     skill_instructions,
     study_instructions,
 )
@@ -98,7 +97,6 @@ INSTRUCTIONS: list[Callable[[RunContext[TurnDeps]], str | None]] = [
     primary_instructions,
     *(f.instructions for f in FAMILIES),
     skill_instructions,
-    session_instructions,
     project_instructions,
     study_instructions,
     backends_instructions,

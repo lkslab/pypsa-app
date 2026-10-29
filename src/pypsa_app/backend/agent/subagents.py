@@ -25,11 +25,10 @@ from pydantic_ai.toolsets import (
 )
 from pydantic_ai.usage import RunUsage, UsageLimits
 
-from pypsa_app.backend.agent import effects, family, model, telemetry
+from pypsa_app.backend.agent import effects, family, telemetry
 from pypsa_app.backend.agent.deps import Gate, TurnDeps
 from pypsa_app.backend.agent.events import Tag, TreeBudgetExceeded, stream_nodes
 from pypsa_app.backend.agent.tree import TREE, Tree, TreeError
-from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
 
 if TYPE_CHECKING:
@@ -152,10 +151,8 @@ def dump_output(output: object) -> Any:
     return _ANY.dump_python(output, mode="json")
 
 
-def _child_model(role: ModelConfig | None, parent: AbstractModel) -> Model:
-    """The subagent's own role model, else the parent turn's."""
-    if role is not None:
-        return model.build_model(role)
+def _child_model(parent: AbstractModel) -> Model:
+    """The parent turn's model, which the subagent runs on."""
     if isinstance(parent, Model):
         return parent
     msg = "the parent turn runs on a model a subagent cannot inherit"
@@ -178,11 +175,10 @@ async def run_subagent[OutputT](
     tag = Tag(agent=spec.name, parent_id=ctx.tool_call_id)
     child_deps = SubagentDeps(turn=deps)
     usage = RunUsage()
-    role = deps.roles.get(f"subagent:{spec.name}")
     result: Delegated[OutputT] | None = None
     failure: DelegationFailure | None = None
     try:
-        built = _child_model(role, ctx.model)
+        built = _child_model(ctx.model)
         with telemetry.role_span(f"subagent:{spec.name}"):
             async with deps.slots:
                 history: list[ModelMessage] | None = None

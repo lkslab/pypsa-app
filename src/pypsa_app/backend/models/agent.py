@@ -78,8 +78,6 @@ class AgentSession(Base):
     title_set_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
     # Null means the instance default model.
     model: Mapped[str | None] = mapped_column(String(255), default=None)
-    # Extra instructions folded into the agent's dynamic system prompt for this session.
-    instructions: Mapped[str | None] = mapped_column(Text, default=None)
     # Reassign, never mutate in place: a plain JSON column does not track mutation.
     skills: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     # The subset of `skills` the user invoked directly. Reassign, never mutate in place.

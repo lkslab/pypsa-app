@@ -73,11 +73,10 @@ def make_turn(**fields: Any) -> TurnInput:
         "project_id": project_id,
         "prompt": "hi",
         "history": [],
-        "instructions": None,
         "skills": (),
         "invoked_skills": (),
         "monitors": MonitorContext(),
-        "roles": {"chat": ModelConfig(model="test", base_url="http://llm")},
+        "model": ModelConfig(model="test", base_url="http://llm"),
         "exec": None,
         "project": ProjectDirInfo(project_id=str(project_id), workdir=""),
         "knowledge": None,
@@ -137,7 +136,7 @@ EXEC_TOOLS = {
     "read_file",
     "write_file",
     "edit_file",
-    "snakemake",
+    "dry_run",
     "delegate",
 }
 
@@ -160,6 +159,7 @@ def bare_deps(**fields: Any) -> TurnDeps:
     """`TurnDeps` over made-up ids, for a tool or prompt that reaches no service."""
     project_id = fields.pop("project_id", uuid.uuid4())
     fields.setdefault("project", ProjectDirInfo(project_id=str(project_id), workdir=""))
+    fields.setdefault("model", ModelConfig(model="test", base_url="http://llm"))
     return TurnDeps(
         user_id=uuid.uuid4(),
         project_id=project_id,
@@ -185,6 +185,7 @@ def deps_for(
     fields.setdefault(
         "project", ProjectDirInfo(project_id=str(project_row.id), workdir="")
     )
+    fields.setdefault("model", ModelConfig(model="test", base_url="http://llm"))
     return TurnDeps(
         user_id=user.id,
         project_id=project_row.id,
@@ -319,7 +320,7 @@ def seed_turn(
 ) -> AgentMessage:
     """A queued turn in a fresh session: the user, the project (the user owns
     it) and the session are created unless given. ``session_fields`` set the
-    session's own columns (``model``, ``instructions``, ``skills``)."""
+    session's own columns (``model``, ``skills``)."""
     user = user or add_user(db)
     if project is None:
         project = Project(name="p", workflow_url=workflow_url)
@@ -374,7 +375,6 @@ class OpenedTurn:
     message_id: uuid.UUID
     prompt: str
     history: list[dict[str, Any]]
-    instructions: str | None
     skills: tuple[str, ...]
     invoked_skills: tuple[str, ...]
     monitors: dict[str, Any]
@@ -393,7 +393,6 @@ def opened_turn(db: Session, message_id: uuid.UUID) -> OpenedTurn:
         message_id=message_id,
         prompt=prompt_text(prompt_row),
         history=build_history(session),
-        instructions=session.instructions,
         skills=tuple(session.skills),
         invoked_skills=tuple(session.invoked_skills),
         monitors=monitor_context(db, session, delivered_message_id=message.prompt_id),

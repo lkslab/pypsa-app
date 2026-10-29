@@ -1,13 +1,11 @@
 """Scripted OpenAI-compatible fake model server, standard library only.
 
-Drives the assistant black-box over HTTP in the integration suite. It reads
-the `tools` a request carries only to spot a judged decision's
-`final_result`, and otherwise scripts the agent's tools, picked from a directive in the
-last user message. `!hold <seconds>` streams one text chunk, sleeps, then
-streams the rest, so a turn can be cancelled mid-stream. A tool result always
-ends a turn in plain text, so exactly one tool call happens per turn. A
-`!hold <seconds>` line after the directive pauses that final answer, so a turn
-can be held past a tool call.
+Drives the assistant black-box over HTTP in the integration suite. It scripts the
+agent's tools, picked from a directive in the last user message. `!hold <seconds>`
+streams one text chunk, sleeps, then streams the rest, so a turn can be cancelled
+mid-stream. A tool result always ends a turn in plain text, so exactly one tool call
+happens per turn. A `!hold <seconds>` line after the directive pauses that final
+answer, so a turn can be held past a tool call.
 
 Runnable standalone (`python tests/helpers/fakellm.py [--port N]`), and as
 the `fakellm` service in `compose/compose.fakellm.yaml` (built off
@@ -55,7 +53,7 @@ def parse_directive(text: str) -> ToolCall | None:
 
     `!shell <command>` -> `run_shell`. `!python` (script on the following
     lines) -> `run_python`. `!dryrun <configfile> [<extra arg> ...]` ->
-    `snakemake` with `execute: false`. `!workflow <url>` -> `clone_workflow`.
+    `dry_run`. `!workflow <url>` -> `clone_workflow`.
     `!run <configfile> [<backend>]` -> `run_config`, `backend` left out when
     not given. `!skill <name>` -> `load_skill`. `!settle <key>` (a mapping of
     `value` and `why` on the following lines) -> `settle_spec`. `!drop <key>`
@@ -80,9 +78,8 @@ def parse_directive(text: str) -> ToolCall | None:
     if first_line.startswith("!dryrun "):
         configfile, *extra_args = first_line.removeprefix("!dryrun ").split()
         return ToolCall(
-            name="snakemake",
+            name="dry_run",
             arguments={
-                "execute": False,
                 "configfile": configfile,
                 "extra_args": extra_args,
             },
@@ -139,32 +136,14 @@ def parse_hold(text: str) -> float | None:
     return float(first_line.removeprefix("!hold "))
 
 
-def _is_decision_output(tool: dict) -> bool:
-    function = tool.get("function", {})
-    return function.get("name") == "final_result" and "answer" in function.get(
-        "parameters", {}
-    ).get("properties", {})
-
-
-def reply_for(messages: list[dict], tools: list[dict] | None = None) -> Reply:
+def reply_for(messages: list[dict]) -> Reply:
     """Script the next assistant turn from the conversation's last message.
-
-    A request whose `tools` include pydantic-ai's `final_result` output tool
-    with an `answer` property (a judged decision) gets a `final_result`
-    call answering `no`, ahead of any directive parsing. Other structured
-    outputs, which pydantic-ai names `final_result` too, are not intercepted.
 
     A trailing tool message is echoed back verbatim as text (the turn's
     final answer once the tool result is in). A trailing user message with a
     directive becomes that tool call, a `!hold <seconds>` one a text reply that
     pauses mid-stream. Anything else gets a flat `ok`.
     """
-    if any(_is_decision_output(t) for t in tools or []):
-        return Reply(
-            text=None,
-            tool_call=ToolCall(name="final_result", arguments={"answer": "no"}),
-        )
-
     if not messages:
         return Reply(text="ok", tool_call=None)
 
@@ -309,7 +288,7 @@ class _Handler(BaseHTTPRequestHandler):
         body = json.loads(raw)
         messages = body["messages"]
         model = body.get("model") or MODEL_ID
-        reply = reply_for(messages, body.get("tools"))
+        reply = reply_for(messages)
 
         if body.get("stream"):
             self.send_response(200)

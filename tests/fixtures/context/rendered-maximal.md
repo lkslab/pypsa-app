@@ -17,14 +17,12 @@ Answer an analysis question with `run_python`. Use `n.statistics` for capacities
 
 Analysis (numbers, topology, time series, files, configs) is composed by you
 from the data. Actions the app must own go through their typed tool and
-never a script: dispatching runs (`snakemake`, `run_config`), writing the
+never a script: dispatching runs (`run_config`), writing the
 report (`read_report`, `edit_report`, `save_report`), charts (`create_chart`)
 and refs.
 
 Check `git status` and `git diff` first, the tree may carry edits from
-earlier turns. A full workflow runs through the `snakemake` tool (dry-run
-with execute=False, then execute=True to dispatch), never the shell, where it
-is rejected and would time out anyway. While any run on the project is queued
+earlier turns. Validate a workflow with `dry_run`, then dispatch it with `run_config`, never the shell, where it is rejected and would time out anyway. While any run on the project is queued
 or running, edits and uploads are refused with
 a conflict naming the blocking run_id, and the refusal says whether you can cancel it.
 
@@ -42,7 +40,7 @@ a second read ends the turn. A run can wake you once early when its first
 job fails, before it finishes; read that wake, act on it or end the turn,
 and expect the final wake later.
 
-A one-off run of a chosen config goes through the `run_config` tool. A dispatched run finishes later and the
+Dispatch a one-off run of a chosen config with `run_config`, never the shell; when code execution is on, validate the config with a dry run first. A dispatched run finishes later and the
 conversation resumes automatically when it does, so never wait or poll for
 it. You may
 `cancel_run` only a run this session dispatched; then fix the config and
@@ -317,7 +315,7 @@ The study's specs: each key with its type, when it is due and what it holds, the
 
 - question (text, due scoping): settled: 2030 heat
 
-These are the compute backends the user can run on. The run tools take one's name as their backend argument;
+These are the compute backends the user can run on. `run_config` takes one's name as its backend argument;
 left out, a run goes to local.
 
 - local (local, default)

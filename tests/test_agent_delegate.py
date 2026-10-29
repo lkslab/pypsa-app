@@ -193,15 +193,10 @@ def _reset() -> None:
     PROBE = _Probe()
 
 
-def _request(roles: dict[str, ModelConfig] | None = None) -> TurnInput:
+def _request() -> TurnInput:
     return make_turn(
         prompt="delegate please",
-        roles={
-            "chat": ModelConfig(
-                model="claude-sonnet-4-5", api_key="k", base_url="http://x/"
-            ),
-            **(roles or {}),
-        },
+        model=ModelConfig(model="claude-sonnet-4-5", api_key="k", base_url="http://x/"),
     )
 
 
@@ -219,12 +214,11 @@ def _model() -> Any:
 async def _run(
     parent: str = "call_helper",
     child: str = "answer",
-    roles: dict[str, ModelConfig] | None = None,
 ) -> list[TurnEvent]:
     PROBE.parent = parent
     PROBE.child = child
     with _model():
-        return [e async for e in _events(_request(roles))]
+        return [e async for e in _events(_request())]
 
 
 def _named[T](events: list[TurnEvent], kind: type[T]) -> list[T]:
@@ -424,33 +418,7 @@ async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -
     assert not _named(events, FailureEvent)
 
 
-async def test_an_assigned_subagent_role_builds_the_childs_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    built: list[ModelConfig] = []
-
-    async def child_only(
-        messages: list[ModelMessage], info: AgentInfo
-    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
-        yield {0: DeltaToolCall(name="final_result", json_args='{"answer": "role"}')}
-
-    def fake_build(config: ModelConfig) -> FunctionModel:
-        built.append(config)
-        if config.model == "child-model":
-            return FunctionModel(stream_function=child_only)
-        return FunctionModel(stream_function=_script)
-
-    patch_build_model(monkeypatch, fake_build)
-    role = ModelConfig(model="child-model", api_key="k", base_url="http://child/")
-
-    events = await _run(roles={"subagent:helper": role})
-
-    assert built == [_request().roles["chat"], role]
-    (end,) = _named(events, DelegationEnd)
-    assert end.output == {"answer": "role"}
-
-
-async def test_without_a_subagent_role_the_child_runs_on_the_parent_model(
+async def test_the_child_runs_on_the_parent_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     built: list[ModelConfig] = []
@@ -461,7 +429,7 @@ async def test_without_a_subagent_role_the_child_runs_on_the_parent_model(
 
     patch_build_model(monkeypatch, only_parent)
 
-    events = await _run(roles={"title": ModelConfig(model="t", base_url="http://t/")})
+    events = await _run()
 
     assert [c.model for c in built] == ["claude-sonnet-4-5"]
     (end,) = _named(events, DelegationEnd)

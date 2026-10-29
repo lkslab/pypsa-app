@@ -65,7 +65,7 @@ def test_a_queued_turn_returns_its_input_and_reads_streaming(
     assert isinstance(turn, TurnInput)
     assert turn.message_id == message.id
     assert turn.prompt == "hi"
-    assert turn.roles["chat"].model == "m1"
+    assert turn.model.model == "m1"
     row = _row(engine_db, message)
     assert row.status == MessageStatus.STREAMING
     assert not _job_done(engine_db, message)

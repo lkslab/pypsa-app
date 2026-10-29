@@ -1,7 +1,7 @@
 """Translate one PydanticAI run into typed wire events and sink signals."""
 
 import asyncio
-import json
+import dataclasses
 import logging
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -34,7 +34,6 @@ from pypsa_app.backend.schemas.turn import (
     HistoryEntry,
     RecordedEntry,
     TextEntry,
-    role_config,
 )
 from pypsa_app.backend.schemas.turn_events import FailureEvent
 from pypsa_app.backend.services.agent.turn_input import TurnInput
@@ -84,6 +83,16 @@ def to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
     return history
 
 
+def strip_instructions(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """The messages with every request's `instructions` cleared."""
+    return [
+        dataclasses.replace(message, instructions=None)
+        if isinstance(message, ModelRequest)
+        else message
+        for message in messages
+    ]
+
+
 def _loaded_skills(turn: TurnInput) -> set[str]:
     """The turn's skills the tree still carries, warning on each dropped one."""
     skills = set()
@@ -110,19 +119,18 @@ def turn_deps(
         session_id=turn.session_id,
         message_id=turn.message_id,
         project=turn.project,
+        model=turn.model,
         exec=(
             Exec(config=turn.exec, executor=exec.executor, envs=exec.envs)
             if turn.exec is not None and exec is not None
             else None
         ),
-        instructions=turn.instructions,
         skills=skills,
         invoked_skills=frozenset(turn.invoked_skills) & skills,
         knowledge=turn.knowledge,
         monitors=turn.monitors,
         backends=turn.backends,
         local_mode=turn.local_mode,
-        roles=turn.roles,
     )
 
 
@@ -144,8 +152,7 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEve
     telemetry.configure()
     with telemetry.turn_span(str(turn.session_id), str(turn.message_id)) as span:
         try:
-            built = model.build_model(role_config(turn.roles, "chat"))
-            deps.model = built
+            built = model.build_model(turn.model)
             history = to_history(turn.history)
             budget_message: str | None = None
             async with agent.iter(
@@ -189,7 +196,12 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEve
                     await asyncio.gather(pump, return_exceptions=True)
             usage = run.usage
             # build_history never replays an error row's blob.
-            yield History(json.loads(run.new_messages_json()))
+            # Stored history drops instructions, pydantic-ai sends the current ones.
+            yield History(
+                ModelMessagesTypeAdapter.dump_python(
+                    strip_instructions(run.new_messages()), mode="json"
+                )
+            )
             yield usage_event(usage)
             if budget_message is not None:
                 yield FailureEvent(kind="budget", message=budget_message)

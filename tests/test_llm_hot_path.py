@@ -74,7 +74,7 @@ def test_the_hot_path_runs_off_rows_with_http_forbidden(
     request = build_turn_input(
         db, message, project_networks_payload(message.session.project)
     )
-    assert request.roles["chat"].model == "m2"
+    assert request.model.model == "m2"
 
 
 def test_without_rows_the_assistant_is_unconfigured_and_the_claim_503s(

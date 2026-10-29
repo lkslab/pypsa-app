@@ -1,7 +1,4 @@
-"""The runs family: dispatching, watching, cancelling and cloning, no exec needed.
-
-`exec_tools.snakemake_impl` imports `dispatch_run` from here, never the reverse.
-"""
+"""The runs family: dispatching, watching, cancelling and cloning, no exec needed."""
 
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -17,6 +14,7 @@ from pypsa_app.backend.errors import ErrorCode
 from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
+from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="runs")
 
@@ -28,36 +26,6 @@ def available(deps: TurnDeps) -> bool:
 
 
 instructions = family.instructions(toolset, available)
-
-
-async def dispatch_run(
-    deps: TurnDeps,
-    configfile: str | None,
-    targets: list[str] | None = None,
-    extra_args: list[str] | None = None,
-    backend: str | None = None,
-) -> dict[str, Any]:
-    """Dispatch a run in the session's project and halt on the monitor it arms."""
-    try:
-        created = await calls.acall(
-            deps,
-            lambda db, access: turn_actions.start_session_run(
-                db,
-                access,
-                calls.session_of(db, deps),
-                configfile=configfile or "",
-                targets=targets,
-                snakemake_args=extra_args,
-                pull=None,
-                backend=backend,
-            ),
-            action="run",
-        )
-    except CallError as e:
-        return await calls.error_result(deps, e)
-    body = created.model_dump(mode="json")
-    halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
-    return body
 
 
 # A run past one of these never moves again.
@@ -165,19 +133,54 @@ async def clone_workflow(
     touches=frozenset({"runs", "session", "project-contents"}),
 )
 async def run_config(
-    ctx: RunContext[TurnDeps], configfile: str, backend: str | None = None
+    ctx: RunContext[TurnDeps],
+    configfile: str,
+    backend: str | None = None,
+    targets: list[str] | None = None,
+    extra_args: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Dispatch a one-off run of a chosen workflow config.
+    """Dispatch a one-off run of a chosen workflow config through the app.
 
     Pick configfile from the clone's config files: glob config/ and the root
     config YAMLs when exec is available, else use a path the user names.
     backend is a name from the backends listed in the context. Left out, the
-    run uses the default.
+    run uses the default. targets are snakemake targets.
+    extra_args are extra snakemake CLI args. Repeated --set-resources,
+    --set-threads, --set-scatter, --set-resource-scopes and --config merge per
+    key, the last value per key wins, and the backend's defaults apply
+    underneath. --cores and --jobs tune the run within the backend's
+    allocation. Destructive or state-faking flags (--unlock, --delete-*-output,
+    --cleanup-*, --touch, --dry-run/-n, --directory) are refused.
+    --profile, --workflow-profile, --executor, --configfile and --logger are
+    set by the app and refused too; pass a config file through configfile.
     Returns a run reference immediately while the run executes in the
     background. Never poll it, the session resumes on its own once the run
     settles.
     """
-    return await dispatch_run(ctx.deps, configfile=configfile, backend=backend)
+    try:
+        parse_client_args(extra_args)
+    except SnakemakeArgsError as e:
+        return {"error": str(e)}
+    try:
+        created = await calls.acall(
+            ctx.deps,
+            lambda db, access: turn_actions.start_session_run(
+                db,
+                access,
+                calls.session_of(db, ctx.deps),
+                configfile=configfile,
+                targets=targets,
+                snakemake_args=extra_args,
+                pull=None,
+                backend=backend,
+            ),
+            action="run",
+        )
+    except CallError as e:
+        return await calls.error_result(ctx.deps, e)
+    body = created.model_dump(mode="json")
+    halt_turn(ctx.deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
+    return body
 
 
 @effects.tool(toolset, touches=frozenset({"session"}))

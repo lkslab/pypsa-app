@@ -98,13 +98,11 @@ def _full_request(skills: list[str] | None = None) -> TurnInput:
         prompt="hello",
         skills=skills or [],
         local_mode=True,
-        roles={
-            "chat": ModelConfig(
-                model="claude-sonnet-4-5",
-                api_key="k",
-                base_url="https://api.anthropic.com/v1/",
-            )
-        },
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
         exec=EXEC_CONFIG,
         project=ProjectDirInfo(
             project_id=PROJECT_ID,
@@ -267,7 +265,6 @@ async def test_a_real_turn_orders_the_parts_stable_first(
         knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"),
         skills={"study"},
         local_mode=True,
-        instructions="SESSION-NOTE",
         backends=[_LOCAL, _ZECM],
         monitors=MonitorContext(
             armed=[
@@ -300,7 +297,6 @@ async def test_a_real_turn_orders_the_parts_stable_first(
         TREE.family("skills"),
         TREE.family("subagents"),
         TREE.skill("study").body.strip(),
-        "SESSION-NOTE",
         "This session works in",
         TREE.render("study-stage", stage="post-oracle"),
         "SPECS-BLOCK",
@@ -416,11 +412,11 @@ async def test_registered_tool_names_are_pinned(
 
     assert names == {
         # exec
+        "dry_run",
         "edit_file",
         "read_file",
         "run_python",
         "run_shell",
-        "snakemake",
         "write_file",
         # runs
         "cancel_run",

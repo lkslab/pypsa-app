@@ -1,6 +1,5 @@
 """Turn shapes shared by the turn input (services) and the agent's wire request."""
 
-from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,23 +8,13 @@ from agent_contract.knowledge import Model
 from pypsa_app.backend.schemas.exec import ExecProject
 from pypsa_app.backend.schemas.study import Stage
 
-ModelKind = Literal["chat", "decision"]
-
 
 class ModelConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model: str
     api_key: str | None = None
-    # A `decision` kind carries the full endpoint URL here, used as given.
     base_url: str
-    # A `decision` kind is legal only on the `decision` role.
-    kind: ModelKind = "chat"
-
-
-def role_config(roles: Mapping[str, ModelConfig], role: str) -> ModelConfig:
-    """The model assigned to `role`, falling back to the primary chat model."""
-    return roles.get(role, roles["chat"])
 
 
 class TextEntry(BaseModel):
@@ -110,12 +99,10 @@ class MonitorContext(BaseModel):
 
 
 class TitlePlan(BaseModel):
-    """What the agent titles after a turn: a first title or a drift check."""
+    """The first title the agent proposes after a turn."""
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["first", "drift"]
+    kind: Literal["first"] = "first"
     user_text: str
     name_project: bool = False
-    # The drift check's input: the current title and the recent exchanges.
-    state: str | None = None

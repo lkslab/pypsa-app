@@ -35,7 +35,6 @@ TURN_SPAN_NAME = "turn"
 ATTR_SESSION_ID = "pypsa_app.session_id"
 ATTR_MESSAGE_ID = "pypsa_app.message_id"
 ATTR_ROLE = "pypsa_app.role"
-ATTR_DECISION_COST = "pypsa_app.decision_cost"
 TRACER_NAME = "pypsa_app.agent"
 
 _DEFAULT_SERVICE_NAME = "pypsa-app"

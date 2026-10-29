@@ -156,12 +156,11 @@ The assistant loop for pypsa-app.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
 - `charts_tools.py`: The charts family: chart source discovery and chart creation, no exec needed.
 - `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
-- `decide.py`: Yes/no decisions over a state, one transport per `request.model.kind`.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `effects.py`: Tool effects declared at registration, read back from tool metadata.
 - `events.py`: The turn event union and the node streamer that produces it.
-- `exec_tools.py`: The exec family: code and file tools in the project directory, plus `snakemake`.
+- `exec_tools.py`: The exec family: code and file tools in the project directory, plus `dry_run`.
 - `family.py`: The shared builder of a family's `instructions` callable.
 - `instructions.py`: The assistant's instruction composers; `primary.INSTRUCTIONS` fixes their order.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base, one card per call.
@@ -399,10 +398,10 @@ The exec view: what a turn or a report cell run executes against.
 
 ### src/pypsa_app/backend/services/llm
 
-The model connections and the curated catalogue, off the turn hot path.
+The model connection and the curated catalogue, off the turn hot path.
 
 - `catalogue.py`: The curated model catalogue, one `agent_models` row per enabled model.
-- `connection.py`: Resolve the instance's chat and decision connections and serve the settings page.
+- `connection.py`: Resolve the instance's chat connection and serve the settings page.
 - `probe.py`: The httpx calls to the model endpoints. No database, no rows.
 
 ### src/pypsa_app/backend/services/map

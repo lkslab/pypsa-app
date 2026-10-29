@@ -40,13 +40,11 @@ def _request(prompt: str = "list my networks") -> TurnInput:
         session_id=SESSION_ID,
         message_id=MESSAGE_ID,
         prompt=prompt,
-        roles={
-            "chat": ModelConfig(
-                model="claude-sonnet-4-5",
-                api_key="k",
-                base_url="https://api.anthropic.com/v1/",
-            )
-        },
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
     )
 
 
