@@ -339,7 +339,7 @@ def submit_run(
 # How long a single `run_shell`/`run_python` tool call may take to finish a turn.
 TOOL_TIMEOUT = 120.0
 
-# `!dryrun` routes through the same `snakemake` tool a real run uses, which
+# `!dryrun` routes through the `dry_run` tool, which
 # needs the project's pixi env installed before it can do anything. The
 # dry-run test warms that env with a preceding real run first (its own
 # install pays the cold-cache pixi solve `RUN_TIMEOUT` above budgets for), so

@@ -896,9 +896,7 @@ def _add_project(db: Session, owner: User) -> Project:
     return project
 
 
-def test_session_created_with_instructions_returns_them(
-    agent_client, db: Session
-) -> None:
+def test_session_post_ignores_instructions(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
@@ -909,83 +907,7 @@ def test_session_created_with_instructions_returns_them(
         },
     )
     assert r.status_code == 201
-    assert r.json()["instructions"] == "Answer in French."
-
-
-def test_session_created_with_blank_instructions_stores_null(
-    agent_client, db: Session
-) -> None:
-    project = _add_project(db, _caller(db))
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={"name": "chat", "instructions": "", "project_id": str(project.id)},
-    )
-    assert r.status_code == 201
-    assert r.json()["instructions"] is None
-
-
-def test_session_patch_null_clears_instructions(agent_client, db: Session) -> None:
-    project = _add_project(db, _caller(db))
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "chat",
-            "instructions": "Answer in French.",
-            "project_id": str(project.id),
-        },
-    )
-    session_id = r.json()["id"]
-
-    cleared = agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{session_id}", json={"instructions": None}
-    )
-
-    assert cleared.status_code == 200
-    assert cleared.json()["instructions"] is None
-
-
-def test_session_patch_without_instructions_keeps_them(
-    agent_client, db: Session
-) -> None:
-    project = _add_project(db, _caller(db))
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "chat",
-            "instructions": "Answer in French.",
-            "project_id": str(project.id),
-        },
-    )
-    session_id = r.json()["id"]
-
-    r = agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "renamed"}
-    )
-
-    assert r.status_code == 200
-    assert r.json()["instructions"] == "Answer in French."
-
-
-def test_session_patch_blank_instructions_stores_null(
-    agent_client, db: Session
-) -> None:
-    project = _add_project(db, _caller(db))
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "chat",
-            "instructions": "Answer in French.",
-            "project_id": str(project.id),
-        },
-    )
-    session_id = r.json()["id"]
-
-    r = agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{session_id}", json={"instructions": ""}
-    )
-
-    assert r.status_code == 200
-    assert r.json()["instructions"] is None
+    assert "instructions" not in r.json()
 
 
 def test_session_rename(agent_client, db: Session) -> None:
@@ -1405,26 +1327,6 @@ def test_custom_session_name_survives_first_message(
     assert _name(agent_client, session_id) == "chat"
 
 
-def test_post_message_passes_session_instructions_to_start_turn(
-    agent_client, app: FastAPI, db: Session, monkeypatch
-) -> None:
-    calls = capture_opened_turns(monkeypatch)
-    project = _add_project(db, _caller(db))
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "chat",
-            "instructions": "Answer in French.",
-            "project_id": str(project.id),
-        },
-    )
-    session_id = r.json()["id"]
-
-    _post(agent_client, session_id, "hello")
-
-    assert calls[0].instructions == "Answer in French."
-
-
 def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
     project = _add_project(db, _caller(db))
     session_id = _default_session(agent_client, str(project.id))
@@ -1618,7 +1520,7 @@ def test_session_title_source_follows_how_the_name_was_set(
     assert db.get(AgentSession, named_id).title_source == TitleSource.USER
 
     r = agent_client.patch(
-        f"{AGENT_PREFIX}/sessions/{default_id}", json={"instructions": "x"}
+        f"{AGENT_PREFIX}/sessions/{default_id}", json={"model": None}
     )
     db.expire_all()
     assert db.get(AgentSession, default_id).title_source == TitleSource.DERIVED

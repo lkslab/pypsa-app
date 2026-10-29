@@ -238,7 +238,6 @@ def create_session(
         ),
         model=validated_model(db, body.model),
         project_id=project.id,
-        instructions=body.instructions or None,
         report_id=report_id,
     )
     db.add(session)
@@ -258,8 +257,6 @@ def update_session(
     # Null resets the model to the default, an omitted field must survive.
     if "model" in body.model_fields_set:
         session.model = validated_model(db, body.model)
-    if "instructions" in body.model_fields_set:
-        session.instructions = body.instructions or None
     db.commit()
     db.refresh(session)
     return session

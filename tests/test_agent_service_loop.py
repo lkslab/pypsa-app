@@ -97,13 +97,11 @@ class _RecordingExecutor:
 USER_ID = uuid.UUID("0000beef-0000-0000-0000-000000000000")
 PROJECT_ID = uuid.UUID("dead0000-0000-0000-0000-000000000000")
 SESSION_ID = uuid.UUID("5e550000-0000-0000-0000-000000000000")
-CHAT = {
-    "chat": ModelConfig(
-        model="claude-sonnet-4-5",
-        api_key="k",
-        base_url="https://api.anthropic.com/v1/",
-    )
-}
+CHAT = ModelConfig(
+    model="claude-sonnet-4-5",
+    api_key="k",
+    base_url="https://api.anthropic.com/v1/",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -128,7 +126,6 @@ def _rows(engine_db) -> None:
 def _request(
     prompt: str = "list my networks",
     history: list | None = None,
-    instructions: str | None = None,
     skills: list[str] | None = None,
     monitors: MonitorContext | None = None,
     invoked_skills: list[str] | None = None,
@@ -139,11 +136,10 @@ def _request(
         project_id=PROJECT_ID,
         prompt=prompt,
         history=history or [],
-        instructions=instructions,
         skills=skills or [],
         invoked_skills=invoked_skills or [],
         monitors=monitors or MonitorContext(),
-        roles=CHAT,
+        model=CHAT,
     )
 
 
@@ -156,7 +152,7 @@ def _exec_request(
         project_id=PROJECT_ID,
         prompt="run the workflow",
         skills=skills or [],
-        roles=CHAT,
+        model=CHAT,
         exec=ExecConfig(
             python="python3",
             timeout=30,
@@ -261,6 +257,31 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return(
     )
 
 
+async def test_recorded_history_carries_no_instructions_but_the_wire_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[str | None] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        sent.append(messages[-1].instructions)
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
+        else:
+            yield "You have one network."
+
+    _stub_networks(monkeypatch)
+
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
+
+    assert len(sent) == 2
+    assert all(text and TREE.primary in text for text in sent)
+    messages = of(events, History)[0].messages
+    requests = [m for m in messages if m["kind"] == "request"]
+    assert len(requests) == 2
+    assert all(m["instructions"] is None for m in requests)
+
+
 async def test_replaying_recorded_history_hands_tool_return_to_the_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -334,39 +355,6 @@ async def test_invalid_recorded_history_yields_a_failure_and_no_done() -> None:
     assert [f.kind for f in of(events, FailureEvent)] == ["provider"]
     assert isinstance(events[-1], FailureEvent)
     assert not of(events, DoneEvent)
-
-
-async def test_session_instructions_reach_the_model_request(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    received: list[list] = []
-
-    async def stream_model(messages, info: AgentInfo):
-        received.append(list(messages))
-        yield "ok"
-
-    request = _request(instructions="Answer in French.")
-    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
-    await collect_events(request)
-
-    assert received
-    assert "Answer in French." in received[0][-1].instructions
-
-
-async def test_missing_session_instructions_do_not_break_the_request(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    received: list[list] = []
-
-    async def stream_model(messages, info: AgentInfo):
-        received.append(list(messages))
-        yield "ok"
-
-    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
-    await collect_events(_request())
-
-    assert received
-    assert received[0][-1].instructions is not None
 
 
 async def test_retrieval_discipline_reaches_the_model_request(
@@ -862,7 +850,7 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_ref(
     assert "server copy" in summary
 
 
-async def test_snakemake_execute_yields_a_tool_result(
+async def test_run_config_yields_a_tool_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stub_service(
@@ -871,8 +859,8 @@ async def test_snakemake_execute_yields_a_tool_result(
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
-            args = json.dumps({"configfile": "config.yaml", "execute": True})
-            yield {0: DeltaToolCall(name="snakemake", json_args=args)}
+            args = json.dumps({"configfile": "config.yaml"})
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
         else:
             yield "Dispatched."
 
@@ -954,7 +942,7 @@ async def test_run_config_posts_the_named_backend(
     assert route.kwargs["backend"] == "zecm"
 
 
-async def test_snakemake_execute_posts_the_named_backend(
+async def test_run_config_posts_the_named_backend_with_targets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     route = stub_service(
@@ -964,9 +952,9 @@ async def test_snakemake_execute_posts_the_named_backend(
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
             args = json.dumps(
-                {"configfile": "config.yaml", "execute": True, "backend": "zecm"}
+                {"configfile": "config.yaml", "backend": "zecm", "targets": ["all"]}
             )
-            yield {0: DeltaToolCall(name="snakemake", json_args=args)}
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
         else:
             yield "Dispatched."
 
@@ -974,6 +962,7 @@ async def test_snakemake_execute_posts_the_named_backend(
     await collect_events(_exec_request())
 
     assert route.kwargs["backend"] == "zecm"
+    assert route.kwargs["targets"] == ["all"]
 
 
 async def test_run_config_backend_refusal_is_an_error_result_without_a_halt(
@@ -1021,7 +1010,7 @@ async def test_run_config_available_without_exec_config(
         user_id=USER_ID,
         project_id=PROJECT_ID,
         prompt="run the workflow",
-        roles=CHAT,
+        model=CHAT,
         project=project,
     )
 
@@ -1093,7 +1082,7 @@ async def test_submit_bundle_summary_names_the_run(
     assert str(RUN_ID) in result.summary
 
 
-async def test_snakemake_dry_run_yields_a_tool_result(
+async def test_dry_run_yields_a_tool_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = ProjectDirInfo(
@@ -1110,8 +1099,8 @@ async def test_snakemake_dry_run_yields_a_tool_result(
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
-            args = json.dumps({"configfile": "config.yaml", "execute": False})
-            yield {0: DeltaToolCall(name="snakemake", json_args=args)}
+            args = json.dumps({"configfile": "config.yaml"})
+            yield {0: DeltaToolCall(name="dry_run", json_args=args)}
         else:
             yield "Dry run done."
 
@@ -1192,7 +1181,7 @@ async def test_create_chart_emits_chart_event(
         user_id=USER_ID,
         project_id=PROJECT_ID,
         prompt="chart the capacity mix",
-        roles=CHAT,
+        model=CHAT,
         project=ProjectDirInfo(
             project_id=str(PROJECT_ID),
             workflow_url="http://repo",
@@ -1321,7 +1310,7 @@ async def test_non_http_provider_failure_event_has_null_status(
 async def test_unreachable_endpoint_becomes_error_event() -> None:
     request = make_turn(
         # Port 9 is unassigned locally, so the connection fails fast.
-        roles={"chat": ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1")},
+        model=ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1"),
     )
     events = await collect_events(request)
     assert isinstance(events[-1], FailureEvent)

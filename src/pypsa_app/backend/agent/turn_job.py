@@ -92,7 +92,7 @@ async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
     try:
         async with asyncio.timeout(TITLE_TIMEOUT):
             proposed = await title_turn(
-                turn.title, turn.roles, text, session_id=str(turn.session_id)
+                turn.title, turn.model, text, session_id=str(turn.session_id)
             )
     except TimeoutError:
         logger.warning("Title timed out", extra={"session_id": str(turn.session_id)})
@@ -124,7 +124,7 @@ async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
         return
     try:
         async with asyncio.timeout(COMPACTION_TIMEOUT):
-            text = await summarize(turn.roles, history, session_id=str(turn.session_id))
+            text = await summarize(turn.model, history, session_id=str(turn.session_id))
     except TimeoutError:
         logger.warning(
             "Compaction timed out",

@@ -22,8 +22,8 @@ def patch_build_model(
     monkeypatch: pytest.MonkeyPatch,
     model: Model | Callable[[ModelConfig], Model],
 ) -> None:
-    """Patch `agent.model.build_model`, the one seam every turn, title, compaction,
-    decision and subagent goes through.
+    """Patch `agent.model.build_model`, the one seam every turn, title, compaction
+    and subagent goes through.
 
     A bare `Model` answers every config, a callable maps the `ModelConfig` to a model.
     """
@@ -128,94 +128,3 @@ def forbid_http(monkeypatch: pytest.MonkeyPatch) -> None:
             raise AssertionError(msg)
 
     monkeypatch.setattr("httpx.Client", _Forbidden)
-
-
-def stub_decision_post(
-    monkeypatch: pytest.MonkeyPatch,
-    payload: dict | None,
-    *,
-    status: int = 200,
-    raw_body: str | None = None,
-    error: Exception | None = None,
-) -> dict:
-    """Patch `httpx.Client` and `httpx.AsyncClient` so a Decisions-API POST answers
-    `payload`.
-
-    `payload=None` raises `httpx.ConnectError`, `error` raises that exception, `status`
-    is the HTTP status and `raw_body` replaces the body with text that fails `json()`.
-    `calls` records `n`, and the last `url`, `auth` and `body`.
-    """
-    calls: dict = {"n": 0, "url": None, "auth": None, "body": None}
-
-    class _Resp:
-        def __init__(self) -> None:
-            self.status_code = status
-            self.text = raw_body if raw_body is not None else jsonlib.dumps(payload)
-            self.is_success = 200 <= status < 300
-
-        def raise_for_status(self) -> None:
-            if not self.is_success:
-                request = httpx.Request("POST", "http://stub")
-                raise httpx.HTTPStatusError(
-                    self.text,
-                    request=request,
-                    response=httpx.Response(status, text=self.text, request=request),
-                )
-
-        def json(self) -> dict:
-            if raw_body is not None:
-                return jsonlib.loads(raw_body)
-            return payload or {}
-
-    def _record(url: str, headers: dict | None, json: dict | None) -> _Resp:
-        calls["n"] += 1
-        calls["url"] = url
-        calls["auth"] = (headers or {}).get("Authorization")
-        calls["body"] = json
-        if error is not None:
-            raise error
-        if payload is None:
-            raise httpx.ConnectError("stubbed: no endpoint in tests")
-        return _Resp()
-
-    class _Client:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *args: object) -> bool:
-            return False
-
-        def post(
-            self,
-            url: str,
-            headers: dict | None = None,
-            json: dict | None = None,
-            **kwargs: object,
-        ) -> _Resp:
-            return _record(url, headers, json)
-
-    class _AsyncClient:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
-
-        async def __aenter__(self) -> Self:
-            return self
-
-        async def __aexit__(self, *args: object) -> bool:
-            return False
-
-        async def post(
-            self,
-            url: str,
-            headers: dict | None = None,
-            json: dict | None = None,
-            **kwargs: object,
-        ) -> _Resp:
-            return _record(url, headers, json)
-
-    monkeypatch.setattr("httpx.Client", _Client)
-    monkeypatch.setattr("httpx.AsyncClient", _AsyncClient)
-    return calls

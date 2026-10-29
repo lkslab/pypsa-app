@@ -27,8 +27,7 @@ from pypsa_app.backend.models import (
     UserStatus,
     utcnow,
 )
-from pypsa_app.backend.schemas.turn import role_config
-from pypsa_app.backend.services import llm, runtime_settings
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.agent.turn_input import (
     TurnInput,
@@ -287,14 +286,11 @@ def test_build_turn_input_backends_without_a_sentinel_flag_none(db: Session) -> 
 
 def test_build_turn_input_model_resolution(db: Session) -> None:
     _ready_model(db, "default-model", "other-model")
-    assert _build(db, seed_turn(db, model=None)).roles["chat"].model == "default-model"
-    assert (
-        _build(db, seed_turn(db, model="other-model")).roles["chat"].model
-        == "other-model"
-    )
+    assert _build(db, seed_turn(db, model=None)).model.model == "default-model"
+    assert _build(db, seed_turn(db, model="other-model")).model.model == "other-model"
     # A model removed from the allowlist degrades to the default.
     stale = _build(db, seed_turn(db, model="retired-model"))
-    assert stale.roles["chat"].model == "default-model"
+    assert stale.model.model == "default-model"
 
 
 def test_build_turn_input_model_resolves_an_enabled_but_unlisted_model(
@@ -308,147 +304,7 @@ def test_build_turn_input_model_resolves_an_enabled_but_unlisted_model(
 
     request = _build(db, seed_turn(db, model="other-model"))
 
-    assert request.roles["chat"].model == "other-model"
-
-
-def test_build_turn_input_roles_carry_only_chat_without_a_decision_model(
-    db: Session,
-) -> None:
-    _ready_model(db)
-
-    request = _build(db, seed_turn(db))
-
-    assert list(request.roles) == ["chat"]
-    assert request.roles["chat"].kind == "chat"
-    # No title role is assigned, so titling reuses the chat block.
-    assert role_config(request.roles, "title") == request.roles["chat"]
-
-
-def _decision_role(db: Session, **saved: str):
-    """The decision role of a seeded turn after saving the given settings keys."""
-    _ready_model(db)
-    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
-    for key, value in saved.items():
-        runtime_settings.set_value(db, getattr(runtime_settings, key), value)
-    return _build(db, seed_turn(db)).roles["decision"]
-
-
-def test_build_turn_input_decision_role_is_chat_kind_on_the_chat_url_when_unset(
-    db: Session,
-) -> None:
-    decision = _decision_role(db, KEY_BASE_URL="http://a/v1")
-
-    assert decision.kind == "chat"
-    assert decision.model == "jev/decide"
-    assert decision.base_url == "http://a/v1"
-    assert decision.api_key == "sk-test"
-
-
-def test_build_turn_input_decision_role_is_decision_kind_on_its_url_when_set(
-    db: Session,
-) -> None:
-    decision = _decision_role(db, KEY_DECISION_URL="http://a/alpha/decisions")
-
-    assert decision.kind == "decision"
-    assert decision.model == "jev/decide"
-    assert decision.base_url == "http://a/alpha/decisions"
-
-
-def test_build_turn_input_decision_role_is_absent_without_a_model(db: Session) -> None:
-    _ready_model(db)
-    runtime_settings.set_value(
-        db, runtime_settings.KEY_DECISION_URL, "http://a/alpha/decisions"
-    )
-
-    request = _build(db, seed_turn(db))
-
-    assert list(request.roles) == ["chat"]
-
-
-def test_build_turn_input_decision_role_reuses_the_chat_key_on_the_chat_host(
-    db: Session,
-) -> None:
-    decision = _decision_role(
-        db,
-        KEY_BASE_URL="http://a/v1",
-        KEY_DECISION_URL="http://a/alpha/decisions",
-    )
-
-    assert decision.base_url == "http://a/alpha/decisions"
-    assert decision.api_key == "sk-test"
-
-
-def test_build_turn_input_decision_role_has_no_key_on_another_host(db: Session) -> None:
-    decision = _decision_role(
-        db,
-        KEY_BASE_URL="http://a/v1",
-        KEY_DECISION_URL="http://b/alpha/decisions",
-    )
-
-    assert decision.api_key is None
-
-
-def test_build_turn_input_decision_role_prefers_its_own_key(db: Session) -> None:
-    decision = _decision_role(
-        db,
-        KEY_BASE_URL="http://a/v1",
-        KEY_DECISION_URL="http://b/alpha/decisions",
-        KEY_DECISION_API_KEY="sk-decide",
-    )
-
-    assert decision.api_key == "sk-decide"
-
-
-def test_build_turn_input_roles_drop_decision_for_an_empty_model(db: Session) -> None:
-    _ready_model(db)
-    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "")
-
-    request = _build(db, seed_turn(db))
-
-    assert list(request.roles) == ["chat"]
-    assert role_config(request.roles, "decision") == request.roles["chat"]
-
-
-def test_save_connection_keeps_the_decision_model_on_a_chat_base_url_change(
-    db: Session,
-) -> None:
-    runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, "http://a/v1")
-    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
-
-    llm.save_connection(db, {"api_key": "k"})
-    llm.save_connection(db, {"base_url": "http://b/v1"})
-
-    assert llm.decision_model(db) == "jev/decide"
-
-
-def test_save_connection_clears_the_decision_model_on_a_decision_url_change(
-    db: Session,
-) -> None:
-    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_URL, "http://a/d")
-    runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
-
-    llm.save_connection(db, {"decision_api_key": "k"})
-    assert llm.decision_model(db) == "jev/decide"
-
-    llm.save_connection(db, {"decision_url": "http://b/d"})
-    assert llm.decision_model(db) is None
-
-
-def test_save_connection_strips_the_decision_model(db: Session) -> None:
-    llm.save_connection(db, {"decision_model": "  jev/decide \n"})
-    assert llm.decision_model(db) == "jev/decide"
-
-
-def test_build_turn_input_instructions_none_by_default(db: Session) -> None:
-    _ready_model(db)
-    request = _build(db, seed_turn(db))
-    assert request.instructions is None
-
-
-def test_build_turn_input_instructions_forwarded(db: Session) -> None:
-    _ready_model(db)
-    request = _build(db, seed_turn(db, instructions="Answer in French."))
-    assert request.instructions == "Answer in French."
+    assert request.model.model == "other-model"
 
 
 def test_build_turn_input_knowledge_root(db: Session) -> None:
@@ -570,10 +426,3 @@ def test_build_turn_input_defaults_to_no_skills(
     monkeypatch.setattr(settings, "mode", "local")
     _ready_model(db)
     assert _build(db, seed_turn(db)).skills == ()
-
-
-def test_decision_timeout_leaves_headroom_inside_the_title_budget() -> None:
-    from pypsa_app.backend.agent.decide import DECISION_TIMEOUT_SECONDS
-    from pypsa_app.backend.agent.turn_job import TITLE_TIMEOUT
-
-    assert DECISION_TIMEOUT_SECONDS < TITLE_TIMEOUT / 2

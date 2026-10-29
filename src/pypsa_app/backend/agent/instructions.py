@@ -77,11 +77,6 @@ def skill_instructions(ctx: RunContext[TurnDeps]) -> str:
     )
 
 
-def session_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """Extra instructions the user set for this session."""
-    return ctx.deps.instructions or ""
-
-
 def monitor_instructions(ctx: RunContext[TurnDeps]) -> str | None:
     """Tell the model what it is watching and what settled since its last turn."""
     monitors = ctx.deps.monitors

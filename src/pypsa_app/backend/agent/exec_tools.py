@@ -1,4 +1,4 @@
-"""The exec family: code and file tools in the project directory, plus `snakemake`.
+"""The exec family: code and file tools in the project directory, plus `dry_run`.
 
 The `_impl` functions are the bodies the diagnostician subagent narrows.
 """
@@ -14,7 +14,6 @@ from pydantic_ai.toolsets import FunctionToolset
 from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.deps import Exec, TurnDeps
-from pypsa_app.backend.agent.runs_tools import dispatch_run
 from pypsa_app.backend.errors import ErrorCode
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.projects.workdir import (
@@ -112,58 +111,42 @@ async def _run_exec(
     return _exec_result(result)
 
 
-async def snakemake_impl(
+async def dry_run_impl(
     deps: TurnDeps,
     targets: list[str] | None = None,
     configfile: str | None = None,
     extra_args: list[str] | None = None,
-    *,
-    execute: bool = False,
-    backend: str | None = None,
 ) -> dict[str, Any]:
-    """Dry-run snakemake locally, or dispatch a real run through the app.
-
-    A dry run ignores ``backend``. ``extra_args`` is validated on both paths but
-    only a dry run renders it.
-    """
+    """Dry-run snakemake locally in the project directory."""
     try:
         parsed = parse_client_args(extra_args)
     except SnakemakeArgsError as e:
         return {"error": str(e)}
-    if not execute:
-        surface, root = await _require_project_dir(deps)
-        # -n is prepended so a dry-run call can never become a real run. Targets
-        # join the positionals in one "--" group, clear of any preceding nargs flag.
-        parsed = replace(parsed, positionals=(*parsed.positionals, *(targets or ())))
-        try:
-            ref = await surface.envs.ensure_env(str(root))
-        except ExecutorError as e:
-            return {"error": e.detail}
-        argv = [
-            surface.executor.pixi,
-            "run",
-            "--manifest-path",
-            ref.manifest_path,
-            "--no-install",
-            "snakemake",
-            "-n",
-            *(["--configfile", configfile] if configfile else []),
-            *render(parsed),
-        ]
-        return await _run_exec(
-            deps,
-            surface,
-            argv,
-            root,
-            timeout=surface.config.dryrun_timeout,
-            job="dryrun",
-        )
-    return await dispatch_run(
+    surface, root = await _require_project_dir(deps)
+    # Targets join the positionals, rendering in one `--` group after any nargs flag.
+    parsed = replace(parsed, positionals=(*parsed.positionals, *(targets or ())))
+    try:
+        ref = await surface.envs.ensure_env(str(root))
+    except ExecutorError as e:
+        return {"error": e.detail}
+    argv = [
+        surface.executor.pixi,
+        "run",
+        "--manifest-path",
+        ref.manifest_path,
+        "--no-install",
+        "snakemake",
+        "-n",
+        *(["--configfile", configfile] if configfile else []),
+        *render(parsed),
+    ]
+    return await _run_exec(
         deps,
-        configfile=configfile,
-        targets=targets,
-        extra_args=extra_args,
-        backend=backend,
+        surface,
+        argv,
+        root,
+        timeout=surface.config.dryrun_timeout,
+        job="dryrun",
     )
 
 
@@ -199,8 +182,8 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
     surface, root = await _require_project_dir(deps)
     if _is_foreground_snakemake(command):
         return {
-            "error": "Refusing to run a full snakemake workflow in the shell. Use the "
-            "snakemake tool (execute=True to dispatch, or execute=False for a dry-run)."
+            "error": "Refusing to run a full snakemake workflow in the shell. "
+            "Validate with the dry_run tool and dispatch with run_config."
         }
     return await _run_exec(deps, surface, ["/bin/sh", "-c", command], root)
 
@@ -300,34 +283,25 @@ async def run_shell(ctx: RunContext[TurnDeps], command: str) -> dict[str, Any]:
     return await run_shell_impl(ctx.deps, command)
 
 
-@effects.tool(toolset, touches=frozenset({"runs", "session", "project-contents"}))
-async def snakemake(
+@effects.tool(toolset, touches=frozenset())
+async def dry_run(
     ctx: RunContext[TurnDeps],
     targets: list[str] | None = None,
     configfile: str | None = None,
     extra_args: list[str] | None = None,
-    execute: bool = False,  # noqa: FBT001, FBT002 pydantic-ai tool schema, exposed to the model
-    backend: str | None = None,
 ) -> dict[str, Any]:
-    """Dry-run or dispatch a snakemake workflow in the session's project.
+    """Run a local snakemake dry run of the project checkout.
 
-    With execute False it runs a local dry-run and returns stdout, stderr and
-    exit code. With execute True it dispatches the run through the app and
-    returns a run reference immediately while the run continues in the background.
-    extra_args are extra snakemake CLI args. Repeated --set-resources,
-    --set-threads, --set-scatter, --set-resource-scopes and --config merge per
-    key, the last value per key wins, and on a real run the backend's defaults
-    apply underneath. --cores and --jobs tune the run within the backend's
-    allocation. Destructive or state-faking flags (--unlock, --delete-*-output,
-    --cleanup-*, --touch, --dry-run/-n, --directory) are refused everywhere.
+    Returns stdout, stderr and exit code. extra_args are extra snakemake CLI
+    flags. Repeated --set-resources, --set-threads, --set-scatter,
+    --set-resource-scopes and --config merge per key, the last value per key
+    wins. Destructive or state-faking flags (--unlock, --delete-*-output,
+    --cleanup-*, --touch, --dry-run/-n, --directory) are refused.
     --profile, --workflow-profile, --executor, --configfile and --logger are
     set by the app and refused too; pass a config file through configfile.
-    backend is a name from the backends listed in the context, used only with
-    execute True. Left out, the run uses the default.
+    Dispatch the run with run_config.
     """
-    return await snakemake_impl(
-        ctx.deps, targets, configfile, extra_args, execute=execute, backend=backend
-    )
+    return await dry_run_impl(ctx.deps, targets, configfile, extra_args)
 
 
 @effects.tool(toolset, touches=frozenset())

@@ -1,21 +1,16 @@
-"""Resolve the instance's chat and decision connections and serve the settings page.
+"""Resolve the instance's chat connection and serve the settings page.
 
-Each connection is a URL and an optional key, saved value over env. Nothing else reads
-the LLM runtime-setting keys.
+Nothing else reads the LLM runtime-setting keys.
 """
 
 from dataclasses import dataclass
-from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import AgentModel
 from pypsa_app.backend.schemas.settings import (
     AgentConnectionTestRequest,
     AgentConnectionTestResult,
-    AgentDecisionTestRequest,
-    AgentDecisionTestResult,
     AgentLLMSaveResponse,
     AgentLLMSettingsResponse,
     AgentLLMSettingsUpdate,
@@ -25,7 +20,7 @@ from pypsa_app.backend.schemas.settings import (
 from pypsa_app.backend.schemas.version import AgentState
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.llm import catalogue, probe
-from pypsa_app.backend.services.llm.probe import Connection, DecisionConnection
+from pypsa_app.backend.services.llm.probe import Connection
 from pypsa_app.backend.settings import settings
 
 
@@ -37,50 +32,6 @@ def _resolved_base_url(db: Session) -> str:
 def _resolved_api_key(db: Session) -> str | None:
     saved = runtime_settings.get_value(db, runtime_settings.KEY_API_KEY)
     return saved if saved is not None else settings.agent_llm_api_key
-
-
-def _resolved_decision_url(db: Session) -> str | None:
-    saved = runtime_settings.get_value(db, runtime_settings.KEY_DECISION_URL)
-    return saved if saved is not None else settings.agent_decision_url
-
-
-def _own_decision_api_key(db: Session) -> str | None:
-    saved = runtime_settings.get_value(db, runtime_settings.KEY_DECISION_API_KEY)
-    return saved if saved is not None else settings.agent_decision_api_key
-
-
-def _netloc(url: str) -> str:
-    return urlsplit(url).netloc.lower()
-
-
-def _decision_key(db: Session, url: str, own: str | None) -> str | None:
-    """The decision key: its own, else the chat key when both share a host."""
-    if own is not None:
-        return own
-    if _netloc(url) == _netloc(_resolved_base_url(db)):
-        return _resolved_api_key(db)
-    return None
-
-
-def resolve_decision(db: Session) -> DecisionConnection | None:
-    """The decision connection, or None while no decision model is saved."""
-    model = decision_model(db)
-    if model is None:
-        return None
-    url = _resolved_decision_url(db)
-    base_url = url if url is not None else _resolved_base_url(db)
-    api_key = _decision_key(db, base_url, _own_decision_api_key(db))
-    return DecisionConnection(
-        base_url=base_url,
-        api_key=api_key,
-        model=model,
-        kind="decision" if url is not None else "chat",
-    )
-
-
-def decision_settings(db: Session) -> tuple[str | None, bool]:
-    """(decision URL, has own decision key), never counting an inherited chat key."""
-    return _resolved_decision_url(db), _own_decision_api_key(db) is not None
 
 
 def resolve_connection(db: Session) -> Connection | None:
@@ -113,17 +64,13 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
     """Apply the given overrides, leaving keys absent from `updates` untouched.
 
     A None or blank value clears the override back to env. A changed base URL drops
-    every curated model and the stored bootstrap refusal, a changed decision URL drops
-    the decision model unless the update carries one. Writes and wipes land in one
-    commit.
+    every curated model and the stored bootstrap refusal. Writes and wipes land in
+    one commit.
     """
     before = _resolved_base_url(db).rstrip("/")
-    decision_before = (_resolved_decision_url(db) or "").rstrip("/")
     for field, key in (
         ("base_url", runtime_settings.KEY_BASE_URL),
         ("api_key", runtime_settings.KEY_API_KEY),
-        ("decision_url", runtime_settings.KEY_DECISION_URL),
-        ("decision_api_key", runtime_settings.KEY_DECISION_API_KEY),
     ):
         if field in updates:
             runtime_settings.set_value(db, key, updates[field], commit=False)
@@ -132,23 +79,7 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
         runtime_settings.set_value(
             db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL, None, commit=False
         )
-    if (_resolved_decision_url(db) or "").rstrip("/") != decision_before:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_DECISION_MODEL, None, commit=False
-        )
-    if "decision_model" in updates:
-        runtime_settings.set_value(
-            db,
-            runtime_settings.KEY_DECISION_MODEL,
-            (updates["decision_model"] or "").strip() or None,
-            commit=False,
-        )
     db.commit()
-
-
-def decision_model(db: Session) -> str | None:
-    """The model id assigned to the `decision` role, None when unset."""
-    return runtime_settings.get_value(db, runtime_settings.KEY_DECISION_MODEL)
 
 
 def connection_under_test(
@@ -160,29 +91,6 @@ def connection_under_test(
     return Connection(
         base_url=url if url is not None else _resolved_base_url(db),
         api_key=key if key is not None else _resolved_api_key(db),
-    )
-
-
-def decision_under_test(
-    db: Session, url: str | None, api_key: str | None, model: str | None
-) -> DecisionConnection:
-    """The decision connection a test button names, blanks using saved values."""
-    typed_url = url.strip() if url and url.strip() else None
-    target = typed_url if typed_url is not None else _resolved_decision_url(db)
-    base_url = target if target is not None else _resolved_base_url(db)
-    typed = api_key.strip() if api_key and api_key.strip() else None
-    key = _decision_key(
-        db, base_url, typed if typed is not None else _own_decision_api_key(db)
-    )
-    chosen = model.strip() if model and model.strip() else decision_model(db)
-    if chosen is None:
-        msg = "Set a decision model id before testing it"
-        raise UnprocessableError(msg)
-    return DecisionConnection(
-        base_url=base_url,
-        api_key=key,
-        model=chosen,
-        kind="decision" if target is not None else "chat",
     )
 
 
@@ -228,16 +136,12 @@ def agent_capability(db: Session) -> AgentCapability:
 
 
 def llm_settings(db: Session) -> AgentLLMSettingsResponse:
-    """The resolved connections, carrying whether a key is set but never a key."""
+    """The resolved connection, carrying whether a key is set but never a key."""
     base_url, has_api_key, configured = connection_settings(db)
-    decision_url, has_decision_api_key = decision_settings(db)
     return AgentLLMSettingsResponse(
         base_url=base_url,
         has_api_key=has_api_key,
         configured=configured,
-        decision_url=decision_url,
-        has_decision_api_key=has_decision_api_key,
-        decision_model=decision_model(db),
     )
 
 
@@ -254,17 +158,6 @@ def test_llm_connection(
 ) -> AgentConnectionTestResult:
     """Test a connection without saving it. Blank fields use the saved values."""
     return probe.test_connection(connection_under_test(db, body.base_url, body.api_key))
-
-
-def test_llm_decision(
-    db: Session, body: AgentDecisionTestRequest
-) -> AgentDecisionTestResult:
-    """Test the decision connection without saving it."""
-    return probe.test_decision(
-        decision_under_test(
-            db, body.decision_url, body.decision_api_key, body.decision_model
-        )
-    )
 
 
 def agent_models(db: Session, *, refresh: bool) -> AgentModelsResponse:

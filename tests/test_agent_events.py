@@ -121,9 +121,7 @@ async def test_closing_the_turn_stream_cancels_a_running_tool(
 
     monkeypatch.setattr(loop, "agent", child)
     patch_build_model(monkeypatch, _model())
-    request = make_turn(
-        roles={"chat": ModelConfig(model="x", api_key="k", base_url="http://x/")}
-    )
+    request = make_turn(model=ModelConfig(model="x", api_key="k", base_url="http://x/"))
     stream = loop.turn_events(request, bare_deps())
     async for event in stream:
         if isinstance(event, NewPart):

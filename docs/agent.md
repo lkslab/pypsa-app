@@ -21,23 +21,19 @@ device.
 
 ## Models
 
-`services/llm` owns the instance's model connections: `connection` resolves the saved and env
+`services/llm` owns the instance's model connection: `connection` resolves the saved and env
 settings and serves the settings page, `catalogue` curates the `AgentModel` rows every read uses
-(no read fetches `/models`), and `probe` holds the httpx calls (list, probe, the test buttons).
+(no read fetches `/models`), and `probe` holds the httpx calls (list, probe, the test button).
 Boot syncs an empty catalogue once from the resolved connection, so an env-configured instance is
 ready without an admin opening the models page.
 `backend/agent/model.py` builds the in-process model from a `ModelConfig`.
 
-A turn carries two roles. `chat` serves the conversation, titles and compaction. `decision`
-answers the retitle's yes/no drift check and is optional: without a saved decision model it falls
-back to `chat`. The decision URL (`AGENT_DECISION_URL`, or the settings page) picks its transport.
-Unset, the decision model answers as a structured yes/no over the chat base URL. Set, one
-Decisions API request answers, and a failure is an error with no fallback to the structured path.
-Changing the decision URL drops the saved decision model.
+A turn runs on one model: the session's choice, resolved against the curated catalogue. It
+serves the conversation, titles, compaction and subagents.
 
 Tests meet two seams: `patch_build_model` replaces the one in-process model builder, and
-`stub_llm_endpoint` / `stub_decision_post` fake the provider endpoints for the settings-route
-tests and `decide`. `forbid_http` proves a path stays off the network.
+`stub_llm_endpoint` fakes the provider endpoint for the settings-route tests. `forbid_http`
+proves a path stays off the network.
 
 ## Instruction text
 
@@ -86,7 +82,7 @@ stay typed. Each current family stands on at least one leg:
 
 | Family | Tools | Gate | Criterion leg |
 | --- | --- | --- | --- |
-| `exec` | `run_python`, `run_shell`, `read_file`, `write_file`, `edit_file`, `snakemake` | exec active | Skill-plus-exec: the assistant composes analysis from the project's records. `read_file`, `write_file` and `edit_file` stay for the host-side verified read and the write refusals while a run is live. `snakemake` is a typed dispatch. |
+| `exec` | `run_python`, `run_shell`, `read_file`, `write_file`, `edit_file`, `dry_run` | exec active | Skill-plus-exec: the assistant composes analysis from the project's records. `read_file`, `write_file` and `edit_file` stay for the host-side verified read and the write refusals while a run is live. `dry_run` is the local validation; dispatch is `run_config` in `runs`. |
 | `runs` | `run_config`, `cancel_run`, `clone_workflow`, `get_run_status`, `monitor` | always | Auth boundary and reliability: dispatch goes through the services, never a script. `monitor` arms a watch over a run or task the session did not start and ends the turn; the session resumes when it fires. |
 | `reports` | `read_report`, `edit_report`, `save_report` | always | Reliability-critical structured ops, with an `updated_at` token guarding concurrent edits, and a ref the UI renders. |
 | `charts` | `list_chart_sources`, `create_chart` | always | UI part: the result adds a chart part the UI renders. |

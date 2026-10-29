@@ -10,11 +10,6 @@ from pypsa_app.backend.models import RuntimeSetting
 
 KEY_API_KEY = "agent_llm_api_key"
 KEY_BASE_URL = "agent_llm_base_url"
-# The decision role's own connection: endpoint and key, saved over env.
-KEY_DECISION_URL = "agent_decision_url"
-KEY_DECISION_API_KEY = "agent_decision_api_key"
-# The model id serving the `decision` role, on the decision connection.
-KEY_DECISION_MODEL = "agent_decision_model"
 # JSON {"message", "checked_at"}: the bootstrap probe's refusal while no default exists.
 KEY_AGENT_BOOTSTRAP_REFUSAL = "agent_bootstrap_refusal"
 KEY_PASSWORD_LOGIN_OVERRIDE = "password_login_override"  # noqa: S105 a key name, not a credential

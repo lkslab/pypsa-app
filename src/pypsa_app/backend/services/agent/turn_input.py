@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
@@ -34,7 +34,6 @@ from pypsa_app.backend.services.execution.view import (
 from pypsa_app.backend.services.llm import (
     allowed_models,
     resolve_connection,
-    resolve_decision,
 )
 from pypsa_app.backend.services.study.lifecycle import open_study_of
 from pypsa_app.backend.services.study.specs import specs_block
@@ -64,11 +63,10 @@ class TurnInput:
     project_id: uuid.UUID
     prompt: str
     history: list[HistoryEntry]
-    instructions: str | None
     skills: tuple[str, ...]
     invoked_skills: tuple[str, ...]
     monitors: MonitorContext
-    roles: dict[str, ModelConfig]
+    model: ModelConfig
     exec: ExecConfig | None
     project: ProjectDirInfo
     knowledge: KnowledgeConfig | None
@@ -80,38 +78,19 @@ class TurnInput:
     parts: tuple[MessagePart, ...]
 
 
-def _model_block(model: str | None, db: Session) -> dict[str, Any]:
-    """Model and provider fields, from the instance-wide assistant connection."""
+def _model_config(model: str | None, db: Session) -> ModelConfig:
+    """The turn's model, from the instance-wide assistant connection."""
     connection = resolve_connection(db)
     allowed = allowed_models(db)
     if connection is None or not allowed:
         msg = "No assistant model is configured. Ask an admin to enable one."
         raise UnavailableError(msg)
     # A stale session choice degrades to the default rather than erroring.
-    resolved_model = model if model in allowed else allowed[0]
-    return {
-        "model": resolved_model,
-        "api_key": connection.api_key,
-        "base_url": connection.base_url,
-    }
-
-
-def _roles_block(model: str | None, db: Session) -> dict[str, dict[str, Any]]:
-    """The turn's role map: `chat`, plus `decision` when a decision model is saved.
-
-    Without a decision model the role is left out and falls back to chat
-    inside the agent package.
-    """
-    roles = {"chat": {**_model_block(model, db), "kind": "chat"}}
-    decision = resolve_decision(db)
-    if decision is not None:
-        roles["decision"] = {
-            "model": decision.model,
-            "api_key": decision.api_key,
-            "base_url": decision.base_url,
-            "kind": decision.kind,
-        }
-    return roles
+    return ModelConfig(
+        model=model if model in allowed else allowed[0],
+        api_key=connection.api_key,
+        base_url=connection.base_url,
+    )
 
 
 _HISTORY = TypeAdapter(list[HistoryEntry])
@@ -142,16 +121,12 @@ def build_turn_input(
         project_id=session.project_id,
         prompt=prompt_text(prompt_row) if prompt_row is not None else "",
         history=_HISTORY.validate_python(build_history(session)),
-        instructions=session.instructions,
         skills=tuple(session.skills),
         invoked_skills=tuple(session.invoked_skills),
         monitors=MonitorContext.model_validate(
             monitor_context(db, session, delivered_message_id=message.prompt_id)
         ),
-        roles={
-            name: ModelConfig.model_validate(config)
-            for name, config in _roles_block(session.model, db).items()
-        },
+        model=_model_config(session.model, db),
         exec=ExecConfig.model_validate(exec_config) if exec_config else None,
         project=ProjectDirInfo.model_validate(
             {

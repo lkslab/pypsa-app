@@ -292,7 +292,7 @@ itself, not this check.
 
 The assistant picks a backend by its `name`. Each turn lists the backends the user may run
 on in the project instructions whenever there is more than one, the default marked, and the
-`run_config` and `snakemake` (with `execute=True`) tools take one of those names as
+`run_config` tool takes one of those names as
 `backend`. The app resolves it against the user's own list, so an unknown or restricted
 name is refused with the same 403 as the human route. Left out, a run lands on the entry
 marked `default: true`, else the only backend, else the local sentinel; with several

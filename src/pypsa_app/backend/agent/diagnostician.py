@@ -92,9 +92,7 @@ async def dry_run(
     extra_args: list[str] | None = None,
 ) -> dict[str, Any]:
     """Dry-run snakemake in the project dir to validate a config change."""
-    return await exec_tools.snakemake_impl(
-        ctx.deps.turn, targets, configfile, extra_args, execute=False
-    )
+    return await exec_tools.dry_run_impl(ctx.deps.turn, targets, configfile, extra_args)
 
 
 DIAGNOSTICIAN: RegisteredSubagent[Diagnosis | NotDiagnosable] = define(

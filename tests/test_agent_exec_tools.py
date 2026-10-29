@@ -427,7 +427,7 @@ async def test_dry_run_while_live_passes_a_read_only_workdir(
     recorder = RecordingExecutor()
     deps.exec = replace(deps.exec, executor=recorder)
 
-    await exec_tools.snakemake(run_context(deps))
+    await exec_tools.dry_run(run_context(deps))
 
     assert recorder.calls[0]["job"] == "dryrun"
     assert recorder.calls[0]["workdir_readonly"] is True
@@ -469,17 +469,17 @@ async def test_run_shell_reports_executor_error_as_error_dict(deps: TurnDeps) ->
     assert result == {"error": "no VM slot available, try again shortly"}
 
 
-async def test_snakemake_dry_run_reports_executor_error_as_error_dict(
+async def test_dry_run_reports_executor_error_as_error_dict(
     deps: TurnDeps,
 ) -> None:
     deps.exec = replace(deps.exec, executor=BusyExecutor())
 
-    result = await exec_tools.snakemake(run_context(deps), configfile="config.yaml")
+    result = await exec_tools.dry_run(run_context(deps), configfile="config.yaml")
 
     assert result == {"error": "no VM slot available, try again shortly"}
 
 
-async def test_snakemake_dry_run_reports_an_env_install_failure_and_runs_nothing(
+async def test_dry_run_reports_an_env_install_failure_and_runs_nothing(
     deps: TurnDeps,
 ) -> None:
     rec = RecordingExecutor()
@@ -488,17 +488,17 @@ async def test_snakemake_dry_run_reports_an_env_install_failure_and_runs_nothing
         deps.exec, envs=FakeEnvs(EnvInstallError("pixi install failed: no space"))
     )
 
-    result = await exec_tools.snakemake(run_context(deps), configfile="config.yaml")
+    result = await exec_tools.dry_run(run_context(deps), configfile="config.yaml")
 
     assert result == {"error": "pixi install failed: no space"}
     assert rec.calls == []
 
 
-async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> None:
+async def test_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> None:
     rec = RecordingExecutor()
     deps.exec = replace(deps.exec, executor=rec)
 
-    result = await exec_tools.snakemake(
+    result = await exec_tools.dry_run(
         run_context(deps), targets=["all"], configfile="config.yaml", extra_args=["-p"]
     )
 
@@ -516,13 +516,13 @@ async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> Non
     assert result["exit_code"] == 0
 
 
-async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
+async def test_dry_run_keeps_n_even_with_conflicting_args(
     deps: TurnDeps,
 ) -> None:
     rec = RecordingExecutor()
     deps.exec = replace(deps.exec, executor=rec)
 
-    await exec_tools.snakemake(
+    await exec_tools.dry_run(
         run_context(deps), extra_args=["--forceall", "--cores", "8"]
     )
 
@@ -531,23 +531,23 @@ async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
     assert argv == [*PIXI_PREFIX, "snakemake", "-n", "--forceall", "--cores", "8"]
 
 
-async def test_snakemake_dry_run_spawns_the_executors_pixi(deps: TurnDeps) -> None:
+async def test_dry_run_spawns_the_executors_pixi(deps: TurnDeps) -> None:
     rec = RecordingExecutor()
     rec.pixi = "/opt/pixi/bin/pixi"
     deps.exec = replace(deps.exec, executor=rec)
 
-    await exec_tools.snakemake(run_context(deps))
+    await exec_tools.dry_run(run_context(deps))
 
     assert rec.calls[0]["argv"][:2] == ["/opt/pixi/bin/pixi", "run"]
 
 
-async def test_snakemake_dry_run_names_a_pixi_it_cannot_start(
+async def test_dry_run_names_a_pixi_it_cannot_start(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # `env` and `sh` resolve, a bare `pixi` does not.
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
 
-    result = await exec_tools.snakemake(run_context(deps))
+    result = await exec_tools.dry_run(run_context(deps))
 
     assert result["exit_code"] == -1
     assert result["stderr"].startswith("could not start pixi")
@@ -571,7 +571,7 @@ async def test_local_exec_dry_runs_with_the_configured_pixi(
     assert surface is not None
     deps.exec = replace(deps.exec, executor=surface.executor, envs=surface.envs)
 
-    result = await exec_tools.snakemake(run_context(deps))
+    result = await exec_tools.dry_run(run_context(deps))
 
     assert result["exit_code"] == 0, result
     # Only a `run snakemake` call logs the manifest and the workdir it ran in.
@@ -580,13 +580,13 @@ async def test_local_exec_dry_runs_with_the_configured_pixi(
     assert f"PWD={workdir}" in logged
 
 
-async def test_snakemake_dry_run_merges_repeated_sticky_flags(
+async def test_dry_run_merges_repeated_sticky_flags(
     deps: TurnDeps,
 ) -> None:
     rec = RecordingExecutor()
     deps.exec = replace(deps.exec, executor=rec)
 
-    await exec_tools.snakemake(
+    await exec_tools.dry_run(
         run_context(deps),
         targets=["all"],
         extra_args=[
@@ -623,30 +623,21 @@ async def test_snakemake_dry_run_merges_repeated_sticky_flags(
         (["-e", "slurm"], ["--executor", "compute backend"]),
     ],
 )
-@pytest.mark.parametrize("execute", [False, True])
-async def test_snakemake_refuses_listed_flag_before_any_side_effect(
+async def test_dry_run_refuses_listed_flag_before_any_side_effect(
     deps: TurnDeps,
-    monkeypatch: pytest.MonkeyPatch,
     extra_args: list[str],
     named: list[str],
-    *,
-    execute: bool,
 ) -> None:
     rec = RecordingExecutor()
     deps.exec = replace(deps.exec, executor=rec)
-    dispatch = stub_service(monkeypatch, turn_actions, "start_session_run")
-
-    result = await exec_tools.snakemake(
-        run_context(deps), extra_args=extra_args, execute=execute
-    )
+    result = await exec_tools.dry_run(run_context(deps), extra_args=extra_args)
 
     for fragment in named:
         assert fragment in result["error"]
     assert rec.calls == []
-    assert not dispatch.called
 
 
-async def test_snakemake_dry_run_uses_dryrun_timeout_and_job_class(
+async def test_dry_run_uses_dryrun_timeout_and_job_class(
     deps: TurnDeps,
 ) -> None:
     rec = RecordingExecutor()
@@ -654,7 +645,7 @@ async def test_snakemake_dry_run_uses_dryrun_timeout_and_job_class(
     deps.exec.config.timeout = 42
     deps.exec.config.dryrun_timeout = 99
 
-    await exec_tools.snakemake(run_context(deps))
+    await exec_tools.dry_run(run_context(deps))
 
     assert rec.calls[0]["timeout"] == 99
     assert rec.calls[0]["job"] == "dryrun"
@@ -714,7 +705,8 @@ async def test_run_shell_tripwire_rejects_full_snakemake(
     result = await exec_tools.run_shell(run_context(deps), command)
 
     assert "error" in result
-    assert "snakemake tool" in result["error"]
+    assert "dry_run tool" in result["error"]
+    assert "run_config" in result["error"]
     assert rec.calls == []
 
 

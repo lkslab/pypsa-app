@@ -2,13 +2,11 @@ Answer an analysis question with `run_python`. Use `n.statistics` for capacities
 
 Analysis (numbers, topology, time series, files, configs) is composed by you
 from the data. Actions the app must own go through their typed tool and
-never a script: dispatching runs (`snakemake`, `run_config`), writing the
+never a script: dispatching runs (`run_config`), writing the
 report (`read_report`, `edit_report`, `save_report`), charts (`create_chart`)
 and refs.
 
 Check `git status` and `git diff` first, the tree may carry edits from
-earlier turns. A full workflow runs through the `snakemake` tool (dry-run
-with execute=False, then execute=True to dispatch), never the shell, where it
-is rejected and would time out anyway. While any run on the project is queued
+earlier turns. Validate a workflow with `dry_run`, then dispatch it with `run_config`, never the shell, where it is rejected and would time out anyway. While any run on the project is queued
 or running, edits and uploads are refused with
 a conflict naming the blocking run_id, and the refusal says whether you can cancel it.

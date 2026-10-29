@@ -2,7 +2,7 @@
 
 Each test creates its own uniquely named session and drives it with a
 `!shell`/`!python`/`!dryrun` directive. `tests/helpers/fakellm.py` turns that
-into the matching `run_shell`/`run_python`/`snakemake` tool call and echoes
+into the matching `run_shell`/`run_python`/`dry_run` tool call and echoes
 the executed tool's result dict back as the turn's text, so `tool_result` can
 assert on it directly. Two tests need no VM and pass on both CI shapes,
 three assert on VM isolation and skip under `unsafe-process`.
@@ -77,7 +77,7 @@ def test_dry_run_reports_the_workflow_dag_confined_to_the_workdir(
     project: dict[str, Any],
     local_backend_id: str,
 ) -> None:
-    """`!dryrun` drives `snakemake(execute=False)` once the pixi env is warm.
+    """`!dryrun` drives `dry_run` once the pixi env is warm.
 
     The preceding real run (`submit_run` + `poll_run` to `COMPLETED`, bounded
     by `RUN_TIMEOUT`) installs the project's pixi env from a cold cache, the
@@ -100,7 +100,7 @@ def test_dry_run_reports_the_workflow_dag_confined_to_the_workdir(
     )
     assert turn.status == "complete", turn
     assert len(turn.tool_calls) == 1, turn.tool_calls
-    assert turn.tool_calls[0]["name"] == "snakemake", turn.tool_calls
+    assert turn.tool_calls[0]["name"] == "dry_run", turn.tool_calls
 
     result = tool_result(turn)
     assert result["exit_code"] == 0, result

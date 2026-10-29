@@ -2,7 +2,6 @@
 
 import json
 import logging
-from collections.abc import Mapping
 
 from pydantic_ai import Agent
 from pydantic_ai.messages import (
@@ -15,9 +14,10 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from pypsa_app.backend.agent import model, telemetry
+from pypsa_app.backend.agent import model as model_seam
+from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.agent.tree import TREE
-from pypsa_app.backend.schemas.turn import ModelConfig, role_config
+from pypsa_app.backend.schemas.turn import ModelConfig
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +63,14 @@ def render_transcript(messages: list[ModelMessage]) -> str:
 
 
 async def summarize(
-    roles: Mapping[str, ModelConfig],
+    model: ModelConfig,
     messages: list[ModelMessage],
     *,
     session_id: str,
 ) -> str | None:
     """A hand-off summary of `messages`, None on an empty answer or a failure."""
     try:
-        built = model.build_model(role_config(roles, "chat"))
+        built = model_seam.build_model(model)
         with telemetry.role_span("compaction"):
             result = await compaction_agent.run(
                 render_transcript(messages), model=built

@@ -160,7 +160,7 @@ async def _model(
                     json_args=json.dumps(diagnosis),
                 )
             }
-    elif "dry_run" in names:
+    elif "delegate" not in names:  # the child, since the parent also has dry_run
         if SCRIPT.child == "loop":
             yield {0: DeltaToolCall(name="get_run_status", json_args=STATUS_ARGS)}
         elif returns == 0:
@@ -261,11 +261,7 @@ def _request(workdir: Path) -> TurnInput:
         user_id=USER_ID,
         project_id=PROJECT_ID,
         prompt="why did my run fail",
-        roles={
-            "chat": ModelConfig(
-                model="claude-sonnet-4-5", api_key="k", base_url="http://x/"
-            )
-        },
+        model=ModelConfig(model="claude-sonnet-4-5", api_key="k", base_url="http://x/"),
         exec=EXEC_CONFIG,
         project=ProjectDirInfo(
             project_id=str(PROJECT_ID),

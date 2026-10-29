@@ -6,13 +6,14 @@ from pydantic import ValidationError
 from pypsa_app.backend.schemas.agent import (
     AgentMessageParts,
     AgentMessageResponse,
+    AgentSessionCreate,
+    AgentSessionResponse,
     AgentSessionUpdate,
 )
 from pypsa_app.backend.schemas.turn import (
     ModelConfig,
     ProjectDirInfo,
     SummaryEntry,
-    role_config,
 )
 
 
@@ -109,17 +110,14 @@ def test_project_dir_info_rejects_extras() -> None:
         )
 
 
-def test_agent_session_update_distinguishes_omitted_from_null_instructions() -> None:
-    omitted = AgentSessionUpdate.model_validate({})
-    assert "instructions" not in omitted.model_fields_set
-
-    cleared = AgentSessionUpdate.model_validate({"instructions": None})
-    assert "instructions" in cleared.model_fields_set
-    assert cleared.instructions is None
-
-    set_value = AgentSessionUpdate.model_validate({"instructions": "be terse"})
-    assert "instructions" in set_value.model_fields_set
-    assert set_value.instructions == "be terse"
+def test_agent_session_schemas_carry_no_instructions() -> None:
+    body = AgentSessionCreate.model_validate(
+        {"project_id": "6f1c2a40-0000-4000-8000-000000000001", "instructions": "x"}
+    )
+    assert not hasattr(body, "instructions")
+    assert "instructions" not in AgentSessionCreate.model_fields
+    assert "instructions" not in AgentSessionUpdate.model_fields
+    assert "instructions" not in AgentSessionResponse.model_fields
 
 
 def test_chart_part_roundtrip() -> None:
@@ -186,14 +184,6 @@ def test_agent_message_response_cache_tokens_default_to_null() -> None:
     dumped = response.model_dump(mode="json")
     assert dumped["cache_read_tokens"] is None
     assert dumped["cache_write_tokens"] is None
-
-
-def test_role_config_falls_back_to_chat() -> None:
-    chat = ModelConfig(model="c", base_url="http://c")
-    title = ModelConfig(model="t", base_url="http://t")
-    roles = {"chat": chat, "title": title}
-    assert role_config(roles, "title") is title
-    assert role_config(roles, "subagent:x") is chat
 
 
 def test_a_summary_entry_rejects_extras() -> None:

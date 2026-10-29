@@ -14,13 +14,12 @@ from pypsa_app.backend.api.routes import settings as settings_routes
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import AgentModel
+from pypsa_app.backend.models import AgentModel, RuntimeSetting
 from pypsa_app.backend.services import llm, runtime_settings
 from pypsa_app.backend.services.llm import catalogue
 from pypsa_app.backend.settings import Settings
 from tests.helpers.agent_llm import (
     seed_agent_models,
-    stub_decision_post,
     stub_llm_endpoint,
 )
 from tests.helpers.users import add_user, anonymous, authenticate_as
@@ -77,7 +76,6 @@ SETTINGS_ROUTES = [
     ("GET", "/settings/agent-llm"),
     ("PUT", "/settings/agent-llm"),
     ("POST", "/settings/agent-llm/test"),
-    ("POST", "/settings/agent-llm/decision-test"),
     ("GET", "/settings/agent-models"),
     ("PATCH", "/settings/agent-models"),
 ]
@@ -204,243 +202,28 @@ def test_put_blank_base_url_is_cleared_like_null(local_app: TestClient) -> None:
         assert runtime_settings.get_value(db, runtime_settings.KEY_BASE_URL) is None
 
 
-def test_decision_model_round_trips_set_get_clear(local_app: TestClient) -> None:
-    url = f"{API}/settings/agent-llm"
-    assert local_app.get(url).json()["decision_model"] is None
-
-    res = local_app.put(url, json={"decision_model": "jev-1"})
-    assert res.status_code == 200, res.text
-    assert res.json()["decision_model"] == "jev-1"
-    assert local_app.get(url).json()["decision_model"] == "jev-1"
-    with new_session() as db:
-        assert llm.decision_model(db) == "jev-1"
-
-    res = local_app.put(url, json={"decision_model": None})
-    assert res.json()["decision_model"] is None
-    assert local_app.get(url).json()["decision_model"] is None
-
-    local_app.put(url, json={"decision_model": "jev-1"})
-    local_app.put(url, json={"decision_model": "  "})
-    assert local_app.get(url).json()["decision_model"] is None
-
-
-def test_connection_only_put_leaves_the_decision_model(local_app: TestClient) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(url, json={"decision_model": "jev-1"})
-
-    res = local_app.put(url, json={"api_key": "sk-2"})
-
-    assert res.status_code == 200, res.text
-    assert res.json()["decision_model"] == "jev-1"
-
-
-def test_base_url_change_keeps_the_decision_model(local_app: TestClient) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(url, json={"decision_model": "jev-1"})
-
-    res = local_app.put(url, json={"base_url": "http://new-proxy/v1"})
-
-    assert res.status_code == 200, res.text
-    assert res.json()["decision_model"] == "jev-1"
-
-
-def test_decision_model_set_alongside_a_base_url_change_is_kept(
+def test_llm_settings_returns_exactly_the_connection_fields(
     local_app: TestClient,
 ) -> None:
-    res = local_app.put(
-        f"{API}/settings/agent-llm",
-        json={"base_url": "http://new-proxy/v1", "decision_model": "jev-2"},
-    )
-
-    assert res.status_code == 200, res.text
-    assert res.json()["decision_model"] == "jev-2"
-
-
-# --- decision connection -----------------------------------------------------
-
-
-def test_get_shows_the_default_decision_connection(local_app: TestClient) -> None:
-    body = local_app.get(f"{API}/settings/agent-llm").json()
-
-    assert body["decision_url"] is None
-    assert body["has_decision_api_key"] is False
-
-
-def test_env_defaults_show_through_and_a_saved_value_wins(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        settings_module.settings, "agent_decision_url", "http://env-decide/v1"
-    )
-    monkeypatch.setattr(settings_module.settings, "agent_decision_api_key", "sk-env")
-    url = f"{API}/settings/agent-llm"
-
-    body = local_app.get(url).json()
-    assert body["decision_url"] == "http://env-decide/v1"
-    assert body["has_decision_api_key"] is True
-
-    body = local_app.put(
-        url, json={"decision_url": "http://saved-decide/v1", "decision_api_key": "sk-s"}
-    ).json()
-    assert body["decision_url"] == "http://saved-decide/v1"
     with new_session() as db:
-        assert llm.decision_settings(db) == ("http://saved-decide/v1", True)
-        stored = runtime_settings.get_value(db, runtime_settings.KEY_DECISION_API_KEY)
-        assert stored == "sk-s"
+        assert set(llm.llm_settings(db).model_dump()) == {
+            "base_url",
+            "has_api_key",
+            "configured",
+        }
+    assert set(local_app.get(f"{API}/settings/agent-llm").json()) == {
+        "base_url",
+        "has_api_key",
+        "configured",
+    }
 
 
-def test_put_decision_key_sets_the_flag_and_get_never_leaks_it(
-    local_app: TestClient,
-) -> None:
-    url = f"{API}/settings/agent-llm"
-
-    put_res = local_app.put(url, json={"decision_api_key": "sk-dec-secret"})
-
-    assert put_res.json()["has_decision_api_key"] is True
-    assert "sk-dec-secret" not in put_res.text
-    get_res = local_app.get(url)
-    assert get_res.json()["has_decision_api_key"] is True
-    assert "sk-dec-secret" not in get_res.text
-
-
-@pytest.mark.parametrize("cleared", [None, "  "])
-def test_null_and_blank_decision_url_clear_back_to_env(
-    local_app: TestClient, cleared: str | None
-) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(url, json={"decision_url": "http://saved-decide/v1"})
-
-    res = local_app.put(url, json={"decision_url": cleared})
-
-    assert res.json()["decision_url"] is None
+def test_save_connection_ignores_a_decision_model_key(local_app: TestClient) -> None:
     with new_session() as db:
-        assert runtime_settings.get_value(db, runtime_settings.KEY_DECISION_URL) is None
+        llm.save_connection(db, {"decision_model": "jev-1"})
+        stored = {row.key for row in db.query(RuntimeSetting)}
 
-
-def test_null_decision_key_clears_back_to_env(local_app: TestClient) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(url, json={"decision_api_key": "sk-d"})
-
-    res = local_app.put(url, json={"decision_api_key": None})
-
-    assert res.json()["has_decision_api_key"] is False
-
-
-def test_decision_url_change_clears_the_decision_model(local_app: TestClient) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(url, json={"decision_model": "jev-1"})
-
-    res = local_app.put(url, json={"decision_url": "http://other-decide/v1"})
-
-    assert res.json()["decision_model"] is None
-
-
-def test_clearing_the_decision_url_drops_the_decision_model(
-    local_app: TestClient,
-) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(url, json={"decision_url": "http://d/v1", "decision_model": "jev-1"})
-
-    res = local_app.put(url, json={"decision_url": None})
-
-    assert res.json()["decision_url"] is None
-    assert res.json()["decision_model"] is None
-
-
-def test_decision_url_trailing_slash_change_keeps_the_model(
-    local_app: TestClient,
-) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(url, json={"decision_url": "http://d/v1", "decision_model": "jev-1"})
-
-    res = local_app.put(url, json={"decision_url": "http://d/v1/"})
-
-    assert res.json()["decision_model"] == "jev-1"
-
-
-def test_decision_url_change_carrying_a_model_keeps_that_model(
-    local_app: TestClient,
-) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(url, json={"decision_model": "jev-1"})
-
-    res = local_app.put(
-        url, json={"decision_url": "http://other-decide/v1", "decision_model": "jev-2"}
-    )
-
-    assert res.json()["decision_model"] == "jev-2"
-
-
-def test_decision_key_only_put_leaves_the_model(local_app: TestClient) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(url, json={"decision_model": "jev-1"})
-
-    res = local_app.put(url, json={"decision_api_key": "sk-d"})
-
-    assert res.json()["decision_model"] == "jev-1"
-
-
-def test_resolve_decision_is_none_without_a_model(local_app: TestClient) -> None:
-    with new_session() as db:
-        assert llm.resolve_decision(db) is None
-
-
-def test_resolve_decision_without_a_url_is_chat_kind_on_the_chat_base_url(
-    local_app: TestClient,
-) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(
-        url,
-        json={
-            "base_url": "http://Proxy:8000/v1",
-            "api_key": "sk-chat",
-            "decision_model": "jev-1",
-        },
-    )
-
-    with new_session() as db:
-        assert llm.resolve_decision(db) == llm.DecisionConnection(
-            base_url="http://Proxy:8000/v1",
-            api_key="sk-chat",
-            model="jev-1",
-            kind="chat",
-        )
-
-
-def test_resolve_decision_key_is_own_then_same_host_chat_key_else_none(
-    local_app: TestClient,
-) -> None:
-    url = f"{API}/settings/agent-llm"
-    local_app.put(
-        url,
-        json={
-            "base_url": "http://Proxy:8000/v1",
-            "api_key": "sk-chat",
-            "decision_url": "http://proxy:8000/decide",
-            "decision_model": "jev-1",
-        },
-    )
-    with new_session() as db:
-        resolved = llm.resolve_decision(db)
-        assert resolved == llm.DecisionConnection(
-            base_url="http://proxy:8000/decide",
-            api_key="sk-chat",
-            model="jev-1",
-            kind="decision",
-        )
-        # The inherited chat key is never reported as an own key.
-        assert llm.decision_settings(db) == ("http://proxy:8000/decide", False)
-
-    local_app.put(url, json={"decision_api_key": "sk-own"})
-    with new_session() as db:
-        assert llm.resolve_decision(db).api_key == "sk-own"
-
-    local_app.put(
-        url, json={"decision_api_key": None, "decision_url": "http://elsewhere/d"}
-    )
-    local_app.put(url, json={"decision_model": "jev-1"})
-    with new_session() as db:
-        assert llm.resolve_decision(db).api_key is None
+    assert not any("decision" in key for key in stored)
 
 
 # --- catalogue GET (env-only connection, bootstrap, refresh) ----------------
@@ -812,7 +595,7 @@ def test_a_save_retries_a_refused_bootstrap(
     assert shown["bootstrap_refusal"]["message"] == "no access"
 
     calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "llama3"}]})
-    local_app.put(f"{API}/settings/agent-llm", json={"decision_model": "jev-1"})
+    local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-a"})
 
     assert calls["probes"] == ["llama3"]
     body = local_app.get(f"{API}/settings/agent-models").json()
@@ -1281,9 +1064,7 @@ def test_put_with_a_new_key_still_saves_when_the_reprobe_is_refused(
     assert message == "no access"
 
 
-@pytest.mark.parametrize(
-    "update", [{"api_key": "sk-same"}, {"decision_model": "jev-1"}]
-)
+@pytest.mark.parametrize("update", [{"api_key": "sk-same"}, {}])
 def test_put_without_a_key_change_still_reprobes_the_default(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch, update: dict
 ) -> None:
@@ -1353,235 +1134,3 @@ def test_router_present_in_server_mode() -> None:
     )
 
     assert f"{API}/settings/agent-llm" in set(app.openapi()["paths"])
-
-
-# --- decision connection test ------------------------------------------------
-
-DECISION_TEST_URL = f"{API}/settings/agent-llm/decision-test"
-NOUL_ANSWER = {"answers": {"check": {"type": "noul", "noul": "0.9", "confidence": 0.8}}}
-
-
-def _decision_test(client: TestClient, **body: str | None) -> dict:
-    """Post the test button, naming a Decisions endpoint unless `decision_url` is
-    given."""
-    body.setdefault("decision_url", "http://decide/v1")
-    res = client.post(DECISION_TEST_URL, json=body)
-    assert res.status_code == 200, res.text
-    return res.json()
-
-
-def _save(client: TestClient, **body: str | None) -> None:
-    assert client.put(f"{API}/settings/agent-llm", json=body).status_code == 200
-
-
-def test_decision_test_ok_posts_the_given_url_model_and_key(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls = stub_decision_post(monkeypatch, NOUL_ANSWER)
-
-    body = _decision_test(
-        local_app,
-        decision_url="http://decide/v1",
-        decision_api_key="sk-d",
-        decision_model="jev-1",
-    )
-
-    assert body == {"outcome": "ok", "status_code": None, "message": None}
-    assert calls["url"] == "http://decide/v1"
-    assert calls["auth"] == "Bearer sk-d"
-    assert calls["body"] == {
-        "model": "jev-1",
-        "state": "Connection test.",
-        "questions": {
-            "check": {"type": "noul", "instructions": "Is this a connection test?"}
-        },
-    }
-
-
-def test_decision_test_without_a_url_sends_one_chat_completion_for_the_model(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _save(local_app, base_url="http://proxy/v1", api_key="sk-chat")
-    calls = stub_llm_endpoint(monkeypatch, {"data": []})
-
-    body = _decision_test(local_app, decision_url=None, decision_model="jev-1")
-
-    assert body == {"outcome": "ok", "status_code": None, "message": None}
-    assert calls["probes"] == ["jev-1"]
-    assert calls["auth"] == ["Bearer sk-chat"]
-
-
-def test_decision_test_without_a_url_key_rejected_on_401(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _save(local_app, base_url="http://proxy/v1", api_key="sk-chat")
-    stub_llm_endpoint(
-        monkeypatch,
-        {"data": []},
-        {"jev-1": '{"error": {"message": "bad key sk-chat"}}'},
-        probe_status=401,
-    )
-
-    body = _decision_test(local_app, decision_url=None, decision_model="jev-1")
-
-    assert body["outcome"] == "key_rejected"
-    assert body["status_code"] == 401
-    assert "sk-chat" not in body["message"]
-
-
-def test_decision_test_without_a_url_unreachable_on_transport_error(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub_llm_endpoint(monkeypatch, None)
-
-    body = _decision_test(local_app, decision_url=None, decision_model="jev-1")
-
-    assert body["outcome"] == "unreachable"
-    assert body["status_code"] is None
-
-
-def test_decision_test_blank_fields_use_the_saved_values(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _save(
-        local_app,
-        decision_url="http://saved/v1",
-        decision_api_key="sk-saved",
-        decision_model="jev-1",
-    )
-    calls = stub_decision_post(monkeypatch, NOUL_ANSWER)
-
-    body = _decision_test(local_app, decision_url=" ", decision_api_key="")
-
-    assert body["outcome"] == "ok"
-    assert calls["url"] == "http://saved/v1"
-    assert calls["auth"] == "Bearer sk-saved"
-    assert calls["body"]["model"] == "jev-1"
-
-
-def test_decision_test_sends_the_chat_key_to_the_chat_host(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _save(
-        local_app,
-        base_url="http://proxy/v1",
-        api_key="sk-chat",
-        decision_model="jev-1",
-    )
-    calls = stub_decision_post(monkeypatch, NOUL_ANSWER)
-
-    _decision_test(local_app, decision_url="http://proxy/decide")
-
-    assert calls["auth"] == "Bearer sk-chat"
-
-
-def test_decision_test_sends_no_key_to_another_host(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _save(
-        local_app,
-        base_url="http://proxy/v1",
-        api_key="sk-chat",
-        decision_model="jev-1",
-    )
-    calls = stub_decision_post(monkeypatch, NOUL_ANSWER)
-
-    _decision_test(local_app, decision_url="http://elsewhere/decide")
-
-    assert calls["auth"] is None
-
-
-def test_decision_test_key_rejected_on_401(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub_decision_post(monkeypatch, {"error": {"message": "bad key"}}, status=401)
-
-    body = _decision_test(local_app, decision_model="jev-1")
-
-    assert body["outcome"] == "key_rejected"
-    assert body["status_code"] == 401
-
-
-def test_decision_test_unreachable_carries_the_provider_sentence(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub_decision_post(
-        monkeypatch, {"error": {"message": "model exploded"}}, status=500
-    )
-
-    body = _decision_test(local_app, decision_model="jev-1")
-
-    assert body["outcome"] == "unreachable"
-    assert body["status_code"] == 500
-    assert body["message"] == "model exploded"
-
-
-def test_decision_test_unreachable_on_transport_error(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub_decision_post(monkeypatch, None)
-
-    body = _decision_test(local_app, decision_model="jev-1")
-
-    assert body["outcome"] == "unreachable"
-    assert body["status_code"] is None
-    assert body["message"] == "ConnectError"
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"ok": True},
-        {"answers": {"check": {"type": "noul", "noul": "high", "confidence": 1}}},
-        {"answers": {"check": {"type": "text", "noul": 1, "confidence": 1}}},
-        {"answers": {"check": {"type": "noul", "noul": 1}}},
-        {"answers": {"check": {"type": "noul", "noul": 10**400, "confidence": 1}}},
-    ],
-)
-def test_decision_test_unparseable_on_a_body_without_a_noul_answer(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch, payload: dict
-) -> None:
-    stub_decision_post(monkeypatch, payload)
-
-    body = _decision_test(local_app, decision_model="jev-1")
-
-    assert body["outcome"] == "unparseable"
-    assert body["message"] == "The endpoint did not return a decision answer"
-
-
-def test_decision_test_unparseable_on_a_non_json_2xx_body(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub_decision_post(monkeypatch, {}, raw_body="<html>not json</html>")
-
-    body = _decision_test(local_app, decision_model="jev-1")
-
-    assert body["outcome"] == "unparseable"
-    assert body["message"] == "The endpoint did not return a decision answer"
-
-
-def test_decision_test_without_a_model_is_unprocessable(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls = stub_decision_post(monkeypatch, NOUL_ANSWER)
-
-    res = local_app.post(DECISION_TEST_URL, json={})
-
-    assert res.status_code == 422
-    assert "decision model" in res.text
-    assert calls["url"] is None
-
-
-def test_decision_test_redacts_an_echoed_key(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub_decision_post(
-        monkeypatch, {"error": {"message": "bad key sk-secret-1"}}, status=500
-    )
-
-    body = _decision_test(
-        local_app, decision_api_key="sk-secret-1", decision_model="jev-1"
-    )
-
-    assert "sk-secret-1" not in body["message"]
-    assert "***" in body["message"]

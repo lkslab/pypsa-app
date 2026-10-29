@@ -5,8 +5,6 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from pydantic_ai.models import Model
-
 from pypsa_app.backend.agent.events import (
     MAX_CONCURRENT_DELEGATIONS,
     TREE_REQUEST_BUDGET,
@@ -44,14 +42,12 @@ class TurnDeps:
     session_id: uuid.UUID
     message_id: uuid.UUID
     project: ProjectDirInfo
+    model: ModelConfig
     exec: Exec | None = None
-    instructions: str | None = None
     skills: set[str] = field(default_factory=set)
     # The subset of `skills` the user invoked, read only by the catalog.
     invoked_skills: frozenset[str] = frozenset()
     knowledge: KnowledgeConfig | None = None
-    model: Model | None = None
-    roles: dict[str, ModelConfig] = field(default_factory=dict)
     monitors: MonitorContext | None = None
     backends: list[BackendInfo] = field(default_factory=list)
     local_mode: bool = False
