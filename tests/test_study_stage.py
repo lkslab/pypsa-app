@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.instructions import project_instructions
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -30,6 +30,7 @@ from pypsa_app.backend.services.study.edit import check_study
 from pypsa_app.backend.services.study.stage import session_stage, study_stage
 from tests.helpers.agent import (
     bare_deps,
+    instructions_text,
     local_exec,
     run_context,
     tool_names,
@@ -234,7 +235,7 @@ async def test_a_study_session_walks_through_its_stages(db: Session) -> None:
             skills=set(request.skills),
         )
         names = await tool_names(deps)
-        text = project_instructions(run_context(deps))
+        text = await instructions_text(deps)
         return str(request.project.stage), names, text
 
     stage, names, text = await next_turn()

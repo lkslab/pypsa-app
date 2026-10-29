@@ -14,7 +14,6 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.diagnostician import Diagnosis
 from pypsa_app.backend.agent.events import TurnEvent
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
@@ -24,6 +23,7 @@ from pypsa_app.backend.agent.subagents import (
     SubagentDeps,
     delegate,
 )
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.models import (
     AgentSession,
     Project,

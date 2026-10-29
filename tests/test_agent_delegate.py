@@ -15,7 +15,6 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.agent import effects
-from pypsa_app.backend.agent.context import load_tree
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.events import TurnEvent
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
@@ -28,6 +27,7 @@ from pypsa_app.backend.agent.subagents import (
     define,
     run_subagent,
 )
+from pypsa_app.backend.agent.tree import load_tree
 from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.schemas.turn_events import (

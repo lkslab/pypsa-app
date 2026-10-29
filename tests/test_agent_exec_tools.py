@@ -12,6 +12,7 @@ from pypsa_app.backend import boot
 from pypsa_app.backend.agent import calls, exec_tools
 from pypsa_app.backend.agent.calls import workflow_not_ready
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import Project, ProjectRole, RunStatus
 from pypsa_app.backend.schemas.turn import (
@@ -791,3 +792,16 @@ async def test_idle_writes_go_through(deps: TurnDeps) -> None:
 
     assert result["bytes_written"] == 3
     assert (_project_path(deps) / "a.txt").read_text() == "new"
+
+
+@pytest.mark.parametrize(
+    "pin", ["run_python", "n.statistics", "clone_workflow", "git status"]
+)
+def test_exec_family_text_teaches(pin: str) -> None:
+    assert pin in TREE.family("exec")
+
+
+def test_exec_off_text_says_analysis_needs_code_execution() -> None:
+    off = TREE.family_off("exec")
+    assert off is not None
+    assert "analysis needs code execution" in off.lower()

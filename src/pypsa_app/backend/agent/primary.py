@@ -1,6 +1,7 @@
 """The assistant agent: the tool families, each behind its own `available` gate.
 
-Every family module exports `toolset` and `available`, and `FAMILIES` lists them.
+Every family module exports `toolset`, `available` and `instructions`, and
+`FAMILIES` lists them.
 """
 
 from collections.abc import Callable
@@ -26,14 +27,23 @@ from pypsa_app.backend.agent import (
 from pypsa_app.backend.agent import (
     diagnostician as _diagnostician,  # noqa: F401 registers the subagent
 )
-from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import Gate, TurnDeps
-from pypsa_app.backend.agent.instructions import INSTRUCTIONS
+from pypsa_app.backend.agent.instructions import (
+    backends_instructions,
+    halt_instructions,
+    monitor_instructions,
+    primary_instructions,
+    project_instructions,
+    session_instructions,
+    skill_instructions,
+    study_instructions,
+)
 from pypsa_app.backend.agent.subagents import (
     DELEGATING_TOOL_NAMES,
     REGISTRY,
     verify_registry,
 )
+from pypsa_app.backend.agent.tree import TREE
 
 # Per-turn ceiling on tool calls, wired into UsageLimits by loop.py.
 TOOL_CALL_BUDGET = 25
@@ -65,8 +75,36 @@ def _check_tool_names_are_unique() -> None:
             seen[name] = family.toolset.id
 
 
+def _check_family_texts() -> None:
+    """Every family has a text file and every text file a family."""
+    ids = {f.toolset.id for f in FAMILIES}
+    if ids == TREE.family_ids:
+        return
+    msg = (
+        "the families differ from the context tree's families/: "
+        f"families without a file {sorted(ids - TREE.family_ids)}, "
+        f"files without a family {sorted(TREE.family_ids - ids)}"
+    )
+    raise RuntimeError(msg)
+
+
 _check_tool_names_are_unique()
+_check_family_texts()
 verify_registry(TREE, REGISTRY, DELEGATING_TOOL_NAMES)
+
+# Stable parts first so the prompt prefix caches: the primary text and each
+# family's text, then what varies by session and turn.
+INSTRUCTIONS: list[Callable[[RunContext[TurnDeps]], str | None]] = [
+    primary_instructions,
+    *(f.instructions for f in FAMILIES),
+    skill_instructions,
+    session_instructions,
+    project_instructions,
+    study_instructions,
+    backends_instructions,
+    monitor_instructions,
+    halt_instructions,
+]
 
 
 def gate(

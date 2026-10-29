@@ -1,3 +1,0 @@
-Earlier summary:
-
-$summary

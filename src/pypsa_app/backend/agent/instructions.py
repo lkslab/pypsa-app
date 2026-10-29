@@ -1,29 +1,19 @@
-"""The assistant's instruction composers, in the order `INSTRUCTIONS` joins them."""
+"""The assistant's instruction composers; `primary.INSTRUCTIONS` fixes their order."""
 
-from collections.abc import Callable
 from pathlib import Path
 
 from pydantic_ai import RunContext
 
 from pypsa_app.backend.agent import study_tools
-from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.turn import BackendInfo
 
 
-def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """The primary's root prose and body, then the skill catalog.
-
-    Every skill is listed on every request, so the prefix stays stable.
-    """
-    invoked = ctx.deps.invoked_skills
-    lines = [TREE.render("skill-catalog")]
-    lines += [
-        f"- {skill.name}{' [invoked by the user]' if skill.name in invoked else ''}: "
-        f"{skill.description}"
-        for skill in TREE.skills
-    ]
-    return f"{TREE.prompt(TREE.default)}\n" + "\n".join(lines)
+def primary_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """The primary text."""
+    del ctx
+    return TREE.primary
 
 
 def _backends_notice(backends: list[BackendInfo]) -> str:
@@ -41,10 +31,7 @@ def _backends_notice(backends: list[BackendInfo]) -> str:
 
 
 def project_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """Tell the model about the session's project working tree.
-
-    Workflow lines need an exec config, the backends list needs a choice.
-    """
+    """Tell the model about the session's project working tree."""
     deps = ctx.deps
     root = Path(deps.project.workdir)
     workflow = deps.project.workflow_url
@@ -59,19 +46,26 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     text = f"{project_context} {empty_clause}"
     if model is not None and not deps.project.profiled:
         text = f"{text}\n\n{TREE.render('unprofiled', model=model)}"
-    if study_tools.available(deps) and deps.project.stage is not None:
-        text = f"{text}\n\n{TREE.render('study-stage', stage=deps.project.stage)}"
-        if deps.project.specs_block is not None:
-            specs = TREE.render("study-specs", specs=deps.project.specs_block)
-            text = f"{text}\n\n{specs}"
-    if len(deps.backends) > 1:
-        text = f"{text}\n\n{_backends_notice(deps.backends)}"
-    chart_guide = TREE.render("chart-guide")
-    if deps.exec is None:
-        return f"{text}\n\n{TREE.render('exec-disabled')}\n\n{chart_guide}"
-    analysis_notice = TREE.render("analysis-exec")
-    workflow_notice = TREE.render("exec-workflow")
-    return f"{text}\n\n{analysis_notice}\n\n{workflow_notice}\n\n{chart_guide}"
+    return text
+
+
+def study_instructions(ctx: RunContext[TurnDeps]) -> str | None:
+    """The study stage line, then the specs, while the study tools are on."""
+    deps = ctx.deps
+    if not study_tools.available(deps) or deps.project.stage is None:
+        return None
+    text = TREE.render("study-stage", stage=deps.project.stage)
+    if deps.project.specs_block is not None:
+        specs = TREE.render("study-specs", specs=deps.project.specs_block)
+        text = f"{text}\n\n{specs}"
+    return text
+
+
+def backends_instructions(ctx: RunContext[TurnDeps]) -> str | None:
+    """The backends notice, when the user has more than one backend."""
+    if len(ctx.deps.backends) <= 1:
+        return None
+    return _backends_notice(ctx.deps.backends)
 
 
 def skill_instructions(ctx: RunContext[TurnDeps]) -> str:
@@ -88,39 +82,27 @@ def session_instructions(ctx: RunContext[TurnDeps]) -> str:
     return ctx.deps.instructions or ""
 
 
-def monitor_notice(deps: TurnDeps) -> str:
-    """Tell the model what it is watching and what settled since its last turn.
-
-    Once a tool has halted the turn, appends the halt notice. Takes `TurnDeps`
-    directly so a caller holding only the deps needs no `RunContext`.
-    """
-    monitors = deps.monitors
+def monitor_instructions(ctx: RunContext[TurnDeps]) -> str | None:
+    """Tell the model what it is watching and what settled since its last turn."""
+    monitors = ctx.deps.monitors
+    if monitors is None:
+        return None
     lines: list[str] = []
-    if monitors is not None and (monitors.armed or monitors.notes):
-        if monitors.armed:
-            lines.append(TREE.render("armed-monitors"))
-            lines += [
-                f"- {m.kind} {m.name}, id {m.subject_id}, monitor {m.id}, "
-                f"armed {m.started_at}, deadline {m.deadline or 'none'}"
-                for m in monitors.armed
-            ]
-        if monitors.notes:
-            lines.append(TREE.render("since-last-turn"))
-            lines += [f"- {note}" for note in monitors.notes]
-    if deps.halt is not None:
-        lines.append(TREE.render("halt", reason=deps.halt))
-    return "\n".join(lines)
+    if monitors.armed:
+        lines.append(TREE.render("armed-monitors"))
+        lines += [
+            f"- {m.kind} {m.name}, id {m.subject_id}, monitor {m.id}, "
+            f"armed {m.started_at}, deadline {m.deadline or 'none'}"
+            for m in monitors.armed
+        ]
+    if monitors.notes:
+        lines.append(TREE.render("since-last-turn"))
+        lines += [f"- {note}" for note in monitors.notes]
+    return "\n".join(lines) or None
 
 
-def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """The instructions wiring for `monitor_notice`, see it for the wording."""
-    return monitor_notice(ctx.deps)
-
-
-INSTRUCTIONS: list[Callable[[RunContext[TurnDeps]], str]] = [
-    agent_instructions,
-    project_instructions,
-    skill_instructions,
-    session_instructions,
-    monitor_instructions,
-]
+def halt_instructions(ctx: RunContext[TurnDeps]) -> str | None:
+    """The halt notice, once a tool has halted the turn."""
+    if ctx.deps.halt is None:
+        return None
+    return TREE.render("halt", reason=ctx.deps.halt)

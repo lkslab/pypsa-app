@@ -16,7 +16,7 @@ from pydantic_ai.messages import (
 )
 
 from pypsa_app.backend.agent import model, telemetry
-from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.turn import ModelConfig, role_config
 
 logger = logging.getLogger(__name__)

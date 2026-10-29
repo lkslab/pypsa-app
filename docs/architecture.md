@@ -156,14 +156,14 @@ The assistant loop for pypsa-app.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
 - `charts_tools.py`: The charts family: chart source discovery and chart creation, no exec needed.
 - `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
-- `context.py`: Loader for the assistant's context tree, the markdown source of every instruction.
 - `decide.py`: Yes/no decisions over a state, one transport per `request.model.kind`.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `effects.py`: Tool effects declared at registration, read back from tool metadata.
 - `events.py`: The turn event union and the node streamer that produces it.
 - `exec_tools.py`: The exec family: code and file tools in the project directory, plus `snakemake`.
-- `instructions.py`: The assistant's instruction composers, in the order `INSTRUCTIONS` joins them.
+- `family.py`: The shared builder of a family's `instructions` callable.
+- `instructions.py`: The assistant's instruction composers; `primary.INSTRUCTIONS` fixes their order.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base, one card per call.
 - `loop.py`: Translate one PydanticAI run into typed wire events and sink signals.
 - `model.py`: Build a PydanticAI model from the per-turn config, over the OpenAI chat completions protocol.
@@ -179,6 +179,7 @@ The assistant loop for pypsa-app.
 - `subagents.py`: The subagents family: definitions, the registry, `delegate` and the boot check.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
+- `tree.py`: Loader for the instruction tree, the markdown source of every instruction.
 - `turn_job.py`: The worker's `turn` runner: claim the message row, run the turn, persist it.
 
 ### src/pypsa_app/backend/api

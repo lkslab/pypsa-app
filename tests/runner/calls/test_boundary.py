@@ -1,4 +1,4 @@
-"""The per-call executor seam, checked over the source tree and the agent context.
+"""The per-call executor seam, checked over the source tree and the agent's text tree.
 
 The acceptance greps as `ast` and text asserts, each failure naming `file:line`.
 """

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, overload
 
 from pydantic_ai import RunContext
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 from sqlalchemy import select
@@ -191,6 +194,15 @@ def deps_for(
     )
 
 
+# A bare identifier or a call on one, so file names, anchors and markdown never match.
+_TOOL_MENTION_RE = re.compile(r"`([a-z_][a-z0-9_]*)(?:\([^`]*\))?`")
+
+
+def backticked_tool_mentions(text: str) -> set[str]:
+    """The backticked identifiers in ``text`` that could name a tool."""
+    return set(_TOOL_MENTION_RE.findall(text))
+
+
 async def tool_names(deps: TurnDeps) -> set[str]:
     """The names of the tools the model saw for this turn's dependencies."""
     model = TestModel(call_tools=[], custom_output_text="ok")
@@ -206,6 +218,20 @@ async def tool_description(deps: TurnDeps, name: str) -> str:
         t for t in model.last_model_request_parameters.function_tools if t.name == name
     ]
     return tool.description or ""
+
+
+async def instructions_text(deps: TurnDeps) -> str:
+    """The system message the model saw for this turn's dependencies."""
+    seen: list[str] = []
+
+    def capture(messages: list[Any], info: AgentInfo) -> ModelResponse:
+        request = messages[-1]
+        assert isinstance(request, ModelRequest)
+        seen.append(request.instructions or "")
+        return ModelResponse(parts=[TextPart("ok")])
+
+    await primary.agent.run("hi", deps=deps, model=FunctionModel(capture))
+    return seen[-1]
 
 
 def run_context(deps: TurnDeps) -> RunContext[TurnDeps]:

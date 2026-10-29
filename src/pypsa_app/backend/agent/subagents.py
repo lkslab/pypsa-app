@@ -25,10 +25,10 @@ from pydantic_ai.toolsets import (
 )
 from pydantic_ai.usage import RunUsage, UsageLimits
 
-from pypsa_app.backend.agent import effects, model, telemetry
-from pypsa_app.backend.agent.context import TREE, ContextError, ContextTree
+from pypsa_app.backend.agent import effects, family, model, telemetry
 from pypsa_app.backend.agent.deps import Gate, TurnDeps
 from pypsa_app.backend.agent.events import Tag, TreeBudgetExceeded, stream_nodes
+from pypsa_app.backend.agent.tree import TREE, Tree, TreeError
 from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
 
@@ -72,7 +72,7 @@ class Delegated[OutputT]:
 
 
 @dataclass(frozen=True)
-class SubagentSpec[OutputT]:
+class RegisteredSubagent[OutputT]:
     """One registered subagent: its tree config plus its built agent."""
 
     name: str
@@ -91,21 +91,21 @@ class SubagentSpec[OutputT]:
         return all(gate(deps) for gate in self.requires)
 
 
-REGISTRY: dict[str, SubagentSpec[Any]] = {}
+REGISTRY: dict[str, RegisteredSubagent[Any]] = {}
 
 # Names of tools that start a delegation; no subagent toolset may hold one.
 DELEGATING_TOOL_NAMES = frozenset({"delegate"})
 
 
 def define[OutputT](
-    tree: ContextTree,
+    tree: Tree,
     name: str,
     *,
     output_type: OutputSpec[OutputT],
     toolsets: Sequence[AbstractToolset[SubagentDeps]],
     requires: Sequence[Gate] = (),
-) -> SubagentSpec[OutputT]:
-    """Build the spec for the tree's subagent `name`, `ContextError` if absent."""
+) -> RegisteredSubagent[OutputT]:
+    """Build the spec for the tree's subagent `name`, `TreeError` if absent."""
     config = tree.subagent(name)
     gates = tuple(requires)
 
@@ -124,7 +124,7 @@ def define[OutputT](
             toolsets=[toolset.filtered(gated) for toolset in held],
         )
 
-    return SubagentSpec(
+    return RegisteredSubagent(
         name=name,
         description=config.description,
         instructions=config.body,
@@ -136,7 +136,7 @@ def define[OutputT](
     )
 
 
-def register(spec: SubagentSpec[Any]) -> None:
+def register(spec: RegisteredSubagent[Any]) -> None:
     """Add `spec` to `REGISTRY`. Raises `ValueError` on a duplicate name."""
     if spec.name in REGISTRY:
         msg = f"subagent {spec.name!r} is already registered"
@@ -163,7 +163,7 @@ def _child_model(role: ModelConfig | None, parent: AbstractModel) -> Model:
 
 
 async def run_subagent[OutputT](
-    spec: SubagentSpec[OutputT],
+    spec: RegisteredSubagent[OutputT],
     brief: str,
     ctx: RunContext[TurnDeps],
 ) -> Delegated[OutputT] | DelegationFailure:
@@ -262,7 +262,7 @@ async def run_subagent[OutputT](
 def toolset_tool_names(toolset: AbstractToolset[Any]) -> set[str]:
     """Every tool name a `FunctionToolset`, possibly wrapped or combined, holds.
 
-    Raises `ContextError` for any other toolset type, so the depth check is
+    Raises `TreeError` for any other toolset type, so the depth check is
     never silently blind.
     """
     if isinstance(toolset, FunctionToolset):
@@ -272,34 +272,34 @@ def toolset_tool_names(toolset: AbstractToolset[Any]) -> set[str]:
     if isinstance(toolset, CombinedToolset):
         return set().union(*(toolset_tool_names(t) for t in toolset.toolsets))
     msg = f"cannot enumerate the tools of a {type(toolset).__name__}"
-    raise ContextError(msg)
+    raise TreeError(msg)
 
 
 def verify_registry(
-    tree: ContextTree,
-    registry: Mapping[str, SubagentSpec[Any]],
+    tree: Tree,
+    registry: Mapping[str, RegisteredSubagent[Any]],
     delegating: Collection[str],
 ) -> None:
     """Check the tree's subagents and `registry` agree, and depth stays one.
 
-    Raises `ContextError` when a subagent config has no registered spec, a spec
+    Raises `TreeError` when a subagent config has no registered spec, a spec
     has no config, or a spec's toolset holds a tool named in `delegating`.
     """
     in_tree = {spec.name for spec in tree.subagents()}
     in_registry = set(registry)
     if unregistered := sorted(in_tree - in_registry):
         msg = f"subagent config(s) with no registered spec: {unregistered}"
-        raise ContextError(msg)
+        raise TreeError(msg)
     if unconfigured := sorted(in_registry - in_tree):
         msg = f"registered subagent(s) with no context-tree config: {unconfigured}"
-        raise ContextError(msg)
+        raise TreeError(msg)
     for name, spec in registry.items():
         held: set[str] = set()
         for toolset in spec.agent.toolsets:
             held |= toolset_tool_names(toolset)
         if clash := sorted(held & set(delegating)):
             msg = f"subagent {name!r} holds delegating tool(s) {clash}"
-            raise ContextError(msg)
+            raise TreeError(msg)
 
 
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="subagents")
@@ -308,6 +308,9 @@ toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="subagents")
 def available(deps: TurnDeps) -> bool:
     """`delegate` shows only while some registered subagent is available."""
     return any(spec.available(deps) for spec in REGISTRY.values())
+
+
+instructions = family.instructions(toolset, available)
 
 
 _DELEGATE_DESCRIPTION = (

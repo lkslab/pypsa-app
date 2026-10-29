@@ -11,7 +11,7 @@ from typing import Any
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import calls, effects
+from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.deps import Exec, TurnDeps
 from pypsa_app.backend.agent.runs_tools import dispatch_run
@@ -32,6 +32,9 @@ toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="exec")
 def available(deps: TurnDeps) -> bool:
     """The exec tools show only on a turn with code execution."""
     return deps.exec is not None
+
+
+instructions = family.instructions(toolset, available)
 
 
 async def _require_project_dir(deps: TurnDeps) -> tuple[Exec, Path]:
