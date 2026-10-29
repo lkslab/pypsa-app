@@ -13,8 +13,8 @@ from pydantic_ai.usage import RunUsage
 from sqlalchemy import select
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.agent import tools
-from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent import primary
+from pypsa_app.backend.agent.deps import Exec, TurnDeps
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -28,6 +28,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
 )
 from pypsa_app.backend.schemas.agent import ToolCallPart
+from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import ModelConfig, MonitorContext, ProjectDirInfo
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.resume import monitor_context
@@ -116,16 +117,49 @@ def tool_calls(events: Sequence[object]) -> list[ToolCallPart]:
     return [e.part for e in of(events, NewPart) if isinstance(e.part, ToolCallPart)]
 
 
-def local_executor() -> Executor:
-    """A local executor, for deps whose tools only need one to be shown."""
-    return LocalExecutor("pixi", WorkdirLocks())
+EXEC_CONFIG = ExecConfig(
+    python="python3",
+    timeout=30,
+    output_cap=4096,
+    default_repo_url="http://repo",
+    dryrun_timeout=300,
+    report_run_timeout=600,
+)
+
+
+# the tools that need code execution, `delegate` included
+EXEC_TOOLS = {
+    "run_python",
+    "run_shell",
+    "read_file",
+    "write_file",
+    "edit_file",
+    "snakemake",
+    "delegate",
+}
+
+
+def local_exec(
+    config: ExecConfig = EXEC_CONFIG,
+    *,
+    executor: Executor | None = None,
+    envs: EnvSurface | None = None,
+) -> Exec:
+    """An `Exec` over a local executor and disabled envs unless given."""
+    return Exec(
+        config=config,
+        executor=executor or LocalExecutor("pixi", WorkdirLocks()),
+        envs=envs or DisabledEnvs(),
+    )
 
 
 def bare_deps(**fields: Any) -> TurnDeps:
     """`TurnDeps` over made-up ids, for a tool or prompt that reaches no service."""
+    project_id = fields.pop("project_id", uuid.uuid4())
+    fields.setdefault("project", ProjectDirInfo(project_id=str(project_id), workdir=""))
     return TurnDeps(
         user_id=uuid.uuid4(),
-        project_id=uuid.uuid4(),
+        project_id=project_id,
         session_id=uuid.uuid4(),
         message_id=uuid.uuid4(),
         **fields,
@@ -145,6 +179,9 @@ def deps_for(
     user = user or add_user(db)
     project_row = project_row or add_project(db, user)
     session = session or add_session(db, user, project_row)
+    fields.setdefault(
+        "project", ProjectDirInfo(project_id=str(project_row.id), workdir="")
+    )
     return TurnDeps(
         user_id=user.id,
         project_id=project_row.id,
@@ -157,14 +194,14 @@ def deps_for(
 async def tool_names(deps: TurnDeps) -> set[str]:
     """The names of the tools the model saw for this turn's dependencies."""
     model = TestModel(call_tools=[], custom_output_text="ok")
-    await tools.agent.run("hi", deps=deps, model=model)
+    await primary.agent.run("hi", deps=deps, model=model)
     return {t.name for t in model.last_model_request_parameters.function_tools}
 
 
 async def tool_description(deps: TurnDeps, name: str) -> str:
     """The description the model saw for tool `name` on this turn."""
     model = TestModel(call_tools=[], custom_output_text="ok")
-    await tools.agent.run("hi", deps=deps, model=model)
+    await primary.agent.run("hi", deps=deps, model=model)
     (tool,) = [
         t for t in model.last_model_request_parameters.function_tools if t.name == name
     ]
@@ -172,7 +209,7 @@ async def tool_description(deps: TurnDeps, name: str) -> str:
 
 
 def run_context(deps: TurnDeps) -> RunContext[TurnDeps]:
-    """A minimal RunContext for calling an `@agent.instructions` function directly."""
+    """The one factory for a `RunContext` to await a tool or instruction through."""
     return RunContext(deps=deps, model=TestModel(), usage=RunUsage())
 
 

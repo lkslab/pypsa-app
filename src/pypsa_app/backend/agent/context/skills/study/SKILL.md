@@ -1,7 +1,6 @@
 ---
 name: study
 description: "The guided study of the user's own case: a structured interview that scopes their energy question into a runnable PyPSA study. Load it only once the user has confirmed they want their case modelled, never on your own initiative."
-allowed-tools: [study]
 ---
 A project session runs as a structured interview. What you learn lands in
 the study's specs, one typed key per agreement, {value, why}, settled with

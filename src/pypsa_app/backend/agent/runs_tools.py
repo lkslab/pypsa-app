@@ -1,77 +1,252 @@
-"""The `runs` toolset: `add_backend`, which registers a cluster from an ssh alias.
+"""The runs family: dispatching, watching, cancelling and cloning, no exec needed.
 
-It shows up only in local mode.
+`exec_tools.snakemake_impl` imports `dispatch_run` from here, never the reverse.
 """
 
-from typing import Any
+from datetime import UTC, datetime
+from typing import Annotated, Any
 
+from pydantic import Field
 from pydantic_ai import RunContext
-from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.agent import calls, effects
-from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.services.access.policy import Access
-from pypsa_app.backend.services.agent.backends import add_backend as register_backend
-from pypsa_app.backend.services.agent.results import AgentBackendCreatedResponse
+from pypsa_app.backend.agent.calls import CallError, CallRefusal
+from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
+from pypsa_app.backend.errors import ErrorCode
+from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
+from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
 
-runs_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
-
-
-async def _local_mode_only(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide `add_backend` unless the turn runs in local mode."""
-    return tool_def if ctx.deps.local_mode else None
+toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="runs")
 
 
-async def add_backend_impl(
+def available(deps: TurnDeps) -> bool:
+    """The run tools show on every turn."""
+    del deps
+    return True
+
+
+async def dispatch_run(
     deps: TurnDeps,
-    alias: str,
-    name: str | None = None,
-    remote_root: str | None = None,
+    configfile: str | None,
+    targets: list[str] | None = None,
+    extra_args: list[str] | None = None,
+    backend: str | None = None,
 ) -> dict[str, Any]:
-    """Register `alias` as a backend of the app."""
-
-    async def register(db: Session, access: Access) -> AgentBackendCreatedResponse:
-        added = await register_backend(
-            db,
-            access,
-            alias=alias,
-            name=name,
-            remote_root=remote_root,
+    """Dispatch a run in the session's project and halt on the monitor it arms."""
+    try:
+        created = await calls.acall(
+            deps,
+            lambda db, access: turn_actions.start_session_run(
+                db,
+                access,
+                calls.session_of(db, deps),
+                configfile=configfile or "",
+                targets=targets,
+                snakemake_args=extra_args,
+                pull=None,
+                backend=backend,
+            ),
+            action="run",
         )
-        return AgentBackendCreatedResponse(
-            name=added.name,
-            entry=added.entry,
-            profile_found=added.profile_found,
-            profile_hint=added.profile_hint,
-        )
-
-    return await calls.result(deps, calls.acall(deps, register, action="add_backend"))
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    body = created.model_dump(mode="json")
+    halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
+    return body
 
 
-@effects.tool(runs_toolset, touches=frozenset(), prepare=_local_mode_only)
-async def add_backend(
-    ctx: RunContext[TurnDeps],
-    alias: str,
-    name: str | None = None,
-    remote_root: str | None = None,
+# A run past one of these never moves again.
+_TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
+
+
+async def get_run_status_impl(
+    deps: TurnDeps,
+    run_id: str,
+    *,
+    log_lines: int = 0,
+    passive: bool = False,
 ) -> dict[str, Any]:
-    """Register a Slurm cluster as a run backend from its ssh alias.
+    """Fetch a dispatched run's status from the app's records.
 
-    `alias` must already work as `ssh <alias>` from this machine, with the
-    user's own ssh config, key or agent. The app probes ssh and `sinfo`,
-    appends the entry to backends.yaml and makes the backend runnable at
-    once by `name`, which defaults to the alias.
-
-    Before calling, ask whether the cluster home is quota-limited. When it is,
-    pass `remote_root` as a scratch path (absolute or `~/`-rooted); otherwise
-    leave it unset. On `{"error": ...}` nothing was written: relay the message,
-    and when it mentions host key verification tell the user to run
-    `ssh <alias>` once by hand, then retry. When `profile_found` is false,
-    show `profile_hint` verbatim as the starter Snakemake profile to create on
-    the cluster before the first run; when true, say the profile was found.
+    A non-terminal status on a monitored run gets one free read per turn, then
+    halts the turn. `passive` (a subagent's read) never halts.
     """
-    return await add_backend_impl(ctx.deps, alias, name, remote_root)
+    try:
+        view = await calls.call(
+            deps,
+            lambda db, access: turn_actions.session_run_view(
+                db,
+                access,
+                calls.session_of(db, deps),
+                calls.uuid_arg(run_id, "run_id"),
+                log_lines=log_lines,
+            ),
+            action="get_run_status",
+            write=False,
+        )
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    body = view.model_dump(mode="json")
+    if body.get("status") not in _TERMINAL_RUN_STATUSES:
+        if passive:
+            body["hint"] = "the run has not finished, nothing to diagnose yet"
+            return body
+        server_run_id = body.get("run_id", run_id)
+        armed = deps.monitors.armed if deps.monitors is not None else []
+        monitor = next(
+            (m for m in armed if m.kind == "run" and m.subject_id == server_run_id),
+            None,
+        )
+        if monitor is None:
+            body["hint"] = f"call monitor({server_run_id}) to be woken when it settles"
+        elif server_run_id in deps.run_reads:
+            halt_turn(deps, f"monitor {monitor.id} armed on run {monitor.name}")
+        else:
+            deps.run_reads.add(server_run_id)
+            body["hint"] = (
+                "the run is still going; act on this now, "
+                "a second read of it ends the turn"
+            )
+    return body
+
+
+@effects.tool(toolset, touches=frozenset({"workflow", "session"}))
+async def clone_workflow(
+    ctx: RunContext[TurnDeps],
+    model: str | None = None,
+    url: str | None = None,
+    ref: str | None = None,
+) -> dict[str, Any]:
+    """Clone a workflow into the project directory.
+
+    Pass model for a supported model id (e.g. "pypsa-eur"), or url for an
+    http(s) git URL, never both. Omit both for the app's default workflow.
+    """
+    if model is not None and url is not None:
+        return {"error": "pass model or url, not both"}
+    workflow = model or url
+    try:
+        cloned = await calls.acall(
+            ctx.deps,
+            lambda db, access: turn_actions.clone_session_workflow(
+                db, access, calls.session_of(db, ctx.deps), workflow=workflow, ref=ref
+            ),
+            action="clone_workflow",
+        )
+    except CallRefusal as e:
+        if e.code == ErrorCode.WORKFLOW_READY:
+            return {"status": "ready"}
+        return await calls.error_result(ctx.deps, e)
+    except CallError as e:
+        return await calls.error_result(ctx.deps, e)
+    body = cloned.model_dump(mode="json")
+    # The turn's monitor snapshot predates this dispatch, so record it for the gate.
+    if ctx.deps.monitors is None:
+        ctx.deps.monitors = MonitorContext()
+    ctx.deps.monitors.armed.append(
+        ArmedMonitor(
+            id=str(body["monitor_id"]),
+            kind="task",
+            subject_id=str(body["task_id"]),
+            name=WORKFLOW_CLONE_TASK_NAME,
+            started_at=datetime.now(tz=UTC).isoformat(),
+        )
+    )
+    return body
+
+
+@effects.tool(
+    toolset,
+    touches=frozenset({"runs", "session", "project-contents"}),
+)
+async def run_config(
+    ctx: RunContext[TurnDeps], configfile: str, backend: str | None = None
+) -> dict[str, Any]:
+    """Dispatch a one-off run of a chosen workflow config.
+
+    Pick configfile from the clone's config files: glob config/ and the root
+    config YAMLs when exec is available, else use a path the user names.
+    backend is a name from the backends listed in the context. Left out, the
+    run uses the default.
+    Returns a run reference immediately while the run executes in the
+    background. Never poll it, the session resumes on its own once the run
+    settles.
+    """
+    return await dispatch_run(ctx.deps, configfile=configfile, backend=backend)
+
+
+@effects.tool(toolset, touches=frozenset({"session"}))
+async def monitor(
+    ctx: RunContext[TurnDeps],
+    subject_id: str,
+    timeout: int | None = None,  # noqa: ASYNC109 seconds, wire field, not asyncio
+) -> dict[str, Any]:
+    """Arm a watch over a run or task this session did not itself start.
+
+    Use it for a run or task id learned some other way, e.g. one the user
+    names. A run or task this session dispatched itself already carries its
+    own monitor, and the context above already lists every monitor currently
+    armed, never call this for one of those. timeout is in seconds, and left
+    out a task gets its default deadline and a run none. Ends the turn, the
+    session resumes automatically once the watch fires.
+    """
+    try:
+        subject = calls.uuid_arg(subject_id, "subject_id")
+        armed = await calls.call(
+            ctx.deps,
+            lambda db, access: turn_actions.arm_session_monitor(
+                db,
+                access,
+                calls.session_of(db, ctx.deps),
+                subject_id=subject,
+                timeout=timeout,
+            ),
+            action="monitor",
+        )
+    except CallError as e:
+        return await calls.error_result(ctx.deps, e)
+    body = armed.model_dump(mode="json")
+    halt_turn(ctx.deps, f"monitor {body['id']} armed on {body['kind']} {body['name']}")
+    return body
+
+
+@effects.tool(toolset, touches=frozenset())
+async def get_run_status(
+    ctx: RunContext[TurnDeps],
+    run_id: str,
+    log_lines: Annotated[int, Field(ge=0, le=200)] = 0,
+) -> dict[str, Any]:
+    """Fetch the status of a dispatched run by its id.
+
+    A failed run lists every failed job's exception and traceback. A live run
+    also lists its running and recent jobs. `log_lines` (0-200) adds the
+    console tail. A watched live run allows one read per turn.
+    """
+    return await get_run_status_impl(ctx.deps, run_id, log_lines=log_lines)
+
+
+@effects.tool(toolset, touches=frozenset({"runs"}))
+async def cancel_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
+    """Cancel a run you started in this session by its id.
+
+    Refused for a run the user or another session started. A run that already
+    finished answers `cancelled: false` with its status. A run a worker holds
+    answers `cancelling: true` and settles CANCELLED within a monitor tick plus
+    the pull.
+    """
+    try:
+        cancelled = await calls.acall(
+            ctx.deps,
+            lambda db, access: turn_actions.cancel_session_run_action(
+                db,
+                access,
+                calls.session_of(db, ctx.deps),
+                calls.uuid_arg(run_id, "run_id"),
+            ),
+            action="cancel_run",
+        )
+    except CallError as e:
+        return await calls.error_result(ctx.deps, e)
+    return cancelled.model_dump(mode="json")

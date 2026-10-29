@@ -1,6 +1,6 @@
-"""The exec tools' implementations, shared by the assistant and its subagents.
+"""The exec family: code and file tools in the project directory, plus `snakemake`.
 
-They live apart from `agent.tools` so a subagent can call them without a cycle.
+The `_impl` functions are the bodies the diagnostician subagent narrows.
 """
 
 import re
@@ -8,17 +8,14 @@ from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from pydantic_ai import ModelRetry
+from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent import calls, effects
 from pypsa_app.backend.agent.calls import CallError, CallRefusal
-from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
-from pypsa_app.backend.agent.project_dir import live_run_or_error
-from pypsa_app.backend.agent.project_dir import (
-    require_project_dir as _require_project_dir,
-)
+from pypsa_app.backend.agent.deps import Exec, TurnDeps
+from pypsa_app.backend.agent.runs_tools import dispatch_run
 from pypsa_app.backend.errors import ErrorCode
-from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.projects.workdir import (
     read_workdir_file,
@@ -26,15 +23,49 @@ from pypsa_app.backend.services.projects.workdir import (
 )
 from pypsa_app.backend.utils.uploads import max_upload_bytes
 from runner.calls.call import Call, ExecResult, JobClass, collect
-from runner.calls.executor import Executor
 from runner.errors import ExecutorError
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args, render
 
+toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="exec")
 
-def _executor(deps: TurnDeps) -> Executor:
-    """The turn's executor, set once `require_project_dir` has passed."""
-    assert deps.executor is not None  # noqa: S101 require_project_dir guarantees it
-    return deps.executor
+
+def available(deps: TurnDeps) -> bool:
+    """The exec tools show only on a turn with code execution."""
+    return deps.exec is not None
+
+
+async def _require_project_dir(deps: TurnDeps) -> tuple[Exec, Path]:
+    """The exec surface and project directory, or a retryable error for the model."""
+    if deps.exec is None:  # pragma: no cover, the family is hidden without exec
+        msg = "Code execution is disabled."
+        raise ModelRetry(msg)
+    root = Path(deps.project.workdir)
+    # Keeps the write tools from creating the workdir before clone_workflow does.
+    if not root.is_dir():  # noqa: ASYNC240 one stat, no I/O worth a thread
+        result = await calls.workflow_not_ready(deps)
+        raise ModelRetry(result["error"])
+    return deps.exec, root
+
+
+async def _live_run(deps: TurnDeps) -> str | None:
+    """The project's live run id, or None when idle, `CallError` on a failed lookup."""
+    live = await calls.call(
+        deps,
+        lambda db, _access: turn_actions.session_live_run(
+            db, calls.session_of(db, deps)
+        ),
+        action="live_run",
+        write=False,
+    )
+    return None if live.run_id is None else str(live.run_id)
+
+
+async def _live_run_or_error(deps: TurnDeps) -> str | dict[str, Any] | None:
+    """`_live_run`, or the `{"error": ...}` tool result when the lookup fails."""
+    try:
+        return await _live_run(deps)
+    except CallError as e:
+        return await calls.error_result(deps, e)
 
 
 def _exec_result(result: ExecResult) -> dict[str, Any]:
@@ -43,7 +74,7 @@ def _exec_result(result: ExecResult) -> dict[str, Any]:
 
 async def _run_exec(
     deps: TurnDeps,
-    exec_config: ExecConfig,
+    surface: Exec,
     argv: list[str],
     root: Path,
     *,
@@ -56,19 +87,18 @@ async def _run_exec(
     `timeout` defaults to the tool-call timeout.
     """
     # Mode is fixed at queue time, a run dispatched during the wait does not flip it.
-    live = await live_run_or_error(deps)
+    live = await _live_run_or_error(deps)
     if isinstance(live, dict):
         return live
-    assert deps.project is not None  # noqa: S101 _require_project_dir guarantees it
     policy = deps.project.policy(workdir_readonly=live is not None)
     try:
         result = await collect(
-            _executor(deps),
+            surface.executor,
             Call(
                 argv=argv,
                 cwd=root,
-                timeout=timeout if timeout is not None else exec_config.timeout,
-                output_cap=exec_config.output_cap,
+                timeout=timeout if timeout is not None else surface.config.timeout,
+                output_cap=surface.config.output_cap,
                 job=job,
                 stdin=stdin,
                 policy=policy,
@@ -77,36 +107,6 @@ async def _run_exec(
     except ExecutorError as e:
         return {"error": e.detail}
     return _exec_result(result)
-
-
-async def _dispatch_run(
-    deps: TurnDeps,
-    configfile: str | None,
-    targets: list[str] | None = None,
-    extra_args: list[str] | None = None,
-    backend: str | None = None,
-) -> dict[str, Any]:
-    """Dispatch a run in the session's project and halt on the monitor it arms."""
-    try:
-        created = await calls.acall(
-            deps,
-            lambda db, access: turn_actions.start_session_run(
-                db,
-                access,
-                calls.session_of(db, deps),
-                configfile=configfile or "",
-                targets=targets,
-                snakemake_args=extra_args,
-                pull=None,
-                backend=backend,
-            ),
-            action="run",
-        )
-    except CallError as e:
-        return await calls.error_result(deps, e)
-    body = created.model_dump(mode="json")
-    halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
-    return body
 
 
 async def snakemake_impl(
@@ -120,25 +120,24 @@ async def snakemake_impl(
 ) -> dict[str, Any]:
     """Dry-run snakemake locally, or dispatch a real run through the app.
 
-    A dry run always executes locally, so it ignores ``backend``.
-
-    ``extra_args`` is validated on both paths, but only a dry run renders it.
+    A dry run ignores ``backend``. ``extra_args`` is validated on both paths but
+    only a dry run renders it.
     """
     try:
         parsed = parse_client_args(extra_args)
     except SnakemakeArgsError as e:
         return {"error": str(e)}
     if not execute:
-        exec_config, root = await _require_project_dir(deps)
+        surface, root = await _require_project_dir(deps)
         # -n is prepended so a dry-run call can never become a real run. Targets
         # join the positionals in one "--" group, clear of any preceding nargs flag.
         parsed = replace(parsed, positionals=(*parsed.positionals, *(targets or ())))
         try:
-            ref = await deps.envs.ensure_env(str(root))
+            ref = await surface.envs.ensure_env(str(root))
         except ExecutorError as e:
             return {"error": e.detail}
         argv = [
-            _executor(deps).pixi,
+            surface.executor.pixi,
             "run",
             "--manifest-path",
             ref.manifest_path,
@@ -150,107 +149,18 @@ async def snakemake_impl(
         ]
         return await _run_exec(
             deps,
-            exec_config,
+            surface,
             argv,
             root,
-            timeout=exec_config.dryrun_timeout,
+            timeout=surface.config.dryrun_timeout,
             job="dryrun",
         )
-    return await _dispatch_run(
+    return await dispatch_run(
         deps,
         configfile=configfile,
         targets=targets,
         extra_args=extra_args,
         backend=backend,
-    )
-
-
-# A run past one of these never moves again.
-TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
-
-
-async def cancel_run_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
-    """Cancel a run this session dispatched. Never halts the turn."""
-    try:
-        cancelled = await calls.acall(
-            deps,
-            lambda db, access: turn_actions.cancel_session_run_action(
-                db,
-                access,
-                calls.session_of(db, deps),
-                calls.uuid_arg(run_id, "run_id"),
-            ),
-            action="cancel_run",
-        )
-    except CallError as e:
-        return await calls.error_result(deps, e)
-    return cancelled.model_dump(mode="json")
-
-
-async def get_run_status_impl(
-    deps: TurnDeps,
-    run_id: str,
-    *,
-    log_lines: int = 0,
-    passive: bool = False,
-) -> dict[str, Any]:
-    """Fetch a dispatched run's status from the app's records.
-
-    A non-terminal status on a monitored run gets one free read per turn, then
-    halts the turn, so the model never polls it.
-    `passive` (a subagent's read) never halts.
-    """
-    try:
-        view = await calls.call(
-            deps,
-            lambda db, access: turn_actions.session_run_view(
-                db,
-                access,
-                calls.session_of(db, deps),
-                calls.uuid_arg(run_id, "run_id"),
-                log_lines=log_lines,
-            ),
-            action="get_run_status",
-            write=False,
-        )
-    except CallError as e:
-        return await calls.error_result(deps, e)
-    body = view.model_dump(mode="json")
-    if body.get("status") not in TERMINAL_RUN_STATUSES:
-        if passive:
-            body["hint"] = "the run has not finished, nothing to diagnose yet"
-            return body
-        server_run_id = body.get("run_id", run_id)
-        armed = deps.monitors.armed if deps.monitors is not None else []
-        monitor = next(
-            (m for m in armed if m.kind == "run" and m.subject_id == server_run_id),
-            None,
-        )
-        if monitor is None:
-            body["hint"] = f"call monitor({server_run_id}) to be woken when it settles"
-        elif server_run_id in deps.run_reads:
-            halt_turn(deps, f"monitor {monitor.id} armed on run {monitor.name}")
-        else:
-            deps.run_reads.add(server_run_id)
-            body["hint"] = (
-                "the run is still going; act on this now, "
-                "a second read of it ends the turn"
-            )
-    return body
-
-
-async def run_config_impl(
-    deps: TurnDeps, configfile: str, backend: str | None = None
-) -> dict[str, Any]:
-    """Dispatch a one-off run of a chosen config, run-and-view only."""
-    return await _dispatch_run(deps, configfile=configfile, backend=backend)
-
-
-async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
-    """Run a Python script fed to `python -` on stdin, writing nothing to disk."""
-    exec_config, root = await _require_project_dir(deps)
-    return await _run_exec(
-        deps, exec_config, [exec_config.python, "-"], root, stdin=script
     )
 
 
@@ -283,13 +193,13 @@ def _is_foreground_snakemake(command: str) -> bool:
 
 async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
     """Run a shell command with the project dir as working directory."""
-    exec_config, root = await _require_project_dir(deps)
+    surface, root = await _require_project_dir(deps)
     if _is_foreground_snakemake(command):
         return {
             "error": "Refusing to run a full snakemake workflow in the shell. Use the "
             "snakemake tool (execute=True to dispatch, or execute=False for a dry-run)."
         }
-    return await _run_exec(deps, exec_config, ["/bin/sh", "-c", command], root)
+    return await _run_exec(deps, surface, ["/bin/sh", "-c", command], root)
 
 
 async def _read(deps: TurnDeps, path: str, limit: int) -> bytes:
@@ -306,16 +216,6 @@ async def _read(deps: TurnDeps, path: str, limit: int) -> bytes:
     except CallError as e:
         msg = f"Could not read {path!r}: {e}"
         raise ModelRetry(msg) from e
-
-
-def _refuse_hidden(path: str) -> None:
-    """A `ModelRetry` for a dot-prefixed segment, which writes never reach."""
-    if any(part.startswith(".") and part != ".." for part in PurePosixPath(path).parts):
-        msg = (
-            f"{path!r} is hidden and not writable (dot-prefixed path segments "
-            "are refused), pick a visible path"
-        )
-        raise ModelRetry(msg)
 
 
 async def _write(deps: TurnDeps, path: str, content: str, action: str) -> str | None:
@@ -344,8 +244,8 @@ async def _write(deps: TurnDeps, path: str, content: str, action: str) -> str | 
 
 async def read_file_impl(deps: TurnDeps, path: str) -> str:
     """Read a project-dir file, capped at the configured output size."""
-    exec_config, _ = await _require_project_dir(deps)
-    cap = exec_config.output_cap
+    surface, _ = await _require_project_dir(deps)
+    cap = surface.config.output_cap
     # read one byte past the cap so a huge artifact never goes fully resident
     data = await _read(deps, path, cap + 1)
     if len(data) > cap:
@@ -353,21 +253,11 @@ async def read_file_impl(deps: TurnDeps, path: str) -> str:
     return data.decode(errors="replace")
 
 
-async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
-    """Write a project-dir file, creating parent directories inside it."""
-    await _require_project_dir(deps)
-    _refuse_hidden(path)
-    if error := await _write(deps, path, content, "write_file"):
-        return {"error": error}
-    return {"path": path, "bytes_written": len(content.encode())}
-
-
 async def edit_file_impl(
     deps: TurnDeps, path: str, old_string: str, new_string: str
 ) -> dict[str, Any]:
     """Replace the single occurrence of old_string in a project-dir file."""
     await _require_project_dir(deps)
-    _refuse_hidden(path)
     limit = max_upload_bytes()
     data = await _read(deps, path, limit + 1)
     if len(data) > limit:
@@ -390,3 +280,73 @@ async def edit_file_impl(
     ):
         return {"error": error}
     return {"path": path, "replacements": 1}
+
+
+@effects.tool(toolset, touches=frozenset({"workdir", "networks"}))
+async def run_python(ctx: RunContext[TurnDeps], script: str) -> dict[str, Any]:
+    """Run a Python script in the project dir. Returns stdout, stderr and exit code."""
+    surface, root = await _require_project_dir(ctx.deps)
+    return await _run_exec(
+        ctx.deps, surface, [surface.config.python, "-"], root, stdin=script
+    )
+
+
+@effects.tool(toolset, touches=frozenset({"workdir", "networks"}))
+async def run_shell(ctx: RunContext[TurnDeps], command: str) -> dict[str, Any]:
+    """Run a shell command in the project dir. Returns stdout, stderr and exit code."""
+    return await run_shell_impl(ctx.deps, command)
+
+
+@effects.tool(toolset, touches=frozenset({"runs", "session", "project-contents"}))
+async def snakemake(
+    ctx: RunContext[TurnDeps],
+    targets: list[str] | None = None,
+    configfile: str | None = None,
+    extra_args: list[str] | None = None,
+    execute: bool = False,  # noqa: FBT001, FBT002 pydantic-ai tool schema, exposed to the model
+    backend: str | None = None,
+) -> dict[str, Any]:
+    """Dry-run or dispatch a snakemake workflow in the session's project.
+
+    With execute False it runs a local dry-run and returns stdout, stderr and
+    exit code. With execute True it dispatches the run through the app and
+    returns a run reference immediately while the run continues in the background.
+    extra_args are extra snakemake CLI args. Repeated --set-resources,
+    --set-threads, --set-scatter, --set-resource-scopes and --config merge per
+    key, the last value per key wins, and on a real run the backend's defaults
+    apply underneath. --cores and --jobs tune the run within the backend's
+    allocation. Destructive or state-faking flags (--unlock, --delete-*-output,
+    --cleanup-*, --touch, --dry-run/-n, --directory) are refused everywhere.
+    --profile, --workflow-profile, --executor, --configfile and --logger are
+    set by the app and refused too; pass a config file through configfile.
+    backend is a name from the backends listed in the context, used only with
+    execute True. Left out, the run uses the default.
+    """
+    return await snakemake_impl(
+        ctx.deps, targets, configfile, extra_args, execute=execute, backend=backend
+    )
+
+
+@effects.tool(toolset, touches=frozenset())
+async def read_file(ctx: RunContext[TurnDeps], path: str) -> str:
+    """Read a file from the project dir. The path is relative to its root."""
+    return await read_file_impl(ctx.deps, path)
+
+
+@effects.tool(toolset, touches=frozenset({"workdir"}))
+async def write_file(
+    ctx: RunContext[TurnDeps], path: str, content: str
+) -> dict[str, Any]:
+    """Write a file in the project dir. The path is relative to its root."""
+    await _require_project_dir(ctx.deps)
+    if error := await _write(ctx.deps, path, content, "write_file"):
+        return {"error": error}
+    return {"path": path, "bytes_written": len(content.encode())}
+
+
+@effects.tool(toolset, touches=frozenset({"workdir"}))
+async def edit_file(
+    ctx: RunContext[TurnDeps], path: str, old_string: str, new_string: str
+) -> dict[str, Any]:
+    """Replace one exact, unique occurrence of old_string in a project-dir file."""
+    return await edit_file_impl(ctx.deps, path, old_string, new_string)

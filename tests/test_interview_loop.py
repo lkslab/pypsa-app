@@ -21,16 +21,7 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.agent.policy_tools import (
-    get_policy_coverage_impl,
-    query_policy_impl,
-)
-from pypsa_app.backend.agent.study_tools import (
-    check_study_impl,
-    settle_spec_impl,
-    submit_bundle_impl,
-    write_bundle_impl,
-)
+from pypsa_app.backend.agent import policy_tools, study_tools
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentSession,
@@ -50,7 +41,7 @@ from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.outcomes import outcome_text
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.workdir.paths import create_session_dir
-from tests.helpers.agent import capture_opened_turns, deps_for
+from tests.helpers.agent import capture_opened_turns, deps_for, run_context
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.study import GOOD_SPECS, bundle_doc
 
@@ -196,28 +187,35 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     )
 
     # 1. policy coverage, then one DE regulation query for the coal row.
-    coverage = await get_policy_coverage_impl(deps, "DE")
+    coverage = await policy_tools.get_policy_coverage(run_context(deps), "DE")
     assert coverage["coverage"]["regulation"] != "missing"
 
-    queried = await query_policy_impl(
-        deps, "DE", "regulation", year=None, technology="coal", scenario=None
+    queried = await policy_tools.query_policy(
+        run_context(deps),
+        "DE",
+        "regulation",
+        year=None,
+        technology="coal",
+        scenario=None,
     )
     coal_row = next(r for r in queried["rows"] if r["record_id"] == COAL_RECORD_ID)
     assert coal_row["source_url"]
 
     for key, entry in GOOD_SPECS.items():
-        settled = await settle_spec_impl(deps, key, entry["value"], entry["why"])
+        settled = await study_tools.settle_spec(
+            run_context(deps), key, entry["value"], entry["why"]
+        )
         assert "error" not in settled, settled
         fails = [f for f in settled["verdict"]["findings"] if f["level"] == "fail"]
         assert fails == [], settled
 
-    pre_bundle = await check_study_impl(deps)
+    pre_bundle = await study_tools.check_study(run_context(deps))
     assert pre_bundle["stage"] == "pre-bundle"
     assert pre_bundle["passed"] is True, pre_bundle["fix"]
 
-    bundle_write = await write_bundle_impl(deps, BUNDLE)
+    bundle_write = await study_tools.write_bundle(run_context(deps), BUNDLE)
     assert not any(f["level"] == "fail" for f in bundle_write["findings"])
-    submitted = await submit_bundle_impl(deps)
+    submitted = await study_tools.submit_bundle(run_context(deps))
     assert "error" not in submitted, submitted
     run_id = uuid.UUID(submitted["run_id"])
 
@@ -239,7 +237,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     text = outcome_text(db, monitor)
     assert "Bundle verdict: pass" in text
 
-    post_run = await check_study_impl(deps)
+    post_run = await study_tools.check_study(run_context(deps))
     assert post_run["stage"] == "post-oracle"
     assert post_run["specs"]["findings"], "the specs verdict is reported"
     assert [f for f in post_run["specs"]["findings"] if f["level"] == "fail"] == []

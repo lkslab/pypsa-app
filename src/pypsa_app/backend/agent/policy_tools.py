@@ -1,60 +1,28 @@
-"""Policy registry tools over `agent.projections`.
+"""Policy registry tools over `agent.projections`, one table per call.
 
-The registry hands back whole tables, and the projections trim each row to a
-model-facing column set and cap it, one table per call. These tools are the
-thin layer that finds the turn's knowledge root and turns a registry failure
-into a retry.
-
-The toolset is hidden when the turn carries no knowledge config, since the
-registry ships inside the same knowledge tree.
+They find the turn's knowledge root and turn a registry failure into a retry.
 """
 
 from typing import Any
 
 from pydantic_ai import RunContext
-from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.agent import effects, projections
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.agent.knowledge_tools import _model_facing, knowledge_root
+from pypsa_app.backend.agent.knowledge_tools import _knowledge_root, _model_facing
 from pypsa_app.backend.agent.registry import Table
 
-policy_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
+toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="policy")
 
 
-async def _policy_enabled(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide the policy tools unless the turn carries a knowledge config."""
-    return tool_def if ctx.deps.knowledge is not None else None
+def available(deps: TurnDeps) -> bool:
+    """The policy tools show on every turn, a missing knowledge root is a retry."""
+    del deps
+    return True
 
 
-async def get_policy_coverage_impl(deps: TurnDeps, country: str) -> dict[str, Any]:
-    """The country's per-table coverage verdicts, and how to read them."""
-    root = knowledge_root(deps)
-    with _model_facing():
-        return projections.policy_coverage(root, country)
-
-
-async def query_policy_impl(
-    deps: TurnDeps,
-    country: str,
-    table: Table,
-    *,
-    year: int | None,
-    technology: str | None,
-    scenario: str | None,
-) -> dict[str, Any]:
-    """One policy table's rows for a country, trimmed and capped."""
-    root = knowledge_root(deps)
-    with _model_facing():
-        return projections.policy_rows(
-            root, country, table, year=year, technology=technology, scenario=scenario
-        )
-
-
-@effects.tool(policy_toolset, touches=frozenset(), prepare=_policy_enabled)
+@effects.tool(toolset, touches=frozenset())
 async def get_policy_coverage(
     ctx: RunContext[TurnDeps], country: str
 ) -> dict[str, Any]:
@@ -65,10 +33,12 @@ async def get_policy_coverage(
     querying, seed is thin so say so, and missing means nothing was
     collected for that table, not that the country has no policy.
     """
-    return await get_policy_coverage_impl(ctx.deps, country)
+    root = _knowledge_root(ctx.deps)
+    with _model_facing():
+        return projections.policy_coverage(root, country)
 
 
-@effects.tool(policy_toolset, touches=frozenset(), prepare=_policy_enabled)
+@effects.tool(toolset, touches=frozenset())
 async def query_policy(
     ctx: RunContext[TurnDeps],
     country: str,
@@ -88,11 +58,8 @@ async def query_policy(
     -->`. Never say "registry" or show a record id or file name in the
     visible text.
     """
-    return await query_policy_impl(
-        ctx.deps,
-        country,
-        table,
-        year=year,
-        technology=technology,
-        scenario=scenario,
-    )
+    root = _knowledge_root(ctx.deps)
+    with _model_facing():
+        return projections.policy_rows(
+            root, country, table, year=year, technology=technology, scenario=scenario
+        )

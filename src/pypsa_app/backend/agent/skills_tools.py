@@ -1,4 +1,4 @@
-"""The `load_skill` tool and the toolsets in effect for a turn's loaded skills."""
+"""The skills family: `load_skill`, which adds a skill to the turn's loaded set."""
 
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
@@ -8,19 +8,16 @@ from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME
 
-skill_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
+toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="skills")
 
 
-def toolsets_in_effect(deps: TurnDeps) -> frozenset[str]:
-    """The primary's toolsets plus those of every loaded skill."""
-    names = set(TREE.default.tools)
-    for skill in TREE.skills:
-        if skill.name in deps.skills:
-            names.update(skill.allowed_tools)
-    return frozenset(names)
+def available(deps: TurnDeps) -> bool:
+    """`load_skill` shows on every turn."""
+    del deps
+    return True
 
 
-@effects.tool(skill_toolset, touches=frozenset(), name=LOAD_TOOL_NAME)
+@effects.tool(toolset, touches=frozenset(), name=LOAD_TOOL_NAME)
 async def load_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, str | bool]:
     """Load a skill listed in your instructions. Its method and tools apply
     from your next step and stay in effect on later turns.

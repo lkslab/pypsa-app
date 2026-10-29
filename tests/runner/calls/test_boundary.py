@@ -107,7 +107,13 @@ def test_removed_names_stay_removed():
 
 
 def test_agent_reads_networks_by_name_not_subscript():
-    files = [*_files(AGENT / "context", (".py", ".md")), AGENT / "tools.py"]
+    files = [
+        *_files(AGENT / "context", (".py", ".md")),
+        AGENT / "primary.py",
+        AGENT / "instructions.py",
+        AGENT / "subagents.py",
+        *AGENT.glob("*_tools.py"),
+    ]
     offenders = [
         f"{p.relative_to(ROOT)}:{n}: {line.strip()}"
         for p in files

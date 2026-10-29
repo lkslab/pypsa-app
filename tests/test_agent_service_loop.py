@@ -12,9 +12,8 @@ from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from pypsa_app.backend.agent import calls, chart_tools, tools
+from pypsa_app.backend.agent import calls, charts_tools, networks_tools
 from pypsa_app.backend.agent.context import TREE
-from pypsa_app.backend.agent.effects import touched
 from pypsa_app.backend.agent.loop import GENERIC_FAILURE, RATE_LIMITED, turn_deps
 from pypsa_app.backend.errors import (
     ForbiddenError,
@@ -60,6 +59,7 @@ from pypsa_app.backend.services.agent.results import (
     AgentBundleSubmitResponse,
     AgentReportResponse,
     AgentReportSaved,
+    AgentRunCancelResponse,
     AgentRunCreatedResponse,
     AgentWorkflowClonedResponse,
 )
@@ -71,7 +71,7 @@ from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.runtime import CallSurface
 from runner.envstore import DisabledEnvs
-from tests.helpers.agent import collect_events, make_turn, of, tool_calls
+from tests.helpers.agent import EXEC_CONFIG, collect_events, make_turn, of, tool_calls
 from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_services import stub_service
 
@@ -192,7 +192,9 @@ NETWORKS = ProjectNetworkListResponse(
 
 
 def _stub_networks(monkeypatch: pytest.MonkeyPatch):
-    return stub_service(monkeypatch, tools, "list_project_networks", returns=NETWORKS)
+    return stub_service(
+        monkeypatch, networks_tools, "list_project_networks", returns=NETWORKS
+    )
 
 
 async def test_plain_text_turn(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -226,7 +228,7 @@ async def test_tool_call_turn_emits_tool_events(
     assert [c.name for c in calls] == ["list_networks"]
     results = of(events, ToolResultEvent)
     assert [r.id for r in results] == [calls[0].id]
-    assert results[0].touched == touched("list_networks")
+    assert results[0].touched == []
     assert events.index(NewPart(calls[0])) < events.index(results[0])
 
 
@@ -512,6 +514,27 @@ async def test_loop_drops_an_invoked_skill_the_tree_does_not_carry() -> None:
     )
     assert deps.skills == {"study"}
     assert deps.invoked_skills == frozenset({"study"})
+
+
+def test_turn_deps_carry_no_exec_without_the_turns_exec_config() -> None:
+    surface = CallSurface(LocalExecutor("pixi", WorkdirLocks()), DisabledEnvs())
+
+    assert turn_deps(make_turn(exec=None), surface).exec is None
+
+
+def test_turn_deps_carry_no_exec_without_a_call_surface() -> None:
+    assert turn_deps(make_turn(exec=EXEC_CONFIG), None).exec is None
+
+
+def test_turn_deps_exec_wraps_the_config_and_the_surface() -> None:
+    surface = CallSurface(LocalExecutor("pixi", WorkdirLocks()), DisabledEnvs())
+
+    deps = turn_deps(make_turn(exec=EXEC_CONFIG), surface)
+
+    assert deps.exec is not None
+    assert deps.exec.config == EXEC_CONFIG
+    assert deps.exec.executor is surface.executor
+    assert deps.exec.envs is surface.envs
 
 
 STUDY_TOOLS = {"settle_spec", "submit_bundle", "check_study"}
@@ -876,6 +899,31 @@ async def test_snakemake_execute_yields_a_tool_result(
     assert of(events, ToolResultEvent)
 
 
+async def test_cancel_run_result_carries_the_runs_resource(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stub_service(
+        monkeypatch,
+        turn_actions,
+        "cancel_session_run_action",
+        returns=AgentRunCancelResponse(
+            run_id=uuid.uuid4(), status="CANCELLED", cancelled=True, cancelling=False
+        ),
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"run_id": str(uuid.uuid4())})
+            yield {0: DeltaToolCall(name="cancel_run", json_args=args)}
+        else:
+            yield "Cancelled."
+
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
+
+    assert of(events, ToolResultEvent)[0].touched == ["runs"]
+
+
 async def test_run_config_passes_the_route_kwargs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1137,7 +1185,7 @@ async def test_create_chart_emits_chart_event(
     )
     route = stub_service(
         monkeypatch,
-        chart_tools,
+        charts_tools,
         "render_chart_response",
         returns=ChartRenderResponse.model_construct(
             definition=ChartDefinition(**definition),
