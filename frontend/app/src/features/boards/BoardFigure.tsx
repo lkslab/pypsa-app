@@ -1,15 +1,15 @@
 /**
  * One chart on a board (lkslab/pypsa-app#495, #496), after the
  * `ChatChart` template: a title row with the entry's title, gist and where it
- * came from, two always-visible icon actions ("Send to project report" and
- * "Adjust"), and the chart below with the view-only `ChartPill` whose Delete
+ * came from, two always-visible actions (the labelled "Send to project
+ * report" button and the "Adjust" icon), and the chart below with the view-only `ChartPill` whose Delete
  * takes the entry off the board. The first time the figure scrolls into view
  * the decision log hears of it, once per page life.
  */
 import { useEffect, useRef, useState } from "react"
 import { NotebookText } from "lucide-react"
 import { DateTime } from "@/components/date-time"
-import { IconButton } from "@/components/icon-button"
+import { Button } from "@/components/ui/button"
 import type { ECharts, EChartsOption } from "@/components/chart"
 import type { BoardEntry, ChartOrigin, ChartRenderResponse } from "@/lib/api/client"
 import { postSeen, useDeleteBoardEntry, useSendToReport } from "@/lib/api/queries"
@@ -95,8 +95,9 @@ export function BoardFigure({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <IconButton
-            label={sent ? "Already in the project report" : "Send to project report"}
+          <Button
+            variant="outline"
+            size="sm"
             aria-disabled={sent || undefined}
             disabled={send.isPending}
             onClick={() => {
@@ -105,8 +106,9 @@ export function BoardFigure({
               postSeen(projectId, entry.id, "sent")
             }}
           >
-            <NotebookText className="size-4" />
-          </IconButton>
+            <NotebookText data-icon="inline-start" />
+            {sent ? "In the project report" : "Send to project report"}
+          </Button>
           <AdjustPrompt
             title={entry.title}
             board={board}

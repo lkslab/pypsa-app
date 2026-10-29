@@ -200,7 +200,7 @@ describe("ResultsView", () => {
     http.route(BOARD_PATH, [entry({ sent_to_report_at: "2026-10-23T11:00:00Z" })])
     mount()
 
-    const button = await screen.findByRole("button", { name: "Already in the project report" })
+    const button = await screen.findByRole("button", { name: "In the project report" })
     expect(button).toHaveAttribute("aria-disabled", "true")
     expect(screen.getByText(/Sent to the project report/)).toBeInTheDocument()
     await userEvent.click(button)
