@@ -21,7 +21,6 @@ from pypsa_app.backend.api.sse import EventStreamResponse
 from pypsa_app.backend.models import AgentSession, User
 from pypsa_app.backend.schemas.agent import (
     ActiveVersionRequest,
-    AgentArtifactCheckResponse,
     AgentCancelResponse,
     AgentMessageCreate,
     AgentMessageResponse,
@@ -30,12 +29,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionUpdate,
     TurnStartedResponse,
 )
-from pypsa_app.backend.schemas.artifacts import ArtifactContent
 from pypsa_app.backend.schemas.turn_events import WireEvent
-from pypsa_app.backend.services.agent.artifacts import (
-    check_artifacts,
-    peek_artifact,
-)
 from pypsa_app.backend.services.agent.session import (
     create_session as create_session_row,
 )
@@ -144,31 +138,6 @@ def list_messages(
     ``Feedback`` row can exist there), so no mode branch is needed.
     """
     return message_responses(db, user, get_own_session(db, user, session_id))
-
-
-@router.get("/sessions/{session_id}/artifacts/check")
-def check_session_artifacts(
-    session_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-) -> AgentArtifactCheckResponse:
-    """Run the specs check at the session's derived stage, owner only.
-
-    Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
-    an artifact name.
-    """
-    return check_artifacts(db, get_own_session(db, user, session_id))
-
-
-@router.get("/sessions/{session_id}/artifacts/{name}")
-def get_session_artifact(
-    session_id: uuid.UUID,
-    name: str,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-) -> ArtifactContent:
-    """Peek a session artifact, owner only, without scaffolding a fresh specs.yaml."""
-    return peek_artifact(get_own_session(db, user, session_id), name)
 
 
 @router.post("/sessions/{session_id}/messages")

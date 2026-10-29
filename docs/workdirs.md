@@ -37,11 +37,12 @@ App-owned state lives in a git-excluded `.pypsa-app/` inside the workdir (`proje
 control files runner writes). Only `backend/workdir/` names its layout; the database holds every
 fact the app coordinates on, and the workdir holds only what another party reads as a
 file. For a provisioned project the `.pypsa-app/` container is created eagerly at
-project creation, and the session dir at session creation, so the assistant's artifacts
-(the session's Findings report, which is a report row rather than a session-dir file;
-`specs.yaml`) work before any workflow clone. The workflow checkout is cloned lazily
-(`clone_workflow`, an init+fetch into the pre-existing container), and only runs and
-config writes gate on it via `has_workflow`, never artifact ops.
+project creation, and the session dir at session creation. The session dir holds
+`runs/<run_id>/config.yaml` only, the one session file snakemake reads; the study lives in
+rows (`Study`, `StudyRun`), as does the session's Findings report, so the study tools work
+before any workflow clone. The workflow checkout is cloned lazily (`clone_workflow`, an
+init+fetch into the pre-existing container), and only runs and config writes gate on it via
+`has_workflow`, never study ops.
 
 Listings and file resolution hide every dot-prefixed segment, so `.pypsa-app/`, `.git/` and
 `.snakemake/` never surface through the API.

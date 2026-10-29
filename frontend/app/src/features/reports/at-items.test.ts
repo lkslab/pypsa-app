@@ -19,7 +19,7 @@ const RUN: RunResponse = {
   configfile: "config/test/config.validator.yaml",
   workflow: "https://github.com/PyPSA/pypsa-eur",
   status: "COMPLETED",
-  kind: "study",
+  study_id: null,
   created_at: "2026-01-01T00:00:00Z",
   has_config_snapshot: false,
   cancelling: false,

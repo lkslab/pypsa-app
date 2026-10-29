@@ -41,7 +41,7 @@ export function RunMetaLine({
           exit {run.exit_code}
         </Badge>
       )}
-      {run.kind === "bundle" && (
+      {run.study_id != null && (
         <Badge variant="outline" className="shrink-0 whitespace-nowrap">
           Bundle
         </Badge>

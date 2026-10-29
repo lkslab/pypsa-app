@@ -1,9 +1,10 @@
 """A study on the fixture workflow, which has no workflow profile.
 
-With no profile the assistant, referee and bundle layer run their generic
-shape (core specs keys, no targets, no verify network) and must still pass.
+With no profile the study tools run their generic shape (core specs keys, no
+targets, no verify network) and must still pass.
 """
 
+import json
 import time
 from typing import Any
 
@@ -20,52 +21,32 @@ from tests.integration.conftest import (
     tool_result,
 )
 
-SPECS = """\
-schema_version: "1"
-keys:
-  question:
-    value: "Does the fixture workflow produce its output?"
-    why: "the user's framing, kept verbatim"
-  model:
-    value: workflow
-    why: "the project's workflow has no profile"
-  scenarios:
-    value: null
-    why: "one case, no comparison"
-  policy:
-    value: null
-    why: "no policy in scope"
-  extraction:
-    value: "the output file"
-    why: "the artifact that answers the question"
-  notes:
-    value: ["the run must complete"]
-    why: "the user wants a green run"
-"""
+# fakellm has no YAML parser, so each payload is JSON.
+SPECS = {
+    "question": (
+        "Does the fixture workflow produce its output?",
+        "the user's framing, kept verbatim",
+    ),
+    "model": ("workflow", "the project's workflow has no profile"),
+    "scenarios": (None, "one case, no comparison"),
+    "policy": (None, "no policy in scope"),
+    "extraction": ("the output file", "the artifact that answers the question"),
+    "notes": (["the run must complete"], "the user wants a green run"),
+}
 
-BUNDLE = """\
-schema_version: "1"
-problem: "unprofiled fixture study"
-model: workflow
-version_anchor:
-  ref: abc123
-  date: "2026-01-01"
-iterations:
-  - id: 1
-    trigger:
-      kind: initial
-    changes:
-      - kind: config
-        payload:
-          key: fail
-          value: false
-        justified_by:
-          book: specs
-          card: notes
-          rung: L0
-    extraction: []
-    run: null
-"""
+BUNDLE = json.dumps(
+    {
+        "model": "workflow",
+        "version_anchor": {"ref": "abc123", "date": "2026-01-01"},
+        "changes": [
+            {
+                "key": "fail",
+                "value": False,
+                "justified_by": {"book": "specs", "card": "notes", "rung": "L0"},
+            }
+        ],
+    }
+)
 
 
 def _message_text(message: dict[str, Any]) -> str:
@@ -84,24 +65,21 @@ def test_an_unprofiled_workflow_runs_a_study_to_a_passing_verdict(
     assert turn.status == "complete", turn
     assert tool_result(turn)["loaded"] == "study", turn
 
-    turn = run_turn(
-        api, session_id, f"!artifact specs.yaml\n{SPECS}", timeout=TOOL_TIMEOUT
-    )
+    for key, (value, why) in SPECS.items():
+        entry = json.dumps({"value": value, "why": why})
+        turn = run_turn(
+            api, session_id, f"!settle {key}\n{entry}", timeout=TOOL_TIMEOUT
+        )
+        assert turn.status == "complete", turn
+        assert "[FAIL]" not in turn.text, turn.text
+
+    turn = run_turn(api, session_id, "!check", timeout=TOOL_TIMEOUT)
     assert turn.status == "complete", turn
-    assert "[FAIL]" not in turn.text, turn.text
+    checked = tool_result(turn)
+    assert checked["stage"] == "pre-bundle", checked
+    assert checked["passed"], checked
 
-    checked = api.get(
-        f"/api/v1/agent/sessions/{session_id}/artifacts/check",
-        params={"stage": "pre-bundle"},
-    )
-    assert checked.status_code == 200, checked.text
-    body = checked.json()
-    assert body["stage"] == "pre-bundle", body
-    assert body["passed"], body
-
-    turn = run_turn(
-        api, session_id, f"!artifact bundle.yaml\n{BUNDLE}", timeout=TOOL_TIMEOUT
-    )
+    turn = run_turn(api, session_id, f"!bundle\n{BUNDLE}", timeout=TOOL_TIMEOUT)
     assert turn.status == "complete", turn
     assert "[FAIL]" not in turn.text, turn.text
 

@@ -40,9 +40,7 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
         "policy",
         "chart",
         "runs",
-        "artifact",
-        "bundle",
-        "check",
+        "study",
     }
 )
 
@@ -62,6 +60,7 @@ FRAGMENTS: dict[str, frozenset[str]] = {
     "since-last-turn": frozenset(),
     "halt": frozenset({"reason"}),
     "study-stage": frozenset({"stage"}),
+    "study-specs": frozenset({"specs"}),
     "skill-catalog": frozenset(),
     "title": frozenset(),
     "project-title": frozenset(),

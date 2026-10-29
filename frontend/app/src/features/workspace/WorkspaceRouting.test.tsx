@@ -26,7 +26,7 @@ import "@/features/runs/RunPage"
 const RUN: RunSummary = {
   id: "r1",
   status: "RUNNING",
-  kind: "study",
+  study_id: null,
   workflow: "https://github.com/PyPSA/pypsa-eur",
   configfile: "config/a.yaml",
   backend: { id: "b1", name: "local", is_active: true },

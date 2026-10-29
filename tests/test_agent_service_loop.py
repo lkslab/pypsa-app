@@ -458,7 +458,7 @@ async def test_study_instructions_reach_the_model_request_when_study_skill_loade
 
     assert received
     instructions = received[0][-1].instructions
-    assert "check_artifacts" in instructions
+    assert "check_study" in instructions
     assert "submit_bundle" in instructions
 
 
@@ -477,7 +477,7 @@ async def test_study_instructions_absent_in_light_mode(
 
     assert received
     instructions = received[0][-1].instructions
-    assert "check_artifacts" not in instructions
+    assert "check_study" not in instructions
     assert "submit_bundle" not in instructions
 
 
@@ -514,7 +514,7 @@ async def test_loop_drops_an_invoked_skill_the_tree_does_not_carry() -> None:
     assert deps.invoked_skills == frozenset({"study"})
 
 
-STUDY_TOOLS = {"write_artifact", "submit_bundle", "check_artifacts"}
+STUDY_TOOLS = {"settle_spec", "submit_bundle", "check_study"}
 
 
 def _tool_names(info: AgentInfo) -> set[str]:
@@ -1043,10 +1043,8 @@ async def test_submit_bundle_summary_names_the_run(
             run_id=RUN_ID,
             name="bundle-run-1",
             status=RunStatus.QUEUED,
-            model="pypsa-eur",
             configfile=".pypsa-app/sessions/s1/runs/1/config.yaml",
             targets=["results/networks/base_s.nc"],
-            manifest_path=".pypsa-app/sessions/s1/runs/1/manifest.json",
             monitor_id=MONITOR_ID,
         ),
     )

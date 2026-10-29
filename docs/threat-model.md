@@ -41,5 +41,5 @@ refusal while a run is live in the workdir. A command's inputs travel as the cal
 not touch the checkout. Calls themselves never write through a separate funnel: under `microvm` the
 VM mount table is the write policy, so a path it refuses is also a path the VM cannot write; under
 `unsafe-process` a live run in the workdir makes every call refuse. The app-side writers (reports,
-artifacts, bundles, study closing) are services the agent calls with the turn's `Access`, and each
+the study row, study closing) are services the agent calls with the turn's `Access`, and each
 opens with a role check.

@@ -47,12 +47,11 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import AgentSessionCreate
 from pypsa_app.backend.schemas.project import ProjectUpdate
+from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.access.policy import Access, effective_role
 from pypsa_app.backend.services.agent import monitors, turn_actions, turn_open, versions
-from pypsa_app.backend.services.agent.artifacts import edit_artifact, write_artifact
 from pypsa_app.backend.services.agent.backends import add_backend
-from pypsa_app.backend.services.agent.bundle import submit_bundle
 from pypsa_app.backend.services.agent.session import create_session
 from pypsa_app.backend.services.agent.session_report import (
     edit_session_report,
@@ -68,9 +67,12 @@ from pypsa_app.backend.services.reports import report as report_service
 from pypsa_app.backend.services.runs import control, dispatch
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams
 from pypsa_app.backend.services.runs.queries import load_run, run_response, run_summary
+from pypsa_app.backend.services.study import edit as study_edit
+from pypsa_app.backend.services.study.submit import submit_bundle
 from pypsa_app.backend.workdir.paths import ensure_app_dir, project_dir
 from tests.helpers.agent import mint_turn
 from tests.helpers.agent_monitors import add_run
+from tests.helpers.study import bundle_doc
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -149,6 +151,10 @@ Call = Callable[[Setup, Access], Any]
 
 def _id() -> uuid.UUID:
     return uuid.uuid4()
+
+
+def _bundle() -> Bundle:
+    return Bundle.model_validate(bundle_doc())
 
 
 # name -> (call, least role). Keys are "module.function".
@@ -275,7 +281,7 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         EDITOR,
     ),
     "skills.close_study_for_run": (
-        lambda s, a: close_study_for_run(s.db, a, _id()),
+        lambda s, a: close_study_for_run(s.db, a, s.session, _id()),
         EDITOR,
     ),
     "session_report.save_session_report": (
@@ -288,12 +294,16 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: edit_session_report(s.db, a, s.session, "", "x"),
         EDITOR,
     ),
-    "artifacts.write_artifact": (
-        lambda s, a: write_artifact(s.db, a, s.session, "nope.yaml", "x"),
+    "edit.settle_spec": (
+        lambda s, a: study_edit.settle_spec(s.db, a, s.session, "question", "x", "y"),
         EDITOR,
     ),
-    "artifacts.edit_artifact": (
-        lambda s, a: edit_artifact(s.db, a, s.session, "nope.yaml", "a", "b"),
+    "edit.drop_spec": (
+        lambda s, a: study_edit.drop_spec(s.db, a, s.session, "question"),
+        EDITOR,
+    ),
+    "edit.write_bundle": (
+        lambda s, a: study_edit.write_bundle(s.db, a, s.session, _bundle()),
         EDITOR,
     ),
     "monitors.arm_by_subject": (
@@ -306,10 +316,8 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: add_backend(s.db, a, alias="z3"),
         EDITOR,
     ),
-    "bundle.submit_bundle": (
-        lambda s, a: submit_bundle(
-            s.db, access=a, session=s.session, backend=_remote_backend()
-        ),
+    "submit.submit_bundle": (
+        lambda s, a: submit_bundle(s.db, a, s.session, _remote_backend()),
         EDITOR,
     ),
     "turn_actions.read_report_action": (
@@ -599,13 +607,6 @@ def _route_calls(project: Project, report: Report):
             "post",
             f"/projects/{project.id}/workflow",
             {},
-            editor_sentence,
-            "Project not found",
-        ),
-        (
-            "post",
-            f"/projects/{project.id}/close-study",
-            {"run_id": str(uuid.uuid4())},
             editor_sentence,
             "Project not found",
         ),

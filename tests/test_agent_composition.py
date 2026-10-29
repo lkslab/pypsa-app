@@ -46,10 +46,10 @@ FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
 STUDY_TOOLS = {
-    "read_artifact",
-    "write_artifact",
-    "edit_artifact",
-    "check_artifacts",
+    "settle_spec",
+    "drop_spec",
+    "write_bundle",
+    "check_study",
     "submit_bundle",
 }
 
@@ -395,15 +395,13 @@ async def test_registered_tool_names_are_pinned(
         "list_chart_sources",
         # runs
         "add_backend",
-        # artifact
-        "edit_artifact",
-        "read_artifact",
-        "write_artifact",
-        # bundle
+        # study
+        "check_study",
         "close_study",
+        "drop_spec",
+        "settle_spec",
         "submit_bundle",
-        # check
-        "check_artifacts",
+        "write_bundle",
         LOAD_TOOL_NAME,
     }
     assert not names & {"statistics", "query_network", "list_workflow_configs"}

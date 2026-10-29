@@ -10,32 +10,25 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.services.networks.store import convert_project_source
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.networks import upload_listing_rel
 from pypsa_app.backend.workdir.paths import (
-    MANIFEST_NAME,
     SESSION_RUNS_DIR,
     WorkflowNotReadyError,
     app_dir,
-    bundle_run_dir,
-    bundle_run_file,
-    bundle_run_key,
-    bundle_run_reldir,
-    bundle_run_relfile,
     create_session_dir,
     delete_project_dir,
     ensure_app_dir,
     exclude_app_dir,
-    next_bundle_run_index,
     project_dir,
     read_project_identity,
     session_dir,
-    session_file_path,
     snakemake_cache_dir,
+    study_run_config_file,
+    study_run_configfile,
     write_project_identity,
 )
 from runner.caching import SNAKEMAKE_CACHE_DIRNAME
@@ -208,26 +201,43 @@ def test_create_session_dir_works_on_a_registered_directory(registered_env) -> N
     assert path.is_dir()
 
 
-# --- bundle runs -------------------------------------------------------------
+# --- study runs --------------------------------------------------------------
 
 
-def test_bundle_run_reldir_renders_the_posix_relpath() -> None:
-    sid = uuid.uuid4()
+def test_study_run_configfile_renders_the_posix_relpath() -> None:
+    sid, rid = uuid.uuid4(), uuid.uuid4()
 
-    assert bundle_run_reldir(sid, 3) == f".pypsa-app/sessions/{sid}/runs/3"
+    assert (
+        study_run_configfile(sid, rid)
+        == f".pypsa-app/sessions/{sid}/runs/{rid}/config.yaml"
+    )
 
 
-def test_bundle_run_dir_creates_it_under_the_session(store_env) -> None:
+def test_study_run_config_file_creates_the_run_dir_under_the_session(
+    store_env,
+) -> None:
     _db, _user, project = store_env
-    sid = uuid.uuid4()
+    sid, rid = uuid.uuid4(), uuid.uuid4()
 
-    path = bundle_run_dir(project, sid, 1)
+    path = study_run_config_file(project, sid, rid)
 
-    assert path == session_dir(project, sid) / SESSION_RUNS_DIR / "1"
-    assert path.is_dir()
+    assert (
+        path == session_dir(project, sid) / SESSION_RUNS_DIR / str(rid) / "config.yaml"
+    )
+    assert path.parent.is_dir()
+    assert not path.exists()
 
 
-def test_bundle_run_dir_refuses_a_checkout_less_provisioned_project(
+def test_study_run_config_file_matches_the_configfile_relpath(store_env) -> None:
+    _db, _user, project = store_env
+    sid, rid = uuid.uuid4(), uuid.uuid4()
+
+    path = study_run_config_file(project, sid, rid)
+
+    assert path == project_dir(project) / study_run_configfile(sid, rid)
+
+
+def test_study_run_config_file_refuses_a_checkout_less_provisioned_project(
     app_factory,
 ) -> None:
     app_factory()
@@ -238,23 +248,7 @@ def test_bundle_run_dir_refuses_a_checkout_less_provisioned_project(
         db.refresh(project)
 
         with pytest.raises(WorkflowNotReadyError):
-            bundle_run_dir(project, uuid.uuid4(), 1)
-
-
-def test_next_bundle_run_index_is_one_when_none_exist(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-
-    assert next_bundle_run_index(project, sid) == 1
-
-
-def test_next_bundle_run_index_is_max_plus_one_with_gaps(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.uuid4()
-    bundle_run_dir(project, sid, 1)
-    bundle_run_dir(project, sid, 4)
-
-    assert next_bundle_run_index(project, sid) == 5
+            study_run_config_file(project, uuid.uuid4(), uuid.uuid4())
 
 
 # --- wiring ---------------------------------------------------------------
@@ -321,9 +315,7 @@ async def test_cascade_delete_keeps_a_registered_directory(
     assert promoted.exists()
 
 
-# --- identity, session files and bundle-run names ---------------------------
-
-_SESSION_ID = "4c19e684-951b-46d0-8832-9393ce8ccf59"
+# --- identity ----------------------------------------------------------------
 
 
 def test_read_project_identity_round_trips_write_project_identity(store_env) -> None:
@@ -355,71 +347,6 @@ def test_read_project_identity_is_none_without_a_well_formed_file(
     (tmp_path / ".pypsa-app").mkdir()
     (tmp_path / ".pypsa-app" / "project.json").write_text('{"project_id": "nope"}')
     assert read_project_identity(tmp_path) is None
-
-
-@pytest.mark.parametrize("name", ["../x", "a/b", ".hidden"])
-def test_session_file_path_refuses_a_name_that_could_leave_the_session(
-    store_env, name: str
-) -> None:
-    _db, _user, project = store_env
-
-    with pytest.raises(UnprocessableError):
-        session_file_path(project, uuid.UUID(_SESSION_ID), name)
-
-
-def test_session_file_path_refuses_an_empty_name(store_env) -> None:
-    _db, _user, project = store_env
-
-    with pytest.raises(UnprocessableError):
-        session_file_path(project, uuid.UUID(_SESSION_ID), "")
-
-
-def test_session_file_path_accepts_a_name_with_inner_dots(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.UUID(_SESSION_ID)
-
-    assert session_file_path(project, sid, "a..b.md") == (
-        session_dir(project, sid) / "a..b.md"
-    )
-
-
-def test_session_file_path_is_directly_under_the_session_dir(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.UUID(_SESSION_ID)
-
-    assert session_file_path(project, sid, "notes.md") == (
-        session_dir(project, sid) / "notes.md"
-    )
-
-
-def test_bundle_run_relfile_is_session_relative() -> None:
-    assert bundle_run_relfile(3, MANIFEST_NAME) == "runs/3/manifest.json"
-
-
-def test_bundle_run_file_is_a_name_in_the_run_dir(store_env) -> None:
-    _db, _user, project = store_env
-    sid = uuid.UUID(_SESSION_ID)
-
-    path = bundle_run_file(project, sid, 2, MANIFEST_NAME)
-
-    assert path == bundle_run_dir(project, sid, 2) / "manifest.json"
-
-
-@pytest.mark.parametrize(
-    ("configfile", "expected"),
-    [
-        (f".pypsa-app/sessions/{_SESSION_ID}/runs/7/config.yaml", 7),
-        (f".pypsa-app/sessions/{_SESSION_ID}/runs/1/config.yaml", 1),
-        ("config/test/config.validator.yaml", None),
-        (f".pypsa-app/sessions/{_SESSION_ID}/runs/abc/config.yaml", None),
-        (f".pypsa-app/sessions/{_SESSION_ID}/runs/7/config.yml", None),
-        (f"other/sessions/{_SESSION_ID}/runs/7/config.yaml", None),
-    ],
-)
-def test_bundle_run_key_reads_the_run_index_of_a_configfile(
-    configfile: str, expected: int | None
-) -> None:
-    assert bundle_run_key(configfile) == expected
 
 
 def test_upload_listing_rel_is_a_name_in_the_uploads_folder() -> None:

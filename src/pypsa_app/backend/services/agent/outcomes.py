@@ -13,25 +13,20 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.models import (
     AgentMonitor,
-    BundleRunVerdict,
     MonitorKind,
     MonitorState,
     Run,
     RunStatus,
+    StudyRun,
     TaskStatus,
 )
-from pypsa_app.backend.referee.verdict import Finding, Verdict
+from pypsa_app.backend.schemas.study import Finding, Verdict
 from pypsa_app.backend.services.networks.store import run_networks
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
 from pypsa_app.backend.services.runs.live import run_label
 from pypsa_app.backend.services.runs.record import failed_jobs_of
 from pypsa_app.backend.utils.refs import network_ref
-from pypsa_app.backend.workdir.paths import (
-    MANIFEST_NAME,
-    bundle_run_key,
-    bundle_run_relfile,
-)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -46,27 +41,30 @@ _FAILURE_STATUSES = frozenset({RunStatus.FAILED, RunStatus.CRASHED})
 _RESULT_JSON_CAP = 2000
 
 
-def verdict_block(row: BundleRunVerdict | None, manifest_relpath: str | None) -> str:
+def verdict_block(row: StudyRun | None) -> str:
     """The bundle verdict block rendered from its settled row.
 
     A missing row renders as an infra-error, since settlement never recorded one.
     """
-    verdict: str = "infra-error"
-    cause: str | None = "no settlement recorded"
-    findings: list[dict[str, Any]] = []
-    if row is not None:
-        verdict, cause, findings = row.verdict, row.cause, row.findings or []
-    lines = [f"Bundle verdict: {verdict}"]
-    if cause:
-        lines.append(f"Cause: {cause}")
-    elif verdict != "pass":
-        verdict_obj = Verdict(
-            checker="bundle-settlement", findings=[Finding(**f) for f in findings]
+    if row is None:
+        return "Bundle verdict: infra-error\nCause: no settlement recorded"
+    lines = [f"Bundle verdict: {row.verdict}"]
+    if row.cause is not None:
+        msg = next(
+            (f["msg"] for f in row.findings or [] if f["code"] == row.cause.value),
+            None,
         )
-        if verdict_obj.findings:
-            lines.append(verdict_obj.fail_lines())
-    if manifest_relpath is not None:
-        lines.append(f"Manifest: {manifest_relpath} (session artifact)")
+        lines.append(f"Cause: {msg or row.cause.value}")
+    if row.verdict != "pass":
+        verdict = Verdict(
+            checker="study-settlement",
+            findings=[Finding(**f) for f in row.findings or []],
+        )
+        lines.extend(
+            f"[WARN] {f.code}: {f.msg}" for f in verdict.findings if f.level == "warn"
+        )
+        if verdict.findings:
+            lines.append(verdict.fail_lines())
     return "\n".join(lines)
 
 
@@ -116,13 +114,9 @@ def _run_fired_text(db: Session, run: Run) -> str:
         status_line += f" (exit code {run.exit_code})"
     lines = [f"{status_line}.", f"Networks from this run: {listed}"]
     diagnose = True
-    if run.kind == "bundle":
-        row = db.get(BundleRunVerdict, run.id)
-        index = bundle_run_key(run.configfile or "")
-        manifest = (
-            bundle_run_relfile(index, MANIFEST_NAME) if index is not None else None
-        )
-        lines = [verdict_block(row, manifest), "", *lines]
+    if run.study_id is not None:
+        row = db.get(StudyRun, run.id)
+        lines = [verdict_block(row), "", *lines]
         # Transient and infra-error verdicts are not the diagnostician's job.
         diagnose = row is None or row.verdict not in ("transient", "infra-error")
     if run.status in _FAILURE_STATUSES:

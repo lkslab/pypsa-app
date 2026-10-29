@@ -100,46 +100,6 @@
     "title": "AdminProjectResponse",
     "type": "object"
    },
-   "AgentArtifactCheckResponse": {
-    "description": "The specs check's verdict at one stage of the harness.",
-    "properties": {
-     "passed": {
-      "title": "Passed",
-      "type": "boolean"
-     },
-     "run_prefix": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Run Prefix"
-     },
-     "specs": {
-      "$ref": "#/components/schemas/Verdict"
-     },
-     "stage": {
-      "enum": [
-       "scoping",
-       "pre-bundle",
-       "post-oracle"
-      ],
-      "title": "Stage",
-      "type": "string"
-     }
-    },
-    "required": [
-     "stage",
-     "run_prefix",
-     "specs",
-     "passed"
-    ],
-    "title": "AgentArtifactCheckResponse",
-    "type": "object"
-   },
    "AgentBootstrapRefusal": {
     "properties": {
      "checked_at": {
@@ -1158,24 +1118,6 @@
     "title": "AgentSessionUpdate",
     "type": "object"
    },
-   "ArtifactContent": {
-    "properties": {
-     "content": {
-      "title": "Content",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "content"
-    ],
-    "title": "ArtifactContent",
-    "type": "object"
-   },
    "AuthCapabilities": {
     "description": "What the auth system offers, so the client knows which screens to show.",
     "properties": {
@@ -1948,21 +1890,6 @@
     "title": "ClearCacheResponse",
     "type": "object"
    },
-   "CloseStudyRequest": {
-    "description": "The bundle run whose study to close.",
-    "properties": {
-     "run_id": {
-      "format": "uuid",
-      "title": "Run Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "run_id"
-    ],
-    "title": "CloseStudyRequest",
-    "type": "object"
-   },
    "CompactionPart": {
     "description": "Marks the turn that compacted the history. The summary stays on the row.",
     "properties": {
@@ -2626,36 +2553,6 @@
      "created_at"
     ],
     "title": "FeedbackResponse",
-    "type": "object"
-   },
-   "Finding": {
-    "description": "One reported line: a level, a stable code, and a human message.",
-    "properties": {
-     "code": {
-      "title": "Code",
-      "type": "string"
-     },
-     "level": {
-      "enum": [
-       "pass",
-       "warn",
-       "fail",
-       "skip"
-      ],
-      "title": "Level",
-      "type": "string"
-     },
-     "msg": {
-      "title": "Msg",
-      "type": "string"
-     }
-    },
-    "required": [
-     "level",
-     "code",
-     "msg"
-    ],
-    "title": "Finding",
     "type": "object"
    },
    "HTTPValidationError": {
@@ -5916,15 +5813,6 @@
       "title": "Keep",
       "type": "array"
      },
-     "kind": {
-      "default": "study",
-      "enum": [
-       "study",
-       "bundle"
-      ],
-      "title": "Kind",
-      "type": "string"
-     },
      "monitored": {
       "default": false,
       "title": "Monitored",
@@ -6002,6 +5890,18 @@
        }
       ],
       "title": "Status Reason"
+     },
+     "study_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Study Id"
      },
      "telemetry_missing": {
       "anyOf": [
@@ -6163,15 +6063,6 @@
       ],
       "title": "Jobs Finished"
      },
-     "kind": {
-      "default": "study",
-      "enum": [
-       "study",
-       "bundle"
-      ],
-      "title": "Kind",
-      "type": "string"
-     },
      "monitored": {
       "default": false,
       "title": "Monitored",
@@ -6207,6 +6098,18 @@
        }
       ],
       "title": "Status Reason"
+     },
+     "study_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Study Id"
      },
      "telemetry_missing": {
       "anyOf": [
@@ -7664,27 +7567,6 @@
      "type"
     ],
     "title": "ValidationError",
-    "type": "object"
-   },
-   "Verdict": {
-    "description": "One checker's findings. FAIL-level findings are what fails the run.",
-    "properties": {
-     "checker": {
-      "title": "Checker",
-      "type": "string"
-     },
-     "findings": {
-      "items": {
-       "$ref": "#/components/schemas/Finding"
-      },
-      "title": "Findings",
-      "type": "array"
-     }
-    },
-    "required": [
-     "checker"
-    ],
-    "title": "Verdict",
     "type": "object"
    },
    "VersionResponse": {
@@ -9406,103 +9288,6 @@
     ]
    }
   },
-  "/api/v1/agent/sessions/{session_id}/artifacts/check": {
-   "get": {
-    "description": "Run the specs check at the session's derived stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
-    "operationId": "check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "session_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Session Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentArtifactCheckResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Check Session Artifacts",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
-   "get": {
-    "description": "Peek a session artifact, owner only, without scaffolding a fresh specs.yaml.",
-    "operationId": "get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "session_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Session Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "name",
-      "required": true,
-      "schema": {
-       "title": "Name",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ArtifactContent"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Session Artifact",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/sessions/{session_id}/cancel": {
    "post": {
     "description": "Flag the session's open turn, its worker stops it within seconds.",
@@ -10797,55 +10582,6 @@
      }
     },
     "summary": "Update Project Endpoint",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
-  "/api/v1/projects/{project_id}/close-study": {
-   "post": {
-    "description": "End a completed bundle run's study once its specs settle `solved_network`.\n\nNeeds the EDITOR role, a viewer is refused.",
-    "operationId": "close_project_study_api_v1_projects__project_id__close_study_post",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/CloseStudyRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "204": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Close Project Study",
     "tags": [
      "projects"
     ]

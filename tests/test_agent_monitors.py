@@ -27,15 +27,16 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
-    BundleRunVerdict,
     Job,
     MonitorKind,
     MonitorState,
     Project,
     Run,
     RunJob,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
+    StudyRun,
     Task,
     TaskStatus,
     utcnow,
@@ -55,8 +56,15 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
 )
 from tests.helpers.agent import capture_opened_turns, open_interactive
 from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.agent_monitors import add_run, add_session, arm_run, fail_job
+from tests.helpers.agent_monitors import (
+    add_run,
+    add_session,
+    add_study_run,
+    arm_run,
+    fail_job,
+)
 from tests.helpers.networks import add_network as _add_network
+from tests.helpers.study import study_for
 from tests.helpers.users import add_project, add_user, editor_access
 
 
@@ -676,14 +684,13 @@ def test_run_outcome_text_includes_networks_bundle_and_log_tail(
         project=project,
         status=RunStatus.FAILED,
         exit_code=1,
-        kind="bundle",
+        study_id=study_for(db, session).id,
         configfile="bundle.yaml",
     )
     net = add_network(project=project, run=run, name="base")
     storage.append_console(run.id, "line one\nboom: it failed\n")
 
-    db.add(BundleRunVerdict(run_id=run.id, verdict="pass", settled_at=utcnow()))
-    db.commit()
+    add_study_run(db, session, run, verdict="pass")
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
@@ -729,11 +736,10 @@ def test_run_outcome_text_points_at_the_diagnostician_by_bundle_verdict(
         project=project,
         status=RunStatus.FAILED,
         exit_code=1,
-        kind="bundle",
+        study_id=study_for(db, session).id,
         configfile="bundle.yaml",
     )
-    db.add(BundleRunVerdict(run_id=run.id, verdict=verdict, settled_at=utcnow()))
-    db.commit()
+    add_study_run(db, session, run, verdict=verdict)
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
@@ -944,7 +950,12 @@ async def test_a_bundle_run_without_a_verdict_row_stays_armed_until_it_exists(
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
-    run = add_run(db, project=project, status=RunStatus.COMPLETED, kind="bundle")
+    run = add_run(
+        db,
+        project=project,
+        status=RunStatus.COMPLETED,
+        study_id=study_for(db, session).id,
+    )
     monitor = arm_run(db, session, run)
 
     await monitors_module.evaluate_monitors()
@@ -953,7 +964,12 @@ async def test_a_bundle_run_without_a_verdict_row_stays_armed_until_it_exists(
     assert monitor.state == MonitorState.ARMED
     assert jobs_module.open_job(db, "delivery", session.id) is None
 
-    db.add(BundleRunVerdict(run_id=run.id, verdict="pass", settled_at=utcnow()))
+    row = add_study_run(db, session, run)
+    await monitors_module.evaluate_monitors()
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+
+    row.verdict = "pass"
     db.commit()
     await monitors_module.evaluate_monitors()
 
@@ -966,7 +982,7 @@ async def test_a_plain_run_fires_on_status_alone(app: FastAPI, db: Session) -> N
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
-    run = add_run(db, project=project, status=RunStatus.COMPLETED, kind="study")
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
     monitor = arm_run(db, session, run)
 
     await monitors_module.evaluate_monitors()
@@ -981,7 +997,12 @@ async def test_a_bundle_run_awaiting_its_verdict_does_not_expire_at_the_deadline
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
-    run = add_run(db, project=project, status=RunStatus.FAILED, kind="bundle")
+    run = add_run(
+        db,
+        project=project,
+        status=RunStatus.FAILED,
+        study_id=study_for(db, session).id,
+    )
     monitor = arm_run(db, session, run)
     monitor.deadline = utcnow() - timedelta(seconds=1)
     db.commit()
@@ -1227,7 +1248,7 @@ def test_clear_monitor_settles_to_cleared_with_json_safe_outcome() -> None:
 
 
 def _fired_bundle_monitor(
-    db: Session, *, verdict: str | None, cause: str | None = None
+    db: Session, *, verdict: str | None, cause: RunJobCauseClass | None = None
 ) -> AgentMonitor:
     user = add_user(db)
     project = add_project(db, user)
@@ -1237,16 +1258,11 @@ def _fired_bundle_monitor(
         project=project,
         status=RunStatus.FAILED,
         exit_code=1,
-        kind="bundle",
+        study_id=study_for(db, session).id,
         configfile="bundle.yaml",
     )
     if verdict is not None:
-        db.add(
-            BundleRunVerdict(
-                run_id=run.id, verdict=verdict, cause=cause, settled_at=utcnow()
-            )
-        )
-        db.commit()
+        add_study_run(db, session, run, verdict=verdict, cause=cause)
     return _fired_run_monitor(db, run, session)
 
 
@@ -1262,24 +1278,77 @@ def test_a_fired_bundle_monitor_with_no_row_says_no_settlement_recorded(
     assert 'delegate(agent="diagnostician"' in text
 
 
-def test_verdict_block_renders_the_cause_over_findings() -> None:
-    row = BundleRunVerdict(
-        run_id=uuid.uuid4(), verdict="infra-error", cause="disk full", findings=[]
+def test_verdict_block_renders_the_cause_then_the_fail_lines() -> None:
+    row = StudyRun(
+        run_id=uuid.uuid4(),
+        verdict="fail",
+        cause=RunJobCauseClass.SOLVER,
+        findings=[{"level": "fail", "code": "network-missing", "msg": "a.nc"}],
     )
 
-    text = outcomes_module.verdict_block(row, "runs/x/manifest.json")
+    text = outcomes_module.verdict_block(row)
 
     assert text.splitlines() == [
-        "Bundle verdict: infra-error",
-        "Cause: disk full",
-        "Manifest: runs/x/manifest.json (session artifact)",
+        "Bundle verdict: fail",
+        "Cause: solver",
+        "[FAIL] network-missing: a.nc",
+        "-- study-settlement: 0 pass, 0 warn, 1 fail, 0 skip",
     ]
 
 
-def test_verdict_block_without_a_manifest_has_no_manifest_line() -> None:
-    row = BundleRunVerdict(run_id=uuid.uuid4(), verdict="pass")
+def test_verdict_block_of_a_transient_shows_the_job_cause_text() -> None:
+    row = StudyRun(
+        run_id=uuid.uuid4(),
+        verdict="transient",
+        cause=RunJobCauseClass.EXTERNAL_TRANSIENT,
+        findings=[
+            {
+                "level": "warn",
+                "code": "external-transient",
+                "msg": "HTTP 503 from the data host",
+            }
+        ],
+    )
 
-    assert outcomes_module.verdict_block(row, None) == "Bundle verdict: pass"
+    text = outcomes_module.verdict_block(row)
+
+    assert text.splitlines() == [
+        "Bundle verdict: transient",
+        "Cause: HTTP 503 from the data host",
+        "[WARN] external-transient: HTTP 503 from the data host",
+        "-- study-settlement: 0 pass, 1 warn, 0 fail, 0 skip",
+    ]
+
+
+def test_verdict_block_of_a_cancelled_run_shows_its_reason() -> None:
+    row = StudyRun(
+        run_id=uuid.uuid4(),
+        verdict="infra-error",
+        findings=[
+            {"level": "warn", "code": "run-cancelled", "msg": "cancelled by user"}
+        ],
+    )
+
+    text = outcomes_module.verdict_block(row)
+
+    assert text.splitlines() == [
+        "Bundle verdict: infra-error",
+        "[WARN] run-cancelled: cancelled by user",
+        "-- study-settlement: 0 pass, 1 warn, 0 fail, 0 skip",
+    ]
+
+
+def test_verdict_block_of_a_pass_has_no_manifest_line_or_findings() -> None:
+    row = StudyRun(run_id=uuid.uuid4(), verdict="pass", findings=[])
+
+    assert outcomes_module.verdict_block(row) == "Bundle verdict: pass"
+
+
+def test_verdict_block_without_a_row_is_an_infra_error() -> None:
+    assert outcomes_module.verdict_block(None).splitlines() == [
+        "Bundle verdict: infra-error",
+        "Cause: no settlement recorded",
+    ]
 
 
 def test_task_failure_keys_off_the_failed_state() -> None:

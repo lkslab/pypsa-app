@@ -32,8 +32,7 @@ from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project
-    from pypsa_app.backend.schemas.run import RunKind
+    from pypsa_app.backend.models import Project, StudyRun
     from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
@@ -47,11 +46,14 @@ class RunCreateParams:
     configfile: str | None = None
     snakemake_args: list[str] | None = None
     pull: list[str] | None = None
-    # Appended to the layout file's `pull` when it declares one (bundle verify paths).
+    # Appended to the layout file's `pull` when it declares one (study verify paths).
     pull_extra: tuple[str, ...] = ()
     callback_url: str | None = None
     agent_session_id: uuid.UUID | None = None
-    kind: RunKind = "study"
+    # A pre-minted id, for a caller that writes files keyed by it before dispatch.
+    run_id: uuid.UUID | None = None
+    # Inserted in the run's own commit, so a run never exists without its row.
+    study_run: StudyRun | None = None
 
 
 def resolve_run_target(
@@ -102,7 +104,7 @@ def _insert_run(
 ) -> Run:
     """Blocking insert of the QUEUED row and the job that will execute it."""
     run = Run(
-        id=uuid.uuid4(),
+        id=params.run_id or uuid.uuid4(),
         backend_id=backend.id,
         project_id=project.id,
         agent_session_id=params.agent_session_id,
@@ -114,9 +116,11 @@ def _insert_run(
         callback_url=params.callback_url,
         config_snapshot=config_snapshot,
         status=RunStatus.QUEUED,
-        kind=params.kind,
+        study_id=params.study_run.study_id if params.study_run else None,
     )
     db.add(run)
+    if params.study_run is not None:
+        db.add(params.study_run)
     jobs.enqueue(db, "run", run.id, group_key=f"project:{project.id}")
     db.commit()
     db.refresh(run, ["backend", "agent_session"])

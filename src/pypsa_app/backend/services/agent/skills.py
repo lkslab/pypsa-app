@@ -8,20 +8,24 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
+from pypsa_app.backend.errors import ConflictError, UnprocessableError
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     ProjectRole,
     Run,
-    RunStatus,
-    utcnow,
+    Study,
+    StudyRun,
 )
-from pypsa_app.backend.referee.specs import settled_value
 from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
 from pypsa_app.backend.services.access.policy import Access, require
-from pypsa_app.backend.services.agent.artifacts import peek_artifact
 from pypsa_app.backend.services.networks.store import optional_network
+from pypsa_app.backend.services.study.lifecycle import (
+    latest_study_of,
+    mark_closed,
+    open_study,
+    open_study_of,
+)
 
 
 def _was_noop(part: dict[str, Any]) -> bool:
@@ -69,14 +73,20 @@ def record_loads(
     """Union the turn's loads into the session's current skills. Caller commits.
 
     Re-reads the row under a lock, and leaves `study` out when a close landed
-    after the turn began: the close wins over the turn's earlier load.
+    after the turn began: the close wins over the turn's earlier load. A loaded
+    `study` opens the session's study row in the same transaction.
     """
     session = _locked_session(db, session_id)
     if session is None:
         return
     loaded = loaded_skills(parts)
-    if session.study_closed_at is not None and session.study_closed_at >= turn_started:
+    latest = latest_study_of(db, session_id)
+    if latest is not None and (
+        latest.closed_at is not None and latest.closed_at >= turn_started
+    ):
         loaded.discard(STUDY_SKILL)
+    if STUDY_SKILL in loaded:
+        open_study(db, session)
     if loaded - set(session.skills):
         session.skills = sorted(set(session.skills) | loaded)
 
@@ -88,6 +98,8 @@ def invoke_skill(db: Session, session_id: UUID, skill: str) -> None:
         return
     if skill not in session.skills:
         session.skills = sorted({*session.skills, skill})
+    if skill == STUDY_SKILL:
+        open_study(db, session)
     if skill not in session.invoked_skills:
         session.invoked_skills = sorted({*session.invoked_skills, skill})
 
@@ -99,57 +111,50 @@ def turn_started_at(db: Session, message_id: UUID) -> datetime | None:
 
 
 def close_study(db: Session, run: Run) -> None:
-    """Drop the study skill from a bundle run's session. Caller commits."""
-    if run.kind != "bundle" or run.agent_session_id is None:
+    """Close the run's study and drop the study skill from its session. Caller
+    commits."""
+    if run.study_id is None or run.agent_session_id is None:
         return
+    study = db.get(Study, run.study_id)
     session = _locked_session(db, run.agent_session_id)
-    if session is None:
+    if study is None or session is None:
         return
-    session.study_closed_at = utcnow()
+    mark_closed(db, study, run.id)
     if STUDY_SKILL in session.skills:
         session.skills = sorted(set(session.skills) - {STUDY_SKILL})
     if STUDY_SKILL in session.invoked_skills:
         session.invoked_skills = sorted(set(session.invoked_skills) - {STUDY_SKILL})
 
 
-def _specs_text(session: AgentSession) -> str:
-    """specs.yaml as written so far, empty when the session never wrote one."""
-    try:
-        return peek_artifact(session, "specs.yaml").content
-    except NotFoundError:
-        return ""
-
-
-def close_study_for_run(db: Session, access: Access, run_id: UUID) -> None:
-    """Close a completed bundle run's study once its session settled `solved_network`.
-
-    The settled value must be a ready network in the project; the skill drop
-    commits.
-    """
+def close_study_for_run(
+    db: Session, access: Access, session: AgentSession, run_id: UUID
+) -> None:
+    """Close the session's open study over a run that settled `pass` with a ready
+    solved network. The skill drop commits."""
     require(access, ProjectRole.EDITOR)
     project = access.project
+    study = open_study_of(db, session.id)
     run = db.get(Run, run_id)
-    if run is None or run.project_id != project.id:
-        msg = "run does not belong to this project"
-        raise UnprocessableError(msg)
     if (
-        run.kind != "bundle"
-        or run.status != RunStatus.COMPLETED
-        or run.agent_session_id is None
+        study is None
+        or run is None
+        or run.project_id != project.id
+        or run.study_id != study.id
     ):
-        msg = "only a completed bundle run's study can be closed"
+        msg = "run does not belong to this study"
+        raise UnprocessableError(msg)
+    row = db.get(StudyRun, run_id)
+    if row is None or row.verdict is None:
+        msg = "the run is not settled"
         raise ConflictError(msg)
-    session = db.get(AgentSession, run.agent_session_id)
-    if session is None:
-        msg = "only a completed bundle run's study can be closed"
+    if row.verdict != "pass":
+        msg = f"the run settled {row.verdict}, only a pass closes the study"
         raise ConflictError(msg)
-    path = settled_value(_specs_text(session), "solved_network")
-    if not isinstance(path, str) or optional_network(project, path) is None:
-        msg = (
-            "specs.yaml must settle solved_network to the project-relative path of "
-            "a ready network, as the networks listing shows it, before the study "
-            "can close"
-        )
+    solved = next(
+        (entry["path"] for entry in row.verify if entry["stage"] == "solved"), None
+    )
+    if solved is None or optional_network(project, solved) is None:
+        msg = "the run's solved verify network is not a ready record"
         raise ConflictError(msg)
     close_study(db, run)
     db.commit()

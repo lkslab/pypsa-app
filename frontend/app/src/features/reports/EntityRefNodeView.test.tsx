@@ -42,7 +42,7 @@ describe("EntityRefNodeView", () => {
     http.route(`/api/v1/runs/${RUN_ID}`, {
       id: RUN_ID,
       status: "COMPLETED",
-      kind: "study",
+      study_id: null,
       workflow: "https://github.com/PyPSA/pypsa-eur",
       backend: { id: "b1", is_active: true, name: "local" },
       created_at: "2026-01-01T00:00:00Z",
@@ -77,7 +77,7 @@ describe("EntityRefNodeView", () => {
     http.route(`/api/v1/runs/${RUN_ID}`, {
       id: RUN_ID,
       status: "COMPLETED",
-      kind: "study",
+      study_id: null,
       workflow: "https://github.com/PyPSA/pypsa-eur",
       backend: { id: "b1", is_active: true, name: "local" },
       created_at: "2026-01-01T00:00:00Z",

@@ -2,10 +2,8 @@
 
 Drives the assistant black-box over HTTP in the integration suite. It reads
 the `tools` a request carries only to spot a judged decision's
-`final_result`, and otherwise scripts eight of the tools the agent registers
-(`run_shell`, `run_python`, `snakemake`, `clone_workflow`, `run_config`,
-`load_skill`, `write_artifact`, `submit_bundle`), picked from a directive in
-the last user message. `!hold <seconds>` streams one text chunk, sleeps, then
+`final_result`, and otherwise scripts the agent's tools, picked from a directive in the
+last user message. `!hold <seconds>` streams one text chunk, sleeps, then
 streams the rest, so a turn can be cancelled mid-stream. A tool result always
 ends a turn in plain text, so exactly one tool call happens per turn. A
 `!hold <seconds>` line after the directive pauses that final answer, so a turn
@@ -24,7 +22,7 @@ import sys
 import time
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -47,6 +45,11 @@ class Reply:
     hold: float | None = None
 
 
+def _parse_payload(text: str) -> Any:
+    """The directive's following lines as JSON."""
+    return json.loads(text)
+
+
 def parse_directive(text: str) -> ToolCall | None:
     """Parse the scripted directive grammar out of a message's first line.
 
@@ -54,9 +57,15 @@ def parse_directive(text: str) -> ToolCall | None:
     lines) -> `run_python`. `!dryrun <configfile> [<extra arg> ...]` ->
     `snakemake` with `execute: false`. `!workflow <url>` -> `clone_workflow`.
     `!run <configfile> [<backend>]` -> `run_config`, `backend` left out when
-    not given. `!skill <name>` -> `load_skill`. `!artifact <name>` (content on
-    the following lines) -> `write_artifact`. `!submit` -> `submit_bundle`.
-    Anything else is not a directive.
+    not given. `!skill <name>` -> `load_skill`. `!settle <key>` (a mapping of
+    `value` and `why` on the following lines) -> `settle_spec`. `!drop <key>`
+    -> `drop_spec`. `!bundle` (the bundle on the following lines) ->
+    `write_bundle` with `{"bundle": <parsed>}`. `!check` -> `check_study`.
+    `!submit` -> `submit_bundle`. `!close <run_id>` -> `close_study`. Anything
+    else is not a directive.
+
+    The following lines parse as JSON: the compose service runs on a bare
+    image with no dependencies, so it has no YAML parser.
     """
     first_line, _, rest = text.partition("\n")
     first_line = first_line.strip()
@@ -94,14 +103,30 @@ def parse_directive(text: str) -> ToolCall | None:
         skill = first_line.removeprefix("!skill ").strip()
         return ToolCall(name="load_skill", arguments={"skill": skill})
 
-    if first_line.startswith("!artifact "):
-        name = first_line.removeprefix("!artifact ").strip()
+    if first_line.startswith("!settle "):
+        key = first_line.removeprefix("!settle ").strip()
+        entry = _parse_payload(rest)
         return ToolCall(
-            name="write_artifact", arguments={"name": name, "content": rest}
+            name="settle_spec",
+            arguments={"key": key, "value": entry["value"], "why": entry["why"]},
         )
+
+    if first_line.startswith("!drop "):
+        key = first_line.removeprefix("!drop ").strip()
+        return ToolCall(name="drop_spec", arguments={"key": key})
+
+    if first_line == "!bundle":
+        return ToolCall(name="write_bundle", arguments={"bundle": _parse_payload(rest)})
+
+    if first_line == "!check":
+        return ToolCall(name="check_study", arguments={})
 
     if first_line == "!submit":
         return ToolCall(name="submit_bundle", arguments={})
+
+    if first_line.startswith("!close "):
+        run_id = first_line.removeprefix("!close ").strip()
+        return ToolCall(name="close_study", arguments={"run_id": run_id})
 
     return None
 

@@ -214,7 +214,7 @@ export const LIST_META = { count: 0, limit: 50, offset: 0, total: 0 }
 export const RUN: components["schemas"]["RunResponse"] = {
   id: "j1",
   status: "QUEUED",
-  kind: "study",
+  study_id: null,
   workflow: "https://github.com/PyPSA/pypsa-eur",
   backend: { id: "b1", is_active: true, name: "local" },
   created_at: "2026-01-01T00:00:00Z",

@@ -5,14 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import shutil
 import tempfile
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from pypsa_app.backend.errors import ConflictError, ErrorCode, UnprocessableError
+from pypsa_app.backend.errors import ConflictError, ErrorCode
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.record import (
     RECORD_SUFFIX,
@@ -184,69 +183,25 @@ def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
     return path
 
 
-def session_file_path(project: Project, session_id: uuid.UUID, name: str) -> Path:
-    """A file directly under an agent session's dir, refusing an empty `name`, one
-    with a slash, or one with a dot prefix (which covers `..`)."""
-    if not name or "/" in name or name.startswith("."):
-        msg = f"Invalid session file name: {name}"
-        raise UnprocessableError(msg)
-    return session_dir(project, session_id) / name
-
-
 SESSION_RUNS_DIR = "runs"
 
 
-def bundle_run_reldir(session_id: uuid.UUID, index: int) -> str:
-    """The workdir-relative dir a bundle run's folded config writes to."""
-    return f"{APP_DIR}/sessions/{session_id}/{SESSION_RUNS_DIR}/{index}"
+def study_run_configfile(session_id: uuid.UUID, run_id: uuid.UUID) -> str:
+    """The workdir-relative path of a study run's folded config."""
+    return f"{APP_DIR}/sessions/{session_id}/{SESSION_RUNS_DIR}/{run_id}/config.yaml"
 
 
-def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
-    """Create and return one bundle run's dir under its session, gated on the
-    checkout."""
+def study_run_config_file(
+    project: Project, session_id: uuid.UUID, run_id: uuid.UUID
+) -> Path:
+    """The path a study run's folded config writes to, its dir created, gated on
+    the checkout."""
     if not has_workflow(project):
         raise WorkflowNotReadyError
     sdir = create_session_dir(project, session_id)
-    path = sdir / SESSION_RUNS_DIR / str(index)
+    path = sdir / SESSION_RUNS_DIR / str(run_id)
     path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def next_bundle_run_index(project: Project, session_id: uuid.UUID) -> int:
-    """The next free bundle run index for a session, 1 when none exist."""
-    runs_dir = session_dir(project, session_id) / SESSION_RUNS_DIR
-    if not runs_dir.is_dir():
-        return 1
-    indices = [
-        int(p.name) for p in runs_dir.iterdir() if p.is_dir() and p.name.isdigit()
-    ]
-    return max(indices, default=0) + 1
-
-
-MANIFEST_NAME = "manifest.json"
-
-_BUNDLE_CONFIGFILE_RE = re.compile(
-    rf"{re.escape(APP_DIR)}/sessions/[^/]+/{re.escape(SESSION_RUNS_DIR)}"
-    r"/(\d+)/config\.yaml"
-)
-
-
-def bundle_run_file(
-    project: Project, session_id: uuid.UUID, index: int, name: str
-) -> Path:
-    """One file in a bundle run's dir (see `bundle_run_dir`, which creates it)."""
-    return bundle_run_dir(project, session_id, index) / name
-
-
-def bundle_run_relfile(index: int, name: str) -> str:
-    """A bundle run's file path, relative to its session dir."""
-    return f"{SESSION_RUNS_DIR}/{index}/{name}"
-
-
-def bundle_run_key(configfile: str) -> int | None:
-    """The run index a bundle run's configfile encodes, `None` on any other shape."""
-    match = _BUNDLE_CONFIGFILE_RE.fullmatch(configfile)
-    return int(match.group(1)) if match else None
+    return path / "config.yaml"
 
 
 REPORTS_DIR = "reports"

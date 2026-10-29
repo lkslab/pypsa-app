@@ -1,9 +1,4 @@
-"""Owner-facing session artifact routes over the public API.
-
-The routes under test give an observer (later, the eval harness) a read-only
-window onto a session's specs.yaml and the referee's verdicts on
-them, without ever writing into the session dir itself.
-"""
+"""Owner-facing session routes over the public API."""
 
 import time
 from typing import Any
@@ -15,35 +10,9 @@ from tests.integration.conftest import (
     POLL_INTERVAL,
     TOOL_TIMEOUT,
     create_session,
-    ensure_workflow,
     run_turn,
     tool_result,
 )
-
-
-def test_artifact_routes_over_a_project_session(
-    api: httpx.Client, project: dict[str, Any]
-) -> None:
-    """A fresh session's specs.yaml is unwritten, and the check runs anyway."""
-    ensure_workflow(api, project)
-    session = create_session(api, project["id"])
-    session_id = session["id"]
-
-    missing = api.get(f"/api/v1/agent/sessions/{session_id}/artifacts/specs.yaml")
-    assert missing.status_code == 404, missing.text
-
-    checked = api.get(
-        f"/api/v1/agent/sessions/{session_id}/artifacts/check",
-        params={"stage": "scoping"},
-    )
-    assert checked.status_code == 200, checked.text
-    body = checked.json()
-    assert body["stage"] == "scoping"
-    assert body["run_prefix"] is None
-    assert "report" not in body
-
-    deleted = api.delete(f"/api/v1/agent/sessions/{session_id}")
-    assert deleted.status_code == 204, deleted.text
 
 
 def test_a_session_is_private_to_its_creator_even_from_an_admin(

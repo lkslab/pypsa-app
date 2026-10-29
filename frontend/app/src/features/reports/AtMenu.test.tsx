@@ -84,7 +84,7 @@ const RUN_CO2: RunResponse = {
   configfile: "config/co2-target.yaml",
   workflow: "https://github.com/PyPSA/pypsa-eur",
   status: "RUNNING",
-  kind: "study",
+  study_id: null,
   created_at: "2026-01-01T00:00:00Z",
   has_config_snapshot: false,
   cancelling: false,

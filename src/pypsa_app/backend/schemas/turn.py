@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_contract.knowledge import Model
 from pypsa_app.backend.schemas.exec import ExecProject
+from pypsa_app.backend.schemas.study import Stage
 
 ModelKind = Literal["chat", "decision"]
 
@@ -56,9 +57,6 @@ HistoryEntry = Annotated[
 ]
 
 
-Stage = Literal["scoping", "pre-bundle", "post-oracle"]
-
-
 class ProjectDirInfo(ExecProject):
     workflow_url: str | None = None
     # The repo basename the workflow url names, profiled or not.
@@ -68,6 +66,8 @@ class ProjectDirInfo(ExecProject):
     # The study stage at turn open (a snapshot); None where no session backs
     # the payload (figure and report jobs).
     stage: Stage | None = None
+    # The open study's key vocabulary and settled specs, None without one.
+    specs_block: str | None = None
 
 
 class BackendInfo(BaseModel):

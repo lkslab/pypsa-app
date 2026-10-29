@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pypsa_app.backend.referee.config_static import schema_admits
+from pypsa_app.backend.services.study.checks.config_static import schema_admits
 from pypsa_app.backend.workflows import profile as profile_module
 from pypsa_app.backend.workflows.config import MISSING, deep_get, first_present
 from pypsa_app.backend.workflows.profile import (

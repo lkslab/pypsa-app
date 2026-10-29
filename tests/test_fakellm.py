@@ -82,11 +82,60 @@ def test_parse_directive_skill() -> None:
     assert call.arguments == {"skill": "study"}
 
 
-def test_parse_directive_artifact_multiline() -> None:
-    call = parse_directive("!artifact specs.yaml\nkeys:\n  a: 1\n")
+def test_parse_directive_settle_maps_the_json_entry() -> None:
+    call = parse_directive(
+        "!settle model\n"
+        '{"value": "workflow", "why": "the project\'s workflow has no profile"}'
+    )
     assert call is not None
-    assert call.name == "write_artifact"
-    assert call.arguments == {"name": "specs.yaml", "content": "keys:\n  a: 1\n"}
+    assert call.name == "settle_spec"
+    assert call.arguments == {
+        "key": "model",
+        "value": "workflow",
+        "why": "the project's workflow has no profile",
+    }
+
+
+def test_parse_directive_settle_keeps_a_null_value() -> None:
+    call = parse_directive('!settle policy\n{"value": null, "why": "none in scope"}')
+    assert call is not None
+    assert call.arguments == {"key": "policy", "value": None, "why": "none in scope"}
+
+
+def test_parse_directive_drop() -> None:
+    call = parse_directive("!drop notes")
+    assert call is not None
+    assert call.name == "drop_spec"
+    assert call.arguments == {"key": "notes"}
+
+
+def test_parse_directive_bundle_wraps_the_parsed_json() -> None:
+    call = parse_directive(
+        '!bundle\n{"model": "workflow", "changes": [{"key": "fail", "value": false}]}'
+    )
+    assert call is not None
+    assert call.name == "write_bundle"
+    assert call.arguments == {
+        "bundle": {"model": "workflow", "changes": [{"key": "fail", "value": False}]}
+    }
+
+
+def test_parse_directive_check() -> None:
+    call = parse_directive("!check")
+    assert call is not None
+    assert call.name == "check_study"
+    assert call.arguments == {}
+
+
+def test_parse_directive_close() -> None:
+    call = parse_directive("!close 8a3a2e6e-0000-0000-0000-000000000000")
+    assert call is not None
+    assert call.name == "close_study"
+    assert call.arguments == {"run_id": "8a3a2e6e-0000-0000-0000-000000000000"}
+
+
+def test_parse_directive_artifact_is_gone() -> None:
+    assert parse_directive("!artifact specs.yaml\nkeys: {}\n") is None
 
 
 def test_parse_directive_submit() -> None:

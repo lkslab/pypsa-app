@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
@@ -15,9 +15,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
-
-# A plain study run, or a bundle's run onto its folded config.
-RunKind = Literal["study", "bundle"]
 
 
 class RunCreate(BaseModel):
@@ -68,7 +65,8 @@ class RunSummary(BaseModel):
 
     id: uuid.UUID
     status: RunStatus
-    kind: RunKind = "study"
+    # Set when the run executes a study's bundle.
+    study_id: uuid.UUID | None = None
     project_id: uuid.UUID
     # The caller's role on the run's project, stamped by the route/service
     # that resolved it rather than recomputed from a raw project_id.

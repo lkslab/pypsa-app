@@ -21,7 +21,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 ### lower-layers-never-see-fastapi
 
 - Type: `forbidden`
-- Source: `pypsa_app.backend.services`, `pypsa_app.backend.auth`, `pypsa_app.backend.tasks`, `pypsa_app.backend.listing`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.auth`, `pypsa_app.backend.tasks`, `pypsa_app.backend.listing`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.process`
 - Forbidden: `fastapi`, `pypsa_app.backend.api`
 
 ### settings-is-a-leaf
@@ -29,7 +29,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
 - Forbidden: `pypsa_app.backend.*`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.process`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workdir`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.process`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workdir`, `pypsa_app.backend.workflows`
 - Ignored imports:
   - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
@@ -91,7 +91,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.agent`
 - Forbidden: `pypsa_app.backend.database`, `pypsa_app.backend.models`, `pypsa_app.backend.auth`, `pypsa_app.backend.workdir`, `pypsa_app.backend.process`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 
 ### worker-above-backend
 
@@ -114,12 +114,13 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Containers: `pypsa_app.backend.services`
 - Layers, highest first:
   1. `agent`
-  2. `projects | map`
-  3. `reports | tasks`
-  4. `charts | execution`
-  5. `networks | statistics`
-  6. `runs`
-  7. `monitor_subjects | llm`
+  2. `study`
+  3. `projects | map`
+  4. `reports | tasks`
+  5. `charts | execution`
+  6. `networks | statistics`
+  7. `runs`
+  8. `monitor_subjects | llm`
 - Ignored imports:
   - `pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store`
 
@@ -151,11 +152,8 @@ PyPSA App
 
 The assistant loop for pypsa-app.
 
-- `artifact_tools.py`: Tools over the session's artifacts: specs.yaml, bundle.yaml.
-- `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
 - `chart_tools.py`: Chart tools: source discovery and chart creation over the app's chart services. A chart is a definition the app renders live, so neither tool needs an exec config, only a project.
-- `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `decide.py`: Yes/no decisions over a state, one transport per `request.model.kind`.
@@ -173,6 +171,7 @@ The assistant loop for pypsa-app.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runs_tools.py`: The `runs` toolset: `add_backend`, which registers a cluster from an ssh alias.
 - `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
+- `study_tools.py`: The `study` toolset: typed tools over the session's open study row.
 - `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
@@ -252,6 +251,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 - `projects.py`: Projects and their members.
 - `reports.py`: Reports and their cell runs.
 - `runs.py`: Runs, their snakemake jobs and the compute backends they target.
+- `study.py`: Agent studies and the runs that settle them.
 
 ### src/pypsa_app/backend/observability
 
@@ -265,24 +265,11 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 
 - `command.py`: The one place a one-shot subprocess runs from in the backend.
 
-### src/pypsa_app/backend/referee
-
-The referee: mechanical oracles that check an agent bundle, not model quality.
-
-- `bundle.py`: The bundle contract: typed Python spec for zygon's contracts/BUNDLE.schema.yaml.
-- `citations.py`: Shared citation resolver: the referee's own allowed edge into `agent_contract`.
-- `config_static.py`: The config-static check: does a bundle's config surface actually exist, type-check, and get read by the model?
-- `extraction.py`: The extraction check: do a bundle's extraction scripts run, and do they emit what they declared?
-- `network_asserts.py`: The network-asserts check: did the folded bundle's cited interventions demonstrably land in the network?
-- `specs.py`: The specs contract: settled study framing as typed keys, value plus a one-line why.
-- `verdict.py`: The referee's result type: a PASS/WARN/FAIL/SKIP collector.
-
 ### src/pypsa_app/backend/schemas
 
 Pydantic schemas for API request/response models.
 
 - `agent.py`: Agent chat schemas. Message parts are a discriminated union like report blocks.
-- `artifacts.py`: Schemas for the agent artifacts: specs.yaml, bundle.yaml.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
@@ -296,6 +283,7 @@ Pydantic schemas for API request/response models.
 - `run.py`: Run response schemas
 - `settings.py`: Instance-wide assistant connection and curated-model schemas.
 - `statistics.py`: The statistics response, one tidy table.
+- `study.py`: The study's wire shapes: the verdict family, specs entries and the bundle contract.
 - `task.py`: Task response schemas
 - `turn.py`: Turn shapes shared by the turn input (services) and the agent's wire request.
 - `turn_events.py`: The turn stream's wire vocabulary, one model per SSE event keyed by ``event``.
@@ -333,12 +321,9 @@ Accounts: authentication, user management and account emails.
 Agent-facing services: sessions, turns, reports, artifacts.
 
 - `access.py`: The turn's own project access, resolved from its user rather than a request.
-- `artifacts.py`: Artifact service: specs.yaml and bundle.yaml (session-dir files).
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
-- `bundle.py`: Turning a verified bundle into a normal app run.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `history.py`: Turn a session's message log into the model's history entries.
-- `model_profile.py`: Generic mechanics of a bundle run's targets, verify networks and config.
 - `monitors.py`: The monitor state machine (arm, evaluate, fire, expire, clear, early wake).
 - `outcomes.py`: Model-facing prose for a settled monitor, read from the database only.
 - `results.py`: Result shapes the agent's session actions and tools return.
@@ -348,7 +333,6 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
 - `session_view.py`: Session and message responses: the ORM rows plus what only a query knows.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
-- `stage.py`: Where a session's study stands, read off its specs and bundle runs.
 - `status.py`: The one writer moving an agent message off an open status.
 - `titles.py`: The chat record's titling: the plan a turn carries, the derived and generated titles and their guards.
 - `turn_actions.py`: What a turn's tools do to the session's project, as services over its ``Access``.
@@ -500,6 +484,28 @@ Record-backed statistics shared by the chart sources and the map lens.
 - `support.py`: What the map and charts can show of a record, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.
 
+### src/pypsa_app/backend/services/study
+
+The study: pure checks over its specs and bundle, and the services that call them.
+
+- `bundle.py`: The bundle gate's pure merge: cross-field, config-static and citation checks.
+- `edit.py`: Writes to the open study: settling specs, the bundle draft, and the checks.
+- `gate.py`: The one gate behind `write_bundle`, `check_study` and `submit_bundle`.
+- `lifecycle.py`: A study's row lifecycle: open with the skill load, closed on a result run.
+- `run_spec.py`: A bundle run's spec: the base config with the changes folded on, the targets and the verify networks.
+- `settle.py`: Settling a study run: a terminal status mapped to a verdict on its `StudyRun` row.
+- `specs.py`: The specs contract: settled study framing as typed keys, value plus a one-line why.
+- `stage.py`: Where a study stands, read off its row.
+- `submit.py`: Turning a gated bundle into a normal app run.
+
+### src/pypsa_app/backend/services/study/checks
+
+The bundle checks: config-static, citations and cross-field, pure functions.
+
+- `citations.py`: Citation checks: does each change's `justified_by` resolve?
+- `config_static.py`: The config-static check: does a bundle's config surface exist, type-check, and get read by the model?
+- `cross_field.py`: Bundle checks a type system cannot express: rungs and the trigger chain.
+
 ### src/pypsa_app/backend/services/tasks
 
 Short background tasks (clone, upload, convert) as `tasks` rows.
@@ -514,7 +520,7 @@ Background work: the short task bodies and the job bodies of tasks and runs.
 - `reaper.py`: The reaper: settle rows whose owner stopped renewing, prune finished jobs.
 - `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
-- `settle_job.py`: The body of a claimed ``settle`` job, writing a bundle run's verdict row.
+- `settle_job.py`: The body of a claimed ``settle`` job, writing a study run's verdict.
 - `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.
 - `task_job.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
 - `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors.

@@ -18,11 +18,11 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.jobs import RUN_ATTEMPTS_CAP, TASK_ATTEMPTS_CAP
 from pypsa_app.backend.models import (
     BackendType,
-    BundleRunVerdict,
     ComputeBackendRow,
     Project,
     Run,
     RunStatus,
+    StudyRun,
     Task,
     TaskStatus,
 )
@@ -33,6 +33,7 @@ from pypsa_app.worker import child
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import mark_checkout
+from tests.helpers.study import study_of
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -431,7 +432,7 @@ def _bundle_run(db: Session, status: RunStatus = RunStatus.FAILED) -> Run:
         project_id=project.id,
         workflow="w",
         status=status,
-        kind="bundle",
+        study_id=study_of(db, project).id,
         configfile="x",
     )
     db.add(run)
@@ -449,7 +450,7 @@ def test_a_settle_job_of_a_missing_run_only_closes_its_job(db: Session) -> None:
 
     db.expire_all()
     assert jobs.open_job(db, "settle", run_id) is None
-    assert db.get(BundleRunVerdict, run_id) is None
+    assert db.get(StudyRun, run_id) is None
 
 
 def test_a_settle_job_writes_the_verdict_row(db: Session) -> None:
@@ -458,9 +459,10 @@ def test_a_settle_job_writes_the_verdict_row(db: Session) -> None:
     assert child.main(["settle", str(run.id)]) == 0
 
     db.expire_all()
-    row = db.get(BundleRunVerdict, run.id)
+    row = db.get(StudyRun, run.id)
     assert row is not None
     assert row.verdict == "infra-error"
+    assert row.findings[0]["code"] == "study-run-unlinked"
     assert jobs.open_job(db, "settle", run.id) is None
 
 
@@ -469,16 +471,22 @@ def test_a_settle_job_past_the_attempts_cap_writes_the_give_up_row(
 ) -> None:
     run = _bundle_run(db)
     _set_attempts(db, "settle", run.id, TASK_ATTEMPTS_CAP + 1)
-    monkeypatch.setattr(settle_job, "settle_bundle_run", pytest.fail)
+    monkeypatch.setattr(settle_job, "settle_study_run", pytest.fail)
 
     assert child.main(["settle", str(run.id)]) == 0
 
     db.expire_all()
-    row = db.get(BundleRunVerdict, run.id)
+    row = db.get(StudyRun, run.id)
     assert row is not None
     assert row.verdict == "infra-error"
-    assert row.cause == f"settlement gave up after {TASK_ATTEMPTS_CAP + 1} attempts"
-    assert row.findings == []
+    assert row.cause is None
+    assert row.findings == [
+        {
+            "level": "fail",
+            "code": "settlement-gave-up",
+            "msg": f"settlement gave up after {TASK_ATTEMPTS_CAP + 1} attempts",
+        }
+    ]
     assert jobs.open_job(db, "settle", run.id) is None
 
 

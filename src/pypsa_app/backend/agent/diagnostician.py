@@ -21,7 +21,7 @@ from pypsa_app.backend.agent.subagents import (
     define,
     register,
 )
-from pypsa_app.backend.referee.verdict import CauseClass
+from pypsa_app.backend.schemas.study import RunJobCauseClass
 
 
 class Fix(BaseModel):
@@ -39,7 +39,7 @@ class Diagnosis(BaseModel):
 
     run_id: str
     cause: str
-    cause_class: CauseClass | None = None
+    cause_class: RunJobCauseClass | None = None
     evidence: list[str] = Field(default_factory=list)
     fix: Fix | None = None
     dry_run_ok: bool = False

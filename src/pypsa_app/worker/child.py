@@ -24,13 +24,13 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs import RUN_ATTEMPTS_CAP, TASK_ATTEMPTS_CAP
 from pypsa_app.backend.models import Run, RunStatus, Task
-from pypsa_app.backend.services.agent.bundle import settle_given_up
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.status import (
     REASON_WORKER_LOST,
     TERMINAL_STATUSES,
     transition,
 )
+from pypsa_app.backend.services.study.settle import settle_given_up
 from pypsa_app.backend.services.tasks.queue import TERMINAL, settle_failed
 from pypsa_app.backend.tasks.run_job import (
     WorkerStopping,

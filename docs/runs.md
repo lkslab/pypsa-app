@@ -104,7 +104,7 @@ in-loop task in the worker itself):
 | `delivery` | 30 s | in-loop | rides under `turn` |
 
 `settle` is a worker child that a terminal `transition()` on a bundle run enqueues; it writes the
-run's one `BundleRunVerdict` row. `delivery` is an in-loop job beside `turn`, one per session with an
+verdict columns of the run's `StudyRun` row. `delivery` is an in-loop job beside `turn`, one per session with an
 undelivered monitor wake; its body opens one `event` message and queues the reply turn. Only
 `WORKER_KINDS` names (`run`, `task`, `turn`, `cell_run`) are configurable; a rider is claimed
 whenever its host kind is.

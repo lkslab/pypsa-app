@@ -20,6 +20,7 @@ from pypsa_app.backend.services.runs.status import (
     transition,
 )
 from runner.models import JobStatusResponse
+from tests.helpers.study import study_of
 
 
 @pytest.fixture
@@ -63,6 +64,14 @@ def _run(db: Session, status: RunStatus, **kwargs: object) -> Run:
         **kwargs,
     )
     db.add(run)
+    db.commit()
+    return run
+
+
+def _study_linked_run(db: Session, status: RunStatus) -> Run:
+    """A committed Run linked to a study."""
+    run = _run(db, status)
+    run.study_id = study_of(db, run.project).id
     db.commit()
     return run
 
@@ -296,10 +305,10 @@ def _settle_jobs(db: Session, run_id: uuid.UUID) -> list[Job]:
     sorted(TERMINAL_STATUSES, key=lambda status: status.value),
     ids=lambda status: status.value,
 )
-def test_terminal_transition_of_a_bundle_run_enqueues_one_settle_job(
+def test_terminal_transition_of_a_study_run_enqueues_one_settle_job(
     db: Session, to: RunStatus
 ) -> None:
-    run = _run(db, RunStatus.RUNNING, kind="bundle")
+    run = _study_linked_run(db, RunStatus.RUNNING)
 
     won = transition(db, run.id, to)
     db.commit()
@@ -320,10 +329,10 @@ def test_terminal_transition_of_a_plain_run_enqueues_no_settle_job(
     assert _settle_jobs(db, run.id) == []
 
 
-def test_losing_transition_of_a_bundle_run_enqueues_no_settle_job(
+def test_losing_transition_of_a_study_run_enqueues_no_settle_job(
     db: Session,
 ) -> None:
-    run = _run(db, RunStatus.CANCELLED, kind="bundle")
+    run = _study_linked_run(db, RunStatus.CANCELLED)
 
     lost = transition(db, run.id, RunStatus.FAILED)
     db.commit()

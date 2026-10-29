@@ -25,7 +25,6 @@ from pypsa_app.backend.schemas.turn import (
 )
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.resume import monitor_context
-from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.agent.titles import title_plan
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.execution.view import (
@@ -37,6 +36,9 @@ from pypsa_app.backend.services.llm import (
     resolve_connection,
     resolve_decision,
 )
+from pypsa_app.backend.services.study.lifecycle import open_study_of
+from pypsa_app.backend.services.study.specs import specs_block
+from pypsa_app.backend.services.study.stage import session_stage
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.profile import resolve_workflow
@@ -132,6 +134,7 @@ def build_turn_input(
     profile = workflow.profile
     knowledge_model = profile.knowledge_model if profile is not None else None
     exec_config = exec_payload()
+    study = open_study_of(db, session.id)
     return TurnInput(
         session_id=session.id,
         message_id=message.id,
@@ -159,6 +162,11 @@ def build_turn_input(
                 "workdir": str(project_dir(project)) if project is not None else "",
                 "networks": networks,
                 "stage": session_stage(db, session),
+                "specs_block": (
+                    specs_block(study.specs or {}, profile)
+                    if study is not None
+                    else None
+                ),
             }
         ),
         knowledge=KnowledgeConfig(
