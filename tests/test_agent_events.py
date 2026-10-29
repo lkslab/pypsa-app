@@ -7,9 +7,10 @@ import pytest
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import tools  # noqa: F401 registers the tool effects
-from pypsa_app.backend.agent.effects import touched
+from pypsa_app.backend.agent import effects
+from pypsa_app.backend.agent.effects import Effects
 from pypsa_app.backend.agent.events import (
     Tag,
     TreeBudget,
@@ -37,11 +38,13 @@ def _model(tool: str = "write_file") -> FunctionModel:
 
 
 def _agent() -> Agent[None, str]:
-    child: Agent[None, str] = Agent(_model())
+    toolset: FunctionToolset[None] = FunctionToolset(id="t")
 
-    @child.tool_plain
+    @effects.tool(toolset, touches=frozenset({"workdir"}))
     def write_file(x: int) -> str:
         return "pong"
+
+    child: Agent[None, str] = Agent(_model(), toolsets=[toolset])
 
     return child
 
@@ -61,7 +64,7 @@ async def test_untagged_stream_carries_text_and_tool_events() -> None:
     assert (calls[0].agent, calls[0].parent_id) == (None, None)
     results = [e for e in events if isinstance(e, ToolResultEvent)]
     assert len(results) == 1
-    assert results[0].touched == touched("write_file")
+    assert results[0].touched == ["workdir"]
     assert events.index(NewPart(calls[0])) < events.index(results[0])
 
 
@@ -137,10 +140,11 @@ def test_ref_part_for_reports_and_refusals() -> None:
     from pypsa_app.backend.schemas.agent import ReportRefPart
 
     report_id = uuid4()
-    for tool in ("save_report", "edit_report"):
-        ref = ref_part(tool, {"report_id": str(report_id), "name": "R", "x": 1})
-        assert ref == NewPart(
-            ReportRefPart(type="report-ref", report_id=report_id, name="R")
-        )
-        assert ref_part(tool, {"error": "conflict", "status": 409}) is None
-        assert ref_part(tool, {"error": "invalid", "status": 422}) is None
+    chip = Effects((), ReportRefPart)
+    ref = ref_part(chip, {"report_id": str(report_id), "name": "R", "x": 1})
+    assert ref == NewPart(
+        ReportRefPart(type="report-ref", report_id=report_id, name="R")
+    )
+    assert ref_part(chip, {"error": "conflict", "status": 409}) is None
+    assert ref_part(chip, {"error": "invalid", "status": 422}) is None
+    assert ref_part(None, {"report_id": str(report_id), "name": "R"}) is None

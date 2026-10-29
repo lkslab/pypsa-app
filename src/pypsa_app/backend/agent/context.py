@@ -1,19 +1,8 @@
-"""Loader for the assistant's context tree, the markdown source of every
-instruction the model reads.
+"""Loader for the assistant's context tree, the markdown source of every instruction.
 
-The tree lives under `src/pypsa_app/backend/agent/context/`, shipped as package
-data. It has a root `SYSTEM.md`, agent configs under `agents/*.md`, skills under
-`skills/<name>/SKILL.md` and text fragments under `fragments/*.md`. `TREE` is the
-packaged tree, loaded eagerly so a malformed tree fails at import time.
-
-The tree holds exactly one primary agent. A skill is loaded mid-turn through
-the `load_skill` tool (`agent.skill_tools`), which widens the toolsets named by
-the skill's `allowed-tools` and adds its body to the instructions.
-
-Frontmatter is the YAML block between a file's first two `---` lines,
-validated against a strict (`extra="forbid"`) schema before anything else
-runs. A file that fails validation raises `ContextError` naming the file and
-the rule it broke.
+`TREE` is the packaged tree, loaded eagerly so a malformed tree fails at import.
+A file whose frontmatter fails the strict schema raises `ContextError` naming
+the file and the rule.
 """
 
 import string
@@ -24,7 +13,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, SKILL_NAMES
 
@@ -32,17 +21,6 @@ from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, SKILL_NAMES
 DEFAULT_REQUEST_LIMIT = 12
 
 CONTEXT_ROOT = Path(__file__).parent / "context"
-
-TOOLSET_NAMES: frozenset[str] = frozenset(
-    {
-        "core",
-        "knowledge",
-        "policy",
-        "chart",
-        "runs",
-        "study",
-    }
-)
 
 # Fragment name -> the set of $placeholders it may use. string.Template's
 # own identifier syntax, checked with get_identifiers().
@@ -83,7 +61,6 @@ class AgentSpec(BaseModel, frozen=True):
     name: str
     description: str
     mode: Literal["primary", "subagent"]
-    tools: tuple[str, ...] = ()
     default: bool = False
     request_limit: int = DEFAULT_REQUEST_LIMIT
     body: str
@@ -97,7 +74,6 @@ class SkillSpec(BaseModel, frozen=True):
     license: str | None = None
     compatibility: str | None = None
     metadata: dict[str, str] = {}
-    allowed_tools: tuple[str, ...] = ()
     body: str
 
 
@@ -178,7 +154,6 @@ class _RawAgentFrontmatter(BaseModel, extra="forbid"):
     name: str
     description: str
     mode: Literal["primary", "subagent"]
-    tools: list[str] | None = None
     default: bool | None = None
     request_limit: int | None = None
 
@@ -191,7 +166,6 @@ class _RawSkillFrontmatter(BaseModel, extra="forbid"):
     license: str | None = None
     compatibility: str | None = None
     metadata: dict[str, str] | None = None
-    allowed_tools: list[str] | None = Field(default=None, alias="allowed-tools")
 
 
 def _split_frontmatter(text: str, path: Path) -> tuple[dict[str, Any], str]:
@@ -238,22 +212,13 @@ def _load_agent(path: Path) -> AgentSpec:
         if parsed.request_limit is not None:
             msg = f"{path}: a primary agent cannot carry request_limit"
             raise ContextError(msg)
-        tools = tuple(parsed.tools or [])
-        for tool_name in tools:
-            if tool_name not in TOOLSET_NAMES:
-                msg = f"{path}: unknown toolset {tool_name!r}"
-                raise ContextError(msg)
         return AgentSpec(
             name=parsed.name,
             description=parsed.description,
             mode="primary",
-            tools=tools,
             default=bool(parsed.default),
             body=body,
         )
-    if parsed.tools is not None:
-        msg = f"{path}: a subagent cannot carry tools"
-        raise ContextError(msg)
     if parsed.default is not None:
         msg = f"{path}: a subagent cannot carry default"
         raise ContextError(msg)
@@ -287,18 +252,12 @@ def _load_skill(skill_dir: Path) -> SkillSpec:
     if parsed.name == LOAD_TOOL_NAME:
         msg = f"{path}: a skill cannot be named {LOAD_TOOL_NAME!r}"
         raise ContextError(msg)
-    allowed_tools = tuple(parsed.allowed_tools or [])
-    for tool_name in allowed_tools:
-        if tool_name not in TOOLSET_NAMES:
-            msg = f"{path}: unknown toolset {tool_name!r}"
-            raise ContextError(msg)
     return SkillSpec(
         name=parsed.name,
         description=parsed.description,
         license=parsed.license,
         compatibility=parsed.compatibility,
         metadata=parsed.metadata or {},
-        allowed_tools=allowed_tools,
         body=body,
     )
 

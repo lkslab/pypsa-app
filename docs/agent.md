@@ -47,20 +47,22 @@ constants:
 - `SYSTEM.md`, the root.
 - `agents/<name>.md`, agent configs (frontmatter plus body); `assistant` is the one primary.
 - `skills/<name>/SKILL.md`. `study`, the interview method for a project session, is one: the model
-  loads it mid-turn with `load_skill`, and its `allowed-tools` name the toolsets that load widens.
+  loads it mid-turn with `load_skill`, which adds its body and its name to the turn's skill set, with no `allowed-tools`; the study family's gate reads that set.
 - `fragments/<name>.md`, composable text that code renders with the values only it has (paths,
   workflow urls, monitor state).
 
 `src/pypsa_app/backend/agent/context.py`'s loader (`load_tree`, the packaged `TREE`) parses and validates the tree at
 import, so a malformed file refuses to boot instead of failing at first use; tests point
-`load_tree` at fixture trees under `tests/fixtures/context/`. `src/pypsa_app/backend/agent/tools.py` composes each
-turn's instructions from `TREE` and gates every toolset on one filter: a tool shows up only while
-the turn has not halted and its toolset is named by the primary or a loaded skill
-(`skill_tools.toolsets_in_effect`).
+`load_tree` at fixture trees under `tests/fixtures/context/`. `src/pypsa_app/backend/agent/instructions.py` composes each
+turn's instructions from `TREE`, and `primary.py` gates the tools two ways, and a tool shows up only while the turn has not halted
+and both gates hold. A family's `available(deps)` reads the turn's deps (a deployment capability,
+or the skill set `load_skill` widens mid-turn), wrapped once per family. A per-tool `prepare` covers session state inside a family:
+`submit_bundle` shows from pre-bundle, `close_study` at post-oracle. Halt is one `filtered`
+wrapper over the combined toolset.
 
 `src/pypsa_app/backend/agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
 `run_subagent`, and the boot-time `verify_registry` check against the context tree).
-`run_subagent` is the primitive, and the core `delegate(agent, brief)` tool is the only
+`run_subagent` is the primitive, and the `delegate(agent, brief)` tool, the one tool of the `subagents` family, is the only
 model-facing entry, with no wrapper tools.
 
 `src/pypsa_app/backend/agent/policy_tools.py` exposes the country policy registry (`get_policy_coverage`,
@@ -69,40 +71,33 @@ Policy Context section cites real targets and rules instead of the model's memor
 
 ## Tools
 
-Every tool registers through `effects.tool(toolset, touches=frozenset({...}), ...)`, stating the
-resources a call can change, an empty set included; `tools.py` fails at import for an undeclared
-tool. The turn stream carries the set on each `tool-result` as `touched`, and the frontend
-invalidates the matching caches.
+Every tool registers through `effects.tool(toolset, touches=frozenset({...}), part=...)`, stating
+the resources a call can change (an empty set included) and the chip part its result adds, if any.
+Both go into the tool's metadata and the stream reads them at result time with `effects.of`;
+`primary.py` fails at import for a tool name that repeats across families, and the structural test in
+`tests/test_agent_effects.py` plus `effects.of` at result time fail an undeclared tool. The turn
+stream carries the set on each `tool-result` as `touched`, and the frontend invalidates the
+matching caches.
 
 A model-facing tool must cross the auth boundary (a service call with the turn's `Access`), add a UI-rendered
 part, or be a reliability-critical structured op; anything else is skill instructions plus
 exec. Analysis is the exec path (`run_python` over the project's records); actions the app must own
 stay typed. Each current family stands on at least one leg:
 
-- Runs and workflow (`snakemake`, `run_config`, `cancel_run`, `clone_workflow`, `get_run_status`):
-  auth boundary and reliability, since dispatch goes through the services and never a script.
-- `delegate`: reliability-critical structured op. It runs an in-process subagent (`run_subagent`)
-  and returns its typed output, with the child's tool events tagged on the turn's stream.
-- `monitor`: reliability-critical structured op. It arms a watch over a run or task the session did
-  not start and ends the turn; the session resumes when the watch fires.
-- `add_backend`: auth boundary, since it registers a cluster from an ssh alias through the
-  backend service. Local mode only.
-- `load_skill`: reliability-critical structured op. It loads a skill by name and widens the toolsets
-  its `allowed-tools` name.
-- Exec primitives (`run_python`, `run_shell`, `read_file`, `write_file`, `edit_file`): the
-  skill-plus-exec side, where the assistant composes analysis from the project's records.
-  `read_file`, `write_file` and `edit_file` stay as exec primitives for structured behaviour exec
-  alone would not give: the host-side verified read, and the write refusals while a run is live.
-- Report (`read_report`, `edit_report`, `save_report`): reliability-critical structured ops, with an
-  `updated_at` token guarding concurrent edits, and a ref the UI renders.
-- Charts (`list_chart_sources`, `create_chart`): the result adds a chart part the UI renders.
-- `list_networks`: auth boundary and ref strings, since it returns the ref strings the UI renders.
-- Knowledge (`list_topics`, `get_topic_card`, `get_data_quality`, ...) and policy
-  (`get_policy_coverage`, `query_policy`): reliability-critical structured ops. Each is the
-  per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does
-  not mount into the guest.
-- Study tools (`settle_spec`, `drop_spec`, `write_bundle`, `check_study`, `submit_bundle`,
-  `close_study`): reliability-critical structured ops over the study row.
+| Family | Tools | Gate | Criterion leg |
+| --- | --- | --- | --- |
+| `exec` | `run_python`, `run_shell`, `read_file`, `write_file`, `edit_file`, `snakemake` | exec active | Skill-plus-exec: the assistant composes analysis from the project's records. `read_file`, `write_file` and `edit_file` stay for the host-side verified read and the write refusals while a run is live. `snakemake` is a typed dispatch. |
+| `runs` | `run_config`, `cancel_run`, `clone_workflow`, `get_run_status`, `monitor` | always | Auth boundary and reliability: dispatch goes through the services, never a script. `monitor` arms a watch over a run or task the session did not start and ends the turn; the session resumes when it fires. |
+| `reports` | `read_report`, `edit_report`, `save_report` | always | Reliability-critical structured ops, with an `updated_at` token guarding concurrent edits, and a ref the UI renders. |
+| `charts` | `list_chart_sources`, `create_chart` | always | UI part: the result adds a chart part the UI renders. |
+| `networks` | `list_networks` | always | Auth boundary and ref strings the UI renders. |
+| `knowledge` | `list_topics`, `get_topic_card`, `get_data_quality`, `get_method`, `get_carrier`, `list_carriers` | the turn carries a knowledge model | Reliability-critical structured ops: the per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does not mount into the guest. |
+| `policy` | `get_policy_coverage`, `query_policy` | always | Same as knowledge, over the country policy registry. |
+| `backends` | `add_backend` | local mode | Auth boundary: it registers a cluster from an ssh alias through the backend service. |
+| `study` | `settle_spec`, `drop_spec`, `write_bundle`, `check_study`, `submit_bundle`, `close_study` | the study skill is loaded; `submit_bundle` from pre-bundle, `close_study` at post-oracle | Reliability-critical structured ops over the study row. |
+| `skills` | `load_skill` | always | Reliability-critical structured op: it loads a skill by name, adding it to the turn's skills. |
+| `subagents` | `delegate` | some registered subagent's requirements hold | Reliability-critical structured op: it runs an in-process subagent (`run_subagent`) and returns its typed output, with the child's tool events tagged on the turn's stream. |
+| diagnostician (subagent) | `get_run_status`, `read_file`, `run_shell`, `edit_file`, `dry_run` | exec active | Reliability: the specialist behind `delegate` that diagnoses a failed run and applies a dry-run-checked config fix. |
 
 ## Knowledge base
 
@@ -111,8 +106,8 @@ shipped as `pypsa_app` package data and read in place at `settings.knowledge_pat
 gitlink to ship new knowledge content. `KNOWLEDGE_DIR` overrides the root, for local mode or a
 checkout visible at the same path in the `api` and `worker` containers.
 
-`src/agent_contract/knowledge.py` resolves cards under that root, and the retrieval toolset
-(`src/pypsa_app/backend/agent/knowledge_tools.py`) is hidden when the turn carries no knowledge config. The Docker
+`src/agent_contract/knowledge.py` resolves cards under that root, and the retrieval tools
+(`src/pypsa_app/backend/agent/knowledge_tools.py`) are hidden when the turn carries no knowledge model. The Docker
 image and the wheel refuse to build without the tree (`make knowledge` initialises it; CI uses the
 `KNOWLEDGE_REPO_TOKEN` Actions secret), so unit tests never need it and point at
 `tests/fixtures/knowledge` instead.

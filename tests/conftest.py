@@ -39,6 +39,7 @@ from tests.helpers.settings import repatch_runs_enabled, settings_override
 # Shared workdir-store fixtures (workdir tests).
 pytest_plugins = [
     "tests.helpers.workdir",
+    "tests.helpers.agent_services",
     "tests.helpers.fakellm_server",
 ]
 

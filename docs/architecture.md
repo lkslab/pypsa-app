@@ -152,30 +152,33 @@ PyPSA App
 
 The assistant loop for pypsa-app.
 
+- `backends_tools.py`: The backends family: `add_backend`, local mode only.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
-- `chart_tools.py`: Chart tools: source discovery and chart creation over the app's chart services. A chart is a definition the app renders live, so neither tool needs an exec config, only a project.
+- `charts_tools.py`: The charts family: chart source discovery and chart creation, no exec needed.
 - `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
-- `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
+- `context.py`: Loader for the assistant's context tree, the markdown source of every instruction.
 - `decide.py`: Yes/no decisions over a state, one transport per `request.model.kind`.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
-- `effects.py`: Tool effects declared at registration, carried on each `tool-result`.
+- `effects.py`: Tool effects declared at registration, read back from tool metadata.
 - `events.py`: The turn event union and the node streamer that produces it.
-- `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
-- `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
+- `exec_tools.py`: The exec family: code and file tools in the project directory, plus `snakemake`.
+- `instructions.py`: The assistant's instruction composers, in the order `INSTRUCTIONS` joins them.
+- `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base, one card per call.
 - `loop.py`: Translate one PydanticAI run into typed wire events and sink signals.
 - `model.py`: Build a PydanticAI model from the per-turn config, over the OpenAI chat completions protocol.
-- `policy_tools.py`: Policy registry tools over `agent.projections`.
-- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates every project-scoped tool shares.
+- `networks_tools.py`: The networks family: listing the project's networks and their conversion state.
+- `policy_tools.py`: Policy registry tools over `agent.projections`, one table per call.
+- `primary.py`: The assistant agent: the tool families, each behind its own `available` gate.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
-- `runs_tools.py`: The `runs` toolset: `add_backend`, which registers a cluster from an ssh alias.
-- `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
-- `study_tools.py`: The `study` toolset: typed tools over the session's open study row.
-- `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
+- `reports_tools.py`: The reports family: reading, saving and editing the session's bound report.
+- `runs_tools.py`: The runs family: dispatching, watching, cancelling and cloning, no exec needed.
+- `skills_tools.py`: The skills family: `load_skill`, which adds a skill to the turn's loaded set.
+- `study_tools.py`: The study family: thin wrappers over `services/study`, refusals as errors.
+- `subagents.py`: The subagents family: definitions, the registry, `delegate` and the boot check.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
-- `tools.py`: The assistant agent and its tools.
 - `turn_job.py`: The worker's `turn` runner: claim the message row, run the turn, persist it.
 
 ### src/pypsa_app/backend/api

@@ -1,18 +1,17 @@
-"""The `add_backend` tool: its local-mode gate, the flag's plumbing and its impl."""
+"""The `add_backend` tool: its local-mode gate, the flag's plumbing and its body."""
 
 import pytest
 
-from pypsa_app.backend.agent import runs_tools
+from pypsa_app.backend.agent import backends_tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.loop import turn_deps
-from pypsa_app.backend.agent.runs_tools import add_backend_impl
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.agent.backends import AddBackendResult
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.runtime import CallSurface
 from runner.envstore import DisabledEnvs
-from tests.helpers.agent import bare_deps, deps_for, make_turn, tool_names
+from tests.helpers.agent import bare_deps, deps_for, make_turn, run_context, tool_names
 from tests.helpers.agent_services import stub_service
 
 
@@ -42,13 +41,13 @@ def _deps(db) -> TurnDeps:
     return deps_for(db, local_mode=True)
 
 
-async def test_add_backend_impl_returns_the_created_body(
+async def test_add_backend_returns_the_created_body(
     engine_db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     deps = _deps(engine_db)
     register = stub_service(
         monkeypatch,
-        runs_tools,
+        backends_tools,
         "register_backend",
         returns=AddBackendResult(
             name="z3",
@@ -58,7 +57,9 @@ async def test_add_backend_impl_returns_the_created_body(
         ),
     )
 
-    result = await add_backend_impl(deps, "z3", remote_root="/scratch/me")
+    result = await backends_tools.add_backend(
+        run_context(deps), "z3", remote_root="/scratch/me"
+    )
 
     assert result == {
         "name": "z3",
@@ -73,22 +74,22 @@ async def test_add_backend_impl_returns_the_created_body(
     }
 
 
-async def test_add_backend_impl_returns_a_refusal_as_an_error(
+async def test_add_backend_returns_a_refusal_as_an_error(
     engine_db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stub_service(
         monkeypatch,
-        runs_tools,
+        backends_tools,
         "register_backend",
         raises=UnprocessableError("ssh z3 failed: Host key verification failed."),
     )
 
-    result = await add_backend_impl(_deps(engine_db), "z3")
+    result = await backends_tools.add_backend(run_context(_deps(engine_db)), "z3")
 
     assert result == {"error": "ssh z3 failed: Host key verification failed."}
 
 
-async def test_add_backend_impl_refuses_in_server_mode(engine_db) -> None:
-    result = await add_backend_impl(_deps(engine_db), "z3")
+async def test_add_backend_refuses_in_server_mode(engine_db) -> None:
+    result = await backends_tools.add_backend(run_context(_deps(engine_db)), "z3")
 
     assert "error" in result

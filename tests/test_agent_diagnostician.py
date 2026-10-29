@@ -4,19 +4,26 @@ import json
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+from pydantic_ai.models.test import TestModel
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.diagnostician import Diagnosis
 from pypsa_app.backend.agent.events import TurnEvent
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
-from pypsa_app.backend.agent.subagents import REGISTRY, SALVAGE_PROMPT
+from pypsa_app.backend.agent.subagents import (
+    REGISTRY,
+    SALVAGE_PROMPT,
+    SubagentDeps,
+    delegate,
+)
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -26,7 +33,6 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.schemas.turn import (
     ModelConfig,
@@ -43,8 +49,10 @@ from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
 from runner.calls.call import Call, ExecResult
 from runner.calls.runtime import CallSurface
 from tests.helpers.agent import (
+    EXEC_CONFIG,
     FakeEnvs,
     bare_deps,
+    local_exec,
     make_turn,
     of,
     tool_calls,
@@ -214,17 +222,6 @@ async def _model(
         yield "diagnosed"
 
 
-def _exec_config() -> ExecConfig:
-    return ExecConfig(
-        python="python3",
-        timeout=30,
-        output_cap=4096,
-        default_repo_url="http://repo",
-        dryrun_timeout=300,
-        report_run_timeout=600,
-    )
-
-
 @pytest.fixture
 def workdir(
     engine_db, _rows: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -269,7 +266,7 @@ def _request(workdir: Path) -> TurnInput:
                 model="claude-sonnet-4-5", api_key="k", base_url="http://x/"
             )
         },
-        exec=_exec_config(),
+        exec=EXEC_CONFIG,
         project=ProjectDirInfo(
             project_id=str(PROJECT_ID),
             workflow_url="http://repo",
@@ -446,6 +443,17 @@ async def test_an_unknown_agent_errors_without_delegating(
     assert not _ends(events)
 
 
+async def test_a_subagent_whose_gate_fails_is_refused_without_running(
+    tmp_path: Path,
+) -> None:
+    deps = bare_deps(
+        exec=None, project=ProjectDirInfo(project_id="p1", workdir=str(tmp_path))
+    )
+    assert not REGISTRY["diagnostician"].available(deps)
+    result = await delegate(SimpleNamespace(deps=deps), "diagnostician", BRIEF)  # type: ignore[arg-type]
+    assert result == {"error": "unknown agent diagnostician; known: "}
+
+
 async def test_delegation_end_carries_the_brief(
     workdir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -457,8 +465,7 @@ async def test_delegation_end_carries_the_brief(
 
 async def test_the_delegate_description_lists_the_catalog(tmp_path: Path) -> None:
     deps = bare_deps(
-        exec_config=_exec_config(),
-        executor=RecordingExecutor(),
+        exec=local_exec(executor=RecordingExecutor()),
         project=ProjectDirInfo(
             project_id="p1", workflow_url="http://repo", workdir=str(tmp_path)
         ),
@@ -468,33 +475,48 @@ async def test_the_delegate_description_lists_the_catalog(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
-    ("exec_on", "project_on", "workflow", "visible"),
+    ("exec_on", "workflow", "visible"),
     [
-        (True, True, "http://repo", True),
-        (False, True, "http://repo", False),
-        (True, True, None, True),
-        (True, False, None, False),
+        (True, "http://repo", True),
+        (False, "http://repo", False),
+        (True, None, True),
     ],
 )
 async def test_delegate_gate(
     *,
     exec_on: bool,
-    project_on: bool,
     workflow: str | None,
     visible: bool,
     tmp_path: Path,
 ) -> None:
-    project = (
-        ProjectDirInfo(project_id="p1", workflow_url=workflow, workdir=str(tmp_path))
-        if project_on
-        else None
+    project = ProjectDirInfo(
+        project_id="p1", workflow_url=workflow, workdir=str(tmp_path)
     )
     deps = bare_deps(
-        exec_config=_exec_config() if exec_on else None,
-        executor=RecordingExecutor(),
+        exec=local_exec(executor=RecordingExecutor()) if exec_on else None,
         project=project,
     )
     assert ("delegate" in await tool_names(deps)) is visible
+
+
+@pytest.mark.parametrize("exec_on", [True, False])
+async def test_the_diagnosticians_own_tools_need_exec(
+    *, exec_on: bool, tmp_path: Path
+) -> None:
+    """A child run offers its tools only while the spec's gates hold."""
+    deps = bare_deps(
+        exec=local_exec(executor=RecordingExecutor()) if exec_on else None,
+        project=ProjectDirInfo(project_id="p1", workdir=str(tmp_path)),
+    )
+    model = TestModel(call_tools=[])
+    spec = REGISTRY["diagnostician"]
+    await spec.agent.run("why", deps=SubagentDeps(turn=deps), model=model)
+    offered = {t.name for t in model.last_model_request_parameters.function_tools}
+    assert offered == (
+        {"get_run_status", "read_file", "run_shell", "edit_file", "dry_run"}
+        if exec_on
+        else set()
+    )
 
 
 def test_the_packaged_tree_lists_exactly_the_diagnostician() -> None:

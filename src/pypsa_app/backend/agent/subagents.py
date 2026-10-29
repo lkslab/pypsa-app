@@ -1,4 +1,4 @@
-"""Subagent definitions, the registry, and its boot-time check against the tree.
+"""The subagents family: definitions, the registry, `delegate` and the boot check.
 
 `verify_registry` refuses to boot when config and registry disagree, or a subagent
 holds a delegating tool.
@@ -16,6 +16,7 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.models import AbstractModel, Model
 from pydantic_ai.output import OutputSpec
+from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import (
     AbstractToolset,
     CombinedToolset,
@@ -24,9 +25,9 @@ from pydantic_ai.toolsets import (
 )
 from pydantic_ai.usage import RunUsage, UsageLimits
 
-from pypsa_app.backend.agent import model, telemetry
-from pypsa_app.backend.agent.context import ContextError, ContextTree
-from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent import effects, model, telemetry
+from pypsa_app.backend.agent.context import TREE, ContextError, ContextTree
+from pypsa_app.backend.agent.deps import Gate, TurnDeps
 from pypsa_app.backend.agent.events import Tag, TreeBudgetExceeded, stream_nodes
 from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
@@ -82,6 +83,12 @@ class SubagentSpec[OutputT]:
     agent: Agent[SubagentDeps, OutputT]
     # The same agent without tools, for the wind-down after a request limit.
     salvage_agent: Agent[SubagentDeps, OutputT]
+    # The gates a turn must pass for this subagent to be offered and to hold tools.
+    requires: tuple[Gate, ...]
+
+    def available(self, deps: TurnDeps) -> bool:
+        """Whether every gate in `requires` passes on this turn."""
+        return all(gate(deps) for gate in self.requires)
 
 
 REGISTRY: dict[str, SubagentSpec[Any]] = {}
@@ -96,12 +103,15 @@ def define[OutputT](
     *,
     output_type: OutputSpec[OutputT],
     toolsets: Sequence[AbstractToolset[SubagentDeps]],
+    requires: Sequence[Gate] = (),
 ) -> SubagentSpec[OutputT]:
-    """Build the spec for the tree's subagent `name`.
-
-    Raises `ContextError` when the tree has no such subagent.
-    """
+    """Build the spec for the tree's subagent `name`, `ContextError` if absent."""
     config = tree.subagent(name)
+    gates = tuple(requires)
+
+    async def gated(ctx: RunContext[SubagentDeps], tool_def: ToolDefinition) -> bool:
+        del tool_def
+        return all(gate(ctx.deps.turn) for gate in gates)
 
     def build(
         held: Sequence[AbstractToolset[SubagentDeps]],
@@ -111,7 +121,7 @@ def define[OutputT](
             deps_type=SubagentDeps,
             output_type=output_type,
             instructions=config.body,
-            toolsets=list(held),
+            toolsets=[toolset.filtered(gated) for toolset in held],
         )
 
     return SubagentSpec(
@@ -122,6 +132,7 @@ def define[OutputT](
         output_type=output_type,
         agent=build(toolsets),
         salvage_agent=build([]),
+        requires=gates,
     )
 
 
@@ -289,3 +300,50 @@ def verify_registry(
         if clash := sorted(held & set(delegating)):
             msg = f"subagent {name!r} holds delegating tool(s) {clash}"
             raise ContextError(msg)
+
+
+toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="subagents")
+
+
+def available(deps: TurnDeps) -> bool:
+    """`delegate` shows only while some registered subagent is available."""
+    return any(spec.available(deps) for spec in REGISTRY.values())
+
+
+_DELEGATE_DESCRIPTION = (
+    "Hand a self-contained job to a specialist subagent that runs inside this "
+    "turn and returns a typed result. `brief` is prose: name everything the "
+    "specialist needs (ids, paths, what you want back), because it sees nothing "
+    "of this conversation. The result carries `partial: true` when the "
+    "specialist's request budget cut it short, or "
+    '`{"status": "failed", "reason": ...}` on failure; an unknown agent name '
+    'returns `{"error": ...}` listing the known agents. Agents:\n'
+)
+
+
+async def _describe(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition:
+    """Name the subagents available on this turn in `delegate`'s description."""
+    lines = [
+        f"- {spec.name}: {spec.description}"
+        for config in TREE.subagents()
+        if (spec := REGISTRY[config.name]).available(ctx.deps)
+    ]
+    return replace(tool_def, description=_DELEGATE_DESCRIPTION + "\n".join(lines))
+
+
+@effects.tool(toolset, touches=frozenset(), prepare=_describe)
+async def delegate(ctx: RunContext[TurnDeps], agent: str, brief: str) -> dict[str, Any]:
+    """Run the named subagent on `brief`; its description is built by `_describe`."""
+    spec = REGISTRY.get(agent)
+    if spec is None or not spec.available(ctx.deps):
+        known = ", ".join(
+            sorted(n for n, s in REGISTRY.items() if s.available(ctx.deps))
+        )
+        return {"error": f"unknown agent {agent}; known: {known}"}
+    result = await run_subagent(spec, brief, ctx)
+    if isinstance(result, DelegationFailure):
+        return result.model_dump(mode="json")
+    output = dump_output(result.output)
+    return {**output, "partial": True} if result.partial else output

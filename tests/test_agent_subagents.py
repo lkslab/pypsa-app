@@ -37,7 +37,7 @@ def _helper(tree: ContextTree, *tools: str, name: str = "helper") -> SubagentSpe
             return ""
 
         toolset.add_function(fn, name=tool)
-    spec = define(tree, "helper", output_type=_Out, toolsets=[toolset])
+    spec = define(tree, "helper", output_type=_Out, toolsets=[toolset], requires=())
     if name == "helper":
         return spec
     return replace(spec, name=name)

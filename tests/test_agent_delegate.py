@@ -19,6 +19,7 @@ from pypsa_app.backend.agent.context import load_tree
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.events import TurnEvent
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
+from pypsa_app.backend.agent.primary import agent
 from pypsa_app.backend.agent.subagents import (
     SALVAGE_PROMPT,
     Delegated,
@@ -27,7 +28,6 @@ from pypsa_app.backend.agent.subagents import (
     define,
     run_subagent,
 )
-from pypsa_app.backend.agent.tools import agent
 from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.schemas.turn_events import (
@@ -89,11 +89,15 @@ async def look(ctx: RunContext[SubagentDeps], where: str) -> str:
     return f"saw {where}"
 
 
+_helper_tools: FunctionToolset[Any] = FunctionToolset(id="helper")
+effects.tool(_helper_tools, touches=frozenset())(look)
+
 HELPER = define(
     load_tree(FIXTURES / "valid"),
     "helper",
     output_type=HelperOutput,
-    toolsets=[FunctionToolset([look])],
+    toolsets=[_helper_tools],
+    requires=(),
 )
 
 
@@ -123,7 +127,9 @@ async def ping(ctx: RunContext[TurnDeps]) -> str:
     return "pong"
 
 
-PARENT_TOOLS = FunctionToolset([call_helper, call_helpers, call_helper_forever, ping])
+PARENT_TOOLS: FunctionToolset[Any] = FunctionToolset(id="parent")
+for _fn in (call_helper, call_helpers, call_helper_forever, ping):
+    effects.tool(PARENT_TOOLS, touches=frozenset())(_fn)
 
 
 def _returns(messages: list[ModelMessage]) -> int:
@@ -174,13 +180,6 @@ async def _script(
         yield {0: DeltaToolCall(name="ping", json_args="{}")}
     else:
         yield "all done"
-
-
-@pytest.fixture(autouse=True)
-def _declare_helper_effects(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Declare the plain-registered helper tools, restoring `TOUCHES` after."""
-    for name in ("look", "call_helper", "call_helpers", "call_helper_forever", "ping"):
-        monkeypatch.setitem(effects.TOUCHES, name, frozenset())
 
 
 @pytest.fixture(autouse=True)

@@ -4,7 +4,7 @@ import enum
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, get_args
 
 from pydantic_ai import Agent, AgentRun
 from pydantic_ai.exceptions import UsageLimitExceeded
@@ -23,10 +23,10 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.usage import RunUsage
 
-from pypsa_app.backend.agent.effects import TOUCHES, touched
-from pypsa_app.backend.schemas.agent import ChartPart, ReportRefPart, ToolCallPart
+from pypsa_app.backend.agent import effects
+from pypsa_app.backend.agent.effects import Effects
+from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn_events import (
-    Resource,
     TextDeltaEvent,
     ToolResultEvent,
     UsageEvent,
@@ -39,8 +39,6 @@ type TurnEvent = WireEvent | TurnSignal
 TREE_REQUEST_BUDGET = 80
 MAX_CONCURRENT_DELEGATIONS = 4
 SUMMARY_CAP = 200
-
-_CHART_KEYS = ("project_id", "definition", "title", "directive")
 
 
 @dataclass(frozen=True)
@@ -93,40 +91,31 @@ def tool_call_part(part: ModelToolCallPart, tag: Tag | None = None) -> ToolCallP
     )
 
 
-def _touched_of(part: ToolReturnPart | RetryPromptPart) -> list[Resource]:
-    # A retry for a tool the model invented has no declaration, so no effects.
-    if isinstance(part, RetryPromptPart):
-        name = part.tool_name
-        return touched(name) if name is not None and name in TOUCHES else []
-    return touched(part.tool_name)
-
-
-def tool_result(part: ToolReturnPart | RetryPromptPart) -> ToolResultEvent:
+def tool_result(
+    part: ToolReturnPart | RetryPromptPart, effects: Effects | None
+) -> ToolResultEvent:
     return ToolResultEvent(
         id=part.tool_call_id,
         summary=summarize(part.content),
-        touched=_touched_of(part),
+        touched=list(effects.touches) if effects else [],
     )
 
 
-def ref_part(name: str | None, content: object) -> NewPart | None:
+def ref_part(effects: Effects | None, content: object) -> NewPart | None:
     """The chip part a tool result adds to the message, if any."""
-    if not isinstance(content, dict):
+    if effects is None or effects.part is None or not isinstance(content, dict):
         return None
-    if name == "create_chart" and "directive" in content:
-        fields = {k: content[k] for k in _CHART_KEYS}
-        return NewPart(ChartPart.model_validate({"type": "chart", **fields}))
-    if name in ("edit_report", "save_report") and "report_id" in content:
-        return NewPart(
-            ReportRefPart.model_validate(
-                {
-                    "type": "report-ref",
-                    "report_id": content["report_id"],
-                    "name": content.get("name"),
-                }
-            )
-        )
-    return None
+    model = effects.part
+    fields = {}
+    for key, info in model.model_fields.items():
+        if key == "type":
+            continue
+        if key in content:
+            fields[key] = content[key]
+        elif info.is_required():
+            return None
+    (kind,) = get_args(model.model_fields["type"].annotation)
+    return NewPart(model.model_validate({"type": kind, **fields}))
 
 
 def usage_event(usage: RunUsage) -> UsageEvent:
@@ -170,7 +159,13 @@ async def stream_nodes(
                         yield NewPart(tool_call_part(event.part, tag))
                     elif isinstance(event, FunctionToolResultEvent):
                         result = event.part
-                        yield tool_result(result)
-                        ref = ref_part(result.tool_name, result.content)
+                        tool_def = (
+                            run.ctx.deps.tool_manager.get_tool_def(result.tool_name)
+                            if result.tool_name is not None
+                            else None
+                        )
+                        tool_effects = effects.of(tool_def) if tool_def else None
+                        yield tool_result(result, tool_effects)
+                        ref = ref_part(tool_effects, result.content)
                         if ref is not None:
                             yield ref

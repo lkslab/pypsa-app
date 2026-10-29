@@ -22,14 +22,13 @@ from pypsa_app.backend.models import (
     User,
     utcnow,
 )
-from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.results import AgentBundleSubmitResponse
 from pypsa_app.backend.services.agent.skills import close_study_for_run, record_loads
 from pypsa_app.backend.services.study.lifecycle import open_study_of
-from tests.helpers.agent import deps_for, local_executor, tool_names
+from tests.helpers.agent import deps_for, local_exec, run_context, tool_names
 from tests.helpers.agent_services import stub_service
 from tests.helpers.networks import add_network
 from tests.helpers.study import (
@@ -109,8 +108,8 @@ def _fails(body: dict[str, Any]) -> list[str]:
 async def test_settle_spec_returns_the_service_shape(env) -> None:
     db, _user, _project, _session, study, deps = env
 
-    result = await study_tools.settle_spec_impl(
-        deps, "question", "How cheap?", "verbatim"
+    result = await study_tools.settle_spec(
+        run_context(deps), "question", "How cheap?", "verbatim"
     )
 
     assert result["stage"] == "scoping"
@@ -123,7 +122,9 @@ async def test_settle_spec_returns_the_service_shape(env) -> None:
 async def test_settle_spec_refusal_is_an_error_result(env) -> None:
     db, *_rest, study, deps = env
 
-    result = await study_tools.settle_spec_impl(deps, "no_such_key", "x", "because")
+    result = await study_tools.settle_spec(
+        run_context(deps), "no_such_key", "x", "because"
+    )
 
     assert "key-unknown" in result["error"]
     db.expire_all()
@@ -134,8 +135,8 @@ async def test_drop_spec_removes_a_key_and_refuses_an_unsettled_one(env) -> None
     db, *_rest, study, deps = env
     settle_all(db, study, {"question": GOOD_SPECS["question"]})
 
-    dropped = await study_tools.drop_spec_impl(deps, "question")
-    again = await study_tools.drop_spec_impl(deps, "question")
+    dropped = await study_tools.drop_spec(run_context(deps), "question")
+    again = await study_tools.drop_spec(run_context(deps), "question")
 
     assert dropped["specs"] == {}
     assert "not settled" in again["error"]
@@ -148,8 +149,8 @@ async def test_write_bundle_returns_the_verdict_shape(env) -> None:
     db, *_rest, study, deps = env
     settle_all(db, study)
 
-    result = await study_tools.write_bundle_impl(
-        deps, Bundle.model_validate(bundle_doc())
+    result = await study_tools.write_bundle(
+        run_context(deps), Bundle.model_validate(bundle_doc())
     )
 
     assert result["checker"] == "bundle"
@@ -163,8 +164,8 @@ async def test_write_bundle_returns_a_failing_verdict_not_an_error(env) -> None:
     settle_all(db, study)
     cited = {"book": "generation_conversion", "card": "nope", "rung": "L1"}
 
-    result = await study_tools.write_bundle_impl(
-        deps, Bundle.model_validate(bundle_doc(justified_by=cited))
+    result = await study_tools.write_bundle(
+        run_context(deps), Bundle.model_validate(bundle_doc(justified_by=cited))
     )
 
     assert _fails(result) == ["citation-unresolvable"]
@@ -178,7 +179,7 @@ async def test_check_study_adds_the_fail_lines_of_both_verdicts(env) -> None:
     )
     db.commit()
 
-    result = await study_tools.check_study_impl(deps)
+    result = await study_tools.check_study(run_context(deps))
 
     assert result["stage"] == "scoping"
     assert result["passed"] is False
@@ -193,7 +194,7 @@ async def test_check_study_of_a_clean_study_has_no_fix_lines(env) -> None:
     db, *_rest, study, deps = env
     settle_all(db, study)
 
-    result = await study_tools.check_study_impl(deps)
+    result = await study_tools.check_study(run_context(deps))
 
     assert (result["stage"], result["passed"], result["fix"]) == (
         "pre-bundle",
@@ -214,7 +215,7 @@ async def test_submit_bundle_halts_the_turn_on_the_monitor(
         monkeypatch, turn_actions, "submit_session_bundle", returns=SUCCESS
     )
 
-    result = await study_tools.submit_bundle_impl(deps)
+    result = await study_tools.submit_bundle(run_context(deps))
 
     assert submit.kwargs == {"backend": None}
     assert submit.args[2].id == session.id
@@ -233,7 +234,7 @@ async def test_submit_bundle_refusal_is_an_error_result_and_does_not_halt(
         raises=UnprocessableError("[FAIL] key-missing: 'foresight' is not settled"),
     )
 
-    result = await study_tools.submit_bundle_impl(deps)
+    result = await study_tools.submit_bundle(run_context(deps))
 
     assert result == {"error": "[FAIL] key-missing: 'foresight' is not settled"}
     assert deps.halt is None
@@ -243,7 +244,7 @@ async def test_submit_bundle_over_a_real_gate_failure_is_the_fail_lines(env) -> 
     db, *_rest, deps = env
     add_backend(db)
 
-    result = await study_tools.submit_bundle_impl(deps)
+    result = await study_tools.submit_bundle(run_context(deps))
 
     assert "bundle-missing" in result["error"]
     assert deps.halt is None
@@ -267,7 +268,7 @@ async def test_close_study_closes_the_study_and_strips_the_skill(env) -> None:
     db, _user, project, session, study, deps = env
     run, _network = _solved_run(db, project, study)
 
-    result = await study_tools.close_study_impl(deps, str(run.id))
+    result = await study_tools.close_study(run_context(deps), str(run.id))
 
     assert result == {"closed": True, "run_id": str(run.id)}
     db.expire_all()
@@ -284,7 +285,7 @@ async def test_close_study_refuses_a_run_of_another_study(env) -> None:
     db.commit()
     run, _ = _solved_run(db, project, study)
 
-    result = await study_tools.close_study_impl(deps, str(run.id))
+    result = await study_tools.close_study(run_context(deps), str(run.id))
 
     assert result == {"error": "run does not belong to this study"}
     assert open_study_of(db, session.id).id == other.id
@@ -295,7 +296,7 @@ async def test_close_study_refuses_a_non_pass_verdict(env, verdict: str) -> None
     db, _user, project, _session, study, deps = env
     run, _ = _solved_run(db, project, study, verdict=verdict)
 
-    result = await study_tools.close_study_impl(deps, str(run.id))
+    result = await study_tools.close_study(run_context(deps), str(run.id))
 
     assert verdict in result["error"]
     db.expire_all()
@@ -306,7 +307,7 @@ async def test_close_study_refuses_an_unsettled_run(env) -> None:
     db, _user, project, _session, study, deps = env
     run, _ = _solved_run(db, project, study, verdict=None)
 
-    result = await study_tools.close_study_impl(deps, str(run.id))
+    result = await study_tools.close_study(run_context(deps), str(run.id))
 
     assert result == {"error": "the run is not settled"}
 
@@ -317,7 +318,7 @@ async def test_close_study_refuses_a_missing_solved_record(env) -> None:
     db.get(StudyRun, run.id).verdict = "pass"
     db.commit()
 
-    result = await study_tools.close_study_impl(deps, str(run.id))
+    result = await study_tools.close_study(run_context(deps), str(run.id))
 
     assert result == {"error": "the run's solved verify network is not a ready record"}
     db.expire_all()
@@ -330,7 +331,7 @@ async def test_close_study_refuses_a_run_with_no_solved_verify_entry(env) -> Non
     db.get(StudyRun, run.id).verdict = "pass"
     db.commit()
 
-    result = await study_tools.close_study_impl(deps, str(run.id))
+    result = await study_tools.close_study(run_context(deps), str(run.id))
 
     assert "not a ready record" in result["error"]
 
@@ -338,7 +339,7 @@ async def test_close_study_refuses_a_run_with_no_solved_verify_entry(env) -> Non
 async def test_close_study_with_a_bad_run_id_is_an_error_result(env) -> None:
     *_rest, deps = env
 
-    result = await study_tools.close_study_impl(deps, "not-a-uuid")
+    result = await study_tools.close_study(run_context(deps), "not-a-uuid")
 
     assert "run_id" in result["error"]
 
@@ -433,18 +434,6 @@ def test_a_turn_that_loaded_study_before_a_close_persists_without_it(env) -> Non
 # --- visibility -----------------------------------------------------------------
 
 
-@pytest.fixture
-def exec_config() -> ExecConfig:
-    return ExecConfig(
-        python="python3",
-        timeout=30,
-        output_cap=4096,
-        default_repo_url="http://repo",
-        dryrun_timeout=300,
-        report_run_timeout=600,
-    )
-
-
 async def test_the_edit_tools_show_with_the_study_skill_and_hide_without(env) -> None:
     *_rest, deps = env
     edit_tools = {"settle_spec", "drop_spec", "write_bundle", "check_study"}
@@ -466,11 +455,10 @@ async def test_the_edit_tools_show_with_the_study_skill_and_hide_without(env) ->
     ],
 )
 async def test_submit_and_close_follow_the_stage(
-    env, exec_config: ExecConfig, stage: str, *, submit: bool, close: bool
+    env, stage: str, *, submit: bool, close: bool
 ) -> None:
     *_rest, deps = env
-    deps.exec_config = exec_config
-    deps.executor = local_executor()
+    deps.exec = local_exec()
     deps.project = deps.project.model_copy(update={"stage": stage})
 
     names = await tool_names(deps)

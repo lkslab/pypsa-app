@@ -37,21 +37,30 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[ExecHostClient]:
     return calls
 
 
+async def test_no_surface_when_exec_is_inactive(
+    monkeypatch: pytest.MonkeyPatch, started: list[ExecHostClient]
+) -> None:
+    _settings(monkeypatch, active=False)
+
+    assert await worker_main._exec_surface() == (None, None)
+    assert started == []
+
+
 @pytest.mark.parametrize(
-    ("active", "url", "secret"),
-    [(False, URL, SECRET), (True, None, SECRET), (True, URL, None)],
+    ("url", "secret"),
+    [(None, SECRET), (URL, None)],
 )
-async def test_no_surface_unless_exec_is_active_and_configured(
+async def test_active_exec_without_its_host_settings_refuses_to_boot(
     monkeypatch: pytest.MonkeyPatch,
     started: list[ExecHostClient],
     *,
-    active: bool,
     url: str | None,
     secret: str | None,
 ) -> None:
-    _settings(monkeypatch, active=active, url=url, secret=secret)
+    _settings(monkeypatch, active=True, url=url, secret=secret)
 
-    assert await worker_main._exec_surface() == (None, None)
+    with pytest.raises(RuntimeError, match="EXEC_HOST_URL or EXEC_HOST_SECRET"):
+        await worker_main._exec_surface()
     assert started == []
 
 

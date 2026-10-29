@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from pydantic_ai.models import Model
@@ -22,7 +23,16 @@ from pypsa_app.backend.schemas.turn import (
     ProjectDirInfo,
 )
 from runner.calls.executor import Executor
-from runner.envstore import DisabledEnvs, EnvSurface
+from runner.envstore import EnvSurface
+
+
+@dataclass(frozen=True)
+class Exec:
+    """What code execution runs on: present on a turn exactly when exec is on."""
+
+    config: ExecConfig
+    executor: Executor
+    envs: EnvSurface
 
 
 @dataclass
@@ -33,14 +43,12 @@ class TurnDeps:
     project_id: uuid.UUID
     session_id: uuid.UUID
     message_id: uuid.UUID
-    exec_config: ExecConfig | None = None
-    project: ProjectDirInfo | None = None
+    project: ProjectDirInfo
+    exec: Exec | None = None
     instructions: str | None = None
     skills: set[str] = field(default_factory=set)
     # The subset of `skills` the user invoked, read only by the catalog.
     invoked_skills: frozenset[str] = frozenset()
-    executor: Executor | None = None
-    envs: EnvSurface = field(default_factory=DisabledEnvs)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None
     roles: dict[str, ModelConfig] = field(default_factory=dict)
@@ -54,6 +62,9 @@ class TurnDeps:
     slots: asyncio.Semaphore = field(
         default_factory=lambda: asyncio.Semaphore(MAX_CONCURRENT_DELEGATIONS)
     )
+
+
+type Gate = Callable[[TurnDeps], bool]
 
 
 def halt_turn(deps: TurnDeps, reason: str) -> None:

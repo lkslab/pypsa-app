@@ -49,7 +49,6 @@ def test_valid_fixture_loads() -> None:
     assert tree.skills[0].name == "demo"
     assert tree.skills[0].license == "MIT"
     assert tree.skills[0].metadata == {"owner": "test"}
-    assert tree.skills[0].allowed_tools == ("knowledge",)
 
     from pypsa_app.backend.agent.context import FRAGMENTS
 
@@ -86,8 +85,7 @@ def test_prompt_primary_with_empty_body_is_system_alone(tmp_path: Path) -> None:
     root = tmp_path / "tree"
     shutil.copytree(FIXTURES / "valid", root)
     (root / "agents" / "main.md").write_text(
-        '---\nname: main\ndescription: "Quiet."\nmode: primary\n'
-        "tools: [core]\ndefault: true\n---\n"
+        '---\nname: main\ndescription: "Quiet."\nmode: primary\ndefault: true\n---\n'
     )
     tree = load_tree(root)
     assert tree.default.body == ""
@@ -139,16 +137,14 @@ _BROKEN: list[tuple[str, str]] = [
     ("broken-unknown-key", "main.md"),
     ("broken-missing-key", "main.md"),
     ("broken-subagent-with-tools", "helper.md"),
-    ("broken-subagent-with-grants", "helper.md"),
     ("broken-subagent-with-default", "helper.md"),
     ("broken-agent-name-mismatch", "wrong.md"),
-    ("broken-unknown-toolset", "main.md"),
     ("broken-no-default", "agents"),
     ("broken-multiple-default", "agents"),
     ("broken-skill-name-mismatch", "SKILL.md"),
+    ("broken-skill-with-allowed-tools", "allowed-tools"),
     ("broken-reserved-skill-name", "SKILL.md"),
     ("broken-second-primary", "exactly one primary"),
-    ("broken-skill-unknown-toolset", "nope"),
     ("broken-skill-missing-file", "SKILL.md"),
     ("broken-missing-fragment", "fragments"),
     ("broken-bad-fragment-placeholder", "no-checkout.md"),
@@ -177,19 +173,11 @@ def test_broken_fixture_directories_are_all_exercised() -> None:
 def test_packaged_tree_has_one_primary_assistant() -> None:
     assert TREE.default.name == "assistant"
     assert [s for s in TREE.agents.values() if s.mode == "primary"] == [TREE.default]
-    assert TREE.default.tools == (
-        "core",
-        "knowledge",
-        "policy",
-        "chart",
-        "runs",
-    )
 
 
-def test_packaged_tree_study_is_a_skill_with_its_own_toolsets() -> None:
+def test_packaged_tree_study_is_a_skill() -> None:
     assert TREE.skill_names == {"study"}
     study = TREE.skill("study")
-    assert study.allowed_tools == ("study",)
     assert ".pypsa-app/ inside the project directory is app state" in study.body
     assert "report.md" not in study.body
     assert "Findings" in study.body

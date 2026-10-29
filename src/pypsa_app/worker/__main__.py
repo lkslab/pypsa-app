@@ -39,12 +39,11 @@ def _sync_backends() -> None:
 
 async def _exec_surface() -> tuple[ExecHostClient | None, CallSurface | None]:
     """The exec-host client and its call surface, both `None` when exec is off."""
-    if (
-        not settings.exec_active
-        or settings.exec_host_url is None
-        or settings.exec_host_secret is None
-    ):
+    if not settings.exec_active:
         return None, None
+    if settings.exec_host_url is None or settings.exec_host_secret is None:
+        msg = "EXEC_RUNTIME is active but EXEC_HOST_URL or EXEC_HOST_SECRET is unset"
+        raise RuntimeError(msg)
     client = ExecHostClient(settings.exec_host_url, settings.exec_host_secret)
     try:
         await client.start()

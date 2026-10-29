@@ -21,7 +21,7 @@ from pydantic_ai.usage import UsageLimits
 
 from pypsa_app.backend.agent import model, telemetry
 from pypsa_app.backend.agent.context import TREE
-from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.deps import Exec, TurnDeps
 from pypsa_app.backend.agent.events import (
     StreamEnd,
     TreeBudgetExceeded,
@@ -29,7 +29,7 @@ from pypsa_app.backend.agent.events import (
     stream_nodes,
     usage_event,
 )
-from pypsa_app.backend.agent.tools import TOOL_CALL_BUDGET, agent
+from pypsa_app.backend.agent.primary import TOOL_CALL_BUDGET, agent
 from pypsa_app.backend.schemas.turn import (
     HistoryEntry,
     RecordedEntry,
@@ -40,7 +40,6 @@ from pypsa_app.backend.schemas.turn_events import FailureEvent
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import History
 from runner.calls.runtime import CallSurface
-from runner.envstore import DisabledEnvs
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +109,12 @@ def turn_deps(
         project_id=turn.project_id,
         session_id=turn.session_id,
         message_id=turn.message_id,
-        exec_config=turn.exec,
         project=turn.project,
+        exec=(
+            Exec(config=turn.exec, executor=exec.executor, envs=exec.envs)
+            if turn.exec is not None and exec is not None
+            else None
+        ),
         instructions=turn.instructions,
         skills=skills,
         invoked_skills=frozenset(turn.invoked_skills) & skills,
@@ -119,8 +122,6 @@ def turn_deps(
         monitors=turn.monitors,
         backends=turn.backends,
         local_mode=turn.local_mode,
-        executor=exec.executor if exec is not None else None,
-        envs=exec.envs if exec is not None else DisabledEnvs(),
         roles=turn.roles,
     )
 

@@ -26,7 +26,7 @@ is never a defense against model-generated code. The exec host still enforces
 ## Trusted worker
 
 The worker is trusted like the api: it runs the assistant's loop in process, and the
-agent's own Python tools (`src/pypsa_app/backend/agent/*_tools.py`) are trusted code, not model
+agent's own Python tools (`src/pypsa_app/backend/agent/`) are trusted code, not model
 output. Two rules bound it in code. No service acts without an `Access`: the agent resolves
 a fresh one per call and passes it to the service, which checks the role. And the agent layer
 imports nothing below services (the `agent-above-services` import contract), so it cannot

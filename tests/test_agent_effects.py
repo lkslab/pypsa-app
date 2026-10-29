@@ -1,79 +1,66 @@
-"""The tool-effects registry, where every tool declares the resources it touches."""
+"""Tool effects ride in pydantic-ai tool metadata, declared once at registration."""
 
 from typing import Any
 
 import pytest
-from pydantic_ai.exceptions import UserError
-from pydantic_ai.toolsets import FunctionToolset
+from pydantic_ai.toolsets import AbstractToolset, CombinedToolset, FunctionToolset
+from pydantic_ai.toolsets.wrapper import WrapperToolset
 
-from pypsa_app.backend.agent import effects
-from pypsa_app.backend.agent.subagents import REGISTRY, toolset_tool_names
-from pypsa_app.backend.agent.tools import TOOLSETS, skill_toolset
-
-
-def test_touched_lists_resources_sorted() -> None:
-    assert effects.touched("snakemake") == ["project-contents", "runs", "session"]
+from pypsa_app.backend.agent import effects, primary, subagents
+from pypsa_app.backend.agent.effects import Effects
+from pypsa_app.backend.schemas.agent import ChartPart
 
 
-def test_touched_empty_for_read_only_tool() -> None:
-    assert effects.touched("read_file") == []
+def _probe_toolset() -> FunctionToolset[Any]:
+    toolset: FunctionToolset[Any] = FunctionToolset(id="probe")
+
+    @effects.tool(toolset, touches=frozenset({"runs", "session"}), part=ChartPart)
+    async def probe() -> str:
+        return ""
+
+    return toolset
 
 
-def test_touched_unregistered_name_raises() -> None:
-    with pytest.raises(KeyError):
-        effects.touched("no_such_tool")
+def test_registration_writes_effects_into_tool_metadata() -> None:
+    tool_def = _probe_toolset().tools["probe"].tool_def
+    assert tool_def.metadata == {"touches": ["runs", "session"], "part": "chart"}
 
 
-def test_duplicate_registration_raises() -> None:
+def test_of_reads_the_declared_effects() -> None:
+    tool_def = _probe_toolset().tools["probe"].tool_def
+    assert effects.of(tool_def) == Effects(("runs", "session"), ChartPart)
+
+
+def test_of_raises_on_a_definition_without_metadata() -> None:
     toolset: FunctionToolset[Any] = FunctionToolset()
 
-    async def _dup_probe() -> str:
+    async def bare() -> str:
         return ""
 
-    try:
-        effects.tool(toolset, touches=frozenset(), name="_dup_probe")(_dup_probe)
-        with pytest.raises(UserError, match="_dup_probe"):
-            effects.tool(toolset, touches=frozenset(), name="_dup_probe")(_dup_probe)
-        assert effects.TOUCHES["_dup_probe"] == frozenset()
-    finally:
-        effects.TOUCHES.pop("_dup_probe", None)
+    toolset.add_function(bare)
+    with pytest.raises(RuntimeError, match="bare"):
+        effects.of(toolset.tools["bare"].tool_def)
 
 
-def test_same_name_in_another_toolset_must_agree() -> None:
-    first: FunctionToolset[Any] = FunctionToolset()
-    second: FunctionToolset[Any] = FunctionToolset()
-
-    async def _agree_probe() -> str:
-        return ""
-
-    try:
-        effects.tool(first, touches=frozenset({"runs"}), name="_agree_probe")(
-            _agree_probe
-        )
-        effects.tool(second, touches=frozenset({"runs"}), name="_agree_probe")(
-            _agree_probe
-        )
-        third: FunctionToolset[Any] = FunctionToolset()
-        with pytest.raises(RuntimeError, match="_agree_probe"):
-            effects.tool(third, touches=frozenset(), name="_agree_probe")(_agree_probe)
-    finally:
-        effects.TOUCHES.pop("_agree_probe", None)
+def _function_toolsets(toolset: AbstractToolset[Any]) -> list[FunctionToolset[Any]]:
+    if isinstance(toolset, FunctionToolset):
+        return [toolset]
+    if isinstance(toolset, WrapperToolset):
+        return _function_toolsets(toolset.wrapped)
+    if isinstance(toolset, CombinedToolset):
+        return [f for t in toolset.toolsets for f in _function_toolsets(t)]
+    msg = f"unrecognised toolset type {type(toolset).__name__}"
+    raise AssertionError(msg)
 
 
-def test_verify_touches_raises_on_missing_and_extra() -> None:
-    names = set(effects.TOUCHES)
-    effects.verify_touches(names)
-    with pytest.raises(RuntimeError, match="missing"):
-        effects.verify_touches(names | {"undeclared"})
-    with pytest.raises(RuntimeError, match="extra"):
-        effects.verify_touches(names - {"snakemake"})
-
-
-def test_every_tool_name_has_a_row() -> None:
-    names: set[str] = set()
-    for toolset in [*TOOLSETS.values(), skill_toolset]:
-        names |= toolset_tool_names(toolset)
-    for spec in REGISTRY.values():
-        for toolset in spec.agent.toolsets:
-            names |= toolset_tool_names(toolset)
-    assert names == effects.TOUCHES.keys()
+def test_every_registered_tool_declares_effects() -> None:
+    roots = [
+        *primary.agent.toolsets,
+        *(t for spec in subagents.REGISTRY.values() for t in spec.agent.toolsets),
+    ]
+    found = [f for t in roots for f in _function_toolsets(t)]
+    assert found
+    for toolset in found:
+        assert toolset.id, "a FunctionToolset on an agent needs a non-empty id"
+        for tool in toolset.tools.values():
+            effects.of(tool.tool_def)

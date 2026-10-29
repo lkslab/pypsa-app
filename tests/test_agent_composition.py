@@ -1,10 +1,4 @@
-"""Instructions composed from the context tree, and the one `_visible` gate.
-
-Moved and adapted from the retired `test_agent_interview.py` (the line
-budget and tool-mention lint, now measured against the tree instead of the
-CONSULTANT/STUDY string constants) and `test_agent_skill_gating.py` (the
-study-toolset visibility matrix, now keyed on the loaded skills).
-"""
+"""Instructions composed from the context tree, and the per-family gates."""
 
 import re
 from pathlib import Path
@@ -14,14 +8,14 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.agent.skill_tools import toolsets_in_effect
-from pypsa_app.backend.agent.subagents import REGISTRY, toolset_tool_names
-from pypsa_app.backend.agent.tools import (
-    TOOLSETS,
+from pypsa_app.backend.agent.instructions import (
     agent_instructions,
+    monitor_notice,
     project_instructions,
     skill_instructions,
 )
+from pypsa_app.backend.agent.primary import FAMILIES
+from pypsa_app.backend.agent.subagents import REGISTRY, toolset_tool_names
 from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME
 from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import (
@@ -32,12 +26,15 @@ from pypsa_app.backend.schemas.turn import (
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from tests.helpers.agent import (
+    EXEC_CONFIG,
+    EXEC_TOOLS,
     bare_deps,
     collect_events,
-    local_executor,
+    local_exec,
     make_turn,
     run_context,
     study_sections,
+    tool_description,
     tool_names,
 )
 from tests.helpers.agent_llm import patch_build_model
@@ -85,18 +82,6 @@ def project() -> ProjectDirInfo:
     )
 
 
-@pytest.fixture
-def exec_config() -> ExecConfig:
-    return ExecConfig(
-        python="python3",
-        timeout=30,
-        output_cap=4096,
-        default_repo_url="http://repo",
-        dryrun_timeout=300,
-        report_run_timeout=600,
-    )
-
-
 def _full_request(skills: list[str] | None = None) -> TurnInput:
     """A local-mode turn with project, exec and knowledge active, widest toolset."""
     return make_turn(
@@ -110,14 +95,7 @@ def _full_request(skills: list[str] | None = None) -> TurnInput:
                 base_url="https://api.anthropic.com/v1/",
             )
         },
-        exec=ExecConfig(
-            python="python3",
-            timeout=30,
-            output_cap=4096,
-            default_repo_url="http://repo",
-            dryrun_timeout=300,
-            report_run_timeout=600,
-        ),
+        exec=EXEC_CONFIG,
         project=ProjectDirInfo(
             project_id=PROJECT_ID,
             workflow_url="http://repo",
@@ -186,7 +164,7 @@ def test_catalog_without_invocation_is_byte_identical_to_the_unmarked_listing() 
     assert agent_instructions(run_context(deps)) == expected
 
 
-async def test_user_invocation_leaves_toolsets_and_bodies_unchanged(
+async def test_user_invocation_leaves_tools_and_bodies_unchanged(
     project: ProjectDirInfo,
 ) -> None:
     def make(invoked: frozenset[str]) -> TurnDeps:
@@ -197,7 +175,6 @@ async def test_user_invocation_leaves_toolsets_and_bodies_unchanged(
         )
 
     loaded, invoked = make(frozenset()), make(frozenset({"study"}))
-    assert toolsets_in_effect(loaded) == toolsets_in_effect(invoked)
     assert skill_instructions(run_context(loaded)) == skill_instructions(
         run_context(invoked)
     )
@@ -280,7 +257,7 @@ async def test_golden_skill_catalog_has_one_blank_line(
 
 
 async def test_study_golden_exec_chart_join_has_one_blank_line(
-    monkeypatch: pytest.MonkeyPatch, project: ProjectDirInfo, exec_config: ExecConfig
+    monkeypatch: pytest.MonkeyPatch, project: ProjectDirInfo
 ) -> None:
     """Golden text over a real turn. The exec-workflow fragment and the
     chart-guide fragment must read as two paragraphs, not one paragraph
@@ -303,7 +280,7 @@ async def test_study_golden_exec_chart_join_has_one_blank_line(
             )
         },
         project=project,
-        exec=exec_config,
+        exec=EXEC_CONFIG,
     )
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     await collect_events(request)
@@ -363,23 +340,28 @@ async def test_registered_tool_names_are_pinned(
     names = await _registered_tool_names(monkeypatch, ["study"])
 
     assert names == {
-        # core
-        "cancel_run",
-        "clone_workflow",
-        "delegate",
+        # exec
         "edit_file",
-        "edit_report",
-        "get_run_status",
-        "list_networks",
-        "monitor",
         "read_file",
-        "read_report",
-        "run_config",
         "run_python",
         "run_shell",
-        "save_report",
         "snakemake",
         "write_file",
+        # runs
+        "cancel_run",
+        "clone_workflow",
+        "get_run_status",
+        "monitor",
+        "run_config",
+        # reports
+        "edit_report",
+        "read_report",
+        "save_report",
+        # charts
+        "create_chart",
+        "list_chart_sources",
+        # networks
+        "list_networks",
         # knowledge
         "get_carrier",
         "get_data_quality",
@@ -390,10 +372,7 @@ async def test_registered_tool_names_are_pinned(
         # policy
         "get_policy_coverage",
         "query_policy",
-        # chart
-        "create_chart",
-        "list_chart_sources",
-        # runs
+        # backends
         "add_backend",
         # study
         "check_study",
@@ -402,14 +381,17 @@ async def test_registered_tool_names_are_pinned(
         "settle_spec",
         "submit_bundle",
         "write_bundle",
+        # skills
         LOAD_TOOL_NAME,
+        # subagents
+        "delegate",
     }
     assert not names & {"statistics", "query_network", "list_workflow_configs"}
 
 
-def test_promote_network_is_in_no_toolset() -> None:
-    for name, toolset in TOOLSETS.items():
-        assert "promote_network" not in toolset_tool_names(toolset), name
+def test_promote_network_is_in_no_family() -> None:
+    for family in FAMILIES:
+        assert "promote_network" not in toolset_tool_names(family.toolset), family
 
 
 # --- project sentence, exec-off, halt ----------------------------------------
@@ -438,7 +420,7 @@ def test_project_sentence_renders_no_checkout_without_a_workflow_url() -> None:
 
 def test_exec_off_appends_the_exec_disabled_fragment(project: ProjectDirInfo) -> None:
     deps = bare_deps(project=project)
-    assert deps.exec_config is None
+    assert deps.exec is None
 
     text = project_instructions(run_context(deps))
 
@@ -459,11 +441,11 @@ def test_exec_disabled_chart_guide_join_has_one_blank_line(
 
 
 def test_exec_on_appends_the_workflow_guidance_and_chart_guide(
-    project: ProjectDirInfo, exec_config: ExecConfig
+    project: ProjectDirInfo,
 ) -> None:
     deps = bare_deps(
         project=project,
-        exec_config=exec_config,
+        exec=local_exec(),
     )
 
     text = project_instructions(run_context(deps))
@@ -476,12 +458,10 @@ def test_exec_on_appends_the_workflow_guidance_and_chart_guide(
     assert "a second read" in TREE.system
 
 
-def test_exec_on_project_turn_teaches_exec_analysis(
-    project: ProjectDirInfo, exec_config: ExecConfig
-) -> None:
+def test_exec_on_project_turn_teaches_exec_analysis(project: ProjectDirInfo) -> None:
     deps = bare_deps(
         project=project,
-        exec_config=exec_config,
+        exec=local_exec(),
     )
 
     text = " ".join(project_instructions(run_context(deps)).split())
@@ -505,17 +485,6 @@ def test_exec_off_project_turn_carries_only_the_exec_disabled_guidance(
     assert "charts still work" in text
 
 
-@pytest.mark.parametrize("with_exec", [False, True])
-def test_no_project_turn_carries_neither_analysis_fragment(
-    exec_config: ExecConfig, *, with_exec: bool
-) -> None:
-    deps = bare_deps(
-        exec_config=exec_config if with_exec else None,
-    )
-
-    assert project_instructions(run_context(deps)) == ""
-
-
 def test_system_no_longer_steers_analysis_tools() -> None:
     assert "call `statistics`" not in TREE.system
     assert "network_metadata" not in TREE.system
@@ -523,11 +492,11 @@ def test_system_no_longer_steers_analysis_tools() -> None:
 
 
 def test_analysis_notice_joins_the_workflow_notice_with_one_blank_line(
-    project: ProjectDirInfo, exec_config: ExecConfig
+    project: ProjectDirInfo,
 ) -> None:
     deps = bare_deps(
         project=project,
-        exec_config=exec_config,
+        exec=local_exec(),
     )
 
     text = project_instructions(run_context(deps))
@@ -543,11 +512,11 @@ _ZECM = BackendInfo(name="zecm", type="slurm-ssh", default=False)
 
 
 def test_backends_fragment_lists_each_backend_and_marks_the_default(
-    project: ProjectDirInfo, exec_config: ExecConfig
+    project: ProjectDirInfo,
 ) -> None:
     deps = bare_deps(
         project=project,
-        exec_config=exec_config,
+        exec=local_exec(),
         backends=[_LOCAL, _ZECM],
     )
 
@@ -600,15 +569,7 @@ def test_backends_fragment_absent_without_a_choice(
     assert "compute backends" not in text
 
 
-def test_no_project_yields_no_project_instructions() -> None:
-    deps = bare_deps()
-
-    assert project_instructions(run_context(deps)) == ""
-
-
 async def test_halt_appends_the_halt_sentence_with_the_reason() -> None:
-    from pypsa_app.backend.agent.tools import monitor_notice
-
     deps = bare_deps()
     deps.halt = "monitor mon-1 armed on run a.yaml"
 
@@ -624,7 +585,7 @@ async def test_halt_appends_the_halt_sentence_with_the_reason() -> None:
 async def test_every_tool_mention_is_a_registered_tool_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A backticked tool name drifting from tools.py breaks this test."""
+    """A backticked tool name drifting from the family modules breaks this test."""
     mentioned = _backticked_tool_mentions(TREE.system)
     mentioned |= _backticked_tool_mentions(TREE.default.body)
     for skill in TREE.skills:
@@ -665,8 +626,7 @@ def _stage_deps(
 ) -> TurnDeps:
     return bare_deps(
         project=project.model_copy(update={"stage": stage}),
-        exec_config=exec_config,
-        executor=local_executor(),
+        exec=local_exec(exec_config) if exec_config is not None else None,
         skills={"study"} if study else set(),
     )
 
@@ -675,9 +635,8 @@ def _stage_deps(
 async def test_submit_bundle_shows_from_pre_bundle_on(
     stage: str,
     project: ProjectDirInfo,
-    exec_config: ExecConfig,
 ) -> None:
-    names = await tool_names(_stage_deps(project, exec_config, stage=stage))
+    names = await tool_names(_stage_deps(project, EXEC_CONFIG, stage=stage))
 
     assert ("submit_bundle" in names) is (stage != "scoping")
 
@@ -686,9 +645,8 @@ async def test_submit_bundle_shows_from_pre_bundle_on(
 async def test_results_tools_wait_for_post_oracle_under_the_study(
     stage: str,
     project: ProjectDirInfo,
-    exec_config: ExecConfig,
 ) -> None:
-    names = await tool_names(_stage_deps(project, exec_config, stage=stage))
+    names = await tool_names(_stage_deps(project, EXEC_CONFIG, stage=stage))
 
     shown = stage == "post-oracle"
     assert ("close_study" in names) is shown
@@ -699,37 +657,34 @@ async def test_results_tools_wait_for_post_oracle_under_the_study(
 async def test_results_tools_show_without_the_study_at_any_stage(
     stage: str,
     project: ProjectDirInfo,
-    exec_config: ExecConfig,
 ) -> None:
-    deps = _stage_deps(project, exec_config, stage=stage, study=False)
+    deps = _stage_deps(project, EXEC_CONFIG, stage=stage, study=False)
 
     names = await tool_names(deps)
 
     assert "close_study" not in names
 
 
-async def test_results_tools_stay_hidden_with_exec_off(project: ProjectDirInfo) -> None:
-    for study in (True, False):
-        deps = _stage_deps(project, None, stage="post-oracle", study=study)
-        names = await tool_names(deps)
-        assert "close_study" not in names
-
-
-def test_stage_line_shows_with_study_and_stage(
-    project: ProjectDirInfo, exec_config: ExecConfig
+async def test_close_study_shows_at_post_oracle_without_exec(
+    project: ProjectDirInfo,
 ) -> None:
-    deps = _stage_deps(project, exec_config, stage="pre-bundle")
+    deps = _stage_deps(project, None, stage="post-oracle")
+    assert "close_study" in await tool_names(deps)
+    pre = _stage_deps(project, None, stage="pre-bundle")
+    assert "close_study" not in await tool_names(pre)
+
+
+def test_stage_line_shows_with_study_and_stage(project: ProjectDirInfo) -> None:
+    deps = _stage_deps(project, EXEC_CONFIG, stage="pre-bundle")
 
     text = project_instructions(run_context(deps))
 
     assert TREE.render("study-stage", stage="pre-bundle") in text
 
 
-def test_stage_line_absent_without_study_or_stage(
-    project: ProjectDirInfo, exec_config: ExecConfig
-) -> None:
-    no_study = _stage_deps(project, exec_config, stage="scoping", study=False)
-    no_stage = _stage_deps(project, exec_config, stage=None)
+def test_stage_line_absent_without_study_or_stage(project: ProjectDirInfo) -> None:
+    no_study = _stage_deps(project, EXEC_CONFIG, stage="scoping", study=False)
+    no_stage = _stage_deps(project, EXEC_CONFIG, stage=None)
 
     for deps in (no_study, no_stage):
         assert "This study is at the" not in project_instructions(run_context(deps))
@@ -747,11 +702,10 @@ async def test_each_study_section_names_only_tools_callable_at_its_stage(
     heading: str,
     stage: str,
     project: ProjectDirInfo,
-    exec_config: ExecConfig,
 ) -> None:
     """The callable set is whatever the gates show at that stage, never a list."""
     section = study_sections(TREE.skill("study").body)[heading]
-    deps = _stage_deps(project, exec_config, stage=stage)
+    deps = _stage_deps(project, EXEC_CONFIG, stage=stage)
     deps.knowledge = KnowledgeConfig(
         root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"
     )
@@ -761,3 +715,120 @@ async def test_each_study_section_names_only_tools_callable_at_its_stage(
 
     assert mentioned
     assert mentioned <= await tool_names(deps), mentioned - await tool_names(deps)
+
+
+# --- family gates --------------------------------------------------------------
+
+EXEC_FREE_TOOLS = {
+    "run_config",
+    "get_run_status",
+    "cancel_run",
+    "monitor",
+    "clone_workflow",
+    "read_report",
+    "save_report",
+    "edit_report",
+    "list_chart_sources",
+    "create_chart",
+    "list_networks",
+    "get_policy_coverage",
+    "query_policy",
+    LOAD_TOOL_NAME,
+}
+KNOWLEDGE_TOOLS = {
+    "get_carrier",
+    "get_data_quality",
+    "get_method",
+    "get_topic_card",
+    "list_carriers",
+    "list_topics",
+}
+
+
+async def test_an_exec_off_turn_offers_the_exec_free_tools_only() -> None:
+    names = await tool_names(bare_deps())
+
+    assert names == EXEC_FREE_TOOLS
+
+
+async def test_an_exec_on_turn_offers_delegate_naming_the_diagnostician() -> None:
+    deps = bare_deps(exec=local_exec())
+
+    names = await tool_names(deps)
+
+    assert EXEC_TOOLS <= names
+    assert "diagnostician" in await tool_description(deps, "delegate")
+    assert "diagnostician" not in await tool_description(deps, "run_shell")
+
+
+async def test_a_halted_turn_offers_no_tool() -> None:
+    deps = bare_deps(
+        exec=local_exec(),
+        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"),
+        local_mode=True,
+        skills={"study"},
+    )
+    assert await tool_names(deps)
+    deps.halt = "x"
+
+    assert await tool_names(deps) == set()
+
+
+async def test_knowledge_tools_hide_without_a_knowledge_model_and_show_with_one() -> (
+    None
+):
+    none = bare_deps()
+    no_model = bare_deps(knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT)))
+    with_model = bare_deps(
+        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur")
+    )
+
+    assert await tool_names(none) & KNOWLEDGE_TOOLS == set()
+    assert await tool_names(no_model) & KNOWLEDGE_TOOLS == set()
+    assert KNOWLEDGE_TOOLS <= await tool_names(with_model)
+
+
+async def test_add_backend_shows_only_in_local_mode() -> None:
+    assert "add_backend" in await tool_names(bare_deps(local_mode=True))
+    assert "add_backend" not in await tool_names(bare_deps())
+
+
+# --- the project block, over a project directory --------------------------------
+
+
+def _project_deps(tmp_path: Path, **fields: object) -> TurnDeps:
+    project = ProjectDirInfo(
+        project_id=PROJECT_ID, workflow_url="http://repo", workdir=str(tmp_path)
+    )
+    return bare_deps(project=project, **fields)
+
+
+def test_instructions_mention_the_project(tmp_path: Path) -> None:
+    deps = _project_deps(tmp_path, exec=local_exec())
+
+    text = project_instructions(run_context(deps))
+
+    assert str(tmp_path) in text
+    assert "git status" in text
+    # create_workspace no longer exists
+    assert "create_workspace" not in text
+
+
+def test_project_instructions_without_exec_config(tmp_path: Path) -> None:
+    """Without an exec config the clone guidance stays and workflow lines go."""
+    text = project_instructions(run_context(_project_deps(tmp_path)))
+
+    assert str(tmp_path) in text
+    assert "clone_workflow" in text
+    assert "git diff" not in text
+
+
+def test_project_instructions_with_exec_config_keeps_exec_lines(tmp_path: Path) -> None:
+    """With an exec config the exec-only workflow lines stay."""
+    deps = _project_deps(tmp_path, exec=local_exec())
+
+    text = project_instructions(run_context(deps))
+
+    assert str(tmp_path) in text
+    assert "git diff" in text
+    assert "promote" not in text
