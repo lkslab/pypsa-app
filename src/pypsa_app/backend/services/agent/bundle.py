@@ -52,7 +52,6 @@ from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.artifacts import read_artifact
 from pypsa_app.backend.services.agent.model_profile import (
-    deep_set,
     effective_config,
     render_templates,
     run_targets,
@@ -82,6 +81,7 @@ from pypsa_app.backend.workdir.paths import (
     session_dir,
 )
 from pypsa_app.backend.workdir.tree import resolve_workdir_file
+from pypsa_app.backend.workflows.config import deep_set
 from pypsa_app.backend.workflows.profile import (
     GENERIC_CONFIG,
     profile_for_url,

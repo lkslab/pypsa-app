@@ -619,6 +619,19 @@ def test_run_deviations_404_when_default_absent_at_pin(
     assert res.status_code == 404, res.text
 
 
+def test_run_deviations_404_when_default_deleted_from_checkout(
+    app: FastAPI, db, tmp_path
+) -> None:
+    project_id = _cloned_config_project(db, tmp_path)
+    run_id = _add_run(project_id, config_snapshot=_GLPK_SNAPSHOT)
+    # Present at the pin, absent from the checkout the layout file resolves against.
+    (provisioned_dir(project_id) / "config" / "config.default.yaml").unlink()
+    client = TestClient(app)
+
+    res = client.get(f"/runs/{run_id}/config/deviations")
+    assert res.status_code == 404, res.text
+
+
 # --- full lifecycle: the pin never moves ----------------------------------
 
 

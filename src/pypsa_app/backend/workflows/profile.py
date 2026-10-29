@@ -6,10 +6,10 @@ the packaged files, at import, so a malformed profile refuses to boot.
 
 import re
 from pathlib import Path
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from agent_contract.knowledge import Model
 
@@ -53,6 +53,17 @@ class SpecsRules(_Frozen):
     keys: tuple[str, ...]
     min_nodes_all_countries: int | None = None
     single_horizon_overnight: bool = False
+    # The coupled sectors a `sectors` spec may name, besides power only.
+    sectors: tuple[str, ...] = ()
+    # Spec key id to the dotted config path it sets, `sectors` names the block of sector toggles.
+    config_paths: dict[str, str] = {}
+
+    @model_validator(mode="after")
+    def _sectors_need_their_block(self) -> Self:
+        if self.sectors and "sectors" not in self.config_paths:
+            msg = "specs.sectors needs a specs.config_paths.sectors entry"
+            raise ValueError(msg)
+        return self
 
 
 class WorkflowProfile(_Frozen):

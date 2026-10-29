@@ -37,7 +37,8 @@ bumped id makes an old one refuse to boot). Staging data is disposable.
   `WORKER_TASKS`, `WORKER_TURNS`, `WORKER_CELL_RUNS`); every other setting is server-only and rejected with "is a server-mode setting".
 
 Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per model: the repo pin
-and retrieved inputs plus the result-path templates and specs rules. Adding a profiled model is a
+and retrieved inputs plus the result-path templates and specs rules (the key list, the `sectors` vocabulary and the
+`config_paths` from a spec key to its config key). Adding a profiled model is a
 new YAML file; a workflow without one runs with generic bundle and referee behavior.
 
 ## Usage-test preflight

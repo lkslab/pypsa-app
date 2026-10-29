@@ -13,6 +13,12 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from pypsa_app.backend.errors import UnprocessableError
+from pypsa_app.backend.workflows.config import (
+    MISSING,
+    deep_get,
+    deep_merge,
+    first_present,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -26,22 +32,6 @@ if TYPE_CHECKING:
     )
 
 _PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_.]+)\}")
-_MISSING = object()
-
-
-def deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
-    """Recursive dict merge, overlay wins. Lists and scalars replace outright."""
-    out = dict(base)
-    for key, value in overlay.items():
-        if isinstance(value, dict) and isinstance(out.get(key), dict):
-            out[key] = deep_merge(out[key], value)
-        else:
-            out[key] = value
-    return out
-
-
-def _first_present(workdir: Path, candidates: Sequence[str]) -> Path | None:
-    return next((p for c in candidates if (p := workdir / c).is_file()), None)
 
 
 def effective_config(
@@ -52,28 +42,19 @@ def effective_config(
     present installed config, then the overlay.
     """
     cfg: dict[str, Any] = {}
-    default = _first_present(workdir, layout.defaults)
+    default = first_present(workdir, layout.defaults)
     if default is not None:
-        cfg = yaml.safe_load(default.read_text()) or {}
-    installed = _first_present(workdir, layout.installed)
+        cfg = yaml.safe_load((workdir / default).read_text()) or {}
+    installed = first_present(workdir, layout.installed)
     if installed is not None:
-        cfg = deep_merge(cfg, yaml.safe_load(installed.read_text()) or {})
+        cfg = deep_merge(cfg, yaml.safe_load((workdir / installed).read_text()) or {})
     return deep_merge(cfg, yaml.safe_load(overlay_text) or {})
-
-
-def _deep_get(cfg: Mapping[str, Any], dotted: str) -> Any:
-    node: Any = cfg
-    for part in dotted.split("."):
-        if not isinstance(node, dict) or part not in node:
-            return _MISSING
-        node = node[part]
-    return node
 
 
 def _run_dir(cfg: Mapping[str, Any], keys: Sequence[str]) -> str:
     """Each non-empty value at `keys`, joined with a trailing `/`."""
-    parts = (_deep_get(cfg, key) for key in keys)
-    return "".join(f"{part}/" for part in parts if part not in (_MISSING, None, ""))
+    parts = (deep_get(cfg, key) for key in keys)
+    return "".join(f"{part}/" for part in parts if part not in (MISSING, None, ""))
 
 
 def render_templates(
@@ -102,8 +83,8 @@ def _render_one(template: str, cfg: Mapping[str, Any]) -> list[str]:
     if not match:
         return [template]
     key = match.group(1)
-    value = _deep_get(cfg, key)
-    if value is _MISSING:
+    value = deep_get(cfg, key)
+    if value is MISSING:
         msg = f"target template key '{key}' absent from the effective config"
         raise UnprocessableError(msg)
     values = value if isinstance(value, list) else [value]
@@ -115,23 +96,6 @@ def _render_one(template: str, cfg: Mapping[str, Any]) -> list[str]:
         piece = template[: match.start()] + str(v) + template[match.end() :]
         rendered.extend(_render_one(piece, cfg))
     return rendered
-
-
-def deep_set(mapping: dict[str, Any], dotted_key: str, value: Any) -> None:
-    """Set a dotted path into `mapping`, creating nested dicts as needed.
-
-    A non-dict intermediate is replaced outright, so a folded config change
-    always wins over whatever shape was there before.
-    """
-    parts = dotted_key.split(".")
-    node = mapping
-    for part in parts[:-1]:
-        child = node.get(part)
-        if not isinstance(child, dict):
-            child = {}
-            node[part] = child
-        node = child
-    node[parts[-1]] = value
 
 
 _VERIFY_STAGE_ORDER: tuple[VerifyStage, ...] = ("prepared", "solved")
@@ -177,8 +141,6 @@ def verify_pairs(
 
 
 __all__ = [
-    "deep_merge",
-    "deep_set",
     "effective_config",
     "render_templates",
     "run_targets",

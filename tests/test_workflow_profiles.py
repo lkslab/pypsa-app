@@ -4,16 +4,21 @@ The pypsa-eur `pinned_ref` is checked against the submodule gitlink, and
 skipped when the checkout has none (e.g. an sdist build).
 """
 
+import json
 import subprocess
 import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 
+from pypsa_app.backend.referee.config_static import schema_admits
 from pypsa_app.backend.workflows import profile as profile_module
+from pypsa_app.backend.workflows.config import MISSING, deep_get, first_present
 from pypsa_app.backend.workflows.profile import (
     GENERIC_CONFIG,
     PROFILES,
+    SpecsRules,
     get_profile,
     load_profiles,
     profile_for_url,
@@ -24,7 +29,8 @@ from pypsa_app.backend.workflows.selection import resolve_workflow_selection
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PACKAGED_EUR = REPO_ROOT / "src/pypsa_app/backend/workflows/profiles/pypsa-eur.yaml"
-PYPSA_EUR_PIXI = REPO_ROOT / "workflows" / "pypsa-eur" / "pixi.toml"
+EUR_ROOT = REPO_ROOT / "workflows" / "pypsa-eur"
+PYPSA_EUR_PIXI = EUR_ROOT / "pixi.toml"
 FIXTURE_PIXI = (
     REPO_ROOT / "tests" / "integration" / "fixtures" / "workflow" / "pixi.toml"
 )
@@ -206,3 +212,83 @@ def test_fixture_snakemake_pin_check_skips_without_the_submodule(
     )
     with pytest.raises(pytest.skip.Exception):
         test_fixture_snakemake_matches_the_pypsa_eur_pin()
+
+
+def test_packaged_profile_carries_the_specs_vocabulary() -> None:
+    profile = get_profile("pypsa-eur")
+    assert profile is not None
+    assert profile.specs.sectors == (
+        "transport",
+        "heating",
+        "biomass",
+        "industry",
+        "shipping",
+        "aviation",
+        "agriculture",
+        "fossil_fuels",
+    )
+    assert profile.specs.config_paths == {
+        "sectors": "sector",
+        "spatial_resolution": "clustering.cluster_network.n_clusters",
+        "temporal_resolution": "clustering.temporal.averaging",
+        "emissions_target": "co2_budget.upper",
+    }
+
+
+def test_a_profile_without_the_vocabulary_fields_loads_empty(tmp_path: Path) -> None:
+    doc = yaml.safe_load(PACKAGED_EUR.read_text())
+    del doc["specs"]["sectors"], doc["specs"]["config_paths"]
+    (tmp_path / "pypsa-eur.yaml").write_text(yaml.safe_dump(doc))
+
+    loaded = load_profiles(tmp_path)["pypsa-eur"]
+
+    assert loaded.specs.sectors == ()
+    assert loaded.specs.config_paths == {}
+
+
+def test_sectors_without_a_sectors_config_path_are_rejected() -> None:
+    with pytest.raises(ValueError, match="config_paths"):
+        SpecsRules(keys=("sectors",), sectors=("heating",))
+    with pytest.raises(ValueError, match="config_paths"):
+        SpecsRules(
+            keys=("sectors",),
+            sectors=("heating",),
+            config_paths={"spatial_resolution": "x.y"},
+        )
+
+
+@pytest.mark.parametrize("profile_id", sorted(PROFILES))
+def test_specs_config_paths_exist_in_the_workflow(profile_id: str) -> None:
+    profile = PROFILES[profile_id]
+    root = REPO_ROOT / "workflows" / profile.id
+    schema_file = profile.config.schema_file
+    if schema_file is None or not (root / schema_file).is_file():
+        pytest.skip(f"{profile.id} submodule not checked out")
+    schema = json.loads((root / schema_file).read_text())
+    rel = first_present(root, profile.config.defaults)
+    assert rel is not None, f"{profile.id}: no default config under {root}"
+    default_cfg = yaml.safe_load((root / rel).read_text())
+
+    paths = list(profile.specs.config_paths.values())
+    if profile.specs.sectors:
+        block = profile.specs.config_paths["sectors"]
+        paths += [f"{block}.{toggle}" for toggle in profile.specs.sectors]
+    for path in paths:
+        assert deep_get(default_cfg, path) is not MISSING, (
+            f"{profile.id}: {path} is not in the default config"
+        )
+        assert schema_admits(schema, path, default_cfg), (
+            f"{profile.id}: {path} is not admitted by the config schema"
+        )
+
+
+def test_specs_drift_test_skips_without_a_schema_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    eur = PROFILES["pypsa-eur"]
+    bare = eur.model_copy(
+        update={"config": eur.config.model_copy(update={"schema_file": None})}
+    )
+    monkeypatch.setitem(PROFILES, "pypsa-eur", bare)
+    with pytest.raises(pytest.skip.Exception):
+        test_specs_config_paths_exist_in_the_workflow("pypsa-eur")
