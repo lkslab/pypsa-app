@@ -6,7 +6,7 @@ from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.agent import calls, effects
+from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.services.access.policy import Access
 from pypsa_app.backend.services.agent.backends import add_backend as register_backend
@@ -18,6 +18,9 @@ toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="backends")
 def available(deps: TurnDeps) -> bool:
     """`add_backend` shows only when the turn runs in local mode."""
     return deps.local_mode
+
+
+instructions = family.instructions(toolset, available)
 
 
 @effects.tool(toolset, touches=frozenset())

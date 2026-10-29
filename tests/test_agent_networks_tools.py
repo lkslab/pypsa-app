@@ -7,6 +7,7 @@ import pytest
 from pypsa_app.backend.agent import networks_tools
 from pypsa_app.backend.agent.calls import workflow_not_ready
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.models import User, UserStatus
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from tests.helpers.agent import run_context
@@ -108,3 +109,10 @@ async def test_project_scoped_calls_after_the_user_is_disabled_are_refused(
     assert not_ready == {
         "error": "Could not read the workflow status: Your account is disabled"
     }
+
+
+def test_networks_family_text_teaches_the_rename_convention() -> None:
+    networks = TREE.family("networks")
+    assert "`-<Type>` suffix" in networks
+    assert "names never change" in networks
+    assert 'pypsa.Network("' in networks

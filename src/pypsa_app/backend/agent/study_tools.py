@@ -6,7 +6,7 @@ from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import calls, effects
+from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.schemas.agent import STUDY_SKILL
@@ -21,6 +21,9 @@ toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="study")
 def available(deps: TurnDeps) -> bool:
     """The study tools show only once the study skill is loaded."""
     return STUDY_SKILL in deps.skills
+
+
+instructions = family.instructions(toolset, available)
 
 
 async def _bundle_ready(

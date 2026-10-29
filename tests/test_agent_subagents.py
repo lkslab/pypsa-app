@@ -8,14 +8,14 @@ from pydantic import BaseModel
 from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.agent import subagents
-from pypsa_app.backend.agent.context import ContextError, ContextTree, load_tree
 from pypsa_app.backend.agent.subagents import (
+    RegisteredSubagent,
     SubagentDeps,
-    SubagentSpec,
     define,
     register,
     verify_registry,
 )
+from pypsa_app.backend.agent.tree import Tree, TreeError, load_tree
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
@@ -25,11 +25,11 @@ class _Out(BaseModel):
 
 
 @pytest.fixture
-def tree() -> ContextTree:
+def tree() -> Tree:
     return load_tree(FIXTURES / "valid")
 
 
-def _helper(tree: ContextTree, *tools: str, name: str = "helper") -> SubagentSpec[_Out]:
+def _helper(tree: Tree, *tools: str, name: str = "helper") -> RegisteredSubagent[_Out]:
     toolset: FunctionToolset[SubagentDeps] = FunctionToolset()
     for tool in tools:
 
@@ -43,47 +43,45 @@ def _helper(tree: ContextTree, *tools: str, name: str = "helper") -> SubagentSpe
     return replace(spec, name=name)
 
 
-def test_define_reads_the_tree_config(tree: ContextTree) -> None:
+def test_define_reads_the_tree_config(tree: Tree) -> None:
     spec = _helper(tree)
     assert spec.name == "helper"
     assert spec.request_limit == 10
     assert spec.instructions.strip() == "Helper subagent body."
 
 
-def test_define_unknown_name_raises(tree: ContextTree) -> None:
-    with pytest.raises(ContextError):
+def test_define_unknown_name_raises(tree: Tree) -> None:
+    with pytest.raises(TreeError):
         define(tree, "nope", output_type=_Out, toolsets=[])
 
 
-def test_define_primary_name_raises(tree: ContextTree) -> None:
-    with pytest.raises(ContextError):
+def test_define_primary_name_raises(tree: Tree) -> None:
+    with pytest.raises(TreeError):
         define(tree, "main", output_type=_Out, toolsets=[])
 
 
-def test_verify_passes_with_matching_registry(tree: ContextTree) -> None:
+def test_verify_passes_with_matching_registry(tree: Tree) -> None:
     verify_registry(tree, {"helper": _helper(tree, "read")}, {"delegate"})
 
 
-def test_verify_fails_on_empty_registry(tree: ContextTree) -> None:
-    with pytest.raises(ContextError, match="helper"):
+def test_verify_fails_on_empty_registry(tree: Tree) -> None:
+    with pytest.raises(TreeError, match="helper"):
         verify_registry(tree, {}, set())
 
 
-def test_verify_fails_on_spec_the_tree_lacks(tree: ContextTree) -> None:
+def test_verify_fails_on_spec_the_tree_lacks(tree: Tree) -> None:
     registry = {"helper": _helper(tree), "ghost": _helper(tree, name="ghost")}
-    with pytest.raises(ContextError, match="ghost"):
+    with pytest.raises(TreeError, match="ghost"):
         verify_registry(tree, registry, set())
 
 
-def test_verify_fails_on_delegating_tool(tree: ContextTree) -> None:
+def test_verify_fails_on_delegating_tool(tree: Tree) -> None:
     spec = _helper(tree, "read", "delegate")
-    with pytest.raises(ContextError, match="delegate"):
+    with pytest.raises(TreeError, match="delegate"):
         verify_registry(tree, {"helper": spec}, {"delegate"})
 
 
-def test_register_twice_raises(
-    tree: ContextTree, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_register_twice_raises(tree: Tree, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(subagents, "REGISTRY", {})
     spec = _helper(tree)
     register(spec)

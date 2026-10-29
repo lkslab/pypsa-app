@@ -5,7 +5,7 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import calls, effects
+from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.schemas.agent import ChartPart
@@ -20,6 +20,9 @@ def available(deps: TurnDeps) -> bool:
     """The chart tools show on every turn."""
     del deps
     return True
+
+
+instructions = family.instructions(toolset, available)
 
 
 @effects.tool(toolset, touches=frozenset())

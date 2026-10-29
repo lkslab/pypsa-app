@@ -15,12 +15,12 @@ from pydantic import BaseModel
 from pydantic_ai import Agent
 
 from pypsa_app.backend.agent import model, telemetry
-from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.decide import (
     DecisionRequest,
     NoulQuestion,
     decide,
 )
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.turn import ModelConfig, TitlePlan, role_config
 from pypsa_app.backend.services.agent.turn_sink import TitleProposed
 

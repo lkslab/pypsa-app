@@ -15,7 +15,7 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent_contract.knowledge import CarrierBook, KnowledgeError, Model
-from pypsa_app.backend.agent import effects, projections
+from pypsa_app.backend.agent import effects, family, projections
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.registry import RegistryError
 
@@ -25,6 +25,9 @@ toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="knowledge")
 def available(deps: TurnDeps) -> bool:
     """The retrieval tools show only when the turn's workflow has a knowledge model."""
     return deps.knowledge is not None and deps.knowledge.model is not None
+
+
+instructions = family.instructions(toolset, available)
 
 
 @contextmanager

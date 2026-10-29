@@ -21,6 +21,7 @@ from pypsa_app.backend.agent.compaction import (
     render_transcript,
     summarize,
 )
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.turn import ModelConfig
 from tests.helpers.agent_llm import patch_build_model
 
@@ -137,3 +138,10 @@ async def test_summarize_returns_none_on_an_empty_answer(
         ROLES, [ModelRequest(parts=[UserPromptPart(content="x")])], session_id="s1"
     )
     assert out is None
+
+
+def test_the_compaction_fragments_render() -> None:
+    assert TREE.render("compaction")
+    history = TREE.render("compacted-history", summary="S")
+    assert "$" not in history
+    assert "S" in history

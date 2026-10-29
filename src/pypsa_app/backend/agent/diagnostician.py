@@ -7,13 +7,13 @@ from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.agent import effects, exec_tools, runs_tools
-from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.subagents import (
+    RegisteredSubagent,
     SubagentDeps,
-    SubagentSpec,
     define,
     register,
 )
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.study import RunJobCauseClass
 
 
@@ -97,7 +97,7 @@ async def dry_run(
     )
 
 
-DIAGNOSTICIAN: SubagentSpec[Diagnosis | NotDiagnosable] = define(
+DIAGNOSTICIAN: RegisteredSubagent[Diagnosis | NotDiagnosable] = define(
     TREE,
     "diagnostician",
     output_type=[Diagnosis, NotDiagnosable],

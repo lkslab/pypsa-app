@@ -8,7 +8,7 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import effects, projections
+from pypsa_app.backend.agent import effects, family, projections
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.knowledge_tools import _knowledge_root, _model_facing
 from pypsa_app.backend.agent.registry import Table
@@ -20,6 +20,9 @@ def available(deps: TurnDeps) -> bool:
     """The policy tools show on every turn, a missing knowledge root is a retry."""
     del deps
     return True
+
+
+instructions = family.instructions(toolset, available)
 
 
 @effects.tool(toolset, touches=frozenset())

@@ -10,7 +10,7 @@ from pydantic import Field
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import calls, effects
+from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.errors import ErrorCode
@@ -25,6 +25,9 @@ def available(deps: TurnDeps) -> bool:
     """The run tools show on every turn."""
     del deps
     return True
+
+
+instructions = family.instructions(toolset, available)
 
 
 async def dispatch_run(

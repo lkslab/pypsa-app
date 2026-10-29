@@ -2,8 +2,8 @@
 
 import json
 import logging
-import re
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,8 +13,8 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from pypsa_app.backend.agent import calls, charts_tools, networks_tools
-from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.loop import GENERIC_FAILURE, RATE_LIMITED, turn_deps
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.errors import (
     ForbiddenError,
     NotFoundError,
@@ -41,6 +41,7 @@ from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListRe
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
+    KnowledgeConfig,
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
@@ -378,7 +379,11 @@ async def test_retrieval_discipline_reaches_the_model_request(
         yield "ok"
 
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
-    await collect_events(_request())
+    request = _request()
+    request = replace(
+        request, knowledge=KnowledgeConfig(root="/nonexistent", model="pypsa-eur")
+    )
+    await collect_events(request)
 
     assert received
     assert "Retrieval discipline" in received[0][-1].instructions
@@ -405,7 +410,7 @@ async def test_root_instructions_reach_every_request(
         assert "- study:" in messages[-1].instructions
 
 
-async def test_first_request_orders_system_opening_body_then_catalog(
+async def test_first_request_orders_primary_opening_before_the_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     received: list[list] = []
@@ -419,31 +424,9 @@ async def test_first_request_orders_system_opening_body_then_catalog(
 
     instructions = received[0][-1].instructions
     assert instructions is not None
-    body = TREE.default.body.strip()
-    assert body
-    opening = instructions.index(TREE.system.strip().splitlines()[0])
-    body_idx = instructions.index(body)
+    opening = instructions.index(TREE.primary.splitlines()[0])
     catalog_idx = instructions.index(TREE.render("skill-catalog"))
-    assert opening < body_idx < catalog_idx
-
-
-async def test_primary_body_names_only_registered_tools(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    infos: list[AgentInfo] = []
-
-    async def stream_model(messages, info: AgentInfo):
-        infos.append(info)
-        yield "ok"
-
-    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
-    await collect_events(_request())
-
-    mentioned = set(re.findall(r"`([a-z][a-z0-9_]*)`", TREE.default.body))
-    assert "load_skill" in mentioned
-    registered = {t.name for t in infos[0].function_tools}
-    named = mentioned - {skill.name for skill in TREE.skills}
-    assert named <= registered, named - registered
+    assert opening < catalog_idx
 
 
 async def test_study_instructions_reach_the_model_request_when_study_skill_loaded(

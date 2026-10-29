@@ -20,7 +20,6 @@ from pydantic_ai.messages import (
 from pydantic_ai.usage import UsageLimits
 
 from pypsa_app.backend.agent import model, telemetry
-from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import Exec, TurnDeps
 from pypsa_app.backend.agent.events import (
     StreamEnd,
@@ -30,6 +29,7 @@ from pypsa_app.backend.agent.events import (
     usage_event,
 )
 from pypsa_app.backend.agent.primary import TOOL_CALL_BUDGET, agent
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.turn import (
     HistoryEntry,
     RecordedEntry,

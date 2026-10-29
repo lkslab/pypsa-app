@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from pydantic_ai import Agent
 
 from pypsa_app.backend.agent import model, telemetry
-from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.turn import ModelConfig
 
 logger = logging.getLogger(__name__)

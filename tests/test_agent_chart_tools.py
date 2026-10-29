@@ -3,10 +3,9 @@
 import pytest
 
 from pypsa_app.backend.agent import charts_tools, effects
-from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.events import ref_part
-from pypsa_app.backend.agent.instructions import project_instructions
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.agent import ChartPart
 from pypsa_app.backend.schemas.charts import (
@@ -17,10 +16,17 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.charts.registry import source_infos
-from tests.helpers.agent import bare_deps, deps_for, run_context, tool_names
+from tests.helpers.agent import (
+    bare_deps,
+    deps_for,
+    instructions_text,
+    local_exec,
+    run_context,
+    tool_names,
+)
 from tests.helpers.agent_services import stub_service
 
-CHART_GUIDE = TREE.render("chart-guide")
+CHART_GUIDE = TREE.family("charts")
 NETWORK_ID = "22222222-3333-4444-5555-666666666666"
 DIRECTIVE = (
     f'::chart{{source="statistics" networks=\'["{NETWORK_ID}"]\' '
@@ -217,7 +223,8 @@ async def test_chart_tools_always_visible() -> None:
 
 
 async def test_instructions_contain_the_chart_guide(deps: TurnDeps) -> None:
-    instructions = project_instructions(run_context(deps))
+    deps.exec = local_exec()
+    instructions = await instructions_text(deps)
 
     assert CHART_GUIDE in instructions
 
@@ -244,6 +251,6 @@ def test_chart_guide_states_the_encoding_rule_and_its_remedies() -> None:
 async def test_chart_guide_present_without_exec_config(deps: TurnDeps) -> None:
     deps.exec = None
 
-    instructions = project_instructions(run_context(deps))
+    instructions = await instructions_text(deps)
 
     assert CHART_GUIDE in instructions
