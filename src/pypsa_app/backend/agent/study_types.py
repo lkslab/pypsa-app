@@ -2,12 +2,12 @@
 
 A tile names a knowledge topic (its id is the topic card's slug) or one of
 the two non-topic intents, bringing a network of the user's own and the
-PyPSA playground. The frontend hardcodes the same sixteen for their icons
-and the sentence a tile seeds into the composer; the backend validates a
-session's `study_type` here at creation (`is_known_study_type`) and records
-it, nothing more. A tile is a way of asking, not a mode: the model scopes
-from the user's words and loads every skill itself, so a chat opened from a
-tile and one that typed the same sentence run the same interview.
+PyPSA playground. The frontend hardcodes the same sixteen for their icons;
+the picked tile is sent as the session's `study_type`, which the backend
+validates here at creation (`is_known_study_type`) and records, nothing
+more. A tile is a way of asking, not a mode: it writes nothing into the
+composer, the model scopes from the user's words and loads every skill
+itself, so a chat opened from a tile and one without run the same interview.
 
 Static on purpose: the topic ids mirror the shipped cards, but nothing here
 reads the knowledge root (unit tests run against a fixture tree without

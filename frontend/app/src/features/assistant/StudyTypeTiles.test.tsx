@@ -1,4 +1,4 @@
-/** The tile grid: one plain button per study type, a click hands the parent its id. */
+/** The tile grid: one button per study type, a click hands the parent its id, the picked one is pressed. */
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
@@ -7,7 +7,7 @@ import { StudyTypeTiles } from "./StudyTypeTiles"
 
 describe("StudyTypeTiles", () => {
   it("renders the sixteen tiles in order, each with an icon", () => {
-    render(<StudyTypeTiles onPick={vi.fn()} />)
+    render(<StudyTypeTiles picked={null} onPick={vi.fn()} />)
 
     const group = screen.getByRole("group", { name: "Study type" })
     const buttons = group.querySelectorAll("button")
@@ -17,7 +17,7 @@ describe("StudyTypeTiles", () => {
   })
 
   it("draws every icon two-tone, its own glyph, hidden from the accessible name", () => {
-    render(<StudyTypeTiles onPick={vi.fn()} />)
+    render(<StudyTypeTiles picked={null} onPick={vi.fn()} />)
 
     const svgs = [...screen.getByRole("group", { name: "Study type" }).querySelectorAll("svg")]
     for (const svg of svgs) {
@@ -28,19 +28,21 @@ describe("StudyTypeTiles", () => {
     expect(new Set(svgs.map((s) => s.innerHTML)).size).toBe(16)
   })
 
-  it("hands the picked tile's id to the parent and keeps no selection", async () => {
+  it("hands the clicked tile's id to the parent, null for the picked one clicked again", async () => {
     const onPick = vi.fn()
-    render(<StudyTypeTiles onPick={onPick} />)
+    const { rerender } = render(<StudyTypeTiles picked={null} onPick={onPick} />)
+    expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0)
 
     await userEvent.click(screen.getByRole("button", { name: "Transmission planning" }))
     expect(onPick).toHaveBeenLastCalledWith("transmission-planning")
-    expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0)
+
+    rerender(<StudyTypeTiles picked="transmission-planning" onPick={onPick} />)
+    const pressed = screen.getAllByRole("button", { pressed: true })
+    expect(pressed.map((b) => b.textContent)).toEqual(["Transmission planning"])
 
     await userEvent.click(screen.getByRole("button", { name: "Asset cost-benefit" }))
     expect(onPick).toHaveBeenLastCalledWith("asset-cost-benefit")
-  })
-
-  it("every tile carries a seed sentence for the composer", () => {
-    for (const tile of STUDY_TYPES) expect(tile.seed.trim().length).toBeGreaterThan(10)
+    await userEvent.click(screen.getByRole("button", { name: "Transmission planning" }))
+    expect(onPick).toHaveBeenLastCalledWith(null)
   })
 })

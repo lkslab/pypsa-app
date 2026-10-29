@@ -5,7 +5,6 @@ import { useAuth } from "@/stores/auth"
 import { clearChatDraft, newChatDraftKey, peekChatDraft, stashChatDraft } from "@/stores/chat-drafts"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
-import { studyType } from "./study-types"
 import { StudyTypeTiles } from "./StudyTypeTiles"
 
 /**
@@ -13,9 +12,9 @@ import { StudyTypeTiles } from "./StudyTypeTiles"
  * study-type panel tucked under it, and the model picker. There is no session
  * yet, so the first send creates one with the model chosen here, then hands
  * the message back to the parent, which swaps in the conversation. A tile is a
- * way of asking: picking one seeds its sentence into the composer (after any
- * text already there), the reader edits and sends, and the session learns
- * nothing of it.
+ * way of asking: picking one marks it under the composer and names it on the
+ * session as its `study_type` (recorded, nothing more); the words are the
+ * reader's own, a tile writes none into the composer.
  * Without a `projectId` (the zero-projects landing), the first send creates
  * the project too, before the session. `onStarted`'s third argument names
  * whichever project the session landed in, so a caller that never passed one
@@ -46,9 +45,9 @@ export function NewChatComposer({
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [focusSignal, setFocusSignal] = useState(0)
   const [sending, setSending] = useState(false)
-  const pickTile = (id: string) => {
-    const seed = studyType(id)?.seed ?? ""
-    changeInput(input.trim() ? `${input.trimEnd()}\n${seed}` : seed)
+  const [picked, setPicked] = useState<string | null>(null)
+  const pickTile = (id: string | null) => {
+    setPicked(id)
     setFocusSignal((n) => n + 1)
   }
   useEffect(() => {
@@ -69,7 +68,7 @@ export function NewChatComposer({
         createdProjectId.current = resolvedProjectId
       }
       const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
-      const session = await createAgentSession(resolvedProjectId, model)
+      const session = await createAgentSession(resolvedProjectId, model, picked)
       setInput("")
       if (draftKey) clearChatDraft(draftKey)
       onStarted(session.id, message, resolvedProjectId)
@@ -105,7 +104,7 @@ export function NewChatComposer({
               <ModelPicker value={pendingModel ?? agentModels[0]} onChange={setPendingModel} />
             }
           />
-          <StudyTypeTiles onPick={pickTile} />
+          <StudyTypeTiles picked={picked} onPick={pickTile} />
         </div>
         {noWorkingModel && (
           <p className="text-center text-xs text-muted-foreground">

@@ -228,15 +228,18 @@ export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessi
  * to the project's one Project report (lkslab/pypsa-app#495). Errors reach
  * the caller, which decides what to do with a project it cannot fill.
  */
+/** `studyType` is the landing tile the chat is opened from, recorded on the session. */
 export async function createAgentSession(
   projectId: string,
   model?: string | null,
+  studyType?: string | null,
 ): Promise<AgentSessionResponse> {
   const session = unwrap(
     await api.POST("/api/v1/agent/sessions/", {
       body: {
         project_id: projectId,
         ...(model ? { model } : {}),
+        ...(studyType ? { study_type: studyType } : {}),
       } as AgentSessionCreate,
     }),
   )
