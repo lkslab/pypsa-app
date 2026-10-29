@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from pypsa_app.backend.services.charts.cache import cache_key
 from pypsa_app.backend.services.charts.definition import FORMS, parse_definition
-from pypsa_app.backend.services.charts.registry import render_definition
+from pypsa_app.backend.services.charts.registry import INPUTS, render_definition
 from pypsa_app.backend.services.charts.render import cache_dump, chart_lint
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import default_title
@@ -16,11 +18,24 @@ from tests.charts.gallery_cases import GALLERY_CASES
 from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from tests.statistics.fixtures import FixtureStore
 
 CAPACITY = {"metric": "installed_capacity", "groupby": ["carrier"]}
+CLIENT_DEFINITION = (
+    Path(__file__).resolve().parents[2]
+    / "frontend/app/src/features/charts/definition.ts"
+)
+
+
+def test_the_client_lists_every_input_source_of_the_registry() -> None:
+    """The client parses a directive before asking the server, and lets only
+    its INPUT_SOURCES go without networks; a source the registry lists as an
+    input but the client does not would fail in the report ("no networks")."""
+    text = CLIENT_DEFINITION.read_text(encoding="utf-8")
+    block = text.split("export const INPUT_SOURCES", 1)[1].split("= [", 1)[1]
+    block = block.split("]", 1)[0]
+    client = set(re.findall(r'"([a-z_]+)"', block))
+    assert client == set(INPUTS)
 
 
 def test_a_missing_form_defaults_per_source() -> None:

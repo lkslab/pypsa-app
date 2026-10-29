@@ -30,8 +30,19 @@ const FRAME_KEYS = ["title", "subtitle", "caption", "credit", "width"] as const
 /** Every named directive attr, in the order the backend writes them: the definition's, then the frame's. */
 export const CHART_ATTRS = ["source", "form", "networks", "query", "facet", ...FRAME_KEYS] as const
 
-/** Sources that draw a run's input files, not networks; their directive names no `networks`. */
-export const INPUT_SOURCES: readonly string[] = ["resource_map"]
+/**
+ * Sources that draw a run's files or the store's tables, not networks; their
+ * directive names no `networks`. Mirrors `INPUTS` in the server's chart registry
+ * (`services/charts/registry.py`), which `tests/charts/test_definition.py` pins.
+ */
+export const INPUT_SOURCES: readonly string[] = [
+  "emission_history",
+  "energy_balance",
+  "industry_heat",
+  "plant_fleet",
+  "resource_map",
+  "technology_assumptions",
+]
 
 /** Sources with one form, which is their own name; the directive leaves `form` off for them. */
 export const SPECIAL_SOURCES: readonly string[] = [

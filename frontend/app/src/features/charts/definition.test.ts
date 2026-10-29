@@ -58,6 +58,12 @@ describe("parseChartAttrs", () => {
       networks: [],
     })
   })
+
+  it("lets a store-table input source go without networks, as a board sends it to the report", () => {
+    const parsed = parseChartAttrs({ source: "industry_heat", query: '{"window":{"countries":["DE"]}}' })
+    expect(parsed.problem).toBeNull()
+    expect(parsed.definition?.networks).toEqual([])
+  })
 })
 
 describe("canonicalJSON", () => {
