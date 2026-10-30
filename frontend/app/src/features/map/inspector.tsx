@@ -8,9 +8,9 @@ import { X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
 import { CarrierSwatch } from "@/components/ComponentValue"
-import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/client"
 import { formatNumber } from "@/lib/format"
-import { aggregate, branchValues, breakdown, formatValue, metricsBranchTable, type BusTable } from "./model"
+import { aggregate, breakdown, formatValue, type BusTable } from "./model"
 
 const BRANCH_CAP = 6
 
@@ -170,7 +170,12 @@ function BusPanel({
 function BranchPanel({
   index,
   geo,
-  metrics,
+  branchVals,
+  branchLabel,
+  branchUnit,
+  branchColorVals,
+  branchColorLabel,
+  branchColorUnit,
   flowVals,
   flowUnit,
   colorFor,
@@ -180,7 +185,14 @@ function BranchPanel({
 }: {
   index: number
   geo: MapGeoResponse
-  metrics: MapMetricsResponse | undefined
+  /** Per-edge width-channel values aligned with `geo.edges`, or null when the width channel is off. */
+  branchVals: (number | null)[] | null
+  branchLabel: string | null
+  branchUnit: string
+  /** Per-edge colour-channel values aligned with `geo.edges`, or null when the colour channel is off. */
+  branchColorVals: (number | null)[] | null
+  branchColorLabel: string | null
+  branchColorUnit: string
   /** The caller's resolved per-edge flow values, aligned with `geo.edges`, or null when the flow channel is off. */
   flowVals: (number | null)[] | null
   flowUnit: string
@@ -193,19 +205,8 @@ function BranchPanel({
   const edgeName = name[index]
   const edgeComponent = component[index]
   const edgeCarrier = carrier[index]
-  // Nominal, optimal and expanded capacity each carry their own unit in the
-  // metrics payload (`metrics.units.<metric>`) - never the width channel's
-  // unit, which may be bound to an unrelated column. Optimal and expanded
-  // are results-only columns the backend omits entirely when the network is
-  // unsolved, so they're only requested once `has_results` says they exist -
-  // model.ts's branchColumn throws on a missing column instead of papering
-  // over it.
-  const nominal = branchValues(geo, metrics ? metricsBranchTable(metrics, "nominal_capacity") : undefined)[index]
-  const optimal = metrics?.has_results ? branchValues(geo, metricsBranchTable(metrics, "optimal_capacity"))[index] : null
-  const expanded = metrics?.has_results ? branchValues(geo, metricsBranchTable(metrics, "expanded_capacity"))[index] : null
-  const nominalUnit = metrics?.units.nominal_capacity ?? ""
-  const optimalUnit = metrics?.units.optimal_capacity ?? ""
-  const expandedUnit = metrics?.units.expanded_capacity ?? ""
+  const width = branchVals ? (branchVals[index] ?? null) : null
+  const color = branchColorVals ? (branchColorVals[index] ?? null) : null
   const flow = flowVals ? (flowVals[index] ?? null) : null
   // A negative flow means power actually moves loc1 -> loc0.
   const flowReversed = flow !== null && flow < 0
@@ -229,9 +230,12 @@ function BranchPanel({
         <Row label="Route">{`${loc0[index]} → ${loc1[index]}`}</Row>
         {/* Length carries no unit in the payload, assumed km per PyPSA/pypsa-eur convention. */}
         <Row label="Length">{length[index] != null ? `${formatNumber(length[index])} km` : "–"}</Row>
-        <Row label="Nominal">{nominal != null ? formatValue(nominal, nominalUnit) : "–"}</Row>
-        {optimal != null && <Row label="Optimal">{formatValue(optimal, optimalUnit)}</Row>}
-        {expanded != null && <Row label="Expanded">{formatValue(expanded, expandedUnit)}</Row>}
+        {branchVals !== null && (
+          <Row label={branchLabel ?? ""}>{width !== null ? formatValue(width, branchUnit) : "–"}</Row>
+        )}
+        {branchColorVals !== null && (
+          <Row label={branchColorLabel ?? ""}>{color !== null ? formatValue(color, branchColorUnit) : "–"}</Row>
+        )}
         {flowVals !== null && (
           <Row label="Flow">
             {flow === null ? (
@@ -310,8 +314,13 @@ function SetPanel({
 export function MapInspector(props: {
   target: InspectorTarget
   geo: MapGeoResponse
-  metrics: MapMetricsResponse | undefined
   busTable: BusTable | undefined
+  branchVals: (number | null)[] | null
+  branchLabel: string | null
+  branchUnit: string
+  branchColorVals: (number | null)[] | null
+  branchColorLabel: string | null
+  branchColorUnit: string
   /** The caller's resolved per-edge flow values, aligned with `geo.edges`, or null when the flow channel is off. */
   flowVals: (number | null)[] | null
   split: boolean
@@ -326,8 +335,13 @@ export function MapInspector(props: {
   const {
     target,
     geo,
-    metrics,
     busTable,
+    branchVals,
+    branchLabel,
+    branchUnit,
+    branchColorVals,
+    branchColorLabel,
+    branchColorUnit,
     flowVals,
     split,
     busUnit,
@@ -358,7 +372,12 @@ export function MapInspector(props: {
         <BranchPanel
           index={target.index}
           geo={geo}
-          metrics={metrics}
+          branchVals={branchVals}
+          branchLabel={branchLabel}
+          branchUnit={branchUnit}
+          branchColorVals={branchColorVals}
+          branchColorLabel={branchColorLabel}
+          branchColorUnit={branchColorUnit}
           flowVals={flowVals}
           flowUnit={flowUnit}
           colorFor={colorFor}

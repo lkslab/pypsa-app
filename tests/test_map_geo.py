@@ -17,8 +17,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
-from recordstats import clear_record_cache, record_cache_misses
-from tests.helpers.networks import RecordedNetwork, write_record_network
+from recordstats import (
+    clear_record_cache,
+    open_record,
+    record_cache_misses,
+)
+from tests.helpers.networks import (
+    RecordedNetwork,
+    example_network,
+    two_period_network,
+    write_record_network,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -167,6 +176,60 @@ def test_units_are_grouped_by_location_component_and_carrier(sited: MapClient) -
     load = a1_units[("Load", "")]
     assert load["count"] == 1
     assert load["capacity"] is None
+
+
+def test_edges_and_conversions_carry_no_capacity(sited: MapClient) -> None:
+    body = sited.fetch(carrier="AC")
+
+    assert "capacity" not in body["edges"]
+    assert body["conversions"]["a0"]
+    assert all("capacity" not in c for c in body["conversions"]["a0"])
+
+
+def test_units_equal_the_engine(sited: MapClient) -> None:
+    body = sited.fetch(carrier="AC")
+
+    units = {
+        (loc, u["component"], u["carrier"]): (u["count"], u["capacity"])
+        for loc, items in body["units"].items()
+        for u in items
+    }
+    assert units == {
+        ("a0", "Generator", "wind"): (2, 30.0),
+        ("a0", "Generator", "solar"): (1, 5.0),
+        ("a1", "Load", ""): (1, None),
+        ("a2", "StorageUnit", "battery"): (1, 15.0),
+    }
+    assert not any(c == "Link" for _, c, _ in units)
+
+
+def test_an_inactive_generator_counts_and_adds_no_capacity(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _sited_network()
+    n.add("Generator", "off", bus="a0", carrier="wind", p_nom=100.0, active=False)
+
+    body = _write(app, n, tmp_path).fetch(carrier="AC")
+
+    wind = next(u for u in body["units"]["a0"] if u["carrier"] == "wind")
+    assert wind["count"] == 3
+    assert wind["capacity"] == 30.0
+
+
+def test_a_group_counts_and_sizes_over_the_same_buses(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = pypsa.Network()
+    n.add("Carrier", ["AC", "wind"])
+    n.add("Bus", "p", carrier="AC", x=0.0, y=0.0, location="p")
+    n.add("Bus", "q", carrier="AC", x=500.0, y=0.0, location="p")
+    n.add("Generator", "wind-p", bus="p", carrier="wind", p_nom=10.0)
+    n.add("Generator", "wind-q", bus="q", carrier="wind", p_nom=20.0)
+
+    body = _write(app, n, tmp_path).fetch(carrier="AC")
+
+    (wind,) = body["units"]["p"]
+    assert (wind["count"], wind["capacity"]) == (1, 10.0)
 
 
 def test_an_unknown_carrier_is_a_404(sited: MapClient) -> None:
@@ -349,3 +412,53 @@ def test_an_unmergeable_multilinestring_gives_null(
 
     idx = body["edges"]["name"].index("l0")
     assert body["edges"]["geometry"][idx] is None
+
+
+# --- multi-period and stochastic records are refused -----------------------
+
+_REFUSAL = (
+    "the record has several investment periods or scenarios; "
+    "this read serves a single-period deterministic record"
+)
+
+
+@pytest.fixture(params=["multi-period", "stochastic"])
+def unsupported(request: pytest.FixtureRequest, app: FastAPI, tmp_path: Path):
+    network = (
+        two_period_network()
+        if request.param == "multi-period"
+        else example_network("stochastic_network")
+    )
+    record = write_record_network(network, tmp_path)
+    return request.param, TestClient(app), record
+
+
+@pytest.mark.parametrize(
+    ("path", "params"),
+    [
+        ("map", {}),
+        ("map/snapshots", {}),
+        ("map/sources", {}),
+        ("map/values", {"target": "bus", "source": "s:installed_capacity"}),
+    ],
+)
+def test_map_routes_refuse_a_record_with_a_second_axis(
+    unsupported, path: str, params: dict[str, str]
+) -> None:
+    _shape, client, record = unsupported
+
+    res = record.get(client, path, **params)
+
+    assert res.status_code == 422, res.text
+    assert res.json()["detail"] == _REFUSAL
+
+
+def test_a_record_with_a_second_axis_still_serves_tables_and_sql(
+    unsupported,
+) -> None:
+    _shape, client, record = unsupported
+
+    assert record.get(client, "components/Bus").status_code == 200
+    with open_record(record.record_dir) as reader:
+        count = reader.query(f"SELECT count(*) AS n FROM {reader.static_view('Bus')}")
+    assert int(count["n"].iloc[0]) > 0

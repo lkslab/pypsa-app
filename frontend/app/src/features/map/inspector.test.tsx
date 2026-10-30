@@ -10,9 +10,9 @@ import { describe, expect, it } from "vitest"
 import { TabProvider } from "@/stores/tab-providers"
 import { useSetTabState } from "@/stores/tab-context"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
-import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
+import type { MapGeoResponse, SourceValuesResponse } from "@/lib/api/client"
 import { MapInspector, type InspectorTarget } from "./inspector"
-import { metricsBusTable } from "./model"
+import { valuesBusTable } from "./model"
 
 const geo: MapGeoResponse = {
   carrier: "AC",
@@ -38,39 +38,20 @@ const geo: MapGeoResponse = {
     y0: Array(7).fill(0),
     x1: Array(7).fill(1),
     y1: Array(7).fill(0),
-    capacity: Array(7).fill(1),
     length: Array(7).fill(100),
     geometry: Array(7).fill(null),
   },
 }
 
-const metrics: MapMetricsResponse = {
-  carrier: "AC",
-  has_results: true,
-  transmission_carriers: [],
-  units: {
-    installed_capacity: "MW",
-    optimal_capacity: "MW",
-    expanded_capacity: "MW",
-    capex: "currency",
-    nominal_capacity: "MW",
-  },
-  buses: {
-    bus: ["A", "A", "B"],
-    carrier: ["wind", "gas", "wind"],
-    installed_capacity: [100, 50, 80],
-    optimal_capacity: [120, 40, 90],
-    expanded_capacity: [20, -10, 10],
-    capex: [1000, 500, 800],
-  },
-  branches: {
-    component: Array(7).fill("Line"),
-    name: ["L1", "L2", "L3", "L4", "L5", "L6", "L7"],
-    carrier: Array(7).fill("AC"),
-    nominal_capacity: Array(7).fill(100),
-    optimal_capacity: Array(7).fill(150),
-    expanded_capacity: Array(7).fill(50),
-  },
+const busValues: SourceValuesResponse = {
+  unit: "MW",
+  signed: true,
+  time_varying: false,
+  members: ["A", "A", "B"],
+  component: null,
+  carrier: ["wind", "gas", "wind"],
+  steps: null,
+  values: [[120, 40, 90]],
 }
 
 const colorFor = (c: string) => `color-${c}`
@@ -78,8 +59,13 @@ const nameFor = (c: string) => c.toUpperCase()
 
 const baseProps = {
   geo,
-  metrics,
-  busTable: metricsBusTable(metrics, "optimal_capacity"),
+  busTable: valuesBusTable(busValues, 0, "AC"),
+  branchVals: null,
+  branchLabel: null,
+  branchUnit: "",
+  branchColorVals: null,
+  branchColorLabel: null,
+  branchColorUnit: "",
   flowVals: null,
   split: false,
   busUnit: "MW",
@@ -126,7 +112,7 @@ describe("MapInspector bus target", () => {
 })
 
 describe("MapInspector branch target", () => {
-  it("renders the route and metric rows, and its action carries the edge's component", async () => {
+  it("renders the route rows, and its action carries the edge's component", async () => {
     let called: [string, string] | null = null
     render(
       <MapInspector
@@ -141,44 +127,34 @@ describe("MapInspector branch target", () => {
     expect(screen.getByText("AC")).toBeInTheDocument()
     expect(screen.getByText("Bus A → Bus B")).toBeInTheDocument()
     expect(screen.getByText("100 km")).toBeInTheDocument()
-    expect(screen.getByText("100 MW")).toBeInTheDocument()
-    expect(screen.getByText("150 MW")).toBeInTheDocument()
-    expect(screen.getByText("50 MW")).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("button", { name: "Show in tables" }))
     expect(called).toEqual(["Line", "L1"])
   })
 
-  it("renders nominal only, without crashing, when the network is unsolved (optimal/expanded columns are absent)", () => {
-    // has_results: false means the backend omits the results-only branch
-    // columns entirely (model.ts's branchColumn throws on a missing column),
-    // so the panel must not request them.
-    const unsolved: MapMetricsResponse = {
-      ...metrics,
-      has_results: false,
-      branches: { ...metrics.branches, optimal_capacity: null, expanded_capacity: null },
-    }
-    render(<MapInspector {...baseProps} metrics={unsolved} target={{ kind: "branch", index: 0 }} />)
-    expect(screen.getByText("L1")).toBeInTheDocument()
-    expect(screen.getByText("100 MW")).toBeInTheDocument()
-    expect(screen.queryByText("150 MW")).not.toBeInTheDocument()
+  it("renders one row per active branch channel, each with its own label and unit", () => {
+    render(
+      <MapInspector
+        {...baseProps}
+        branchVals={Array(7).fill(150)}
+        branchLabel="Installed capacity"
+        branchUnit="MW"
+        branchColorVals={Array(7).fill(0.5)}
+        branchColorLabel="Capital cost"
+        branchColorUnit="km"
+        target={{ kind: "branch", index: 0 }}
+      />,
+    )
+    expect(screen.getByText("Installed capacity")).toBeInTheDocument()
+    expect(screen.getByText("150 MW")).toBeInTheDocument()
+    expect(screen.getByText("Capital cost")).toBeInTheDocument()
+    expect(screen.getByText("0.5 km")).toBeInTheDocument()
   })
 
-  it("formats capacity rows with the metrics payload's own per-metric units, regardless of the width channel", () => {
-    // The width channel could be bound to any column (currency, km, ...) -
-    // nominal/optimal/expanded must still take their unit from
-    // metrics.units.<metric>, never from that unrelated channel.
-    const mixedUnits: MapMetricsResponse = {
-      ...metrics,
-      units: { ...metrics.units, nominal_capacity: "km", optimal_capacity: "currency" },
-    }
-    render(<MapInspector {...baseProps} metrics={mixedUnits} target={{ kind: "branch", index: 0 }} />)
-    // Both the Length row (geo) and the Nominal row (metrics, now "km") read "100 km".
-    expect(screen.getAllByText("100 km")).toHaveLength(2)
-    // formatCurrency renders a bare compact number, no unit suffix.
-    expect(screen.getByText("150")).toBeInTheDocument()
-    // expanded_capacity is still "MW" in mixedUnits.
-    expect(screen.getByText("50 MW")).toBeInTheDocument()
+  it("omits the channel rows when the width and colour channels are off", () => {
+    render(<MapInspector {...baseProps} target={{ kind: "branch", index: 0 }} />)
+    expect(screen.queryByText("Installed capacity")).not.toBeInTheDocument()
+    expect(screen.queryByText("Capital cost")).not.toBeInTheDocument()
   })
 })
 

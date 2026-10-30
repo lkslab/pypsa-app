@@ -23,12 +23,16 @@ export interface MapLayers {
   glyphs: BusGlyph[]
   branchVals: (number | null)[]
   hoverBranchVals: (number | null)[] | null
+  branchColorVals: (number | null)[] | null
   flowVals: (number | null)[] | null
   layers: Layer[]
   legend: {
     title: string
     busUnit: string
     branchUnit: string
+    branchLabel: string | null
+    branchColorLabel: string | null
+    branchColorUnit: string
     flowUnit: string
     entries: { carrier: string; name: string; color: string; hidden: boolean }[]
     references: ReturnType<typeof legendReferences>
@@ -277,12 +281,16 @@ export function useMapLayers(args: {
     glyphs,
     branchVals,
     hoverBranchVals,
+    branchColorVals,
     flowVals,
     layers,
     legend: {
       title: legendTitle,
       busUnit,
       branchUnit,
+      branchLabel: channelLabel(resolutions.width),
+      branchColorLabel: channelLabel(resolutions.branchcolor),
+      branchColorUnit: channelUnit(resolutions.branchcolor),
       flowUnit,
       entries: legendEntries,
       references: legendRefs,

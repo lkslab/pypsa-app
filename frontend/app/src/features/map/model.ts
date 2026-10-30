@@ -5,9 +5,10 @@
  * deck.gl.
  */
 
-import type { MapBranchMetrics, MapBusMetrics, MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
+import type { MapGeoResponse, SourceValuesResponse } from "@/lib/api/client"
 import { formatNumber } from "@/lib/format"
 import type { Wedge } from "./glyphs"
+import { frameValues } from "./time"
 
 /** A small per-bus table: one row per (bus, carrier), joined to a single metric's values. */
 export interface BusTable {
@@ -23,51 +24,20 @@ export interface BranchTable {
   value: (number | null)[]
 }
 
-type BusMetricColumns = Omit<MapBusMetrics, "bus" | "carrier">
-type BranchMetricColumns = Omit<MapBranchMetrics, "component" | "name" | "carrier">
-
-/** Whether `key` is a genuine, own metric column on `buses` - excludes the id columns (`bus`/`carrier`) and anything not actually present, so a typo or an id column can never be mistaken for a value column. */
-function isBusMetricKey(buses: MapBusMetrics, key: string): key is keyof BusMetricColumns {
-  return key !== "bus" && key !== "carrier" && Object.hasOwn(buses, key)
+/** A bus table from a values payload at frame `k`, stamping `fallbackCarrier` where the payload has no carrier column. */
+export function valuesBusTable(values: SourceValuesResponse, k: number, fallbackCarrier: string): BusTable {
+  const { members } = values
+  return {
+    bus: members,
+    carrier: values.carrier ?? members.map(() => fallbackCarrier),
+    value: frameValues(values, k),
+  }
 }
 
-/** Same as `isBusMetricKey` for the branch id columns (`component`/`name`/`carrier`). */
-function isBranchMetricKey(branches: MapBranchMetrics, key: string): key is keyof BranchMetricColumns {
-  return key !== "component" && key !== "name" && key !== "carrier" && Object.hasOwn(branches, key)
-}
-
-/**
- * A bus table for one statistic column, `metric` being the catalog's
- * statistic name. The backend only sends `null` for a whole results-only
- * column when the network has no results - a case the caller must substitute
- * away before reaching here - so a `null` column at this point is a contract
- * violation, not a normal state to paper over with silent zeros.
- */
-export function metricsBusTable(metrics: MapMetricsResponse, metric: string): BusTable {
-  const { buses } = metrics
-  if (!isBusMetricKey(buses, metric)) throw new Error(`map metrics: bus column "${metric}" is missing`)
-  const column = buses[metric]
-  if (!column) throw new Error(`map metrics: bus column "${metric}" is missing`)
-  return { bus: buses.bus, carrier: buses.carrier, value: column }
-}
-
-/** A branch table for one statistic column. See `metricsBusTable` for why a missing column throws instead of falling back. */
-export function metricsBranchTable(metrics: MapMetricsResponse, metric: string): BranchTable {
-  const { branches } = metrics
-  if (!isBranchMetricKey(branches, metric)) throw new Error(`map metrics: branch column "${metric}" is missing`)
-  const column = branches[metric]
-  if (!column) throw new Error(`map metrics: branch column "${metric}" is missing`)
-  return { component: branches.component, name: branches.name, value: column }
-}
-
-/** A bus table built directly from a values payload's row, every row stamped with the resolved map carrier. */
-export function valuesBusTable(names: string[], row: (number | null)[], carrier: string): BusTable {
-  return { bus: names, carrier: names.map(() => carrier), value: row }
-}
-
-/** A branch table built directly from a values payload's row, every row stamped with the given component. */
-export function valuesBranchTable(component: string, names: string[], row: (number | null)[]): BranchTable {
-  return { component: names.map(() => component), name: names, value: row }
+/** A branch table from a values payload at frame `k`, throwing on a null component column. */
+export function valuesBranchTable(values: SourceValuesResponse, k: number): BranchTable {
+  if (values.component === null) throw new Error("map values: a branch channel received a payload without a component column")
+  return { component: values.component, name: values.members, value: frameValues(values, k) }
 }
 
 export interface BusGlyph {

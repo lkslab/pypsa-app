@@ -30,7 +30,6 @@ const GEO: MapGeoResponse = {
     y0: [0, 0],
     x1: [1, 1],
     y1: [1, 1],
-    capacity: [5, 10],
     length: [1, 1],
     geometry: [null, null],
   },

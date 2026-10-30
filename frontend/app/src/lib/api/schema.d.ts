@@ -1122,48 +1122,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/networks/map/frames": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Map Frames
-         * @description One bus carrier's time-varying energy balance and flow, per step.
-         *
-         *     `start`/`end` window the snapshots, inclusive/exclusive.
-         */
-        get: operations["get_network_map_frames_api_v1_projects__project_id__networks_map_frames_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/networks/map/metrics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Map Metrics
-         * @description One bus carrier's capacity statistics, read straight from the record.
-         */
-        get: operations["get_network_map_metrics_api_v1_projects__project_id__networks_map_metrics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{project_id}/networks/map/snapshots": {
         parameters: {
             query?: never;
@@ -1193,7 +1151,7 @@ export interface paths {
         };
         /**
          * Get Network Map Sources
-         * @description The map source catalog, read straight from the record.
+         * @description The map source catalog for one bus carrier, read straight from the record.
          */
         get: operations["get_network_map_sources_api_v1_projects__project_id__networks_map_sources_get"];
         put?: never;
@@ -1213,9 +1171,10 @@ export interface paths {
         };
         /**
          * Get Network Map Values
-         * @description One source's per-member (and, if time-varying, per-step) data.
+         * @description One source's per-member (and, if time-varying, per-step) numbers.
          *
-         *     `start`/`end` window the snapshots, inclusive/exclusive.
+         *     `source` is `s:<statistic>` or `a:<Component>.<attribute>`. `start`/`end` window
+         *     the snapshots, inclusive/exclusive.
          */
         get: operations["get_network_map_values_api_v1_projects__project_id__networks_map_values_get"];
         put?: never;
@@ -2778,40 +2737,8 @@ export interface components {
             /** Password */
             password: string;
         };
-        /** MapBranchMetrics */
-        MapBranchMetrics: {
-            /** Carrier */
-            carrier: (string | null)[];
-            /** Component */
-            component: string[];
-            /** Expanded Capacity */
-            expanded_capacity: (number | null)[] | null;
-            /** Name */
-            name: string[];
-            /** Nominal Capacity */
-            nominal_capacity: (number | null)[];
-            /** Optimal Capacity */
-            optimal_capacity: (number | null)[] | null;
-        };
-        /** MapBusMetrics */
-        MapBusMetrics: {
-            /** Bus */
-            bus: string[];
-            /** Capex */
-            capex: (number | null)[] | null;
-            /** Carrier */
-            carrier: string[];
-            /** Expanded Capacity */
-            expanded_capacity: (number | null)[] | null;
-            /** Installed Capacity */
-            installed_capacity: (number | null)[];
-            /** Optimal Capacity */
-            optimal_capacity: (number | null)[] | null;
-        };
         /** MapConversion */
         MapConversion: {
-            /** Capacity */
-            capacity: number | null;
             /** Carrier */
             carrier: string | null;
             /** From Carrier */
@@ -2823,8 +2750,6 @@ export interface components {
         };
         /** MapEdges */
         MapEdges: {
-            /** Capacity */
-            capacity: (number | null)[];
             /** Carrier */
             carrier: (string | null)[];
             /** Component */
@@ -2847,62 +2772,6 @@ export interface components {
             y0: number[];
             /** Y1 */
             y1: number[];
-        };
-        /** MapFrameBranches */
-        MapFrameBranches: {
-            /** Carrier */
-            carrier: (string | null)[];
-            /** Component */
-            component: string[];
-            /** Flow */
-            flow: (number | null)[][];
-            /** Name */
-            name: string[];
-        };
-        /** MapFrameBuses */
-        MapFrameBuses: {
-            /** Bus */
-            bus: string[];
-            /** Carrier */
-            carrier: string[];
-            /** Energy */
-            energy: (number | null)[][];
-        };
-        /** MapFrameSteps */
-        MapFrameSteps: {
-            /** Start */
-            start: string[];
-            /** Weight */
-            weight: number[];
-        };
-        /**
-         * MapFramesResponse
-         * @description Time-varying energy balance and flow for one bus carrier, per step.
-         *
-         *     See `services.map.frames.network_map_frames`.
-         */
-        MapFramesResponse: {
-            branches: components["schemas"]["MapFrameBranches"];
-            buses: components["schemas"]["MapFrameBuses"];
-            /** Carrier */
-            carrier: string | null;
-            /** Datetime */
-            datetime: boolean;
-            /** Has Results */
-            has_results: boolean;
-            horizon: components["schemas"]["MapHorizon"] | null;
-            /**
-             * Step
-             * @enum {string}
-             */
-            step: "all" | "M" | "W" | "D" | "snapshot";
-            steps: components["schemas"]["MapFrameSteps"];
-            /** Transmission Carriers */
-            transmission_carriers: string[];
-            /** Units */
-            units: {
-                [key: string]: string;
-            };
         };
         /**
          * MapGeoResponse
@@ -2953,26 +2822,6 @@ export interface components {
             y: number[];
         };
         /**
-         * MapMetricsResponse
-         * @description Capacity statistics for one bus carrier.
-         *
-         *     See `services.map.metrics.network_map_metrics`.
-         */
-        MapMetricsResponse: {
-            branches: components["schemas"]["MapBranchMetrics"];
-            buses: components["schemas"]["MapBusMetrics"];
-            /** Carrier */
-            carrier: string | null;
-            /** Has Results */
-            has_results: boolean;
-            /** Transmission Carriers */
-            transmission_carriers: string[];
-            /** Units */
-            units: {
-                [key: string]: string;
-            };
-        };
-        /**
          * MapSnapshotsResponse
          * @description The whole snapshot axis, raw values ascending, plus its horizon.
          */
@@ -2998,6 +2847,13 @@ export interface components {
             statistics: {
                 [key: string]: components["schemas"]["SourceEntry"][];
             };
+        };
+        /** MapSteps */
+        MapSteps: {
+            /** Start */
+            start: string[];
+            /** Weight */
+            weight: number[];
         };
         /** MapUnitGroup */
         MapUnitGroup: {
@@ -4070,9 +3926,7 @@ export interface components {
         };
         /**
          * SourceEntry
-         * @description One selectable map source, catalog metadata only - no values.
-         *
-         *     See `services.map.catalog.SourceEntry`.
+         * @description One selectable map source, catalog metadata only, no values.
          */
         SourceEntry: {
             /** Aggregation */
@@ -4100,39 +3954,27 @@ export interface components {
         };
         /**
          * SourceValuesResponse
-         * @description One source's actual per-member (and, if time-varying, per-step) data.
+         * @description One source's per-member (and, if time-varying, per-step) numbers.
          *
-         *     See `services.map.catalog.network_source_values`.
+         *     See `services.map.values.network_source_values`. `values[k][j]` is step `k`,
+         *     member `j`, one row when `steps` is `None`.
          */
         SourceValuesResponse: {
-            /** Aggregation */
-            aggregation: ("sum" | "mean") | null;
+            /** Carrier */
+            carrier: string[] | null;
             /** Component */
-            component: string;
-            /** Datetime */
-            datetime: boolean;
-            /**
-             * Dtype
-             * @enum {string}
-             */
-            dtype: "numeric" | "categorical";
-            horizon: components["schemas"]["MapHorizon"] | null;
-            /** Name */
-            name: string[];
-            /** Source */
-            source: string;
-            /**
-             * Step
-             * @enum {string}
-             */
-            step: "all" | "M" | "W" | "D" | "snapshot";
-            steps: components["schemas"]["MapFrameSteps"] | null;
+            component: string[] | null;
+            /** Members */
+            members: string[];
+            /** Signed */
+            signed: boolean;
+            steps: components["schemas"]["MapSteps"] | null;
             /** Time Varying */
             time_varying: boolean;
             /** Unit */
             unit: string | null;
             /** Values */
-            values: (number | string | null)[][];
+            values: (number | null)[][];
         };
         /**
          * TaskListItem
@@ -6620,81 +6462,6 @@ export interface operations {
             };
         };
     };
-    get_network_map_frames_api_v1_projects__project_id__networks_map_frames_get: {
-        parameters: {
-            query: {
-                /** @description The network record's path inside the project's workdir */
-                path: string;
-                carrier?: string | null;
-                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
-                start?: string | null;
-                end?: string | null;
-            };
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapFramesResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_network_map_metrics_api_v1_projects__project_id__networks_map_metrics_get: {
-        parameters: {
-            query: {
-                /** @description The network record's path inside the project's workdir */
-                path: string;
-                carrier?: string | null;
-            };
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapMetricsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_network_map_snapshots_api_v1_projects__project_id__networks_map_snapshots_get: {
         parameters: {
             query: {
@@ -6735,6 +6502,7 @@ export interface operations {
             query: {
                 /** @description The network record's path inside the project's workdir */
                 path: string;
+                carrier?: string | null;
             };
             header?: never;
             path: {
@@ -6770,8 +6538,9 @@ export interface operations {
             query: {
                 /** @description The network record's path inside the project's workdir */
                 path: string;
-                component: string;
+                target: "bus" | "branch";
                 source: string;
+                carrier?: string | null;
                 step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
                 start?: string | null;
                 end?: string | null;

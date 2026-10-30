@@ -8,7 +8,7 @@ const GROUPS: PickerGroup[] = [
     label: "Statistics",
     items: [
       { ref: { kind: "statistic", name: "opt" }, label: "Optimal capacity", unit: "MW", timeVarying: false },
-      { ref: { kind: "statistic", name: "flow" }, label: "Flow", unit: null, timeVarying: true },
+      { ref: { kind: "statistic", name: "transmission" }, label: "Flow", unit: null, timeVarying: true },
       { ref: { kind: "statistic", name: "cost" }, label: "Cost", unit: "EUR", timeVarying: false },
     ],
   },

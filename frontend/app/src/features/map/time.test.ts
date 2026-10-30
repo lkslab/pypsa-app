@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { MapFramesResponse, MapFrameSteps, MapSnapshotsResponse, SourceValuesResponse } from "@/lib/api/client"
+import type { MapSteps, MapSnapshotsResponse, SourceValuesResponse } from "@/lib/api/client"
 import {
   ALL,
   axisOf,
@@ -8,7 +8,6 @@ import {
   densityText,
   formatSelection,
   frameIndex,
-  frameTables,
   frameValues,
   medianSpacingHours,
   offeredSteps,
@@ -271,7 +270,7 @@ describe("requestFor", () => {
 })
 
 describe("frameIndex", () => {
-  const steps: MapFrameSteps = {
+  const steps: MapSteps = {
     start: ["2013-03-04T00:00:00", "2013-03-05T00:00:00", "2013-03-06T00:00:00"],
     weight: [24, 24, 24],
   }
@@ -285,60 +284,22 @@ describe("frameIndex", () => {
   })
 
   it("matches ranks on a non-timestamp axis", () => {
-    const rankSteps: MapFrameSteps = { start: ["0", "1", "2"], weight: [1, 1, 1] }
+    const rankSteps: MapSteps = { start: ["0", "1", "2"], weight: [1, 1, 1] }
     expect(frameIndex(rankSteps, 2, false)).toBe(2)
     expect(frameIndex(rankSteps, 5, false)).toBeNull()
-  })
-})
-
-describe("frameTables", () => {
-  const frames: MapFramesResponse = {
-    carrier: "AC",
-    has_results: true,
-    datetime: true,
-    step: "D",
-    units: { energy_balance: "MWh", flow: "MW" },
-    horizon: { start: "2013-03-04T00:00:00", end: "2013-03-07T00:00:00", count: 3 },
-    transmission_carriers: [],
-    steps: { start: ["s0", "s1", "s2"], weight: [24, 24, 24] },
-    buses: {
-      bus: ["b1", "b2"],
-      carrier: ["AC", "AC"],
-      energy: [
-        [1, 2],
-        [3, 4],
-        [5, 6],
-      ],
-    },
-    branches: {
-      name: ["l1"],
-      component: ["Line"],
-      carrier: ["AC"],
-      flow: [[10], [20], [30]],
-    },
-  }
-
-  it("picks column k untouched, with no arithmetic", () => {
-    const { buses, branches } = frameTables(frames, 1)
-    expect(buses).toEqual({ bus: ["b1", "b2"], carrier: ["AC", "AC"], value: [3, 4] })
-    expect(branches).toEqual({ component: ["Line"], name: ["l1"], value: [20] })
   })
 })
 
 describe("frameValues", () => {
   it("returns row 0 for a non-time-varying (steps: null) payload, ignoring k", () => {
     const values: SourceValuesResponse = {
-      aggregation: null,
-      component: "Bus",
-      datetime: true,
-      dtype: "numeric",
-      horizon: null,
-      name: ["b1", "b2", "b3"],
-      source: "installed_capacity",
-      step: "all",
-      steps: null,
-      time_varying: false,
       unit: "MW",
+      signed: false,
+      time_varying: false,
+      members: ["b1", "b2", "b3"],
+      component: null,
+      carrier: null,
+      steps: null,
       values: [[10, null, 30]],
     }
     expect(frameValues(values, 5)).toEqual([10, null, 30])
@@ -346,42 +307,16 @@ describe("frameValues", () => {
 
   it("returns column k for a time-varying payload", () => {
     const values: SourceValuesResponse = {
-      aggregation: "sum",
-      component: "Bus",
-      datetime: true,
-      dtype: "numeric",
-      horizon: null,
-      name: ["b1", "b2"],
-      source: "energy_balance",
-      step: "D",
-      steps: { start: ["s0", "s1", "s2"], weight: [24, 24, 24] },
-      time_varying: true,
       unit: "MWh",
-      values: [
-        [1, 2],
-        [3, 4],
-        [5, 6],
-      ],
+      signed: false,
+      time_varying: true,
+      members: ["b1", "b2"],
+      component: null,
+      carrier: null,
+      steps: { start: ["s0", "s1", "s2"], weight: [24, 24, 24] },
+      values: [[1, 2], [3, 4], [5, 6]],
     }
     expect(frameValues(values, 1)).toEqual([3, 4])
-  })
-
-  it("treats a string cell as null defensively", () => {
-    const values: SourceValuesResponse = {
-      aggregation: null,
-      component: "Bus",
-      datetime: true,
-      dtype: "numeric",
-      horizon: null,
-      name: ["b1"],
-      source: "installed_capacity",
-      step: "all",
-      steps: null,
-      time_varying: false,
-      unit: "MW",
-      values: [["not-a-number"]],
-    }
-    expect(frameValues(values, 0)).toEqual([null])
   })
 })
 

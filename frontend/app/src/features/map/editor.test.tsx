@@ -29,7 +29,7 @@ function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry 
 const SOURCES: MapSourcesResponse = {
   statistics: {
     bus: [entry({ name: "optimal_capacity" })],
-    branch: [entry({ name: "flow", time_varying: true })],
+    branch: [entry({ name: "transmission", time_varying: true })],
   },
   attributes: {
     Bus: [entry({ name: "v_nom" })],
@@ -215,8 +215,8 @@ describe("MoreEditor", () => {
     render(<MoreEditor {...moreProps({ onChannel })} />)
     await openMore()
     await userEvent.click(screen.getByRole("button", { name: "Branch color" }))
-    await userEvent.click(await screen.findByRole("option", { name: /Flow/ }))
-    expect(onChannel).toHaveBeenCalledWith("branchcolor", { kind: "statistic", name: "flow" })
+    await userEvent.click(await screen.findByRole("option", { name: /Transmission/ }))
+    expect(onChannel).toHaveBeenCalledWith("branchcolor", { kind: "statistic", name: "transmission" })
   })
 
   it("shows no colormap select when the bus color channel is off", async () => {
@@ -244,7 +244,7 @@ describe("MoreEditor", () => {
 
   it("shows a colormap select once the branch color channel is active and picking one calls onBranchColormap", async () => {
     const onBranchColormap = vi.fn()
-    const res = resolveChannel(SOURCES, "branchcolor", "s:flow")
+    const res = resolveChannel(SOURCES, "branchcolor", "s:transmission")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, branchcolor: res }, onBranchColormap })} />)
     await openMore()
     await userEvent.click(screen.getByRole("combobox", { name: /branch color colormap/i }))
@@ -353,7 +353,7 @@ describe("useMapEncoding through the chips", () => {
   it("turns flow on by default when the network has flows", () => {
     renderWithTab()
     expect(screen.getByRole("button", { name: "Flow" })).toHaveAttribute("aria-pressed", "true")
-    expect(seen.encoding?.resolutions.flow).toMatchObject({ state: "active", ref: { kind: "statistic", name: "flow" } })
+    expect(seen.encoding?.resolutions.flow).toMatchObject({ state: "active", ref: { kind: "statistic", name: "transmission" } })
   })
 
   it("stores 0 when flow is turned off and reads it back as off", async () => {

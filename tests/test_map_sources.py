@@ -3,7 +3,7 @@
 The first section exercises `RecordReader.attribute_specs`/`static_columns` directly
 against a record in a temp directory, with no HTTP and no app/DB fixtures. A
 hand-built network is written with `write_network_record`, as in
-`tests/test_map_metrics.py`, but kept local since nothing here needs a `Network` row.
+`tests/helpers/networks.py`, but kept local since nothing here needs a `Network` row.
 """
 
 # `result.values` is the response's `values` field, not a DataFrame's.
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -21,13 +22,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.services.map.catalog import (
+    BRANCH_COMPONENTS,
+    EXCLUDED_METRICS,
     _attribute_entry,
+    metric_targets,
     network_map_sources,
-    network_source_values,
+    statistic_query,
 )
+from pypsa_app.backend.services.map.values import network_source_values
 from pypsa_app.backend.workdir.record import write_network_record
 from recordstats import (
+    METRICS,
     AttributeNotFoundError,
     ComponentNotFoundError,
     RecordReader,
@@ -166,7 +173,7 @@ def test_an_undeclared_type_raises_from_static_columns(record_path: Path) -> Non
 def test_country_is_listed_as_categorical_static_without_a_unit(
     record_path: Path,
 ) -> None:
-    sources = network_map_sources(record_path)
+    sources = network_map_sources(record_path, None)
     country = next(e for e in sources.attributes["Bus"] if e.name == "country")
 
     assert country.location == "static"
@@ -177,7 +184,7 @@ def test_country_is_listed_as_categorical_static_without_a_unit(
 def test_a_static_column_with_no_negative_default_or_value_is_unsigned(
     record_path: Path,
 ) -> None:
-    sources = network_map_sources(record_path)
+    sources = network_map_sources(record_path, None)
     v_nom = next(e for e in sources.attributes["Bus"] if e.name == "v_nom")
 
     assert v_nom.dtype == "numeric"
@@ -187,53 +194,150 @@ def test_a_static_column_with_no_negative_default_or_value_is_unsigned(
 def test_the_bus_topology_attribute_never_appears_as_a_column(
     record_path: Path,
 ) -> None:
-    sources = network_map_sources(record_path)
+    sources = network_map_sources(record_path, None)
     names = {entry.name for entry in sources.attributes["Line"]}
 
     assert "bus" not in names
 
 
 def test_an_unsolved_record_reports_no_output_columns(record_path: Path) -> None:
-    sources = network_map_sources(record_path)
+    sources = network_map_sources(record_path, None)
 
     for entries in sources.attributes.values():
         assert all(entry.location != "output" for entry in entries)
 
 
-def test_an_unsolved_record_lists_only_the_input_statistics(
-    record_path: Path,
-) -> None:
-    sources = network_map_sources(record_path)
-
-    assert [e.name for e in sources.statistics["bus"]] == ["installed_capacity"]
-    assert [e.name for e in sources.statistics["branch"]] == ["nominal_capacity"]
-    assert set(type(sources).model_fields) == {"statistics", "attributes"}
-    for entries in [*sources.statistics.values(), *sources.attributes.values()]:
-        assert all(not hasattr(entry, "needs_results") for entry in entries)
+def _expected(target: str) -> list[str]:
+    return [
+        m for m in METRICS if m not in EXCLUDED_METRICS and target in metric_targets(m)
+    ]
 
 
-def test_a_solved_record_lists_every_statistic_in_a_fixed_order(
+def test_a_solved_records_statistics_follow_the_metric_targets(
     dispatch_record_path: Path,
 ) -> None:
-    sources = network_map_sources(dispatch_record_path)
+    sources = network_map_sources(dispatch_record_path, None)
 
-    assert [e.name for e in sources.statistics["bus"]] == [
-        "installed_capacity",
-        "optimal_capacity",
-        "expanded_capacity",
-        "capex",
-        "energy_balance",
-    ]
-    assert [e.name for e in sources.statistics["branch"]] == [
-        "nominal_capacity",
-        "optimal_capacity",
-        "expanded_capacity",
-        "flow",
-    ]
+    assert [e.name for e in sources.statistics["bus"]] == _expected("bus")
+    assert [e.name for e in sources.statistics["branch"]] == _expected("branch")
+    assert set(type(sources).model_fields) == {"statistics", "attributes"}
+
+
+def test_transmission_is_branch_only_and_prices_and_nominal_capacity_are_absent(
+    dispatch_record_path: Path,
+) -> None:
+    sources = network_map_sources(dispatch_record_path, None)
+    bus = {e.name for e in sources.statistics["bus"]}
+    branch = {e.name for e in sources.statistics["branch"]}
+
+    assert "transmission" in branch
+    assert "transmission" not in bus
+    assert not {"prices", "nominal_capacity"} & (bus | branch)
+    assert not EXCLUDED_METRICS & (bus | branch)
+
+
+def test_an_unsolved_record_lists_the_input_statistics_for_both_targets(
+    record_path: Path,
+) -> None:
+    sources = network_map_sources(record_path, None)
+
+    for target in ("bus", "branch"):
+        names = [e.name for e in sources.statistics[target]]
+        assert "installed_capacity" in names
+        assert "installed_capex" in names
+        assert "optimal_capacity" not in names
+        assert "energy_balance" not in names
+
+
+def test_the_branch_target_and_scope_follow_the_metric_scope() -> None:
+    assert metric_targets("transmission") == {"branch"}
+    assert metric_targets("prices") == frozenset()
+    assert metric_targets("installed_capacity") == {"bus", "branch"}
+    assert set(BRANCH_COMPONENTS) == {"Line", "Link", "Transformer"}
+
+
+def test_energy_balance_reports_the_chosen_carriers_bus_unit(tmp_path: Path) -> None:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["H2", "AC"])
+    n.add("Bus", "h0", carrier="H2", unit="MWh_H2")
+    n.add("Bus", "a0", carrier="AC")
+    n.add("Generator", "g0", bus="h0", p_nom=1.0, carrier="H2", marginal_cost=1.0)
+    n.add("Load", "l0", bus="h0", p_set=0.5)
+    path = tmp_path / "h2-record"
+    write_network_record(solved(n), path)
+
+    sources = network_map_sources(path, "H2")
+    entries = {e.name: e for e in sources.statistics["bus"]}
+    branch = {e.name: e for e in sources.statistics["branch"]}
+
+    assert entries["energy_balance"].unit == "MWh_H2"
+    assert branch["transmission"].unit is None
+
+
+def test_aggregation_follows_additivity_and_time_axis(
+    dispatch_record_path: Path,
+) -> None:
+    sources = network_map_sources(dispatch_record_path, None)
+    entries = {e.name: e for e in sources.statistics["bus"]}
+
+    assert entries["capacity_factor"].aggregation == "mean"
+    assert entries["capacity_factor"].time_varying is True
+    assert entries["energy_balance"].aggregation == "sum"
+    assert entries["energy_balance"].signed is True
+    assert entries["installed_capacity"].aggregation is None
+    assert entries["installed_capacity"].time_varying is False
+
+
+def test_a_record_with_no_bus_carrier_has_no_statistics(tmp_path: Path) -> None:
+    n = pypsa.Network()
+    path = tmp_path / "empty-record"
+    write_network_record(n, path)
+
+    sources = network_map_sources(path, None)
+
+    assert sources.statistics == {"bus": [], "branch": []}
+
+
+def test_an_unknown_carrier_is_a_404_through_http(http_client: SourcesClient) -> None:
+    assert http_client.sources(carrier="nonesuch").status_code == 404
+    assert http_client.sources(carrier="AC").status_code == 200
+
+
+def test_statistic_query_builds_the_one_query() -> None:
+    bus = statistic_query("energy_balance", "bus", "AC", step="all", is_datetime=True)
+    assert bus.groupby == ["bus", "carrier"]
+    assert bus.step is None
+    assert bus.window is None
+    assert bus.filters.bus_carrier == "AC"
+    assert bus.networks == ["record"]
+
+    start = datetime(2024, 1, 1, tzinfo=UTC)
+    windowed = statistic_query(
+        "energy_balance", "branch", "AC", step="D", start=start, is_datetime=True
+    )
+    assert windowed.groupby == ["name"]
+    assert windowed.step == "D"
+    assert windowed.window is not None
+    assert windowed.filters.components == list(BRANCH_COMPONENTS)
+    assert windowed.filters.at_port == 0
+    assert windowed.drop_zero is False
+
+    static = statistic_query(
+        "installed_capacity", "bus", "AC", step="D", start=start, is_datetime=True
+    )
+    assert static.step is None
+    assert static.window is None
+    assert (
+        statistic_query(
+            "energy_balance", "bus", "AC", start=start, is_datetime=False
+        ).window
+        is None
+    )
 
 
 def test_columns_are_sorted_by_name(record_path: Path) -> None:
-    sources = network_map_sources(record_path)
+    sources = network_map_sources(record_path, None)
     names = [e.name for e in sources.attributes["Bus"]]
 
     assert names == sorted(names)
@@ -249,7 +353,7 @@ def test_a_timestamp_static_column_is_categorical_not_numeric(tmp_path: Path) ->
     path = tmp_path / "record"
     write_network_record(n, path)
 
-    sources = network_map_sources(path)
+    sources = network_map_sources(path, None)
 
     entry = next(e for e in sources.attributes["Bus"] if e.name == "commissioned")
     assert entry.dtype == "categorical"
@@ -269,7 +373,7 @@ def test_a_static_column_name_needing_quoting_does_not_break_the_catalog(
     path = tmp_path / "record"
     write_network_record(n, path)
 
-    sources = network_map_sources(path)  # must not raise
+    sources = network_map_sources(path, None)  # must not raise
 
     names = {e.name for e in sources.attributes["Bus"]}
     assert {"bus type", "order"} <= names
@@ -292,7 +396,7 @@ def test_a_static_column_name_carrying_a_sql_payload_is_inert(
     path = tmp_path / "record"
     write_network_record(n, path)
 
-    sources = network_map_sources(path)  # must not raise, must not drop anything
+    sources = network_map_sources(path, None)  # must not raise, must not drop anything
 
     with open_record(path) as reader:
         untouched = reader.query(
@@ -332,13 +436,13 @@ def test_a_negative_default_alone_marks_a_static_source_signed() -> None:
     """The default alone marks a source signed when every held value is non-negative."""
     entry = _attribute_entry(_StubReader(-1.0, 5.0), "Bus", "x")  # type: ignore[arg-type]
 
-    assert entry["signed"] is True
+    assert entry.signed is True
 
 
 def test_a_non_negative_default_and_value_leaves_a_static_source_unsigned() -> None:
     entry = _attribute_entry(_StubReader(0.0, 5.0), "Bus", "x")  # type: ignore[arg-type]
 
-    assert entry["signed"] is False
+    assert entry.signed is False
 
 
 def _dispatch_network() -> pypsa.Network:
@@ -383,7 +487,7 @@ def dispatch_record_path(tmp_path: Path) -> Path:
 def test_marginal_price_is_a_mean_time_varying_output_source(
     dispatch_record_path: Path,
 ) -> None:
-    sources = network_map_sources(dispatch_record_path)
+    sources = network_map_sources(dispatch_record_path, None)
     entry = next(e for e in sources.attributes["Bus"] if e.name == "marginal_price")
 
     assert entry.location == "output"
@@ -395,7 +499,7 @@ def test_marginal_price_is_a_mean_time_varying_output_source(
 def test_negative_dispatch_marks_the_bus_power_output_signed(
     dispatch_record_path: Path,
 ) -> None:
-    sources = network_map_sources(dispatch_record_path)
+    sources = network_map_sources(dispatch_record_path, None)
     entry = next(e for e in sources.attributes["Bus"] if e.name == "p")
 
     assert entry.signed is True
@@ -404,7 +508,7 @@ def test_negative_dispatch_marks_the_bus_power_output_signed(
 def test_a_link_pinned_to_a_negative_p_min_pu_is_signed(
     dispatch_record_path: Path,
 ) -> None:
-    sources = network_map_sources(dispatch_record_path)
+    sources = network_map_sources(dispatch_record_path, None)
     entry = next(e for e in sources.attributes["Link"] if e.name == "p_min_pu")
 
     assert entry.signed is True
@@ -413,7 +517,7 @@ def test_a_link_pinned_to_a_negative_p_min_pu_is_signed(
 def test_a_non_numeric_attribute_is_a_categorical_static_source_never_an_output(
     dispatch_record_path: Path,
 ) -> None:
-    sources = network_map_sources(dispatch_record_path)
+    sources = network_map_sources(dispatch_record_path, None)
     with open_record(dispatch_record_path) as reader:
         # The record's results are all numeric, so a non-numeric attribute
         # can only be an input column of the static frame.
@@ -439,27 +543,22 @@ def test_a_non_numeric_attribute_is_a_categorical_static_source_never_an_output(
 def test_static_line_s_nom_equals_the_component_frame(record_path: Path) -> None:
     n = _catalog_network()
     result = network_source_values(
-        record_path, "Line", "s_nom", step=None, start=None, end=None
+        record_path, None, "branch", "a:Line.s_nom", step=None, start=None, end=None
     )
 
     assert result.time_varying is False
     assert result.steps is None
-    assert result.name == sorted(n.lines.index)
+    assert result.members == sorted(n.lines.index)
     assert result.values == [
-        [pytest.approx(v) for v in n.lines.loc[result.name, "s_nom"]]
+        [pytest.approx(v) for v in n.lines.loc[result.members, "s_nom"]]
     ]
 
 
-def test_static_bus_country_equals_the_component_frame(record_path: Path) -> None:
-    n = _catalog_network()
-    result = network_source_values(
-        record_path, "Bus", "country", step=None, start=None, end=None
-    )
-
-    assert result.dtype == "categorical"
-    assert result.time_varying is False
-    assert result.name == sorted(n.buses.index)
-    assert result.values == [list(n.buses.loc[result.name, "country"])]
+def test_a_categorical_attribute_has_no_values_to_draw(record_path: Path) -> None:
+    with pytest.raises(UnprocessableError, match="categorical"):
+        network_source_values(
+            record_path, None, "bus", "a:Bus.country", step=None, start=None, end=None
+        )
 
 
 # --- connection scoping: a three-port and a two-port Link -------------
@@ -505,13 +604,19 @@ def test_link_efficiency_matches_the_component_frame(
 ) -> None:
     n = _connection_network()
     result = network_source_values(
-        connection_record_path, "Link", "efficiency", step=None, start=None, end=None
+        connection_record_path,
+        None,
+        "branch",
+        "a:Link.efficiency",
+        step=None,
+        start=None,
+        end=None,
     )
 
     assert result.time_varying is True
     expected = n.links["efficiency"].to_dict()
     for row in result.values:
-        actual = dict(zip(result.name, row, strict=True))
+        actual = dict(zip(result.members, row, strict=True))
         assert actual == pytest.approx(expected)
 
 
@@ -582,15 +687,20 @@ def test_link_p0_daily_means_match_the_resampled_reference(
     dispatch_values_record_path: Path, dispatch_values_network: pypsa.Network
 ) -> None:
     result = network_source_values(
-        dispatch_values_record_path, "Link", "p0", step="D", start=None, end=None
+        dispatch_values_record_path,
+        None,
+        "branch",
+        "a:Link.p0",
+        step="D",
+        start=None,
+        end=None,
     )
     reference = dispatch_values_network.links_t.p0.resample("D").mean()
 
-    assert result.aggregation == "mean"
     assert result.steps.start == [ts.isoformat() for ts in reference.index]
-    assert result.name == sorted(dispatch_values_network.links.index)
+    assert result.members == sorted(dispatch_values_network.links.index)
     for step_idx in range(len(reference.index)):
-        for member_idx, name in enumerate(result.name):
+        for member_idx, name in enumerate(result.members):
             expected = float(reference.iloc[step_idx][name])
             assert result.values[step_idx][member_idx] == pytest.approx(
                 expected, abs=1e-6
@@ -602,18 +712,18 @@ def test_bus_marginal_price_daily_means_match_the_resampled_reference(
 ) -> None:
     result = network_source_values(
         dispatch_values_record_path,
-        "Bus",
-        "marginal_price",
+        None,
+        "bus",
+        "a:Bus.marginal_price",
         step="D",
         start=None,
         end=None,
     )
     reference = dispatch_values_network.buses_t.marginal_price.resample("D").mean()
 
-    assert result.aggregation == "mean"
-    assert result.name == sorted(dispatch_values_network.buses.index)
+    assert result.members == sorted(dispatch_values_network.buses.index)
     for step_idx in range(len(reference.index)):
-        for member_idx, name in enumerate(result.name):
+        for member_idx, name in enumerate(result.members):
             expected = float(reference.iloc[step_idx][name])
             assert result.values[step_idx][member_idx] == pytest.approx(
                 expected, abs=1e-6
@@ -625,8 +735,9 @@ def test_step_all_returns_the_whole_horizon_mean_for_a_mean_source(
 ) -> None:
     result = network_source_values(
         dispatch_values_record_path,
-        "Link",
-        "p_max_pu",
+        None,
+        "branch",
+        "a:Link.p_max_pu",
         step="all",
         start=None,
         end=None,
@@ -635,11 +746,10 @@ def test_step_all_returns_the_whole_horizon_mean_for_a_mean_source(
         "Link", "p_max_pu"
     ).mean()
 
-    assert result.aggregation == "mean"
     assert result.steps is not None
     assert result.steps.start == [dispatch_values_network.snapshots[0].isoformat()]
     assert result.steps.weight == [6.0]
-    for member_idx, name in enumerate(result.name):
+    for member_idx, name in enumerate(result.members):
         assert result.values[0][member_idx] == pytest.approx(
             float(reference[name]), abs=1e-6
         )
@@ -653,8 +763,9 @@ def test_a_windowed_request_matches_the_windows_resample(
 
     result = network_source_values(
         dispatch_values_record_path,
-        "Link",
-        "p0",
+        None,
+        "branch",
+        "a:Link.p0",
         step="snapshot",
         start=start,
         end=end,
@@ -663,7 +774,7 @@ def test_a_windowed_request_matches_the_windows_resample(
 
     assert result.steps.start == [ts.isoformat() for ts in snapshots[1:4]]
     for step_idx, ts in enumerate(snapshots[1:4]):
-        for member_idx, name in enumerate(result.name):
+        for member_idx, name in enumerate(result.members):
             assert result.values[step_idx][member_idx] == pytest.approx(
                 float(reference.loc[ts, name]), abs=1e-6
             )
@@ -674,13 +785,14 @@ def test_a_member_without_p_max_pu_overrides_reads_the_manifest_default(
 ) -> None:
     result = network_source_values(
         dispatch_values_record_path,
-        "Link",
-        "p_max_pu",
+        None,
+        "branch",
+        "a:Link.p_max_pu",
         step="snapshot",
         start=None,
         end=None,
     )
-    index = result.name.index("lk_default")
+    index = result.members.index("lk_default")
 
     assert all(row[index] == pytest.approx(1.0) for row in result.values)
 
@@ -690,13 +802,14 @@ def test_a_scalar_broadcast_member_reads_its_own_value_at_every_step(
 ) -> None:
     result = network_source_values(
         dispatch_values_record_path,
-        "Link",
-        "p_max_pu",
+        None,
+        "branch",
+        "a:Link.p_max_pu",
         step="snapshot",
         start=None,
         end=None,
     )
-    index = result.name.index("lk_scalar")
+    index = result.members.index("lk_scalar")
 
     assert all(row[index] == pytest.approx(0.3) for row in result.values)
 
@@ -706,13 +819,14 @@ def test_a_per_snapshot_series_member_matches_its_own_series(
 ) -> None:
     result = network_source_values(
         dispatch_values_record_path,
-        "Link",
-        "p_max_pu",
+        None,
+        "branch",
+        "a:Link.p_max_pu",
         step="snapshot",
         start=None,
         end=None,
     )
-    index = result.name.index("lk_series")
+    index = result.members.index("lk_series")
     expected = list(dispatch_values_network.links_t.p_max_pu["lk_series"])
 
     actual = [row[index] for row in result.values]
@@ -778,14 +892,20 @@ def test_a_member_missing_its_output_row_reads_the_registry_default_not_zero(
     (`clean_float(nan)`), not silently fall back to a plain 0.
     """
     result = network_source_values(
-        output_sparse_record_path, "Link", "mu_upper", step=None, start=None, end=None
+        output_sparse_record_path,
+        None,
+        "branch",
+        "a:Link.mu_upper",
+        step=None,
+        start=None,
+        end=None,
     )
-    index = result.name.index("lk_plain")
+    index = result.members.index("lk_plain")
 
     assert all(row[index] is None for row in result.values)
     # The fixture actually exercises the fallback: `lk_ext` kept its real,
     # non-null rows.
-    kept_index = result.name.index("lk_ext")
+    kept_index = result.members.index("lk_ext")
     assert all(row[kept_index] is not None for row in result.values)
 
 
@@ -821,12 +941,18 @@ def test_a_member_with_an_all_nan_dual_reads_the_registry_default_not_zero(
     `Link.mu_upper`'s NaN (-> `None`) registry default.
     """
     result = network_source_values(
-        all_nan_dual_record_path, "Link", "mu_upper", step=None, start=None, end=None
+        all_nan_dual_record_path,
+        None,
+        "branch",
+        "a:Link.mu_upper",
+        step=None,
+        start=None,
+        end=None,
     )
-    index = result.name.index("lk_plain")
+    index = result.members.index("lk_plain")
 
     assert all(row[index] is None for row in result.values)
-    kept_index = result.name.index("lk_ext")
+    kept_index = result.members.index("lk_ext")
     assert all(row[kept_index] is not None for row in result.values)
 
 
@@ -840,18 +966,16 @@ def test_a_non_timestamp_axis_coerces_the_step_to_snapshot(tmp_path: Path) -> No
     write_network_record(solved(network), dispatch_record_path)
 
     result = network_source_values(
-        dispatch_record_path, "Bus", "p", step="D", start=None, end=None
+        dispatch_record_path, None, "bus", "a:Bus.p", step="D", start=None, end=None
     )
 
-    assert result.datetime is False
-    assert result.step == "snapshot"
-    assert result.horizon is not None
-    assert result.horizon.model_dump() == {"start": "0", "end": "2", "count": 2}
+    assert result.steps is not None
+    assert result.steps.start == ["0", "1"]
+    assert len(result.values) == 2
 
     all_result = network_source_values(
-        dispatch_record_path, "Bus", "p", step="all", start=None, end=None
+        dispatch_record_path, None, "bus", "a:Bus.p", step="all", start=None, end=None
     )
-    assert all_result.step == "all"
     assert all_result.steps is not None
     assert all_result.steps.start == ["0"]
     assert all_result.steps.weight == [2.0]
@@ -860,36 +984,52 @@ def test_a_non_timestamp_axis_coerces_the_step_to_snapshot(tmp_path: Path) -> No
 # --- validation: component and source resolution, injection safety ------
 
 
+def _values(record_path: Path, target: str, source: str) -> Any:
+    return network_source_values(
+        record_path,
+        None,
+        target,  # type: ignore[arg-type]
+        source,
+        step=None,
+        start=None,
+        end=None,
+    )
+
+
 def test_an_absent_component_type_is_a_component_not_found_error(
     record_path: Path,
 ) -> None:
     with pytest.raises(ComponentNotFoundError):
-        network_source_values(
-            record_path, "Transformer", "s_nom", step=None, start=None, end=None
-        )
+        _values(record_path, "branch", "a:Transformer.s_nom")
 
 
 def test_a_component_outside_map_components_is_a_component_not_found_error(
     record_path: Path,
 ) -> None:
     with pytest.raises(ComponentNotFoundError):
-        network_source_values(
-            record_path, "Generator", "p_nom", step=None, start=None, end=None
-        )
+        _values(record_path, "branch", "a:Generator.p_nom")
 
 
-def test_an_unknown_source_name_is_an_unknown_source_error(record_path: Path) -> None:
+def test_an_unknown_attribute_name_is_an_attribute_not_found_error(
+    record_path: Path,
+) -> None:
     with pytest.raises(AttributeNotFoundError):
-        network_source_values(
-            record_path, "Bus", "nonesuch", step=None, start=None, end=None
-        )
+        _values(record_path, "bus", "a:Bus.nonesuch")
 
 
-def test_a_statistics_name_is_not_a_resolvable_source(record_path: Path) -> None:
+def test_a_statistics_name_is_not_a_resolvable_attribute(record_path: Path) -> None:
     with pytest.raises(AttributeNotFoundError):
-        network_source_values(
-            record_path, "Bus", "installed_capacity", step=None, start=None, end=None
-        )
+        _values(record_path, "bus", "a:Bus.installed_capacity")
+
+
+def test_an_unknown_statistic_is_not_found(record_path: Path) -> None:
+    with pytest.raises(NotFoundError):
+        _values(record_path, "bus", "s:nonesuch")
+
+
+def test_a_source_of_neither_form_is_unprocessable(record_path: Path) -> None:
+    with pytest.raises(UnprocessableError):
+        _values(record_path, "bus", "x:foo")
 
 
 def test_an_injection_shaped_source_name_never_reaches_sql(
@@ -909,9 +1049,7 @@ def test_an_injection_shaped_source_name_never_reaches_sql(
     payload = "p; DROP TABLE x"
 
     with pytest.raises(AttributeNotFoundError):
-        network_source_values(
-            record_path, "Bus", payload, step=None, start=None, end=None
-        )
+        _values(record_path, "bus", f"a:Bus.{payload}")
 
     # `resolve_source` checks names without `RecordReader.query`, so the spy sees no
     # traffic and the payload must never appear in it.
@@ -920,7 +1058,7 @@ def test_an_injection_shaped_source_name_never_reaches_sql(
 
 def test_an_output_source_on_an_unsolved_record_is_unknown(record_path: Path) -> None:
     with pytest.raises(AttributeNotFoundError):
-        network_source_values(record_path, "Bus", "p", step=None, start=None, end=None)
+        _values(record_path, "bus", "a:Bus.p")
 
 
 # --- HTTP wiring: GET .../map/sources and GET .../map/values --------------
@@ -942,8 +1080,8 @@ class SourcesClient:
     client: TestClient
     record: RecordedNetwork
 
-    def sources(self) -> httpx.Response:
-        return self.record.get(self.client, "map/sources")
+    def sources(self, **params: Any) -> httpx.Response:
+        return self.record.get(self.client, "map/sources", **params)
 
     def values(self, **params: Any) -> httpx.Response:
         return self.record.get(self.client, "map/values", **params)
@@ -969,7 +1107,7 @@ def http_client(app: FastAPI, tmp_path: Path) -> SourcesClient:
 def test_the_sources_endpoint_returns_the_service_catalog(
     http_client: SourcesClient,
 ) -> None:
-    expected = network_map_sources(_record_path_of(http_client.record))
+    expected = network_map_sources(_record_path_of(http_client.record), None)
 
     res = http_client.sources()
 
@@ -982,14 +1120,15 @@ def test_the_values_endpoint_returns_the_service_payload(
 ) -> None:
     expected = network_source_values(
         _record_path_of(http_client.record),
-        "Bus",
-        "marginal_price",
+        None,
+        "bus",
+        "a:Bus.marginal_price",
         step=None,
         start=None,
         end=None,
     )
 
-    res = http_client.values(component="Bus", source="marginal_price")
+    res = http_client.values(target="bus", source="a:Bus.marginal_price")
 
     assert res.status_code == 200, res.text
     assert res.json() == expected.model_dump(mode="json")
@@ -1002,16 +1141,17 @@ def test_the_values_endpoint_passes_through_step_and_window(
     end = pd.Timestamp("2024-01-01T01:00:00")
     expected = network_source_values(
         _record_path_of(http_client.record),
-        "Link",
-        "p0",
+        None,
+        "branch",
+        "a:Link.p0",
         step="snapshot",
         start=start,
         end=end,
     )
 
     res = http_client.values(
-        component="Link",
-        source="p0",
+        target="branch",
+        source="a:Link.p0",
         step="snapshot",
         start=start.isoformat(),
         end=end.isoformat(),
@@ -1037,7 +1177,7 @@ def test_a_missing_record_is_a_404_on_sources(http_client: SourcesClient) -> Non
 def test_a_missing_record_is_a_404_on_values(http_client: SourcesClient) -> None:
     shutil.rmtree(http_client.record.record_dir)
 
-    res = http_client.values(component="Bus", source="p")
+    res = http_client.values(target="bus", source="a:Bus.p")
 
     assert res.status_code == 404, res.text
     assert res.json()["detail"] == "Network not found"
@@ -1046,12 +1186,24 @@ def test_a_missing_record_is_a_404_on_values(http_client: SourcesClient) -> None
 def test_an_unknown_component_is_a_404_through_http(
     http_client: SourcesClient,
 ) -> None:
-    res = http_client.values(component="Generator", source="p_nom")
+    res = http_client.values(target="branch", source="a:Generator.p_nom")
 
     assert res.status_code == 404, res.text
 
 
 def test_an_unknown_source_is_a_404_through_http(http_client: SourcesClient) -> None:
-    res = http_client.values(component="Bus", source="nonesuch")
+    res = http_client.values(target="bus", source="s:nonesuch")
 
     assert res.status_code == 404, res.text
+
+
+def test_a_malformed_source_is_a_422_through_http(http_client: SourcesClient) -> None:
+    res = http_client.values(target="bus", source="x:foo")
+
+    assert res.status_code == 422, res.text
+
+
+def test_a_categorical_source_is_a_422_through_http(http_client: SourcesClient) -> None:
+    res = http_client.values(target="bus", source="a:Bus.control")
+
+    assert res.status_code == 422, res.text

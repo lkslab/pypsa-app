@@ -160,6 +160,12 @@ class RecordReader:
 
         return compute_on_reader(query, self)
 
+    def statistics_unit(self, query: StatisticsQuery) -> str | None:
+        """The unit `statistics(query)` reports, without building its frame."""
+        from recordstats.engine import metric_unit  # noqa: PLC0415
+
+        return metric_unit(query, self)
+
     @property
     def flat(self) -> bool:
         """Whether the record is single-period and deterministic."""

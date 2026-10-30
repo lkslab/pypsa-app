@@ -27,7 +27,6 @@ const geo = (names: string[], xs: number[], ys: number[]): MapGeoResponse => ({
     y0: [],
     x1: [],
     y1: [],
-    capacity: [],
     length: [],
     geometry: [],
   },

@@ -14,6 +14,9 @@ const props = (layer: Layer): Record<string, unknown> => layer.props as unknown 
  * A square of four locations (A, B, C, D) joined by one edge of each branch
  * kind, a Line, a Transformer, a carrier-carrying Link and a DC Link.
  */
+/** Per-edge test values, aligned with `geo.edges`. */
+const CAPACITY: (number | null)[] = [5, null, 10, 2]
+
 const geo: MapGeoResponse = {
   carrier: "AC",
   carriers: [],
@@ -38,7 +41,6 @@ const geo: MapGeoResponse = {
     y0: [0, 0, 10, 10],
     x1: [10, 10, 0, 0],
     y1: [0, 10, 10, 0],
-    capacity: [5, null, 10, 2],
     length: [10, 5, 5, 10],
     geometry: [null, null, null, null],
   },
@@ -53,7 +55,7 @@ function glyph(overrides: Partial<BusGlyph>): BusGlyph {
 const baseInputs: LayerInputs = {
   geo,
   glyphs: [],
-  branchValues: geo.edges.capacity,
+  branchValues: CAPACITY,
   maxTotal: 0,
   scale: 1,
   zoom: 4,
@@ -290,7 +292,7 @@ describe("buildLayers", () => {
   })
 
   it("inserts the flows layer between edges and pies when flowValues is set", () => {
-    const layers = buildLayers({ ...baseInputs, flowValues: geo.edges.capacity })
+    const layers = buildLayers({ ...baseInputs, flowValues: CAPACITY })
     expect(layers.map((l) => l.id)).toEqual(["edges", "flows", "pies", "dots", "selected"])
   })
 

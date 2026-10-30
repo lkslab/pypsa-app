@@ -17,6 +17,13 @@ BUDGETS: dict[str, float] = {
     "open.hit.small": 0.02,
     "open.first_views.scale": 0.67,
     "open.first_views.small": 0.23,
+    # Map services (tests/benchmarks/test_map.py)
+    "map.geo.scale": 0.64,
+    "map.geo.small": 0.25,
+    "map.values.static.scale": 0.39,
+    "map.values.static.small": 0.16,
+    "map.values.stepped.scale": 88,
+    "map.values.stepped.small": 0.26,
     # Chart renders, one case per BENCH_CASES entry (test_chart_render.py)
     "render.statistics_bar.scale": 3.7,
     "render.statistics_stacked_bar.scale": 3.5,

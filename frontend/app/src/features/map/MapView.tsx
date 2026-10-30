@@ -14,7 +14,7 @@ import { useCallback, useRef } from "react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/api/client"
-import { useMapGeo, useMapMetrics, useMapSources, useVersion } from "@/lib/api/queries"
+import { useMapGeo, useMapSources, useVersion } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/stores/theme"
 import { useSetTabState, useTabField, useTabState } from "@/stores/tab-context"
@@ -53,8 +53,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
   const setTabState = useSetTabState()
   const { data: version } = useVersion()
   const { data: geo, isLoading, error } = useMapGeo(projectId, path, carrier)
-  const { data: metrics, error: metricsError } = useMapMetrics(projectId, path, carrier)
-  const { data: sources, error: sourcesError } = useMapSources(projectId, path)
+  const { data: sources, error: sourcesError } = useMapSources(projectId, path, carrier)
   const { colorFor, nameFor } = useCarrierColors(projectId, path)
   const isDark = useIsDark()
 
@@ -68,7 +67,6 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
     busColormap,
     branchColormap,
     timeVarying,
-    framesEnabled,
     onChannel,
     flowAvailable,
     flowOn,
@@ -87,8 +85,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
     path,
     carrier,
     geo,
-    metrics,
-    encoding: { resolutions, framesEnabled },
+    encoding: { resolutions },
     time: { request, current, axis },
   })
 
@@ -128,11 +125,11 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
 
   useOverlayProps(map, layers.layers, selection.onMapHover, selection.onMapClick)
 
-  const { busUnit, branchUnit, flowUnit } = layers.legend
+  const { busUnit, branchUnit, branchLabel, branchColorLabel, branchColorUnit, flowUnit } = layers.legend
 
   const focusSurface = () => surfaceRef.current?.focus()
 
-  const firstError = error ?? metricsError ?? sourcesError ?? timeError ?? tables.error
+  const firstError = error ?? sourcesError ?? timeError ?? tables.error
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
@@ -223,8 +220,13 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
               <MapInspector
                 target={selection.inspectorTarget}
                 geo={geo}
-                metrics={metrics}
                 busTable={tables.busTable}
+                branchVals={layers.hoverBranchVals}
+                branchLabel={branchLabel}
+                branchUnit={branchUnit}
+                branchColorVals={layers.branchColorVals}
+                branchColorLabel={branchColorLabel}
+                branchColorUnit={branchColorUnit}
                 flowVals={layers.flowVals}
                 split={splitActive}
                 busUnit={busUnit}

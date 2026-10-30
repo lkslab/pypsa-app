@@ -19,25 +19,20 @@ from pypsa_app.backend.models import Project
 from pypsa_app.backend.schemas.common import MessageResponse, PaginationParams
 from pypsa_app.backend.schemas.network import (
     ComponentDataResponse,
-    MapFramesResponse,
     MapGeoResponse,
-    MapMetricsResponse,
     MapSnapshotsResponse,
     MapSourcesResponse,
+    MapTarget,
     NetworkDetail,
     NetworkUploadUrlRequest,
     ProjectNetworkListResponse,
     SourceValuesResponse,
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.map.catalog import (
-    network_map_sources,
-    network_source_values,
-)
-from pypsa_app.backend.services.map.frames import network_map_frames
+from pypsa_app.backend.services.map.catalog import network_map_sources
 from pypsa_app.backend.services.map.geo import network_map
-from pypsa_app.backend.services.map.metrics import network_map_metrics
 from pypsa_app.backend.services.map.snapshots import network_map_snapshots
+from pypsa_app.backend.services.map.values import network_source_values
 from pypsa_app.backend.services.networks.export import export_response
 from pypsa_app.backend.services.networks.store import (
     delete_network,
@@ -148,34 +143,6 @@ def get_network_map(
     return network_map(require_network(auth.model, path), carrier)
 
 
-@router.get("/{project_id}/networks/map/metrics")
-def get_network_map_metrics(
-    auth: Annotated[Authorized[Project], Depends(require_project)],
-    path: NetworkPath,
-    carrier: Annotated[str | None, Query()] = None,
-) -> MapMetricsResponse:
-    """One bus carrier's capacity statistics, read straight from the record."""
-    return network_map_metrics(require_network(auth.model, path), carrier)
-
-
-@router.get("/{project_id}/networks/map/frames")
-def get_network_map_frames(
-    auth: Annotated[Authorized[Project], Depends(require_project)],
-    path: NetworkPath,
-    carrier: Annotated[str | None, Query()] = None,
-    step: Annotated[Step | None, Query()] = None,
-    start: Annotated[datetime | None, Query()] = None,
-    end: Annotated[datetime | None, Query()] = None,
-) -> MapFramesResponse:
-    """One bus carrier's time-varying energy balance and flow, per step.
-
-    `start`/`end` window the snapshots, inclusive/exclusive.
-    """
-    return network_map_frames(
-        require_network(auth.model, path), carrier, step=step, start=start, end=end
-    )
-
-
 @router.get("/{project_id}/networks/map/snapshots")
 def get_network_map_snapshots(
     auth: Annotated[Authorized[Project], Depends(require_project)], path: NetworkPath
@@ -186,29 +153,34 @@ def get_network_map_snapshots(
 
 @router.get("/{project_id}/networks/map/sources")
 def get_network_map_sources(
-    auth: Annotated[Authorized[Project], Depends(require_project)], path: NetworkPath
+    auth: Annotated[Authorized[Project], Depends(require_project)],
+    path: NetworkPath,
+    carrier: Annotated[str | None, Query()] = None,
 ) -> MapSourcesResponse:
-    """The map source catalog, read straight from the record."""
-    return network_map_sources(require_network(auth.model, path))
+    """The map source catalog for one bus carrier, read straight from the record."""
+    return network_map_sources(require_network(auth.model, path), carrier)
 
 
 @router.get("/{project_id}/networks/map/values")
-def get_network_map_values(
+def get_network_map_values(  # noqa: PLR0913, PLR0917
     auth: Annotated[Authorized[Project], Depends(require_project)],
     path: NetworkPath,
-    component: Annotated[str, Query()],
+    target: Annotated[MapTarget, Query()],
     source: Annotated[str, Query()],
+    carrier: Annotated[str | None, Query()] = None,
     step: Annotated[Step | None, Query()] = None,
     start: Annotated[datetime | None, Query()] = None,
     end: Annotated[datetime | None, Query()] = None,
 ) -> SourceValuesResponse:
-    """One source's per-member (and, if time-varying, per-step) data.
+    """One source's per-member (and, if time-varying, per-step) numbers.
 
-    `start`/`end` window the snapshots, inclusive/exclusive.
+    `source` is `s:<statistic>` or `a:<Component>.<attribute>`. `start`/`end` window
+    the snapshots, inclusive/exclusive.
     """
     return network_source_values(
         require_network(auth.model, path),
-        component,
+        carrier,
+        target,
         source,
         step=step,
         start=start,

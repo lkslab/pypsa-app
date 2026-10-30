@@ -40,12 +40,12 @@ export const NONE = "none"
 /** Each channel's default statistics in order of preference, the first the catalog lists wins. */
 const DEFAULTS: Record<PickerChannel, readonly string[]> = {
   size: ["optimal_capacity", "installed_capacity"],
-  width: ["optimal_capacity", "nominal_capacity"],
+  width: ["optimal_capacity", "installed_capacity"],
   buscolor: [],
   branchcolor: [],
 }
 
-const FLOW: SourceRef = { kind: "statistic", name: "flow" }
+const FLOW: SourceRef = { kind: "statistic", name: "transmission" }
 
 const BUS_CHANNELS: readonly BusChannel[] = ["size", "buscolor"]
 
@@ -55,7 +55,7 @@ function isBusChannel(channel: Channel): channel is BusChannel {
   return (BUS_CHANNELS as readonly Channel[]).includes(channel)
 }
 
-/** `"s:flow"` -> a statistic ref, `"a:Line.s_nom"` -> an attribute ref (the first `.` separates component from name). Anything else is malformed. */
+/** Parses `s:<metric>` or `a:<Component>.<attribute>` (split at the first `.`), anything else is malformed. */
 export function parseSourceRef(field: string): SourceRef | null {
   if (field.startsWith("s:")) {
     const name = field.slice(2)
@@ -75,8 +75,8 @@ export function formatSourceRef(ref: SourceRef): string {
   return ref.kind === "statistic" ? `s:${ref.name}` : `a:${ref.component}.${ref.name}`
 }
 
-/** The statistic group (`sources.statistics[...]`) a channel resolves statistic refs against. */
-function statisticGroup(channel: Channel): "bus" | "branch" {
+/** The target (`sources.statistics[...]` group and `map/values` target) a channel reads. */
+export function channelTarget(channel: Channel): "bus" | "branch" {
   return isBusChannel(channel) ? "bus" : "branch"
 }
 
@@ -87,7 +87,7 @@ function componentAllowed(channel: Channel, component: string): boolean {
 
 function findEntry(sources: MapSourcesResponse, channel: Channel, ref: SourceRef): SourceEntry | undefined {
   if (ref.kind === "statistic") {
-    return sources.statistics[statisticGroup(channel)]?.find((e) => e.name === ref.name)
+    return sources.statistics[channelTarget(channel)]?.find((e) => e.name === ref.name)
   }
   if (!componentAllowed(channel, ref.component)) return undefined
   // dtype === "numeric" only - the picker never offers a categorical attribute,
@@ -118,7 +118,7 @@ export function flowEntry(sources: MapSourcesResponse | undefined): SourceEntry 
   return sources && findEntry(sources, "flow", FLOW)
 }
 
-/** The flow channel, the `flow` statistic when switched on and listed. */
+/** The flow channel, the `transmission` statistic when switched on and listed. */
 export function resolveFlow(sources: MapSourcesResponse | undefined, on: boolean): ChannelResolution {
   const entry = flowEntry(sources)
   return on && entry ? { state: "active", ref: FLOW, entry } : { state: "off" }
@@ -143,7 +143,7 @@ export function pickerGroups(sources: MapSourcesResponse | undefined, channel: P
   if (!sources) return []
   const groups: PickerGroup[] = []
 
-  const statistics = (sources.statistics[statisticGroup(channel)] ?? []).filter((e) => e.dtype === "numeric")
+  const statistics = (sources.statistics[channelTarget(channel)] ?? []).filter((e) => e.dtype === "numeric")
   if (statistics.length > 0) {
     groups.push({
       label: "Statistics",
