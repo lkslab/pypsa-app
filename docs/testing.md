@@ -132,5 +132,5 @@ it, safely, once the stack is already up.
 everywhere, no assertions on list length or emptiness.
 
 **Benchmarks.** The read-path benchmarks (`tests/benchmarks`, marker `benchmark`, outside
-`make check`) run serially through `make bench`; budgets, baseline and the record-handle-cache
-decision live in [benchmarks.md](benchmarks.md).
+`make check`) run serially through `make bench`; budgets, baseline and the record cache's
+measured open costs live in [benchmarks.md](benchmarks.md).

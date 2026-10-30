@@ -14,13 +14,15 @@ from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, assign_encoding
+from pypsa_app.backend.services.charts.limits import require_within_row_limit
 from pypsa_app.backend.services.charts.spec import chart_data
-from pypsa_app.backend.services.statistics.service import (
-    require_within_row_limit,
+from recordstats import (
+    STATIC_METRICS,
+    StatisticsFrame,
+    StatisticsParams,
+    StatisticsQuery,
+    compute_statistics,
 )
-from recordstats.engine import compute_statistics
-from recordstats.query import STATIC_METRICS, StatisticsFrame, StatisticsQuery
-from recordstats.vocabulary import StatisticsParams
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

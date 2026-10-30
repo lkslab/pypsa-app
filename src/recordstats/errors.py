@@ -23,14 +23,30 @@ class CorruptRecordError(RecordReadError):
 
 
 class StaleRecordError(RecordReadError):
-    """The record was written by an older record format and must be re-imported."""
+    """The record was written by an older record format."""
 
     def __init__(self) -> None:
-        super().__init__("the network was stored by an older app version; re-import it")
+        super().__init__(
+            "the record was written by an older record format and cannot be read"
+        )
 
 
 class ComponentNotFoundError(RecordStatsError):
     """The record holds no such component type."""
+
+
+class AttributeNotFoundError(RecordStatsError):
+    """A component the record holds names no such attribute."""
+
+
+class FlatRecordRequired(RecordStatsError):  # noqa: N818
+    """A read that serves a single-period deterministic record got another."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "the record has several investment periods or scenarios; "
+            "this read serves a single-period deterministic record"
+        )
 
 
 class StatisticsQueryError(RecordStatsError):

@@ -18,11 +18,11 @@ from pypsa_app.backend.services.charts.encoding import (
 )
 from pypsa_app.backend.services.charts.registry import SOURCES, source_infos
 from pypsa_app.backend.services.charts.spec import ENGINE_SALT
-from recordstats.query import StatisticsFrame, StatisticsQuery
+from recordstats import StatisticsFrame, StatisticsQuery
 from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
-    from tests.statistics.fixtures import FixtureStore
+    from tests.recordstats.fixtures import FixtureStore
 
 
 NO_TIME = 'needs a time axis: set groupby_time="none" or a step'

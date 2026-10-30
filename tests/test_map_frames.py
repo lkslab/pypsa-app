@@ -23,7 +23,7 @@ from pypsa.statistics.expressions import (
 )
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
-from recordstats.views import record_sql
+from recordstats import open_record
 from tests.helpers.networks import (
     RecordedNetwork,
     dispatch_network,
@@ -615,8 +615,8 @@ def test_an_integer_axis_labels_steps_by_their_index_values(
 # --- multi-period and stochastic records are refused -----------------------
 
 _REFUSAL = (
-    "the map and charts show single-period deterministic networks; "
-    "ask the statistics endpoint for multi-period or stochastic results"
+    "the record has several investment periods or scenarios; "
+    "this read serves a single-period deterministic record"
 )
 
 
@@ -640,7 +640,7 @@ def unsupported(request: pytest.FixtureRequest, app: FastAPI, tmp_path: Path):
         ("map/values", {"component": "Bus", "source": "v_nom"}),
     ],
 )
-def test_statistics_routes_refuse_a_record_with_a_second_axis(
+def test_map_routes_refuse_a_record_with_a_second_axis(
     unsupported, path: str, params: dict[str, str]
 ) -> None:
     _shape, client, record = unsupported
@@ -659,6 +659,6 @@ def test_a_record_with_a_second_axis_still_serves_geometry_tables_and_sql(
     assert record.get(client, "map").status_code == 200
     assert record.get(client, "map/sources").status_code == 200
     assert record.get(client, "components/Bus").status_code == 200
-    with record_sql(record.record_dir) as sql:
-        count = sql.query(f"SELECT count(*) AS n FROM {sql.static('Bus')}")
+    with open_record(record.record_dir) as reader:
+        count = reader.query(f"SELECT count(*) AS n FROM {reader.static_view('Bus')}")
     assert int(count["n"].iloc[0]) > 0

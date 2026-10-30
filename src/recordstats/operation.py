@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from recordstats.aggregate import TimeMode, Weighting
     from recordstats.assets import Computation
     from recordstats.query import StatisticsQuery
-    from recordstats.views import RecordSQL
+    from recordstats.reader import RecordReader
 
 __all__ = [
     "balance_pieces",
@@ -125,7 +125,7 @@ def grouped(
         _time_mode(ctx, default),
         weighting,
     )
-    return ctx.sql.query(group_sql(ctx, relation, time_col))
+    return ctx.reader.query(group_sql(ctx, relation, time_col))
 
 
 def dispatch_variable(c: str, port: int) -> str:
@@ -149,8 +149,8 @@ def dispatch(
     are unique across types in a record, so this repeats the join on name and
     is kept only as a cheap guard.
     """
-    out = ctx.sql.output(variable)
-    stochastic = ctx.sql.meta.stochastic
+    out = ctx.reader.output_view(variable)
+    stochastic = ctx.reader.meta.stochastic
     on_port = "" if port is None else f" AND p.port_index = {port}"
     on_bus = " AND o.bus = p.bus" if c in BRANCH_COMPONENTS and port is not None else ""
     return (
@@ -202,7 +202,7 @@ def energy_unit(ctx: Computation) -> str | None:
     bus_carrier = ctx.query.filters.bus_carrier
     if bus_carrier is None:
         return None
-    buses = ctx.sql.query(f"SELECT DISTINCT carrier, unit FROM {ctx.buses}")  # noqa: S608
+    buses = ctx.reader.query(f"SELECT DISTINCT carrier, unit FROM {ctx.buses}")  # noqa: S608
     carriers = set(buses["carrier"].dropna())
     if isinstance(bus_carrier, str):
         wanted = (
@@ -234,7 +234,7 @@ def transmission(ctx: Computation) -> pd.DataFrame:
     )
     members: set[tuple[str, str]] = set()
     for carrier in wanted:
-        found = transmission_branches(ctx.sql, carrier)
+        found = transmission_branches(ctx.reader, carrier)
         members |= set(zip(found["component"], found["name"], strict=True))
     pieces = []
     for c in ctx.components:
@@ -246,32 +246,32 @@ def transmission(ctx: Computation) -> pd.DataFrame:
             piece = dispatch(ctx, c, dispatch_variable(c, port), "o.value", port)
             pieces.append(f"{piece} AND p.name IN ({keep})")
     if pieces:
-        check_bus_columns(ctx.sql, ctx.groupby)
+        check_bus_columns(ctx.reader, ctx.groupby)
     return grouped(ctx, pieces, "sum")
 
 
 def curtailment(ctx: Computation) -> pd.DataFrame:
     """`clip(p_max_pu * p_nom_opt - p, lower=0)` for assets with a `p_max_pu` series."""
-    sql = ctx.sql
+    reader = ctx.reader
     pieces = []
     for c in ctx.components:
-        specs = sql.attribute_specs(c)
-        if "p_max_pu" not in specs or "p_nom" not in sql.static_columns(c):
+        specs = reader.attribute_specs(c)
+        if "p_max_pu" not in specs or "p_nom" not in reader.static_columns(c):
             continue
         if _p_unstored(ctx, c):
             continue
-        columns = sql.static_columns(c)
+        columns = reader.static_columns(c)
         static = (
             "CAST(s.p_max_pu AS DOUBLE)"
             if "p_max_pu" in columns
             else repr(float(specs["p_max_pu"]["default"]))
         )
-        limit = sql.attribute("p_max_pu")
-        nominal = sql.output("p_nom_opt")
-        dispatch = sql.output("p")
+        limit = reader.attribute_view("p_max_pu")
+        nominal = reader.output_view("p_nom_opt")
+        dispatch = reader.output_view("p")
         scenario = "p.scenario"
-        stochastic = sql.meta.stochastic
-        multi_period = sql.meta.multi_period
+        stochastic = reader.meta.stochastic
+        multi_period = reader.meta.multi_period
         mine = names_of(ctx, c)
         # Per-asset statics join before the snapshots multiply the rows.
         pieces.append(
@@ -291,10 +291,10 @@ def curtailment(ctx: Computation) -> pd.DataFrame:
             f"AND {in_scenario('st.scenario', scenario, stochastic=stochastic)} "
             f'LEFT JOIN "{nominal}" nom ON nom.name = p.name '
             f"AND {in_scenario('nom.scenario', scenario, stochastic=stochastic)} "
-            f'LEFT JOIN "{sql.static(c)}" s ON s.name = p.name'
-            f"{_static_scenario(sql, c)} "
+            f'LEFT JOIN "{reader.static_view(c)}" s ON s.name = p.name'
+            f"{_static_scenario(reader, c)} "
             f"WHERE p.component = {lit(c)}) b "
-            f'CROSS JOIN "{sql.snapshot_weightings}" sw '
+            f'CROSS JOIN "{reader.snapshot_weightings}" sw '
             f'LEFT JOIN (SELECT * FROM "{limit}" WHERE name IN {mine}) ts '
             "ON ts.name = b.name AND ts.snapshot = sw.snapshot "
             f"AND {same_key('ts.period', 'sw.period', varies=multi_period)} "
@@ -308,9 +308,9 @@ def curtailment(ctx: Computation) -> pd.DataFrame:
     return grouped(ctx, pieces, "sum")
 
 
-def _static_scenario(sql: RecordSQL, c: str) -> str:
+def _static_scenario(reader: RecordReader, c: str) -> str:
     """Restrict the static join to the row's scenario when the type varies by it."""
-    if "scenario" in sql.con.table(sql.static(c)).columns:
+    if "scenario" in reader.view_columns(reader.static_view(c)):
         return f" AND {in_scenario('s.scenario', 'p.scenario')}"
     return ""
 
@@ -323,12 +323,12 @@ def _p_unstored(ctx: Computation, c: str) -> bool:
     """
     if c not in BRANCH_COMPONENTS:
         return False
-    sql = ctx.sql
+    reader = ctx.reader
     rows = [
         int(
-            sql.query(
-                f'SELECT count(*) AS n FROM "{sql.output(variable)}" o '  # noqa: S608
-                f'JOIN "{sql.static(c)}" s ON s.name = o.name'
+            reader.query(
+                f'SELECT count(*) AS n FROM "{reader.output_view(variable)}" o '  # noqa: S608
+                f'JOIN "{reader.static_view(c)}" s ON s.name = o.name'
             )["n"].iloc[0]
         )
         for variable in ("p", "p0")
@@ -364,7 +364,7 @@ def capacity_factor(ctx: Computation) -> pd.DataFrame:
         f"SELECT * REPLACE (abs(value) AS value) FROM ({values})",  # noqa: S608
     )
     on = ", ".join(keys)
-    return ctx.sql.query(
+    return ctx.reader.query(
         f"SELECT {', '.join(f'n.{k}' for k in dimension_columns(ctx, time_col))}, "  # noqa: S608
         "n.value / CASE WHEN isfinite(m.value) "
         f"AND abs(d.value) <= {_NOISE} * m.value THEN 0.0 ELSE d.value END AS value "

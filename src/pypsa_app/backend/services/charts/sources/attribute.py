@@ -1,8 +1,4 @@
-"""The `attribute` source: any component attribute, over its members or over time.
-
-`_member_time_varying_values` bypasses `time_varying_values` so a NaN default
-contributes nothing instead of poisoning the aggregate.
-"""
+"""The `attribute` source: any component attribute, over its members or over time."""
 
 from __future__ import annotations
 
@@ -16,30 +12,8 @@ from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.spec import chart_data
-from pypsa_app.backend.services.statistics.sources import (
-    ResolvedSource,
-    broadcast_values,
-    covered_grouped,
-    member_rows,
-    members,
-    resolve_source,
-    source_aggregation,
-    static_values,
-    time_varying_values,
-    weight_crumb_threshold,
-)
-from pypsa_app.backend.services.statistics.support import RESULT_OUTPUTS
-from pypsa_app.backend.services.statistics.time import (
-    axis,
-    bucketed_axis,
-    effective_step,
-    horizon,
-    horizon_weight,
-    steps_metadata,
-)
 from pypsa_app.backend.utils.serializers import clean_float
-from recordstats.time import Step, Window
-from recordstats.views import record_sql
+from recordstats import Step, open_record
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -47,7 +21,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from recordstats.views import RecordSQL
+    from recordstats import RecordReader
 
 MEMBER = "member"
 STEP = "step"
@@ -77,58 +51,6 @@ def _reduce_over_horizon(
     return [clean_float(v) for v in weighted_sum / covered_weight]
 
 
-def _member_time_varying_values(
-    sql: RecordSQL,
-    source: str,
-    resolved: ResolvedSource,
-    member_names: list[str],
-    rows: list[dict[str, object]],
-) -> list[float | None]:
-    """One value per member over the whole horizon, a NaN fallback contributing
-    nothing.
-    """
-    is_datetime = sql.snapshot_is_timestamp
-    step: Step = "W" if is_datetime else "snapshot"
-    window = Window(is_datetime=is_datetime, step=step, start=None, end=None)
-    view = (
-        sql.output(source) if resolved.location == "output" else sql.attribute(source)
-    )
-
-    grouped = covered_grouped(sql, view, rows, resolved, window)
-    if grouped.empty:
-        covered_sum = pd.Series(0.0, index=member_names)
-        covered_weight = pd.Series(0.0, index=member_names)
-    else:
-        totals = grouped.groupby("name")[["weighted_sum", "weight"]].sum()
-        totals = totals.reindex(member_names, fill_value=0.0)
-        covered_sum = totals["weighted_sum"]
-        covered_weight = totals["weight"]
-
-    broadcast = broadcast_values(sql, view, rows, resolved)
-    fallback = broadcast.reindex(member_names)
-    fallback = fallback.where(fallback.notna(), resolved.default)
-
-    total_weight = horizon_weight(sql)
-    uncovered_weight = pd.Series(total_weight, index=member_names).sub(covered_weight)
-    # Weights are floats, so a fully-covered member can leave a rounding crumb.
-    uncovered_weight = uncovered_weight.where(
-        uncovered_weight.abs() > weight_crumb_threshold(total_weight), 0.0
-    )
-    # A NaN fallback adds nothing, and `uncovered * NaN` would poison a fully
-    # covered member.
-    extra = uncovered_weight.mul(fallback).where(fallback.notna(), 0.0)
-    # No coverage and a NaN fallback means no value, not a real zero.
-    total = covered_sum.add(extra).where(fallback.notna() | (covered_weight > 0))
-
-    if source_aggregation(resolved.unit) == "mean":
-        # A NaN fallback is skipped in the mean, so divide by the covered weight alone.
-        denominator = pd.Series(total_weight, index=member_names).where(
-            fallback.notna(), covered_weight
-        )
-        total = total.div(denominator)
-    return [clean_float(v) for v in total]
-
-
 def _top_members(series: pd.Series, limit: int) -> pd.Series:
     """`series` reordered by absolute value (descending, NaN last), top `limit` kept."""
     order = series.abs().sort_values(ascending=False, na_position="last").index
@@ -144,35 +66,10 @@ def _ranked_member_frame(
     return pd.DataFrame({MEMBER: list(top.index), "value": top.to_numpy()})
 
 
-def _static(
-    sql: RecordSQL,
-    params: AttributeQuery,
-    resolved: ResolvedSource,
-    member_names: list[str],
-    rows: list[dict[str, object]],
-) -> list[float | None]:
-    return cast(
-        "list[float | None]",
-        static_values(
-            sql, params.component, params.attribute, resolved, member_names, rows
-        ),
-    )
-
-
-def _member_frame(
-    sql: RecordSQL,
-    params: AttributeQuery,
-    resolved: ResolvedSource,
-    member_names: list[str],
-    rows: list[dict[str, object]],
-) -> pd.DataFrame:
-    if resolved.time_varying:
-        raw = _member_time_varying_values(
-            sql, params.attribute, resolved, member_names, rows
-        )
-    else:
-        raw = _static(sql, params, resolved, member_names, rows)
-    return _ranked_member_frame(member_names, raw, limit=params.limit)
+def _member_frame(reader: RecordReader, params: AttributeQuery) -> pd.DataFrame:
+    members = reader.members(params.component)
+    totals = reader.attribute_totals(params.component, params.attribute)
+    return _ranked_member_frame(members, totals, limit=params.limit)
 
 
 def _line_frame(
@@ -216,23 +113,24 @@ def _heatmap_frame(
     return pd.DataFrame(records, columns=[STEP, MEMBER, "value"])
 
 
-def _resolve_step(sql: RecordSQL, step: Step | None, *, is_datetime: bool) -> Step:
-    """`step`, else one picked off the horizon: snapshot up to 72 h, D up to 90 d, W."""
-    if step is None and is_datetime:
-        span = horizon(axis(sql), is_datetime=True)
-        hours = 0.0
-        if span is not None:
-            hours = (
-                pd.Timestamp(span["end"]) - pd.Timestamp(span["start"])
-            ).total_seconds() / 3600.0
-        step = (
-            "snapshot"
-            if hours <= _HOUR_THRESHOLD
-            else "D"
-            if hours <= _DAY_THRESHOLD
-            else "W"
-        )
-    return effective_step(step or "snapshot", is_datetime=is_datetime)
+def _resolve_step(reader: RecordReader, step: Step | None) -> Step:
+    """`step`, else `"snapshot"` up to 72 h, `"D"` up to 90 d and `"W"` beyond.
+
+    A non-timestamp axis defaults to `"snapshot"`.
+    """
+    if step is not None:
+        return step
+    if not reader.snapshot_is_timestamp:
+        return "snapshot"
+    span = reader.horizon()
+    hours = 0.0
+    if span is not None:
+        hours = (
+            pd.Timestamp(span["end"]) - pd.Timestamp(span["start"])
+        ).total_seconds() / 3600.0
+    if hours <= _HOUR_THRESHOLD:
+        return "snapshot"
+    return "D" if hours <= _DAY_THRESHOLD else "W"
 
 
 def _step_typing(
@@ -257,33 +155,30 @@ def _step_typing(
 
 
 def _time_frame(
-    sql: RecordSQL,
+    reader: RecordReader,
     params: AttributeQuery,
     form: str,
-    resolved: ResolvedSource,
-    member_names: list[str],
-    rows: list[dict[str, object]],
     *,
     is_datetime: bool,
 ) -> tuple[pd.DataFrame, list[Any]]:
     """The frame, and the full step order (the frame may miss steps)."""
-    window = Window(
-        is_datetime=is_datetime,
-        step=_resolve_step(sql, params.step, is_datetime=is_datetime),
-        start=None,
-        end=None,
-    )
-    how = source_aggregation(resolved.unit)
-    if resolved.time_varying:
-        steps_meta, step_values = time_varying_values(
-            sql, params.attribute, resolved, member_names, rows, window
-        )
+    step = _resolve_step(reader, params.step)
+    read = reader.attribute_values(params.component, params.attribute, step=step)
+    resolved = read.resolved
+    member_names = read.members
+    how = resolved.aggregation
+    if how is None:
+        msg = f"numeric attribute '{params.attribute}' resolved without an aggregation"
+        raise RuntimeError(msg)
+    if read.steps is None:
+        spread = reader.steps(step)
+        steps_meta = spread
+        step_values = [list(read.values[0]) for _ in spread.start]  # noqa: PD011
     else:
-        steps_meta, _ = steps_metadata(bucketed_axis(sql, window), window)
-        raw = _static(sql, params, resolved, member_names, rows)
-        step_values = [list(raw) for _ in steps_meta["start"]]
+        steps_meta = read.steps
+        step_values = read.values  # noqa: PD011
 
-    steps = steps_meta["start"]
+    steps = steps_meta.start
     columns = [STEP, MEMBER, "value"] if form == "heatmap" else [STEP, "value"]
     if not steps or not member_names:
         return pd.DataFrame(columns=columns), []
@@ -292,7 +187,7 @@ def _time_frame(
             steps,
             member_names,
             step_values,
-            steps_meta["weight"],
+            steps_meta.weight,
             how=how,
             limit=params.limit,
         )
@@ -326,29 +221,25 @@ def _zero_noise(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _attribute_frame(
-    sql: RecordSQL, params: AttributeQuery, form: str
+    reader: RecordReader, params: AttributeQuery, form: str
 ) -> tuple[pd.DataFrame, Encoding, str | None, list[Any] | None]:
     """The frame, its encoding and unit, and the heatmap's step order."""
-    resolved = resolve_source(sql, params.component, params.attribute)
+    resolved = reader.resolve_attribute(params.component, params.attribute)
     if resolved.dtype == "categorical":
         msg = f"categorical attribute '{params.attribute}' cannot be charted"
         raise UnprocessableError(msg)
-    if resolved.location == "output" and not (sql.outputs & RESULT_OUTPUTS):
+    if resolved.location == "output" and not reader.has_results:
         msg = (
             f"attribute '{params.attribute}' is an optimization result "
             "but the network has none"
         )
         raise UnprocessableError(msg)
 
-    member_names = members(sql, params.component)
-    rows = member_rows(sql, params.component, resolved, member_names)
     if form == "bar":
-        frame = _member_frame(sql, params, resolved, member_names, rows)
+        frame = _member_frame(reader, params)
         return frame, Encoding(x=MEMBER), resolved.unit, None
-    is_datetime = sql.snapshot_is_timestamp
-    frame, steps = _time_frame(
-        sql, params, form, resolved, member_names, rows, is_datetime=is_datetime
-    )
+    is_datetime = reader.snapshot_is_timestamp
+    frame, steps = _time_frame(reader, params, form, is_datetime=is_datetime)
     series = MEMBER if form == "heatmap" else None
     frame = _zero_noise(frame)
     enc = Encoding(x=STEP, series=series, time=is_datetime)
@@ -378,8 +269,8 @@ class AttributeSource:
     ) -> ChartSpec:
         """Build the attribute frame from the one record and compile it."""
         params = cast("AttributeQuery", query)  # parse_definition validated it
-        with record_sql(records[0]) as sql:
-            frame, enc, unit, steps = _attribute_frame(sql, params, form)
+        with open_record(records[0]) as reader:
+            frame, enc, unit, steps = _attribute_frame(reader, params, form)
         if form == "bar":
             drawn = bars(frame, enc, unit, stacked=False)
         elif form == "line":

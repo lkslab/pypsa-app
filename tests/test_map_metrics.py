@@ -23,8 +23,7 @@ from pypsa_app.backend.services.map.metrics import (
     transmission_carriers,
 )
 from pypsa_app.backend.workdir.record import write_network_record
-from recordstats.errors import RecordReadError
-from recordstats.views import record_sql
+from recordstats import open_record
 from tests.helpers.networks import (
     RecordedNetwork,
     sited_network,
@@ -289,31 +288,6 @@ def test_a_record_with_no_buses_returns_the_empty_payload(
     assert body["transmission_carriers"] == []
     assert body["buses"]["bus"] == []
     assert body["branches"]["name"] == []
-
-
-def test_a_query_failure_is_a_chained_record_error(
-    app: FastAPI, tmp_path: Path
-) -> None:
-    record = write_record_network(pypsa.Network(), tmp_path)
-    record_path = record.record_dir
-
-    with (
-        record_sql(record_path) as sql,
-        pytest.raises(RecordReadError) as exc_info,
-    ):
-        sql.query("SELECT * FROM does_not_exist")
-
-    assert exc_info.value.__cause__ is not None
-
-
-def test_a_non_identifier_attribute_is_rejected_before_building_a_view(
-    app: FastAPI, tmp_path: Path
-) -> None:
-    record = write_record_network(pypsa.Network(), tmp_path)
-    record_path = record.record_dir
-
-    with record_sql(record_path) as sql, pytest.raises(RecordReadError):
-        sql.output("bad; DROP TABLE static_Bus; --")
 
 
 # --- results columns (optimal_capacity, expanded_capacity, capex) ----------
@@ -736,15 +710,15 @@ def _blank_values_network() -> pypsa.Network:
 def test_bus_energy_unit_ignores_blank_units(tmp_path: Path) -> None:
     record = tmp_path / "record"
     write_network_record(_blank_values_network(), record)
-    with record_sql(record) as sql:
-        assert bus_energy_unit(sql, "AC") == "MWh_el"
-        assert bus_energy_unit(sql, "H2") == "MWh"  # two real units: the default
-        assert bus_energy_unit(sql, "H2", default="x") == "x"
-        assert bus_energy_unit(sql, "absent") == "MWh"
+    with open_record(record) as reader:
+        assert bus_energy_unit(reader, "AC") == "MWh_el"
+        assert bus_energy_unit(reader, "H2") == "MWh"  # two real units, so the default
+        assert bus_energy_unit(reader, "H2", default="x") == "x"
+        assert bus_energy_unit(reader, "absent") == "MWh"
 
 
 def test_transmission_carriers_leave_out_a_blank_carrier(tmp_path: Path) -> None:
     record = tmp_path / "record"
     write_network_record(_blank_values_network(), record)
-    with record_sql(record) as sql:
-        assert transmission_carriers(sql, "AC") == ["DC"]
+    with open_record(record) as reader:
+        assert transmission_carriers(reader, "AC") == ["DC"]

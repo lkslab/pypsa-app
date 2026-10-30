@@ -11,7 +11,7 @@ from starlette.background import BackgroundTask
 from starlette.responses import FileResponse
 
 from pypsa_app.backend.services.networks.store import require_network
-from recordstats.record import load_network
+from recordstats import load_network
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project

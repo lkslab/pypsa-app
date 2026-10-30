@@ -10,12 +10,11 @@ import pytest
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.sources import cost_treemap
-from recordstats.engine import compute_statistics
-from recordstats.query import StatisticsQuery
+from recordstats import StatisticsQuery, compute_statistics
 from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
-    from tests.statistics.fixtures import FixtureStore
+    from tests.recordstats.fixtures import FixtureStore
 
 
 def render(store: FixtureStore, fixture: str) -> dict[str, Any]:

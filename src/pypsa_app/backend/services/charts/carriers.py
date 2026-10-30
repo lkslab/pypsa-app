@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.schemas.charts import CarrierStyle
-from recordstats.errors import ComponentNotFoundError
-from recordstats.views import record_sql
+from recordstats import ComponentNotFoundError, open_record
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -22,22 +21,17 @@ def carrier_styles(
     if not wanted:
         return styles
     for path in records:
-        with record_sql(path) as sql:
+        with open_record(path) as reader:
             try:
-                view = sql.static("Carrier")
+                present = reader.static_columns("Carrier")
             except ComponentNotFoundError:
                 continue
-            columns = sql.static_columns("Carrier")
-            color = "color" if "color" in columns else "NULL"
-            nice = "nice_name" if "nice_name" in columns else "NULL"
-            # view and column names are internal, never caller input
-            statement = (
-                f"SELECT name, {color} AS color, {nice} AS nice_name FROM {view}"  # noqa: S608
+            rows = reader.static(
+                "Carrier", [c for c in ("color", "nice_name") if c in present]
             )
-            rows = sql.query(statement)
-        for name, c, nn in zip(
-            rows["name"], rows["color"], rows["nice_name"], strict=True
-        ):
+        colors = rows["color"] if "color" in rows else [None] * len(rows)
+        nices = rows["nice_name"] if "nice_name" in rows else [None] * len(rows)
+        for name, c, nn in zip(rows["name"], colors, nices, strict=True):
             if name in wanted and name not in styles:
                 styles[str(name)] = CarrierStyle(
                     color=str(c) if isinstance(c, str) and c else None,

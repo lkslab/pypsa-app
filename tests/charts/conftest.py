@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from tests.statistics.conftest import stats_fixtures
+from tests.recordstats.conftest import stats_fixtures
 
 __all__ = ["stats_fixtures"]

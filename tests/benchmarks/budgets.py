@@ -3,26 +3,20 @@
 A case absent here is measured and reported but never fails.
 
 Rule: `max(0.02, 3 x p95)` rounded up to two significant figures, p95 being the
-higher of two full `make bench` passes on an Apple M1 Pro. The 3 covers slower CI cores.
+higher of two full `make bench` passes on an Apple M1 Pro (the open cases: two
+runs, the higher p95). The 3 covers slower CI cores.
 """
 
 from __future__ import annotations
 
 BUDGETS: dict[str, float] = {
     # Opening a record (tests/benchmarks/test_record_open.py)
-    "open.open_record.scale": 0.027,
-    "open.open_record.small": 0.023,
-    "open.record_sql.warm.scale": 0.56,
-    "open.record_sql.warm.small": 0.13,
-    "open.record_sql.cold.scale": 2.2,
-    "open.record_sql.cold.small": 0.82,
-    "open.first_views.scale": 2.4,
-    "open.first_views.small": 0.48,
-    # POST /statistics through the ASGI app (test_statistics_route.py)
-    "route.statistics.1.scale": 26,
-    "route.statistics.1.small": 9,
-    "route.statistics.8.scale": 110,
-    "route.statistics.8.small": 27,
+    "open.miss.scale": 0.030,
+    "open.miss.small": 0.024,
+    "open.hit.scale": 0.02,
+    "open.hit.small": 0.02,
+    "open.first_views.scale": 0.67,
+    "open.first_views.small": 0.23,
     # Chart renders, one case per BENCH_CASES entry (test_chart_render.py)
     "render.statistics_bar.scale": 3.7,
     "render.statistics_stacked_bar.scale": 3.5,

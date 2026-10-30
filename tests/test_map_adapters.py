@@ -1,0 +1,199 @@
+"""The map metrics and frames payloads equal the engine's numbers.
+
+`network_map_metrics` and `network_map_frames` read through
+`RecordReader.statistics`, so each number is checked against the engine asked the
+same question directly, on the eur validator.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pandas as pd
+import pytest
+
+from pypsa_app.backend.services.map.frames import network_map_frames
+from pypsa_app.backend.services.map.metrics import (
+    branch_members,
+    network_map_metrics,
+)
+from recordstats import StatisticsQuery, compute_statistics, open_record
+from tests.recordstats.fixtures import FixtureStore
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+
+FIXTURE = "eur_validator"
+BRANCHES = ["Line", "Link", "Transformer"]
+
+
+@pytest.fixture(scope="module")
+def record(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    store = FixtureStore(tmp_path_factory.mktemp("map-adapters"))
+    yield store.get(FIXTURE).records[0]
+    store.close()
+
+
+def _engine(record: Path, metric: str, **options: Any) -> pd.DataFrame:
+    filters = {
+        key: options.pop(key)
+        for key in ("bus_carrier", "carrier", "components", "at_port")
+        if key in options
+    }
+    query = StatisticsQuery.model_validate(
+        {
+            "metric": metric,
+            "networks": ["n"],
+            "filters": filters,
+            "drop_zero": False,
+            **options,
+        }
+    )
+    return compute_statistics(query, [record]).frame
+
+
+def _bus_side(
+    record: Path, metric: str, carrier: str, dropped: list[str]
+) -> dict[tuple[str, str], float]:
+    frame = _engine(record, metric, bus_carrier=carrier, groupby=["bus", "carrier"])
+    frame = frame[~frame["carrier"].isin(dropped)]
+    summed = frame.groupby(["bus", "carrier"])["value"].sum()
+    return {key: float(value) for key, value in summed.items()}
+
+
+@pytest.mark.parametrize("carrier", [None, "H2"])
+def test_map_metrics_buses_equal_the_engine(record: Path, carrier: str | None) -> None:
+    body = network_map_metrics(record, carrier)
+    resolved = body.carrier
+    assert resolved is not None
+    buses = body.buses
+    keys = list(zip(buses.bus, buses.carrier, strict=True))
+    dropped = body.transmission_carriers
+
+    for metric, column in {
+        "installed_capacity": "installed_capacity",
+        "optimal_capacity": "optimal_capacity",
+        "expanded_capacity": "expanded_capacity",
+        "capex": "capex",
+    }.items():
+        expected = _bus_side(record, metric, resolved, dropped)
+        actual = dict(zip(keys, getattr(buses, column), strict=True))  # type: ignore[arg-type]
+        assert expected
+        for key in set(expected) | set(actual):
+            assert actual.get(key, 0.0) == pytest.approx(
+                expected.get(key, 0.0), rel=1e-9, abs=1e-6
+            ), (metric, key)
+
+
+def test_map_metrics_branches_equal_the_engine(record: Path) -> None:
+    body = network_map_metrics(record, None)
+    resolved = body.carrier
+    branches = body.branches
+    keys = list(zip(branches.component, branches.name, strict=True))
+    assert keys
+    with open_record(record) as reader:
+        members = branch_members(reader, resolved)
+    member_keys = set(zip(members["component"], members["name"], strict=True))
+
+    for metric, column in {
+        "installed_capacity": "nominal_capacity",
+        "optimal_capacity": "optimal_capacity",
+        "expanded_capacity": "expanded_capacity",
+    }.items():
+        frame = _engine(
+            record,
+            metric,
+            bus_carrier=resolved,
+            components=BRANCHES,
+            at_port=0,
+            groupby=["name", "carrier"],
+        ).set_index(["component", "name"])["value"]
+        values = getattr(branches, column)
+        assert values is not None
+        for key, value in zip(keys, values, strict=True):
+            assert value == pytest.approx(float(frame[key]), rel=1e-9, abs=1e-6)
+        nonzero = {k for k, v in frame.items() if abs(v) > 1e-6} & member_keys
+        assert nonzero <= set(keys), (metric, nonzero - set(keys))
+
+
+@pytest.mark.parametrize(
+    ("step", "windowed"),
+    [("all", False), ("M", False), ("snapshot", False), ("D", True), ("W", True)],
+)
+def test_map_frames_equal_the_engine(
+    record: Path, step: str, *, windowed: bool
+) -> None:
+    start = end = None
+    window: dict[str, Any] = {}
+    if windowed:
+        with open_record(record) as reader:
+            snapshots = reader.query(
+                f"SELECT snapshot FROM {reader.snapshot_weightings}"
+            )
+        stamps = sorted(pd.to_datetime(snapshots["snapshot"]))
+        start, end = (
+            stamps[len(stamps) // 4].to_pydatetime(),
+            stamps[min(len(stamps) - 1, len(stamps) // 4 + 24 * 10)].to_pydatetime(),
+        )
+        window = {"window": {"start": start, "end": end}}
+    body = network_map_frames(record, None, step=step, start=start, end=end)  # type: ignore[arg-type]
+    resolved = body.carrier
+    assert body.has_results
+    engine_step = None if step == "all" else step
+    carriers = body.transmission_carriers
+
+    energy = _engine(
+        record,
+        "energy_balance",
+        bus_carrier=resolved,
+        groupby=["bus", "carrier"],
+        step=engine_step,
+        **window,
+    )
+    energy = energy[~energy["carrier"].isin(carriers)]
+    by_step = "step" in energy.columns
+    keys = ["bus", "carrier", *(["step"] if by_step else [])]
+    summed = energy.groupby(keys)["value"].sum()
+    buses = body.buses
+    assert buses.bus
+    # The engine labels a bucket by its first snapshot, the frame by its start:
+    # compare in step order.
+    engine_steps = sorted({k[2] for k in summed.index}) if by_step else [None]
+    assert len(engine_steps) == len(body.steps.start)
+    for k, engine_key in enumerate(engine_steps):
+        for j, (bus, carrier) in enumerate(zip(buses.bus, buses.carrier, strict=True)):
+            key = (bus, carrier, engine_key) if by_step else (bus, carrier)
+            assert buses.energy[k][j] == pytest.approx(
+                float(summed.get(key, 0.0)), rel=1e-9, abs=1e-6
+            )
+
+    nonzero_energy = {k for k, v in summed.items() if abs(v) > 1e-6}
+    listed = set(zip(buses.bus, buses.carrier, strict=True))
+    assert {k[:2] for k in nonzero_energy} <= listed
+
+    flow = _engine(
+        record,
+        "transmission",
+        bus_carrier=resolved,
+        groupby=["name", "carrier"],
+        groupby_time="mean",
+        step=engine_step,
+        **window,
+    ).set_index(["component", "name", *(["step"] if by_step else [])])["value"]
+    branches = body.branches
+    assert branches.name
+    for k, engine_key in enumerate(engine_steps):
+        for i, (component, name) in enumerate(
+            zip(branches.component, branches.name, strict=True)
+        ):
+            key = (component, name, engine_key) if by_step else (component, name)
+            assert branches.flow[k][i] == pytest.approx(
+                float(flow.get(key, 0.0)), rel=1e-9, abs=1e-6
+            )
+    with open_record(record) as reader:
+        members = branch_members(reader, resolved)
+    member_keys = set(zip(members["component"], members["name"], strict=True))
+    nonzero_flow = {k[:2] for k, v in flow.items() if abs(v) > 1e-6} & member_keys
+    assert nonzero_flow <= set(zip(branches.component, branches.name, strict=True))

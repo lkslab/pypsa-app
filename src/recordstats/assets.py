@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from recordstats.query import StatisticsQuery
-    from recordstats.views import RecordSQL
+    from recordstats.reader import RecordReader
 
 __all__ = [
     "BRANCH_COMPONENTS",
@@ -76,18 +76,20 @@ def lit(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def scenario_scope(sql: RecordSQL, view: str, alias: str = "s") -> tuple[str, str]:
+def scenario_scope(
+    reader: RecordReader, view: str, alias: str = "s"
+) -> tuple[str, str]:
     """The scenario of `view`'s rows, as (expression, join to put after the view).
 
     A record files a type once, without a `scenario` column, when nothing in
     its static frame differs between scenarios, so those rows are crossed with
     the scenario list.
     """
-    if not sql.meta.stochastic:
+    if not reader.meta.stochastic:
         return "NULL::VARCHAR", ""
-    if "scenario" in sql.con.table(view).columns:
+    if "scenario" in reader.view_columns(view):
         return f"{alias}.scenario", ""
-    return "sc.scenario", f'CROSS JOIN "{sql.scenario_weightings}" sc'
+    return "sc.scenario", f'CROSS JOIN "{reader.scenario_weightings}" sc'
 
 
 def in_scenario(column: str, scenario: str, *, stochastic: bool = True) -> str:
@@ -112,24 +114,24 @@ def names_of(ctx: Computation, c: str) -> str:
 
 def component_ports(ctx: Computation, c: str) -> list[int]:
     """The port indices of `c` that `stat_ports` holds rows for."""
-    found = ctx.sql.query(
+    found = ctx.reader.query(
         f"SELECT DISTINCT port_index FROM {ctx.ports} "  # noqa: S608
         f"WHERE component = {lit(c)} ORDER BY port_index"
     )
     return [int(p) for p in found["port_index"]]
 
 
-def period_expansion(sql: RecordSQL, ports: str = "p") -> tuple[str, str]:
+def period_expansion(reader: RecordReader, ports: str = "p") -> tuple[str, str]:
     """(period expression, join) fanning a port's rows out over its active periods.
 
     A deterministic single-period record keeps one row with a NULL period. In a
     multi-period one the join adds `pw`, the period weightings, so a metric can
     weigh by `pw.objective` or `pw.years`.
     """
-    if not sql.meta.multi_period:
+    if not reader.meta.multi_period:
         return "NULL::BIGINT", ""
     join = (
-        f'JOIN "{sql.period_weightings}" pw '
+        f'JOIN "{reader.period_weightings}" pw '
         f"ON pw.period >= {ports}.build_year "
         f"AND pw.period < {ports}.build_year + {ports}.lifetime"
     )
@@ -154,7 +156,7 @@ class Computation:
     port 0, where pypsa makes capacities absolute.
     """
 
-    sql: RecordSQL
+    reader: RecordReader
     query: StatisticsQuery
     components: tuple[str, ...]
     groupby: tuple[str, ...] | None
@@ -172,14 +174,14 @@ class Computation:
 
 
 def prepare(
-    sql: RecordSQL,
+    reader: RecordReader,
     query: StatisticsQuery,
     components: Sequence[str],
     default_groupby: tuple[str, ...] | None,
     *,
     check_groupby: bool = True,
 ) -> Computation:
-    """Build `stat_ports` on `sql`'s connection and return the query's context.
+    """Build `stat_ports` on `reader`'s connection and return the query's context.
 
     A grouper over a Bus column the record lacks is refused here unless
     `check_groupby` is off, for a metric that refuses it itself once it has rows.
@@ -187,32 +189,32 @@ def prepare(
     present = tuple(
         c
         for c in sorted(set(components))
-        if c in sql.connections and c in sql.components
+        if c in reader.connected and c in reader.components
     )
     groupby = _resolve_groupby(query, default_groupby)
     if check_groupby:
-        check_bus_columns(sql, groupby)
-    _create_buses(sql)
+        check_bus_columns(reader, groupby)
+    _create_buses(reader)
 
     filters = query.filters
     at_port = filters.at_port
     if at_port is None:
         at_port = "all" if filters.bus_carrier else [0]
-    requested = {c: _port_list(sql, c, at_port) for c in present}
+    requested = {c: _port_list(reader, c, at_port) for c in present}
     single = frozenset(c for c, p in requested.items() if p == [0])
-    ports = {c: _existing(sql, c, p) for c, p in requested.items()}
+    ports = {c: _existing(reader, c, p) for c, p in requested.items()}
 
     parts: list[str] = []
     for c in present:
-        parts.extend(_component_parts(sql, c, ports[c]))
+        parts.extend(_component_parts(reader, c, ports[c]))
     if not parts:
         parts = [_empty_ports()]
     base = " UNION ALL ".join(parts)
 
-    bus_filter = _bus_carrier_filter(sql, filters.bus_carrier)
-    carrier_filter = _carrier_filter(sql, filters.carrier, present)
-    sql.query(
-        f"CREATE OR REPLACE VIEW {STAT_PORTS_ANY} AS "  # noqa: S608
+    bus_filter = _bus_carrier_filter(reader, filters.bus_carrier)
+    carrier_filter = _carrier_filter(reader, filters.carrier, present)
+    reader.query(
+        f"CREATE OR REPLACE TEMP VIEW {STAT_PORTS_ANY} AS "  # noqa: S608
         f"SELECT * FROM ({base}) WHERE {bus_filter}"
     )
     final = f"SELECT * FROM ({base}) WHERE active AND {bus_filter}"  # noqa: S608
@@ -221,32 +223,34 @@ def prepare(
             f"SELECT * EXCLUDE (_hit) FROM (SELECT *, {carrier_filter[0]} AS _hit "  # noqa: S608
             f"FROM ({final})) WHERE {carrier_filter[1]}"
         )
-    sql.query(
-        f"CREATE OR REPLACE TABLE {STAT_PORTS} AS "  # noqa: S608
+    reader.query(
+        f"CREATE OR REPLACE TEMP TABLE {STAT_PORTS} AS "  # noqa: S608
         "SELECT * FROM (SELECT (row_number() OVER (ORDER BY component, scenario, "
         f"name, port_index))::BIGINT AS pid, * FROM ({final})) ORDER BY pid"
     )
-    return Computation(sql, query, present, groupby, single)
+    return Computation(reader, query, present, groupby, single)
 
 
-def transmission_branches(sql: RecordSQL, bus_carrier: str | None) -> pd.DataFrame:
+def transmission_branches(
+    reader: RecordReader, bus_carrier: str | None
+) -> pd.DataFrame:
     """Branches with at least two ports on one bus carrier, exact strings.
 
     Columns `component`, `name`, `carrier`, `bus_carrier`: one row per
     branch and carrier it transmits. `bus_carrier=None` considers every bus
     carrier, as pypsa's `get_transmission_branches` does.
     """
-    _create_buses(sql)
+    _create_buses(reader)
     frames: list[pd.DataFrame] = []
-    for c in sorted(BRANCH_COMPONENTS & sql.connections & sql.components):
-        carrier = "s.carrier" if "carrier" in sql.static_columns(c) else "''"
+    for c in sorted(BRANCH_COMPONENTS & reader.connected & reader.components):
+        carrier = "s.carrier" if "carrier" in reader.static_columns(c) else "''"
         where = "" if bus_carrier is None else f"WHERE bb.carrier = {lit(bus_carrier)}"
         frames.append(
-            sql.query(
+            reader.query(
                 f"SELECT {lit(c)} AS component, s.name AS name, {carrier} AS carrier, "  # noqa: S608
                 "bb.carrier AS bus_carrier "
-                f'FROM "{sql.static(c)}" s '
-                f'JOIN "{sql.connections_of(c)}" c ON c.name = s.name '
+                f'FROM "{reader.static_view(c)}" s '
+                f'JOIN "{reader.connections_view(c)}" c ON c.name = s.name '
                 f"JOIN {STAT_BUSES} bb ON bb.name = c.bus {where} "
                 "GROUP BY ALL HAVING count(*) > 1 "
                 "ORDER BY component, name, bus_carrier"
@@ -267,8 +271,8 @@ def _resolve_groupby(
     return tuple(query.groupby)
 
 
-def check_bus_columns(sql: RecordSQL, groupby: tuple[str, ...] | None) -> None:
-    columns = sql.static_columns("Bus")
+def check_bus_columns(reader: RecordReader, groupby: tuple[str, ...] | None) -> None:
+    columns = reader.static_columns("Bus")
     for name in groupby or ():
         needed = GROUPERS[name].bus_column
         if needed is not None and needed not in columns:
@@ -276,30 +280,30 @@ def check_bus_columns(sql: RecordSQL, groupby: tuple[str, ...] | None) -> None:
             raise StatisticsQueryError(msg)
 
 
-def _port_count(sql: RecordSQL, component: str) -> int:
+def _port_count(reader: RecordReader, component: str) -> int:
     if component in ONE_PORT_COMPONENTS:
         return 1
-    row = sql.query(
-        f'SELECT max(order_key) AS k FROM "{sql.connections_of(component)}"'  # noqa: S608
+    row = reader.query(
+        f'SELECT max(order_key) AS k FROM "{reader.connections_view(component)}"'  # noqa: S608
     )
     top = row["k"].iloc[0]
     return 0 if pd.isna(top) else int(top) + 1
 
 
 def _port_list(
-    sql: RecordSQL, component: str, at_port: int | list[int] | Literal["all"]
+    reader: RecordReader, component: str, at_port: int | list[int] | Literal["all"]
 ) -> list[int]:
     """The port indices pypsa's `_as_ports` resolves `at_port` to for `component`."""
     if at_port == "all":
-        return list(range(_port_count(sql, component)))
+        return list(range(_port_count(reader, component)))
     if isinstance(at_port, int):
         return [at_port]
     return list(at_port)
 
 
-def _existing(sql: RecordSQL, component: str, ports: list[int]) -> list[int]:
+def _existing(reader: RecordReader, component: str, ports: list[int]) -> list[int]:
     """`ports` the component type has, as pypsa skips the others (`IndexError`)."""
-    count = _port_count(sql, component)
+    count = _port_count(reader, component)
     return [p for p in ports if p < count]
 
 
@@ -314,16 +318,16 @@ def _empty_ports() -> str:
     )
 
 
-def _component_parts(sql: RecordSQL, c: str, ports: list[int]) -> list[str]:
+def _component_parts(reader: RecordReader, c: str, ports: list[int]) -> list[str]:
     """The selects giving `c`'s asset-port rows for the ports in `ports`."""
     if not ports or (c in ONE_PORT_COMPONENTS and 0 not in ports):
         return []
-    columns = sql.static_columns(c)
-    static = sql.static(c)
-    conn = sql.connections_of(c)
-    scenario, cross = scenario_scope(sql, static)
+    columns = reader.static_columns(c)
+    static = reader.static_view(c)
+    conn = reader.connections_view(c)
+    scenario, cross = scenario_scope(reader, static)
     carrier = "s.carrier" if "carrier" in columns else "''"
-    active = _active_expr(sql, columns)
+    active = _active_expr(reader, columns)
     build_year = "CAST(s.build_year AS BIGINT)" if "build_year" in columns else "0"
     lifetime = "CAST(s.lifetime AS DOUBLE)" if "lifetime" in columns else f"{_INF}"
     branch = c in BRANCH_COMPONENTS
@@ -335,7 +339,7 @@ def _component_parts(sql: RecordSQL, c: str, ports: list[int]) -> list[str]:
     sparse = c in SPARSE_PORT_COMPONENTS
 
     parts = []
-    for efficiency, join, order_keys in _efficiency_parts(sql, c, ports, scenario):
+    for efficiency, join, order_keys in _efficiency_parts(reader, c, ports, scenario):
         keys = ", ".join(f"({k})" for k in order_keys)
         if sparse:
             ends = (
@@ -361,10 +365,10 @@ def _component_parts(sql: RecordSQL, c: str, ports: list[int]) -> list[str]:
     return parts
 
 
-def _active_expr(sql: RecordSQL, columns: dict[str, str]) -> str:
+def _active_expr(reader: RecordReader, columns: dict[str, str]) -> str:
     """pypsa's active-asset mask: `active`, and some period's window if multi-period."""
     active = "s.active" if "active" in columns else "TRUE"
-    meta = sql.meta
+    meta = reader.meta
     if not meta.multi_period or not {"build_year", "lifetime"} <= columns.keys():
         return active
     windows = " OR ".join(
@@ -375,14 +379,14 @@ def _active_expr(sql: RecordSQL, columns: dict[str, str]) -> str:
 
 
 def _efficiency_parts(
-    sql: RecordSQL, c: str, ports: list[int], scenario: str
+    reader: RecordReader, c: str, ports: list[int], scenario: str
 ) -> list[tuple[str, str, list[int]]]:
     """(efficiency expression, extra join, order keys it covers) for `c`'s ports."""
     if c in ONE_PORT_COMPONENTS:
         return [("1.0", "", [0])]
     if c not in {"Link", "Process"}:
         return [("CASE WHEN c.order_key = 0 THEN -1.0 ELSE 1.0 END", "", ports)]
-    specs = sql.attribute_specs(c)
+    specs = reader.attribute_specs(c)
     parts: list[tuple[str, str, list[int]]] = []
     for port in ports:
         if c == "Link" and port == 0:
@@ -392,7 +396,7 @@ def _efficiency_parts(
         spec = specs.get(attr)
         default = None if spec is None else spec["default"]
         fallback = "1.0" if default is None else repr(float(default))
-        view = sql.attribute(attr)
+        view = reader.attribute_view(attr)
         join = (
             f'LEFT JOIN "{view}" e ON e.name = s.name AND e.bus = c.bus '
             f"AND e.snapshot IS NULL AND {in_scenario('e.scenario', scenario)}"
@@ -408,18 +412,18 @@ def _coefficient(c: str, port: int) -> str:
     return f"rate{port}"
 
 
-def _create_buses(sql: RecordSQL) -> None:
+def _create_buses(reader: RecordReader) -> None:
     """`stat_buses`: the buses' static columns, one row per name, numbered `bid`."""
-    columns = sql.static_columns("Bus")
+    columns = reader.static_columns("Bus")
     selected = ", ".join(
         f"{col} AS {col}" if col in columns else f"NULL::VARCHAR AS {col}"
         for col in ("carrier", "country", "location", "unit")
     )
-    view = sql.static("Bus")
-    shared = "scenario" not in sql.con.table(view).columns
+    view = reader.static_view("Bus")
+    shared = "scenario" not in reader.view_columns(view)
     order = "name" if shared else "name, scenario"
-    sql.query(
-        f"CREATE OR REPLACE VIEW {STAT_BUSES} AS SELECT "  # noqa: S608
+    reader.query(
+        f"CREATE OR REPLACE TEMP VIEW {STAT_BUSES} AS SELECT "  # noqa: S608
         "(row_number() OVER (ORDER BY name))::BIGINT AS bid, * FROM ("
         f'SELECT DISTINCT ON (name) name, {selected} FROM "{view}" ORDER BY {order})'
     )
@@ -445,25 +449,27 @@ def _match(
     return f"{column} IN ({values})"
 
 
-def _bus_carrier_filter(sql: RecordSQL, bus_carrier: str | list[str] | None) -> str:
+def _bus_carrier_filter(
+    reader: RecordReader, bus_carrier: str | list[str] | None
+) -> str:
     if bus_carrier is None:
         return "TRUE"
     present = "FALSE"
     if isinstance(bus_carrier, str):
-        found = sql.query(
+        found = reader.query(
             f"SELECT count(*) AS n FROM {STAT_BUSES} WHERE carrier = $c",  # noqa: S608
             {"c": bus_carrier},
         )
         present = "TRUE" if int(found["n"].iloc[0]) else "FALSE"
         if present == "FALSE":
-            _check_regex(sql, "filters.bus_carrier", bus_carrier)
-        elif not _compiles(sql, bus_carrier):
+            _check_regex(reader, "filters.bus_carrier", bus_carrier)
+        elif not _compiles(reader, bus_carrier):
             return _match("bus_carrier", bus_carrier, present, exact_only=True)
     return _match("bus_carrier", bus_carrier, present)
 
 
 def _carrier_filter(
-    sql: RecordSQL, carrier: str | list[str] | None, components: tuple[str, ...]
+    reader: RecordReader, carrier: str | list[str] | None, components: tuple[str, ...]
 ) -> tuple[str, str] | None:
     """(hit expression over the rows, where clause) for the `carrier` filter.
 
@@ -473,7 +479,7 @@ def _carrier_filter(
     """
     if carrier is None:
         return None
-    unfiltered = [c for c in components if "carrier" not in sql.static_columns(c)]
+    unfiltered = [c for c in components if "carrier" not in reader.static_columns(c)]
     if unfiltered:
         skip = ", ".join(lit(c) for c in unfiltered)
         bypass = f"component IN ({skip}) OR "
@@ -481,9 +487,9 @@ def _carrier_filter(
         bypass = ""
     if isinstance(carrier, str):
         exact_only = False
-        if not _is_a_carrier(sql, carrier, components):
-            _check_regex(sql, "filters.carrier", carrier)
-        elif not _compiles(sql, carrier):
+        if not _is_a_carrier(reader, carrier, components):
+            _check_regex(reader, "filters.carrier", carrier)
+        elif not _compiles(reader, carrier):
             exact_only = True
         present = (
             "bool_or(carrier = "
@@ -494,13 +500,13 @@ def _carrier_filter(
     return "NULL", f"{bypass}({_match('carrier', carrier, 'FALSE')})"
 
 
-def _is_a_carrier(sql: RecordSQL, name: str, components: tuple[str, ...]) -> bool:
+def _is_a_carrier(reader: RecordReader, name: str, components: tuple[str, ...]) -> bool:
     """Whether some component of `components` carries exactly `name`."""
     for c in components:
-        if "carrier" not in sql.static_columns(c):
+        if "carrier" not in reader.static_columns(c):
             continue
-        found = sql.query(
-            f'SELECT count(*) AS n FROM "{sql.static(c)}" WHERE carrier = $c',  # noqa: S608
+        found = reader.query(
+            f'SELECT count(*) AS n FROM "{reader.static_view(c)}" WHERE carrier = $c',  # noqa: S608
             {"c": name},
         )
         if int(found["n"].iloc[0]):
@@ -508,17 +514,17 @@ def _is_a_carrier(sql: RecordSQL, name: str, components: tuple[str, ...]) -> boo
     return False
 
 
-def _compiles(sql: RecordSQL, pattern: str) -> bool:
+def _compiles(reader: RecordReader, pattern: str) -> bool:
     """Whether the record's regex engine (RE2) compiles `pattern`."""
     try:
-        sql.query("SELECT regexp_matches('', $p)", {"p": pattern})
+        reader.query("SELECT regexp_matches('', $p)", {"p": pattern})
     except RecordReadError:
         return False
     return True
 
 
-def _check_regex(sql: RecordSQL, field: str, pattern: str) -> None:
+def _check_regex(reader: RecordReader, field: str, pattern: str) -> None:
     """Refuse a `pattern` the record's regex engine (RE2) cannot compile."""
-    if not _compiles(sql, pattern):
+    if not _compiles(reader, pattern):
         msg = f"{field}: {pattern!r} is not a valid regular expression"
         raise StatisticsQueryError(msg)

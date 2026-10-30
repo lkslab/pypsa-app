@@ -7,18 +7,14 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.services.statistics.service import (
-    require_within_row_limit,
-)
-from recordstats.engine import compute_statistics
-from recordstats.query import StatisticsQuery
-from recordstats.vocabulary import StatisticsFilters
+from pypsa_app.backend.services.charts.limits import require_within_row_limit
+from recordstats import StatisticsFilters, StatisticsQuery, compute_statistics
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from recordstats.vocabulary import Metric, SnapshotWindow
+    from recordstats import Metric, SnapshotWindow
 
 _STRUCTURAL = ("period", "scenario")
 

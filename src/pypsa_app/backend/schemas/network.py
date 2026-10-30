@@ -162,10 +162,7 @@ class MapFramesResponse(BaseModel):
 
 
 class MapSnapshotsResponse(BaseModel):
-    """The whole snapshot axis, raw values ascending, plus its horizon.
-
-    See `services.statistics.time.network_map_snapshots`.
-    """
+    """The whole snapshot axis, raw values ascending, plus its horizon."""
 
     datetime: bool
     horizon: MapHorizon | None

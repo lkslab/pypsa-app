@@ -118,7 +118,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   3. `projects | map`
   4. `reports | tasks`
   5. `charts | execution`
-  6. `networks | statistics`
+  6. `networks`
   7. `runs`
   8. `monitor_subjects | llm`
 - Ignored imports:
@@ -202,7 +202,6 @@ The assistant loop for pypsa-app.
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
 - `settings.py`: The instance-wide assistant connection and its curated model catalogue.
-- `statistics.py`: The statistics route: one metric over one or several networks.
 - `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
 
@@ -285,7 +284,6 @@ Pydantic schemas for API request/response models.
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
 - `settings.py`: Instance-wide assistant connection and curated-model schemas.
-- `statistics.py`: The statistics response, one tidy table.
 - `study.py`: The study's wire shapes: the verdict family, specs entries and the bundle contract.
 - `task.py`: Task response schemas
 - `turn.py`: Turn shapes shared by the turn input (services) and the agent's wire request.
@@ -357,6 +355,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `definition.py`: A chart definition: which source draws which form of what query on which networks.
 - `directive.py`: The inline `::chart{...}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
+- `limits.py`: The most rows a chart's statistics result may have before it must be narrowed.
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache.
 - `source.py`: The protocol every chart source satisfies.
@@ -408,10 +407,11 @@ The model connection and the curated catalogue, off the turn hot path.
 
 The map lens: what is lens-specific and nothing shared.
 
-- `catalog.py`: The map lens' source catalog: the attributes a component type can be drawn by.
-- `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
+- `catalog.py`: The map lens' source catalog, the attributes a component type can be drawn by.
+- `frames.py`: The map lens' time-varying metrics, energy balance per bus and flow per branch.
 - `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
 - `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
+- `snapshots.py`: The whole snapshot axis the map's time strip scrubs over.
 
 ### src/pypsa_app/backend/services/networks
 
@@ -477,15 +477,6 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 - `adapter.py`: `ComputeBackend` over any `JobSurface` plus a `Mirror`.
 - `mirror.py`: `Mirror` is how a backend's workdir reaches the hub after a run.
-
-### src/pypsa_app/backend/services/statistics
-
-Record-backed statistics shared by the chart sources and the map lens.
-
-- `service.py`: A statistics query as a JSON-ready table, for the public route.
-- `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
-- `support.py`: What the map and charts can show of a record, and the refusal for the rest.
-- `time.py`: Shared window/step machinery for the map lens' time-varying queries.
 
 ### src/pypsa_app/backend/services/study
 
@@ -647,10 +638,13 @@ The microVM substrate, the one package importing `microsandbox`.
 
 ### src/recordstats
 
-Statistics over stored network records, free of the app, the agent and any web stack.
+Statistics over stored network records, free of the app and any web stack.
 
 - `aggregate.py`: Time and group aggregation, all in DuckDB.
 - `assets.py`: The asset-port layer: one row per (component, scenario, name, port).
+- `attributes.py`: Resolving and reading one attribute of a component type.
+- `axis.py`: The snapshot axis of a flat record: its horizon, steps and weights.
+- `cache.py`: The process-wide cache of opened records behind `open_record`.
 - `capacity.py`: Installed, optimal and expanded capacity.
 - `costs.py`: The cost metrics: capex, installed and expanded capex, overnight cost, fom, opex.
 - `engine.py`: The statistics engine: one query in, one tidy frame out.
@@ -659,10 +653,11 @@ Statistics over stored network records, free of the app, the agent and any web s
 - `market.py`: Market metrics: revenue, market value and bus prices.
 - `operation.py`: Energy and operation metrics: balance, supply, withdrawal, transmission, curtailment and capacity factor.
 - `query.py`: The one query model every statistics consumer passes, and its validation.
+- `reader.py`: One reader of a stored record: a DuckDB cursor over a shared `RecordViews`.
 - `record.py`: Opening a stored network record for lazy reads.
 - `time.py`: The step and window machinery the statistics engine buckets time with.
-- `views.py`: The SQL views over an opened record, for every consumer that writes SQL.
-- `vocabulary.py`: The statistics vocabulary the agent tool, chart sources and engine share.
+- `views.py`: The per-record view registry, one `RecordViews` per opened record.
+- `vocabulary.py`: The statistics vocabulary callers and the engine share.
 
 ## frontend/app/src/features
 

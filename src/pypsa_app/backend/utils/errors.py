@@ -1,7 +1,7 @@
 """Error sanitization for user-facing task responses."""
 
 from pypsa_app.backend.errors import DomainError
-from recordstats.errors import RecordStatsError
+from recordstats import RecordStatsError
 
 
 def sanitize_task_error(exc: Exception) -> str:

@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
+    MAX_NETWORKS,
     AttributeQuery,
     CapacityMapQuery,
     ChartDefinition,
@@ -23,7 +24,7 @@ from pypsa_app.backend.schemas.charts import (
     Source,
 )
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, VALUE
-from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
+from recordstats import StatisticsParams
 
 __all__ = [
     "FORMS",

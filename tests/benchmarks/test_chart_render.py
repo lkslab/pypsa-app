@@ -15,8 +15,7 @@ from pypsa_app.backend.services.charts import cache as chart_cache
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.render import render_cached
 from pypsa_app.backend.services.charts.sources import statistics as statistics_source
-from recordstats.engine import compute_statistics
-from recordstats.query import StatisticsQuery
+from recordstats import StatisticsQuery, compute_statistics
 from tests.benchmarks.chart_cases import BENCH_CASES, BenchCase
 from tests.helpers.bench import check_budget, measure
 

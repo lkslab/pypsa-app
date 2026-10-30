@@ -37,6 +37,7 @@ from pypsa_app.backend.services.map.catalog import (
 from pypsa_app.backend.services.map.frames import network_map_frames
 from pypsa_app.backend.services.map.geo import network_map
 from pypsa_app.backend.services.map.metrics import network_map_metrics
+from pypsa_app.backend.services.map.snapshots import network_map_snapshots
 from pypsa_app.backend.services.networks.export import export_response
 from pypsa_app.backend.services.networks.store import (
     delete_network,
@@ -46,9 +47,8 @@ from pypsa_app.backend.services.networks.store import (
     stage_upload_url,
 )
 from pypsa_app.backend.services.networks.tables import component_page
-from pypsa_app.backend.services.statistics.time import network_map_snapshots
 from pypsa_app.backend.tasks.conversions import list_networks, queue_upload
-from recordstats.time import Step
+from recordstats import Step
 
 router = APIRouter()
 

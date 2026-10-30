@@ -10,13 +10,14 @@ import narwhals as nw
 
 from pypsa_app.backend.schemas.network import ComponentDataResponse
 from pypsa_app.backend.utils.serializers import is_nonfinite_float
-from recordstats.record import BOOKKEEPING_COLUMNS, NAME_COLUMN
-from recordstats.views import RecordSQL, record_sql
+from recordstats import open_record
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from duckdb import DuckDBPyRelation
+
+    from recordstats import RecordReader
 
 
 # The table client switches on `bool` and on an `int`/`float` prefix, so the
@@ -50,9 +51,9 @@ def component_page(  # noqa: PLR0913
 
     Raises `ComponentNotFoundError` for a component type the record does not hold.
     """
-    with record_sql(record_path) as sql:
+    with open_record(record_path) as reader:
         return _component_page(
-            sql,
+            reader,
             component,
             offset=offset,
             limit=limit,
@@ -64,7 +65,7 @@ def component_page(  # noqa: PLR0913
 
 
 def _component_page(  # noqa: PLR0913
-    sql: RecordSQL,
+    reader: RecordReader,
     component: str,
     *,
     offset: int,
@@ -74,23 +75,18 @@ def _component_page(  # noqa: PLR0913
     search: str | None,
     name_eq: str | None,
 ) -> ComponentDataResponse:
-    frame = nw.from_native(sql.con.table(sql.static(component)))
+    frame = reader.relation(component)
     schema = frame.collect_schema()
-    columns = [
-        name
-        for name in schema.names()
-        if name != NAME_COLUMN and name not in BOOKKEEPING_COLUMNS
-    ]
-    frame = frame.select(NAME_COLUMN, *columns)
+    columns = schema.names()[1:]
 
     if name_eq is not None:
-        frame = frame.filter(nw.col(NAME_COLUMN) == name_eq)
+        frame = frame.filter(nw.col("name") == name_eq)
     if search:
-        frame = frame.filter(_search_expr([NAME_COLUMN, *columns], search))
+        frame = frame.filter(_search_expr(["name", *columns], search))
 
     total = int(frame.select(nw.len()).collect().rows()[0][0])
 
-    if sort_by and (sort_by == NAME_COLUMN or sort_by in columns):
+    if sort_by and (sort_by == "name" or sort_by in columns):
         frame = frame.sort(sort_by, descending=sort_dir == "desc")
 
     rows = _sliced(frame, offset, limit).collect().rows()

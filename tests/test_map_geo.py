@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
+from recordstats import clear_record_cache, record_cache_misses
 from tests.helpers.networks import RecordedNetwork, write_record_network
 
 if TYPE_CHECKING:
@@ -182,6 +183,19 @@ def test_a_missing_record_reads_as_gone(sited: MapClient) -> None:
 
     assert res.status_code == 404, res.text
     assert res.json()["detail"] == "Network not found"
+
+
+def test_a_map_request_opens_the_record_once_and_the_next_hits_the_cache(
+    sited: MapClient,
+) -> None:
+    clear_record_cache()
+    before = record_cache_misses()
+
+    sited.fetch()
+    assert record_cache_misses() - before == 1
+
+    sited.fetch()
+    assert record_cache_misses() - before == 1
 
 
 def test_reading_the_map_never_builds_the_network(

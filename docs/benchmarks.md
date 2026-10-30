@@ -1,11 +1,11 @@
 # Read-path benchmarks
 
 Timed cases over the record read path: opening a record, rendering charts and
-statistics, the `POST /statistics` route, and netCDF export. They live in
+statistics, and netCDF export. They live in
 `tests/benchmarks`, carry the `benchmark` marker, and are excluded from plain
 `pytest` runs and from `make check`. This page holds what each case measures,
 the host the baseline was taken on, the baseline itself, the budget rule, what
-the numbers say, and the decision on a record-handle cache.
+the numbers say, and the record cache as built.
 
 ## 1. What the cases measure and how to run them
 
@@ -20,16 +20,14 @@ the maximum.
 
 | ids | measures |
 |---|---|
-| `open.open_record.*` | `recordstats.record.open_record(path)` alone: the DuckDB connection and metadata, closed between calls |
-| `open.record_sql.warm.*` | entering and leaving `recordstats.views.record_sql(path)` with the ported-network cache warm |
-| `open.record_sql.cold.*` | the same with `recordstats.views._ported_network` cleared before each call |
-| `open.first_views.*` | `record_sql` plus the first static and output view queries, the first work any statistic does |
+| `open.miss.*` | `open_record(path)` entered and left with the record cache cleared before each call: a cold open that builds `RecordViews` and closes it again |
+| `open.hit.*` | the same on a warm cache: a cursor off the shared views |
+| `open.first_views.*` | a cold `open_record` plus a count over the first static view and the first output view, the first work any statistic does (it builds those views lazily) |
 | `render.<case>.*` | one `render_cached` miss per `BENCH_CASES` entry (`tests/benchmarks/chart_cases.py`: every chart source and form but the attribute heatmap), chart LRU cleared before each call |
 | `multi.statistics_bar.<k>.*` | the `statistics_bar` render over k networks (k = 1, 2, 4, 8), LRU cleared each call |
 | `multi.facet_network.<k>.*` | the same query as a `stacked_bar` with `facet="network"` over k networks (k = 2, 4, 8; one network has nothing to facet by), LRU cleared each call; same budget as `multi.statistics_bar.<k>.*`, being the same compute plus a compiler pass |
 | `multi.compute.<k>.*` | `compute_statistics` alone on the same query, no chart on top |
 | `cache.hit.*` | a repeat `render_cached` served by the chart LRU |
-| `route.statistics.<k>.*` | `POST /statistics` through the ASGI app, with k = 1 or 8 networks |
 | `export.nc.*` | `export_netcdf` of the record |
 
 A faceted render computes statistics once for all its networks: the panels fan
@@ -72,18 +70,6 @@ p50 and p95 in each pass, and the budget.
 
 | case | p50 pass 1 | p50 pass 2 | p95 pass 1 | p95 pass 2 | budget |
 |---|---:|---:|---:|---:|---:|
-| `open.open_record.scale` | 7.7 ms | 8.3 ms | 8.8 ms | 9.0 ms | 0.027 s |
-| `open.open_record.small` | 6.7 ms | 7.0 ms | 7.4 ms | 7.4 ms | 0.023 s |
-| `open.record_sql.warm.scale` | 133.0 ms | 147.1 ms | 136.3 ms | 186.4 ms | 0.56 s |
-| `open.record_sql.warm.small` | 40.0 ms | 40.9 ms | 40.9 ms | 43.1 ms | 0.13 s |
-| `open.record_sql.cold.scale` | 196.0 ms | 283.4 ms | 718.0 ms | 598.7 ms | 2.2 s |
-| `open.record_sql.cold.small` | 111.1 ms | 155.7 ms | 127.3 ms | 271.0 ms | 0.82 s |
-| `open.first_views.scale` | 269.8 ms | 422.3 ms | 476.0 ms | 791.6 ms | 2.4 s |
-| `open.first_views.small` | 83.0 ms | 71.0 ms | 157.4 ms | 74.0 ms | 0.48 s |
-| `route.statistics.1.scale` | 4.79 s | 4.99 s | 4.94 s | 8.35 s | 26 s |
-| `route.statistics.1.small` | 969.9 ms | 903.6 ms | 2.98 s | 1.03 s | 9 s |
-| `route.statistics.8.scale` | 29.55 s | 29.75 s | 36.41 s | 29.88 s | 110 s |
-| `route.statistics.8.small` | 6.92 s | 7.05 s | 8.72 s | 7.17 s | 27 s |
 | `render.statistics_bar.scale` | 957.6 ms | 663.7 ms | 1.22 s | 680.7 ms | 3.7 s |
 | `render.statistics_stacked_bar.scale` | 969.9 ms | 825.0 ms | 1.14 s | 839.7 ms | 3.5 s |
 | `render.statistics_line.scale` | 2.55 s | 2.07 s | 2.86 s | 2.13 s | 8.6 s |
@@ -139,18 +125,6 @@ unchanged and every case is within its budget.
 
 | case | baseline p50 | phase 2 p50 | baseline p95 | phase 2 p95 | p95 change | budget | result |
 |---|---:|---:|---:|---:|---:|---:|---|
-| `open.open_record.scale` | 8.3 ms | 8.1 ms | 9.0 ms | 8.4 ms | -6% | 0.027 s | pass |
-| `open.open_record.small` | 7.0 ms | 6.8 ms | 7.4 ms | 7.3 ms | -2% | 0.023 s | pass |
-| `open.record_sql.warm.scale` | 147.1 ms | 127.8 ms | 186.4 ms | 129.7 ms | -30% | 0.56 s | pass |
-| `open.record_sql.warm.small` | 40.9 ms | 40.5 ms | 43.1 ms | 41.8 ms | -3% | 0.13 s | pass |
-| `open.record_sql.cold.scale` | 283.4 ms | 187.1 ms | 598.7 ms | 189.2 ms | -68% | 2.2 s | pass |
-| `open.record_sql.cold.small` | 155.7 ms | 73.6 ms | 271.0 ms | 77.8 ms | -71% | 0.82 s | pass |
-| `open.first_views.scale` | 422.3 ms | 185.9 ms | 791.6 ms | 189.8 ms | -76% | 2.4 s | pass |
-| `open.first_views.small` | 71.0 ms | 69.1 ms | 74.0 ms | 81.5 ms | +10% | 0.48 s | pass |
-| `route.statistics.1.scale` | 4.99 s | 3.76 s | 8.35 s | 3.80 s | -55% | 26 s | pass |
-| `route.statistics.1.small` | 903.6 ms | 897.5 ms | 1.03 s | 904.5 ms | -12% | 9 s | pass |
-| `route.statistics.8.scale` | 29.75 s | 29.59 s | 29.88 s | 29.93 s | +0% | 110 s | pass |
-| `route.statistics.8.small` | 7.05 s | 7.05 s | 7.17 s | 7.09 s | -1% | 27 s | pass |
 | `render.statistics_bar.scale` | 663.7 ms | 618.0 ms | 680.7 ms | 647.2 ms | -5% | 3.7 s | pass |
 | `render.statistics_stacked_bar.scale` | 825.0 ms | 767.7 ms | 839.7 ms | 770.8 ms | -8% | 3.5 s | pass |
 | `render.statistics_line.scale` | 2.07 s | 1.96 s | 2.13 s | 1.97 s | -8% | 8.6 s | pass |
@@ -196,17 +170,36 @@ unchanged and every case is within its budget.
 | `export.nc.scale` | 685 s | 684 s | 695 s | 689 s | -1% | 2500 s | pass |
 | `export.nc.small` | 466.9 ms | 466.2 ms | 2.45 s | 492.2 ms | -80% | 7.4 s | pass |
 
-Six cases moved by more than 20%, all downward. Four of them are cases where
-the baseline pass 2 p95 was an outlier against its own p50 and pass 1 (for
-example `open.first_views.scale` 0.79 s p95 on a 0.42 s p50,
-`open.record_sql.cold.small` 0.27 s on 0.16 s, `export.nc.small` 2.45 s on
-0.47 s, `route.statistics.1.scale` 8.35 s on 4.99 s); phase 2 p95 sits close to
-its p50 and in line with baseline pass 1, so that is baseline noise and not a
-speed-up. `open.record_sql.warm.scale` (186 ms to 130 ms p95) and the cold
-scale open (0.72 s in pass 1, 0.19 s now) are likewise within the baseline
-spread. The p50 columns match the baseline within a few percent throughout,
-so the restructure left the read path's cost unchanged. No case moved up by
-more than 20%.
+Three cases moved by more than 20%, all downward, and two of them are cases
+where the baseline pass 2 p95 was an outlier against its own p50 and pass 1
+(for example `export.nc.small` 2.45 s on 0.47 s), so that is baseline noise and
+not a speed-up. The p50 columns match the baseline within a few percent
+throughout, so the restructure left the read path's cost unchanged. No case
+moved up by more than 20%. The open cases of that pass measured the old
+bare-open and view-entry functions and left with them; section 3b has
+their replacements.
+
+## 3b. Phase 3 (record cache): open cases
+
+`open_record` now returns a reader on a process-cached `RecordViews`. Two runs
+on the baseline host, the higher p95 sets the budget (the host carried a load
+average of 30 or more from unrelated work during the second run).
+
+| case | p50 | p95 | budget |
+|---|---:|---:|---:|
+| `open.miss.scale` | 8.0 ms | 9.9 ms | 0.030 s |
+| `open.miss.small` | 6.9 ms | 7.8 ms | 0.024 s |
+| `open.hit.scale` | 53 µs | 59 µs | 0.02 s |
+| `open.hit.small` | 48 µs | 57 µs | 0.02 s |
+| `open.first_views.scale` | 185 ms | 221 ms | 0.67 s |
+| `open.first_views.small` | 64 ms | 76 ms | 0.23 s |
+
+A miss is the DuckDB connection and metadata only (the views build lazily), so
+it costs what the old bare `open_record` did, 8 ms. A hit is a cursor off the
+shared views, three orders of magnitude cheaper than the 147 ms the old warm
+view entry cost. The first static and output view queries still cost
+about 0.18 s at scale on a cold record, now paid once per cached record and not
+once per open.
 
 ## 4. Budget rule
 
@@ -224,14 +217,10 @@ names a case that no longer exists.
 All ratios use pass 2, the quieter pass, with pass 1 in parentheses where it
 differs.
 
-- **Open cost as a share of a render.** A bare `open_record` is 8 ms and
-  negligible. Entering `record_sql` warm costs 147 ms (133 ms) at scale and 41 ms
-  at small. Against the `statistics_bar` miss (0.64 s at scale, 0.30 s at small)
-  that is 22% (14%) and 14%. Against the median render miss at scale
-  (1.76 s, 2.38 s in pass 1) it is 8% (6%). Against bare `compute_statistics`
-  on one network (0.50 s) it is 30%. The cold entry is 0.28 s (0.20 s) at
-  scale, so the ported-network cache saves about 0.1 s per entry. `first_views`
-  adds a further 0.27 to 0.42 s at scale on top of the open.
+- **Open cost as a share of a render.** A cache hit costs about 50 µs and a
+  miss 8 ms, negligible against any render. What remains is the lazy view
+  build on a cold record, 0.18 s at scale and 0.06 s at small, paid by the first
+  statistic on a record and by none after it while the record stays cached.
 - **Chart overhead over `compute_statistics`.** At one network the chart
   render costs 0.64 s against 0.50 s for the compute alone at scale (+0.15 s,
   +29%), and 0.30 s against 0.24 s at small (+0.06 s, +24%). In pass 1 the gap is
@@ -242,9 +231,7 @@ differs.
   0.50, 0.98, 1.97, 3.95 s (8.0x). Small is the same (0.30 to 2.37 s, 8.0x). Pass 1
   had outliers (9.2 s at scale and k = 8) that pass 2 did not reproduce, so
   nothing here shows worse-than-linear growth. The same reused record path
-  keeps the page cache warm, so distinct networks may do worse. `POST
-  /statistics` at k = 8 is 6.0x the k = 1 time at scale (4.99 to 29.8 s) and
-  7.8x at small, and its payload (capacity plus balance) differs from the bar case.
+  keeps the page cache warm, so distinct networks may do worse.
 - **Hit against miss.** A chart LRU hit is about 27 us at scale and 19 us at
   small, against 0.64 s and 0.30 s for the miss: four orders of magnitude, and
   independent of record size. A hit never opens a record.
@@ -253,37 +240,23 @@ differs.
   runtime and is the clearest candidate for background execution if exports
   are ever requested synchronously. Its budget is 2500 s.
 
-## 6. Recommendation: per-process record-handle cache
+## 6. The record cache
 
-Decision rule, fixed before measuring: recommend a read-only record-handle
-cache keyed on `(path, record_version)` only if the warm `open.record_sql`
-p50 at scale is at least 10% of the median warm render-miss p50 across
-`BENCH_CASES` at scale, or at least 100 ms absolute, since an 8-network render
-pays it 8 times.
+The cache the old decision rule asked for is built, in `src/recordstats/cache.py`:
 
-Measured: the warm `open.record_sql` p50 at scale is 147 ms (133 ms in
-pass 1), against a median render-miss p50 of 1.76 s (2.38 s). The share is
-8% (6%), below the 10% bar, but the absolute figure is above 100 ms, so the
-rule is met through its absolute branch. At eight networks the open cost is
-8 x 147 ms = 1.18 s of a 5.16 s render, 23%.
+- **Key.** Record path plus the manifest's mtime, so a record rewritten in place
+  is a plain miss and the stale entry ages out.
+- **One cursor per caller.** The cache shares one `RecordViews` (connection,
+  view registry, lazily read schema facts) per record; every `open_record`
+  hands out its own DuckDB cursor, so concurrent requests on a thread pool never
+  share a cursor. The engine's scratch objects are TEMP objects on that cursor.
+- **Lazy init.** A miss opens the connection and metadata only; the static and
+  output views are created on first use and then shared.
+- **Eviction on release.** The cache is an LRU of `record_cache_size` records
+  (default 8, per process, set by `bootstrap`). An entry evicted while a reader
+  still holds it is closed by the last release, never under it.
 
-**Recommendation: build the cache.** An implementation has to settle:
-
-- **DuckDB connection thread safety.** FastAPI runs sync routes on a thread
-  pool, so concurrent requests would share a handle. A DuckDB connection is
-  not safe for concurrent use from several threads. The cache would need a
-  per-thread `cursor()` off a shared connection, or one handle per thread.
-- **Eviction bound and file handles.** Each cached handle holds an open file
-  and a connection. A bound (LRU by count) and explicit close on eviction are
-  needed, so a process serving many networks does not run out of file descriptors.
-  A handle in use must not be evicted under its caller.
-- **Invalidation by `record_version`.** A reconverted record replaces the
-  files under the same path. The key carries `record_version`, so a new version
-  misses, and the stale handle must be closed once its last user releases it.
-- **Interaction with the chart LRU.** The chart LRU already returns hits before
-  any open (the hit case never opens a record), so the handle cache only
-  serves misses. Its value is the 0.15 s per network on a miss and on non-chart
-  statistics calls. It should key the same version, so the two caches cannot
-  disagree on staleness.
-
-This is a decision only: no cache code is part of the baseline.
+The chart LRU still returns hits before any open, so the record cache serves
+misses, non-chart statistics calls and the map, which opens a record once per
+request. A test pins that count: one `GET /map` opens once, the next opens zero
+times.

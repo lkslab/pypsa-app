@@ -1,9 +1,8 @@
 """The `attribute` source against pandas on in-memory networks.
 
-`resolve_source`/`time_varying_values` behaviour is covered by
-`tests/test_map_sources.py`; this file exercises the source's own reduction on
-top of it: member ranking and `limit`, the horizon-wide aggregation, the
-heatmap shape and the refusals.
+The typed reads behind it are covered by `tests/recordstats/test_reads.py`;
+this file exercises the source's own reduction on top of them: member ranking
+and `limit`, the horizon-wide aggregation, the heatmap shape and the refusals.
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ from pypsa_app.backend.services.charts.sources.attribute import (
     _zero_noise,
 )
 from pypsa_app.backend.workdir.record import write_network_record
-from recordstats.errors import RecordStatsError
+from recordstats import AttributeNotFoundError, RecordStatsError
 from tests.charts.helpers import render_spec
 from tests.helpers.networks import (
     dispatch_network,
@@ -361,6 +360,18 @@ def test_automatic_step_gives_per_snapshot_buckets_on_a_short_horizon(
     assert len(body["option"]["series"][0]["data"]) == 6
 
 
+def test_integer_snapshot_axis_without_step_gives_one_point_per_snapshot(
+    tmp_path: Path,
+) -> None:
+    path = record(dispatch_network(snapshots=pd.RangeIndex(6)), tmp_path)
+
+    varying = render(path, "line", component="Load", attribute="p_set")
+    static = render(path, "line", component="Generator", attribute="p_nom")
+
+    assert len(varying["option"]["series"][0]["data"]) == 6
+    assert len(static["option"]["series"][0]["data"]) == 6
+
+
 def test_heatmap_carries_every_kept_member_at_every_step(tmp_path: Path) -> None:
     n = _store_network()
     body = render(
@@ -499,9 +510,9 @@ def test_an_output_attribute_absent_from_an_unsolved_record_is_404(
 ) -> None:
     path = record(_sparse_output_network(), tmp_path)
 
-    with pytest.raises(DomainError) as err:
+    with pytest.raises(AttributeNotFoundError) as err:
         render(path, component="Link", attribute="p0")
-    assert err.value.status_code == 404
+    assert recordstats_status(err.value) == 404
 
 
 def test_empty_params_name_component_and_attribute(tmp_path: Path) -> None:

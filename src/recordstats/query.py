@@ -16,11 +16,6 @@ from pydantic import Field, ValidationError, model_validator
 from recordstats.errors import StatisticsQueryError
 from recordstats.groupers import known_groupers
 from recordstats.vocabulary import (
-    MAX_NETWORKS,
-    CostType,
-    Metric,
-    SnapshotWindow,
-    StatisticsFilters,
     StatisticsParams,
 )
 
@@ -69,7 +64,7 @@ _DIRECTIONS: dict[str, frozenset[str]] = {
 class StatisticsQuery(StatisticsParams):
     """One statistics request: a metric over one or several networks."""
 
-    networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
+    networks: list[str] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -205,18 +200,3 @@ class StatisticsFrame:
     frame: pd.DataFrame
     unit: str | None
     dimensions: tuple[str, ...]
-
-
-__all__ = [
-    "CAPACITY_METRICS",
-    "COMPONENTS",
-    "MAX_NETWORKS",
-    "STATIC_METRICS",
-    "CostType",
-    "Metric",
-    "SnapshotWindow",
-    "StatisticsFilters",
-    "StatisticsFrame",
-    "StatisticsQuery",
-    "parse_query",
-]

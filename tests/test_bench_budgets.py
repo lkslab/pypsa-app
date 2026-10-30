@@ -6,13 +6,12 @@ source and form has a bench case.
 
 from __future__ import annotations
 
+from pypsa_app.backend.schemas.charts import MAX_NETWORKS
 from pypsa_app.backend.services.charts.definition import FORMS
-from recordstats.vocabulary import MAX_NETWORKS
 from tests.benchmarks import (
     test_chart_render,
     test_export,
     test_record_open,
-    test_statistics_route,
 )
 from tests.benchmarks.budgets import BUDGETS
 from tests.benchmarks.chart_cases import BENCH_CASES
@@ -21,7 +20,6 @@ ALL_CASE_IDS: tuple[str, ...] = (
     *test_record_open.CASE_IDS,
     *test_export.CASE_IDS,
     *test_chart_render.CASE_IDS,
-    *test_statistics_route.CASE_IDS,
 )
 
 

@@ -22,7 +22,7 @@ from tests.charts.gallery_cases import GALLERY_CASES, GalleryCase
 from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
-    from tests.statistics.fixtures import FixtureStore
+    from tests.recordstats.fixtures import FixtureStore
 
 
 def _uncoloured(series: dict[str, Any], path: str) -> list[str]:

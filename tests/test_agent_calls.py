@@ -20,7 +20,7 @@ from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
 from pypsa_app.backend.settings import settings
-from recordstats.errors import ComponentNotFoundError
+from recordstats import ComponentNotFoundError
 from tests.helpers.agent import deps_for
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_member, add_project, add_user

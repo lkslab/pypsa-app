@@ -1,21 +1,13 @@
-"""The map lens' source catalog: the attributes a component type can be drawn by.
+"""The map lens' source catalog, the attributes a component type can be drawn by.
 
-Pure metadata, built from the record's manifest (`RecordSQL.attribute_specs`,
-`RecordSQL.static_columns`) and pypsa's own component-attrs registry, reached
-through `statistics/sources.py`'s component-agnostic resolution and value
-machinery. A "source" is one attribute a map layer can bind to: a fixed
-capacity/flow statistic (served by `map.metrics`/`map.frames`), a
-static or manifest-declared input attribute, or a numeric output attribute
-the record actually holds.
+Pure metadata read through `RecordReader`, restricted to `MAP_COMPONENTS` (the node
+type and its three branch types), which the record's reads carry no restriction for.
+A source is one attribute a map layer can bind to: a fixed capacity/flow statistic
+(served by `map.metrics`/`map.frames`), a static or manifest-declared input
+attribute, or a numeric output attribute the record holds.
 
-This module owns the map lens' own restriction to `MAP_COMPONENTS` - the
-node type and its three branch types, the only ones the map renders - gating
-on it before ever delegating to `statistics.sources`, which carries no such
-restriction itself.
-
-`resolve_source` and `source_aggregation` back `network_source_values`, which
-fetches one source's actual per-member (and, for a time-varying source,
-per-step) data for a component type - the map lens' size/color layer.
+`network_source_values` fetches one source's per-member (and per-step) data for a
+component type.
 """
 
 from __future__ import annotations
@@ -24,39 +16,32 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 import pandas as pd
 
-from pypsa_app.backend.schemas.network import MapSourcesResponse, SourceValuesResponse
-from pypsa_app.backend.services.statistics import time
-from pypsa_app.backend.services.statistics.sources import (
-    RegistryAttr,
-    duckdb_kind,
-    member_rows,
-    members,
-    numeric_registry_outputs,
-    quote_identifier,
-    resolve_source,
-    source_aggregation,
-    static_values,
-    time_varying_values,
-)
-from pypsa_app.backend.services.statistics.support import (
-    RESULT_OUTPUTS,
-    UNITS,
-    require_flat_record,
+from pypsa_app.backend.schemas.network import (
+    MapFrameSteps,
+    MapHorizon,
+    MapSourcesResponse,
+    SourceValuesResponse,
 )
 from pypsa_app.backend.utils.serializers import clean_float
-from recordstats.errors import ComponentNotFoundError
-from recordstats.time import Step, Window
-from recordstats.views import record_sql
+from recordstats import ComponentNotFoundError, Step, open_record
 
 if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from recordstats.views import RecordSQL, SourceSpec
+    from recordstats import RecordReader
 
 # The map's node type and its three branch types, the only ones the map lens
 # renders.
 MAP_COMPONENTS = ("Bus", "Line", "Link", "Transformer")
+
+UNITS: dict[str, str] = {
+    "installed_capacity": "MW",
+    "optimal_capacity": "MW",
+    "expanded_capacity": "MW",
+    "capex": "currency",
+    "nominal_capacity": "MW",
+}
 
 
 class SourceEntry(TypedDict):
@@ -79,47 +64,6 @@ def _is_negative(value: Any) -> bool:
     except (TypeError, ValueError):
         return False
     return not pd.isna(number) and number < 0
-
-
-def _static_mins(
-    sql: RecordSQL, component: str, columns: list[str]
-) -> dict[str, float | None]:
-    """`MIN(column)` for every static `columns`, one query for the whole component.
-
-    `columns` are the record's own reported column names
-    (`RecordSQL.static_columns`/`attribute_specs`) - never request input, but a
-    custom static column can still be any string an uploaded network's author
-    chose, so every name is quoted as a DuckDB identifier before it reaches
-    the query, both as the `MIN(...)` argument and its alias.
-    """
-    if not columns:
-        return {}
-    view = sql.static(component)
-    quoted = {column: quote_identifier(column) for column in columns}
-    select = ", ".join(f"MIN({quoted[c]}) AS {quoted[c]}" for c in columns)
-    frame = sql.query(f"SELECT {select} FROM {view}")  # noqa: S608
-    # An ungrouped aggregate always returns exactly one row, even over zero
-    # input rows (every MIN reads as NULL then).
-    row = frame.iloc[0]
-    return {column: row[column] for column in columns}
-
-
-def _long_min(sql: RecordSQL, view: str, names_view: str) -> float | None:
-    """`MIN(value)` of `view`, restricted to the member names in `names_view`.
-
-    Both are `RecordSQL`'s own view names - the long view (`input_<attr>`/
-    `output_<attr>`) holds rows for every type declaring that attribute, so the
-    restriction to one component's own names keeps the scan meaningful (and,
-    per parquet zone maps, cheap) instead of answering for the wrong type.
-    """
-    query = (
-        f"SELECT MIN(value) AS value FROM {view} "  # noqa: S608
-        f"WHERE name IN (SELECT name FROM {names_view})"
-    )
-    frame = sql.query(query)
-    # An ungrouped aggregate always returns exactly one row.
-    value = frame.iloc[0]["value"]
-    return None if pd.isna(value) else float(value)
 
 
 def _stat_entry(
@@ -218,128 +162,36 @@ _BRANCH_STATISTICS: list[SourceEntry] = [
 ]
 
 
-def _static_entry(
-    name: str,
-    *,
-    kind: Literal["numeric", "categorical"],
-    unit: str | None,
-    default: Any,
-    min_value: float | None,
-) -> SourceEntry:
-    signed = kind == "numeric" and (_is_negative(default) or _is_negative(min_value))
+def _attribute_entry(reader: RecordReader, component: str, name: str) -> SourceEntry:
+    resolved = reader.resolve_attribute(component, name)
+    numeric = resolved.dtype == "numeric"
+    low = reader.attribute_range(component, name)[0]
+    signed = numeric and (_is_negative(resolved.default) or _is_negative(low))
+    default = resolved.default
     return SourceEntry(
         name=name,
-        location="static",
-        unit=unit,
+        location=resolved.location,
+        unit=resolved.unit,
         default=(
             clean_float(default)
-            if kind == "numeric"
+            if numeric
             else (None if default is None else str(default))
         ),
-        dtype=kind,
+        dtype=resolved.dtype,
         signed=signed,
-        time_varying=False,
-        aggregation=None,
+        time_varying=resolved.time_varying,
+        aggregation=resolved.aggregation if resolved.time_varying else None,
     )
 
 
-def _input_entry(name: str, spec: SourceSpec, min_value: float | None) -> SourceEntry:
-    signed = _is_negative(spec["default"]) or _is_negative(min_value)
-    return SourceEntry(
-        name=name,
-        location="input",
-        unit=spec["unit"],
-        default=clean_float(spec["default"]),
-        dtype="numeric",
-        signed=signed,
-        time_varying=True,
-        aggregation=source_aggregation(spec["unit"]),
-    )
-
-
-def _output_entry(
-    name: str, attr: RegistryAttr, min_value: float | None
-) -> SourceEntry:
-    signed = _is_negative(attr.default) or _is_negative(min_value)
-    return SourceEntry(
-        name=name,
-        location="output",
-        unit=attr.unit,
-        default=clean_float(attr.default),
-        dtype="numeric",
-        signed=signed,
-        time_varying=attr.varying,
-        aggregation=source_aggregation(attr.unit) if attr.varying else None,
-    )
-
-
-def _component_attributes(sql: RecordSQL, component: str) -> list[SourceEntry]:
-    """Every selectable attribute source for `component`, sorted by name.
-
-    Unions three sets: the manifest's own static and time-varying input
-    attributes (a non-numeric time-varying attribute would be dropped, but
-    `attribute_specs` reports every varying attribute as `DOUBLE`, so that
-    branch is defensive and never currently trips), the static frame's
-    frame-only columns (present in `static_columns` but not declared by the
-    manifest), and the pypsa registry's numeric Output attributes the record
-    actually holds.
-    """
-    specs = sql.attribute_specs(component)
-    static_columns = sql.static_columns(component)
-
-    static_specs: dict[str, SourceSpec] = {}
-    input_specs: dict[str, SourceSpec] = {}
-    for name, spec in specs.items():
-        kind = duckdb_kind(spec["dtype"])
-        if spec["time_varying"]:
-            if kind == "numeric":
-                input_specs[name] = spec
-        else:
-            static_specs[name] = spec
-
-    frame_only = sorted(set(static_columns) - set(specs))
-
-    # A manifest-declared static attribute the frame does not actually carry
-    # as a column has nothing to `MIN(...)` - skip it and let `_static_entry`
-    # fall back to its manifest default alone (`mins.get(name)` reads `None`).
-    static_numeric = [
-        name
-        for name, spec in static_specs.items()
-        if duckdb_kind(spec["dtype"]) == "numeric" and name in static_columns
-    ]
-    static_numeric += [
-        name for name in frame_only if duckdb_kind(static_columns[name]) == "numeric"
-    ]
-    mins = _static_mins(sql, component, static_numeric)
-
-    entries: dict[str, SourceEntry] = {}
-    for name, spec in static_specs.items():
-        kind = duckdb_kind(spec["dtype"])
-        entries[name] = _static_entry(
-            name,
-            kind=kind,
-            unit=spec["unit"],
-            default=spec["default"],
-            min_value=mins.get(name),
-        )
-    for name in frame_only:
-        kind = duckdb_kind(static_columns[name])
-        entries[name] = _static_entry(
-            name, kind=kind, unit=None, default=None, min_value=mins.get(name)
-        )
-
-    static_view = sql.static(component)
-    for name, spec in input_specs.items():
-        min_value = _long_min(sql, sql.attribute(name), static_view)
-        entries[name] = _input_entry(name, spec, min_value)
-
-    for name, attr in numeric_registry_outputs(component).items():
-        if name not in sql.outputs or name in entries:
-            continue
-        min_value = _long_min(sql, sql.output(name), static_view)
-        entries[name] = _output_entry(name, attr, min_value)
-
-    return sorted(entries.values(), key=lambda entry: entry["name"])
+def _component_attributes(reader: RecordReader, component: str) -> list[SourceEntry]:
+    """Every selectable attribute source for `component`, sorted by name."""
+    names = {
+        *reader.attribute_specs(component),
+        *reader.static_columns(component),
+        *reader.output_specs(component),
+    }
+    return [_attribute_entry(reader, component, name) for name in sorted(names)]
 
 
 def network_map_sources(record_path: Path) -> MapSourcesResponse:
@@ -350,12 +202,12 @@ def network_map_sources(record_path: Path) -> MapSourcesResponse:
     actually holds, each a sorted list of every static/input/output source
     that type carries.
     """
-    with record_sql(record_path) as sql:
-        solved = bool(sql.outputs & RESULT_OUTPUTS)
+    with open_record(record_path) as reader:
+        solved = reader.has_results
         attributes = {
-            component: _component_attributes(sql, component)
+            component: _component_attributes(reader, component)
             for component in MAP_COMPONENTS
-            if component in sql.components
+            if component in reader.components
         }
         return MapSourcesResponse(
             statistics={
@@ -386,66 +238,37 @@ def network_source_values(
 ) -> SourceValuesResponse:
     """One source's per-member (and, if time-varying, per-step) data.
 
-    `component` must be in `MAP_COMPONENTS` and held by the record
-    (`ComponentNotFoundError` otherwise, checked before `source` ever reaches
-    `resolve_source`), and `source` resolves through `resolve_source`
-    (`NotFoundError` otherwise). The member set is every member of the
-    static frame, sorted by name, with no active filter.
-
-    Window and step behave exactly like `network_map_frames`: `step` defaults
-    to `"all"` (the whole horizon, one bucket), a calendar or `"snapshot"`
-    step is coerced to `"snapshot"` off a non-timestamp axis, and
-    `start`/`end` window the snapshots inclusive/exclusive.
+    Raises `ComponentNotFoundError` for a component outside `MAP_COMPONENTS` or the
+    record, `AttributeNotFoundError` for an unknown `source`. Members are every member
+    of the static frame, sorted by name. Window and step behave as in
+    `network_map_frames`.
     """
-    with record_sql(record_path) as sql:
-        require_flat_record(sql)
-        if component not in MAP_COMPONENTS or component not in sql.components:
+    with open_record(record_path) as reader:
+        reader.require_flat()
+        if component not in MAP_COMPONENTS or component not in reader.components:
             msg = f"Component '{component}' not found"
             raise ComponentNotFoundError(msg)
 
-        resolved = resolve_source(sql, component, source)
-        member_names = members(sql, component)
-        rows = member_rows(sql, component, resolved, member_names)
-
-        is_datetime = sql.snapshot_is_timestamp
-        axis = time.axis(sql)
-        horizon = time.horizon(axis, is_datetime=is_datetime)
-        effective_step = time.effective_step(step, is_datetime=is_datetime)
-
-        if not resolved.time_varying:
-            values = static_values(sql, component, source, resolved, member_names, rows)
-            return SourceValuesResponse(
-                component=component,
-                source=source,
-                unit=resolved.unit,
-                dtype=resolved.dtype,
-                time_varying=False,
-                aggregation=None,
-                datetime=is_datetime,
-                step=effective_step,
-                horizon=horizon,
-                steps=None,
-                name=member_names,
-                values=[values],
-            )
-
-        window = Window(
-            is_datetime=is_datetime, step=effective_step, start=start, end=end
+        read = reader.attribute_values(
+            component, source, step=step, start=start, end=end
         )
-        steps_meta, step_values = time_varying_values(
-            sql, source, resolved, member_names, rows, window
-        )
+        resolved = read.resolved
+        horizon = reader.horizon()
         return SourceValuesResponse(
             component=component,
             source=source,
             unit=resolved.unit,
             dtype=resolved.dtype,
-            time_varying=True,
-            aggregation=source_aggregation(resolved.unit),
-            datetime=is_datetime,
-            step=effective_step,
-            horizon=horizon,
-            steps=steps_meta,
-            name=member_names,
-            values=step_values,
+            time_varying=resolved.time_varying,
+            aggregation=resolved.aggregation if resolved.time_varying else None,
+            datetime=reader.snapshot_is_timestamp,
+            step=reader.effective_step(step),
+            horizon=None if horizon is None else MapHorizon(**horizon),
+            steps=(
+                None
+                if read.steps is None
+                else MapFrameSteps(start=read.steps.start, weight=read.steps.weight)
+            ),
+            name=read.members,
+            values=read.values,
         )
