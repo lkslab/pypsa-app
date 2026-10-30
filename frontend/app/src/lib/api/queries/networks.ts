@@ -221,25 +221,6 @@ export function useMapGeo(projectId: string | undefined, path: string | undefine
 }
 
 /**
- * One bus carrier's capacity statistics for the map lens. Cached forever per
- * carrier, same rationale as useMapGeo: the record behind it never changes
- * shape mid-session.
- */
-export function useMapMetrics(projectId: string | undefined, path: string | undefined, carrier: string | undefined) {
-  return useQuery({
-    queryKey: keys.mapMetrics(projectId, path, carrier),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/networks/map/metrics", {
-          params: { path: { project_id: projectId! }, query: { path: path!, carrier: carrier || undefined } },
-        }),
-      ),
-    enabled: !!projectId && !!path,
-    staleTime: Infinity,
-  })
-}
-
-/**
  * The whole snapshot axis for the map lens' time strip, raw snapshots plus
  * the horizon, cached forever like useMapGeo - the axis itself never changes
  * shape mid-session.
@@ -259,53 +240,19 @@ export function useMapSnapshots(projectId: string | undefined, path: string | un
 }
 
 /** Inclusive start, exclusive end, in the record's own timestamp or position string form. */
-export interface FramesWindow {
+export interface TimeWindow {
   start: string
   end: string
 }
 
-/**
- * One bus carrier's time-varying energy balance and flow for the map lens, at
- * a step and window the caller picks. keepPreviousData keeps the last frame
- * set drawn while a finer step loads, so a range zoom never blanks the map.
- */
-export function useMapFrames(
-  projectId: string | undefined,
-  path: string | undefined,
-  carrier: string | undefined,
-  step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
-  window: FramesWindow | null,
-  enabled: boolean,
-) {
+/** The map source catalog for one network and bus carrier, cached forever like `useMapGeo`. */
+export function useMapSources(projectId: string | undefined, path: string | undefined, carrier: string | undefined) {
   return useQuery({
-    queryKey: keys.mapFrames(projectId, path, carrier, step, window),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/networks/map/frames", {
-          params: {
-            path: { project_id: projectId! },
-            query: { path: path!, carrier: carrier || undefined, step, start: window?.start, end: window?.end },
-          },
-        }),
-      ),
-    enabled: !!projectId && !!path && enabled,
-    staleTime: Infinity,
-    placeholderData: keepPreviousData,
-  })
-}
-
-/**
- * The map source catalog for one network: every statistic and column the
- * encoding editor can bind to. Cached forever, same rationale as useMapGeo:
- * the record behind it never changes shape mid-session.
- */
-export function useMapSources(projectId: string | undefined, path: string | undefined) {
-  return useQuery({
-    queryKey: keys.mapSources(projectId, path),
+    queryKey: keys.mapSources(projectId, path, carrier),
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/map/sources", {
-          params: { path: { project_id: projectId! }, query: { path: path! } },
+          params: { path: { project_id: projectId! }, query: { path: path!, carrier: carrier || undefined } },
         }),
       ),
     enabled: !!projectId && !!path,
@@ -313,43 +260,45 @@ export function useMapSources(projectId: string | undefined, path: string | unde
   })
 }
 
-/**
- * One source's values for one component, at a step and window the caller
- * picks. Cached forever like useMapFrames. `placeholderData` bridges a step
- * or window change (a scrub) with the last payload so it never blanks the
- * map mid-fetch, but scoped to the same network/component/source - a rebind
- * to a different column must not draw the old binding's numbers under the
- * new one while its own fetch is in flight (MapView's useLastDefined then
- * has nothing stale to paper over on a genuine rebind).
- */
+/** One source's values for a target at a step and window. `carrier` keys a statistic only, and `placeholderData` bridges only within the same network, target and source. */
 export function useMapValues(
   projectId: string | undefined,
   path: string | undefined,
-  component: string | undefined,
+  carrier: string | undefined,
+  target: "bus" | "branch",
   source: string | undefined,
   step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
-  window: FramesWindow | null,
+  window: TimeWindow | null,
   enabled: boolean,
 ) {
+  const statisticCarrier = source?.startsWith("s:") ? carrier || undefined : undefined
   return useQuery({
-    queryKey: keys.mapValues(projectId, path, component, source, step, window),
+    queryKey: keys.mapValues(projectId, path, statisticCarrier, target, source, step, window),
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/map/values", {
           params: {
             path: { project_id: projectId! },
-            query: { path: path!, component: component!, source: source!, step, start: window?.start, end: window?.end },
+            query: {
+              path: path!,
+              carrier: statisticCarrier,
+              target,
+              source: source!,
+              step,
+              start: window?.start,
+              end: window?.end,
+            },
           },
         }),
       ),
-    enabled: !!projectId && !!path && !!component && !!source && enabled,
+    enabled: !!projectId && !!path && !!source && enabled,
     staleTime: Infinity,
     placeholderData: (previousData, previousQuery) =>
       previousQuery &&
       previousQuery.queryKey[1] === projectId &&
       previousQuery.queryKey[2] === path &&
-      previousQuery.queryKey[4] === (component ?? "") &&
-      previousQuery.queryKey[5] === (source ?? "")
+      previousQuery.queryKey[5] === target &&
+      previousQuery.queryKey[6] === (source ?? "")
         ? previousData
         : undefined,
   })

@@ -10,7 +10,7 @@
 import type { QueryClient } from "@tanstack/react-query"
 import type { AdminSessionListParams } from "./admin"
 import type { AdminFeedbackListParams } from "./feedback"
-import type { ComponentParams, FramesWindow } from "./networks"
+import type { ComponentParams, TimeWindow } from "./networks"
 import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
 
@@ -38,44 +38,28 @@ export const keys = {
     "map-geo",
     carrier ?? "",
   ],
-  mapMetrics: (projectId: string | undefined, path: string | undefined, carrier: string | undefined) => [
-    ...keys.networkData(projectId, path),
-    "map-metrics",
-    carrier ?? "",
-  ],
-  mapFrames: (
-    projectId: string | undefined,
-    path: string | undefined,
-    carrier: string | undefined,
-    step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
-    window: FramesWindow | null,
-  ) => [
-    ...keys.networkData(projectId, path),
-    "map-frames",
-    carrier ?? "",
-    step ?? "",
-    window?.start ?? "",
-    window?.end ?? "",
-  ],
   mapSnapshots: (projectId: string | undefined, path: string | undefined) => [
     ...keys.networkData(projectId, path),
     "map-snapshots",
   ],
-  mapSources: (projectId: string | undefined, path: string | undefined) => [
+  mapSources: (projectId: string | undefined, path: string | undefined, carrier: string | undefined) => [
     ...keys.networkData(projectId, path),
     "map-sources",
+    carrier ?? "",
   ],
   mapValues: (
     projectId: string | undefined,
     path: string | undefined,
-    component: string | undefined,
+    carrier: string | undefined,
+    target: "bus" | "branch",
     source: string | undefined,
     step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
-    window: FramesWindow | null,
+    window: TimeWindow | null,
   ) => [
     ...keys.networkData(projectId, path),
     "map-values",
-    component ?? "",
+    carrier ?? "",
+    target,
     source ?? "",
     step ?? "",
     window?.start ?? "",

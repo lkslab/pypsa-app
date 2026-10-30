@@ -2416,222 +2416,8 @@
     "title": "LoginRequest",
     "type": "object"
    },
-   "MapBranchMetrics": {
-    "properties": {
-     "carrier": {
-      "items": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ]
-      },
-      "title": "Carrier",
-      "type": "array"
-     },
-     "component": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Component",
-      "type": "array"
-     },
-     "expanded_capacity": {
-      "anyOf": [
-       {
-        "items": {
-         "anyOf": [
-          {
-           "type": "number"
-          },
-          {
-           "type": "null"
-          }
-         ]
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Expanded Capacity"
-     },
-     "name": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Name",
-      "type": "array"
-     },
-     "nominal_capacity": {
-      "items": {
-       "anyOf": [
-        {
-         "type": "number"
-        },
-        {
-         "type": "null"
-        }
-       ]
-      },
-      "title": "Nominal Capacity",
-      "type": "array"
-     },
-     "optimal_capacity": {
-      "anyOf": [
-       {
-        "items": {
-         "anyOf": [
-          {
-           "type": "number"
-          },
-          {
-           "type": "null"
-          }
-         ]
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Optimal Capacity"
-     }
-    },
-    "required": [
-     "name",
-     "component",
-     "carrier",
-     "nominal_capacity",
-     "optimal_capacity",
-     "expanded_capacity"
-    ],
-    "title": "MapBranchMetrics",
-    "type": "object"
-   },
-   "MapBusMetrics": {
-    "properties": {
-     "bus": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Bus",
-      "type": "array"
-     },
-     "capex": {
-      "anyOf": [
-       {
-        "items": {
-         "anyOf": [
-          {
-           "type": "number"
-          },
-          {
-           "type": "null"
-          }
-         ]
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Capex"
-     },
-     "carrier": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Carrier",
-      "type": "array"
-     },
-     "expanded_capacity": {
-      "anyOf": [
-       {
-        "items": {
-         "anyOf": [
-          {
-           "type": "number"
-          },
-          {
-           "type": "null"
-          }
-         ]
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Expanded Capacity"
-     },
-     "installed_capacity": {
-      "items": {
-       "anyOf": [
-        {
-         "type": "number"
-        },
-        {
-         "type": "null"
-        }
-       ]
-      },
-      "title": "Installed Capacity",
-      "type": "array"
-     },
-     "optimal_capacity": {
-      "anyOf": [
-       {
-        "items": {
-         "anyOf": [
-          {
-           "type": "number"
-          },
-          {
-           "type": "null"
-          }
-         ]
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Optimal Capacity"
-     }
-    },
-    "required": [
-     "bus",
-     "carrier",
-     "installed_capacity",
-     "optimal_capacity",
-     "expanded_capacity",
-     "capex"
-    ],
-    "title": "MapBusMetrics",
-    "type": "object"
-   },
    "MapConversion": {
     "properties": {
-     "capacity": {
-      "anyOf": [
-       {
-        "type": "number"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Capacity"
-     },
      "carrier": {
       "anyOf": [
        {
@@ -2660,28 +2446,13 @@
      "name",
      "carrier",
      "from_carrier",
-     "to_carrier",
-     "capacity"
+     "to_carrier"
     ],
     "title": "MapConversion",
     "type": "object"
    },
    "MapEdges": {
     "properties": {
-     "capacity": {
-      "items": {
-       "anyOf": [
-        {
-         "type": "number"
-        },
-        {
-         "type": "null"
-        }
-       ]
-      },
-      "title": "Capacity",
-      "type": "array"
-     },
      "carrier": {
       "items": {
        "anyOf": [
@@ -2797,216 +2568,10 @@
      "y0",
      "x1",
      "y1",
-     "capacity",
      "length",
      "geometry"
     ],
     "title": "MapEdges",
-    "type": "object"
-   },
-   "MapFrameBranches": {
-    "properties": {
-     "carrier": {
-      "items": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ]
-      },
-      "title": "Carrier",
-      "type": "array"
-     },
-     "component": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Component",
-      "type": "array"
-     },
-     "flow": {
-      "items": {
-       "items": {
-        "anyOf": [
-         {
-          "type": "number"
-         },
-         {
-          "type": "null"
-         }
-        ]
-       },
-       "type": "array"
-      },
-      "title": "Flow",
-      "type": "array"
-     },
-     "name": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Name",
-      "type": "array"
-     }
-    },
-    "required": [
-     "name",
-     "component",
-     "carrier",
-     "flow"
-    ],
-    "title": "MapFrameBranches",
-    "type": "object"
-   },
-   "MapFrameBuses": {
-    "properties": {
-     "bus": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Bus",
-      "type": "array"
-     },
-     "carrier": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Carrier",
-      "type": "array"
-     },
-     "energy": {
-      "items": {
-       "items": {
-        "anyOf": [
-         {
-          "type": "number"
-         },
-         {
-          "type": "null"
-         }
-        ]
-       },
-       "type": "array"
-      },
-      "title": "Energy",
-      "type": "array"
-     }
-    },
-    "required": [
-     "bus",
-     "carrier",
-     "energy"
-    ],
-    "title": "MapFrameBuses",
-    "type": "object"
-   },
-   "MapFrameSteps": {
-    "properties": {
-     "start": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Start",
-      "type": "array"
-     },
-     "weight": {
-      "items": {
-       "type": "number"
-      },
-      "title": "Weight",
-      "type": "array"
-     }
-    },
-    "required": [
-     "start",
-     "weight"
-    ],
-    "title": "MapFrameSteps",
-    "type": "object"
-   },
-   "MapFramesResponse": {
-    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.map.frames.network_map_frames`.",
-    "properties": {
-     "branches": {
-      "$ref": "#/components/schemas/MapFrameBranches"
-     },
-     "buses": {
-      "$ref": "#/components/schemas/MapFrameBuses"
-     },
-     "carrier": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Carrier"
-     },
-     "datetime": {
-      "title": "Datetime",
-      "type": "boolean"
-     },
-     "has_results": {
-      "title": "Has Results",
-      "type": "boolean"
-     },
-     "horizon": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/MapHorizon"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "step": {
-      "enum": [
-       "all",
-       "M",
-       "W",
-       "D",
-       "snapshot"
-      ],
-      "title": "Step",
-      "type": "string"
-     },
-     "steps": {
-      "$ref": "#/components/schemas/MapFrameSteps"
-     },
-     "transmission_carriers": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Transmission Carriers",
-      "type": "array"
-     },
-     "units": {
-      "additionalProperties": {
-       "type": "string"
-      },
-      "title": "Units",
-      "type": "object"
-     }
-    },
-    "required": [
-     "carrier",
-     "has_results",
-     "datetime",
-     "step",
-     "units",
-     "horizon",
-     "transmission_carriers",
-     "steps",
-     "buses",
-     "branches"
-    ],
-    "title": "MapFramesResponse",
     "type": "object"
    },
    "MapGeoResponse": {
@@ -3166,56 +2731,6 @@
     "title": "MapLocations",
     "type": "object"
    },
-   "MapMetricsResponse": {
-    "description": "Capacity statistics for one bus carrier.\n\nSee `services.map.metrics.network_map_metrics`.",
-    "properties": {
-     "branches": {
-      "$ref": "#/components/schemas/MapBranchMetrics"
-     },
-     "buses": {
-      "$ref": "#/components/schemas/MapBusMetrics"
-     },
-     "carrier": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Carrier"
-     },
-     "has_results": {
-      "title": "Has Results",
-      "type": "boolean"
-     },
-     "transmission_carriers": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Transmission Carriers",
-      "type": "array"
-     },
-     "units": {
-      "additionalProperties": {
-       "type": "string"
-      },
-      "title": "Units",
-      "type": "object"
-     }
-    },
-    "required": [
-     "carrier",
-     "has_results",
-     "units",
-     "transmission_carriers",
-     "buses",
-     "branches"
-    ],
-    "title": "MapMetricsResponse",
-    "type": "object"
-   },
    "MapSnapshotsResponse": {
     "description": "The whole snapshot axis, raw values ascending, plus its horizon.",
     "properties": {
@@ -3278,6 +2793,30 @@
      "attributes"
     ],
     "title": "MapSourcesResponse",
+    "type": "object"
+   },
+   "MapSteps": {
+    "properties": {
+     "start": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Start",
+      "type": "array"
+     },
+     "weight": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Weight",
+      "type": "array"
+     }
+    },
+    "required": [
+     "start",
+     "weight"
+    ],
+    "title": "MapSteps",
     "type": "object"
    },
    "MapUnitGroup": {
@@ -6081,7 +5620,7 @@
     "type": "object"
    },
    "SourceEntry": {
-    "description": "One selectable map source, catalog metadata only - no values.\n\nSee `services.map.catalog.SourceEntry`.",
+    "description": "One selectable map source, catalog metadata only, no values.",
     "properties": {
      "aggregation": {
       "anyOf": [
@@ -6171,75 +5710,51 @@
     "type": "object"
    },
    "SourceValuesResponse": {
-    "description": "One source's actual per-member (and, if time-varying, per-step) data.\n\nSee `services.map.catalog.network_source_values`.",
+    "description": "One source's per-member (and, if time-varying, per-step) numbers.\n\nSee `services.map.values.network_source_values`. `values[k][j]` is step `k`,\nmember `j`, one row when `steps` is `None`.",
     "properties": {
-     "aggregation": {
+     "carrier": {
       "anyOf": [
        {
-        "enum": [
-         "sum",
-         "mean"
-        ],
-        "type": "string"
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
        },
        {
         "type": "null"
        }
       ],
-      "title": "Aggregation"
+      "title": "Carrier"
      },
      "component": {
-      "title": "Component",
-      "type": "string"
-     },
-     "datetime": {
-      "title": "Datetime",
-      "type": "boolean"
-     },
-     "dtype": {
-      "enum": [
-       "numeric",
-       "categorical"
-      ],
-      "title": "Dtype",
-      "type": "string"
-     },
-     "horizon": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/MapHorizon"
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
        },
        {
         "type": "null"
        }
-      ]
+      ],
+      "title": "Component"
      },
-     "name": {
+     "members": {
       "items": {
        "type": "string"
       },
-      "title": "Name",
+      "title": "Members",
       "type": "array"
      },
-     "source": {
-      "title": "Source",
-      "type": "string"
-     },
-     "step": {
-      "enum": [
-       "all",
-       "M",
-       "W",
-       "D",
-       "snapshot"
-      ],
-      "title": "Step",
-      "type": "string"
+     "signed": {
+      "title": "Signed",
+      "type": "boolean"
      },
      "steps": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/MapFrameSteps"
+        "$ref": "#/components/schemas/MapSteps"
        },
        {
         "type": "null"
@@ -6269,9 +5784,6 @@
           "type": "number"
          },
          {
-          "type": "string"
-         },
-         {
           "type": "null"
          }
         ]
@@ -6283,17 +5795,13 @@
      }
     },
     "required": [
-     "component",
-     "source",
      "unit",
-     "dtype",
+     "signed",
      "time_varying",
-     "aggregation",
-     "datetime",
-     "step",
-     "horizon",
+     "members",
+     "component",
+     "carrier",
      "steps",
-     "name",
      "values"
     ],
     "title": "SourceValuesResponse",
@@ -10773,209 +10281,6 @@
     ]
    }
   },
-  "/api/v1/projects/{project_id}/networks/map/frames": {
-   "get": {
-    "description": "One bus carrier's time-varying energy balance and flow, per step.\n\n`start`/`end` window the snapshots, inclusive/exclusive.",
-    "operationId": "get_network_map_frames_api_v1_projects__project_id__networks_map_frames_get",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "The network record's path inside the project's workdir",
-      "in": "query",
-      "name": "path",
-      "required": true,
-      "schema": {
-       "description": "The network record's path inside the project's workdir",
-       "title": "Path",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "carrier",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Carrier"
-      }
-     },
-     {
-      "in": "query",
-      "name": "step",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "enum": [
-          "all",
-          "M",
-          "W",
-          "D",
-          "snapshot"
-         ],
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Step"
-      }
-     },
-     {
-      "in": "query",
-      "name": "start",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "format": "date-time",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Start"
-      }
-     },
-     {
-      "in": "query",
-      "name": "end",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "format": "date-time",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "End"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MapFramesResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network Map Frames",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
-  "/api/v1/projects/{project_id}/networks/map/metrics": {
-   "get": {
-    "description": "One bus carrier's capacity statistics, read straight from the record.",
-    "operationId": "get_network_map_metrics_api_v1_projects__project_id__networks_map_metrics_get",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "The network record's path inside the project's workdir",
-      "in": "query",
-      "name": "path",
-      "required": true,
-      "schema": {
-       "description": "The network record's path inside the project's workdir",
-       "title": "Path",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "carrier",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Carrier"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MapMetricsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network Map Metrics",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
   "/api/v1/projects/{project_id}/networks/map/snapshots": {
    "get": {
     "description": "The whole snapshot axis, raw values ascending, plus its horizon.",
@@ -11035,7 +10340,7 @@
   },
   "/api/v1/projects/{project_id}/networks/map/sources": {
    "get": {
-    "description": "The map source catalog, read straight from the record.",
+    "description": "The map source catalog for one bus carrier, read straight from the record.",
     "operationId": "get_network_map_sources_api_v1_projects__project_id__networks_map_sources_get",
     "parameters": [
      {
@@ -11059,6 +10364,22 @@
        "description": "The network record's path inside the project's workdir",
        "title": "Path",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "carrier",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Carrier"
       }
      }
     ],
@@ -11092,7 +10413,7 @@
   },
   "/api/v1/projects/{project_id}/networks/map/values": {
    "get": {
-    "description": "One source's per-member (and, if time-varying, per-step) data.\n\n`start`/`end` window the snapshots, inclusive/exclusive.",
+    "description": "One source's per-member (and, if time-varying, per-step) numbers.\n\n`source` is `s:<statistic>` or `a:<Component>.<attribute>`. `start`/`end` window\nthe snapshots, inclusive/exclusive.",
     "operationId": "get_network_map_values_api_v1_projects__project_id__networks_map_values_get",
     "parameters": [
      {
@@ -11120,10 +10441,14 @@
      },
      {
       "in": "query",
-      "name": "component",
+      "name": "target",
       "required": true,
       "schema": {
-       "title": "Component",
+       "enum": [
+        "bus",
+        "branch"
+       ],
+       "title": "Target",
        "type": "string"
       }
      },
@@ -11134,6 +10459,22 @@
       "schema": {
        "title": "Source",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "carrier",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Carrier"
       }
      },
      {

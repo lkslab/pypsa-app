@@ -28,7 +28,6 @@ const geo: MapGeoResponse = {
     y0: [0],
     x1: [10],
     y1: [0],
-    capacity: [5],
     length: [10],
     geometry: [null],
   },

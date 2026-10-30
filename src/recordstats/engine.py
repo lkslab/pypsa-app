@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Literal
 import pandas as pd
 
 from recordstats import capacity, costs, market, operation
-from recordstats.assets import Computation, prepare
+from recordstats.assets import Computation, _create_buses, prepare
 from recordstats.cache import open_record
 from recordstats.query import COMPONENTS, StatisticsFrame, StatisticsQuery
 
@@ -208,6 +208,22 @@ def _finish(
         frame=frame,
         unit=unit,
         dimensions=tuple(c for c in frame.columns if c != "value"),
+    )
+
+
+def metric_unit(query: StatisticsQuery, reader: RecordReader) -> str | None:
+    """The unit `query` would report over `reader`, without computing the frame."""
+    spec = _spec_of(query)
+    # Unit callables read only the query and `stat_buses`, so no `stat_ports`.
+    _create_buses(reader)
+    return spec.unit(
+        Computation(
+            reader,
+            _with_at_port(query, spec),
+            spec.components(query),
+            None,
+            frozenset(),
+        )
     )
 
 

@@ -5,9 +5,8 @@
  * otherwise. Pure module, no side effects.
  */
 
-import type { MapFramesResponse, MapFrameSteps, MapSnapshotsResponse, SourceValuesResponse } from "@/lib/api/client"
-import type { FramesWindow } from "@/lib/api/queries/networks"
-import type { BranchTable, BusTable } from "./model"
+import type { MapSteps, MapSnapshotsResponse, SourceValuesResponse } from "@/lib/api/client"
+import type { TimeWindow } from "@/lib/api/queries/networks"
 
 export type Step = "all" | "M" | "W" | "D" | "snapshot"
 
@@ -160,10 +159,10 @@ export function formatSelection(sel: TimeSelection, axis: Axis): string {
   return axis.datetime ? `${sel.step}/${new Date(start).toISOString()}` : `${sel.step}/${start}`
 }
 
-/** The map/frames and map/values request for a selection. */
+/** The map/values request for a selection. */
 export interface TimeRequest {
   step: Step
-  window: FramesWindow | null
+  window: TimeWindow | null
 }
 
 /**
@@ -188,7 +187,7 @@ export function requestFor(sel: TimeSelection, axis: Axis): TimeRequest {
 }
 
 /** The frame index whose `steps.start[k]` equals `start`, or null when none does. */
-export function frameIndex(steps: MapFrameSteps, start: number, datetime: boolean): number | null {
+export function frameIndex(steps: MapSteps, start: number, datetime: boolean): number | null {
   for (let k = 0; k < steps.start.length; k++) {
     const value = datetime ? epochOf(steps.start[k]!) : Number(steps.start[k])
     if (value === start) return k
@@ -196,24 +195,9 @@ export function frameIndex(steps: MapFrameSteps, start: number, datetime: boolea
   return null
 }
 
-/** Bus and branch tables for one frame index, columns picked untouched (no aggregation). */
-export function frameTables(frames: MapFramesResponse, k: number): { buses: BusTable; branches: BranchTable } {
-  const { buses, branches } = frames
-  return {
-    buses: { bus: buses.bus, carrier: buses.carrier, value: buses.energy[k]! },
-    branches: { component: branches.component, name: branches.name, value: branches.flow[k]! },
-  }
-}
-
-/** A values-payload cell coerced to a number - a string cell (never expected, pickers are numeric-only) is treated as null defensively. */
-function numericCell(cell: number | string | null): number | null {
-  return typeof cell === "number" ? cell : null
-}
-
-/** One value per member of `values.name`, for one frame index - row 0 for a non-time-varying payload (`steps: null`), ignoring `k`. */
+/** One value per member at frame `k`, row 0 for a payload with `steps: null`. */
 export function frameValues(values: SourceValuesResponse, k: number): (number | null)[] {
-  const row = values.steps === null ? values.values[0]! : values.values[k]!
-  return row.map(numericCell)
+  return values.steps === null ? values.values[0]! : values.values[k]!
 }
 
 export type TickLayout = { kind: "band" } | { kind: "ticks"; x: number[] }

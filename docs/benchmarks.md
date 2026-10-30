@@ -23,6 +23,9 @@ the maximum.
 | `open.miss.*` | `open_record(path)` entered and left with the record cache cleared before each call: a cold open that builds `RecordViews` and closes it again |
 | `open.hit.*` | the same on a warm cache: a cursor off the shared views |
 | `open.first_views.*` | a cold `open_record` plus a count over the first static view and the first output view, the first work any statistic does (it builds those views lazily) |
+| `map.geo.*` | `network_map(path, None)`: the geo response of a warm record |
+| `map.values.static.*` | `network_source_values` for `s:optimal_capacity` on the `bus` target, no step |
+| `map.values.stepped.*` | the same for `s:energy_balance` with `step="W"` |
 | `render.<case>.*` | one `render_cached` miss per `BENCH_CASES` entry (`tests/benchmarks/chart_cases.py`: every chart source and form but the attribute heatmap), chart LRU cleared before each call |
 | `multi.statistics_bar.<k>.*` | the `statistics_bar` render over k networks (k = 1, 2, 4, 8), LRU cleared each call |
 | `multi.facet_network.<k>.*` | the same query as a `stacked_bar` with `facet="network"` over k networks (k = 2, 4, 8; one network has nothing to facet by), LRU cleared each call; same budget as `multi.statistics_bar.<k>.*`, being the same compute plus a compiler pass |
@@ -200,6 +203,28 @@ shared views, three orders of magnitude cheaper than the 147 ms the old warm
 view entry cost. The first static and output view queries still cost
 about 0.18 s at scale on a cold record, now paid once per cached record and not
 once per open.
+
+## 3c. Map cases
+
+The map services on a warm record (`tests/benchmarks/test_map.py`, 20 calls each,
+the record cache warmed by the untimed warmup call). Two runs, the higher p95
+sets the budget; the p50 and p95 below are from the second run (the first gave
+0.2006/0.2074, 0.0491/0.0511, 22.2/27.4 s and 0.0699/0.0859 for the cases that
+differ most).
+
+| case | p50 | p95 | budget |
+|---|---:|---:|---:|
+| `map.geo.scale` | 203 ms | 212 ms | 0.64 s |
+| `map.geo.small` | 79 ms | 82 ms | 0.25 s |
+| `map.values.static.scale` | 114 ms | 130 ms | 0.39 s |
+| `map.values.static.small` | 49 ms | 51 ms | 0.16 s |
+| `map.values.stepped.scale` | 22.4 s | 29.2 s | 88 s |
+| `map.values.stepped.small` | 68 ms | 86 ms | 0.26 s |
+
+A static read is one statistics call and costs a fraction of a second at scale.
+The stepped read at scale pays for a weekly energy balance over 8760 hourly
+steps and every bus, which costs two orders of magnitude more; its budget
+follows the rule and records that cost, it does not endorse it.
 
 ## 4. Budget rule
 

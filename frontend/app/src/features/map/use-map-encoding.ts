@@ -23,19 +23,6 @@ import {
   type SourceRef,
 } from "./encoding"
 
-/** The `{ component, name }` a channel's resolution points at when it's an active attribute source - null for a statistic, or any non-active resolution. */
-export function attributeRefOf(res: ChannelResolution): { component: string; name: string } | null {
-  if (res.state !== "active" || res.ref.kind !== "attribute") return null
-  return { component: res.ref.component, name: res.ref.name }
-}
-
-/** An active attribute's own time-varying flag, distinct from the statistic
- * check below - drives whether that channel's values query keys off the
- * shared step/window at all or stays on one static cache entry. */
-export function attributeTimeVarying(res: ChannelResolution): boolean {
-  return res.state === "active" && res.ref.kind === "attribute" && res.entry.time_varying
-}
-
 export interface MapEncoding {
   resolutions: Record<Channel, ChannelResolution>
   pie: boolean
@@ -47,8 +34,7 @@ export interface MapEncoding {
   busColormap: Colormap
   branchColormap: Colormap
   timeVarying: boolean
-  framesEnabled: boolean
-  /** The catalog lists `flow`, i.e. the network is solved. */
+  /** The catalog lists `transmission`, i.e. the network is solved. */
   flowAvailable: boolean
   flowOn: boolean
   onChannel(channel: PickerChannel, ref: SourceRef | null): void
@@ -112,21 +98,6 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEnco
   const mono = resolutions.size.state === "active" && !grouped
   const splitActive = split && splitApplicable(resolutions.size)
 
-  // The frames endpoint serves the only two time-varying statistics this
-  // phase exposes, energy_balance (bus) and flow (branch). The values
-  // endpoint serves attribute sources only (phase 1 contract), so an active
-  // attribute never drives the frames request.
-  const statisticTimeVarying = (res: ChannelResolution): boolean =>
-    res.state === "active" && res.ref.kind === "statistic" && res.entry.time_varying
-  // The catalog lists a time-varying statistic only on a solved network, so
-  // an active one implies results.
-  const framesEnabled =
-    statisticTimeVarying(resolutions.size) ||
-    statisticTimeVarying(resolutions.buscolor) ||
-    statisticTimeVarying(resolutions.width) ||
-    statisticTimeVarying(resolutions.branchcolor) ||
-    statisticTimeVarying(resolutions.flow)
-
   // The time strip mounts whenever any channel's active resolution is time-varying.
   const allResolutions = [resolutions.size, resolutions.buscolor, resolutions.width, resolutions.branchcolor, resolutions.flow]
   const timeVarying = anyTimeVarying(allResolutions)
@@ -142,7 +113,6 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEnco
     busColormap,
     branchColormap,
     timeVarying,
-    framesEnabled,
     flowAvailable,
     flowOn,
     onChannel,

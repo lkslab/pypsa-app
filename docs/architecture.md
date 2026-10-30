@@ -407,11 +407,11 @@ The model connection and the curated catalogue, off the turn hot path.
 
 The map lens: what is lens-specific and nothing shared.
 
+- `carriers.py`: The bus carrier a map request resolves to and its transmission carriers.
 - `catalog.py`: The map lens' source catalog, the attributes a component type can be drawn by.
-- `frames.py`: The map lens' time-varying metrics, energy balance per bus and flow per branch.
 - `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
-- `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
 - `snapshots.py`: The whole snapshot axis the map's time strip scrubs over.
+- `values.py`: One map source's numbers: a statistic (`s:<metric>`) or an attribute.
 
 ### src/pypsa_app/backend/services/networks
 

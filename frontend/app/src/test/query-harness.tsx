@@ -9,9 +9,7 @@ import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { vi } from "vitest"
 import type {
-  MapFramesResponse,
   MapGeoResponse,
-  MapMetricsResponse,
   MapSourcesResponse,
   SourceValuesResponse,
 } from "@/lib/api/client"
@@ -81,91 +79,26 @@ export const EMPTY_MAP_GEO: MapGeoResponse = {
     y0: [],
     x1: [],
     y1: [],
-    capacity: [],
     length: [],
     geometry: [],
   },
 }
 
-/**
- * A map metrics response with nothing to draw, the unsolved-network shape:
- * has_results false, results-only arrays null. Route it at
- * `/api/v1/projects/{id}/networks/map/metrics` alongside EMPTY_MAP_GEO.
- */
-export const EMPTY_MAP_METRICS: MapMetricsResponse = {
-  carrier: null,
-  has_results: false,
-  transmission_carriers: [],
-  units: {
-    installed_capacity: "MW",
-    optimal_capacity: "MW",
-    expanded_capacity: "MW",
-    capex: "currency",
-    nominal_capacity: "MW",
-  },
-  buses: {
-    bus: [],
-    carrier: [],
-    installed_capacity: [],
-    optimal_capacity: null,
-    expanded_capacity: null,
-    capex: null,
-  },
-  branches: {
-    component: [],
-    name: [],
-    carrier: [],
-    nominal_capacity: [],
-    optimal_capacity: null,
-    expanded_capacity: null,
-  },
-}
-
-/**
- * A map frames response with nothing to draw, the unsolved-network shape:
- * has_results false, steps/buses/branches empty. Route it at
- * `/api/v1/projects/{id}/networks/map/frames` alongside EMPTY_MAP_GEO and EMPTY_MAP_METRICS.
- */
-export const EMPTY_MAP_FRAMES: MapFramesResponse = {
-  carrier: null,
-  has_results: false,
-  datetime: true,
-  step: "W",
-  horizon: null,
-  units: { energy_balance: "MWh", flow: "MW" },
-  transmission_carriers: [],
-  steps: { start: [], weight: [] },
-  buses: { bus: [], carrier: [], energy: [] },
-  branches: { name: [], component: [], carrier: [], flow: [] },
-}
-
-/**
- * A map source catalog with nothing to bind to, for tests that mount the
- * encoding editor without exercising its source pickers. Route it at
- * `/api/v1/projects/{id}/networks/map/sources` alongside the other EMPTY_MAP_* bodies.
- */
+/** A map source catalog with nothing to bind to, routed at `/api/v1/projects/{id}/networks/map/sources`. */
 export const EMPTY_MAP_SOURCES: MapSourcesResponse = {
   statistics: {},
   attributes: {},
 }
 
-/**
- * A single-row source values response, the static (non-time-varying) shape:
- * one member, no time axis. Route it at `/api/v1/projects/{id}/networks/map/values`
- * alongside EMPTY_MAP_SOURCES.
- */
+/** A static source values response, one member and no time axis, routed at `/api/v1/projects/{id}/networks/map/values`. */
 export const EMPTY_SOURCE_VALUES: SourceValuesResponse = {
-  aggregation: null,
-  component: "Generator",
-  datetime: false,
-  dtype: "numeric",
-  horizon: null,
-  name: [],
-  source: "",
-  step: "snapshot",
-  steps: null,
-  time_varying: false,
   unit: null,
+  signed: false,
+  time_varying: false,
+  members: [],
+  component: null,
+  carrier: null,
+  steps: null,
   values: [[]],
 }
 

@@ -1,16 +1,14 @@
 import { describe, expect, it } from "vitest"
-import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
+import type { MapGeoResponse, SourceValuesResponse } from "@/lib/api/client"
 import {
   aggregate,
   branchValues,
   breakdown,
   busColorValues,
-  busGlyphs,
   formatValue,
   glyphCarriers,
   glyphSize,
-  metricsBranchTable,
-  metricsBusTable,
+  type BusTable,
   valuesBranchTable,
   valuesBusTable,
 } from "./model"
@@ -40,7 +38,6 @@ const geo: MapGeoResponse = {
     y0: [0],
     x1: [10],
     y1: [0],
-    capacity: [5],
     length: [10],
     geometry: [null],
   },
@@ -48,177 +45,73 @@ const geo: MapGeoResponse = {
 
 /**
  * Bus A carries a positive wind wedge, a positive solar wedge and a negative
- * H2 value. Bus C has no location row, so its metrics row is unjoined.
- * Branch L_AB has an optimal_capacity row, and there is no row at all for a
- * second, absent edge, covering the no-match branch case separately.
+ * H2 value. Bus C has no location row, so its values row is unjoined.
+ * Branch L_AB has one value, and there is no row at all for a second,
+ * absent edge, covering the no-match branch case separately.
  */
-const metrics: MapMetricsResponse = {
-  carrier: null,
-  has_results: true,
-  transmission_carriers: [],
-  units: {
-    installed_capacity: "MW",
-    optimal_capacity: "MW",
-    expanded_capacity: "MW",
-    capex: "currency",
-    nominal_capacity: "MW",
-  },
-  buses: {
-    bus: ["A", "A", "A", "C"],
-    carrier: ["wind", "solar", "H2", "wind"],
-    installed_capacity: [100, 50, -20, 999],
-    optimal_capacity: [100, 50, -20, 999],
-    expanded_capacity: [10, 5, -2, 99],
-    capex: null,
-  },
-  branches: {
-    component: ["Line"],
-    name: ["L_AB"],
-    carrier: [null],
-    nominal_capacity: [5],
-    optimal_capacity: [7],
-    expanded_capacity: null,
-  },
+const busValues: SourceValuesResponse = {
+  unit: "MW",
+  signed: true,
+  time_varying: false,
+  members: ["A", "A", "A", "C"],
+  component: null,
+  carrier: ["wind", "solar", "H2", "wind"],
+  steps: null,
+  values: [[100, 50, -20, 999]],
 }
 
-describe("metricsBusTable", () => {
-  it("joins the bus/carrier columns with the requested metric's values", () => {
-    const table = metricsBusTable(metrics, "optimal_capacity")
-    expect(table).toEqual({
-      bus: metrics.buses.bus,
-      carrier: metrics.buses.carrier,
-      value: metrics.buses.optimal_capacity,
+const branchValuesPayload: SourceValuesResponse = {
+  unit: "MW",
+  signed: false,
+  time_varying: false,
+  members: ["L_AB"],
+  component: ["Line"],
+  carrier: null,
+  steps: null,
+  values: [[7]],
+}
+
+/** A bus table over `busValues` with the given value row. */
+function busTableOf(row: (number | null)[] = busValues.values[0]!): BusTable {
+  return valuesBusTable({ ...busValues, values: [row] }, 0, "AC")
+}
+
+describe("valuesBusTable", () => {
+  it("joins members, the carrier column and the requested step's row", () => {
+    expect(valuesBusTable(busValues, 0, "AC")).toEqual({
+      bus: busValues.members,
+      carrier: busValues.carrier,
+      value: busValues.values[0],
     })
   })
 
-  it("throws for a missing column instead of silently drawing all-dot glyphs (a contract violation, not the unsolved case, which resolveMetrics substitutes away before this is ever called)", () => {
-    const missingColumn: MapMetricsResponse = { ...metrics, buses: { ...metrics.buses, capex: null } }
-    expect(() => metricsBusTable(missingColumn, "capex")).toThrow()
+  it("stamps the fallback carrier on every row when the payload has no carrier column", () => {
+    const table = valuesBusTable({ ...busValues, carrier: null }, 0, "AC")
+    expect(table.carrier).toEqual(["AC", "AC", "AC", "AC"])
   })
 
-  it("throws for a name absent from the payload and for an id column, never returning an id column as values", () => {
-    expect(() => metricsBusTable(metrics, "no_such_metric")).toThrow()
-    expect(() => metricsBusTable(metrics, "carrier")).toThrow()
+  it("reads the row of a time-varying payload at step k", () => {
+    const varying: SourceValuesResponse = {
+      ...busValues,
+      time_varying: true,
+      steps: { start: ["a", "b"], weight: [1, 1] },
+      values: [[1, 2, 3, 4], [5, 6, 7, 8]],
+    }
+    expect(valuesBusTable(varying, 1, "AC").value).toEqual([5, 6, 7, 8])
   })
 })
 
-describe("metricsBranchTable", () => {
-  it("joins the component/name columns with the requested metric's values", () => {
-    const table = metricsBranchTable(metrics, "optimal_capacity")
-    expect(table).toEqual({
-      component: metrics.branches.component,
-      name: metrics.branches.name,
-      value: metrics.branches.optimal_capacity,
+describe("valuesBranchTable", () => {
+  it("joins the component column, members and the row", () => {
+    expect(valuesBranchTable(branchValuesPayload, 0)).toEqual({
+      component: ["Line"],
+      name: ["L_AB"],
+      value: [7],
     })
   })
 
-  it("throws for a missing column instead of silently returning all-null", () => {
-    const missingColumn: MapMetricsResponse = { ...metrics, branches: { ...metrics.branches, expanded_capacity: null } }
-    expect(() => metricsBranchTable(missingColumn, "expanded_capacity")).toThrow()
-  })
-
-  it("throws for a name absent from the payload and for an id column, never returning an id column as values", () => {
-    expect(() => metricsBranchTable(metrics, "no_such_metric")).toThrow()
-    expect(() => metricsBranchTable(metrics, "component")).toThrow()
-  })
-})
-
-describe("busGlyphs", () => {
-  const table = metricsBusTable(metrics, "optimal_capacity")
-
-  it("returns one glyph per geo location, in payload order", () => {
-    const glyphs = busGlyphs(geo, table, new Set(), { split: false, grouped: true })
-    expect(glyphs.map((g) => g.location)).toEqual(["A", "B"])
-  })
-
-  it("drops a metrics bus with no matching location row", () => {
-    const glyphs = busGlyphs(geo, table, new Set(), { split: false, grouped: true })
-    // Bus C's row (wind, 999) never reaches A or B, and no glyph is created for it.
-    const busA = glyphs.find((g) => g.bus === "A")
-    expect(busA?.wedges.some((w) => w.value === 999)).toBe(false)
-    expect(glyphs.some((g) => g.bus === "C")).toBe(false)
-  })
-
-  it("joins a negative row into wedges by its absolute value when unsplit, never dropping it", () => {
-    const glyphs = busGlyphs(geo, table, new Set(), { split: false, grouped: true })
-    const busA = glyphs.find((g) => g.bus === "A")
-    expect(busA?.wedges).toEqual([
-      { carrier: "wind", value: 100 },
-      { carrier: "solar", value: 50 },
-      { carrier: "H2", value: 20 }, // -20 joins as |value|, per the never-drop rule
-    ])
-    expect(busA?.total).toBe(170)
-    expect(busA?.negTotal).toBe(0)
-    expect(busA?.negWedges).toEqual([])
-  })
-
-  it("puts a negative row in negWedges with its absolute value when split", () => {
-    const glyphs = busGlyphs(geo, table, new Set(), { split: true, grouped: true })
-    const busA = glyphs.find((g) => g.bus === "A")
-    expect(busA?.wedges).toEqual([
-      { carrier: "wind", value: 100 },
-      { carrier: "solar", value: 50 },
-    ])
-    expect(busA?.negWedges).toEqual([{ carrier: "H2", value: 20 }])
-    expect(busA?.negTotal).toBe(20)
-  })
-
-  it("drops a hidden carrier from both halves when split", () => {
-    const glyphs = busGlyphs(geo, table, new Set(["solar", "H2"]), { split: true, grouped: true })
-    const busA = glyphs.find((g) => g.bus === "A")
-    expect(busA?.wedges).toEqual([{ carrier: "wind", value: 100 }])
-    expect(busA?.total).toBe(100)
-    expect(busA?.negWedges).toEqual([])
-    expect(busA?.negTotal).toBe(0)
-  })
-
-  it("drops a hidden carrier from wedges and the total when unsplit", () => {
-    const glyphs = busGlyphs(geo, table, new Set(["solar", "H2"]), { split: false, grouped: true })
-    const busA = glyphs.find((g) => g.bus === "A")
-    expect(busA?.wedges).toEqual([{ carrier: "wind", value: 100 }])
-    expect(busA?.total).toBe(100)
-  })
-
-  it("treats a null cell as 0", () => {
-    const nulled = metricsBusTable(
-      { ...metrics, buses: { ...metrics.buses, optimal_capacity: [null, 50, -20, 999] } },
-      "optimal_capacity",
-    )
-    const glyphs = busGlyphs(geo, nulled, new Set(), { split: true, grouped: true })
-    const busA = glyphs.find((g) => g.bus === "A")
-    expect(busA?.wedges).toEqual([{ carrier: "solar", value: 50 }])
-  })
-
-  it("resolves to empty glyphs when table is undefined", () => {
-    const glyphs = busGlyphs(geo, undefined, new Set(), { split: false, grouped: true })
-    expect(glyphs).toEqual([
-      { index: 0, location: "A", bus: "A", x: 0, y: 0, total: 0, wedges: [], negTotal: 0, negWedges: [] },
-      { index: 1, location: "B", bus: "B", x: 10, y: 0, total: 0, wedges: [], negTotal: 0, negWedges: [] },
-    ])
-  })
-
-  it("collapses two carriers into one totalling wedge when grouped is false", () => {
-    const glyphs = busGlyphs(geo, table, new Set(), { split: true, grouped: false })
-    const busA = glyphs.find((g) => g.bus === "A")
-    // positives 100 (wind) + 50 (solar) collapse into a single "" wedge
-    expect(busA?.wedges).toEqual([{ carrier: "", value: 150 }])
-    expect(busA?.total).toBe(150)
-  })
-
-  it("collapses negatives into a single negWedge when grouped is false and split", () => {
-    const glyphs = busGlyphs(geo, table, new Set(), { split: true, grouped: false })
-    const busA = glyphs.find((g) => g.bus === "A")
-    expect(busA?.negWedges).toEqual([{ carrier: "", value: 20 }])
-    expect(busA?.negTotal).toBe(20)
-  })
-
-  it("folds the collapsed negative into the single positive wedge when grouped is false and unsplit", () => {
-    const glyphs = busGlyphs(geo, table, new Set(), { split: false, grouped: false })
-    const busA = glyphs.find((g) => g.bus === "A")
-    expect(busA?.wedges).toEqual([{ carrier: "", value: 170 }]) // 100 + 50 + |-20|
-    expect(busA?.total).toBe(170)
-    expect(busA?.negWedges).toEqual([])
-    expect(busA?.negTotal).toBe(0)
+  it("throws for a null component, a bus payload on a branch channel being a contract violation", () => {
+    expect(() => valuesBranchTable(busValues, 0)).toThrow()
   })
 })
 
@@ -231,7 +124,7 @@ describe("glyphSize", () => {
 })
 
 describe("branchValues", () => {
-  const table = metricsBranchTable(metrics, "optimal_capacity")
+  const table = valuesBranchTable(branchValuesPayload, 0)
 
   it("aligns with geo.edges and gives an unmatched edge null", () => {
     const geoWithExtraEdge: MapGeoResponse = {
@@ -247,7 +140,6 @@ describe("branchValues", () => {
         y0: [0, 0],
         x1: [10, 10],
         y1: [0, 0],
-        capacity: [5, null],
         length: [10, 10],
         geometry: [null, null],
       },
@@ -261,7 +153,7 @@ describe("branchValues", () => {
 })
 
 describe("busColorValues", () => {
-  const table = metricsBusTable(metrics, "optimal_capacity")
+  const table = busTableOf()
 
   it("sums the signed value of every row for a bus, aligned with geo.locations, null for a bus with no row", () => {
     // A: 100 (wind) + 50 (solar) - 20 (H2) = 130. B has no row at all -> null. C's row never reaches a location.
@@ -269,10 +161,7 @@ describe("busColorValues", () => {
   })
 
   it("treats a null cell as 0 but still counts the bus as having a row", () => {
-    const nulled = metricsBusTable(
-      { ...metrics, buses: { ...metrics.buses, optimal_capacity: [null, 50, -20, 999] } },
-      "optimal_capacity",
-    )
+    const nulled = busTableOf([null, 50, -20, 999])
     expect(busColorValues(geo, nulled)).toEqual([30, null])
   })
 
@@ -283,7 +172,7 @@ describe("busColorValues", () => {
 
 describe("glyphCarriers", () => {
   it("lists distinct carriers with a nonzero value, payload order, including a carrier that is only negative", () => {
-    const table = metricsBusTable(metrics, "optimal_capacity")
+    const table = busTableOf()
     expect(glyphCarriers(table)).toEqual(["wind", "solar", "H2"])
   })
 
@@ -293,7 +182,7 @@ describe("glyphCarriers", () => {
 })
 
 describe("breakdown", () => {
-  const table = metricsBusTable(metrics, "optimal_capacity")
+  const table = busTableOf()
 
   it("keeps negative values signed and sorts by |value| descending", () => {
     expect(breakdown(table, "A")).toEqual([
@@ -312,19 +201,10 @@ describe("breakdown", () => {
 
 describe("aggregate", () => {
   it("sums per carrier across the given buses and counts them", () => {
-    const other = metricsBusTable(
-      {
-        ...metrics,
-        buses: {
-          bus: ["A", "A", "B"],
-          carrier: ["wind", "solar", "wind"],
-          installed_capacity: [100, 50, 30],
-          optimal_capacity: [100, 50, 30],
-          expanded_capacity: [10, 5, 3],
-          capex: null,
-        },
-      },
-      "optimal_capacity",
+    const other = valuesBusTable(
+      { ...busValues, members: ["A", "A", "B"], carrier: ["wind", "solar", "wind"], values: [[100, 50, 30]] },
+      0,
+      "AC",
     )
     const result = aggregate(other, ["A", "B"])
     expect(result.count).toBe(2)
@@ -334,28 +214,6 @@ describe("aggregate", () => {
         { carrier: "solar", value: 50 },
       ]),
     )
-  })
-})
-
-describe("valuesBusTable", () => {
-  it("aligns bus/carrier/value by index, stamping every row with the resolved carrier", () => {
-    const table = valuesBusTable(["A", "B", "C"], [1, null, 3], "AC")
-    expect(table).toEqual({
-      bus: ["A", "B", "C"],
-      carrier: ["AC", "AC", "AC"],
-      value: [1, null, 3],
-    })
-  })
-})
-
-describe("valuesBranchTable", () => {
-  it("aligns component/name/value by index, stamping every row with the given component", () => {
-    const table = valuesBranchTable("Line", ["L1", "L2"], [5, null])
-    expect(table).toEqual({
-      component: ["Line", "Line"],
-      name: ["L1", "L2"],
-      value: [5, null],
-    })
   })
 })
 

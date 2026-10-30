@@ -203,3 +203,48 @@ def test_metric_facts(metric: str) -> None:
     assert spec.additive is (metric not in _NON_ADDITIVE)
     assert spec.requires_results is (metric not in _NO_RESULTS)
     assert spec.signed is (metric in _SIGNED)
+
+
+@pytest.mark.parametrize(
+    ("metric", "filters"),
+    [
+        ("installed_capacity", {}),
+        ("energy_balance", {"bus_carrier": "AC"}),
+        ("transmission", {}),
+    ],
+)
+def test_statistics_unit_equals_the_frame_unit(
+    stats_fixtures: FixtureStore, metric: str, filters: dict[str, Any]
+) -> None:
+    f = stats_fixtures.get("ac_dc_meshed")
+    reader = stats_fixtures.reader(f.members[0])
+    query = StatisticsQuery(metric=metric, networks=f.networks, filters=filters)
+    assert reader.statistics_unit(query) == reader.statistics(query).unit
+
+
+def test_statistics_unit_builds_no_ports(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f = stats_fixtures.get("ac_dc_meshed")
+    reader = stats_fixtures.reader(f.members[0])
+    calls: list[object] = []
+    monkeypatch.setattr(
+        "recordstats.assets.prepare", lambda *a, **k: calls.append((a, k))
+    )
+    query = StatisticsQuery(metric="installed_capacity", networks=f.networks)
+    reader.statistics_unit(query)
+    assert calls == []
+
+
+def test_statistics_unit_refuses_an_absent_bus_carrier(
+    stats_fixtures: FixtureStore,
+) -> None:
+    f = stats_fixtures.get("ac_dc_meshed")
+    reader = stats_fixtures.reader(f.members[0])
+    query = StatisticsQuery(
+        metric="energy_balance",
+        networks=f.networks,
+        filters={"bus_carrier": "nope"},
+    )
+    with pytest.raises(StatisticsQueryError):
+        reader.statistics_unit(query)

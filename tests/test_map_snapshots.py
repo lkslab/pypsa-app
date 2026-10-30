@@ -1,7 +1,7 @@
 """The map snapshots endpoint, the raw axis plus its timestamp flag.
 
-Asserted through HTTP, in the style of `tests/test_map_frames.py`, sharing its
-`write_record_network` and `dispatch_network` helpers via `tests/helpers/networks.py`.
+Asserted through HTTP, on the `write_record_network` and `dispatch_network` helpers
+of `tests/helpers/networks.py`.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
+from recordstats import open_record
 from tests.helpers.networks import (
     RecordedNetwork,
     dispatch_network,
@@ -48,11 +49,6 @@ class SnapshotsClient:
         assert res.status_code == 200, res.text
         return res.json()
 
-    def frames(self, **params: Any) -> dict[str, Any]:
-        res = self.record.get(self.client, "map/frames", **params)
-        assert res.status_code == 200, res.text
-        return res.json()
-
 
 @dataclass(frozen=True)
 class Dispatched:
@@ -78,11 +74,12 @@ def test_a_timestamp_axis_reports_datetime_and_every_snapshot(
     assert body["snapshots"] == [ts.isoformat() for ts in dispatched.network.snapshots]
 
 
-def test_the_horizon_matches_the_frames_endpoint(dispatched: Dispatched) -> None:
+def test_the_horizon_matches_the_readers(dispatched: Dispatched) -> None:
     body = dispatched.solved.fetch()
-    frames_body = dispatched.solved.frames(carrier="AC")
+    with open_record(dispatched.solved.record.record_dir) as reader:
+        horizon = reader.horizon()
 
-    assert body["horizon"] == frames_body["horizon"]
+    assert body["horizon"] == horizon
 
 
 def test_an_integer_snapshot_axis_is_not_datetime_and_horizon_spans_its_values(

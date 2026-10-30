@@ -142,9 +142,10 @@ Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because 
   a dynamic `import()` (dialogs/confirms opened from `AppDialogs.tsx`, `WorkspaceShell`, lazy tab
   panels) stays off the barrel — re-exporting it statically would pull it into the main bundle
   and undo the code split. `features/tables` renders a network tab's component tables. `features/map`
-  renders a network tab's map lens over three record-backed endpoints, `GET /networks/{id}/map` for
-  geometry, `GET /networks/{id}/map/metrics` for PyPSA's capacity statistics per bus and carrier,
-  and `GET /networks/{id}/map/frames` for per-step energy balance and flow. `features/reports`
+  renders a network tab's map lens over four endpoints under `GET /projects/{id}/networks/map`: the
+  bare path for geometry, `map/snapshots` for the snapshot axis, `map/sources` for the catalog of
+  statistics and attributes the record can show, and `map/values` for one source's values per bus
+  or branch, per step when it varies in time. `features/reports`
   renders a report as one always-editable Tiptap document over a markdown body (`doc/` holds the
   editor seam and the directive node schema), autosaved on an 800ms debounce with conflict
   adoption and stash-and-recover on a failed save (`use-report-doc.ts`); new reports start from the

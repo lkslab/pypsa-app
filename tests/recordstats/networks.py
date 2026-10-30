@@ -54,7 +54,7 @@ def example_network(name: str) -> pypsa.Network:
 def dispatch_network(*, snapshots: pd.Index | None = None) -> pypsa.Network:
     """The phase-1 sited shape with 6 hourly snapshots to dispatch.
 
-    Same buses and branches as `test_map_metrics._sited_network`, with `x`/`r` on the
+    Same buses and branches as `test_map_geo._sited_network`, with `x`/`r` on the
     AC branches so `optimize` can post-process them. `snapshots` defaults to 6 hourly
     snapshots from 2024-01-01, pass `pd.RangeIndex(6)` for an integer (positional) axis.
     """

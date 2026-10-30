@@ -32,8 +32,8 @@ function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry 
 /** A solved catalog, one statistic per group, a Bus attribute, and Line/Link attributes (no Transformer). */
 const sources: MapSourcesResponse = {
   statistics: {
-    bus: [entry({ name: "energy_balance", time_varying: true })],
-    branch: [entry({ name: "flow", time_varying: true })],
+    bus: [entry({ name: "supply", time_varying: true })],
+    branch: [entry({ name: "transmission", time_varying: true })],
   },
   attributes: {
     Bus: [entry({ name: "v_nom" })],
@@ -44,7 +44,7 @@ const sources: MapSourcesResponse = {
 
 describe("parseSourceRef / formatSourceRef", () => {
   it("parses a statistic field", () => {
-    expect(parseSourceRef("s:flow")).toEqual({ kind: "statistic", name: "flow" })
+    expect(parseSourceRef("s:transmission")).toEqual({ kind: "statistic", name: "transmission" })
   })
 
   it("parses an attribute field, splitting on the first dot", () => {
@@ -60,16 +60,16 @@ describe("parseSourceRef / formatSourceRef", () => {
   })
 
   it("rejects malformed fields", () => {
-    expect(parseSourceRef("flow")).toBeNull()
+    expect(parseSourceRef("transmission")).toBeNull()
     expect(parseSourceRef("x:flow")).toBeNull()
     expect(parseSourceRef("a:NoDot")).toBeNull()
     expect(parseSourceRef("")).toBeNull()
   })
 
   it("round-trips through formatSourceRef", () => {
-    const statistic: SourceRef = { kind: "statistic", name: "flow" }
+    const statistic: SourceRef = { kind: "statistic", name: "transmission" }
     const attribute: SourceRef = { kind: "attribute", component: "Line", name: "s_nom" }
-    expect(formatSourceRef(statistic)).toBe("s:flow")
+    expect(formatSourceRef(statistic)).toBe("s:transmission")
     expect(formatSourceRef(attribute)).toBe("a:Line.s_nom")
     expect(parseSourceRef(formatSourceRef(statistic))).toEqual(statistic)
     expect(parseSourceRef(formatSourceRef(attribute))).toEqual(attribute)
@@ -78,7 +78,7 @@ describe("parseSourceRef / formatSourceRef", () => {
 
 describe("resolveChannel", () => {
   it("is off while the catalog is loading, never throwing", () => {
-    expect(resolveChannel(undefined, "size", "s:energy_balance")).toEqual({ state: "off" })
+    expect(resolveChannel(undefined, "size", "s:supply")).toEqual({ state: "off" })
     expect(resolveChannel(undefined, "width", "")).toEqual({ state: "off" })
   })
 
@@ -89,7 +89,7 @@ describe("resolveChannel", () => {
   })
 
   it("activates a listed statistic", () => {
-    expect(resolveChannel(sources, "width", "s:flow").state).toBe("active")
+    expect(resolveChannel(sources, "width", "s:transmission").state).toBe("active")
   })
 
   it("is off for an unresolvable ref when the channel has no default", () => {
@@ -105,12 +105,12 @@ describe("resolveChannel defaults", () => {
   const solved: MapSourcesResponse = {
     statistics: {
       bus: [capacity("installed_capacity"), capacity("optimal_capacity")],
-      branch: [capacity("nominal_capacity"), capacity("optimal_capacity"), entry({ name: "flow", time_varying: true })],
+      branch: [capacity("installed_capacity"), capacity("optimal_capacity"), entry({ name: "transmission", time_varying: true })],
     },
     attributes: { Bus: [entry({ name: "v_nom" })], Line: [entry({ name: "s_nom" })] },
   }
   const unsolved: MapSourcesResponse = {
-    statistics: { bus: [capacity("installed_capacity")], branch: [capacity("nominal_capacity")] },
+    statistics: { bus: [capacity("installed_capacity")], branch: [capacity("installed_capacity")] },
     attributes: solved.attributes,
   }
   const nameOf = (res: ChannelResolution) => (res.state === "active" ? formatSourceRef(res.ref) : res.state)
@@ -120,9 +120,9 @@ describe("resolveChannel defaults", () => {
     expect(nameOf(resolveChannel(solved, "width", ""))).toBe("s:optimal_capacity")
   })
 
-  it("defaults Size to installed and Width to nominal capacity on an unsolved network", () => {
+  it("defaults Size to installed and Width to installed capacity on an unsolved network", () => {
     expect(nameOf(resolveChannel(unsolved, "size", ""))).toBe("s:installed_capacity")
-    expect(nameOf(resolveChannel(unsolved, "width", ""))).toBe("s:nominal_capacity")
+    expect(nameOf(resolveChannel(unsolved, "width", ""))).toBe("s:installed_capacity")
   })
 
   it("resolves an explicit none to off", () => {
@@ -133,7 +133,7 @@ describe("resolveChannel defaults", () => {
   it("falls back to the default for a stale or malformed ref", () => {
     expect(nameOf(resolveChannel(unsolved, "size", "s:optimal_capacity"))).toBe("s:installed_capacity")
     expect(nameOf(resolveChannel(unsolved, "size", "a:Bus.nope"))).toBe("s:installed_capacity")
-    expect(nameOf(resolveChannel(unsolved, "width", "c:Line.s_nom"))).toBe("s:nominal_capacity")
+    expect(nameOf(resolveChannel(unsolved, "width", "c:Line.s_nom"))).toBe("s:installed_capacity")
   })
 
   it("keeps an explicit pick over the default", () => {
@@ -147,8 +147,8 @@ describe("resolveChannel defaults", () => {
 })
 
 describe("resolveFlow", () => {
-  it("is the flow statistic when on and listed", () => {
-    expect(resolveFlow(sources, true)).toMatchObject({ state: "active", ref: { kind: "statistic", name: "flow" } })
+  it("is the transmission statistic when on and listed", () => {
+    expect(resolveFlow(sources, true)).toMatchObject({ state: "active", ref: { kind: "statistic", name: "transmission" } })
   })
 
   it("is off when switched off or when the catalog has no flow", () => {
@@ -189,7 +189,7 @@ describe("pickerGroups", () => {
 
 describe("anyTimeVarying", () => {
   it("is true when an active resolution is time-varying", () => {
-    const res = resolveChannel(sources, "size", "s:energy_balance")
+    const res = resolveChannel(sources, "size", "s:supply")
     expect(anyTimeVarying([res])).toBe(true)
   })
 
@@ -218,7 +218,7 @@ describe("channelLabel / channelUnit", () => {
 
 describe("pieApplicable / splitApplicable", () => {
   it("is pie-applicable only for an active statistic", () => {
-    const activeStat = resolveChannel(sources, "size", "s:energy_balance")
+    const activeStat = resolveChannel(sources, "size", "s:supply")
     expect(pieApplicable(activeStat)).toBe(true)
     const activeAttribute = resolveChannel(sources, "size", "a:Bus.v_nom")
     expect(pieApplicable(activeAttribute)).toBe(false)

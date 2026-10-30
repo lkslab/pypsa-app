@@ -10,20 +10,29 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import shapely.wkt
 from shapely.geometry import LineString, MultiLineString
 from shapely.ops import linemerge
 
-from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.schemas.network import MapGeoResponse
+from pypsa_app.backend.schemas.network import (
+    MapConversion,
+    MapEdges,
+    MapGeoResponse,
+    MapLocations,
+    MapUnitGroup,
+)
+from pypsa_app.backend.services.map.carriers import resolve_bus_carrier
+from pypsa_app.backend.services.map.catalog import (
+    BRANCH_COMPONENTS,
+    statistic_query,
+)
 from pypsa_app.backend.utils.serializers import clean_float
 from recordstats import open_record
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
 
     from recordstats import RecordReader
@@ -38,83 +47,10 @@ def _static_frame(reader: RecordReader, component: str) -> pd.DataFrame:
     return reader.static(component)
 
 
-def _connection_frame(reader: RecordReader, component: str) -> pd.DataFrame:
-    """`component`'s connection rows, empty when the record holds none."""
-    if component not in reader.connected:
-        return pd.DataFrame({"name": []})
-    return reader.connections(component)
-
-
-BRANCH_COMPONENTS = ("Line", "Link", "Transformer")
-ONE_PORT_COMPONENTS = ("Generator", "StorageUnit", "Store", "Load")
-
-CAPACITY_FIELD: dict[str, str | None] = {
-    "Line": "s_nom",
-    "Transformer": "s_nom",
-    "Link": "p_nom",
-    "Generator": "p_nom",
-    "StorageUnit": "p_nom",
-    "Store": "e_nom",
-    "Load": None,
-}
-
 # `explore()`'s own coordinate range. Outside it is a data error (a bus left
 # at a placeholder value), not a place to draw.
 _LON_RANGE = (-180.0, 180.0)
 _LAT_RANGE = (-90.0, 90.0)
-
-
-def resolve_bus_carrier(names: Sequence[str], requested: str | None) -> str:
-    """`requested`, resolved against the bus carriers `names` actually holds.
-
-    `None` resolves to `"AC"` when present, else the first name. Raises
-    `NotFoundError` when `requested` is given and not in `names`.
-    """
-    if requested is None:
-        return "AC" if "AC" in names else names[0]
-    if requested in names:
-        return requested
-    msg = f"Carrier '{requested}' has no buses"
-    raise NotFoundError(msg)
-
-
-class MapLocations(TypedDict):
-    name: list[str]
-    bus: list[str]
-    x: list[float]
-    y: list[float]
-    country: list[str | None]
-    v_nom: list[float | None]
-
-
-class MapEdges(TypedDict):
-    name: list[str]
-    component: list[str]
-    carrier: list[str | None]
-    loc0: list[str]
-    loc1: list[str]
-    x0: list[float]
-    y0: list[float]
-    x1: list[float]
-    y1: list[float]
-    capacity: list[float | None]
-    length: list[float | None]
-    geometry: list[list[list[float]] | None]
-
-
-class MapUnitGroup(TypedDict):
-    component: str
-    carrier: str
-    count: int
-    capacity: float | None
-
-
-class MapConversion(TypedDict):
-    name: str
-    carrier: str | None
-    from_carrier: str
-    to_carrier: str
-    capacity: float | None
 
 
 def network_map(record_path: Path, bus_carrier: str | None) -> MapGeoResponse:
@@ -125,6 +61,7 @@ def network_map(record_path: Path, bus_carrier: str | None) -> MapGeoResponse:
     is given and no bus carries it.
     """
     with open_record(record_path) as reader:
+        reader.require_flat()
         return _network_map(reader, bus_carrier)
 
 
@@ -168,7 +105,7 @@ def _network_map(reader: RecordReader, bus_carrier: str | None) -> MapGeoRespons
         dropped=dropped,
         locations=_build_locations(locations_df),
         edges=_build_edges(branch_ends, resolved, loc_of_bus, loc_xy),
-        units=_build_units(reader, served_buses, loc_of_bus),
+        units=_build_units(reader, resolved, served_buses, loc_of_bus),
         conversions=_build_conversions(
             branch_ends, resolved, loc_of_bus, carrier_of_bus
         ),
@@ -181,20 +118,7 @@ def _empty_map() -> MapGeoResponse:
         carriers=[],
         dropped=0,
         locations=MapLocations(name=[], bus=[], x=[], y=[], country=[], v_nom=[]),
-        edges=MapEdges(
-            name=[],
-            component=[],
-            carrier=[],
-            loc0=[],
-            loc1=[],
-            x0=[],
-            y0=[],
-            x1=[],
-            y1=[],
-            capacity=[],
-            length=[],
-            geometry=[],
-        ),
+        edges=_build_edges(_branch_ends_frame([]), "", {}, {}),
         units={},
         conversions={},
     )
@@ -320,40 +244,33 @@ _BRANCH_END_COLUMNS = [
     "bus0",
     "bus1",
     "carrier",
-    "capacity",
     "length",
     "geometry",
 ]
 
 
+def _branch_ends_frame(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    if not frames:
+        return pd.DataFrame(columns=[*_BRANCH_END_COLUMNS, "carrier0", "carrier1"])
+    return pd.concat(frames, ignore_index=True)
+
+
 def _branch_ends(reader: RecordReader) -> pd.DataFrame:
-    """Every branch as one row, its two ends, own carrier, capacity and length."""
+    """Every branch as one row, its two ends, own carrier, length and geometry."""
     frames = []
     for component in BRANCH_COMPONENTS:
-        conns = _connection_frame(reader, component)
-        if conns.empty:
+        if component not in reader.connected:
             continue
-        pairs = _pair_ports(conns)
+        pairs = _pair_ports(reader.connections(component))
         if pairs.empty:
             continue
         pairs = pairs.merge(_static_frame(reader, component), on="name", how="left")
         pairs["component"] = component
-        capacity_col = CAPACITY_FIELD[component]
-        pairs["capacity"] = (
-            pairs[capacity_col]
-            if capacity_col and capacity_col in pairs.columns
-            else None
-        )
-        if "length" not in pairs.columns:
-            pairs["length"] = None
-        if "carrier" not in pairs.columns:
-            pairs["carrier"] = None
-        if "geometry" not in pairs.columns:
-            pairs["geometry"] = None
+        for column in ("length", "carrier", "geometry"):
+            if column not in pairs.columns:
+                pairs[column] = None
         frames.append(pairs[_BRANCH_END_COLUMNS])
-    if not frames:
-        return pd.DataFrame(columns=[*_BRANCH_END_COLUMNS, "carrier0", "carrier1"])
-    return pd.concat(frames, ignore_index=True)
+    return _branch_ends_frame(frames)
 
 
 def _build_locations(df: pd.DataFrame) -> MapLocations:
@@ -380,20 +297,7 @@ def _build_edges(
     matched = branch_ends[
         (branch_ends["carrier0"] == resolved) & (branch_ends["carrier1"] == resolved)
     ]
-    edges = MapEdges(
-        name=[],
-        component=[],
-        carrier=[],
-        loc0=[],
-        loc1=[],
-        x0=[],
-        y0=[],
-        x1=[],
-        y1=[],
-        capacity=[],
-        length=[],
-        geometry=[],
-    )
+    edges: dict[str, list[Any]] = {name: [] for name in MapEdges.model_fields}
     for rec in matched.to_dict("records"):
         loc0 = loc_of_bus.get(rec["bus0"])
         loc1 = loc_of_bus.get(rec["bus1"])
@@ -412,7 +316,6 @@ def _build_edges(
         edges["y0"].append(y0)
         edges["x1"].append(x1)
         edges["y1"].append(y1)
-        edges["capacity"].append(clean_float(rec.get("capacity")))
         edges["length"].append(clean_float(rec.get("length")))
         geometry = (
             _parse_line_geometry(rec["name"], rec.get("geometry"))
@@ -420,7 +323,7 @@ def _build_edges(
             else None
         )
         edges["geometry"].append(geometry)
-    return edges
+    return MapEdges(**edges)
 
 
 def _build_conversions(
@@ -451,67 +354,79 @@ def _build_conversions(
                 carrier=_clean_str(rec.get("carrier")),
                 from_carrier=from_carrier,
                 to_carrier=to_carrier,
-                capacity=clean_float(rec.get("capacity")),
             )
         )
     return result
 
 
 def _build_units(
-    reader: RecordReader, served_buses: set[str], loc_of_bus: dict[str, str]
+    reader: RecordReader,
+    resolved: str,
+    served_buses: set[str],
+    loc_of_bus: dict[str, str],
 ) -> dict[str, list[MapUnitGroup]]:
     """One-port units on a served bus, grouped by location, component and carrier."""
+    connections = {c: reader.connections(c) for c in sorted(reader.connected)}
+    one_port = [
+        c for c, frame in connections.items() if (frame["role"] == "attached").all()
+    ]
     rows = []
-    for component in ONE_PORT_COMPONENTS:
-        conns = _connection_frame(reader, component)
-        if conns.empty:
+    for component in one_port:
+        attached = connections[component][["name", "bus"]]
+        attached = attached[attached["bus"].isin(served_buses)]
+        if attached.empty:
             continue
-        attached = conns.loc[conns["role"] == "attached", ["name", "bus"]]
-        statics = _static_frame(reader, component)
-        if statics.empty:
-            continue
-        merged = attached.merge(statics, on="name", how="left")
-        merged = merged[merged["bus"].isin(served_buses)]
-        if merged.empty:
-            continue
-        capacity_col = CAPACITY_FIELD[component]
-        merged = merged.assign(
-            component=component,
-            location=merged["bus"].map(loc_of_bus),
-            carrier=merged["carrier"] if "carrier" in merged.columns else "",
-            capacity=(
-                merged[capacity_col]
-                if capacity_col and capacity_col in merged.columns
-                else float("nan")
-            ),
+        if "carrier" in reader.static_columns(component):
+            carriers = reader.static(component, ["carrier"])
+            attached = attached.merge(carriers, on="name", how="left")
+            attached["carrier"] = attached["carrier"].fillna("")
+        else:
+            attached = attached.assign(carrier="")
+        rows.append(
+            attached.assign(
+                component=component, location=attached["bus"].map(loc_of_bus)
+            )
         )
-        rows.append(merged[["location", "component", "carrier", "capacity"]])
-
     if not rows:
         return {}
 
-    combined = pd.concat(rows, ignore_index=True)
-    grouped = (
-        combined.groupby(["location", "component", "carrier"], dropna=False)
-        .agg(count=("component", "size"), capacity=("capacity", "sum"))
+    counts = (
+        pd.concat(rows, ignore_index=True)
+        .groupby(["location", "component", "carrier"])
+        .size()
+        .rename("count")
         .reset_index()
     )
 
+    query = statistic_query(
+        "installed_capacity",
+        "bus",
+        resolved,
+        is_datetime=reader.snapshot_is_timestamp,
+    )
+    engine = reader.statistics(query).frame
+    engine = engine[engine["component"].isin(one_port)]
+    measured = set(engine["component"])
+    engine = engine[engine["bus"].isin(served_buses)]
+    engine = engine.assign(location=engine["bus"].map(loc_of_bus))
+    capacity = engine.groupby(["location", "component", "carrier"])["value"].sum()
+
     result: dict[str, list[MapUnitGroup]] = {}
-    for location, group in grouped.groupby("location"):
-        items = [
-            MapUnitGroup(
-                component=str(row.component),
-                carrier=str(row.carrier),
-                count=int(row.count),
-                capacity=(
-                    None
-                    if CAPACITY_FIELD[row.component] is None
-                    else clean_float(row.capacity)
-                ),
+    for rec in counts.itertuples(index=False):
+        if rec.component not in measured:
+            value = None
+        else:
+            value = clean_float(
+                capacity.get((rec.location, rec.component, rec.carrier), 0.0)
             )
-            for row in group.itertuples()
-        ]
-        items.sort(key=lambda g: (-g["count"], g["carrier"]))
-        result[str(location)] = items
+        result.setdefault(str(rec.location), []).append(
+            MapUnitGroup(
+                component=str(rec.component),
+                carrier=str(rec.carrier),
+                count=int(rec.count),
+                capacity=value,
+            )
+        )
+    for items in result.values():
+        items.sort(key=lambda g: (-g.count, g.carrier))
     return result
