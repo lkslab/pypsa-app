@@ -4,7 +4,10 @@ A site is a place, not a bus: a sector-coupled model keeps a bus per carrier
 at one location (`DE0 0`, `DE0 0 gas`, `DE0 0 heat`), so buses sharing their
 `location` (or, without one, their coordinates) are one site and one pie.
 Lines and links between sites are drawn under the pies, sized by capacity;
-a link within a site is a converter and is not.
+a link within a site is a converter and is not. A site without a power bus
+while power stands at two sites or more is a hub, not a place (pypsa-eur's
+`EU`, parked off Brittany, holds the model-wide fuel and carbon balances):
+no pie, no branch to it, in every reading.
 
 Coordinates outside lon/lat (projected metres) or at exactly (0, 0) do not
 place a bus. With any site placed the map stands on the window's OSM context
@@ -18,8 +21,10 @@ model draws its power sector (generators and storage units on the power
 buses; the fuel on a gas or biomass bus is supply, not plant) and a model of
 one sector everything; a list of sectors (or `all`) draws every sector named,
 the converters within a site (heat pumps, boilers, electrolysers, the
-industry heat links) sliced at their input rating beside the generators and
-storage units, and the pipelines of those sectors drawn between sites.
+industry heat links) or between a site and a hub (Fischer-Tropsch, direct
+air capture, an oil boiler) sliced at their input rating in the site's pie
+beside the generators and storage units, and the pipelines of those sectors
+drawn between sites.
 """
 
 from __future__ import annotations
@@ -182,10 +187,13 @@ def sites_of(
 def _ends(
     sql: RecordSQL, component: str, *, optimised: bool, expanded: bool = False
 ) -> pd.DataFrame | None:
-    """`bus0, bus1, carrier, r` of every two-ended member of `component`: its
-    rating the optimised one when `optimised` and the record has it, else the
-    installed one; with `expanded`, the optimised rating less the installed.
-    None when the record has no such component."""
+    """`bus0, bus1, carrier, r, free` of every two-ended member of
+    `component`: its rating the optimised one when `optimised` and the record
+    has it, else the installed one; with `expanded`, the optimised rating
+    less the installed; `free` when it costs nothing to build and may grow
+    without bound (a link that is accounting, not plant: a delivery to a
+    load, a vent, a process booking). None when the record has no such
+    component."""
     if component not in sql.components or component not in sql.connections:
         return None
     nom, opt = _RATINGS[component]
@@ -200,9 +208,17 @@ def _ends(
             rating = f"({rating} - s.{nom})"
     elif expanded:
         rating = "0.0"
-    carrier = "s.carrier" if "carrier" in sql.static_columns(component) else "NULL"
+    columns = sql.static_columns(component)
+    carrier = "s.carrier" if "carrier" in columns else "NULL"
+    extendable = f"{nom}_extendable"
+    free = (
+        f"(COALESCE(s.capital_cost, 0) = 0 AND CAST(s.{extendable} AS BOOLEAN))"
+        if {"capital_cost", extendable} <= set(columns)
+        else "FALSE"
+    )
     return sql.query(
-        f"SELECT a.bus AS bus0, b.bus AS bus1, {carrier} AS carrier, {rating} AS r "  # noqa: S608 our own views
+        f"SELECT a.bus AS bus0, b.bus AS bus1, {carrier} AS carrier, {rating} AS r, "  # noqa: S608 our own views
+        f"{free} AS free "
         f"FROM {sql.static(component)} s "
         f"JOIN {conn} a ON a.name = s.name AND a.order_key = 0 "
         f"JOIN {conn} b ON b.name = s.name AND b.order_key = 1"
@@ -230,7 +246,7 @@ def _branches(
         if rows is None:
             continue
         kind = "link" if component == "Link" else "line"
-        for bus0, bus1, carrier, r in rows.itertuples(index=False):
+        for bus0, bus1, carrier, r, _free in rows.itertuples(index=False):
             a, b = site_of.get(str(bus0)), site_of.get(str(bus1))
             if a is None or b is None or a == b:
                 continue
@@ -266,11 +282,14 @@ def _converters(
     converts: Callable[[str, str], bool],
 ) -> pd.DataFrame:
     """`bus, carrier, value` of every link whose first two ports are at one
-    site and that `converts` between its two buses (a heat pump, a boiler, an
-    electrolyser, a CHP), its capacity the rating at its input, the first
-    port. A link `converts` refuses (fed from a mass bus, or wiring within
-    one sector: a distribution grid, a fuel upgrade) is a balance, not a
-    plant."""
+    site, or one at a site and the other at no site (a hub `site_of` lacks),
+    and that `converts` between its two buses (a heat pump, a boiler, an
+    electrolyser, a CHP; a Fischer-Tropsch plant feeding the model-wide oil
+    bus), its capacity the rating at its input, the first port, and its bus
+    the sited end. A link `converts` refuses (fed from a mass bus, or wiring
+    within one sector: a distribution grid, a fuel upgrade) is a balance,
+    not a plant, and so is one free to build without bound (a delivery of
+    oil to a load, a vent to the atmosphere, a process booking)."""
     rows = _ends(sql, "Link", optimised=optimised, expanded=expanded)
     if rows is None or rows.empty:
         return pd.DataFrame(columns=["bus", "carrier", "value"])
@@ -280,11 +299,18 @@ def _converters(
         converts(str(a), str(b))
         for a, b in zip(rows["bus0"], rows["bus1"], strict=True)
     ]
-    within = rows[(sites0 == sites1) & sites0.notna() & pd.Series(kept, rows.index)]
+    at_one = (sites0 == sites1) | sites0.isna() | sites1.isna()
+    plant = pd.Series(kept, rows.index) & ~rows["free"].fillna(value=False).astype(bool)
+    within = rows[at_one & (sites0.notna() | sites1.notna()) & plant]
+    sited = (
+        within["bus0"]
+        .astype(str)
+        .where(sites0[within.index].notna(), within["bus1"].astype(str))
+    )
     value = pd.to_numeric(within["r"], errors="coerce").fillna(0.0)
     return pd.DataFrame(
         {
-            "bus": within["bus0"].astype(str),
+            "bus": sited,
             "carrier": within["carrier"].astype(str),
             "value": value.to_numpy(),
         }
@@ -327,33 +353,28 @@ def power_buses(buses: pd.DataFrame, profile: RecordProfile) -> set[str] | None:
     return power
 
 
-def _power_sites(
-    frame: pd.DataFrame,
-    power: set[str],
-    site_of: dict[str, str],
-    position: dict[str, tuple[float, float] | None],
-    notes: list[str],
-) -> tuple[pd.DataFrame, dict[str, tuple[float, float] | None]]:
+def _power_rows(frame: pd.DataFrame, power: set[str], notes: list[str]) -> pd.DataFrame:
     """The capacity of the power buses only (a gas or biomass bus' supply is
-    fuel, not plant), and, with power at two sites or more, no site without a
-    power bus (a copperplate hub such as pypsa-eur's EU, parked at one
-    point, is no place)."""
+    fuel, not plant)."""
     kept = frame[frame["bus"].astype(str).isin(power)]
     if len(kept) < len(frame):
         notes.append(
             "the pies show the power sector's capacity: fuel supply on the "
             "other sectors' buses is left out"
         )
-    powered = {site_of[b] for b in power}
+    return kept
+
+
+def hub_sites(site_of: dict[str, str], power: set[str] | None) -> set[str]:
+    """The sites without a power bus while power stands at two sites or
+    more: a copperplate hub such as pypsa-eur's `EU`, parked at one point,
+    is no place. Empty for a model of one sector, or of one place."""
+    if power is None:
+        return set()
+    powered = {site_of[b] for b in power if b in site_of}
     if len(powered) < 2:  # noqa: PLR2004 one place: nothing is a hub
-        return kept, position
-    hubs = [s for s in position if s not in powered]
-    if hubs:
-        notes.append(
-            f"{len(hubs)} site(s) without a power bus (hubs such as "
-            f"{sorted(hubs)[0]}) are not drawn"
-        )
-    return kept, {s: p for s, p in position.items() if s in powered}
+        return set()
+    return set(site_of.values()) - powered
 
 
 def _sector_rows(
@@ -381,7 +402,8 @@ def _sector_rows(
             "the pies show every sector: generators, storage units and the "
             "converters at a site (heat pumps, boilers, electrolysers), a "
             "converter rated at its input; fuel and CO2 balances (biomass and "
-            "gas supply, vents) and wiring within a sector are not plant"
+            "gas supply, vents), wiring within a sector and free unbounded "
+            "links (deliveries to a load, vents) are not plant"
         )
     return frame
 
@@ -410,6 +432,8 @@ class Survey:
     foreign: int
     floating: bool
     power: set[str] | None
+    hubs: set[str]
+    """The sites that are no place (no pie, no branch), by name."""
     branches: list[Branch]
     converters: pd.DataFrame | None
     sector_of: Callable[[str, str | None], str]
@@ -436,8 +460,13 @@ def _survey(
         site_of, position, foreign = sites_of(buses)
         floating = all(p is None for p in position.values())
         # without geography every bus is structure; on a map a sector model
-        # draws its power system unless sectors are asked for
-        power = None if floating or asked is not None else power_buses(buses, profile)
+        # draws its power system unless sectors are asked for, and a hub
+        # without power is no place in any reading
+        powered = None if floating else power_buses(buses, profile)
+        hubs = hub_sites(site_of, powered)
+        site_of = {b: s for b, s in site_of.items() if s not in hubs}
+        position = {s: p for s, p in position.items() if s not in hubs}
+        power = None if asked is not None else powered
         bus_carrier = {
             str(n): str(c) for n, c in zip(buses["name"], buses["carrier"], strict=True)
         }
@@ -490,6 +519,7 @@ def _survey(
         foreign,
         floating,
         power,
+        hubs,
         branches,
         converters,
         sector_of,
@@ -574,7 +604,8 @@ class CapacityMapSource:
                 [frame, converters[converters["value"] > 0]], ignore_index=True
             )
         if power is not None:
-            frame, position = _power_sites(frame, power, site_of, position, notes)
+            frame = _power_rows(frame, power, notes)
+        frame = frame[frame["bus"].astype(str).isin(site_of)]  # no hub's rows
         if asked is not None:
             frame = _sector_rows(frame, asked, sector_of, notes)
         capacity: dict[str, dict[str, float]] = {}
@@ -592,7 +623,11 @@ class CapacityMapSource:
             for name, point in sorted(position.items())
             if point is not None
         ]
-        notes.extend(_notes(position, capacity, survey.foreign, floating=floating))
+        notes.extend(
+            _notes(
+                position, capacity, survey.foreign, floating=floating, hubs=survey.hubs
+            )
+        )
         stores = _stores_left_out(records, network_ids, metric)
         if stores:
             notes.append(
@@ -630,9 +665,15 @@ def _notes(
     foreign: int,
     *,
     floating: bool,
+    hubs: set[str],
 ) -> list[str]:
     """What the map leaves out or reads differently, in a line each."""
     notes: list[str] = []
+    if hubs:
+        notes.append(
+            f"{len(hubs)} site(s) without a power bus (hubs such as "
+            f"{sorted(hubs)[0]}) are not drawn"
+        )
     unplaced = [s for s, p in position.items() if p is None and capacity.get(s)]
     if unplaced and not floating:
         notes.append(

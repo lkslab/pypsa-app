@@ -241,17 +241,59 @@ def test_buses_at_one_place_are_one_pie(tmp_path: Path) -> None:
     assert not strokes(spec, "gridLink")
 
 
-def test_a_hub_without_a_power_bus_is_no_place(tmp_path: Path) -> None:
+def _with_hub() -> pypsa.Network:
+    """The two places and pypsa-eur's `EU` hub parked off Brittany: a gas
+    pipeline from the hub to DE0, an oil supply at the hub, and a Fischer-
+    Tropsch plant at DE1 feeding the hub's oil bus."""
     n = _colocated()
-    n.add("Carrier", ["co2", "gas pipeline"])
+    n.add("Carrier", ["co2", "gas pipeline", "oil", "Fischer-Tropsch", "oil primary"])
     n.add("Bus", "EU gas", carrier="gas", x=-5.5, y=46.0, location="EU")
+    n.add("Bus", "EU oil", carrier="oil", x=-5.5, y=46.0, location="EU")
+    n.add("Generator", "oil supply", bus="EU oil", carrier="oil primary", p_nom=100.0)
     n.add(
         "Link", "pipe", bus0="EU gas", bus1="DE0 gas", carrier="gas pipeline", p_nom=9.0
     )
-    spec = draw(write(n, tmp_path), metric="installed_capacity")
+    n.add("Link", "ft", bus0="DE1", bus1="EU oil", carrier="Fischer-Tropsch", p_nom=7.0)
+    # the hub's oil delivered to a load at DE0: free to build, unbounded
+    n.add("Carrier", ["land transport oil"])
+    n.add("Bus", "DE0 transport", carrier="land transport oil", location="DE0")
+    n.add("Load", "cars", bus="DE0 transport", p_set=1.0)
+    n.add(
+        "Link",
+        "oil to cars",
+        bus0="EU oil",
+        bus1="DE0 transport",
+        carrier="land transport oil",
+        p_nom_extendable=True,
+        capital_cost=0.0,
+    )
+    return n
+
+
+def test_a_hub_without_a_power_bus_is_no_place(tmp_path: Path) -> None:
+    spec = draw(write(_with_hub(), tmp_path), metric="installed_capacity")
     assert "EU" not in pies(spec)
     assert not strokes(spec, "gridLink")
     assert any("without a power bus" in note for note in spec["notes"])
+
+
+def test_a_hub_is_no_place_in_the_sector_reading_either(tmp_path: Path) -> None:
+    spec = draw(
+        write(_with_hub(), tmp_path), metric="installed_capacity", sector=["all"]
+    )
+    # no pie off Brittany, no pipeline or plant drawn out to it; the
+    # Fischer-Tropsch plant converts power into the hub's oil and is sliced
+    # at DE1, its placed end; the free oil delivery to the cars at DE0 is
+    # accounting, not plant
+    assert pies(spec) == {
+        "DE0": {"wind": 10.0, "gas boiler": 2.0},
+        "DE1": {"wind": 3.0, "OCGT": 2.0, "Fischer-Tropsch": 7.0},
+    }
+    assert not strokes(spec, "gridLink")
+    assert any("without a power bus" in note for note in spec["notes"])
+    assert all(
+        point[0] > 0 for line in strokes(spec, "gridLine") for point in line["coords"]
+    )
 
 
 def test_sectors_asked_slice_the_converters_within_a_site(tmp_path: Path) -> None:
@@ -308,16 +350,24 @@ def test_a_process_balance_on_a_mass_bus_is_no_converter(tmp_path: Path) -> None
 def test_a_pipeline_of_a_sector_asked_for_is_a_branch(tmp_path: Path) -> None:
     n = _colocated()
     n.add("Carrier", ["gas pipeline"])
-    n.add("Bus", "EU gas", carrier="gas", x=-5.5, y=46.0, location="EU")
     n.add(
-        "Link", "pipe", bus0="EU gas", bus1="DE0 gas", carrier="gas pipeline", p_nom=9.0
+        "Link",
+        "pipe",
+        bus0="DE1 gas",
+        bus1="DE0 gas",
+        carrier="gas pipeline",
+        p_nom=9.0,
     )
     record = write(n, tmp_path)
     assert not strokes(draw(record, metric="installed_capacity"), "gridLink")
     [pipe] = strokes(
         draw(record, metric="installed_capacity", sector=["all"]), "gridLink"
     )
-    assert sorted(pipe["coords"]) == [[-5.5, 46.0], [10.0, 50.0]]
+    # bent off the AC line between the same places; its ends are the sites
+    assert sorted([pipe["coords"][0], pipe["coords"][-1]]) == [
+        [10.0, 50.0],
+        [12.0, 52.0],
+    ]
     # the power sector alone draws no gas pipeline
     assert not strokes(
         draw(record, metric="installed_capacity", sector=["Power"]), "gridLink"
