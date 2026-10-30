@@ -26,6 +26,7 @@ from pypsa_app.backend.errors import (
     TooManyRequestsError,
     UnavailableError,
     UnprocessableError,
+    recordstats_status,
 )
 from pypsa_app.backend.models import RunStatus
 from pypsa_app.backend.services.agent.session_report import ReportConflictError
@@ -34,7 +35,12 @@ from pypsa_app.backend.services.reports.report import ReportSaveConflictError
 from pypsa_app.backend.services.runs.live import RunInProgressError
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
-from recordstats.errors import StatisticsQueryError
+from recordstats import (
+    AttributeNotFoundError,
+    FlatRecordRequired,
+    StaleRecordError,
+    StatisticsQueryError,
+)
 
 router = APIRouter()
 
@@ -123,6 +129,18 @@ def test_sanitize_task_error_hides_a_value_error() -> None:
 
 def test_sanitize_task_error_returns_the_statistics_query_error_detail() -> None:
     assert sanitize_task_error(StatisticsQueryError("bad grouper")) == "bad grouper"
+
+
+def test_a_stale_record_maps_to_409() -> None:
+    assert recordstats_status(StaleRecordError()) == 409
+
+
+def test_a_flat_record_refusal_maps_to_422() -> None:
+    assert recordstats_status(FlatRecordRequired()) == 422
+
+
+def test_a_missing_attribute_maps_to_404() -> None:
+    assert recordstats_status(AttributeNotFoundError("no such attribute")) == 404
 
 
 _STATUS = [401, 403, 404, 409, 410, 413, 422, 429, 503]

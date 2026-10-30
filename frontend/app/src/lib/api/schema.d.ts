@@ -1730,29 +1730,6 @@ export interface paths {
         patch: operations["patch_agent_model_api_v1_settings_agent_models_patch"];
         trace?: never;
     };
-    "/api/v1/statistics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post Statistics
-         * @description A statistic computed fresh from the networks' records.
-         *
-         *     404 for an unknown project, one the caller may not view, or a network path
-         *     that is no record in it.
-         */
-        post: operations["post_statistics_api_v1_statistics_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/tasks/": {
         parameters: {
             query?: never;
@@ -2998,8 +2975,6 @@ export interface components {
         /**
          * MapSnapshotsResponse
          * @description The whole snapshot axis, raw values ascending, plus its horizon.
-         *
-         *     See `services.statistics.time.network_map_snapshots`.
          */
         MapSnapshotsResponse: {
             /** Datetime */
@@ -4094,18 +4069,6 @@ export interface components {
             parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"])[];
         };
         /**
-         * SnapshotWindow
-         * @description A snapshot range to restrict a time metric to.
-         *
-         *     An app extension on top of pypsa's statistics, so it is not parity-gated.
-         */
-        SnapshotWindow: {
-            /** End */
-            end?: string | null;
-            /** Start */
-            start?: string | null;
-        };
-        /**
          * SourceEntry
          * @description One selectable map source, catalog metadata only - no values.
          *
@@ -4170,113 +4133,6 @@ export interface components {
             unit: string | null;
             /** Values */
             values: (number | string | null)[][];
-        };
-        /**
-         * StatisticsFilters
-         * @description Which assets a statistic counts.
-         */
-        StatisticsFilters: {
-            /** At Port */
-            at_port?: number | number[] | "all" | null;
-            /** Bus Carrier */
-            bus_carrier?: string | string[] | null;
-            /** Carrier */
-            carrier?: string | string[] | null;
-            /** Components */
-            components?: string[] | null;
-        };
-        /**
-         * StatisticsParams
-         * @description A metric and its options, over whichever networks the caller names.
-         */
-        StatisticsParams: {
-            /**
-             * Cost Types
-             * @description opex and system_cost only: cost types to count.
-             */
-            cost_types?: ("marginal_cost" | "marginal_cost_quadratic" | "marginal_cost_storage" | "spill_cost" | "start_up_cost" | "shut_down_cost" | "stand_by_cost")[] | null;
-            /**
-             * Direction
-             * @description energy_balance: supply, withdrawal or both; revenue: input, output or both.
-             */
-            direction?: ("supply" | "withdrawal" | "both" | "input" | "output") | null;
-            /**
-             * Drop Zero
-             * @description Drop all-zero rows.
-             * @default true
-             */
-            drop_zero: boolean;
-            /** @description Which assets to count: carrier, bus_carrier, at_port, components. */
-            filters?: components["schemas"]["StatisticsFilters"];
-            /**
-             * Groupby
-             * @description Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Omit for the metric's default (usually carrier); false keeps every asset.
-             */
-            groupby?: string[] | false | null;
-            /**
-             * Groupby Time
-             * @description Time aggregation; "none" keeps one row per snapshot.
-             */
-            groupby_time?: ("sum" | "mean" | "none") | null;
-            /**
-             * Metric
-             * @description The statistic to compute.
-             * @enum {string}
-             */
-            metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
-            /**
-             * Step
-             * @description Time resolution of the result.
-             */
-            step?: ("M" | "W" | "D" | "snapshot") | null;
-            /**
-             * Storage
-             * @description Capacity metrics only: count storage units.
-             * @default false
-             */
-            storage: boolean;
-            /**
-             * Weighting
-             * @description prices only: weight by load or by time. Leave unset unless metric is "prices"; any other metric refuses an explicit value.
-             * @default load
-             * @enum {string}
-             */
-            weighting: "load" | "time";
-            /** @description Restrict a time metric to a snapshot range. */
-            window?: components["schemas"]["SnapshotWindow"] | null;
-        };
-        /**
-         * StatisticsRequest
-         * @description The `networks` record paths in the project's workdir, and the query over them.
-         */
-        StatisticsRequest: {
-            /** Networks */
-            networks: string[];
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            query: components["schemas"]["StatisticsParams"];
-        };
-        /**
-         * StatisticsResponse
-         * @description A statistic as columns of equal length.
-         *
-         *     `dimensions` names the leading columns, `value` is the last. Snapshots
-         *     and steps are ISO strings, and a NaN or infinite value is null.
-         */
-        StatisticsResponse: {
-            /** Columns */
-            columns: {
-                [key: string]: (string | number | null)[];
-            };
-            /** Dimensions */
-            dimensions: string[];
-            /** Metric */
-            metric: string;
-            /** Unit */
-            unit: string | null;
         };
         /**
          * TaskListItem
@@ -7984,39 +7840,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentModelsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_statistics_api_v1_statistics_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StatisticsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StatisticsResponse"];
                 };
             };
             /** @description Validation Error */

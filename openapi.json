@@ -1256,6 +1256,8 @@
       "items": {
        "type": "string"
       },
+      "maxItems": 8,
+      "minItems": 1,
       "title": "Networks",
       "type": "array"
      },
@@ -1484,6 +1486,8 @@
       "items": {
        "type": "string"
       },
+      "maxItems": 8,
+      "minItems": 1,
       "title": "Networks",
       "type": "array"
      },
@@ -3213,7 +3217,7 @@
     "type": "object"
    },
    "MapSnapshotsResponse": {
-    "description": "The whole snapshot axis, raw values ascending, plus its horizon.\n\nSee `services.statistics.time.network_map_snapshots`.",
+    "description": "The whole snapshot axis, raw values ascending, plus its horizon.",
     "properties": {
      "datetime": {
       "title": "Datetime",
@@ -6076,38 +6080,6 @@
     "title": "SnapshotEvent",
     "type": "object"
    },
-   "SnapshotWindow": {
-    "additionalProperties": false,
-    "description": "A snapshot range to restrict a time metric to.\n\nAn app extension on top of pypsa's statistics, so it is not parity-gated.",
-    "properties": {
-     "end": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "End"
-     },
-     "start": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Start"
-     }
-    },
-    "title": "SnapshotWindow",
-    "type": "object"
-   },
    "SourceEntry": {
     "description": "One selectable map source, catalog metadata only - no values.\n\nSee `services.map.catalog.SourceEntry`.",
     "properties": {
@@ -6325,342 +6297,6 @@
      "values"
     ],
     "title": "SourceValuesResponse",
-    "type": "object"
-   },
-   "StatisticsFilters": {
-    "additionalProperties": false,
-    "description": "Which assets a statistic counts.",
-    "properties": {
-     "at_port": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "items": {
-         "type": "integer"
-        },
-        "type": "array"
-       },
-       {
-        "const": "all",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "At Port"
-     },
-     "bus_carrier": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Bus Carrier"
-     },
-     "carrier": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Carrier"
-     },
-     "components": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Components"
-     }
-    },
-    "title": "StatisticsFilters",
-    "type": "object"
-   },
-   "StatisticsParams": {
-    "additionalProperties": false,
-    "description": "A metric and its options, over whichever networks the caller names.",
-    "properties": {
-     "cost_types": {
-      "anyOf": [
-       {
-        "items": {
-         "enum": [
-          "marginal_cost",
-          "marginal_cost_quadratic",
-          "marginal_cost_storage",
-          "spill_cost",
-          "start_up_cost",
-          "shut_down_cost",
-          "stand_by_cost"
-         ],
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "opex and system_cost only: cost types to count.",
-      "title": "Cost Types"
-     },
-     "direction": {
-      "anyOf": [
-       {
-        "enum": [
-         "supply",
-         "withdrawal",
-         "both",
-         "input",
-         "output"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "energy_balance: supply, withdrawal or both; revenue: input, output or both.",
-      "title": "Direction"
-     },
-     "drop_zero": {
-      "default": true,
-      "description": "Drop all-zero rows.",
-      "title": "Drop Zero",
-      "type": "boolean"
-     },
-     "filters": {
-      "$ref": "#/components/schemas/StatisticsFilters",
-      "description": "Which assets to count: carrier, bus_carrier, at_port, components."
-     },
-     "groupby": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "const": false,
-        "type": "boolean"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Omit for the metric's default (usually carrier); false keeps every asset.",
-      "title": "Groupby"
-     },
-     "groupby_time": {
-      "anyOf": [
-       {
-        "enum": [
-         "sum",
-         "mean",
-         "none"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Time aggregation; \"none\" keeps one row per snapshot.",
-      "title": "Groupby Time"
-     },
-     "metric": {
-      "description": "The statistic to compute.",
-      "enum": [
-       "system_cost",
-       "capex",
-       "installed_capex",
-       "expanded_capex",
-       "overnight_cost",
-       "fom",
-       "optimal_capacity",
-       "installed_capacity",
-       "expanded_capacity",
-       "opex",
-       "supply",
-       "withdrawal",
-       "transmission",
-       "energy_balance",
-       "curtailment",
-       "capacity_factor",
-       "revenue",
-       "market_value",
-       "prices"
-      ],
-      "title": "Metric",
-      "type": "string"
-     },
-     "step": {
-      "anyOf": [
-       {
-        "enum": [
-         "M",
-         "W",
-         "D",
-         "snapshot"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Time resolution of the result.",
-      "title": "Step"
-     },
-     "storage": {
-      "default": false,
-      "description": "Capacity metrics only: count storage units.",
-      "title": "Storage",
-      "type": "boolean"
-     },
-     "weighting": {
-      "default": "load",
-      "description": "prices only: weight by load or by time. Leave unset unless metric is \"prices\"; any other metric refuses an explicit value.",
-      "enum": [
-       "load",
-       "time"
-      ],
-      "title": "Weighting",
-      "type": "string"
-     },
-     "window": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/SnapshotWindow"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Restrict a time metric to a snapshot range."
-     }
-    },
-    "required": [
-     "metric"
-    ],
-    "title": "StatisticsParams",
-    "type": "object"
-   },
-   "StatisticsRequest": {
-    "additionalProperties": false,
-    "description": "The `networks` record paths in the project's workdir, and the query over them.",
-    "properties": {
-     "networks": {
-      "items": {
-       "type": "string"
-      },
-      "maxItems": 8,
-      "minItems": 1,
-      "title": "Networks",
-      "type": "array"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     },
-     "query": {
-      "$ref": "#/components/schemas/StatisticsParams"
-     }
-    },
-    "required": [
-     "project_id",
-     "networks",
-     "query"
-    ],
-    "title": "StatisticsRequest",
-    "type": "object"
-   },
-   "StatisticsResponse": {
-    "description": "A statistic as columns of equal length.\n\n`dimensions` names the leading columns, `value` is the last. Snapshots\nand steps are ISO strings, and a NaN or infinite value is null.",
-    "properties": {
-     "columns": {
-      "additionalProperties": {
-       "items": {
-        "anyOf": [
-         {
-          "type": "string"
-         },
-         {
-          "type": "number"
-         },
-         {
-          "type": "integer"
-         },
-         {
-          "type": "null"
-         }
-        ]
-       },
-       "type": "array"
-      },
-      "title": "Columns",
-      "type": "object"
-     },
-     "dimensions": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Dimensions",
-      "type": "array"
-     },
-     "metric": {
-      "title": "Metric",
-      "type": "string"
-     },
-     "unit": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Unit"
-     }
-    },
-    "required": [
-     "metric",
-     "unit",
-     "dimensions",
-     "columns"
-    ],
-    "title": "StatisticsResponse",
     "type": "object"
    },
    "TaskListItem": {
@@ -13185,48 +12821,6 @@
     "summary": "Patch Agent Model",
     "tags": [
      "settings"
-    ]
-   }
-  },
-  "/api/v1/statistics": {
-   "post": {
-    "description": "A statistic computed fresh from the networks' records.\n\n404 for an unknown project, one the caller may not view, or a network path\nthat is no record in it.",
-    "operationId": "post_statistics_api_v1_statistics_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/StatisticsRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/StatisticsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Post Statistics",
-    "tags": [
-     "statistics"
     ]
    }
   },

@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import contextlib
-import json
 from typing import TYPE_CHECKING, Any, TypedDict
 
 import pandas as pd
 
 from pypsa_app.backend.utils.serializers import is_nonfinite_float, sanitize_metadata
-from recordstats.views import RecordSQL, quoted, record_sql
+from recordstats import open_record
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from recordstats import RecordReader
 
 
 class RecordInfo(TypedDict):
@@ -41,40 +42,27 @@ def _plain(value: object) -> object:
     return value.item() if hasattr(value, "item") else value
 
 
-def _carrier_facets(sql: RecordSQL) -> dict[str, dict[str, Any]]:
+def _carrier_facets(reader: RecordReader) -> dict[str, dict[str, Any]]:
     """Each carrier a bus uses, with the finite attributes its Carrier row sets."""
-    if "Bus" not in sql.components:
-        return {}
-    bus_view = sql.static("Bus")
-    if "carrier" not in sql.static_columns("Bus"):
-        return {}
-    used = sql.query(
-        f'SELECT DISTINCT carrier FROM "{bus_view}" WHERE carrier IS NOT NULL'  # noqa: S608
-    )["carrier"]
+    used = reader.carriers()
     attributes: dict[str, dict[str, Any]] = {}
-    if "Carrier" in sql.components:
-        columns = list(sql.static_columns("Carrier"))
-        frame = sql.query(
-            f"SELECT name, {', '.join(f'{quoted(c)}' for c in columns)} "  # noqa: S608
-            f'FROM "{sql.static("Carrier")}"'
-        ).drop_duplicates("name")
+    if used and "Carrier" in reader.components:
+        frame = reader.static("Carrier").drop_duplicates("name")
+        columns = [c for c in frame.columns if c != "name"]
         for row in frame.to_dict("records"):
             attributes[row["name"]] = {
                 col: _plain(row[col])
                 for col in columns
                 if row[col] is not None and not is_nonfinite_float(row[col])
             }
-    return {str(carrier): attributes.get(carrier, {}) for carrier in used}
+    return {carrier: attributes.get(carrier, {}) for carrier in used}
 
 
-def _countries(sql: RecordSQL) -> list[str]:
-    if "Bus" not in sql.components or "country" not in sql.static_columns("Bus"):
+def _countries(reader: RecordReader) -> list[str]:
+    if "Bus" not in reader.components or "country" not in reader.static_columns("Bus"):
         return []
-    frame = sql.query(
-        f'SELECT DISTINCT country FROM "{sql.static("Bus")}" '  # noqa: S608
-        "WHERE country IS NOT NULL"
-    )
-    return sorted(str(c) for c in frame["country"])
+    frame = reader.static("Bus", ["country"]).dropna(subset=["country"])
+    return sorted({str(c) for c in frame["country"]})
 
 
 def record_info(record_dir: Path) -> RecordInfo:
@@ -85,39 +73,19 @@ def record_info(record_dir: Path) -> RecordInfo:
     counts skip the `*Type` registries. Facets list the carriers buses use and
     the countries they sit in, `None` when neither is present.
     """
-    with record_sql(record_dir) as sql:
-        axis = sql.query(
-            f'SELECT snapshot FROM "{sql.snapshot_axis}"'  # noqa: S608
-        )
-        snapshots = axis["snapshot"].drop_duplicates()
-        timesteps = (
-            pd.DatetimeIndex(snapshots)
-            if sql.snapshot_is_timestamp
-            else pd.Index(snapshots)
-        )
-        meta = sql.meta
+    with open_record(record_dir) as reader:
+        timesteps = reader.snapshots()
+        meta = reader.meta
         counts = {
-            component: int(
-                sql.query(
-                    f'SELECT count(DISTINCT name) AS n FROM "{sql.static(component)}"'  # noqa: S608
-                )["n"][0]
-            )
-            for component in sorted(sql.components)
+            component: len(reader.members(component))
+            for component in sorted(reader.components)
             if not component.endswith("Type")
         }
-        meta_view = sql.network_metadata
-        meta_rows = sql.query(
-            f'SELECT key, CAST(value AS VARCHAR) AS value FROM "{meta_view}"'  # noqa: S608
-        )
-        user_meta = {
-            row.key: json.loads(row.value)
-            for row in meta_rows.itertuples()
-            if row.key is not None
-        }
+        user_meta = reader.metadata()
         facets: dict[str, Any] = {}
-        if carriers := _carrier_facets(sql):
+        if carriers := _carrier_facets(reader):
             facets["carriers"] = carriers
-        if countries := _countries(sql):
+        if countries := _countries(reader):
             facets["countries"] = countries
         return {
             "dimensions": {

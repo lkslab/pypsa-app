@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from recordstats.assets import Computation
     from recordstats.query import StatisticsQuery
-    from recordstats.views import RecordSQL
+    from recordstats.reader import RecordReader
 
 __all__ = [
     "NOMINAL_ATTRS",
@@ -94,7 +94,7 @@ def expanded_capacity(ctx: Computation) -> pd.DataFrame:
     optimal = group_sql(ctx, capacity_values(ctx, optimal=True))
     installed = group_sql(ctx, capacity_values(ctx, optimal=False))
     on = ", ".join(keys)
-    return ctx.sql.query(
+    return ctx.reader.query(
         f"SELECT {', '.join(f'o.{k}' for k in keys)}, "  # noqa: S608
         "CASE WHEN abs(o.value) > abs(COALESCE(i.value, 0.0)) "
         "THEN o.value - COALESCE(i.value, 0.0) ELSE 0.0 END AS value "
@@ -104,7 +104,7 @@ def expanded_capacity(ctx: Computation) -> pd.DataFrame:
 
 
 def scenario_input(
-    sql: RecordSQL,
+    reader: RecordReader,
     attr: str,
     scenario: str,
     alias: str,
@@ -118,7 +118,7 @@ def scenario_input(
     wins, else the static cell (`s.<attr>`, or `static` when the frame has no
     such column).
     """
-    view = sql.attribute(attr)
+    view = reader.attribute_view(attr)
     join = (
         f'LEFT JOIN "{view}" {alias} ON {alias}.name = s.name '
         f"AND {alias}.snapshot IS NULL AND {in_scenario(f'{alias}.scenario', scenario)}"
@@ -129,34 +129,34 @@ def scenario_input(
 
 def capacity_values(ctx: Computation, *, optimal: bool) -> str:
     """Per-port capacity values as a relation of `PORT_COLUMNS` and `value`."""
-    sql = ctx.sql
+    reader = ctx.reader
     storage = ctx.query.storage
     nominal = []
     for c in ctx.components:
         attr = NOMINAL_ATTRS[c]
-        columns = sql.static_columns(c)
+        columns = reader.static_columns(c)
         if attr not in columns:
             continue
-        scenario, cross = scenario_scope(sql, sql.static(c))
+        scenario, cross = scenario_scope(reader, reader.static_view(c))
         joins = [cross]
         hours = "1.0"
         if storage and c == "StorageUnit" and "max_hours" in columns:
-            hours, join = scenario_input(sql, "max_hours", scenario, "h")
+            hours, join = scenario_input(reader, "max_hours", scenario, "h")
             joins.append(join)
         if optimal:
-            solution = sql.output(f"{attr}_opt")
+            solution = reader.output_view(f"{attr}_opt")
             joins.append(
                 f'LEFT JOIN "{solution}" o '
                 f"ON o.name = s.name AND {in_scenario('o.scenario', scenario)}"
             )
             value = "COALESCE(o.value, 0.0)"
         else:
-            value, join = scenario_input(sql, attr, scenario, "v")
+            value, join = scenario_input(reader, attr, scenario, "v")
             joins.append(join)
         nominal.append(
             f"SELECT {lit(c)} AS component, s.name AS name, {scenario} AS scenario, "  # noqa: S608
             f"{value} * {hours} AS nom "
-            f'FROM "{sql.static(c)}" s {" ".join(joins)}'
+            f'FROM "{reader.static_view(c)}" s {" ".join(joins)}'
         )
     if not nominal:
         nominal.append(
@@ -170,7 +170,7 @@ def capacity_values(ctx: Computation, *, optimal: bool) -> str:
             f"CASE WHEN p.component IN ({absolute}) THEN abs(p.efficiency) "
             "ELSE p.efficiency END"
         )
-    period, expand = period_expansion(sql)
+    period, expand = period_expansion(reader)
     return (
         "SELECT p.component, p.scenario, "  # noqa: S608
         f"{period} AS period, p.name, p.bus, p.bus_carrier, p.carrier, "

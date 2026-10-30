@@ -12,7 +12,7 @@ from pypsa_app.backend.observability.correlation import (
     request_id_var,
 )
 from pypsa_app.backend.observability.tracking import capture_exception
-from recordstats.errors import RecordStatsError
+from recordstats import RecordStatsError
 
 logger = logging.getLogger(__name__)
 

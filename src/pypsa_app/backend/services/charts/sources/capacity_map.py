@@ -15,8 +15,7 @@ from pypsa_app.backend.schemas.charts import CapacityMapQuery, ChartData, ChartS
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, BusPie, geo_pies
-from recordstats.errors import ComponentNotFoundError
-from recordstats.views import record_sql
+from recordstats import ComponentNotFoundError, open_record
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -24,7 +23,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from recordstats.vocabulary import Metric
+    from recordstats import Metric
 
 
 _SITED = ("Generator", "StorageUnit")
@@ -33,17 +32,16 @@ _SITED = ("Generator", "StorageUnit")
 
 def _coordinates(record: Path) -> dict[str, tuple[float, float]]:
     """`bus -> (x, y)` for the buses the record places on the map."""
-    with record_sql(record) as sql:
+    with open_record(record) as reader:
         try:
-            view = sql.static("Bus")
+            columns = reader.static_columns("Bus")
         except ComponentNotFoundError:
             return {}
-        columns = sql.static_columns("Bus")
         if "x" not in columns or "y" not in columns:
             return {}
-        rows = sql.query(f"SELECT name, x, y FROM {view}")  # noqa: S608 our own view name
+        rows = reader.static("Bus", ["x", "y"])
     located: dict[str, tuple[float, float]] = {}
-    for name, x, y in rows.itertuples(index=False):
+    for name, x, y in zip(rows["name"], rows["x"], rows["y"], strict=True):
         if not (math.isfinite(x) and math.isfinite(y)) or (x == 0 and y == 0):
             continue
         located[str(name)] = (float(x), float(y))

@@ -1,7 +1,7 @@
 """The statistics engine: one query in, one tidy frame out.
 
 `compute_statistics` runs a `StatisticsQuery` against records, each under its
-own `RecordSQL`, and concatenates the per-network frames with a `network`
+own `RecordReader`, and concatenates the per-network frames with a `network`
 column. A metric is one entry of `METRICS`, a `MetricSpec` naming its pypsa
 default grouping, the components it counts, its compute function and its unit.
 """
@@ -15,16 +15,16 @@ import pandas as pd
 
 from recordstats import capacity, costs, market, operation
 from recordstats.assets import Computation, prepare
+from recordstats.cache import open_record
 from recordstats.query import COMPONENTS, StatisticsFrame, StatisticsQuery
-from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from recordstats.views import RecordSQL
+    from recordstats.reader import RecordReader
 
-__all__ = ["METRICS", "MetricSpec", "compute_on_record", "compute_statistics"]
+__all__ = ["METRICS", "MetricSpec", "compute_on_reader", "compute_statistics"]
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,12 @@ class MetricSpec:
     at_port: int | Literal["all"] | None = None
     # The metric refuses an unknown grouper column itself, once it has rows.
     defer_groupby_check: bool = False
+    # A sum over assets or networks is meaningful.
+    additive: bool = True
+    # The metric reads solved outputs; false when installed values suffice.
+    requires_results: bool = True
+    # Values can be negative by meaning (flows, net revenue), not by error.
+    signed: bool = False
 
 
 _CAPACITY = {
@@ -71,6 +77,7 @@ METRICS: dict[str, MetricSpec] = {
             compute=fn,
             unit=capacity.capacity_unit,
             components=capacity.capacity_components,
+            requires_results=name != "installed_capacity",
         )
         for name, fn in _CAPACITY.items()
     },
@@ -80,6 +87,7 @@ METRICS: dict[str, MetricSpec] = {
             compute=fn,
             unit=costs.cost_unit,
             components=costs.static_cost_components,
+            requires_results=name != "installed_capex",
         )
         for name, fn in _STATIC_COSTS.items()
     },
@@ -94,6 +102,7 @@ METRICS: dict[str, MetricSpec] = {
         compute=operation.energy_balance,
         unit=operation.energy_unit,
         at_port="all",
+        signed=True,
     ),
     "supply": MetricSpec(
         default_groupby=("carrier",),
@@ -114,6 +123,7 @@ METRICS: dict[str, MetricSpec] = {
         components=operation.transmission_components,
         at_port=0,
         defer_groupby_check=True,
+        signed=True,
     ),
     "curtailment": MetricSpec(
         default_groupby=("carrier",),
@@ -125,24 +135,30 @@ METRICS: dict[str, MetricSpec] = {
         compute=operation.capacity_factor,
         unit=lambda _ctx: "p.u.",
         components=capacity.capacity_components,
+        additive=False,
     ),
     "revenue": MetricSpec(
         default_groupby=("carrier",),
         compute=market.revenue,
         unit=costs.cost_unit,
         at_port="all",
+        signed=True,
     ),
     "market_value": MetricSpec(
         default_groupby=("carrier",),
         compute=market.market_value,
         unit=market.market_value_unit,
         at_port="all",
+        additive=False,
+        signed=True,
     ),
     "prices": MetricSpec(
         default_groupby=None,
         compute=market.prices,
         unit=market.prices_unit,
         components=lambda _query: (),
+        additive=False,
+        signed=True,
     ),
 }
 
@@ -156,11 +172,11 @@ def _with_at_port(query: StatisticsQuery, spec: MetricSpec) -> StatisticsQuery:
 
 
 def _compute_record(
-    query: StatisticsQuery, spec: MetricSpec, sql: RecordSQL
+    query: StatisticsQuery, spec: MetricSpec, reader: RecordReader
 ) -> tuple[pd.DataFrame, str | None]:
     """`query` over one open record: the unfiltered frame and its unit."""
     ctx = prepare(
-        sql,
+        reader,
         _with_at_port(query, spec),
         spec.components(query),
         spec.default_groupby,
@@ -195,17 +211,17 @@ def _finish(
     )
 
 
-def compute_on_record(query: StatisticsQuery, sql: RecordSQL) -> StatisticsFrame:
-    """`query` over one already open record, so several metrics share one open.
+def compute_on_reader(query: StatisticsQuery, reader: RecordReader) -> StatisticsFrame:
+    """`query` over one already open reader, so several metrics share one open.
 
     `query.networks` names the single network, under any label. The frame has
     no `network` column, as for a one-network `compute_statistics`.
     """
     spec = _spec_of(query)
     if len(query.networks) != 1:
-        msg = "compute_on_record takes a single-network query"
+        msg = "compute_on_reader takes a single-network query"
         raise ValueError(msg)
-    frame, unit = _compute_record(query, spec, sql)
+    frame, unit = _compute_record(query, spec, reader)
     return _finish(query, [frame.assign(network=query.networks[0])], {unit})
 
 
@@ -221,8 +237,8 @@ def compute_statistics(
     frames: list[pd.DataFrame] = []
     units: set[str | None] = set()
     for network, path in zip(query.networks, records, strict=True):
-        with record_sql(path) as sql:
-            frame, unit = _compute_record(query, spec, sql)
+        with open_record(path) as reader:
+            frame, unit = _compute_record(query, spec, reader)
         units.add(unit)
         frames.append(frame.assign(network=network))
     return _finish(query, frames, units)

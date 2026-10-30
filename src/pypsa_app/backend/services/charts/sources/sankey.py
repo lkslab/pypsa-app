@@ -15,8 +15,7 @@ from pypsa_app.backend.schemas.charts import ChartData, ChartSpec, SankeyQuery
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
-from recordstats.query import COMPONENTS
-from recordstats.views import record_sql
+from recordstats import COMPONENTS, open_record
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -39,13 +38,15 @@ Row = tuple[str, str, float]
 
 def _mass_bus_carriers(record: Path) -> dict[str, str]:
     """The bus carriers whose buses are in tonnes, with their unit."""
-    with record_sql(record) as sql:
-        if "unit" not in sql.static_columns("Bus"):
+    with open_record(record) as reader:
+        if "unit" not in reader.static_columns("Bus"):
             return {}
-        rows = sql.query(f"SELECT DISTINCT carrier, unit FROM {sql.static('Bus')}")  # noqa: S608 our own view name
+        rows = reader.static("Bus", ["carrier", "unit"]).drop_duplicates(
+            ["carrier", "unit"]
+        )
     return {
         str(carrier): str(unit).strip()
-        for carrier, unit in rows.itertuples(index=False)
+        for carrier, unit in zip(rows["carrier"], rows["unit"], strict=True)
         if isinstance(unit, str) and _TONNE_UNIT.match(unit.strip())
     }
 

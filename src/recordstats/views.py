@@ -1,21 +1,20 @@
-"""The SQL views over an opened record, for every consumer that writes SQL.
+"""The per-record view registry, one `RecordViews` per opened record.
 
-The record's own layout is rebuilt here into the stable named SQL views every
-consumer reads: `static_<C>`, `conn_<C>`, `input_<a>`, `output_<a>`,
-`dim_snapshot`, `snapshot_weightings`, `period_weightings`,
-`scenario_weightings`, `network_meta` (typed as `RecordMeta`) and
-`network_metadata` (the network's `n.meta`, one row per top-level key).
-It also reads a component's static and connection tables (`static_table`,
-`connection_table`).
+The record's layout is rebuilt into the stable named SQL views the reader and the
+engine read: `static_<C>`, `conn_<C>`, `input_<a>`, `output_<a>`, `dim_snapshot`,
+`snapshot_weightings`, `period_weightings`, `scenario_weightings`, `network_meta`
+(typed as `RecordMeta`) and `network_metadata` (the network's `n.meta`, one row per
+top-level key).
 
-`views` builds on `recordstats.record`, the datarecord opener.
+Nothing is computed at construction. The record's schema facts and every view are
+built on first use, under a lock, so one instance serves many readers.
 """
 
 from __future__ import annotations
 
 import json
 import math
-from contextlib import contextmanager
+import threading
 from dataclasses import dataclass
 from functools import cache, cached_property
 from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict, cast
@@ -36,63 +35,23 @@ from recordstats.record import (
     LONG_COLUMNS,
     NAME_COLUMN,
     corrupt,
-    open_record,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
-
     import pandas as pd
     from datarecord import Record
     from duckdb import DuckDBPyRelation
 
 
-def static_table(record_path: Path, component: str) -> pd.DataFrame | None:
-    """`component`'s static frame, read straight out of the record at `record_path`.
-
-    `name` is a column, not an index. `None` when the record holds no such
-    component, rather than an error, so a caller checking several component
-    types in a row does not need one `try` per type.
-    """
-    with record_sql(record_path) as sql:
-        if component not in sql.components:
-            return None
-        return sql.query(f'SELECT * FROM "{sql.static(component)}"')  # noqa: S608
-
-
-def connection_table(record_path: Path, component: str) -> pd.DataFrame | None:
-    """`component`'s connection rows, with `name`, `bus`, `role` and `order_key`.
-
-    One row per port a member has, `role` is `"input"`/`"output"` for a
-    two-ended type and `"attached"` for a one-ported one, `order_key` is the
-    port order pypsa wrote them in. `None` when the record holds no such
-    component.
-    """
-    with record_sql(record_path) as sql:
-        if component not in sql.connections:
-            return None
-        view = sql.connections_of(component)
-        return sql.query(
-            f'SELECT name, bus, role, order_key FROM "{view}"'  # noqa: S608
-        )
-
-
 class SourceSpec(TypedDict):
     """One manifest-declared input attribute, in this module's own vocabulary.
 
-    `datarecord.AttributeSpec` never leaves the kernel, a caller building a
-    source catalog gets this instead.
-
-    `dtype` is the DuckDB type the record door actually serves for the
-    attribute - `"DOUBLE"` for a varying one, since `attribute()`'s long view
-    always casts `value` to DOUBLE regardless of what the manifest declares.
-    `time_varying` is whether the manifest declares any dims for the
-    attribute (a long input row rather than a wide static column).
-    `connection` is whether it is scoped to a component's connection (a port)
-    rather than the component itself, e.g. a `Link`'s per-port `efficiency`.
-    Non-finite defaults (`inf` capacity bounds) pass through as-is, cleaning
-    one for a response is the caller's job.
+    `datarecord.AttributeSpec` never leaves the kernel. `dtype` is the DuckDB type the
+    record door serves, `"DOUBLE"` for a varying attribute since `attribute_view()`
+    always casts `value` to DOUBLE. `time_varying` is whether the manifest declares
+    dims for it, `connection` whether it is scoped to a component's connection (a
+    port) rather than the component itself, e.g. a `Link`'s `efficiency`. Non-finite
+    defaults (`inf` capacity bounds) pass through as-is.
     """
 
     dtype: str
@@ -161,12 +120,6 @@ class RecordMeta:
     def stochastic(self) -> bool:
         """Whether the network has scenarios."""
         return bool(self.scenarios)
-
-
-def record_meta(record_path: Path) -> RecordMeta:
-    """The `RecordMeta` of the record at `record_path`."""
-    with record_sql(record_path) as sql:
-        return sql.meta
 
 
 def _optional_float(value: object, fact: str) -> float | None:
@@ -264,50 +217,92 @@ def _nullable(value: float | None) -> str:
 _WEIGHTINGS = ("objective", "generators", "stores")
 
 
-def quoted(identifier: str) -> str:
+def _quoted(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
 
 
-class RecordSQL:
-    """Named DuckDB views over one record, for callers that write their own SQL.
+class RecordViews:
+    """The named DuckDB views over one record, shared by every reader of it.
 
-    Every view lives on the record's own connection and is created at most
-    once per instance, the first time it is asked for. A caller that wants a
-    frame reader instead of raw SQL should use one of the functions above.
+    Every view lives on the record's own connection and is created at most once, on
+    first ask, under `lock`. The schema facts (`components`, `connected`, `outputs`,
+    ...) are read on first use too.
     """
 
     def __init__(self, record: Record) -> None:
         self._record = record
         self.con = record.con
-        meta = record.schema.meta.get("pypsa") or {}
-        custom = meta.get("custom_attributes") or {}
+        self.lock = threading.RLock()
         self._internal: set[str] = set()
         self._views: set[str] = set()
 
-        self.components = frozenset(record.entity_types)
-        network = _ported_network(self._port_labels())
-        known = [ctype for ctype in self.components if _is_registry_type(ctype)]
-        self._custom = {ctype: dict(custom.get(ctype) or {}) for ctype in known}
-        self._ports = {
-            ctype: port_columns(network.components[ctype]) for ctype in known
+    @cached_property
+    def components(self) -> frozenset[str]:
+        """The component types the record holds."""
+        with self.lock:
+            return frozenset(self._record.entity_types)
+
+    @cached_property
+    def _network(self) -> pypsa.Network:
+        with self.lock:
+            return _ported_network(self._port_labels())
+
+    @cached_property
+    def _known(self) -> list[str]:
+        return [ctype for ctype in self.components if _is_registry_type(ctype)]
+
+    @cached_property
+    def _custom(self) -> dict[str, dict[str, str]]:
+        meta = self._record.schema.meta.get("pypsa") or {}
+        custom = meta.get("custom_attributes") or {}
+        return {ctype: dict(custom.get(ctype) or {}) for ctype in self._known}
+
+    @cached_property
+    def _ports(self) -> dict[str, dict[str, tuple[str, str]]]:
+        network = self._network
+        return {ctype: port_columns(network.components[ctype]) for ctype in self._known}
+
+    @cached_property
+    def _defaults(self) -> dict[str, pd.DataFrame]:
+        network = self._network
+        return {ctype: network.components[ctype].defaults for ctype in self._known}
+
+    @cached_property
+    def _columns(self) -> dict[str, list[_Column]]:
+        network = self._network
+        return {
+            ctype: _type_columns(network, ctype, self._custom[ctype])
+            for ctype in self._known
         }
-        self._defaults = {ctype: network.components[ctype].defaults for ctype in known}
-        self._columns = {
-            ctype: _type_columns(network, ctype, self._custom[ctype]) for ctype in known
-        }
-        self.connections = self._connected_types()
-        self.outputs = frozenset(
+
+    @cached_property
+    def connected(self) -> frozenset[str]:
+        """The component types the record holds connection rows for."""
+        with self.lock:
+            return self._connected_types()
+
+    @cached_property
+    def outputs(self) -> frozenset[str]:
+        """The pypsa output attributes the record holds a frame for."""
+        return frozenset(
             col.pypsa
             for columns in self._columns.values()
             for col in columns
-            if col.output and col.record in record.outputs
-        )
-        self.snapshot_count = self._snapshot_count()
-        self._timestamp = isinstance(
-            record.schema.dimensions["timestep"].dtype, nw.Datetime
+            if col.output and col.record in self._record.outputs
         )
 
-    def static(self, component: str) -> str:
+    @cached_property
+    def snapshot_count(self) -> int:
+        """How many snapshots the record's axis holds."""
+        with self.lock:
+            return self._snapshot_count()
+
+    @cached_property
+    def snapshot_is_timestamp(self) -> bool:
+        """Whether the snapshot axis holds timestamps, not an Int64 positional index."""
+        return isinstance(self._record.schema.dimensions["timestep"].dtype, nw.Datetime)
+
+    def static_view(self, component: str) -> str:
         """The `static_<component>` view name, the component's whole static frame.
 
         Raises `ComponentNotFoundError` when the record holds no such component.
@@ -316,23 +311,18 @@ class RecordSQL:
         if component not in self.components:
             msg = f"Component '{component}' not found"
             raise ComponentNotFoundError(msg)
-        if view not in self._views:
-            self._create(view, self._static_sql(component))
+        with self.lock:
+            if view not in self._views:
+                self._create(view, self._static_sql(component))
         return view
 
     def attribute_specs(self, component: str) -> dict[str, SourceSpec]:
         """The manifest's declared input-attribute specs for `component`.
 
-        `{}` for a type the manifest does not declare - an absent
-        declaration, not an error, since a source catalog build asks every
-        component type in turn. Port stems are expanded to one entry per
-        pypsa column (`efficiency`, `efficiency2`, ...). Connection-addressed
-        attributes that do not vary in time (`bus0`, ...) are left out, as no
-        view serves them as a value.
-
-        A varying attribute's `dtype` is `"DOUBLE"` regardless of what the
-        manifest declares, since `attribute()`'s long view always casts
-        `value` to DOUBLE.
+        `{}` for a type the manifest does not declare, since a catalog build asks every
+        component type in turn. Port stems are expanded to one entry per pypsa column
+        (`efficiency`, `efficiency2`, ...), and connection-addressed attributes that do
+        not vary in time (`bus0`, ...) are left out, as no view serves them as a value.
         """
         schema = self._record.schema
         grants = schema.types.get(component)
@@ -370,42 +360,53 @@ class RecordSQL:
     def static_columns(self, component: str) -> dict[str, str]:
         """`component`'s static frame, column name to DuckDB type.
 
-        Bookkeeping columns (`name`, `scenario`, `order_key`) are how a
-        record files a row, not attributes of the component, and are
-        excluded. Raises `ComponentNotFoundError` like `static()`.
+        Bookkeeping columns (`name`, `scenario`, `order_key`) are excluded. Raises
+        `ComponentNotFoundError` like `static_view()`.
         """
-        view = self.static(component)
-        relation = self.con.table(view)
+        columns = self._view_types(self.static_view(component))
         return {
-            name: str(dtype)
-            for name, dtype in zip(relation.columns, relation.types, strict=True)
+            name: dtype
+            for name, dtype in columns.items()
             if name != NAME_COLUMN and name not in BOOKKEEPING_COLUMNS
         }
 
-    def connections_of(self, component: str) -> str:
+    def view_columns(self, view: str) -> list[str]:
+        """The column names of `view`, read from the catalog."""
+        return list(self._view_types(view))
+
+    def _view_types(self, view: str) -> dict[str, str]:
+        with self.lock:
+            relation = self.con.table(view)
+            return {
+                name: str(dtype)
+                for name, dtype in zip(relation.columns, relation.types, strict=True)
+            }
+
+    def connections_view(self, component: str) -> str:
         """The `conn_<component>` view name, the component's connection rows.
 
         Raises `ComponentNotFoundError` when the record holds no connection
         rows for such a component.
         """
         view = f"conn_{component}"
-        if component not in self.connections:
+        if component not in self.connected:
             msg = f"Component '{component}' not found"
             raise ComponentNotFoundError(msg)
-        if view not in self._views:
-            sql = (
-                f"SELECT c.entity AS name, c.bus AS bus, {_ROLE_SQL} AS role, "  # noqa: S608
-                f"{_ORDER_KEY_SQL} AS order_key "
-                f"FROM {self._shared('connection')} c "
-                f"JOIN {self._shared('port')} p "
-                "ON p.entity = c.entity AND p.bus = c.bus "
-                f"JOIN {self._shared('entity')} e ON e.entity = c.entity "
-                f"WHERE e.entity_type = {_literal(component)}"
-            )
-            self._create(view, sql)
+        with self.lock:
+            if view not in self._views:
+                sql = (
+                    f"SELECT c.entity AS name, c.bus AS bus, {_ROLE_SQL} AS role, "  # noqa: S608
+                    f"{_ORDER_KEY_SQL} AS order_key "
+                    f"FROM {self._shared('connection')} c "
+                    f"JOIN {self._shared('port')} p "
+                    "ON p.entity = c.entity AND p.bus = c.bus "
+                    f"JOIN {self._shared('entity')} e ON e.entity = c.entity "
+                    f"WHERE e.entity_type = {_literal(component)}"
+                )
+                self._create(view, sql)
         return view
 
-    def output(self, attribute: str) -> str:
+    def output_view(self, attribute: str) -> str:
         """The `output_<attribute>` view name, `LONG_COLUMNS` with `value` as DOUBLE.
 
         Zero rows when the record holds no such output attribute, rather than
@@ -413,20 +414,12 @@ class RecordSQL:
         """
         return self._long_view("output", attribute)
 
-    def attribute(self, attribute: str) -> str:
+    def attribute_view(self, attribute: str) -> str:
         """The `input_<attribute>` view name, `LONG_COLUMNS` with `value` as DOUBLE.
 
         Zero rows when the record holds no such input attribute.
         """
         return self._long_view("input", attribute)
-
-    def query(self, sql: str, params: dict[str, object] | None = None) -> pd.DataFrame:
-        """Run `sql` against the record's connection, its views included."""
-        try:
-            return cast("pd.DataFrame", self.con.execute(sql, params or {}).fetchdf())
-        except Exception as exc:
-            msg = "the record could not be queried"
-            raise RecordReadError(msg) from exc
 
     @property
     def snapshot_axis(self) -> str:
@@ -435,22 +428,15 @@ class RecordSQL:
         One column, `snapshot`. Created lazily like the others.
         """
         view = "dim_snapshot"
-        if view not in self._views:
-            relation = cast(
-                "DuckDBPyRelation", self._record.dims["timestep"].to_native()
-            )
-            with corrupt("the snapshot axis"):
-                relation.project("timestep AS snapshot").create_view(view)
-            self._views.add(view)
+        with self.lock:
+            if view not in self._views:
+                relation = cast(
+                    "DuckDBPyRelation", self._record.dims["timestep"].to_native()
+                )
+                with corrupt("the snapshot axis"):
+                    relation.project("timestep AS snapshot").create_view(view)
+                self._views.add(view)
         return view
-
-    @property
-    def snapshot_is_timestamp(self) -> bool:
-        """Whether the snapshot axis holds timestamps rather than positions.
-
-        An Int64 axis is positional.
-        """
-        return self._timestamp
 
     @property
     def snapshot_weightings(self) -> str:
@@ -460,19 +446,24 @@ class RecordSQL:
         row per snapshot. `period` is NULL on a single-period record.
         """
         view = "snapshot_weightings"
-        if view not in self._views:
-            relation = self._record.dims["timestep"]
-            raw = self._frame(f"{_INTERNAL_PREFIX}timestep", relation)
-            multi_period = "period" in self._record.schema.dimensions["timestep"].within
-            period = "CAST(period AS BIGINT)" if multi_period else "NULL::BIGINT"
-            weights = ", ".join(
-                f"CAST({col} AS DOUBLE) AS {col}" for col in _WEIGHTINGS
-            )
-            snapshot = f"CAST(timestep AS {self._null_types['snapshot']}) AS snapshot"
-            self._create(
-                view,
-                f"SELECT {period} AS period, {snapshot}, {weights} FROM {raw}",  # noqa: S608
-            )
+        with self.lock:
+            if view not in self._views:
+                relation = self._record.dims["timestep"]
+                raw = self._frame(f"{_INTERNAL_PREFIX}timestep", relation)
+                multi_period = (
+                    "period" in self._record.schema.dimensions["timestep"].within
+                )
+                period = "CAST(period AS BIGINT)" if multi_period else "NULL::BIGINT"
+                weights = ", ".join(
+                    f"CAST({col} AS DOUBLE) AS {col}" for col in _WEIGHTINGS
+                )
+                snapshot = (
+                    f"CAST(timestep AS {self._null_types['snapshot']}) AS snapshot"
+                )
+                self._create(
+                    view,
+                    f"SELECT {period} AS period, {snapshot}, {weights} FROM {raw}",  # noqa: S608
+                )
         return view
 
     @property
@@ -482,22 +473,23 @@ class RecordSQL:
         Empty on a single-period record.
         """
         view = "period_weightings"
-        if view not in self._views:
-            sql = (
-                "SELECT CAST(NULL AS BIGINT) AS period, "
-                "CAST(NULL AS DOUBLE) AS objective, "
-                "CAST(NULL AS DOUBLE) AS years WHERE FALSE"
-            )
-            if "period" in self._record.dims:
-                raw = self._frame(
-                    f"{_INTERNAL_PREFIX}period", self._record.dims["period"]
-                )
+        with self.lock:
+            if view not in self._views:
                 sql = (
-                    "SELECT CAST(period AS BIGINT) AS period, "  # noqa: S608
-                    "CAST(period_objective AS DOUBLE) AS objective, "
-                    f"CAST(years AS DOUBLE) AS years FROM {raw}"
+                    "SELECT CAST(NULL AS BIGINT) AS period, "
+                    "CAST(NULL AS DOUBLE) AS objective, "
+                    "CAST(NULL AS DOUBLE) AS years WHERE FALSE"
                 )
-            self._create(view, sql)
+                if "period" in self._record.dims:
+                    raw = self._frame(
+                        f"{_INTERNAL_PREFIX}period", self._record.dims["period"]
+                    )
+                    sql = (
+                        "SELECT CAST(period AS BIGINT) AS period, "  # noqa: S608
+                        "CAST(period_objective AS DOUBLE) AS objective, "
+                        f"CAST(years AS DOUBLE) AS years FROM {raw}"
+                    )
+                self._create(view, sql)
         return view
 
     @property
@@ -507,20 +499,21 @@ class RecordSQL:
         Empty on a deterministic record.
         """
         view = "scenario_weightings"
-        if view not in self._views:
-            sql = (
-                "SELECT CAST(NULL AS VARCHAR) AS scenario, "
-                "CAST(NULL AS DOUBLE) AS weight WHERE FALSE"
-            )
-            if "scenario" in self._record.dims:
-                raw = self._frame(
-                    f"{_INTERNAL_PREFIX}scenario", self._record.dims["scenario"]
-                )
+        with self.lock:
+            if view not in self._views:
                 sql = (
-                    "SELECT CAST(scenario AS VARCHAR) AS scenario, "  # noqa: S608
-                    f"CAST(scenario_weight AS DOUBLE) AS weight FROM {raw}"
+                    "SELECT CAST(NULL AS VARCHAR) AS scenario, "
+                    "CAST(NULL AS DOUBLE) AS weight WHERE FALSE"
                 )
-            self._create(view, sql)
+                if "scenario" in self._record.dims:
+                    raw = self._frame(
+                        f"{_INTERNAL_PREFIX}scenario", self._record.dims["scenario"]
+                    )
+                    sql = (
+                        "SELECT CAST(scenario AS VARCHAR) AS scenario, "  # noqa: S608
+                        f"CAST(scenario_weight AS DOUBLE) AS weight FROM {raw}"
+                    )
+                self._create(view, sql)
         return view
 
     @property
@@ -531,18 +524,19 @@ class RecordSQL:
         `period_count` and `scenario_count`.
         """
         view = "network_meta"
-        if view not in self._views:
-            meta = self.meta
-            self._create(
-                view,
-                f"SELECT CAST({_nullable(meta.objective)} AS DOUBLE) AS objective, "
-                f"CAST({_nullable(meta.objective_constant)} AS DOUBLE) "
-                "AS objective_constant, "
-                f"{_literal(meta.solved)} AS solved, "
-                f"{_literal(meta.multi_period)} AS multi_period, "
-                f"CAST({len(meta.periods)} AS BIGINT) AS period_count, "
-                f"CAST({len(meta.scenarios)} AS BIGINT) AS scenario_count",
-            )
+        with self.lock:
+            if view not in self._views:
+                meta = self.meta
+                self._create(
+                    view,
+                    f"SELECT CAST({_nullable(meta.objective)} AS DOUBLE) AS objective, "
+                    f"CAST({_nullable(meta.objective_constant)} AS DOUBLE) "
+                    "AS objective_constant, "
+                    f"{_literal(meta.solved)} AS solved, "
+                    f"{_literal(meta.multi_period)} AS multi_period, "
+                    f"CAST({len(meta.periods)} AS BIGINT) AS period_count, "
+                    f"CAST({len(meta.scenarios)} AS BIGINT) AS scenario_count",
+                )
         return view
 
     @property
@@ -554,29 +548,34 @@ class RecordSQL:
         view with zero rows.
         """
         view = "network_metadata"
-        if view not in self._views:
-            meta = (self._record.schema.meta.get("pypsa") or {}).get("meta") or {}
-            parts = [
-                f"SELECT {_literal(key)} AS key, "
-                f"CAST({_literal(json.dumps(value))} AS JSON) AS value"
-                for key, value in meta.items()
-            ] or [
-                (
-                    "SELECT CAST(NULL AS VARCHAR) AS key, "
-                    "CAST(NULL AS JSON) AS value WHERE FALSE"
-                )
-            ]
-            self._create(view, " UNION ALL ".join(parts))
+        with self.lock:
+            if view not in self._views:
+                meta = (self._record.schema.meta.get("pypsa") or {}).get("meta") or {}
+                parts = [
+                    f"SELECT {_literal(key)} AS key, "
+                    f"CAST({_literal(json.dumps(value))} AS JSON) AS value"
+                    for key, value in meta.items()
+                ] or [
+                    (
+                        "SELECT CAST(NULL AS VARCHAR) AS key, "
+                        "CAST(NULL AS JSON) AS value WHERE FALSE"
+                    )
+                ]
+                self._create(view, " UNION ALL ".join(parts))
         return view
 
     @cached_property
     def meta(self) -> RecordMeta:
         """The network-level facts, read once from the manifest and axis frames."""
+        with self.lock:
+            return self._read_meta()
+
+    def _read_meta(self) -> RecordMeta:
         record = self._record
         attributes = (record.schema.meta.get("pypsa") or {}).get("attributes") or {}
         periods: tuple[PeriodWeighting, ...] = ()
         if "period" in record.dims:
-            rows = self.query(
+            rows = self._read(
                 f'SELECT period, objective, years FROM "{self.period_weightings}" '  # noqa: S608
                 "ORDER BY period"
             ).itertuples(index=False)
@@ -585,7 +584,7 @@ class RecordSQL:
             )
         scenarios: tuple[ScenarioWeight, ...] = ()
         if "scenario" in record.dims:
-            rows = self.query(
+            rows = self._read(
                 f'SELECT scenario, weight FROM "{self.scenario_weightings}" '  # noqa: S608
                 "ORDER BY scenario"
             ).itertuples(index=False)
@@ -600,43 +599,23 @@ class RecordSQL:
             multi_period="period" in record.schema.dimensions["timestep"].within,
         )
 
-    def materialize_views(self) -> list[str]:
-        """Create every view this record can serve, and return their names sorted.
-
-        Everything is created up front, so a caller writing its own SQL sees
-        the whole schema, not only the views an earlier lookup created.
-        """
-        for component in self.components:
-            self.static(component)
-        for component in self.connections:
-            self.connections_of(component)
-        for name in self.outputs:
-            self.output(name)
-        varying = {
-            attribute
-            for component in self.components
-            for attribute, spec in self.attribute_specs(component).items()
-            if spec["time_varying"]
-        }
-        for attribute in varying:
-            self.attribute(attribute)
-        _ = self.snapshot_axis
-        _ = self.snapshot_weightings
-        _ = self.period_weightings
-        _ = self.scenario_weightings
-        _ = self.network_meta
-        _ = self.network_metadata
-        return sorted(self._views)
-
     # -- internals ----------------------------------------------------------
 
     def _pypsa_column(self, component: str, record: str) -> str:
         """The pypsa column an entity-addressed record attribute is."""
         return str(self._custom[component].get(record, pypsa_name(component, record)))
 
+    def _read(self, sql: str) -> pd.DataFrame:
+        """`sql` on the shared connection, for the facts the views themselves need."""
+        try:
+            return cast("pd.DataFrame", self.con.execute(sql).fetchdf())
+        except Exception as exc:
+            msg = "the record could not be queried"
+            raise RecordReadError(msg) from exc
+
     def _create(self, view: str, sql: str) -> None:
         with corrupt(f"the {view.removeprefix(_INTERNAL_PREFIX)} view"):
-            self.con.execute(f"CREATE OR REPLACE VIEW {quoted(view)} AS {sql}")
+            self.con.execute(f"CREATE OR REPLACE VIEW {_quoted(view)} AS {sql}")
         self._views.add(view)
 
     def _frame(
@@ -658,11 +637,11 @@ class RecordSQL:
                 else:
                     native.create(raw)
                 self.con.execute(
-                    f"CREATE OR REPLACE VIEW {quoted(view)} AS "
-                    f"{select} FROM {quoted(raw)} {tail}"
+                    f"CREATE OR REPLACE VIEW {_quoted(view)} AS "
+                    f"{select} FROM {_quoted(raw)} {tail}"
                 )
             self._internal.add(view)
-        return quoted(view)
+        return _quoted(view)
 
     def _shared(self, kind: str) -> str:
         """An internal view over one of the record's shared frames.
@@ -705,11 +684,11 @@ class RecordSQL:
             # A record with no rows for the frame has no file for it either.
             if view not in self._internal:
                 self.con.execute(
-                    f"CREATE OR REPLACE VIEW {quoted(view)} AS "
+                    f"CREATE OR REPLACE VIEW {_quoted(view)} AS "
                     f"{_EMPTY_FRAMES[kind]} WHERE FALSE"
                 )
                 self._internal.add(view)
-            return quoted(view)
+            return _quoted(view)
         return self._frame(view, relation, select, tail)
 
     def _port_labels(self) -> tuple[str, ...]:
@@ -755,13 +734,15 @@ class RecordSQL:
                 continue
             duck = _duckdb_type(spec.dtype)
             value = (
-                f"CAST(t.{quoted(record)} AS {duck})"
+                f"CAST(t.{_quoted(record)} AS {duck})"
                 if record in present
                 else f"CAST(NULL AS {duck})"
             )
             if grant.default is not None:
                 value = f"COALESCE({value}, {_literal(grant.default)})"
-            select.append(f"{value} AS {quoted(self._pypsa_column(component, record))}")
+            select.append(
+                f"{value} AS {_quoted(self._pypsa_column(component, record))}"
+            )
         joins = ""
         defaults = self._defaults[component]
         if "carrier" in defaults.index:
@@ -781,8 +762,12 @@ class RecordSQL:
             msg = f"Attribute '{attribute}' is not a valid view name"
             raise RecordReadError(msg)
         view = f"{prefix}_{attribute}"
-        if view in self._views:
-            return view
+        with self.lock:
+            if view not in self._views:
+                self._build_long_view(view, prefix, attribute)
+        return view
+
+    def _build_long_view(self, view: str, prefix: str, attribute: str) -> None:
         output = prefix == "output"
         frames = self._record.outputs if output else self._record.attributes
         # (record attribute, port) address to the types it holds `attribute` for.
@@ -801,13 +786,12 @@ class RecordSQL:
             for (record, port), types in addresses.items()
         ] or [self._empty_long(attribute)]
         self._create(view, " UNION ALL ".join(parts))
-        return view
 
     @property
     def _null_types(self) -> dict[str, str]:
         return {
             "bus": "VARCHAR",
-            "snapshot": "TIMESTAMP" if self._timestamp else "BIGINT",
+            "snapshot": "TIMESTAMP" if self.snapshot_is_timestamp else "BIGINT",
             "period": "BIGINT",
             "scenario": "VARCHAR",
             "breakpoint": "DOUBLE",
@@ -868,18 +852,3 @@ class RecordSQL:
             "TRY_CAST(t.value AS DOUBLE) AS value",
         ]
         return f"SELECT {', '.join(select)} FROM {frame} t {joins}"  # noqa: S608
-
-
-@contextmanager
-def record_sql(record_path: Path) -> Iterator[RecordSQL]:
-    """A `RecordSQL` door onto the record at `record_path`.
-
-    A context manager so the views' lifetime is scoped to the block, even
-    though closing the record's own in-memory connection would drop them
-    anyway.
-    """
-    record = open_record(record_path)
-    try:
-        yield RecordSQL(record)
-    finally:
-        record.con.close()

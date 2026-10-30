@@ -352,6 +352,15 @@ class Settings(BaseSettings):
         description="Maximum network file upload size in megabytes",
         json_schema_extra={"server_only": True, "category": "Networks"},
     )
+    record_cache_size: int = Field(
+        default=8,
+        ge=1,
+        description=(
+            "Open network records kept per process; "
+            "eviction drops the least recently opened one, closing it once idle."
+        ),
+        json_schema_extra={"category": "Networks"},
+    )
 
     # Worker
     worker_kinds: str = Field(

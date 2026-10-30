@@ -18,7 +18,7 @@ from tests.charts.helpers import render_spec
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.statistics.fixtures import FixtureStore
+    from tests.recordstats.fixtures import FixtureStore
 
 CAPACITY = {"metric": "installed_capacity", "groupby": ["carrier"]}
 

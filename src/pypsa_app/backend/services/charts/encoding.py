@@ -8,9 +8,10 @@ import pandas as pd
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import Encoding
+from recordstats import METRICS
 
 if TYPE_CHECKING:
-    from recordstats.query import StatisticsFrame, StatisticsQuery
+    from recordstats import StatisticsFrame, StatisticsQuery
 
 __all__ = ["MAX_SERIES", "assign_encoding"]
 
@@ -18,8 +19,6 @@ MAX_SERIES = 24
 
 TIME_COLUMNS = ("snapshot", "step")
 _STRUCTURAL = ("network", "period", "scenario")
-# Ratios and prices do not add up across components.
-_INTENSIVE = frozenset({"capacity_factor", "market_value", "prices"})
 VALUE = "value"
 
 
@@ -99,7 +98,7 @@ def _collapse_component(data: pd.DataFrame, query: StatisticsQuery) -> pd.DataFr
     if stated is False:
         return data
     keys = [c for c in data.columns if c not in ("component", VALUE)]
-    if query.metric in _INTENSIVE:
+    if not METRICS[query.metric].additive:
         per_key = (
             data.groupby(keys, sort=False)["component"].nunique() if keys else None
         )

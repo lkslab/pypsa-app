@@ -17,6 +17,7 @@ requiring its optional dependencies to be installed) under test.
 from __future__ import annotations
 
 import ast
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -527,7 +528,7 @@ def test_backend_layer_contracts_are_declared() -> None:
         "projects | map",
         "reports | tasks",
         "charts | execution",
-        "networks | statistics",
+        "networks",
         "runs",
         "monitor_subjects | llm",
     ]
@@ -546,3 +547,55 @@ def test_backend_layer_contracts_are_declared() -> None:
     fastapi_free = set(contracts["lower-layers-never-see-fastapi"]["source_modules"])
     assert "pypsa_app.backend.listing" in fastapi_free
     assert "pypsa_app.backend.auth" in fastapi_free
+
+
+REPO_ROOT = SRC_ROOT.parent
+_RECORDSTATS_ROOT = SRC_ROOT / "recordstats"
+_RECORDSTATS_SUBMODULES = frozenset(
+    path.stem for path in _RECORDSTATS_ROOT.glob("*.py") if path.stem != "__init__"
+)
+
+
+def _submodule_imports(path: Path) -> set[str]:
+    """The `recordstats.<submodule>` modules `path` imports."""
+    return {
+        module
+        for module in imports_of(path, include_relative=False)
+        if module.split(".")[0] == "recordstats"
+        and len(module.split(".")) > 1
+        and module.split(".")[1] in _RECORDSTATS_SUBMODULES
+    }
+
+
+def test_recordstats_is_imported_through_its_door() -> None:
+    """Outside `recordstats` and its own tests, only `from recordstats import ...`."""
+    own_tests = REPO_ROOT / "tests" / "recordstats"
+    files = [
+        path
+        for root in (PYPSA_APP_ROOT, REPO_ROOT / "scripts", REPO_ROOT / "tests")
+        for path in root.rglob("*.py")
+        if own_tests not in path.parents
+    ]
+    offenders = {
+        str(path.relative_to(REPO_ROOT)): hits
+        for path in sorted(files)
+        if (hits := _submodule_imports(path))
+    }
+    assert not offenders
+
+
+_SQL_SHAPES = re.compile(
+    r"SELECT |\.query\(|\.con\b|static_[A-Z]|conn_[A-Z]|dim_snapshot"
+    r"|snapshot_weightings"
+)
+
+
+def test_record_reads_write_no_sql() -> None:
+    """The backend reads a record through `RecordReader`, never through SQL."""
+    offenders = {
+        str(path.relative_to(REPO_ROOT)): sorted(set(_SQL_SHAPES.findall(text)))
+        for path in sorted(BACKEND_ROOT.rglob("*.py"))
+        if any(m.split(".")[0] == "recordstats" for m in imports_of(path))
+        and _SQL_SHAPES.search(text := path.read_text())
+    }
+    assert not offenders

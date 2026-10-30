@@ -43,7 +43,8 @@ from recordstats.assets import (
     prepare,
     same_key,
 )
-from recordstats.query import COMPONENTS, StatisticsFilters, StatisticsQuery
+from recordstats.query import COMPONENTS, StatisticsQuery
+from recordstats.vocabulary import StatisticsFilters
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -68,14 +69,14 @@ def _price_view(ctx: Computation) -> str:
     A price row shared by every scenario is crossed with the scenario list, as
     an `OR` in the join condition makes DuckDB plan a nested loop.
     """
-    sql = ctx.sql
-    output = sql.output("marginal_price")
-    if sql.meta.stochastic:
+    reader = ctx.reader
+    output = reader.output_view("marginal_price")
+    if reader.meta.stochastic:
         body = (
             "SELECT name, snapshot, period, scenario, value "  # noqa: S608
             f'FROM "{output}" WHERE scenario IS NOT NULL UNION ALL '
             "SELECT m.name, m.snapshot, m.period, sc.scenario, m.value "
-            f'FROM "{output}" m CROSS JOIN "{sql.scenario_weightings}" sc '
+            f'FROM "{output}" m CROSS JOIN "{reader.scenario_weightings}" sc '
             "WHERE m.scenario IS NULL"
         )
     else:
@@ -83,8 +84,8 @@ def _price_view(ctx: Computation) -> str:
             "SELECT name, snapshot, period, NULL::VARCHAR AS scenario, value "  # noqa: S608
             f'FROM "{output}"'
         )
-    sql.query(
-        f"CREATE OR REPLACE VIEW {STAT_PRICE} AS SELECT b.bid, s.* "  # noqa: S608
+    reader.query(
+        f"CREATE OR REPLACE TEMP VIEW {STAT_PRICE} AS SELECT b.bid, s.* "  # noqa: S608
         f"FROM ({body}) s JOIN {ctx.buses} b ON b.name = s.name"
     )
     return STAT_PRICE
@@ -95,7 +96,7 @@ def _same_period_scenario(ctx: Computation, left: str, right: str) -> str:
 
     A key the record never varies is dropped (`same_key`).
     """
-    meta = ctx.sql.meta
+    meta = ctx.reader.meta
     period = same_key(f"{left}.period", f"{right}.period", varies=meta.multi_period)
     scenario = same_key(f"{left}.scenario", f"{right}.scenario", varies=meta.stochastic)
     return f"{period} AND {scenario}"
@@ -160,7 +161,7 @@ def market_value(ctx: Computation) -> pd.DataFrame:
     numerator = operation.grouped(ctx, _revenue_pieces(ctx), "mean", "objective")
     # `prepare` rebuilds `stat_ports`, so the numerator is fetched first.
     denominator_ctx = prepare(
-        ctx.sql,
+        ctx.reader,
         _denominator_query(ctx),
         ctx.components,
         None,
@@ -192,7 +193,7 @@ def _priced_spine(ctx: Computation) -> str:
 
     Only the query's window, and `bucket` is the step bucket (`0` without a step).
     """
-    sql = ctx.sql
+    reader = ctx.reader
     query = ctx.query
     wanted = _bus_carriers(query.filters.bus_carrier)
     where = (
@@ -200,8 +201,12 @@ def _priced_spine(ctx: Computation) -> str:
         if wanted is None
         else f" WHERE carrier IN ({', '.join(lit(c) for c in wanted) or 'NULL'})"
     )
-    scenario = "sc.scenario" if sql.meta.stochastic else "NULL::VARCHAR"
-    cross = f'CROSS JOIN "{sql.scenario_weightings}" sc' if sql.meta.stochastic else ""
+    scenario = "sc.scenario" if reader.meta.stochastic else "NULL::VARCHAR"
+    cross = (
+        f'CROSS JOIN "{reader.scenario_weightings}" sc'
+        if reader.meta.stochastic
+        else ""
+    )
     price = _price_view(ctx)
     return (
         "SELECT s.bus AS bus, s.bus_carrier AS bus_carrier, s.scenario AS scenario, "  # noqa: S608
@@ -222,7 +227,7 @@ def _withdrawal_weights(ctx: Computation, spine: str) -> str:
     query = ctx.query
     wanted = _bus_carriers(query.filters.bus_carrier)
     withdrawn = prepare(
-        ctx.sql,
+        ctx.reader,
         StatisticsQuery(
             metric="withdrawal",
             networks=query.networks,
@@ -252,7 +257,7 @@ def _withdrawal_weights(ctx: Computation, spine: str) -> str:
 
 
 def _per_bus_columns(ctx: Computation) -> list[str]:
-    meta = ctx.sql.meta
+    meta = ctx.reader.meta
     return [
         *(["period"] if meta.multi_period else []),
         *(["scenario"] if meta.stochastic else []),
@@ -267,7 +272,7 @@ def _series(ctx: Computation) -> pd.DataFrame:
     """Every bus's raw price per snapshot (`groupby_time="none"`)."""
     spine = _priced_spine(ctx)
     lead = ", ".join(_per_bus_columns(ctx))
-    return ctx.sql.query(
+    return ctx.reader.query(
         f"SELECT {lead + ', ' if lead else ''}bus AS name, snapshot, "  # noqa: S608
         f"price AS value FROM ({spine}) ORDER BY ALL"
     )
@@ -317,10 +322,10 @@ def prices(ctx: Computation) -> pd.DataFrame:
                 "a / b AS value",
             ]
         )
-        return ctx.sql.query(f"SELECT {select} FROM ({per_bus}) ORDER BY ALL")  # noqa: S608
+        return ctx.reader.query(f"SELECT {select} FROM ({per_bus}) ORDER BY ALL")  # noqa: S608
     relation = {c: _mean_relation(per_bus, c, step=step is not None) for c in "ab"}
-    numerator = ctx.sql.query(group_sql(ctx, relation["a"], step))
-    denominator = ctx.sql.query(group_sql(ctx, relation["b"], step))
+    numerator = ctx.reader.query(group_sql(ctx, relation["a"], step))
+    denominator = ctx.reader.query(group_sql(ctx, relation["b"], step))
     keys = [c for c in dimension_columns(ctx, step) if c != "component"]
     both = numerator.drop(columns="component").merge(
         denominator.drop(columns="component"), on=keys, suffixes=("_a", "_b")

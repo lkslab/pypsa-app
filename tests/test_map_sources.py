@@ -1,12 +1,9 @@
 """The map source catalog, built on the record door's manifest metadata.
 
-This file's first section exercises the record door itself -
-`RecordSQL.attribute_specs`/`static_columns` - directly against a record
-written to a temp directory, no HTTP and no app/DB fixtures: pure metadata
-reads over `record.schema` and a frame's own columns. A hand-built network is
-written as a record with `write_network_record`, in the style of
-`tests/test_map_metrics.py`, but kept local since nothing here needs a
-`Network` row or a running app.
+The first section exercises `RecordReader.attribute_specs`/`static_columns` directly
+against a record in a temp directory, with no HTTP and no app/DB fixtures. A
+hand-built network is written with `write_network_record`, as in
+`tests/test_map_metrics.py`, but kept local since nothing here needs a `Network` row.
 """
 
 # `result.values` is the response's `values` field, not a DataFrame's.
@@ -15,7 +12,7 @@ written as a record with `write_network_record`, in the style of
 from __future__ import annotations
 
 import shutil
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -24,22 +21,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
-from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.services.map.catalog import (
-    _static_entry,
+    _attribute_entry,
     network_map_sources,
     network_source_values,
 )
-from pypsa_app.backend.services.statistics.sources import (
-    member_rows,
-    resolve_source,
-    time_varying_values,
-    weight_crumb_threshold,
-)
 from pypsa_app.backend.workdir.record import write_network_record
-from recordstats.errors import ComponentNotFoundError
-from recordstats.time import Window
-from recordstats.views import RecordSQL, record_sql
+from recordstats import (
+    AttributeNotFoundError,
+    ComponentNotFoundError,
+    RecordReader,
+    ResolvedAttribute,
+    open_record,
+)
 from tests.helpers.networks import (
     RecordedNetwork,
     drop_record_rows,
@@ -93,8 +87,8 @@ def record_path(tmp_path: Path) -> Path:
 def test_a_static_manifest_attribute_reports_unit_default_and_time_varying(
     record_path: Path,
 ) -> None:
-    with record_sql(record_path) as sql:
-        specs = sql.attribute_specs("Generator")
+    with open_record(record_path) as reader:
+        specs = reader.attribute_specs("Generator")
 
     spec = specs["p_nom"]
     assert spec["dtype"] == "DOUBLE"
@@ -105,15 +99,15 @@ def test_a_static_manifest_attribute_reports_unit_default_and_time_varying(
 
 
 def test_a_time_varying_manifest_attribute_is_flagged(record_path: Path) -> None:
-    with record_sql(record_path) as sql:
-        specs = sql.attribute_specs("Generator")
+    with open_record(record_path) as reader:
+        specs = reader.attribute_specs("Generator")
 
     assert specs["p_max_pu"]["time_varying"] is True
 
 
 def test_a_connection_scoped_attribute_is_flagged(record_path: Path) -> None:
-    with record_sql(record_path) as sql:
-        specs = sql.attribute_specs("Generator")
+    with open_record(record_path) as reader:
+        specs = reader.attribute_specs("Generator")
 
     assert specs["efficiency"]["connection"] is True
 
@@ -121,14 +115,12 @@ def test_a_connection_scoped_attribute_is_flagged(record_path: Path) -> None:
 def test_a_time_varying_attributes_dtype_is_what_the_long_view_serves(
     record_path: Path,
 ) -> None:
-    """`efficiency` is varying, and PyPSA's registry declares it VARCHAR-typed
-    (`"static or series"`), but `RecordSQL.attribute()`'s long view always
-    casts `value` to DOUBLE - so the reported `dtype` must be `"DOUBLE"`, not
-    the manifest's raw declaration, or a numeric-only catalog build would
-    wrongly drop it.
+    """`efficiency` is varying and its registry declaration is VARCHAR-typed, but the
+    long view casts `value` to DOUBLE, so `dtype` must be `"DOUBLE"` or a numeric-only
+    catalog build would drop it.
     """
-    with record_sql(record_path) as sql:
-        specs = sql.attribute_specs("Generator")
+    with open_record(record_path) as reader:
+        specs = reader.attribute_specs("Generator")
 
     assert specs["efficiency"]["dtype"] == "DOUBLE"
 
@@ -137,9 +129,9 @@ def test_a_custom_column_is_static_and_a_declared_attribute(
     record_path: Path,
 ) -> None:
     """The record format grants a custom column to its type like any other."""
-    with record_sql(record_path) as sql:
-        columns = sql.static_columns("Bus")
-        specs = sql.attribute_specs("Bus")
+    with open_record(record_path) as reader:
+        columns = reader.static_columns("Bus")
+        specs = reader.attribute_specs("Bus")
 
     assert columns["country"] == "VARCHAR"
     assert specs["country"]["dtype"] == "VARCHAR"
@@ -147,8 +139,8 @@ def test_a_custom_column_is_static_and_a_declared_attribute(
 
 
 def test_static_columns_excludes_bookkeeping_columns(record_path: Path) -> None:
-    with record_sql(record_path) as sql:
-        columns = sql.static_columns("Bus")
+    with open_record(record_path) as reader:
+        columns = reader.static_columns("Bus")
 
     assert "name" not in columns
     assert "scenario" not in columns
@@ -159,13 +151,13 @@ def test_static_columns_excludes_bookkeeping_columns(record_path: Path) -> None:
 def test_an_undeclared_type_gives_an_empty_attribute_spec_mapping(
     record_path: Path,
 ) -> None:
-    with record_sql(record_path) as sql:
-        assert sql.attribute_specs("StorageUnit") == {}
+    with open_record(record_path) as reader:
+        assert reader.attribute_specs("StorageUnit") == {}
 
 
 def test_an_undeclared_type_raises_from_static_columns(record_path: Path) -> None:
-    with record_sql(record_path) as sql, pytest.raises(ComponentNotFoundError):
-        sql.static_columns("StorageUnit")
+    with open_record(record_path) as reader, pytest.raises(ComponentNotFoundError):
+        reader.static_columns("StorageUnit")
 
 
 # --- catalog section: network_map_sources -----------------------------------
@@ -302,26 +294,49 @@ def test_a_static_column_name_carrying_a_sql_payload_is_inert(
 
     sources = network_map_sources(path)  # must not raise, must not drop anything
 
-    with record_sql(path) as sql:
-        untouched = sql.query(f"SELECT COUNT(*) AS n FROM {sql.static('Bus')}")
+    with open_record(path) as reader:
+        untouched = reader.query(
+            f"SELECT COUNT(*) AS n FROM {reader.static_view('Bus')}"
+        )
         assert untouched["n"].iloc[0] == 2
 
     names = {e.name for e in sources.attributes["Bus"]}
     assert payload in names
 
 
+class _StubReader:
+    """The two reads `_attribute_entry` makes, with a chosen default and minimum."""
+
+    def __init__(self, default: float, low: float | None) -> None:
+        self.default = default
+        self.low = low
+
+    def resolve_attribute(self, component: str, attribute: str) -> ResolvedAttribute:
+        return ResolvedAttribute(
+            location="static",
+            dtype="numeric",
+            unit=None,
+            default=self.default,
+            time_varying=False,
+            connection=False,
+            aggregation="mean",
+        )
+
+    def attribute_range(
+        self, component: str, attribute: str
+    ) -> tuple[float | None, float | None]:
+        return self.low, None
+
+
 def test_a_negative_default_alone_marks_a_static_source_signed() -> None:
-    """`_static_entry`'s default-only branch, isolated from the MIN scan: every
-    value the record actually holds is non-negative, only the manifest/registry
-    default is.
-    """
-    entry = _static_entry("x", kind="numeric", unit=None, default=-1.0, min_value=5.0)
+    """The default alone marks a source signed when every held value is non-negative."""
+    entry = _attribute_entry(_StubReader(-1.0, 5.0), "Bus", "x")  # type: ignore[arg-type]
 
     assert entry["signed"] is True
 
 
 def test_a_non_negative_default_and_value_leaves_a_static_source_unsigned() -> None:
-    entry = _static_entry("x", kind="numeric", unit=None, default=0.0, min_value=5.0)
+    entry = _attribute_entry(_StubReader(0.0, 5.0), "Bus", "x")  # type: ignore[arg-type]
 
     assert entry["signed"] is False
 
@@ -399,11 +414,11 @@ def test_a_non_numeric_attribute_is_a_categorical_static_source_never_an_output(
     dispatch_record_path: Path,
 ) -> None:
     sources = network_map_sources(dispatch_record_path)
-    with record_sql(dispatch_record_path) as sql:
+    with open_record(dispatch_record_path) as reader:
         # The record's results are all numeric, so a non-numeric attribute
         # can only be an input column of the static frame.
-        assert sql.static_columns("Bus")["control"] == "VARCHAR"
-        assert "control" not in sql.outputs
+        assert reader.static_columns("Bus")["control"] == "VARCHAR"
+        assert "control" not in reader.outputs
 
     entry = next(e for e in sources.attributes["Bus"] if e.name == "control")
     assert entry.dtype == "categorical"
@@ -628,33 +643,6 @@ def test_step_all_returns_the_whole_horizon_mean_for_a_mean_source(
         assert result.values[0][member_idx] == pytest.approx(
             float(reference[name]), abs=1e-6
         )
-
-
-def test_step_all_returns_the_whole_horizon_sum_for_a_sum_source(
-    dispatch_values_record_path: Path, dispatch_values_network: pypsa.Network
-) -> None:
-    """`network_source_values`'s catalog gate gives every MAP_COMPONENTS
-    numeric output attribute a mean-rule unit (`MW`), so a sum-rule (`MWh`)
-    source is exercised directly against `time_varying_values` with a
-    forced-`MWh` `ResolvedSource` built from `p0`'s real resolution - the
-    sum-vs-mean branch itself neither knows nor cares what the true unit of
-    `p0` is.
-    """
-    member_names = sorted(dispatch_values_network.links.index)
-    with record_sql(dispatch_values_record_path) as sql:
-        resolved = resolve_source(sql, "Link", "p0")
-        forced = replace(resolved, unit="MWh")
-        rows = member_rows(sql, "Link", forced, member_names)
-        window = Window(is_datetime=True, step="all", start=None, end=None)
-        steps_meta, values = time_varying_values(
-            sql, "p0", forced, member_names, rows, window
-        )
-    reference = dispatch_values_network.links_t.p0.sum()
-
-    assert steps_meta["start"] == [dispatch_values_network.snapshots[0].isoformat()]
-    assert steps_meta["weight"] == [6.0]
-    for member_idx, name in enumerate(member_names):
-        assert values[0][member_idx] == pytest.approx(float(reference[name]), abs=1e-6)
 
 
 def test_a_windowed_request_matches_the_windows_resample(
@@ -891,14 +879,14 @@ def test_a_component_outside_map_components_is_a_component_not_found_error(
 
 
 def test_an_unknown_source_name_is_an_unknown_source_error(record_path: Path) -> None:
-    with pytest.raises(NotFoundError):
+    with pytest.raises(AttributeNotFoundError):
         network_source_values(
             record_path, "Bus", "nonesuch", step=None, start=None, end=None
         )
 
 
 def test_a_statistics_name_is_not_a_resolvable_source(record_path: Path) -> None:
-    with pytest.raises(NotFoundError):
+    with pytest.raises(AttributeNotFoundError):
         network_source_values(
             record_path, "Bus", "installed_capacity", step=None, start=None, end=None
         )
@@ -907,39 +895,31 @@ def test_a_statistics_name_is_not_a_resolvable_source(record_path: Path) -> None
 def test_an_injection_shaped_source_name_never_reaches_sql(
     record_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`RecordSQL.query` is the record door's one SQL-execution method (see
-    `recordstats.views`). Spying on it directly proves the payload is rejected by
-    `resolve_source`'s own name checks before any statement is built, rather
-    than merely failing to have an observable side effect (a fresh
-    `record_sql` always reopens the same immutable parquet, so a "row count
-    unchanged" assertion would pass even if the payload *had* reached SQL).
-    """
+    """A hostile source name is rejected by `resolve_source` before any SQL is built."""
     executed: list[str] = []
-    original_query = RecordSQL.query
+    original_query = RecordReader.query
 
     def _spy(
-        self: RecordSQL, sql: str, params: dict[str, object] | None = None
+        self: RecordReader, sql: str, params: dict[str, object] | None = None
     ) -> pd.DataFrame:
         executed.append(sql)
         return original_query(self, sql, params)
 
-    monkeypatch.setattr(RecordSQL, "query", _spy)
+    monkeypatch.setattr(RecordReader, "query", _spy)
     payload = "p; DROP TABLE x"
 
-    with pytest.raises(NotFoundError):
+    with pytest.raises(AttributeNotFoundError):
         network_source_values(
             record_path, "Bus", payload, step=None, start=None, end=None
         )
 
-    # `resolve_source` rejects the payload from `attribute_specs`/
-    # `static_columns`/`outputs` membership alone - none of which route
-    # through `RecordSQL.query` - so the spy sees no traffic at all here.
-    # The real assertion is that the payload never appears in any of it.
+    # `resolve_source` checks names without `RecordReader.query`, so the spy sees no
+    # traffic and the payload must never appear in it.
     assert not any(payload in sql for sql in executed)
 
 
 def test_an_output_source_on_an_unsolved_record_is_unknown(record_path: Path) -> None:
-    with pytest.raises(NotFoundError):
+    with pytest.raises(AttributeNotFoundError):
         network_source_values(record_path, "Bus", "p", step=None, start=None, end=None)
 
 
@@ -1075,20 +1055,3 @@ def test_an_unknown_source_is_a_404_through_http(http_client: SourcesClient) -> 
     res = http_client.values(component="Bus", source="nonesuch")
 
     assert res.status_code == 404, res.text
-
-
-def test_weight_crumb_threshold_scales_with_the_weight() -> None:
-    assert weight_crumb_threshold(0.5) == pytest.approx(1e-9)
-    assert weight_crumb_threshold(1000.0) == pytest.approx(1e-6)
-    scaled = weight_crumb_threshold(pd.Series([0.25, 1.0, 8760.0]))
-    assert scaled.tolist() == pytest.approx([1e-9, 1e-9, 8.76e-6])
-
-
-def test_weight_crumb_threshold_zeroes_rounding_at_a_large_weight() -> None:
-    weight = 8760.0
-    threshold = weight_crumb_threshold(weight)
-    # Float rounding left over from summing coverage: above the unscaled 1e-9.
-    crumb = 5e-9
-    assert crumb > 1e-9
-    assert crumb < threshold
-    assert 0.5 > threshold

@@ -14,17 +14,19 @@ from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, basemap
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.sources.capacity_map import _coordinates
 from pypsa_app.backend.workdir.record import write_network_record
-from recordstats.engine import compute_statistics
-from recordstats.query import StatisticsQuery
-from recordstats.views import record_sql
-from recordstats.vocabulary import StatisticsFilters
+from recordstats import (
+    StatisticsFilters,
+    StatisticsQuery,
+    compute_statistics,
+    open_record,
+)
 from tests.charts.helpers import render_spec
 from tests.helpers.networks import sited_network
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.statistics.fixtures import FixtureStore
+    from tests.recordstats.fixtures import FixtureStore
 
 
 def render(store: FixtureStore, fixture: str, **params: Any) -> dict[str, Any]:
@@ -84,8 +86,8 @@ def sited_buses(record: Path) -> dict[str, tuple[float, float]]:
 
 def test_pies_carry_no_line_capacity(stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get("ac_dc_meshed")
-    with record_sql(f.records[0]) as sql:
-        assert "Line" in sql.components
+    with open_record(f.records[0]) as reader:
+        assert "Line" in reader.components
     line_carriers = set(
         compute_statistics(
             StatisticsQuery(

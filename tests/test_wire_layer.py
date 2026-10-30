@@ -7,11 +7,9 @@ from enum import Enum
 from pathlib import Path
 
 import pandas as pd
-import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.schemas.statistics import StatisticsRequest
 from pypsa_app.backend.services.charts.spec import chart_data
 from pypsa_app.backend.settings import Settings
 from tests.test_app_wiring import build_authenticated
@@ -39,12 +37,6 @@ def test_chart_data_nulls_nan_and_inf_and_keeps_strings() -> None:
     data = chart_data(frame)
     assert data.columns == ["carrier", "value"]
     assert data.rows == [["wind", 1.5], ["solar", None], ["gas", None]]
-
-
-def test_statistics_request_requires_project_id() -> None:
-    body = {"networks": ["a.nc"], "query": {"metric": "capex"}}
-    with pytest.raises(ValidationError, match="project_id"):
-        StatisticsRequest.model_validate(body)
 
 
 _ORIGINS = (

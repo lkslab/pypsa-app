@@ -30,8 +30,8 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from recordstats.assets import Computation
-    from recordstats.query import SnapshotWindow
     from recordstats.time import Step
+    from recordstats.vocabulary import SnapshotWindow
 
 __all__ = [
     "bucketed_weightings",
@@ -81,7 +81,7 @@ _SAFE_SUM = (
 
 def dimension_columns(ctx: Computation, time_col: str | None = None) -> list[str]:
     """The frame's dimension columns, in frame order, `value` excluded."""
-    meta = ctx.sql.meta
+    meta = ctx.reader.meta
     cols = ["component"]
     if meta.multi_period:
         cols.append("period")
@@ -103,7 +103,7 @@ def group_sql(ctx: Computation, relation: str, time_col: str | None = None) -> s
     keys = ctx.groupby if ctx.groupby is not None else ("name",)
     expressions = {name: GROUPERS[name].sql for name in keys}
     select = ["p.component AS component"]
-    meta = ctx.sql.meta
+    meta = ctx.reader.meta
     if meta.multi_period:
         select.append("p.period AS period")
     if meta.stochastic:
@@ -123,7 +123,7 @@ def group_ports(
     ctx: Computation, relation: str, time_col: str | None = None
 ) -> pd.DataFrame:
     """The grouped frame of `relation`, fetched."""
-    return ctx.sql.query(group_sql(ctx, relation, time_col))
+    return ctx.reader.query(group_sql(ctx, relation, time_col))
 
 
 def weight_time(
@@ -163,7 +163,9 @@ def weight_time(
         reduce = " GROUP BY ALL"
     port = ", ".join(f"v.{col}" for col in keys)
     select = f"{port}, " + (f"{time_expr} AS {time_col}, " if time_col else "")
-    joined_period = same_key("ws.period", "v.period", varies=ctx.sql.meta.multi_period)
+    joined_period = same_key(
+        "ws.period", "v.period", varies=ctx.reader.meta.multi_period
+    )
     relation = (
         f"SELECT {select}{value} AS value "  # noqa: S608
         f"FROM ({values}) v JOIN (SELECT *{wsum} FROM ({weights})) ws "
@@ -207,7 +209,7 @@ def weight_time_ports(
 
 def empty_values(ctx: Computation) -> str:
     """An empty values relation, for a query with nothing to count."""
-    snapshot = "TIMESTAMP" if ctx.sql.snapshot_is_timestamp else "BIGINT"
+    snapshot = "TIMESTAMP" if ctx.reader.snapshot_is_timestamp else "BIGINT"
     return (
         "SELECT NULL::VARCHAR AS component, NULL::VARCHAR AS scenario, "
         "NULL::BIGINT AS period, NULL::VARCHAR AS name, NULL::VARCHAR AS bus, "
@@ -227,14 +229,14 @@ def bucketed_weightings(
     integer axis supports only `snapshot`.
     """
     base = (
-        f'SELECT * FROM "{ctx.sql.snapshot_weightings}"'  # noqa: S608
+        f'SELECT * FROM "{ctx.reader.snapshot_weightings}"'  # noqa: S608
         f"{window_sql(ctx, window)}"
     )
     if step is None:
         bucket = "0"
     elif step == "snapshot":
         bucket = "snapshot"
-    elif not ctx.sql.snapshot_is_timestamp:
+    elif not ctx.reader.snapshot_is_timestamp:
         msg = f"step: {step!r} needs timestamp snapshots, this network's are positions"
         raise StatisticsQueryError(msg)
     else:
@@ -254,7 +256,7 @@ def window_sql(ctx: Computation, window: SnapshotWindow | None) -> str:
     """A `WHERE` clause over `snapshot`, start inclusive and end exclusive."""
     if window is None or not window_is_set(window):
         return ""
-    if not ctx.sql.snapshot_is_timestamp:
+    if not ctx.reader.snapshot_is_timestamp:
         msg = "window: needs timestamp snapshots, this network's are positions"
         raise StatisticsQueryError(msg)
     bounds = []

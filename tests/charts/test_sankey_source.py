@@ -18,12 +18,11 @@ from pypsa_app.backend.services.charts.compilers.sankey import (
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.registry import SOURCES
 from pypsa_app.backend.services.charts.sources import sankey as sankey_source
-from recordstats.engine import compute_statistics
-from recordstats.query import StatisticsFrame, StatisticsQuery
+from recordstats import StatisticsFrame, StatisticsQuery, compute_statistics
 from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
-    from tests.statistics.fixtures import FixtureStore
+    from tests.recordstats.fixtures import FixtureStore
 
 FIXTURES = ["ac_dc_meshed", "storage_hvdc", "model_energy"]
 

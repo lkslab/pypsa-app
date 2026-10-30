@@ -1,13 +1,9 @@
 """The map lens' payload, one bus carrier's locations, branches, units and conversions.
 
-Pure pandas over the two frame readers `recordstats.views` exposes
-(`static_table`, `connection_table`). Reads the record directly, never
-building a `pypsa.Network`, so a map read stays cheap next to the component
-table endpoints it sits beside.
-
-An attached bus, such as a hydrogen bus riding on an electricity bus' site,
-shares its `location`'s canonical coordinates rather than carrying its own.
-See `network_map` for the full resolution rule.
+Pure pandas over the record's static and connection views (`RecordReader.static`,
+`RecordReader.connections`), never building a `pypsa.Network`. An attached bus, such
+as a hydrogen bus riding on an electricity bus' site, shares its `location`'s
+canonical coordinates rather than carrying its own.
 """
 
 from __future__ import annotations
@@ -24,13 +20,30 @@ from shapely.ops import linemerge
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.schemas.network import MapGeoResponse
 from pypsa_app.backend.utils.serializers import clean_float
-from recordstats.views import connection_table, static_table
+from recordstats import open_record
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from recordstats import RecordReader
+
 logger = logging.getLogger(__name__)
+
+
+def _static_frame(reader: RecordReader, component: str) -> pd.DataFrame:
+    """`component`'s static frame with `name` as a column, empty when absent."""
+    if component not in reader.components:
+        return pd.DataFrame({"name": []})
+    return reader.static(component)
+
+
+def _connection_frame(reader: RecordReader, component: str) -> pd.DataFrame:
+    """`component`'s connection rows, empty when the record holds none."""
+    if component not in reader.connected:
+        return pd.DataFrame({"name": []})
+    return reader.connections(component)
+
 
 BRANCH_COMPONENTS = ("Line", "Link", "Transformer")
 ONE_PORT_COMPONENTS = ("Generator", "StorageUnit", "Store", "Load")
@@ -111,12 +124,17 @@ def network_map(record_path: Path, bus_carrier: str | None) -> MapGeoResponse:
     first carrier by name. Raises `NotFoundError` when `bus_carrier`
     is given and no bus carries it.
     """
-    buses = static_table(record_path, "Bus")
-    if buses is None or buses.empty:
+    with open_record(record_path) as reader:
+        return _network_map(reader, bus_carrier)
+
+
+def _network_map(reader: RecordReader, bus_carrier: str | None) -> MapGeoResponse:
+    buses = _static_frame(reader, "Bus")
+    if buses.empty:
         return _empty_map()
 
     buses = _resolve_buses(buses)
-    branch_ends = _branch_ends(record_path)
+    branch_ends = _branch_ends(reader)
     carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
     branch_ends = branch_ends.assign(
         carrier0=branch_ends["bus0"].map(carrier_of_bus),
@@ -150,7 +168,7 @@ def network_map(record_path: Path, bus_carrier: str | None) -> MapGeoResponse:
         dropped=dropped,
         locations=_build_locations(locations_df),
         edges=_build_edges(branch_ends, resolved, loc_of_bus, loc_xy),
-        units=_build_units(record_path, served_buses, loc_of_bus),
+        units=_build_units(reader, served_buses, loc_of_bus),
         conversions=_build_conversions(
             branch_ends, resolved, loc_of_bus, carrier_of_bus
         ),
@@ -308,19 +326,17 @@ _BRANCH_END_COLUMNS = [
 ]
 
 
-def _branch_ends(record_path: Path) -> pd.DataFrame:
+def _branch_ends(reader: RecordReader) -> pd.DataFrame:
     """Every branch as one row, its two ends, own carrier, capacity and length."""
     frames = []
     for component in BRANCH_COMPONENTS:
-        conns = connection_table(record_path, component)
-        if conns is None or conns.empty:
+        conns = _connection_frame(reader, component)
+        if conns.empty:
             continue
         pairs = _pair_ports(conns)
         if pairs.empty:
             continue
-        statics = static_table(record_path, component)
-        if statics is not None:
-            pairs = pairs.merge(statics, on="name", how="left")
+        pairs = pairs.merge(_static_frame(reader, component), on="name", how="left")
         pairs["component"] = component
         capacity_col = CAPACITY_FIELD[component]
         pairs["capacity"] = (
@@ -442,17 +458,17 @@ def _build_conversions(
 
 
 def _build_units(
-    record_path: Path, served_buses: set[str], loc_of_bus: dict[str, str]
+    reader: RecordReader, served_buses: set[str], loc_of_bus: dict[str, str]
 ) -> dict[str, list[MapUnitGroup]]:
     """One-port units on a served bus, grouped by location, component and carrier."""
     rows = []
     for component in ONE_PORT_COMPONENTS:
-        conns = connection_table(record_path, component)
-        if conns is None or conns.empty:
+        conns = _connection_frame(reader, component)
+        if conns.empty:
             continue
         attached = conns.loc[conns["role"] == "attached", ["name", "bus"]]
-        statics = static_table(record_path, component)
-        if statics is None or statics.empty:
+        statics = _static_frame(reader, component)
+        if statics.empty:
             continue
         merged = attached.merge(statics, on="name", how="left")
         merged = merged[merged["bus"].isin(served_buses)]

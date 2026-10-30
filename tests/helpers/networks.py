@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
 import tempfile
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.error import HTTPError
-from urllib.request import urlretrieve
 
 import duckdb
 import pandas as pd
@@ -32,39 +29,20 @@ from pypsa_app.backend.workdir.record import (
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_project
 from tests.helpers.waiting import wait_for
+from tests.recordstats.networks import (
+    dispatch_network,
+    example_network,
+    solved,
+    with_weightings,
+)
+
+# Re-exported so app tests keep importing the pypsa-only helpers from here.
+__all__ = ["dispatch_network", "example_network", "solved", "with_weightings"]
 
 if TYPE_CHECKING:
     import httpx
     from fastapi.testclient import TestClient
     from sqlalchemy.orm import Session
-
-
-def example_network(name: str) -> pypsa.Network:
-    """`pypsa.examples.<name>()`, safe to call from concurrent xdist workers.
-
-    pypsa downloads straight into its cache path and trusts any file there, so
-    a second worker can open a half-written download. Fetch into a temp file
-    and rename it into place first, so the cache only ever holds whole files.
-    """
-    examples = pypsa.examples
-    version = f"v{examples.__version_base__}"
-    cache = examples._cache_root() / version / f"{name}.nc"
-    if not cache.exists():
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=cache.parent, suffix=".part")
-        os.close(fd)
-        try:
-            try:
-                urlretrieve(f"{examples._EXAMPLES_BASE_URL}/{version}/{name}.nc", tmp)
-            except HTTPError as err:
-                if err.code != 404:
-                    raise
-                urlretrieve(f"{examples._EXAMPLES_BASE_URL}/latest/{name}.nc", tmp)
-            Path(tmp).replace(cache)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
-    return getattr(examples, name)()
 
 
 def sited_network() -> pypsa.Network:
@@ -183,128 +161,6 @@ def clashing_network_file(
     return path
 
 
-def dispatch_network(*, snapshots: pd.Index | None = None) -> pypsa.Network:
-    """The phase-1 sited shape, extended with 6 hourly snapshots to dispatch.
-
-    Same buses and branches as `test_map_metrics._sited_network`: AC buses
-    a0..a2, H2 buses h0/h1, one of each branch shape (`line1`/`tr1` plain AC
-    transmission, `dc1` a transmission link, `electro1` an AC->H2 conversion
-    link, `conv3` a three-port AC/AC/H2 link, `pipeline1` H2-H2 transmission).
-    `line1`/`tr1` carry `x`/`r` so `optimize` can post-process them. Loads at
-    `a2` and `h0` vary over the snapshots. `wind1` prices through
-    `marginal_cost` so the LP has a well-posed objective.
-
-    `snapshots` defaults to 6 hourly snapshots from 2024-01-01. Pass a
-    differently-timed index of the same length to shift the time series, or
-    `pd.RangeIndex(6)` for an integer (positional) snapshot axis.
-    """
-    n = pypsa.Network()
-    n.set_snapshots(
-        snapshots
-        if snapshots is not None
-        else pd.date_range("2024-01-01", periods=6, freq="h")
-    )
-    n.add(
-        "Carrier",
-        [
-            "AC",
-            "H2",
-            "AC line",
-            "DC",
-            "electrolysis",
-            "threeport",
-            "wind",
-            "solar",
-            "battery",
-            "hydrogen storage",
-            "H2 pipeline",
-            "electricity demand",
-            "hydrogen demand",
-        ],
-    )
-    n.add("Bus", ["a0", "a1", "a2"], carrier="AC")
-    n.add("Bus", ["h0", "h1"], carrier="H2")
-
-    n.add(
-        "Line",
-        "line1",
-        bus0="a0",
-        bus1="a1",
-        s_nom=100.0,
-        carrier="AC line",
-        x=0.1,
-        r=0.01,
-    )
-    n.add("Transformer", "tr1", bus0="a1", bus1="a2", s_nom=50.0, x=0.1, r=0.01)
-    n.add("Link", "dc1", bus0="a0", bus1="a2", carrier="DC", p_nom=20.0)
-    n.add(
-        "Link",
-        "electro1",
-        bus0="a0",
-        bus1="h0",
-        carrier="electrolysis",
-        p_nom=10.0,
-        efficiency=0.7,
-    )
-    n.add(
-        "Link",
-        "conv3",
-        bus0="a0",
-        bus1="a1",
-        bus2="h0",
-        carrier="threeport",
-        p_nom=5.0,
-        efficiency=0.5,
-        efficiency2=0.3,
-    )
-    n.add("Link", "pipeline1", bus0="h0", bus1="h1", carrier="H2 pipeline", p_nom=12.0)
-
-    n.add("Generator", "wind1", bus="a0", carrier="wind", p_nom=10.0, marginal_cost=1.0)
-    n.add(
-        "Generator",
-        "solarX",
-        bus="a1",
-        carrier="solar",
-        p_nom=5.0,
-        active=False,
-        marginal_cost=1.0,
-    )
-    n.add("StorageUnit", "batt1", bus="a2", carrier="battery", p_nom=15.0)
-    n.add("Store", "store1", bus="h0", carrier="hydrogen storage", e_nom=8.0)
-
-    n.add("Load", "load1", bus="a1", carrier="electricity demand", p_set=2.0)
-    n.add(
-        "Load",
-        "load_a2",
-        bus="a2",
-        carrier="electricity demand",
-        p_set=pd.Series([1.0, 2.0, 3.0, 2.0, 1.0, 2.0], index=n.snapshots),
-    )
-    n.add(
-        "Load",
-        "load_h0",
-        bus="h0",
-        carrier="hydrogen demand",
-        p_set=pd.Series([0.5, 1.0, 1.5, 1.0, 0.5, 1.0], index=n.snapshots),
-    )
-    return n
-
-
-def with_weightings(network: pypsa.Network) -> pypsa.Network:
-    """Give ``network`` three snapshot weightings that all differ and are not 1.
-
-    Per snapshot ``i`` the columns are ``objective = 2 + i``, ``generators =
-    1.5 + 0.25 i`` and ``stores = 0.3 + 0.1 i``, so no two columns agree on any
-    snapshot and a statistic reading the wrong column cannot match. Returns
-    ``network`` for chaining.
-    """
-    ranks = range(len(network.snapshots))
-    network.snapshot_weightings["objective"] = [2.0 + i for i in ranks]
-    network.snapshot_weightings["generators"] = [1.5 + 0.25 * i for i in ranks]
-    network.snapshot_weightings["stores"] = [0.3 + 0.1 * i for i in ranks]
-    return network
-
-
 def two_period_network() -> pypsa.Network:
     """A two-investment-period network, two snapshots per period."""
     n = pypsa.Network()
@@ -323,21 +179,6 @@ def two_period_network() -> pypsa.Network:
     )
     n.add("Load", "l", bus="b", p_set=0.5)
     return n
-
-
-def solved(network: pypsa.Network) -> pypsa.Network:
-    """Optimize ``network`` with HiGHS in place and return it.
-
-    Asserts the optimize call reaches the optimal termination condition. Drops
-    the ``obj`` column pypsa's optimize adds to ``sub_networks``, if present,
-    since a record cannot represent it - `write_network_record` would
-    otherwise refuse the solved network.
-    """
-    _status, condition = network.optimize(solver_name="highs")
-    assert condition == "optimal", condition
-    if "obj" in network.sub_networks.columns:
-        network.sub_networks = network.sub_networks.drop(columns=["obj"])
-    return network
 
 
 def add_network(

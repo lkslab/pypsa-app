@@ -1,11 +1,12 @@
 """Opening a stored network record for lazy reads.
 
-Networks are stored as datarecord parquet directories in the format PyPSA
-itself owns. This is the read side's only door to `datarecord`: it opens a
-record and refuses a stale or malformed one as a `RecordReadError`, never as
-whatever datarecord, duckdb or narwhals happened to raise underneath.
+Networks are stored as datarecord parquet directories in the format PyPSA itself
+owns. This is the read side's only door to `datarecord`. It refuses a stale or
+malformed record as a `RecordReadError`, never as whatever datarecord, duckdb or
+narwhals raise underneath.
 
-Each call opens its own in-memory DuckDB connection, so none is shared across threads.
+Each call opens its own in-memory DuckDB connection, and `recordstats.cache` decides
+how long it lives.
 """
 
 from __future__ import annotations
@@ -62,7 +63,7 @@ def corrupt(fact: str) -> Iterator[None]:
         raise CorruptRecordError(msg) from exc
 
 
-def open_record(path: Path) -> Record:
+def open_datarecord(path: Path) -> Record:
     """The record at `path`. No file is scanned until a frame is looked up.
 
     Raises `StaleRecordError` for a record without PyPSA's `meta.pypsa`
@@ -85,7 +86,7 @@ def open_record(path: Path) -> Record:
 
 def load_network(path: Path) -> pypsa.Network:
     """Materialise the whole record at `path` as a `pypsa.Network`."""
-    record = open_record(path)
+    record = open_datarecord(path)
     try:
         with warnings.catch_warnings():
             warnings.filterwarnings(

@@ -6,10 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from pypsa_app.backend.workdir.record import load_source_network, write_network_record
+from pypsa_app.backend.workdir.record import load_source_network
 from tests.benchmarks.budgets import BUDGETS
 from tests.helpers import bench
 from tests.helpers.scale_network import scale_record_fixture
+from tests.recordstats.networks import write_record_dir
 
 SMALL_SOURCE = (
     Path(__file__).resolve().parents[1] / "fixtures" / "networks" / "eur_mini.nc"
@@ -27,7 +28,7 @@ def small_record_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """`eur_mini.nc` written as a record into a session temp dir."""
     network, _ = load_source_network(SMALL_SOURCE)
     dest = tmp_path_factory.mktemp("bench-small") / "record"
-    write_network_record(network, dest)
+    write_record_dir(network, dest)
     return dest
 
 

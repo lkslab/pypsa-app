@@ -5,9 +5,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from recordstats.vocabulary import SnapshotWindow
+from recordstats import SnapshotWindow
+
+MAX_NETWORKS = 8
 
 __all__ = [
+    "MAX_NETWORKS",
     "AttributeQuery",
     "CapacityMapQuery",
     "CarrierStyle",
@@ -46,7 +49,7 @@ class ChartDefinition(BaseModel):
     source: Source
     form: str
     query: dict[str, Any]
-    networks: list[str]
+    networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
     facet: str | None = None
 
 
@@ -203,7 +206,7 @@ class ChartRenderRequest(BaseModel):
     source: str = Field(..., min_length=1, max_length=64)
     form: str | None = None
     query: dict[str, Any] = Field(default_factory=dict)
-    networks: list[str]
+    networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
     facet: str | None = None
 
 

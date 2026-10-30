@@ -1,8 +1,8 @@
-"""The statistics vocabulary the agent tool, chart sources and engine share.
+"""The statistics vocabulary callers and the engine share.
 
 `StatisticsParams` is a metric and the options pypsa's `n.statistics` takes for
-it, without the networks to compute it over. Plain pydantic, so the agent and
-the app read one schema. Cross-field refusals (an option the metric does not
+it, without the networks to compute it over. Plain pydantic, so every caller
+reads one schema. Cross-field refusals (an option the metric does not
 take) live with the engine, not here.
 """
 
@@ -43,8 +43,6 @@ CostType = Literal[
     "stand_by_cost",
 ]
 
-MAX_NETWORKS = 8
-
 
 class StatisticsFilters(BaseModel):
     """Which assets a statistic counts."""
@@ -79,8 +77,8 @@ class StatisticsParams(BaseModel):
         default=None,
         description=(
             "Grouping columns from bus, bus_carrier, carrier, country, location, "
-            "name, unit. Omit for the metric's default (usually carrier); false "
-            "keeps every asset."
+            "name, unit. Unset groups by the metric's default; false keeps every "
+            "asset."
         ),
     )
     filters: StatisticsFilters = Field(
@@ -115,8 +113,5 @@ class StatisticsParams(BaseModel):
     )
     weighting: Literal["load", "time"] = Field(
         default="load",
-        description=(
-            "prices only: weight by load or by time. Leave unset unless metric "
-            'is "prices"; any other metric refuses an explicit value.'
-        ),
+        description="prices only: weight by load or by time.",
     )

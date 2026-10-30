@@ -24,7 +24,7 @@ from pypsa_app.backend.services.agent.access import (
 )
 from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
 from pypsa_app.backend.services.projects.workflow import workflow_status
-from recordstats.errors import RecordStatsError
+from recordstats import RecordStatsError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable

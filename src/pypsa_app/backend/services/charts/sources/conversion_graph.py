@@ -18,7 +18,7 @@ from pypsa_app.backend.services.charts.compilers.graph import (
     Topology,
     conversion_graph,
 )
-from recordstats.views import record_sql
+from recordstats import open_record
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -49,24 +49,16 @@ def _read(record: Path) -> _Record:
     statics: dict[str, pd.DataFrame] = {}
     connections: dict[str, pd.DataFrame] = {}
     negative: set[tuple[str, str]] = set()
-    with record_sql(record) as sql:
+    with open_record(record) as reader:
         for component in ("Bus", *_ATTACHED, "Link"):
-            if component not in sql.components:
+            if component not in reader.components:
                 continue
-            statics[component] = sql.query(
-                f'SELECT * FROM "{sql.static(component)}"'  # noqa: S608 our own view name
-            )
-            if component in sql.connections:
-                view = sql.connections_of(component)
-                connections[component] = sql.query(
-                    f'SELECT name, bus, role, order_key FROM "{view}"'  # noqa: S608 our own view name
-                )
-        if "Link" in sql.components:
+            statics[component] = reader.static(component)
+            if component in reader.connected:
+                connections[component] = reader.connections(component)
+        if "Link" in reader.components:
             for attribute in _EFFICIENCIES:
-                view = sql.attribute(attribute)
-                frame = sql.query(
-                    f"SELECT name, bus, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608 our own view name
-                )
+                frame = reader.port_attribute("Link", attribute)
                 low = frame[frame["value"] < 0]
                 negative |= {
                     (str(n), str(b))

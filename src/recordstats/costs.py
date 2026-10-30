@@ -56,8 +56,9 @@ if TYPE_CHECKING:
 
     from recordstats.aggregate import TimeMode, Weighting
     from recordstats.assets import Computation
-    from recordstats.query import CostType, StatisticsQuery
-    from recordstats.views import RecordSQL
+    from recordstats.query import StatisticsQuery
+    from recordstats.reader import RecordReader
+    from recordstats.vocabulary import CostType
 
 __all__ = [
     "capex",
@@ -220,10 +221,10 @@ def _missing(column: str) -> str:
     return f"({column} IS NULL OR isnan({column}))"
 
 
-def _period_years(sql: RecordSQL) -> list[float]:
+def _period_years(reader: RecordReader) -> list[float]:
     """Each period's objective weight sum in years (one entry for a single period)."""
-    frame = sql.query(
-        f"SELECT SUM(objective) AS hours FROM {sql.snapshot_weightings} "  # noqa: S608
+    frame = reader.query(
+        f"SELECT SUM(objective) AS hours FROM {reader.snapshot_weightings} "  # noqa: S608
         "GROUP BY period ORDER BY period"
     )
     return [float(h) / HOURS_PER_YEAR for h in frame["hours"]]
@@ -235,10 +236,10 @@ def _base(ctx: Computation, c: str, quantity: Quantity) -> str | None:
     Columns `name`, `scenario` and the attributes of `_NEEDS`. `None` when the
     type lacks one of them, which pypsa answers with an empty series.
     """
-    sql = ctx.sql
-    columns = sql.static_columns(c)
-    specs = sql.attribute_specs(c)
-    scenario, cross = scenario_scope(sql, sql.static(c))
+    reader = ctx.reader
+    columns = reader.static_columns(c)
+    specs = reader.attribute_specs(c)
+    scenario, cross = scenario_scope(reader, reader.static_view(c))
     joins = [cross]
     selected = [f"{scenario} AS scenario"]
     for i, need in enumerate(_NEEDS[quantity]):
@@ -249,12 +250,13 @@ def _base(ctx: Computation, c: str, quantity: Quantity) -> str | None:
                 return None
             if need == "opt":
                 joins.append(
-                    f'LEFT JOIN "{sql.output(f"{attr}_opt")}" {alias} ON {alias}.name '
+                    f'LEFT JOIN "{reader.output_view(f"{attr}_opt")}" {alias} '
+                    f"ON {alias}.name "
                     f"= s.name AND {in_scenario(f'{alias}.scenario', scenario)}"
                 )
                 selected.append(f"COALESCE({alias}.value, 0.0) AS opt")
             else:
-                value, join = scenario_input(sql, attr, scenario, alias)
+                value, join = scenario_input(reader, attr, scenario, alias)
                 joins.append(join)
                 selected.append(f"{value} AS nom")
             continue
@@ -269,18 +271,19 @@ def _base(ctx: Computation, c: str, quantity: Quantity) -> str | None:
             if default is None
             else repr(float(default))
         )
-        value, join = scenario_input(sql, need, scenario, alias, static=static)
+        value, join = scenario_input(reader, need, scenario, alias, static=static)
         joins.append(join)
         selected.append(f"{value} AS {need}")
     if quantity in {"capex", "expanded"}:
         joins.append(
-            f'LEFT JOIN "{sql.output("capital_cost_piecewise_opt")}" pc ON pc.name = '
+            f'LEFT JOIN "{reader.output_view("capital_cost_piecewise_opt")}" pc '
+            "ON pc.name = "
             f"s.name AND {in_scenario('pc.scenario', scenario)}"
         )
         selected.append("COALESCE(pc.value, 0.0) AS piece")
     return (
         f"SELECT s.name AS name, {', '.join(selected)} "  # noqa: S608
-        f'FROM "{sql.static(c)}" s {" ".join(joins)}'
+        f'FROM "{reader.static_view(c)}" s {" ".join(joins)}'
     )
 
 
@@ -288,7 +291,7 @@ def _check_periods(ctx: Computation, c: str, base: str, years: list[float]) -> N
     """Refuse an overnight cost where the periods differ in length, as pypsa does."""
     if len(set(years)) <= 1:
         return
-    found = ctx.sql.query(
+    found = ctx.reader.query(
         f"SELECT count(*) AS n FROM ({base}) WHERE NOT {_missing('overnight_cost')}"  # noqa: S608
     )
     if int(found["n"].iloc[0]):
@@ -302,7 +305,7 @@ def _check_periods(ctx: Computation, c: str, base: str, years: list[float]) -> N
 
 def _check_derivable(ctx: Computation, c: str, base: str) -> None:
     """Refuse a capital cost that has no discount rate or lifetime to derive from."""
-    bad = ctx.sql.query(
+    bad = ctx.reader.query(
         f"SELECT DISTINCT name FROM ({base}) "  # noqa: S608
         f"WHERE {_missing('overnight_cost')} AND capital_cost != 0 "
         f"AND ({_missing('discount_rate')} OR {_missing('lifetime')}) ORDER BY name"
@@ -319,8 +322,8 @@ def _check_derivable(ctx: Computation, c: str, base: str) -> None:
 
 def _static_values(ctx: Computation, quantity: Quantity) -> str:
     """Per-port values of a static `quantity`: `PORT_COLUMNS` and `value`."""
-    sql = ctx.sql
-    years = _period_years(sql)
+    reader = ctx.reader
+    years = _period_years(reader)
     nyears = years[0] if years else 1.0
     mean_years = sum(years) / len(years) if years else 1.0
     parts = []
@@ -341,8 +344,8 @@ def _static_values(ctx: Computation, quantity: Quantity) -> str:
             "SELECT NULL::VARCHAR AS component, NULL::VARCHAR AS name, "
             "NULL::VARCHAR AS scenario, NULL::DOUBLE AS v WHERE FALSE"
         )
-    period, expand = period_expansion(sql)
-    weight = " * pw.objective" if sql.meta.multi_period else ""
+    period, expand = period_expansion(reader)
+    weight = " * pw.objective" if reader.meta.multi_period else ""
     return (
         "SELECT p.component, p.scenario, "  # noqa: S608
         f"{period} AS period, p.name, p.bus, p.bus_carrier, p.carrier, "
@@ -414,10 +417,10 @@ def _opex_values(ctx: Computation, mode: TimeMode) -> tuple[str, str | None]:
         )
         reduced.append(weighted)
     union = " UNION ALL ".join(f"SELECT * FROM ({r})" for r in reduced)  # noqa: S608
-    if ctx.sql.meta.multi_period:
+    if ctx.reader.meta.multi_period:
         union = (
             f"SELECT v.* REPLACE (v.value * pwt.objective AS value) FROM ({union}) v "  # noqa: S608
-            f'JOIN "{ctx.sql.period_weightings}" pwt ON pwt.period = v.period'
+            f'JOIN "{ctx.reader.period_weightings}" pwt ON pwt.period = v.period'
         )
     return union, time_col
 
@@ -426,9 +429,9 @@ def _terms(
     ctx: Computation, c: str, cost_type: CostType
 ) -> list[tuple[str, Weighting]]:
     """The (values relation, weighting) terms of `cost_type` on component `c`."""
-    sql = ctx.sql
-    columns = sql.static_columns(c)
-    specs = sql.attribute_specs(c)
+    reader = ctx.reader
+    columns = reader.static_columns(c)
+    specs = reader.attribute_specs(c)
     if cost_type not in columns and cost_type not in specs:
         return []
     squared = cost_type == "marginal_cost_quadratic"
@@ -482,20 +485,20 @@ def _term(  # noqa: PLR0913 - one SQL builder, the arguments are its parts
     squared: bool,
     committable: bool,
 ) -> str:
-    sql = ctx.sql
-    cost = sql.attribute(cost_type)
-    piece = sql.output(f"{cost_type}_piecewise_opt")
-    out = sql.output(variable)
+    reader = ctx.reader
+    cost = reader.attribute_view(cost_type)
+    piece = reader.output_view(f"{cost_type}_piecewise_opt")
+    out = reader.output_view(variable)
     scenario = "p.scenario"
-    stochastic = sql.meta.stochastic
+    stochastic = reader.meta.stochastic
     power = "o.value * o.value" if squared else "o.value"
     only = ""
     if committable:
         only = (
             " AND p.name IN (SELECT name FROM "  # noqa: S608
-            f'"{sql.static(c)}" WHERE committable)'
+            f'"{reader.static_view(c)}" WHERE committable)'
         )
-    multi_period = sql.meta.multi_period
+    multi_period = reader.meta.multi_period
     # Per-asset statics join before the series multiply the rows.
     return (
         "SELECT b.pid AS pid, o.period AS period, o.snapshot AS snapshot, "  # noqa: S608
@@ -506,7 +509,7 @@ def _term(  # noqa: PLR0913 - one SQL builder, the arguments are its parts
         f'FROM {ctx.ports} p LEFT JOIN "{cost}" st ON st.name = p.name '
         f"AND st.snapshot IS NULL "
         f"AND {in_scenario('st.scenario', scenario, stochastic=stochastic)} "
-        f'LEFT JOIN "{sql.static(c)}" s ON s.name = p.name '
+        f'LEFT JOIN "{reader.static_view(c)}" s ON s.name = p.name '
         f"WHERE p.component = {lit(c)} AND p.port_index = {port}{only}) b "
         f'JOIN "{out}" o ON o.name = b.name '
         f"AND {in_scenario('o.scenario', 'b.scenario', stochastic=stochastic)} "
@@ -533,7 +536,7 @@ def system_cost(ctx: Computation) -> pd.DataFrame:
         capex, fom = (
             _in_windowed_periods(ctx, part, time_col) for part in (capex, fom)
         )
-    return ctx.sql.query(
+    return ctx.reader.query(
         _combined(
             ctx,
             [(1, capex), (1, fom), (1, group_sql(ctx, values, time_col))],
@@ -551,6 +554,6 @@ def _in_windowed_periods(ctx: Computation, grouped: str, time_col: str | None) -
     """
     query = ctx.query
     firsts = first_buckets(ctx, query.step, query.window)
-    on = same_key("f.period", "g.period", varies=ctx.sql.meta.multi_period)
+    on = same_key("f.period", "g.period", varies=ctx.reader.meta.multi_period)
     columns = "g.*, f.step" if time_col is not None else "g.*"
     return f"SELECT {columns} FROM ({grouped}) g JOIN ({firsts}) f ON {on}"  # noqa: S608

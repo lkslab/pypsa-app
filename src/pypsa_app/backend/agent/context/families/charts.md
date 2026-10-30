@@ -25,6 +25,10 @@ scenario). The series are the next remaining dimension. A dimension holding
 one value is dropped and reported in the result's `lint.notes`. The
 component level is summed out unless groupby is false.
 
+Writing a statistics query: omit groupby for the metric's default (usually
+carrier) and pass false only to keep every asset. Leave weighting unset unless
+the metric is prices; any other metric refuses an explicit value.
+
 A frame with more dimensions than that is refused, and the refusal names what
 to drop or filter: shorten groupby, or filter a dimension down to one value
 (carrier, bus_carrier, at_port, components). Bus-level dimensions

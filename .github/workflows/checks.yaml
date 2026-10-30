@@ -275,7 +275,7 @@ jobs:
     # `scale` is excluded from plain pytest runs; pytest exits 5 when the
     # marker selects nothing, so a collection bug fails this job.
     - name: Run scale-marked statistics tests
-      run: uv run --no-sync pytest -m scale tests/statistics/test_scale.py -v --durations=0
+      run: uv run --no-sync pytest -m scale tests/recordstats/test_scale.py -v --durations=0
 
     # Serial on purpose, parallel workers would skew the timings. One process
     # per module, so the scale export starts from a clean heap.

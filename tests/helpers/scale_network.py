@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from pypsa_app.backend.workdir.record import write_network_record
+from tests.recordstats.networks import write_record_dir
 
 if TYPE_CHECKING:
     import pytest
@@ -100,13 +100,13 @@ def build_scale_network() -> pypsa.Network:
 def scale_record(cache_dir: Path) -> Path:
     """The scale record under `cache_dir`, written on first use.
 
-    `write_network_record` renames its staging directory into place, so a
+    `write_record_dir` renames its staging directory into place, so a
     `record` that exists is complete.
     """
     dest = cache_dir / scale_key() / "record"
     if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
-        write_network_record(build_scale_network(), dest)
+        write_record_dir(build_scale_network(), dest)
     return dest
 
 

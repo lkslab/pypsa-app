@@ -3,9 +3,11 @@
 from enum import StrEnum
 from typing import Any, ClassVar
 
-from recordstats.errors import (
+from recordstats import (
+    AttributeNotFoundError,
     ComponentNotFoundError,
     CorruptRecordError,
+    FlatRecordRequired,
     RecordReadError,
     RecordStatsError,
     StaleRecordError,
@@ -154,6 +156,8 @@ RECORDSTATS_STATUS: dict[type[RecordStatsError], int] = {
     RecordReadError: 422,
     StaleRecordError: 409,
     ComponentNotFoundError: 404,
+    AttributeNotFoundError: 404,
+    FlatRecordRequired: 422,
 }
 
 
