@@ -51,6 +51,13 @@ UNSURE: Final = 0.5
 _TONNE_UNIT: Final = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
 # What `mass_bus_carriers` reports for a carbon bus whose buses declare no unit.
 MASS_BY_NAME: Final = "no unit, carbon by name"
+
+
+def is_mass_unit(unit: str) -> bool:
+    """Whether a bus unit reads as tonnes (`t`, `t_co2`, `Mt`), mass not energy."""
+    return _TONNE_UNIT.match(unit.strip()) is not None
+
+
 # Snapshots of the first period the step is inferred over.
 _STEP_SAMPLE: Final = 1000
 # Static frames whose `carrier` is a bus carrier or the carrier table itself.

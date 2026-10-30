@@ -20,7 +20,8 @@ from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.currency import priced
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, assign_encoding
-from pypsa_app.backend.services.charts.profile import record_profile
+from pypsa_app.backend.services.charts.profile import is_mass_unit, record_profile
+from pypsa_app.backend.services.charts.sectors import OTHER, SECTORS
 from pypsa_app.backend.services.charts.spec import ChartRenderError, chart_data
 from pypsa_app.backend.services.statistics.service import (
     MAX_ROWS,
@@ -49,6 +50,11 @@ _FLOWS: Final = frozenset({"energy_balance", "supply", "withdrawal", "transmissi
 # `Bus.unit` blank): the axis can then step it to GWh or TWh.
 ASSUMED_UNIT: Final = "MWh"
 ASSUMED_NOTE: Final = "the buses carry no unit: MWh assumed, as PyPSA does"
+MIXED_NOTE: Final = "the buses carry several units ({units}): read together as MWh"
+SECTOR_FACET: Final = "sector"
+"""A facet the engine lacks: the sector of each bus carrier, derived from the
+record's profile, so a sector-coupled model's balance draws one panel per
+sector with the flows between its bus carriers summed."""
 # An area over more snapshots than this blurs into noise (a year at three
 # hours is 2,920): the refusal names the step or window that thins it.
 MAX_AREA_POINTS: Final = 1000
@@ -79,6 +85,8 @@ def compute_encoded(
         **params.model_dump(exclude_unset=True, exclude=_CHART_KNOBS),
     )
     result = compute_statistics(query, records)
+    if facet == SECTOR_FACET:
+        result = _by_sector(result, records)
     if len(result.frame) > MAX_ROWS:
         raise StatisticsResultTooLargeError(len(result.frame), MAX_ROWS)
     if require_time and not set(TIME_COLUMNS) & set(result.frame.columns):
@@ -87,6 +95,36 @@ def compute_encoded(
         result, query, facet=facet, fold=params.fold, stacked=stacked
     )
     return result, frame, enc, notes
+
+
+def _by_sector(result: StatisticsFrame, records: Sequence[Path]) -> StatisticsFrame:
+    """`result` with its `bus_carrier` column read as the sector of each bus
+    carrier (the records' profiles name it) and the values summed within a
+    sector, so what a sector passes between its own bus carriers (a
+    distribution grid, a store's charge and discharge) nets to its losses."""
+    data = result.frame
+    if "bus_carrier" not in data.columns:
+        msg = (
+            f"facet {SECTOR_FACET!r} reads the sector off bus_carrier; "
+            "add bus_carrier to groupby to facet by it"
+        )
+        raise ChartRenderError(msg)
+    sector_of: dict[str, str] = {}
+    for record in records:
+        profile = record_profile(record)
+        for b in profile.bus_carriers:
+            sector_of.setdefault(b.name, profile.bus_sector(b.name))
+    data = data.assign(
+        **{SECTOR_FACET: data["bus_carrier"].astype(str).map(sector_of).fillna(OTHER)}
+    ).drop(columns=["bus_carrier"])
+    keys = [c for c in data.columns if c != "value"]
+    data = data.groupby(keys, sort=False, as_index=False, observed=True)["value"].sum(
+        min_count=1
+    )
+    dimensions = tuple(
+        SECTOR_FACET if d == "bus_carrier" else d for d in result.dimensions
+    )
+    return StatisticsFrame(frame=data, unit=result.unit, dimensions=dimensions)
 
 
 def power_unit(
@@ -142,12 +180,14 @@ def flow_unit(
     metric: str,
     bus_carrier: str | list[str] | None,
     records: Sequence[Path],
-) -> str | None:
-    """The unit of a flow `metric` over the buses `bus_carrier` selects: their
-    one unit when they share it, `ASSUMED_UNIT` when none carries a unit and
-    none is a carbon bus (tonnes, not energy), else None."""
+) -> tuple[str | None, str | None]:
+    """The unit of a flow `metric` over the buses `bus_carrier` selects, and a
+    note on how it was read: their one unit when they share it; `ASSUMED_UNIT`
+    when none carries a unit and none is a carbon bus (tonnes, not energy), or
+    when they carry several energy units (MWh_el beside MWh_th: one energy);
+    else None."""
     if metric not in _FLOWS:
-        return None
+        return None, None
     units: set[str] = set()
     for record in records:
         with record_sql(record) as sql:
@@ -159,16 +199,23 @@ def flow_unit(
         carriers = {str(c) for c in buses["carrier"].dropna()}
         wanted = _wanted(carriers, bus_carrier)
         if not wanted:
-            return None
+            return None, None
         profile = record_profile(record)
         if any(profile.bus_sector(c) == "Carbon" for c in wanted):
-            return None
+            return None, None
         picked = buses[buses["carrier"].astype(str).isin(wanted)]["unit"]
         units |= {_unit_text(u) for u in picked}
-    if len(units) != 1:
-        return None
-    (one,) = units
-    return one or ASSUMED_UNIT
+    if len(units) == 1:
+        (one,) = units
+        return (one, None) if one else (ASSUMED_UNIT, ASSUMED_NOTE)
+    named = sorted(u for u in units if u)
+    # several units, among them energy and no mass: one energy (a bus whose
+    # "unit" is a label such as pypsa-eur's "land transport" reads along)
+    if any(_ENERGY_UNIT.match(u) for u in named) and not any(
+        is_mass_unit(u) for u in named
+    ):
+        return ASSUMED_UNIT, MIXED_NOTE.format(units=", ".join(named))
+    return None, None
 
 
 def _draw(
@@ -185,7 +232,7 @@ def _draw(
             enc,
             unit,
             form,
-            order=order if enc.facet == "network" else None,
+            order=_panel_order(enc.facet, order),
             marks=marks,
         )
     if form in ("bar", "stacked_bar"):
@@ -197,6 +244,16 @@ def _draw(
     return heatmap(frame, enc, unit)
 
 
+def _panel_order(facet: str, networks: Sequence[str]) -> Sequence[str] | None:
+    """Panels run in the networks' order on a network facet and in the sector
+    order on a sector facet; first-seen otherwise."""
+    if facet == "network":
+        return networks
+    if facet == SECTOR_FACET:
+        return (*SECTORS, OTHER)
+    return None
+
+
 class StatisticsSource:
     """Statistics query, encoded by `assign_encoding`, drawn by one compiler."""
 
@@ -206,7 +263,9 @@ class StatisticsSource:
         "groupby column) on x, the next dimension as series; more than two is "
         "refused. A stacked_bar over several networks puts the networks on x, "
         "one stacked bar each. A time-resolved flow reads in power (MW) with "
-        'groupby_time "none" or "mean", in energy per step when summed.'
+        'groupby_time "none" or "mean", in energy per step when summed. A facet '
+        "of sector (with bus_carrier in groupby) draws one panel per sector of "
+        "the bus carriers, the flows within a sector summed."
     )
     query_model = StatisticsChartQuery
 
@@ -245,9 +304,9 @@ class StatisticsSource:
         # the engine reads a blank bus unit as "": no unit either
         unit = result.unit or None
         if unit is None:
-            unit = flow_unit(params.metric, params.filters.bus_carrier, records)
-            if unit == ASSUMED_UNIT:
-                notes = [*notes, ASSUMED_NOTE]
+            unit, note = flow_unit(params.metric, params.filters.bus_carrier, records)
+            if note is not None:
+                notes = [*notes, note]
         unit = priced(power_unit(unit, params, enc), records)
         drawn = _draw(form, frame, enc, unit, network_ids, params.marks)
         notes = [*notes, *drawn.notes]

@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING, Any, get_args
 
 import numpy as np
 import pandas as pd
+import pypsa
 import pytest
 
-from pypsa_app.backend.kernel.record import convert_to_record
+from pypsa_app.backend.kernel.record import convert_to_record, write_network_record
 from pypsa_app.backend.schemas.charts import DurationMarks, Encoding
 from pypsa_app.backend.services.charts.compilers.duration import (
     _mark_line,
@@ -34,6 +35,7 @@ from pypsa_app.backend.services.charts.sources.statistics import (
 from pypsa_app.backend.services.charts.spec import ENGINE_SALT, ChartRenderError
 from recordstats.query import StatisticsFrame, StatisticsQuery
 from tests.charts.helpers import render_spec
+from tests.helpers.networks import solved
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -514,7 +516,7 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "50"
+    assert ENGINE_SALT == "51"
 
 
 def test_registry_lists_statistics_with_its_six_forms() -> None:
@@ -896,7 +898,7 @@ def test_a_unit_is_read_off_the_buses_or_left_out() -> None:
     assert _wanted(carriers, "AC") == {"AC"}
     assert _wanted(carriers, "^AC") == {"AC", "AC battery"}
     assert _wanted(carriers, ["gas", "H2"]) == {"gas"}
-    assert flow_unit("capacity_factor", None, []) is None
+    assert flow_unit("capacity_factor", None, []) == (None, None)
 
 
 def test_a_duration_curve_asks_for_a_plot_as_wide_as_its_detail() -> None:
@@ -1011,3 +1013,111 @@ def test_an_area_over_too_many_snapshots_is_refused_naming_the_cure(
     assert "window" in raised.value.detail
     # a line over the same snapshots is fine, and so is the averaged area
     render(stats_fixtures, "ac_dc_meshed", {**BALANCE, "kind": "line"})
+
+
+def test_a_fold_under_a_facet_keeps_each_panels_main_series() -> None:
+    # Power: wind 100, load 90, oil 20; Heat: heat pump 5, heat load 4. By
+    # size alone oil (20) would beat the whole heat panel; by share of its
+    # panel the heat pump (5/9) and the heat load (4/9) outrank it
+    frame = pd.DataFrame(
+        {
+            "snapshot": pd.to_datetime(["2013-01-01"] * 5),
+            "sector": ["Power", "Power", "Power", "Heat", "Heat"],
+            "carrier": ["wind", "load", "oil", "heat pump", "heat load"],
+            "value": [100.0, -90.0, 20.0, 5.0, -4.0],
+        }
+    )
+    query: dict[str, Any] = {"metric": "energy_balance", "groupby": ["carrier"]}
+    data, enc, notes = assign_encoding(
+        *synthetic(frame, **query, groupby_time="none"), facet="sector", fold=3
+    )
+    assert enc.facet == "sector"
+    assert set(data["carrier"]) == {"wind", "heat pump", "heat load", "Other"}
+    assert notes == ["carrier: 2 smaller series summed as Other"]
+
+
+def _coupled_network() -> pypsa.Network:
+    """Power, heat and gas at one place: wind and a gas supply, a heat pump
+    and a gas boiler into the heat bus, a load on power and on heat; the
+    buses in their own energy units."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2013-01-01", periods=3, freq="h"))
+    carriers = ["AC", "heat", "gas", "wind", "gas supply", "heat pump", "boiler"]
+    n.add("Carrier", [*carriers, "electricity", "heat demand"])
+    n.add("Bus", "b", carrier="AC", unit="MWh_el")
+    n.add("Bus", "b heat", carrier="heat", unit="MWh_th")
+    n.add("Bus", "b gas", carrier="gas", unit="MWh_LHV")
+    n.add(
+        "Generator", "turbines", bus="b", carrier="wind", p_nom=20.0, marginal_cost=1.0
+    )
+    n.add(
+        "Generator",
+        "gas field",
+        bus="b gas",
+        carrier="gas supply",
+        p_nom=100.0,
+        marginal_cost=20.0,
+    )
+    n.add(
+        "Link",
+        "hp",
+        bus0="b",
+        bus1="b heat",
+        carrier="heat pump",
+        p_nom=2.0,
+        efficiency=3.0,
+    )
+    n.add(
+        "Link",
+        "gas boiler",
+        bus0="b gas",
+        bus1="b heat",
+        carrier="boiler",
+        p_nom=20.0,
+        efficiency=0.9,
+    )
+    n.add("Load", "homes", bus="b", carrier="electricity", p_set=5.0)
+    n.add("Load", "radiators", bus="b heat", carrier="heat demand", p_set=8.0)
+    return solved(n)
+
+
+def test_a_sector_facet_draws_a_panel_per_sector_in_one_energy_unit(
+    tmp_path: Path,
+) -> None:
+    record = tmp_path / "coupled.record"
+    write_network_record(_coupled_network(), record)
+    query: dict[str, Any] = {
+        "metric": "energy_balance",
+        "groupby": ["carrier", "bus_carrier"],
+        "groupby_time": "none",
+    }
+    spec = render_spec("statistics", query, [record], ["n"], "area", "sector")
+    assert [t["text"] for t in spec.option["title"]] == ["Power", "Heat", "Fuels"]
+    assert spec.encoding.model_dump() == {
+        "x": "snapshot",
+        "series": "carrier",
+        "time": True,
+    }
+    # MWh_el, MWh_th and MWh_LHV read together as energy, hourly as power
+    assert spec.unit == "MW"
+    assert any("read together as MWh" in note for note in spec.notes)
+    # the heat pump draws on the power panel and supplies the heat panel
+    rows = spec.data.rows
+    columns = spec.data.columns
+    by = {
+        (r[columns.index("sector")], r[columns.index("carrier")]): r[
+            columns.index("value")
+        ]
+        for r in rows
+        if r[columns.index("carrier")] == "heat pump"
+    }
+    assert by["Power", "heat pump"] < 0 < by["Heat", "heat pump"]
+    with pytest.raises(ChartRenderError, match="add bus_carrier to groupby"):
+        render_spec(
+            "statistics",
+            {**query, "groupby": ["carrier"]},
+            [record],
+            ["n"],
+            "area",
+            "sector",
+        )

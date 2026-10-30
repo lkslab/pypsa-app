@@ -15,6 +15,7 @@ from pypsa_app.backend.services.charts.catalogue import (
     NOT_BUILT,
     ONE_TOTAL,
     PLOTS,
+    SECTOR_BALANCE_SERIES,
     TOO_MANY_PERIODS,
     UNSOLVED,
     catalogue,
@@ -278,3 +279,34 @@ def test_capacity_by_region_draws_every_sector_of_a_sector_coupled_model() -> No
     assert plot.definition(coupled, "n").query == {"sector": ["all"]}
     assert plot.applies(profile(multi_period=True)) is not None
     assert plot.applies(profile(solved=False)) is not None
+
+
+def test_a_sector_coupled_model_balances_every_sector_in_panels() -> None:
+    coupled = profile(
+        bus_carriers=(
+            bus("AC"),
+            bus("heat", sector="Heat"),
+            bus("gas", sector="Fuels", load=None),
+            bus("co2", mass=True, sector="Carbon"),
+        ),
+        sectors=("Power", "Heat", "Fuels", "Carbon"),
+    )
+    by_number = {e.plot.number: e for e in catalogue(coupled, "n")}
+    for number in (4, 5):
+        definition = by_number[number].definition
+        assert definition is not None
+        assert definition.facet == "sector"
+        assert definition.query["groupby"] == ["carrier", "bus_carrier"]
+        # the energy bus carriers of the sectors, mass left out
+        assert definition.query["filters"] == {"bus_carrier": ["AC", "heat", "gas"]}
+        assert definition.query["fold"] == SECTOR_BALANCE_SERIES
+    # periods take the panels: the electricity balance, one per period
+    periods = profile(
+        bus_carriers=(bus("AC"), bus("heat", sector="Heat")),
+        multi_period=True,
+        periods=(2030, 2040),
+    )
+    horizon = next(e.definition for e in catalogue(periods, "n") if e.plot.number == 5)
+    assert horizon is not None
+    assert horizon.facet == "period"
+    assert horizon.query["filters"] == {"bus_carrier": "AC"}

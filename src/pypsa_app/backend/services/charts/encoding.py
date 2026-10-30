@@ -98,7 +98,7 @@ def assign_encoding(
         )
         raise ChartRenderError(msg)
     if series is not None and fold is not None:
-        data, folded = _fold(data, series, fold)
+        data, folded = _fold(data, series, fold, facet=facet)
         if folded:
             notes.append(f"{series}: {folded} smaller series summed as {FOLDED}")
     if series is not None:
@@ -113,13 +113,18 @@ def assign_encoding(
     return data, enc, notes
 
 
-def _fold(data: pd.DataFrame, series: str, keep: int) -> tuple[pd.DataFrame, int]:
-    """`data` with every series beyond the `keep` largest (by the sum of its
-    magnitudes over the whole frame, so facet panels agree) summed into one
-    `FOLDED` series appended last; and how many were folded."""
-    size = data.groupby(series, sort=False, observed=True)[VALUE].apply(
-        lambda v: float(v.abs().sum())
-    )
+def _fold(
+    data: pd.DataFrame, series: str, keep: int, *, facet: str | None = None
+) -> tuple[pd.DataFrame, int]:
+    """`data` with every series beyond the `keep` largest summed into one
+    `FOLDED` series appended last; and how many were folded.
+
+    A series' size is the sum of its magnitudes over the whole frame, so
+    facet panels agree on one legend; with a `facet` it is the largest share
+    the series takes of any one panel, so a panel of small flows keeps its
+    own main series beside a panel of large ones.
+    """
+    size = _series_size(data, series, facet)
     if len(size) <= keep:
         return data, 0
     kept = set(size.sort_values(ascending=False).index[:keep])
@@ -138,6 +143,18 @@ def _fold(data: pd.DataFrame, series: str, keep: int) -> tuple[pd.DataFrame, int
     top[series] = top[series].astype(object)
     folded = pd.concat([top, others[list(data.columns)]], ignore_index=True)
     return folded, len(size) - keep
+
+
+def _series_size(data: pd.DataFrame, series: str, facet: str | None) -> pd.Series:
+    magnitude = data[VALUE].abs()
+    if facet is None:
+        return magnitude.groupby(data[series], sort=False, observed=True).sum()
+    per_panel = magnitude.groupby(
+        [data[facet], data[series]], sort=False, observed=True
+    ).sum()
+    panel_total = per_panel.groupby(level=0, sort=False, observed=True).transform("sum")
+    share = per_panel / panel_total.where(panel_total > 0, 1.0)
+    return share.groupby(level=1, sort=False, observed=True).max()
 
 
 def _collapse_component(data: pd.DataFrame, query: StatisticsQuery) -> pd.DataFrame:

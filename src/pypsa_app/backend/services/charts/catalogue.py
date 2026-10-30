@@ -15,9 +15,12 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pandas as pd
 
+from pypsa_app.backend.schemas.charts import MAX_SERIES
 from pypsa_app.backend.services.charts.compilers.facets import MAX_PANELS
 from pypsa_app.backend.services.charts.definition import parse_definition
+from pypsa_app.backend.services.charts.sectors import OTHER
 from pypsa_app.backend.services.charts.sources.dispatch import energy_storage_carriers
+from pypsa_app.backend.services.charts.sources.statistics import SECTOR_FACET
 from pypsa_app.backend.services.charts.technology_table import technology_table
 
 if TYPE_CHECKING:
@@ -47,6 +50,9 @@ NO_FAMILY: Final = "no two technologies of one family to compare"
 
 # The series kept apart in an energy balance before the rest fold into Other.
 BALANCE_SERIES: Final = 12
+# The series a balance over every sector keeps before folding: one legend
+# serves every panel, so the budget is the chart's whole.
+SECTOR_BALANCE_SERIES: Final = MAX_SERIES - 1
 # The price duration curve marks the shares above and below these, in EUR/MWh.
 PRICE_HIGH: Final = 100.0
 PRICE_LOW: Final = 10.0
@@ -126,6 +132,18 @@ def electricity_bus_carrier(profile: RecordProfile) -> BusCarrierProfile | None:
         ),
     )
     return best if best.sector == "Power" else None
+
+
+def sector_bus_carriers(profile: RecordProfile) -> dict[str, list[str]]:
+    """The energy bus carriers of each sector the profile places them in, in
+    sector order; a carrier no sector describes is left out, and so is mass."""
+    by_sector: dict[str, list[str]] = {}
+    for b in profile.bus_carriers:
+        sector = profile.bus_sector(b.name)
+        if b.mass or sector == OTHER:
+            continue
+        by_sector.setdefault(sector, []).append(b.name)
+    return by_sector
 
 
 def loaded_energy_bus_carriers(profile: RecordProfile) -> list[str]:
@@ -358,6 +376,20 @@ def _statistics(
 
 
 def _balance_query(profile: RecordProfile) -> dict[str, Any]:
+    """The electricity balance by carrier; for a sector-coupled model of one
+    period, the balance of every sector's bus carriers grouped by bus carrier
+    too, which `_balance_facet` splits into a panel per sector."""
+    if _balance_facet(profile) == SECTOR_FACET:
+        return {
+            "metric": "energy_balance",
+            "groupby": ["carrier", "bus_carrier"],
+            "filters": {
+                "bus_carrier": [
+                    c for names in sector_bus_carriers(profile).values() for c in names
+                ]
+            },
+            "fold": SECTOR_BALANCE_SERIES,
+        }
     elec = electricity_bus_carrier(profile)
     assert elec is not None  # applies() checked  # noqa: S101
     return {
@@ -368,12 +400,29 @@ def _balance_query(profile: RecordProfile) -> dict[str, Any]:
     }
 
 
+def _balance_facet(profile: RecordProfile) -> str | None:
+    """A panel per period on a multi-period record, else per sector when the
+    model couples two or more; the electricity bus alone otherwise."""
+    facet = period_facet(profile)
+    if facet is None and len(sector_bus_carriers(profile)) >= 2:  # noqa: PLR2004
+        return SECTOR_FACET
+    return facet
+
+
+def _balance_definition(
+    form: str, query: dict[str, Any], network: str, profile: RecordProfile
+) -> ChartDefinition:
+    return parse_definition(
+        "statistics", form, query, [network], _balance_facet(profile)
+    )
+
+
 def _week_definition(profile: RecordProfile, network: str) -> ChartDefinition:
     query = {**_balance_query(profile), "groupby_time": "none"}
     window = week_window(profile)
     if window is not None and not profile.multi_period:
         query["window"] = window
-    return _statistics("area", query, network, profile)
+    return _balance_definition("area", query, network, profile)
 
 
 def _horizon_definition(profile: RecordProfile, network: str) -> ChartDefinition:
@@ -383,7 +432,7 @@ def _horizon_definition(profile: RecordProfile, network: str) -> ChartDefinition
         query["groupby_time"] = "none"
     else:
         query.update(groupby_time="mean", step=step)
-    return _statistics("area", query, network, profile)
+    return _balance_definition("area", query, network, profile)
 
 
 def _prices_definition(profile: RecordProfile, network: str) -> ChartDefinition:
@@ -450,7 +499,8 @@ PLOTS: Final[tuple[Plot, ...]] = (
         4,
         "04-energy-balance-week",
         "Energy balance, one week",
-        "How electricity supply and demand balance hour by hour in one week.",
+        "How supply and demand balance hour by hour in one week, a panel per "
+        "sector of a sector-coupled model.",
         "statistics",
         "area",
         _week_applies,
@@ -460,7 +510,8 @@ PLOTS: Final[tuple[Plot, ...]] = (
         5,
         "05-energy-balance-horizon",
         "Energy balance, whole horizon",
-        "How the electricity balance shifts across the whole horizon.",
+        "How the balance of supply and demand shifts across the whole horizon, "
+        "a panel per sector of a sector-coupled model.",
         "statistics",
         "area",
         _balance_applies,
