@@ -297,8 +297,9 @@ def test_a_sector_coupled_model_balances_every_sector_in_panels() -> None:
         assert definition is not None
         assert definition.facet == "sector"
         assert definition.query["groupby"] == ["carrier", "bus_carrier"]
-        # the energy bus carriers of the sectors, mass left out
-        assert definition.query["filters"] == {"bus_carrier": ["AC", "heat", "gas"]}
+        # the energy bus carriers of the sectors with a load; the fuel sector
+        # feeds them and shows there, mass is left out
+        assert definition.query["filters"] == {"bus_carrier": ["AC", "heat"]}
         assert definition.query["fold"] == SECTOR_BALANCE_SERIES
     # periods take the panels: the electricity balance, one per period
     periods = profile(

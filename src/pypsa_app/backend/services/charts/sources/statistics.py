@@ -234,6 +234,7 @@ def _draw(
             form,
             order=_panel_order(enc.facet, order),
             marks=marks,
+            shared_axes=enc.facet != SECTOR_FACET,
         )
     if form in ("bar", "stacked_bar"):
         return bars(frame, enc, unit, stacked=form == "stacked_bar")

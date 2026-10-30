@@ -516,7 +516,7 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "51"
+    assert ENGINE_SALT == "52"
 
 
 def test_registry_lists_statistics_with_its_six_forms() -> None:
@@ -1093,6 +1093,9 @@ def test_a_sector_facet_draws_a_panel_per_sector_in_one_energy_unit(
     }
     spec = render_spec("statistics", query, [record], ["n"], "area", "sector")
     assert [t["text"] for t in spec.option["title"]] == ["Power", "Heat", "Fuels"]
+    # sectors differ in scale by nature: each panel keeps its own axis and unit
+    assert all("min" not in axis for axis in spec.option["yAxis"])
+    assert [axis["name"] for axis in spec.option["yAxis"]] == ["MW"] * 3
     assert spec.encoding.model_dump() == {
         "x": "snapshot",
         "series": "carrier",

@@ -135,15 +135,21 @@ def electricity_bus_carrier(profile: RecordProfile) -> BusCarrierProfile | None:
 
 
 def sector_bus_carriers(profile: RecordProfile) -> dict[str, list[str]]:
-    """The energy bus carriers of each sector the profile places them in, in
-    sector order; a carrier no sector describes is left out, and so is mass."""
+    """The energy bus carriers of each sector that serves a load, in profile
+    order: a sector that only supplies the others (fuels, with their vents
+    and end-of-life settlements) shows in the panels of what it feeds, as
+    their boilers, turbines and synthesis plants; mass and what no sector
+    describes are left out."""
     by_sector: dict[str, list[str]] = {}
+    loaded: set[str] = set()
     for b in profile.bus_carriers:
         sector = profile.bus_sector(b.name)
         if b.mass or sector == OTHER:
             continue
         by_sector.setdefault(sector, []).append(b.name)
-    return by_sector
+        if (b.load or 0) > 0:
+            loaded.add(sector)
+    return {s: names for s, names in by_sector.items() if s in loaded}
 
 
 def loaded_energy_bus_carriers(profile: RecordProfile) -> list[str]:

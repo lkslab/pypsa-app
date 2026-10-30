@@ -65,12 +65,15 @@ def facet_panels(
     *,
     order: Sequence[str] | None = None,
     marks: DurationMarks | None = None,
+    shared_axes: bool = True,
 ) -> Drawn:
     """`frame` split on `enc.facet` into one panel per value, on one chart.
 
     Panels run in `order` when given, else first-seen. Value axes share one
-    rounded extent and categories come from the whole frame, so panels compare.
-    `marks` go to every duration-curve panel.
+    rounded extent and categories come from the whole frame, so panels
+    compare; with `shared_axes` off each panel keeps its own value axis and
+    unit, for panels whose scales differ by nature (one sector beside
+    another). `marks` go to every duration-curve panel.
     """
     facet = enc.facet
     if facet is None or facet not in frame.columns:
@@ -152,13 +155,13 @@ def facet_panels(
                 item["stack"] = f"{item['stack']}-{i}"
             series.append(item)
         bottom_row = i + cols >= count
-        keeps_unit = bottom_row if horizontal else col == 0
+        keeps_unit = (bottom_row if horizontal else col == 0) or not shared_axes
         if not keeps_unit:
             option[value_key]["name"] = ""
         if form == "duration_curve" and not bottom_row:
             option[other_key]["name"] = ""
 
-    _share_value_axes(options, value_key, form)
+    _share_value_axes(options, value_key, form, shared=shared_axes)
     _share_time_axes(options)
 
     out: dict[str, Any] = {
@@ -286,11 +289,15 @@ def _nice_bounds(low: float, high: float) -> tuple[float, float, float]:
     return (lo, hi, step) if lo < hi else (lo, round(lo + step, 12), step)
 
 
-def _share_value_axes(options: list[dict[str, Any]], key: str, form: str) -> None:
+def _share_value_axes(
+    options: list[dict[str, Any]], key: str, form: str, *, shared: bool
+) -> None:
     for option in options:
         for axis in (option["xAxis"], option["yAxis"]):
             if axis["type"] == "value":
                 axis["axisLabel"] = {**axis.get("axisLabel", {}), "hideOverlap": True}
+    if not shared:
+        return
     extent = _extent(options, form)
     if extent is None:
         return
