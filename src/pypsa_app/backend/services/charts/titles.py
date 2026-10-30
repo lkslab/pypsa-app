@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.charts.technology_table import BASELINE_FAMILY
+from pypsa_app.backend.services.charts.technology_table import (
+    BASELINE_FAMILY,
+    technology_table,
+)
 
 if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import ChartDefinition
@@ -71,7 +74,10 @@ def default_title(definition: ChartDefinition) -> str:  # noqa: PLR0911 - a retu
         family = definition.query.get("family")
         if family is None and definition.source == "technology_assumptions":
             family = BASELINE_FAMILY
-        return "Technology costs" + (f", {_words(str(family))}" if family else "")
+        if not family:
+            return "Technology costs"
+        known = technology_table().families.get(str(family))
+        return f"Technology costs: {known.title if known else _words(str(family))}"
     if definition.source == "energy_balance":
         return (
             "Final energy use by country"

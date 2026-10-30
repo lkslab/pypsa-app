@@ -83,6 +83,11 @@ LEGEND_SWATCH_PX: Final = 30
 LEGEND_CHAR_PX: Final = 6.4
 _RIGHT_PCT: Final = 3.0
 _INSET_PX: Final = 8
+# Headroom past the longest bar on a panel's value axis, so the value label the
+# client prints outward of the bar stays inside the panel instead of running
+# into the next one's category labels; a bar reads along, a column reads up.
+_LABEL_ROOM_ALONG: Final = "25%"
+_LABEL_ROOM_UP: Final = "12%"
 
 
 @dataclass(frozen=True)
@@ -608,6 +613,7 @@ def panelled(panels: list[tuple[str, Drawn]], dimension: str, *, columns: int) -
             option = drawn.option
             x_axis, y_axis = dict(option["xAxis"]), dict(option["yAxis"])
             x_axis["gridIndex"] = y_axis["gridIndex"] = i
+            _room_for_labels(x_axis, y_axis)
             if x_axis.get("type") == "category" and cols > 1:
                 slot = int(width / max(1, len(x_axis["data"]))) - 6
                 x_axis["axisLabel"] = {
@@ -643,6 +649,16 @@ def panelled(panels: list[tuple[str, Drawn]], dimension: str, *, columns: int) -
         out["legend"] = boxes
     # small multiples grow past a single chart's height: each panel keeps its size
     return Drawn(out, int(min(PANELS_MAX_PX, max(MIN_HEIGHT, top))), notes)
+
+
+def _room_for_labels(x_axis: dict[str, Any], y_axis: dict[str, Any]) -> None:
+    """Headroom on the panel's value axis for the bar's outward value label,
+    and ticks that hide rather than overlap on a narrow panel."""
+    for axis, room in ((x_axis, _LABEL_ROOM_ALONG), (y_axis, _LABEL_ROOM_UP)):
+        if axis.get("type") != "value":
+            continue
+        axis["boundaryGap"] = [0, room]
+        axis["axisLabel"] = {**axis.get("axisLabel", {}), "hideOverlap": True}
 
 
 def _legend_rows(names: list[str], width: float) -> int:

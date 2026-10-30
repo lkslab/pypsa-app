@@ -28,6 +28,7 @@ from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.charts.render import render_chart
 from pypsa_app.backend.services.charts.spec import ChartRenderError
+from pypsa_app.backend.services.charts.titles import default_title
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -122,10 +123,25 @@ def item_from_row(
             definition.facet,
         )
     render_chart(project, definition)
+    return BoardItem(
+        row,
+        definition,
+        _title(row, definition, adjusted=adjusted),
+        row.plot.role,
+        replace_entry_id,
+    )
+
+
+def _title(row: LedgerRow, definition: ChartDefinition, *, adjusted: bool) -> str:
+    """`"Technology costs — Planned run"`; an adjustment that changes what the
+    chart shows (its family, its layer) names it, `"Technology costs: Industrial
+    steam, 100-200 °C — Planned run"`, one that only tunes it reads ", adjusted"."""
+    if adjusted and row.definition is not None:
+        chosen = default_title(definition)
+        if chosen != default_title(row.definition):
+            return f"{chosen} — {row.scope.name}"
     title = f"{row.plot.name} — {row.scope.name}"
-    if adjusted:
-        title += ", adjusted"
-    return BoardItem(row, definition, title, row.plot.role, replace_entry_id)
+    return title + (", adjusted" if adjusted else "")
 
 
 def scope_of(entry: BoardChart) -> BoardScope:

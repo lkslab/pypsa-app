@@ -97,11 +97,30 @@ def test_n_cuts_and_technologies_add_within_the_family(tmp_path: Path) -> None:
         _render(tmp_path, family="industry_steam", technologies=["direct firing gas"])
 
 
+def test_every_panel_leaves_room_for_the_value_label(tmp_path: Path) -> None:
+    """The client prints each bar's value outward of it; the panel's value
+    axis keeps headroom so the label stays off the next panel's categories,
+    and its ticks hide rather than overlap on a narrow panel."""
+    spec = _render(tmp_path)
+    option = spec["option"]
+    room = {"xAxis": "25%", "yAxis": "12%"}  # along a bar, up a column
+    value_axes = [
+        (key, a)
+        for key in ("xAxis", "yAxis")
+        for a in option[key]
+        if a["type"] == "value"
+    ]
+    assert len(value_axes) == len(option["grid"])
+    for key, axis in value_axes:
+        assert axis["boundaryGap"] == [0, room[key]]
+        assert axis["axisLabel"]["hideOverlap"] is True
+
+
 def test_without_a_family_the_baseline_is_firm_power(tmp_path: Path) -> None:
     spec = _render(tmp_path)
     assert _order(spec) == ["CCGT", "OCGT"]
     definition = parse_definition("technology_assumptions", "bar", {}, [])
-    assert default_title(definition) == "Technology costs, firm power"
+    assert default_title(definition) == "Technology costs: Firm electricity"
 
 
 def test_direct_firing_names_the_hydrogen_placeholder(tmp_path: Path) -> None:

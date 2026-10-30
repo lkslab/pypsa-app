@@ -23,11 +23,12 @@ from pypsa_app.backend.services.agent.figures.log import session_history, write_
 from pypsa_app.backend.services.agent.planned_run import (
     carry_over,
     planned_run,
+    resolve_any_row,
     study_inputs,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
 from pypsa_app.backend.services.agent.turn_input import _input_figures
-from pypsa_app.backend.services.charts.board import list_board
+from pypsa_app.backend.services.charts.board import item_from_row, list_board
 from pypsa_app.backend.services.charts.ledger import LedgerRowNotFoundError
 from pypsa_app.backend.services.datasets import queue
 from pypsa_app.backend.services.datasets.store import dataset_state
@@ -156,6 +157,20 @@ def test_the_planned_ledger_lists_every_input_plot(
     assert costs["definition"]["source"] == "technology_assumptions"
     assert costs["definition"]["query"] == {}
     assert costs["version"].startswith("costs:")
+
+
+def test_a_chosen_family_names_the_planned_entry(
+    db: Session, owner: User, project: Project
+) -> None:
+    """A pin or a decision that changes what the chart shows titles the
+    entry by it; a tuning that does not reads ", adjusted"."""
+    session = _study(db, owner, project, countries=["DE"])
+    row = resolve_any_row(db, project, _row(session, "i16-technology-costs"))
+    steam = item_from_row(project, row, query={"family": "industry_steam"})
+    assert steam.title == "Technology costs: Industrial steam, 100-200 °C — Planned run"
+    fewer = item_from_row(project, row, query={"n": 2})
+    assert fewer.title == "Technology costs — Planned run, adjusted"
+    assert item_from_row(project, row).title == "Technology costs — Planned run"
 
 
 def test_a_missing_dataset_is_named_and_its_fetch_queued(

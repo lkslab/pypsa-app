@@ -181,7 +181,7 @@ def test_the_title_names_the_family() -> None:
     )
     assert default_title(plain) == "Technology costs"
     heat = plain.model_copy(update={"query": {"family": "building_heat"}})
-    assert default_title(heat) == "Technology costs, building heat"
+    assert default_title(heat) == "Technology costs: Heat in a building"
 
 
 def test_an_industry_network_compares_its_process_steam(tmp_path: Path) -> None:
