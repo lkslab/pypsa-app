@@ -10,6 +10,7 @@ from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.schemas.agent import ChartPart
 from pypsa_app.backend.schemas.charts import ChartRenderRequest
+from pypsa_app.backend.services.charts.presets import presets_prose
 from pypsa_app.backend.services.charts.registry import source_infos
 from pypsa_app.backend.services.charts.render import render_chart_response
 
@@ -22,7 +23,7 @@ def available(deps: TurnDeps) -> bool:
     return True
 
 
-instructions = family.instructions(toolset, available)
+instructions = family.instructions(toolset, available, presets=presets_prose())
 
 
 @effects.tool(toolset, touches=frozenset())

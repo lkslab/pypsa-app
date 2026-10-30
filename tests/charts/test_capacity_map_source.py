@@ -12,14 +12,10 @@ import pytest
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, basemap
 from pypsa_app.backend.services.charts.definition import FORMS
-from pypsa_app.backend.services.charts.sources.capacity_map import _coordinates
+from pypsa_app.backend.services.map.catalog import BRANCH_COMPONENTS, statistic_query
+from pypsa_app.backend.services.map.geo import network_map
 from pypsa_app.backend.workdir.record import write_network_record
-from recordstats import (
-    StatisticsFilters,
-    StatisticsQuery,
-    compute_statistics,
-    open_record,
-)
+from recordstats import FlatRecordRequired, open_record
 from tests.charts.helpers import render_spec
 from tests.helpers.networks import sited_network
 
@@ -50,6 +46,30 @@ def pies(spec: dict[str, Any]) -> dict[str, dict[str, float]]:
     }
 
 
+def engine_capacity(record: Path, metric: str, bus_carrier: str) -> pd.DataFrame:
+    """The map's per-(bus, carrier) rows, branch components dropped."""
+    with open_record(record) as reader:
+        query = statistic_query(
+            metric, "bus", bus_carrier, is_datetime=reader.snapshot_is_timestamp
+        )
+        frame = reader.statistics(query).frame
+    return frame[~frame["component"].isin(BRANCH_COMPONENTS)]
+
+
+def map_places(record: Path) -> dict[str, tuple[float, float]]:
+    locations = network_map(record, None).locations
+    return {
+        bus: (x, y)
+        for bus, x, y in zip(locations.bus, locations.x, locations.y, strict=True)
+    }
+
+
+def pie_places(spec: dict[str, Any]) -> dict[str, tuple[float, float]]:
+    return {
+        s["name"]: (s["center"][0], s["center"][1]) for s in spec["option"]["series"]
+    }
+
+
 def test_registered_with_one_network() -> None:
     assert FORMS["capacity_map"]["capacity_map"].max_networks == 1
 
@@ -60,61 +80,104 @@ def test_pie_sums_equal_engine_per_bus_capacity(
     stats_fixtures: FixtureStore, fixture: str, metric: str
 ) -> None:
     f = stats_fixtures.get(fixture)
-    frame = compute_statistics(
-        StatisticsQuery(
-            metric=metric,
-            networks=f.networks,
-            groupby=["bus"],
-            filters=StatisticsFilters(components=["Generator", "StorageUnit"]),
-        ),
-        f.records,
-    ).frame
-    expected = frame.groupby("bus")["value"].sum()
+    frame = engine_capacity(f.records[0], metric, "AC")
+    expected = frame[frame["value"] > 0].groupby("bus")["value"].sum()
     spec = render(stats_fixtures, fixture, metric=metric)
     drawn = {bus: sum(p.values()) for bus, p in pies(spec).items()}
-    positive = expected[expected > 0]
-    located = set(sited_buses(f.records[0]))
-    assert set(drawn) == set(positive.index) & located
+    placed = set(map_places(f.records[0]))
+    assert set(drawn) == set(expected.index) & placed
     for bus, total in drawn.items():
-        assert total == pytest.approx(positive[bus], rel=1e-9)
+        assert total == pytest.approx(expected[bus], rel=1e-9)
     assert spec["unit"]
 
 
-def sited_buses(record: Path) -> dict[str, tuple[float, float]]:
-    return _coordinates(record)
+@pytest.mark.parametrize("fixture", ["ac_dc_meshed", "scigrid_de", "storage_hvdc"])
+def test_chart_and_map_place_buses_identically(
+    stats_fixtures: FixtureStore, fixture: str
+) -> None:
+    f = stats_fixtures.get(fixture)
+    spec = render(stats_fixtures, fixture, metric="installed_capacity")
+    places = map_places(f.records[0])
+    drawn = pie_places(spec)
+    assert drawn
+    for bus, place in drawn.items():
+        assert place == places[bus]
 
 
-def test_pies_carry_no_line_capacity(stats_fixtures: FixtureStore) -> None:
+def test_the_origin_is_a_place_and_is_drawn(stats_fixtures: FixtureStore) -> None:
+    spec = render(stats_fixtures, "storage_hvdc", metric="installed_capacity")
+    assert pies(spec)
+    assert all(place == (0.0, 0.0) for place in pie_places(spec).values())
+
+
+def test_an_h2_twin_is_drawn_at_its_ac_site(tmp_path: Path) -> None:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "H2", "electrolyser"])
+    n.add("Bus", "a0", carrier="AC", x=10.0, y=50.0, location="a0")
+    n.add("Bus", "h0", carrier="H2", location="a0")
+    n.add("Generator", "g1", bus="h0", carrier="electrolyser", p_nom=4.0)
+    record = tmp_path / "twin"
+    write_network_record(n, record)
+    spec = render_spec(
+        "capacity_map",
+        {"metric": "installed_capacity", "bus_carrier": "H2"},
+        [record],
+        ["n"],
+    ).model_dump()
+    assert pies(spec) == {"h0": {"electrolyser": 4.0}}
+    assert pie_places(spec) == {"h0": (10.0, 50.0)}
+
+
+def test_the_default_bus_carrier_is_ac_and_an_unknown_one_is_refused(
+    tmp_path: Path,
+) -> None:
+    record = sited_record(
+        tmp_path, {"a0": (10.0, 50.0), "a1": (11.0, 51.0), "a2": (12.0, 52.0)}
+    )
+    spec = render_spec(
+        "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
+    ).model_dump()
+    assert set(pies(spec)) <= {"a0", "a1", "a2"}
+    with pytest.raises(UnprocessableError, match="AC") as e:
+        render_spec("capacity_map", {"bus_carrier": "nope"}, [record], ["n"])
+    assert "H2" in str(e.value)
+
+
+def test_pies_carry_no_branch_capacity(stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get("ac_dc_meshed")
+    spec = render(stats_fixtures, "ac_dc_meshed", metric="installed_capacity")
+    frame = engine_capacity(f.records[0], "installed_capacity", "AC")
+    one_port = set(frame[frame["value"] > 0]["carrier"])
     with open_record(f.records[0]) as reader:
         assert "Line" in reader.components
-    line_carriers = set(
-        compute_statistics(
-            StatisticsQuery(
-                metric="installed_capacity",
-                networks=f.networks,
-                groupby=["carrier"],
-                filters=StatisticsFilters(components=["Line"]),
-            ),
-            f.records,
-        ).frame["carrier"]
-    )
-    assert line_carriers
-    gen_carriers = set(
-        compute_statistics(
-            StatisticsQuery(
-                metric="installed_capacity",
-                networks=f.networks,
-                groupby=["carrier"],
-                filters=StatisticsFilters(components=["Generator", "StorageUnit"]),
-            ),
-            f.records,
-        ).frame["carrier"]
-    )
-    spec = render(stats_fixtures, "ac_dc_meshed", metric="installed_capacity")
+        full = reader.statistics(
+            statistic_query(
+                "installed_capacity",
+                "bus",
+                "AC",
+                is_datetime=reader.snapshot_is_timestamp,
+            )
+        ).frame
+    branch = full[full["component"].isin(BRANCH_COMPONENTS)]
+    assert (branch["value"] > 0).any()
     slices = {c for p in pies(spec).values() for c in p}
-    assert slices <= gen_carriers
-    assert not (slices & (line_carriers - gen_carriers))
+    assert slices == one_port
+    total = sum(sum(p.values()) for p in pies(spec).values())
+    assert total == pytest.approx(frame[frame["value"] > 0]["value"].sum())
+
+
+def test_a_store_counts_as_the_engine_reports_it(tmp_path: Path) -> None:
+    record = tmp_path / "stores"
+    write_network_record(_store_network(stores=2, generator=True), record)
+    expected = engine_capacity(record, "installed_capacity", "AC")
+    stored = expected[expected["component"] == "Store"]["value"].sum()
+    assert stored == pytest.approx(7.0 + 8.0)
+    spec = render_spec(
+        "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
+    ).model_dump()
+    assert pies(spec) == {"a0": {"wind": 5.0, "hydrogen storage": stored}}
+    assert not any("store" in n for n in spec["notes"])
 
 
 def test_color_keys_and_basemap(stats_fixtures: FixtureStore) -> None:
@@ -136,19 +199,25 @@ def test_carrier_param_filters_slices(stats_fixtures: FixtureStore) -> None:
     assert all(set(p) == {carrier} for p in only.values())
 
 
-def test_buses_without_coordinates_are_noted(tmp_path: Path) -> None:
-    record = sited_record(tmp_path, {"a0": (10.0, 50.0)})
+def test_buses_without_valid_coordinates_are_noted(tmp_path: Path) -> None:
+    n = sited_network()
+    n.buses.loc["a0", ["x", "y"]] = (10.0, 50.0)
+    n.buses.loc["a2", "x"] = 500.0  # out of range, so unplaced
+    record = tmp_path / "partial"
+    write_network_record(n, record)
     spec = render_spec(
         "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
     ).model_dump()
-    drawn = pies(spec)
-    assert set(drawn) == {"a0"}  # a2 holds a storage unit but sits nowhere
-    assert any("without coordinates" in n for n in spec["notes"])
+    assert set(pies(spec)) == {"a0"}
+    assert "1 bus(es) without valid coordinates are not on the map" in spec["notes"]
 
 
-def test_no_coordinates_at_all_is_refused(tmp_path: Path) -> None:
-    record = sited_record(tmp_path, {})
-    with pytest.raises(UnprocessableError, match="coordinates"):
+def test_no_valid_coordinates_at_all_is_refused(tmp_path: Path) -> None:
+    n = sited_network()
+    n.buses["x"] = 500.0
+    record = tmp_path / "unplaced"
+    write_network_record(n, record)
+    with pytest.raises(UnprocessableError, match="has coordinates"):
         render_spec("capacity_map", {"metric": "installed_capacity"}, [record], ["n"])
 
 
@@ -157,28 +226,7 @@ def test_unknown_param_is_refused(stats_fixtures: FixtureStore) -> None:
         render(stats_fixtures, "ac_dc_meshed", metric="nope")
 
 
-def test_unplaced_buses_at_the_origin_are_not_drawn(
-    stats_fixtures: FixtureStore,
-) -> None:
-    # storage_hvdc leaves every bus at pypsa's default 0, 0
-    with pytest.raises(UnprocessableError, match="coordinates"):
-        render(stats_fixtures, "storage_hvdc")
-
-
-def test_stores_are_not_sliced_and_are_noted(tmp_path: Path) -> None:
-    record = sited_record(
-        tmp_path, {"a0": (10.0, 50.0), "a2": (11.0, 51.0), "h0": (12.0, 52.0)}
-    )
-    spec = render_spec(
-        "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
-    ).model_dump()
-    slices = {c for p in pies(spec).values() for c in p}
-    assert "hydrogen storage" not in slices
-    assert "h0" not in pies(spec)
-    assert any("store" in n and "left out" in n for n in spec["notes"])
-
-
-def test_link_only_network_gets_the_link_refusal(tmp_path: Path) -> None:
+def test_link_only_network_gets_the_no_capacity_refusal(tmp_path: Path) -> None:
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
     n.add("Carrier", ["AC", "DC"])
@@ -187,10 +235,18 @@ def test_link_only_network_gets_the_link_refusal(tmp_path: Path) -> None:
     record = tmp_path / "links"
     write_network_record(n, record)
     with pytest.raises(
-        UnprocessableError, match="only generators and storage units"
-    ) as e:
+        UnprocessableError, match="no capacity to draw for this bus carrier"
+    ):
+        render_spec("capacity_map", {"metric": "installed_capacity"}, [record], ["n"])
+
+
+def test_an_unsolved_network_is_told_to_use_installed_capacity(
+    tmp_path: Path,
+) -> None:
+    record = tmp_path / "unsolved"
+    write_network_record(_store_network(stores=0, generator=False), record)
+    with pytest.raises(UnprocessableError, match=r"unsolved.*installed_capacity"):
         render_spec("capacity_map", {}, [record], ["n"])
-    assert "unsolved" not in str(e.value)
 
 
 def _store_network(*, stores: int, generator: bool) -> pypsa.Network:
@@ -205,22 +261,26 @@ def _store_network(*, stores: int, generator: bool) -> pypsa.Network:
     return n
 
 
-def test_stores_are_counted_by_store_not_by_bus_carrier_group(
-    tmp_path: Path,
-) -> None:
-    record = tmp_path / "stores"
-    write_network_record(_store_network(stores=2, generator=True), record)
+def test_one_carrier_across_components_sums_into_one_slice(tmp_path: Path) -> None:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "battery"])
+    n.add("Bus", ["a0"], carrier="AC", x=10.0, y=50.0)
+    n.add("StorageUnit", "su", bus="a0", carrier="battery", p_nom=4.0)
+    n.add("Store", "st", bus="a0", carrier="battery", e_nom=6.0)
+    record = tmp_path / "battery"
+    write_network_record(n, record)
+    frame = engine_capacity(record, "installed_capacity", "AC")
+    battery = frame[frame["carrier"] == "battery"]
+    assert set(battery["component"]) == {"StorageUnit", "Store"}
     spec = render_spec(
         "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
     ).model_dump()
-    assert any(n.startswith("2 store(s) left out") for n in spec["notes"]), spec[
-        "notes"
-    ]
+    assert pies(spec)["a0"]["battery"] == pytest.approx(battery["value"].sum())
 
 
-def test_store_only_network_refusal_names_the_stores(tmp_path: Path) -> None:
-    record = tmp_path / "store-only"
-    write_network_record(_store_network(stores=2, generator=False), record)
-    with pytest.raises(UnprocessableError, match=r"2 store\(s\).*MWh") as e:
-        render_spec("capacity_map", {"metric": "installed_capacity"}, [record], ["n"])
-    assert "only generators and storage units" in str(e.value)
+def test_several_periods_or_scenarios_are_refused(stats_fixtures: FixtureStore) -> None:
+    with pytest.raises(FlatRecordRequired):
+        render(stats_fixtures, "multi_period")
+    with pytest.raises(FlatRecordRequired):
+        render(stats_fixtures, "stochastic_network")

@@ -14,6 +14,7 @@ from pydantic_ai import ModelRetry
 from pypsa_app.backend.agent import knowledge_tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.schemas.turn import KnowledgeConfig
+from pypsa_app.backend.services.charts.presets import PRESETS
 from tests.helpers.agent import bare_deps, run_context, tool_names
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -81,6 +82,23 @@ async def test_topic_card_leads_with_the_honest_parts(deps: TurnDeps) -> None:
 
     assert list(card)[:3] == ["approach", "trade_offs", "limitations"]
     assert card["methods"][0]["id"] == "flat"
+
+
+async def test_topic_card_carries_the_presets_its_plots_name(deps: TurnDeps) -> None:
+    card = await knowledge_tools.get_topic_card(run_context(deps), "alpha", "pypsa-eur")
+
+    preset = PRESETS["capacity_mix"]
+    assert "plots" not in card
+    assert card["presets"] == [
+        {
+            "id": "capacity_mix",
+            "role": "the onshore wind build next to the other carriers",
+            "purpose": preset.purpose,
+            "source": preset.source,
+            "form": preset.form,
+            "query": dict(preset.query),
+        }
+    ]
 
 
 async def test_topic_card_unknown_slug_is_retryable(deps: TurnDeps) -> None:

@@ -1,6 +1,7 @@
 """Instructions composed from the context tree, and the per-family gates."""
 
 from pathlib import Path
+from string import Template
 
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -42,6 +43,7 @@ from pypsa_app.backend.schemas.turn import (
     ProjectDirInfo,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.charts.presets import presets_prose
 from tests.helpers.agent import (
     EXEC_CONFIG,
     EXEC_TOOLS,
@@ -59,6 +61,7 @@ from tests.helpers.agent import (
 from tests.helpers.agent_llm import patch_build_model
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
+CHARTS_TEXT = Template(TREE.family("charts")).substitute(presets=presets_prose())
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
 STUDY_TOOLS = {
@@ -224,7 +227,8 @@ def test_family_instructions_return_the_file_text_while_the_gate_holds(
     deps = _on_deps(family, project)
     assert module.available(deps)
 
-    assert module.instructions(run_context(deps)) == TREE.family(family)
+    expected = CHARTS_TEXT if family == "charts" else TREE.family(family)
+    assert module.instructions(run_context(deps)) == expected
 
 
 @pytest.mark.parametrize("family", ["knowledge", "study", "backends", "subagents"])
@@ -288,7 +292,7 @@ async def test_a_real_turn_orders_the_parts_stable_first(
         TREE.family("exec"),
         TREE.family("runs"),
         TREE.family("reports"),
-        TREE.family("charts"),
+        CHARTS_TEXT,
         TREE.family("networks"),
         TREE.family("knowledge"),
         TREE.family("policy"),
@@ -312,7 +316,7 @@ async def test_a_real_turn_orders_the_parts_stable_first(
     for earlier, later in [
         (TREE.primary, TREE.family("exec")),
         (TREE.family("exec"), TREE.family("runs")),
-        (TREE.family("charts"), TREE.family("networks")),
+        (CHARTS_TEXT, TREE.family("networks")),
         (TREE.family("subagents"), TREE.skill("study").body.strip()),
     ]:
         assert f"{earlier}\n\n{later}" in text
@@ -340,7 +344,7 @@ async def test_an_exec_off_turn_carries_the_off_text_and_no_exec_text(
 
     assert TREE.family("exec") not in text
     assert TREE.family_off("exec") in text
-    assert TREE.family("charts") in text
+    assert CHARTS_TEXT in text
     assert TREE.family("knowledge") not in text
 
 

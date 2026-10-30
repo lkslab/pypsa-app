@@ -63,3 +63,9 @@ directive are for the frame attrs (title, subtitle, caption, credit, width)
 and for repairing a broken network path: networks is single-quoted JSON, like
 networks='["results/new.record"]', never a bare path. Reuse a directive you
 already have instead of calling again.
+
+Presets. A topic card's presets name these ids. Compose `create_chart` from
+a preset's source, form and query, add the networks, and change the query when
+the question needs it:
+
+$presets

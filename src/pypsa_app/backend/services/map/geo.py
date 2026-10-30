@@ -1,15 +1,13 @@
 """The map lens' payload, one bus carrier's locations, branches, units and conversions.
 
 Pure pandas over the record's static and connection views (`RecordReader.static`,
-`RecordReader.connections`), never building a `pypsa.Network`. An attached bus, such
-as a hydrogen bus riding on an electricity bus' site, shares its `location`'s
-canonical coordinates rather than carrying its own.
+`RecordReader.connections`), never building a `pypsa.Network`. Bus placement and
+location folding are `RecordReader.bus_locations`.
 """
 
 from __future__ import annotations
 
 import logging
-import math
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -47,12 +45,6 @@ def _static_frame(reader: RecordReader, component: str) -> pd.DataFrame:
     return reader.static(component)
 
 
-# `explore()`'s own coordinate range. Outside it is a data error (a bus left
-# at a placeholder value), not a place to draw.
-_LON_RANGE = (-180.0, 180.0)
-_LAT_RANGE = (-90.0, 90.0)
-
-
 def network_map(record_path: Path, bus_carrier: str | None) -> MapGeoResponse:
     """The map payload for one bus carrier of the record at `record_path`.
 
@@ -66,35 +58,40 @@ def network_map(record_path: Path, bus_carrier: str | None) -> MapGeoResponse:
 
 
 def _network_map(reader: RecordReader, bus_carrier: str | None) -> MapGeoResponse:
-    buses = _static_frame(reader, "Bus")
-    if buses.empty:
+    located = reader.bus_locations()
+    if located.empty:
         return _empty_map()
 
-    buses = _resolve_buses(buses)
     branch_ends = _branch_ends(reader)
-    carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
+    carrier_of_bus = dict(zip(located["name"], located["carrier"], strict=True))
     branch_ends = branch_ends.assign(
         carrier0=branch_ends["bus0"].map(carrier_of_bus),
         carrier1=branch_ends["bus1"].map(carrier_of_bus),
     )
 
-    carriers = _carrier_names(buses)
+    carriers = _carrier_names(located)
     if not carriers:
         return _empty_map()
     resolved = resolve_bus_carrier(carriers, bus_carrier)
 
-    loc_of_bus = dict(zip(buses["name"], buses["_location"], strict=True))
+    loc_of_bus = dict(zip(located["name"], located["location"], strict=True))
 
-    chosen = buses[buses["carrier"] == resolved]
-    valid = chosen["_x"].notna() & chosen["_y"].notna()
-    dropped = int((~valid).sum())
-    locations_df = chosen[valid].drop_duplicates(subset="_location", keep="first")
+    chosen = located[located["carrier"] == resolved]
+    placed = chosen["x"].notna()
+    dropped = int((~placed).sum())
+    locations_df = chosen[placed].drop_duplicates(subset="location", keep="first")
+    columns = reader.static_columns("Bus")
+    attributes = [c for c in ("country", "v_nom") if c in columns]
+    if attributes:
+        locations_df = locations_df.merge(
+            reader.static("Bus", attributes), on="name", how="left"
+        )
 
     served_buses = set(locations_df["name"])
     loc_xy = dict(
         zip(
-            locations_df["_location"],
-            zip(locations_df["_x"], locations_df["_y"], strict=True),
+            locations_df["location"],
+            zip(locations_df["x"], locations_df["y"], strict=True),
             strict=True,
         )
     )
@@ -130,19 +127,6 @@ def _clean_str(value: Any) -> str | None:
     return str(value)
 
 
-def _valid_xy(x: Any, y: Any) -> bool:
-    """Both coordinates present, finite, and within `explore()`'s range."""
-    if x is None or y is None:
-        return False
-    try:
-        xf, yf = float(x), float(y)
-    except (TypeError, ValueError):
-        return False
-    if math.isnan(xf) or math.isnan(yf) or math.isinf(xf) or math.isinf(yf):
-        return False
-    return _LON_RANGE[0] <= xf <= _LON_RANGE[1] and _LAT_RANGE[0] <= yf <= _LAT_RANGE[1]
-
-
 def _parse_line_geometry(name: str, value: Any) -> list[list[float]] | None:
     """`name`'s Line `geometry` static value as `[x, y]` vertex pairs, or `None`.
 
@@ -173,49 +157,9 @@ def _parse_line_geometry(name: str, value: Any) -> list[list[float]] | None:
     return None
 
 
-def _resolve_buses(buses: pd.DataFrame) -> pd.DataFrame:
-    """`buses` with `_location`, `_x`, `_y` added, per the folding rule.
-
-    A bus' location is its `location` value when the column exists and holds a
-    non-empty string, else its own name. A location's coordinates are the
-    named bus' own coordinates when that bus exists and they are valid, else
-    the bus' own coordinates.
-    """
-    buses = buses.reset_index(drop=True).copy()
-    if buses.empty:
-        return buses.assign(_location=[], _x=[], _y=[])
-
-    if "location" in buses.columns:
-        own_name = ~buses["location"].map(lambda v: isinstance(v, str) and v != "")
-        buses["_location"] = buses["location"].mask(own_name, buses["name"])
-    else:
-        buses["_location"] = buses["name"]
-
-    bus_xy = {
-        name: (float(x), float(y))
-        for name, x, y in zip(buses["name"], buses["x"], buses["y"], strict=True)
-        if _valid_xy(x, y)
-    }
-
-    xs: list[float] = []
-    ys: list[float] = []
-    for location, x, y in zip(buses["_location"], buses["x"], buses["y"], strict=True):
-        if location in bus_xy:
-            rx, ry = bus_xy[location]
-        elif _valid_xy(x, y):
-            rx, ry = float(x), float(y)
-        else:
-            rx, ry = math.nan, math.nan
-        xs.append(rx)
-        ys.append(ry)
-    buses["_x"] = xs
-    buses["_y"] = ys
-    return buses
-
-
-def _carrier_names(buses: pd.DataFrame) -> list[str]:
+def _carrier_names(located: pd.DataFrame) -> list[str]:
     """Every distinct non-null bus carrier, sorted by name."""
-    return sorted(buses["carrier"].dropna().unique())
+    return sorted(located["carrier"].dropna().unique())
 
 
 def _pair_ports(conns: pd.DataFrame) -> pd.DataFrame:
@@ -277,10 +221,10 @@ def _build_locations(df: pd.DataFrame) -> MapLocations:
     has_country = "country" in df.columns
     has_v_nom = "v_nom" in df.columns
     return MapLocations(
-        name=list(df["_location"]),
+        name=list(df["location"]),
         bus=list(df["name"]),
-        x=[float(v) for v in df["_x"]],
-        y=[float(v) for v in df["_y"]],
+        x=[float(v) for v in df["x"]],
+        y=[float(v) for v in df["y"]],
         country=[_clean_str(v) for v in df["country"]]
         if has_country
         else [None] * len(df),

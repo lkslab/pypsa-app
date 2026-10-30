@@ -1,66 +1,27 @@
 """The `capacity_map` source: capacity by carrier as a pie at every bus.
 
-Buses without coordinates are not drawn (noted). Only generators and storage units
-are queried: line and link ratings are transmission or conversion, and a store's
-capacity is energy, not power.
+Draws the map's engine query (`statistic_query` on the `bus` target) for one bus
+carrier, branch components dropped, at the places `RecordReader.bus_locations`
+gives. Buses without valid coordinates are not drawn, and `(0, 0)` is a place.
 """
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Final, cast
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import CapacityMapQuery, ChartData, ChartSpec
-from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, BusPie, geo_pies
-from recordstats import ComponentNotFoundError, open_record
+from pypsa_app.backend.services.map.carriers import resolve_bus_carrier
+from pypsa_app.backend.services.map.catalog import BRANCH_COMPONENTS, statistic_query
+from recordstats import open_record
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
     from pydantic import BaseModel
-
-    from recordstats import Metric
-
-
-_SITED = ("Generator", "StorageUnit")
-"""The components whose capacity is MW at a bus; a Store is MWh, so not drawn."""
-
-
-def _coordinates(record: Path) -> dict[str, tuple[float, float]]:
-    """`bus -> (x, y)` for the buses the record places on the map."""
-    with open_record(record) as reader:
-        try:
-            columns = reader.static_columns("Bus")
-        except ComponentNotFoundError:
-            return {}
-        if "x" not in columns or "y" not in columns:
-            return {}
-        rows = reader.static("Bus", ["x", "y"])
-    located: dict[str, tuple[float, float]] = {}
-    for name, x, y in zip(rows["name"], rows["x"], rows["y"], strict=True):
-        if not (math.isfinite(x) and math.isfinite(y)) or (x == 0 and y == 0):
-            continue
-        located[str(name)] = (float(x), float(y))
-    return located
-
-
-def _stores_left_out(
-    records: Sequence[Path], network_ids: Sequence[str], metric: Metric
-) -> int:
-    """How many stores have positive capacity (and so are not drawn)."""
-    frame, _unit = pair_frame(
-        metric,
-        ("name", "carrier"),
-        records,
-        network_ids,
-        components=("Store",),
-        allow_empty=True,
-    )
-    return int((frame["value"] > 0).sum())
 
 
 class CapacityMapSource:
@@ -70,8 +31,8 @@ class CapacityMapSource:
     description = (
         "Capacity of one network as a pie per bus on a map of Europe, sliced "
         "by carrier. metric picks optimal or installed capacity, carrier "
-        "keeps some carriers. Buses without coordinates, or at exactly (0, 0), "
-        "are not drawn."
+        "keeps some carriers, bus_carrier picks which buses get pies (AC by "
+        "default). Buses without valid coordinates are not drawn."
     )
     query_model = CapacityMapQuery
 
@@ -80,35 +41,38 @@ class CapacityMapSource:
         form: str,
         query: BaseModel,
         records: Sequence[Path],
-        network_ids: Sequence[str],
+        network_ids: Sequence[str],  # noqa: ARG002
         *,
         facet: str | None = None,  # noqa: ARG002
     ) -> ChartSpec:
         """Compute the capacity by (bus, carrier), place the buses, compile."""
         params = cast("CapacityMapQuery", query)  # parse_definition validated it
-        frame, unit = pair_frame(
-            params.metric,
-            ("bus", "carrier"),
-            records,
-            network_ids,
-            components=_SITED,
-            allow_empty=True,
-        )
-        stores = _stores_left_out(records, network_ids, params.metric)
-        sited = not frame.empty
-        frame = frame[frame["value"] > 0]
-        if not sited:
-            msg = (
-                "the capacity map draws only generators and storage units, and "
-                "this network has none; links are conversion or transmission, "
-                "so they are not drawn"
-            )
-            if stores:
-                msg += (
-                    f"; its {stores} store(s) are left out too, since store "
-                    "capacity is energy (MWh) and the pies are power (MW)"
+        with open_record(records[0]) as reader:
+            reader.require_flat()
+            names = reader.carriers()
+            if not names:
+                msg = "the network has no buses to place"
+                raise UnprocessableError(msg)
+            if params.bus_carrier is not None and params.bus_carrier not in names:
+                msg = (
+                    f"no bus carries {params.bus_carrier!r}; the bus carriers "
+                    f"are {', '.join(names)}"
                 )
-            raise UnprocessableError(msg)
+                raise UnprocessableError(msg)
+            resolved = resolve_bus_carrier(names, params.bus_carrier)
+            result = reader.statistics(
+                statistic_query(
+                    params.metric,
+                    "bus",
+                    resolved,
+                    is_datetime=reader.snapshot_is_timestamp,
+                )
+            )
+            located = reader.bus_locations()
+        unit = result.unit
+        frame = result.frame
+        frame = frame[~frame["component"].isin(BRANCH_COMPONENTS)]
+        frame = frame[frame["value"] > 0]
         if frame.empty and params.metric == "optimal_capacity":
             msg = (
                 "no optimal capacity to draw: the network looks unsolved, so "
@@ -123,43 +87,38 @@ class CapacityMapSource:
                 if params.metric == "installed_capacity"
                 else "check the carrier names, or use metric installed_capacity"
             )
-            msg = f"no capacity to draw for this metric and carrier selection; {hint}"
+            msg = (
+                f"no capacity to draw for this bus carrier, metric and carrier "
+                f"selection; {hint}"
+            )
             raise UnprocessableError(msg)
-        located = _coordinates(records[0])
+        placed = located[located["x"].notna()]
+        places = {
+            str(name): (float(x), float(y))
+            for name, x, y in zip(placed["name"], placed["x"], placed["y"], strict=True)
+        }
         per_bus: dict[str, dict[str, float]] = {}
         for bus, carrier, value in zip(
             frame["bus"], frame["carrier"], frame["value"], strict=True
         ):
-            per_bus.setdefault(str(bus), {})[str(carrier)] = float(value)
-        dropped = [bus for bus in per_bus if bus not in located]
+            mix = per_bus.setdefault(str(bus), {})
+            mix[str(carrier)] = mix.get(str(carrier), 0.0) + float(value)
+        dropped = [bus for bus in per_bus if bus not in places]
         pies = [
-            BusPie(bus, *located[bus], capacity)
+            BusPie(bus, *places[bus], capacity)
             for bus, capacity in per_bus.items()
-            if bus in located
+            if bus in places
         ]
         if not pies:
-            msg = (
-                "no bus carrying capacity has coordinates (buses at exactly "
-                "(0, 0) count as unplaced), so there is no map to draw"
-            )
+            msg = "no bus carrying capacity has coordinates, so there is no map to draw"
             raise UnprocessableError(msg)
         drawn, basemap = geo_pies(pies, unit)
         notes = (
-            [
-                (
-                    f"{len(dropped)} bus(es) without coordinates (or at exactly "
-                    "(0, 0)) are not on the map"
-                )
-            ]
+            [f"{len(dropped)} bus(es) without valid coordinates are not on the map"]
             if dropped
             else []
         )
-        if stores:
-            notes.append(
-                f"{stores} store(s) left out: store capacity is energy (MWh), "
-                "the pies are power (MW)"
-            )
-        names = {c for pie in pies for c in pie.capacity}
+        slices = {c for pie in pies for c in pie.capacity}
         return ChartSpec(
             source=self.name,
             form=form,
@@ -168,7 +127,7 @@ class CapacityMapSource:
             maps={BASEMAP: basemap},
             unit=unit,
             notes=notes,
-            carriers=carrier_styles(records, names),
+            carriers=carrier_styles(records, slices),
             data=ChartData(
                 columns=["bus", "carrier", "value"],
                 rows=[

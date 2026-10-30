@@ -232,6 +232,22 @@ def test_a_group_counts_and_sizes_over_the_same_buses(
     assert (wind["count"], wind["capacity"]) == (1, 10.0)
 
 
+def test_a_location_naming_an_out_of_range_bus_leaves_the_referrer_in_place(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = pypsa.Network()
+    n.add("Carrier", ["AC", "H2"])
+    n.add("Bus", "bad", carrier="AC", x=500.0, y=0.0, location="bad")
+    n.add("Bus", "h", carrier="H2", x=3.0, y=4.0, location="bad")
+
+    body = _write(app, n, tmp_path).fetch(carrier="H2")
+
+    assert body["dropped"] == 0
+    assert body["locations"]["name"] == ["bad"]
+    assert body["locations"]["bus"] == ["h"]
+    assert (body["locations"]["x"], body["locations"]["y"]) == ([3.0], [4.0])
+
+
 def test_an_unknown_carrier_is_a_404(sited: MapClient) -> None:
     res = sited.get(carrier="Nonesuch")
 

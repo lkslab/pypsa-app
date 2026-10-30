@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -9,6 +10,10 @@ import pytest
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.cache import cache_key
 from pypsa_app.backend.services.charts.definition import FORMS, parse_definition
+from pypsa_app.backend.services.charts.directive import (
+    chart_directive,
+    parse_chart_directives,
+)
 from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.render import cache_dump, chart_lint
 from pypsa_app.backend.services.charts.titles import default_title
@@ -84,6 +89,24 @@ def test_an_invalid_query_field_reports_loc_and_message() -> None:
     assert raised.value.detail.startswith(
         "invalid query for source 'statistics': metric: "
     )
+
+
+def test_a_bus_carrier_survives_the_directive_round_trip() -> None:
+    definition = parse_definition(
+        "capacity_map",
+        None,
+        {"bus_carrier": "H2", "metric": "installed_capacity"},
+        ["a"],
+    )
+    assert definition.query == {"bus_carrier": "H2", "metric": "installed_capacity"}
+    [parsed] = parse_chart_directives(chart_directive(definition))
+    again = parse_definition(
+        parsed.attrs["source"],
+        parsed.attrs.get("form"),
+        json.loads(parsed.attrs["query"]),
+        json.loads(parsed.attrs["networks"]),
+    )
+    assert again == definition
 
 
 def test_the_cache_key_ignores_spelled_out_defaults(tmp_path: Path) -> None:
