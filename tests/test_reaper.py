@@ -33,7 +33,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.status import TURN_BACKSTOP_SLACK
 from pypsa_app.backend.services.reports.cell_runs import REPORT_RUN_BACKSTOP_SLACK
-from pypsa_app.backend.tasks import reaper
+from pypsa_app.worker import reaper
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_project, add_user
 

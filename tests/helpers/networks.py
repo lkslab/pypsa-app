@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -19,12 +21,18 @@ from sqlalchemy import select, update
 
 from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.models import NetworkSourceVerdict, Project, User
+from pypsa_app.backend.workdir import uploads as workdir_uploads
 from pypsa_app.backend.workdir.networks import conversion_staging_root
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.record import (
     convert_to_record,
     read_stamp,
     write_network_record,
+)
+from pypsa_app.backend.workdir.uploads import (
+    finish_staged_upload,
+    partial_upload_path,
+    stage_upload,
 )
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_project
@@ -286,29 +294,36 @@ def write_record_network(network: pypsa.Network, tmp_path: Path) -> RecordedNetw
 
 
 def upload(client: TestClient, path: Path, project_id: str) -> str:
-    """Upload ``path`` into ``project_id`` and return the queued task id."""
+    """Upload ``path`` into ``project_id`` and return the converting entry's path."""
     res = client.post(
         f"/projects/{project_id}/networks/upload",
         files={"file": (path.name, path.read_bytes(), "application/octet-stream")},
     )
     assert res.status_code == 202, res.text
-    return res.json()["task_id"]
+    return res.json()["path"]
 
 
-def await_task(client: TestClient, task_id: str) -> dict:
-    """Run the queued tasks in-process, then return the task's result envelope."""
-    drain_jobs()
+def listing(client: TestClient, project_id: str | uuid.UUID) -> dict[str, dict]:
+    """The project's network entries keyed by path."""
+    res = client.get(f"/projects/{project_id}/networks")
+    assert res.status_code == 200, res.text
+    return {e["path"]: e for e in res.json()["data"]}
 
-    def _check() -> dict | None:
-        res = client.get(f"/tasks/status/{task_id}")
-        assert res.status_code == 200, res.text
-        body = res.json()
-        if body["state"] in {"SUCCESS", "FAILURE"}:
-            return body["result"] or {"status": "error", "error": body["error"]}
+
+def settled(
+    client: TestClient, project_id: str | uuid.UUID, path: str, state: str
+) -> dict:
+    """Poll the listing, running reconcile jobs, until ``path`` reaches ``state``."""
+
+    def check() -> dict | None:
+        entry = listing(client, project_id).get(path)
+        if entry and entry["state"] == state:
+            return entry
+        drain_jobs(kinds=("reconcile",))
         return None
 
     return wait_for(
-        _check, timeout=60.0, interval=0.05, message=f"task {task_id} never finished"
+        check, timeout=60, interval=0.3, message=f"{path} never reached {state}"
     )
 
 
@@ -348,3 +363,40 @@ def age_verdict(db: Session, project: Project, path: str) -> None:
         .values(retry_at=db_now(timedelta(seconds=-1)))
     )
     db.commit()
+
+
+def tiny(name: str = "tiny") -> pypsa.Network:
+    n = pypsa.Network()
+    n.name = name
+    n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
+    n.add("Bus", "b0")
+    return n
+
+
+def write_nc(path: Path, name: str = "tiny") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tiny(name).export_to_netcdf(path)
+    return path
+
+
+def staged(project: Project, filename: str, *, url: str | None = None) -> str:
+    """Stage an upload, finished with a stub body unless it is a URL upload."""
+    upload_id, path = stage_upload(project, filename, url=url)
+    if url is None:
+        partial_upload_path(path).write_bytes(b"x")
+        finish_staged_upload(path)
+    return upload_id
+
+
+def stage_file(project: Project, source: Path, *, name: str | None = None) -> str:
+    """Stage and finish an upload holding the bytes of `source`."""
+    upload_id, path = stage_upload(project, name or source.name)
+    partial_upload_path(path).write_bytes(source.read_bytes())
+    finish_staged_upload(path)
+    return upload_id
+
+
+def age_partial(path: Path) -> None:
+    """Age the upload's partial file past the receiving grace."""
+    old = time.time() - workdir_uploads._RECEIVING_GRACE_SECONDS - 60
+    os.utime(partial_upload_path(path), (old, old))

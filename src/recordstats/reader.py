@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from datetime import datetime
     from types import TracebackType
 
+    from duckdb import DuckDBPyRelation
+
     from recordstats.attributes import ResolvedAttribute
     from recordstats.axis import Horizon, StepAxis
     from recordstats.query import StatisticsFrame, StatisticsQuery
@@ -401,3 +403,14 @@ class RecordReader:
         from recordstats.assets import transmission_branches  # noqa: PLC0415
 
         return transmission_branches(self, bus_carrier)
+
+
+def sliced(frame: nw.LazyFrame[Any], *, offset: int, limit: int) -> nw.LazyFrame[Any]:
+    """`frame` narrowed to the `offset`/`limit` window, still unexecuted.
+
+    Uses the DuckDB LIMIT, since narwhals `head(offset + limit)` reads the whole table.
+    """
+    relation = cast("DuckDBPyRelation", frame.to_native())
+    return cast(
+        "nw.LazyFrame[Any]", nw.from_native(relation.limit(limit, offset=offset))
+    )

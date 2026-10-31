@@ -24,7 +24,7 @@ from pypsa_app.backend.observability.health import Check, healthy, unhealthy
 from pypsa_app.backend.services.agent.monitors import evaluate_monitors
 from pypsa_app.backend.services.runs.callback import send_async
 from pypsa_app.backend.services.runs.reconcile import sweep_stuck_runs
-from pypsa_app.backend.tasks.reaper import reap
+from pypsa_app.worker.reaper import reap
 
 if TYPE_CHECKING:
     from collections.abc import Callable

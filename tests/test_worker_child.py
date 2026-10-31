@@ -27,9 +27,11 @@ from pypsa_app.backend.models import (
     TaskStatus,
 )
 from pypsa_app.backend.services.runs.status import REASON_WORKER_LOST
-from pypsa_app.backend.tasks import run_job, settle_job, task_job
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker import child
+from pypsa_app.worker.jobs import run as run_job
+from pypsa_app.worker.jobs import settle as settle_job
+from pypsa_app.worker.jobs import task as task_job
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import mark_checkout
@@ -418,7 +420,7 @@ def test_a_crashing_body_other_than_the_task_exits_one(
     def boom(*_args: object) -> object:
         raise RuntimeError
 
-    monkeypatch.setattr(child, "execute_task", boom)
+    monkeypatch.setattr(task_job, "execute_task", boom)
 
     assert child.main(["task", str(task.id)]) == 1
 
@@ -491,7 +493,15 @@ def test_a_settle_job_past_the_attempts_cap_writes_the_give_up_row(
 
 
 @pytest.mark.parametrize(
-    "argv", [[], ["run"], ["bogus", str(uuid.uuid4())], ["run", "not-a-uuid"]]
+    "argv",
+    [
+        [],
+        ["run"],
+        ["bogus", str(uuid.uuid4())],
+        ["turn", str(uuid.uuid4())],
+        ["run", "not-a-uuid"],
+    ],
+    ids=["empty", "no-ref", "unknown-kind", "in-loop-kind", "bad-uuid"],
 )
 def test_bad_arguments_exit_two(argv: list[str]) -> None:
     assert child.main(argv) == 2

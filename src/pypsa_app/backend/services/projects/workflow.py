@@ -18,7 +18,7 @@ from pypsa_app.backend.errors import ConflictError, ErrorCode, UnprocessableErro
 from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.networks.store import convert_due
+from pypsa_app.backend.services.networks.reconcile import reconcile
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.tasks.queue import latest_task, queue_task, task_status
 from pypsa_app.backend.workdir import paths as workdir_paths
@@ -109,7 +109,7 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
 def _convert_checkout(project: Project) -> None:
     """Convert the network files a fresh checkout brought, never failing the clone."""
     try:
-        convert_due(project)
+        reconcile(project, quiet=True)
     except Exception:
         logger.warning(
             "Converting networks after clone failed",

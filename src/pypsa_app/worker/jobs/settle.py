@@ -9,8 +9,10 @@ import uuid
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.jobs import TASK_ATTEMPTS_CAP
 from pypsa_app.backend.models import Run
-from pypsa_app.backend.services.study.settle import settle_study_run
+from pypsa_app.backend.services.study.settle import settle_given_up, settle_study_run
+from pypsa_app.worker.jobs.attempts import open_attempts
 
 logger = logging.getLogger(__name__)
 
@@ -26,3 +28,22 @@ def execute_settle(run_id: uuid.UUID) -> None:
             settle_study_run(db, run)
         jobs.mark_done(db, "settle", run_id)
         db.commit()
+
+
+def entry(run_id: uuid.UUID) -> int:
+    """The `settle` child: close a missing run, give up past the cap, else settle."""
+    with new_session() as db:
+        if db.get(Run, run_id) is None:
+            jobs.mark_done(db, "settle", run_id)
+            db.commit()
+            return 0
+    attempts = open_attempts("settle", run_id)
+    if attempts > TASK_ATTEMPTS_CAP:
+        logger.warning("Settle gave up after %d attempts", attempts)
+        with new_session() as db:
+            settle_given_up(db, run_id, attempts)
+            jobs.mark_done(db, "settle", run_id)
+            db.commit()
+        return 0
+    execute_settle(run_id)
+    return 0

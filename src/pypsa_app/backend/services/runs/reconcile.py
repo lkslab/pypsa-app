@@ -3,7 +3,7 @@
 ``sweep_stuck_runs`` fails a run left QUEUED with an unclaimed or lapsed ``jobs`` row
 while no worker serves runs, and a RUNNING run past ``run_max_duration``, through
 ``transition`` so the first writer wins. One replica at a time runs it under
-``SweepLock.RECONCILE``, from the tick (``tasks/tick.py``).
+``SweepLock.RECONCILE``, from the tick (``worker/tick.py``).
 """
 
 from __future__ import annotations

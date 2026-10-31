@@ -70,7 +70,7 @@ class Job(Base):
     done_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
-TaskKind = Literal["clone", "upload", "upload_url", "convert"]
+TaskKind = Literal["clone"]
 
 
 class TaskStatus(enum.StrEnum):

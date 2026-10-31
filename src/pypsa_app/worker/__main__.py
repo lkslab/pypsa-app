@@ -10,20 +10,17 @@ import contextlib
 import logging
 import signal
 import sys
-from functools import partial
 
 from pypsa_app.backend import jobs_nudge, liveness
-from pypsa_app.backend.agent.turn_job import run_turn
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.migrations import verify_schema
 from pypsa_app.backend.observability.bootstrap import bootstrap
-from pypsa_app.backend.services.agent.resume import run_delivery
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
-from pypsa_app.backend.services.reports.cell_job import run_cell_run
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.settings import settings
-from pypsa_app.worker.loop import Worker
+from pypsa_app.worker.host import build_worker
+from pypsa_app.worker.jobs import Runtime
 from runner.calls.runtime import CallSurface
 from runner.errors import TransportError
 from runner.exechost.client import ExecHostClient
@@ -58,20 +55,8 @@ async def serve() -> None:
     nudge = build_job_nudge(settings)
     jobs_nudge.install(nudge)
     client, surface = await _exec_surface()
-    caps = settings.worker_caps
     await asyncio.to_thread(_sync_backends)
-    worker = Worker(
-        kinds=frozenset(settings.worker_kind_set),
-        caps=caps,
-        tick_interval=settings.run_sync_interval,
-        reconcile=settings.runs_enabled,
-        runners={
-            "turn": partial(run_turn, log=log, exec=surface),
-            "cell_run": partial(run_cell_run, exec=surface),
-            "delivery": run_delivery,
-        },
-        nudge=nudge,
-    )
+    worker = build_worker(Runtime(log, surface), nudge=nudge)
     liveness.register(sorted(worker.kinds))
     heartbeat = asyncio.create_task(liveness.run_heartbeat_loop())
     loop = asyncio.get_running_loop()
@@ -80,7 +65,7 @@ async def serve() -> None:
     logger.info(
         "Worker serving %s, caps %s",
         ",".join(sorted(worker.kinds)),
-        caps,
+        settings.worker_caps,
     )
     try:
         await worker.run()

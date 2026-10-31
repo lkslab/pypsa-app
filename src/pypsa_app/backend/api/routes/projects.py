@@ -7,7 +7,7 @@ one. Server mode never mounts it.
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, Form, Query, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import (
     StreamingResponse,
@@ -67,7 +67,6 @@ from pypsa_app.backend.services.projects.workflow import (
 from pypsa_app.backend.services.projects.workflow import (
     workflow_status,
 )
-from pypsa_app.backend.tasks.conversions import queue_due_conversions
 
 router = APIRouter()
 local_router = APIRouter()
@@ -143,17 +142,11 @@ async def delete_project(
 @local_router.post("/register", status_code=201)
 async def register_project(
     body: ProjectRegisterRequest,
-    background: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> ProjectResponse:
-    """Adopt a local directory as a project. Synchronous, the directory must
-    already be a checkout. The caller ends up an owner, so the response's
-    access can be a plain OWNER role. The directory's network files are
-    converted in the background once the response is sent.
-    """
+    """Adopt a local directory that is already a checkout as a project."""
     project = await run_in_threadpool(register_project_dir, db, body.path, user)
-    background.add_task(queue_due_conversions, project.id)
     return owner_project_response(project, user)
 
 
@@ -163,9 +156,7 @@ async def open_project_file(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> ProjectResponse:
-    """Open one network file from disk as a new project holding it, converted
-    into its `networks/` folder. Synchronous, and the file is never written to.
-    """
+    """Open one network file from disk as a new project holding a copy of it."""
     project = await run_in_threadpool(open_network_file, db, body.path, user)
     return owner_project_response(project, user)
 

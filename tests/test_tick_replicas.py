@@ -42,7 +42,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.monitors import evaluate_monitors
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.status import REASON_TIMED_OUT
-from pypsa_app.backend.tasks import tick
+from pypsa_app.worker import tick
 from tests.helpers.agent_monitors import add_run, add_session, arm_run
 from tests.helpers.users import add_project, add_user
 

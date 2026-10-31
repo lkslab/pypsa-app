@@ -37,13 +37,13 @@ from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.reports import cell_runs as report_runs
 from pypsa_app.backend.services.reports import report as report_service
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.tasks import reaper
 from pypsa_app.backend.workdir.paths import (
     project_dir,
     read_report_outputs,
     report_outputs_path,
     write_report_file,
 )
+from pypsa_app.worker import reaper
 from runner.calls.runtime import ProcessRuntime
 from tests.helpers.streaming_asgi import StreamingASGITransport
 from tests.helpers.users import (

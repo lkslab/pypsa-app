@@ -58,7 +58,7 @@ from pypsa_app.backend.services.agent.session_report import (
     save_session_report,
 )
 from pypsa_app.backend.services.agent.skills import close_study_for_run
-from pypsa_app.backend.services.networks import store
+from pypsa_app.backend.services.networks import ingest, records
 from pypsa_app.backend.services.projects import members, workdir
 from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.workflow import clone_project_workflow
@@ -186,15 +186,18 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: project_service.delete_project_cascade(s.db, a),
         OWNER,
     ),
-    "store.stage_upload_file": (
-        lambda s, a: store.stage_upload_file(s.db, a, "a.nc", iter([b"x"])),
+    "ingest.stage_upload_file": (
+        lambda s, a: ingest.stage_upload_file(s.db, a, "a.nc", iter([b"x"])),
         EDITOR,
     ),
-    "store.stage_upload_url": (
-        lambda s, a: store.stage_upload_url(s.db, a, "http://127.0.0.1/a.nc"),
+    "ingest.stage_upload_url": (
+        lambda s, a: ingest.stage_upload_url(s.db, a, "http://127.0.0.1/a.nc"),
         EDITOR,
     ),
-    "store.delete_network": (lambda _s, a: store.delete_network(a, "n.record"), EDITOR),
+    "records.delete_network": (
+        lambda _s, a: records.delete_network(a, "n.record"),
+        EDITOR,
+    ),
     "workdir.upload_workdir_file": (
         lambda s, a: workdir.upload_workdir_file(s.db, a, "a.txt", iter([b"x"])),
         EDITOR,
@@ -381,9 +384,7 @@ READS: dict[str, Call] = {
     ),
     "queries.run_response": lambda s, a: run_response(s.stored_run(), a),
     "queries.run_summary": lambda s, a: run_summary(s.stored_run(), a),
-    "store.network_detail": lambda s, a: store.network_detail(
-        s.db, s.project, "n.record", a
-    ),
+    "records.network_detail": lambda s, a: records.network_detail(s.db, a, "n.record"),
     "turn_actions.session_run_view": lambda s, a: turn_actions.session_run_view(
         s.db, a, s.session, _id(), log_lines=1
     ),
