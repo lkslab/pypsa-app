@@ -223,7 +223,7 @@ exclude_also = [
 # Run via the local `lint-imports` pre-commit hook. grimp (the graph builder
 # behind this) parses every .py under these three packages, including the
 # knowledge submodule's standalone scripts under
-# src/pypsa_app/knowledge/{toymodels,policy/tools,archive}/**. None of them
+# src/pypsa_app/knowledge/{policy/tools,tools}/**. None of them
 # import fastapi, pypsa_app.backend.api or runner, so no contract below
 # needs to carve them out.
 root_packages = ["pypsa_app", "knowledge", "runner", "recordstats"]
