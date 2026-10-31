@@ -1,7 +1,7 @@
 """Named gallery cases: one chart each, `(source, form, parity fixture, query)`.
 
-The gallery renders every case against the statistics parity fixtures so a
-human can look at what each source and each form actually draws.
+A case is named `<source>.<form>[.<variant>]`, which is also its fixture file
+under `frontend/app/src/features/charts/gallery/fixtures/`.
 """
 
 from __future__ import annotations
@@ -27,36 +27,37 @@ _BALANCE = {
     "filters": {"bus_carrier": "AC"},
 }
 
-# The views want the time axis kept, which `groupby_time: none` does.
+# The time forms want the time axis kept, which `groupby_time: none` does.
 _NO_TIME = {**_BALANCE, "groupby_time": "none"}
 
 GALLERY_CASES: tuple[GalleryCase, ...] = (
     # the statistics source, every generic form
-    GalleryCase("statistics-bar", "statistics", "bar", "ac_dc_meshed", dict(_CAPACITY)),
+    GalleryCase("statistics.bar", "statistics", "bar", "ac_dc_meshed", dict(_CAPACITY)),
     GalleryCase(
-        "statistics-stacked-bar",
+        "statistics.stacked_bar",
         "statistics",
         "stacked_bar",
         "storage_hvdc",
         {"metric": "optimal_capacity", "groupby": ["bus_carrier", "carrier"]},
     ),
+    # one panel per network, the facet the agent reaches for first
     GalleryCase(
-        "statistics-stacked-bar-facet",
+        "statistics.stacked_bar.facet",
         "statistics",
         "stacked_bar",
-        "storage_hvdc",
-        {"metric": "energy_balance", "groupby": ["carrier", "bus_carrier"]},
-        "bus_carrier",
+        "comparison",
+        {"metric": "optimal_capacity", "groupby": ["carrier"]},
+        "network",
     ),
     GalleryCase(
-        "statistics-line", "statistics", "line", "ac_dc_meshed", dict(_BALANCE)
+        "statistics.line", "statistics", "line", "ac_dc_meshed", dict(_BALANCE)
     ),
     GalleryCase(
-        "statistics-area", "statistics", "area", "ac_dc_meshed", dict(_BALANCE)
+        "statistics.area", "statistics", "area", "ac_dc_meshed", dict(_BALANCE)
     ),
     # multi-network comparison
     GalleryCase(
-        "statistics-multi-network-bar",
+        "statistics.bar.multi_network",
         "statistics",
         "bar",
         "comparison",
@@ -64,14 +65,14 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
     ),
     # the two time forms
     GalleryCase(
-        "duration-curve",
+        "statistics.duration_curve",
         "statistics",
         "duration_curve",
         "ac_dc_meshed",
         dict(_NO_TIME),
     ),
     GalleryCase(
-        "duration-curve-multi-network",
+        "statistics.duration_curve.multi_network",
         "statistics",
         "duration_curve",
         "comparison",
@@ -84,7 +85,7 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         },
     ),
     GalleryCase(
-        "heatmap",
+        "statistics.heatmap",
         "statistics",
         "heatmap",
         "ac_dc_meshed",
@@ -92,34 +93,46 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
     ),
     # the attribute source, every form
     GalleryCase(
-        "attribute-bar",
+        "attribute.bar",
         "attribute",
         "bar",
         "ac_dc_meshed",
         {"component": "Link", "attribute": "p_nom"},
     ),
     GalleryCase(
-        "attribute-line",
+        "attribute.line",
         "attribute",
         "line",
         "ac_dc_meshed",
         {"component": "Link", "attribute": "p0"},
     ),
     GalleryCase(
-        "attribute-heatmap",
+        "attribute.heatmap",
         "attribute",
         "heatmap",
         "ac_dc_meshed",
         {"component": "Link", "attribute": "p0", "step": "D"},
     ),
     # the specials
-    GalleryCase("sankey", "sankey", "sankey", "storage_hvdc", {}),
-    GalleryCase("cost-treemap", "cost_treemap", "cost_treemap", "storage_hvdc", {}),
-    GalleryCase("capacity-map", "capacity_map", "capacity_map", "ac_dc_meshed", {}),
+    GalleryCase("sankey.sankey", "sankey", "sankey", "storage_hvdc", {}),
     GalleryCase(
-        "capacity-map-scigrid", "capacity_map", "capacity_map", "scigrid_de", {}
+        "cost_treemap.cost_treemap", "cost_treemap", "cost_treemap", "storage_hvdc", {}
     ),
     GalleryCase(
-        "conversion-graph", "conversion_graph", "conversion_graph", "model_energy", {}
+        "capacity_map.capacity_map", "capacity_map", "capacity_map", "ac_dc_meshed", {}
+    ),
+    GalleryCase(
+        "capacity_map.capacity_map.scigrid",
+        "capacity_map",
+        "capacity_map",
+        "scigrid_de",
+        {},
+    ),
+    GalleryCase(
+        "conversion_graph.conversion_graph",
+        "conversion_graph",
+        "conversion_graph",
+        "model_energy",
+        {},
     ),
 )

@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest"
+import { parseAttrs } from "@/lib/directive-attrs"
+import { CHART_ATTRS, definitionFromAttrs } from "./attrs"
+
+const line = (directive: string) => parseAttrs(directive.slice("::chart{".length, -1))
+
+describe("definitionFromAttrs", () => {
+  it("parses the backend's attr order", () => {
+    const definition = { source: "statistics", form: "bar", query: { metric: "x" }, networks: ["a.record"] }
+    const directive = `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' title="T" width="1/2"}`
+    const parsed = definitionFromAttrs(line(directive))
+    expect(parsed.definition).toEqual(definition)
+    expect(parsed.problem).toBeNull()
+    expect(parsed.frame).toMatchObject({ title: "T", width: "1/2", caption: null })
+  })
+
+  it("parses facet after query", () => {
+    const definition = { source: "statistics", form: "bar", query: { metric: "x" }, networks: ["a.record"], facet: "network" }
+    const directive = `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' facet="network" title="T"}`
+    expect(definitionFromAttrs(line(directive)).definition).toEqual(definition)
+    expect(CHART_ATTRS.indexOf("facet")).toBe(CHART_ATTRS.indexOf("query") + 1)
+  })
+
+  it("a node's facet attr reaches the definition, a null one is left off", () => {
+    const { definition } = definitionFromAttrs({ source: "statistics", form: "bar", networks: '["a"]', query: null, facet: "carrier" })
+    expect(definition).toHaveProperty("facet", "carrier")
+    expect(definitionFromAttrs({ source: "statistics", form: "bar", networks: '["a"]', facet: null }).definition).not.toHaveProperty("facet")
+  })
+
+  it("parses a single-form source with its form and an empty query", () => {
+    const directive = `::chart{source="sankey" form="sankey" networks='["a.record"]'}`
+    expect(definitionFromAttrs(line(directive)).definition).toEqual({
+      source: "sankey",
+      form: "sankey",
+      query: {},
+      networks: ["a.record"],
+    })
+  })
+
+  it("round-trips the attrs a node holds", () => {
+    const attrs = {
+      source: "statistics",
+      form: "stacked_bar",
+      networks: '["a.record","b.record"]',
+      query: '{"metric":"supply","groupby":["carrier"]}',
+      facet: "network",
+      title: "T",
+      subtitle: "S",
+      caption: "C",
+      credit: "Src",
+      width: "1/2",
+    }
+    const { definition, frame } = definitionFromAttrs(attrs)
+    expect(definition).toEqual({
+      source: "statistics",
+      form: "stacked_bar",
+      networks: ["a.record", "b.record"],
+      query: { metric: "supply", groupby: ["carrier"] },
+      facet: "network",
+    })
+    expect(frame).toEqual({ title: "T", subtitle: "S", caption: "C", credit: "Src", width: "1/2" })
+  })
+
+  it("survives a path with } and a quote", () => {
+    const directive = `::chart{source="statistics" form="bar" networks='["a}b\\'c.record"]'}`
+    expect(definitionFromAttrs(line(directive)).definition?.networks).toEqual([`a}b'c.record`])
+  })
+
+  it("refuses a missing form", () => {
+    const parsed = definitionFromAttrs({ source: "sankey", networks: '["a.record"]' })
+    expect(parsed.definition).toBeNull()
+    expect(parsed.problem).toBe("no form")
+  })
+
+  it("names what is wrong, keeping the frame", () => {
+    expect(definitionFromAttrs({ networks: "[]" }).problem).toBe("no source")
+    expect(definitionFromAttrs({ source: "statistics", form: "bar" }).problem).toBe("no networks")
+    expect(definitionFromAttrs({ source: "statistics", form: "bar", networks: "not json" }).problem).toBe("networks is not valid JSON")
+    expect(definitionFromAttrs({ source: "statistics", form: "bar", networks: "[1]" }).problem).toBe("networks is not a list of paths")
+    expect(definitionFromAttrs({ source: "statistics", form: "bar", networks: "[]", query: "[" }).problem).toBe("query is not valid JSON")
+    expect(definitionFromAttrs({ source: "statistics", form: "bar", networks: "[]", query: "[1]" }).problem).toBe("query is not an object")
+    expect(definitionFromAttrs({ networks: "[]", title: "T" }).frame).toMatchObject({ title: "T" })
+  })
+})
+
+describe("Python parity", () => {
+  it("unescapes any backslash pair like Python's _unescape", () => {
+    expect(parseAttrs('title="a\\\\b\\nc\\qd"').title).toBe("a\\b\ncqd")
+  })
+})

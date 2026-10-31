@@ -19,7 +19,6 @@ describe("loadEcharts", () => {
       if (loadState.attempt === 1) throw new Error("chunk load error")
       return { init }
     })
-    vi.doMock("echarts/theme/dark", () => ({}))
 
     const fresh = await import("./load-echarts")
 

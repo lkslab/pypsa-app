@@ -1,15 +1,12 @@
 /**
- * `::chart{...}`, an atom leaf node carrying a whole inline chart definition (`source`,
- * `form`, `networks`, `query`, the last two as their raw JSON strings) plus frame attrs. The
- * leaf directive grammar itself lives in `unknown-directive.ts`, shared with
- * the unknown-directive fallback. The React view it renders through
- * (`ChartNodeView.tsx`) lives one level up, since it needs JSX.
+ * `::chart{...}`, an atom leaf node carrying a whole inline chart definition plus frame attrs,
+ * with `chartAttrsFromLine` and `chartLine` as its line parser and serializer.
  */
 import { Node } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"
 import { CHART_ATTRS } from "@/features/charts"
+import { formatAttrs, parseAttrs } from "@/lib/directive-attrs"
 import { ChartNodeView } from "../ChartNodeView"
-import { formatAttrs } from "@/lib/directive-attrs"
 
 export interface ChartDirectiveOptions {
   /** The project the chart renders against; the node view reads it. */
@@ -18,7 +15,47 @@ export interface ChartDirectiveOptions {
 
 export const CHART_NAME = "chartDirective"
 
-const NAMED_ATTRS = CHART_ATTRS
+const NAMED_ATTRS: readonly string[] = CHART_ATTRS
+
+const DIRECTIVE_LINE = /^::chart\{(.*)\}$/
+
+/** The attrs of one `::chart{...}` line, null for anything else. */
+export function chartAttrsFromLine(text: string): Record<string, string> | null {
+  const match = DIRECTIVE_LINE.exec(text.trim())
+  return match ? parseAttrs(match[1]) : null
+}
+
+/** One directive line from its attrs; a bare `::chart` when there are none. */
+export function chartLine(attrs: Record<string, string>): string {
+  const formatted = formatAttrs(attrs)
+  return formatted ? `::chart{${formatted}}` : "::chart"
+}
+
+/**
+ * A line's attrs as the node's: the named ones by key (null when absent), every other attr kept in `params`.
+ */
+export function chartNodeAttrs(attrs: Record<string, string>): Record<string, unknown> {
+  const params: Record<string, string> = {}
+  const node: Record<string, unknown> = Object.fromEntries(NAMED_ATTRS.map((key) => [key, null]))
+  for (const [key, value] of Object.entries(attrs)) {
+    if (NAMED_ATTRS.includes(key)) node[key] = value
+    else params[key] = value
+  }
+  node.params = params
+  return node
+}
+
+/** The node's attrs flattened back to a line's: the named ones present, then `params`. */
+export function chartLineAttrs(attrs: Record<string, unknown>): Record<string, string> {
+  const flat: Record<string, string> = {}
+  for (const key of NAMED_ATTRS) {
+    const value = attrs[key]
+    if (value !== null && value !== undefined) flat[key] = String(value)
+  }
+  const params = (attrs.params ?? {}) as Record<string, string>
+  for (const [key, value] of Object.entries(params)) flat[key] = value
+  return flat
+}
 
 export const ChartDirective = Node.create<ChartDirectiveOptions>({
   name: CHART_NAME,
@@ -52,36 +89,8 @@ export const ChartDirective = Node.create<ChartDirectiveOptions>({
 
   markdownTokenName: CHART_NAME,
 
-  // Any brace attr outside NAMED_ATTRS is bucketed into `params` rather than dropped, so a round trip through the editor
-  // preserves it.
-  parseMarkdown: (token, helpers) => {
-    const attributes = (token.attributes ?? {}) as Record<string, string>
-    const params: Record<string, string> = {}
-    const attrs: Record<string, unknown> = { params }
-    for (const [key, value] of Object.entries(attributes)) {
-      if ((NAMED_ATTRS as readonly string[]).includes(key)) {
-        attrs[key] = value
-      } else {
-        params[key] = value
-      }
-    }
-    return helpers.createNode(CHART_NAME, attrs, [])
-  },
+  parseMarkdown: (token, helpers) =>
+    helpers.createNode(CHART_NAME, chartNodeAttrs((token.attributes ?? {}) as Record<string, string>), []),
 
-  renderMarkdown: node => {
-    const attrs = (node.attrs ?? {}) as Record<string, unknown>
-    const flat: Record<string, string> = {}
-    for (const key of NAMED_ATTRS) {
-      const value = attrs[key]
-      if (value !== null && value !== undefined) {
-        flat[key] = String(value)
-      }
-    }
-    const params = (attrs.params ?? {}) as Record<string, string>
-    for (const [key, value] of Object.entries(params)) {
-      flat[key] = value
-    }
-    const formatted = formatAttrs(flat)
-    return `::chart${formatted ? `{${formatted}}` : ""}`
-  },
+  renderMarkdown: (node) => chartLine(chartLineAttrs((node.attrs ?? {}) as Record<string, unknown>)),
 })

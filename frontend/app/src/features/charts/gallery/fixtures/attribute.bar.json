@@ -1,0 +1,67 @@
+{
+ "carriers": {},
+ "data": {
+  "columns": [
+   "member",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": null,
+   "time": false,
+   "x": "member"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "Bremen Converter",
+    1000.0
+   ],
+   [
+    "DC link",
+    1000.0
+   ],
+   [
+    "Norway Converter",
+    1000.0
+   ],
+   [
+    "Norwich Converter",
+    1000.0
+   ]
+  ]
+ },
+ "definition": {
+  "form": "bar",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "attribute": "p_nom",
+   "component": "Link",
+   "limit": 30,
+   "step": null
+  },
+  "source": "attribute"
+ },
+ "directive": "::chart{source=\"attribute\" form=\"bar\" networks='[\"network-a\"]' query='{\"component\":\"Link\",\"attribute\":\"p_nom\"}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 4,
+  "series": null,
+  "series_count": 1,
+  "unit": "MW",
+  "x": "member"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [],
+ "title": "P nom",
+ "unit": "MW"
+}

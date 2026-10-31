@@ -350,10 +350,12 @@ def test_expensive_route_enforces_the_configured_tier(
 
     body = {
         "project_id": str(uuid.uuid4()),
-        "source": "statistics",
-        "form": "bar",
-        "networks": ["networks/x.record"],
-        "query": {"metric": "optimal_capacity"},
+        "definition": {
+            "source": "statistics",
+            "form": "bar",
+            "networks": ["networks/x.record"],
+            "query": {"metric": "optimal_capacity"},
+        },
     }
     client = TestClient(app)
     responses = [client.post("/charts/render", json=body) for _ in range(limit + 1)]

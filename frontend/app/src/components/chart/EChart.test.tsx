@@ -1,7 +1,6 @@
 import { render, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { EChart } from "./EChart"
-import { layoutOption } from "./layout"
 
 const setOption = vi.fn()
 const dispose = vi.fn()
@@ -9,7 +8,6 @@ const resize = vi.fn()
 const init = vi.fn(() => ({ setOption, dispose, resize }))
 
 vi.mock("echarts", () => ({ init }))
-vi.mock("echarts/theme/dark", () => ({}))
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -22,12 +20,15 @@ describe("EChart", () => {
 
     await waitFor(() => expect(init).toHaveBeenCalled())
     await waitFor(() => expect(onInit).toHaveBeenCalledWith(expect.objectContaining({ setOption })))
-    await waitFor(() =>
-      expect(setOption).toHaveBeenCalledWith(
-        { backgroundColor: "transparent", aria: { enabled: true }, ...layoutOption({ series: [] }) },
-        true,
-      ),
-    )
+    await waitFor(() => expect(setOption).toHaveBeenCalledWith({ aria: { enabled: true }, series: [] }, true))
+  })
+
+  it("inits without a theme name: the option carries its own colours", async () => {
+    render(<EChart option={{ series: [] }} />)
+
+    await waitFor(() => expect(init).toHaveBeenCalled())
+    expect(init).toHaveBeenCalledWith(expect.any(HTMLDivElement))
+    expect(init.mock.calls[0]).toHaveLength(1)
   })
 
   it("enables the aria text alternative by default", async () => {
@@ -47,12 +48,12 @@ describe("EChart", () => {
     expect(applied.aria).toEqual(aria)
   })
 
-  it("runs the option through layoutOption before setOption, e.g. dropping title", async () => {
-    render(<EChart option={{ title: { text: "dropped" }, series: [] }} />)
+  it("passes the option through untouched, title included", async () => {
+    render(<EChart option={{ title: { text: "kept" }, series: [] }} />)
 
     await waitFor(() => expect(setOption).toHaveBeenCalled())
     const [applied] = setOption.mock.calls.at(-1) as [Record<string, unknown>]
-    expect(applied).not.toHaveProperty("title")
+    expect(applied.title).toEqual({ text: "kept" })
   })
 
   it("tells onInit the instance is gone on unmount", async () => {

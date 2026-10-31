@@ -1,0 +1,72 @@
+{
+ "carriers": {},
+ "data": {
+  "columns": [
+   "step",
+   "member",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "member",
+   "time": true,
+   "x": "step"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "2015-01-01T00:00:00",
+    "Bremen Converter",
+    -399.6077327
+   ],
+   [
+    "2015-01-01T00:00:00",
+    "Norway Converter",
+    231.4853678
+   ],
+   [
+    "2015-01-01T00:00:00",
+    "Norwich Converter",
+    168.1223649
+   ],
+   [
+    "2015-01-01T00:00:00",
+    "DC link",
+    0.0
+   ]
+  ]
+ },
+ "definition": {
+  "form": "heatmap",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "attribute": "p0",
+   "component": "Link",
+   "limit": 30,
+   "step": "D"
+  },
+  "source": "attribute"
+ },
+ "directive": "::chart{source=\"attribute\" form=\"heatmap\" networks='[\"network-a\"]' query='{\"component\":\"Link\",\"attribute\":\"p0\",\"step\":\"D\"}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 4,
+  "series": "member",
+  "series_count": 4,
+  "unit": "MW",
+  "x": "step"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [],
+ "title": "P0 heatmap",
+ "unit": "MW"
+}

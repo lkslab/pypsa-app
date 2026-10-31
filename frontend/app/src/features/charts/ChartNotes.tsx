@@ -1,4 +1,4 @@
-/** What a chart's spec says about itself (dropped series, caveats), muted under the canvas. */
+/** What a chart's payload says about itself (dropped series, caveats), muted under the canvas. */
 export function ChartNotes({ notes }: { notes: string[] | null | undefined }) {
   if (!notes?.length) return null
   return (

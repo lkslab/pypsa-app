@@ -1,11 +1,9 @@
-"""The source registry: listing and the one render entry point for a definition."""
+"""The source registry: the one render entry point for a definition."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from pypsa_app.backend.schemas.charts import ChartFormInfo, ChartSourceInfo
-from pypsa_app.backend.services.charts.definition import FORMS, query_model
 from pypsa_app.backend.services.charts.sources import (
     attribute,
     capacity_map,
@@ -19,10 +17,10 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from pypsa_app.backend.schemas.charts import ChartDefinition, ChartSpec, Source
+    from pypsa_app.backend.schemas.charts import ChartDefinition, ChartPayload
     from pypsa_app.backend.services.charts.source import ChartSource
 
-_BUILTIN: tuple[ChartSource, ...] = (
+_BUILTIN: tuple[ChartSource[Any], ...] = (
     statistics.SOURCE,
     attribute.SOURCE,
     sankey.SOURCE,
@@ -31,38 +29,13 @@ _BUILTIN: tuple[ChartSource, ...] = (
     conversion_graph.SOURCE,
 )
 
-SOURCES: dict[Source, ChartSource] = {source.name: source for source in _BUILTIN}
-
-
-def source_infos() -> list[ChartSourceInfo]:
-    """Every source, in registry order."""
-    return [
-        ChartSourceInfo(
-            name=source.name,
-            description=source.description,
-            forms=[
-                ChartFormInfo(
-                    name=name,
-                    description=rule.description,
-                    max_networks=rule.max_networks,
-                    needs_time=rule.needs_time,
-                    facets=rule.facets,
-                )
-                for name, rule in FORMS[source.name].items()
-            ],
-            query_schema=source.query_model.model_json_schema(),
-        )
-        for source in SOURCES.values()
-    ]
+SOURCES: dict[str, ChartSource[Any]] = {source.name: source for source in _BUILTIN}
 
 
 def render_definition(
     definition: ChartDefinition,
     records: Sequence[Path],
     network_ids: Sequence[str],
-) -> ChartSpec:
-    """Draw `definition` over `records`, aligned with `network_ids`."""
-    query = query_model(definition.source).model_validate(definition.query)
-    return SOURCES[definition.source].render(
-        definition.form, query, records, network_ids, facet=definition.facet
-    )
+) -> ChartPayload:
+    """Draw the validated `definition` over `records`, aligned with `network_ids`."""
+    return SOURCES[definition.source].render(definition, records, network_ids)

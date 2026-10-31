@@ -32,9 +32,9 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import ChartPart, ReportRefPart
 from pypsa_app.backend.schemas.charts import (
-    ChartDefinition,
     ChartLint,
     ChartRenderResponse,
+    StatisticsChart,
 )
 from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
@@ -1140,7 +1140,7 @@ async def test_create_chart_emits_chart_event(
         "networks": ["n1"],
         "facet": None,
     }
-    directive = '::chart{source="statistics" networks=\'["n1"]\'}'
+    directive = '::chart{source="statistics" form="bar" networks=\'["n1"]\'}'
     lint = ChartLint(
         x="carrier",
         series=None,
@@ -1156,7 +1156,7 @@ async def test_create_chart_emits_chart_event(
         charts_tools,
         "render_chart_response",
         returns=ChartRenderResponse.model_construct(
-            definition=ChartDefinition(**definition),
+            definition=StatisticsChart.model_validate(definition),
             spec=None,
             networks=[],
             directive=directive,
@@ -1167,7 +1167,7 @@ async def test_create_chart_emits_chart_event(
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
-            args = json.dumps({"source": "statistics", "networks": ["n1"]})
+            args = json.dumps({"definition": definition})
             yield {0: DeltaToolCall(name="create_chart", json_args=args)}
         else:
             yield "Here is the chart."
@@ -1192,7 +1192,7 @@ async def test_create_chart_emits_chart_event(
     assert route.called
     assert len(charts) == 1
     created = charts[0]
-    assert created.definition == ChartDefinition.model_validate(definition)
+    assert created.definition == StatisticsChart.model_validate(definition)
     assert created.project_id == PROJECT_ID
     assert created.title == "Capacity mix"
     assert created.directive == directive

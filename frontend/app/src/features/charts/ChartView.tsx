@@ -1,56 +1,42 @@
-/** Draws one inline definition live; a refusal shows the server's detail, and frame chrome belongs to the caller. */
+/**
+ * Draws one inline definition live, recompiled (never refetched) when the slot's bucketed width or the theme changes.
+ */
 import { useEffect, useMemo, useRef, useState } from "react"
-import { bindFigure, EChart, loadEcharts, type BoundFigure, type ECharts, type EChartsOption } from "@/components/chart"
-import type { ChartRenderResponse } from "@/lib/api/client"
+import { EChart, type ECharts } from "@/components/chart"
+import type { ChartDefinition, ChartRenderResponse } from "@/lib/api/client"
+import { useChartRender } from "@/lib/api/queries"
 import { cn } from "@/lib/utils"
 import { useIsDark } from "@/stores/theme"
+import { ensureBasemap } from "./basemaps"
 import { ChartNotes } from "./ChartNotes"
-import { chartStyle } from "./chart-style"
-import type { ChartDefinition } from "./definition"
-import { useChartRender } from "./queries"
+import { compileChart, type Compiled } from "./compilers"
+import { useSlotWidth } from "./slot-size"
+import { chartStyle } from "./style"
 
-/** Width steps in px: a drag-resize re-binds the figure per step, not per pixel. */
-const WIDTH_BUCKET = 32
+/** The slot's height while nothing has been compiled yet. */
+const PENDING_HEIGHT = 360
 
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState<number | undefined>()
-  useEffect(() => {
-    const el = ref.current
-    if (!el || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(([entry]) => {
-      const next = Math.round((entry?.contentRect.width ?? 0) / WIDTH_BUCKET) * WIDTH_BUCKET
-      if (next > 0) setWidth(next)
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-  return [ref, width] as const
-}
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-/** Registers the bound figure's basemaps before the chart sets its option. */
-function useMapsRegistered(maps: BoundFigure["maps"] | undefined): { ready: boolean; error: string | null } {
-  const names = maps ? Object.keys(maps).join(",") : ""
-  const [registered, setRegistered] = useState("")
+/** Registers the basemap a geo payload names before its chart mounts; `ready` at once for a payload naming none. */
+function useBasemap(id: string | null): { ready: boolean; error: string | null } {
+  const [registered, setRegistered] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    if (!maps || !names) return
+    if (!id) return
     let cancelled = false
-    loadEcharts()
-      .then((echarts) => {
-        for (const [name, geojson] of Object.entries(maps)) {
-          echarts.registerMap(name, geojson as Parameters<typeof echarts.registerMap>[1])
-        }
-        if (!cancelled) setRegistered(names)
+    ensureBasemap(id)
+      .then(() => {
+        if (!cancelled) setRegistered(id)
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+        if (!cancelled) setError(errorText(err))
       })
     return () => {
       cancelled = true
     }
-  }, [maps, names])
-  return { ready: names === "" || registered === names, error }
+  }, [id])
+  return { ready: id === null || registered === id, error }
 }
 
 export function ChartView({
@@ -62,36 +48,37 @@ export function ChartView({
   projectId: string | undefined
   definition: ChartDefinition | null
   className?: string
-  /** The live instance, its bound option and the response, as they change. */
-  onChart?: (chart: ECharts | null, option: EChartsOption | null, response: ChartRenderResponse | undefined) => void
+  /** The live instance and the payload it draws, as they change. */
+  onChart?: (chart: ECharts | null, payload: ChartRenderResponse | null) => void
 }) {
   const { data, error, isPending } = useChartRender(projectId, definition)
   const isDark = useIsDark()
-  const [ref, width] = useWidth()
+  const [ref, width] = useSlotWidth()
   const [chart, setChart] = useState<ECharts | null>(null)
+  const onChartRef = useRef(onChart)
+  onChartRef.current = onChart
 
-  const { bound, bindError } = useMemo<{ bound: BoundFigure | null; bindError: string | null }>(() => {
-    if (!data) return { bound: null, bindError: null }
+  const { compiled, compileError } = useMemo<{ compiled: Compiled | null; compileError: string | null }>(() => {
+    if (!data || width === undefined) return { compiled: null, compileError: null }
     try {
-      return { bound: bindFigure(data.spec, chartStyle(data, isDark), { width }), bindError: null }
+      return { compiled: compileChart(data, { width, isDark, style: chartStyle(data, isDark) }), compileError: null }
     } catch (err) {
-      return { bound: null, bindError: err instanceof Error ? err.message : String(err) }
+      return { compiled: null, compileError: errorText(err) }
     }
   }, [data, isDark, width])
-  const { ready: mapsReady, error: mapsError } = useMapsRegistered(bound?.maps)
+  const { ready, error: basemapError } = useBasemap(data?.data.kind === "geo" ? data.data.basemap : null)
 
-  const option = bound?.option ?? null
   useEffect(() => {
-    onChart?.(chart, option, data)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chart, option, data])
+    onChartRef.current?.(chart, data ?? null)
+  }, [chart, data])
 
-  const failure = error ? error.message : (bindError ?? mapsError)
-  const height = bound?.height ?? data?.spec.height ?? 360
+  const failure = error ? error.message : (compileError ?? basemapError)
+  const height = compiled?.height ?? PENDING_HEIGHT
+  const loading = !failure && (isPending || !ready)
 
   return (
     <div ref={ref} className={cn("w-full", className)}>
-      {isPending && !failure && <div className="animate-pulse rounded-md bg-muted" style={{ height }} />}
+      {loading && <div className="animate-pulse rounded-md bg-muted" style={{ height }} />}
       {failure && (
         <div
           role="alert"
@@ -101,12 +88,12 @@ export function ChartView({
           {failure}
         </div>
       )}
-      {!failure && option && mapsReady && (
+      {!failure && compiled && ready && (
         <div style={{ height }}>
-          <EChart option={option} layout={false} onInit={setChart} />
+          <EChart option={compiled.option} onInit={setChart} />
         </div>
       )}
-      {!failure && <ChartNotes notes={data?.spec.notes} />}
+      {!failure && <ChartNotes notes={data?.notes} />}
     </div>
   )
 }

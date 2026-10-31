@@ -160,7 +160,7 @@ The assistant loop for pypsa-app.
 
 - `backends_tools.py`: The backends family: `add_backend`, local mode only.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
-- `charts_tools.py`: The charts family: chart source discovery and chart creation, no exec needed.
+- `charts_tools.py`: The charts family: chart creation from a typed definition, no exec needed.
 - `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
@@ -279,7 +279,7 @@ Pydantic schemas for API request/response models.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
-- `charts.py`: Chart schemas: the render request and response, and the chart wire types.
+- `charts.py`: Chart schemas: the definition union, the data kinds a chart draws, the payload a source returns, and the render body and response.
 - `common.py`: Common response schemas shared across routes
 - `exec.py`: Models for per-call execution: exec limits, records and the project payload.
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
@@ -351,48 +351,31 @@ Agent-facing services: sessions, turns, reports, artifacts.
 
 ### src/pypsa_app/backend/services/charts
 
-Charts as definitions (source, form, query, networks), drawn as ECharts options.
+Charts as definitions (source, form, query, networks), rendered to typed payloads that the client compiles and draws.
 
 - `aggregate.py`: One statistics query over one network, collapsed onto two grouping columns.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
-- `definition.py`: A chart definition: which source draws which form of what query on which networks.
+- `definition.py`: A chart definition: the one validation point for a `ChartDefinition`.
 - `directive.py`: The inline `::chart{...}` report directive: write and parse.
-- `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
-- `limits.py`: The most rows a chart's statistics result may have before it must be narrowed.
+- `encoding.py`: Which frame column goes where: the one rule behind every generic chart, and the frame as the table payload.
+- `limits.py`: The most rows a chart's statistics result may have before it must be narrowed, and the most panels a facet may draw.
 - `presets.py`: Named chart presets the assistant's knowledge topics cite by id.
-- `registry.py`: The source registry: listing and the one render entry point for a definition.
-- `render.py`: Rendering a chart definition: records from its networks, through the cache.
+- `registry.py`: The source registry: the one render entry point for a definition.
+- `render.py`: Rendering a chart definition: records from its networks, through the cache, flattened into the response with its title, directive and lint.
 - `source.py`: The protocol every chart source satisfies.
-- `spec.py`: The rendered chart's engine constants and frame conversion.
 - `titles.py`: A chart's default title, derived from its definition.
-
-### src/pypsa_app/backend/services/charts/compilers
-
-Compilers: tidy frames to theme-neutral ECharts options, no colours.
-
-- `axes.py`: Axes, grid, legend and tooltip shared by the cartesian compilers.
-- `bars.py`: Bar charts: one bar per x category, one series per series value.
-- `duration.py`: Duration curves: each series sorted descending over the share of snapshots.
-- `facets.py`: Facets: one frame fanned out into panels on ECharts grids with shared axes.
-- `frames.py`: Frame to series plumbing shared by the compilers.
-- `geo.py`: Pies on a map: one pie of capacity by carrier at every located bus.
-- `graph.py`: The conversion graph: bus carriers as hubs, components drawn between them.
-- `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
-- `lines.py`: Line and area charts over a time or category x.
-- `sankey.py`: Sankeys: weighted edges between named nodes, loops ended in a `back to` leaf.
-- `treemap.py`: Treemaps: an outer group, its members inside, sized by value.
 
 ### src/pypsa_app/backend/services/charts/sources
 
-Sources: one module per chart source, each exposing a `SOURCE` instance.
+Sources: one module per chart source, each exposing a `SOURCE` instance that returns a `ChartPayload`.
 
 - `attribute.py`: The `attribute` source: any component attribute, over its members or over time.
 - `capacity_map.py`: The `capacity_map` source: capacity by carrier as a pie at every bus.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
-- `statistics.py`: The `statistics` source: any statistics query, drawn as one of six forms.
+- `statistics.py`: The `statistics` source: any statistics query, as a table in one of six forms.
 
 ### src/pypsa_app/backend/services/execution
 
@@ -673,7 +656,7 @@ Statistics over stored network records, free of the app and any web stack.
 - `assistant`: `NewChatComposer` is not re-exported, its one cross-feature caller lazy-imports it directly for its own code-split chunk, the sanctioned barrel exception. `useFirstChatHandoff` lives under `stores/first-chat-handoff` instead of here for the same reason, so this barrel's static import doesn't drag that chunk into the gate's entry bundle.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
 - `changes`: The changes domain's public surface is the pieces other domains embed.
-- `charts`: Charts as inline definitions, drawn live. `ChartView` renders a definition for a project (`useChartRender` posts it to the stateless render route, binding the spec for the theme and width), `parseChartAttrs` and `parseChartDirective` convert between a definition and its `::chart{...}` directive.
+- `charts`: The chart feature: `ChartView` posts a definition to the stateless render route and compiles the typed payload into an ECharts option; `ChartPill` and `ChartFrame` wrap it for a report node or chat part.
 - `feedback`: The feedback domain's public surface: the turn thumbs, embedded in ChatMessage's action row, and the admin Feedback tab, embedded in AdminPage like every other resource tab. The Send-feedback dialog is reached only through the shell's own dynamic import() instead, so that lazy chunk keeps splitting.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
 - `networks`: The networks domain's public surface is the tab-kind descriptor `TabPage` renders the network tab through. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.

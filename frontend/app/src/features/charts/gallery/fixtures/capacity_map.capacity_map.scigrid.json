@@ -1,0 +1,9369 @@
+{
+ "carriers": {
+  "Brown Coal": {
+   "color": null,
+   "nice_name": null
+  },
+  "Gas": {
+   "color": null,
+   "nice_name": null
+  },
+  "Geothermal": {
+   "color": null,
+   "nice_name": null
+  },
+  "Hard Coal": {
+   "color": null,
+   "nice_name": null
+  },
+  "Multiple": {
+   "color": null,
+   "nice_name": null
+  },
+  "Nuclear": {
+   "color": null,
+   "nice_name": null
+  },
+  "Oil": {
+   "color": null,
+   "nice_name": null
+  },
+  "Other": {
+   "color": null,
+   "nice_name": null
+  },
+  "Pumped Hydro": {
+   "color": null,
+   "nice_name": null
+  },
+  "Run of River": {
+   "color": null,
+   "nice_name": null
+  },
+  "Solar": {
+   "color": null,
+   "nice_name": null
+  },
+  "Storage Hydro": {
+   "color": null,
+   "nice_name": null
+  },
+  "Waste": {
+   "color": null,
+   "nice_name": null
+  },
+  "Wind Offshore": {
+   "color": null,
+   "nice_name": null
+  },
+  "Wind Onshore": {
+   "color": null,
+   "nice_name": null
+  }
+ },
+ "data": {
+  "basemap": "europe_countries",
+  "kind": "geo",
+  "pies": [
+   {
+    "bus": "1",
+    "lat": 52.36040906,
+    "lon": 9.52257597,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 121.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 272.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 79.67425606
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 153.5103911
+     }
+    ]
+   },
+   {
+    "bus": "100_220kV",
+    "lat": 49.9224693,
+    "lon": 6.47473977,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 70.75487005
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 155.1266071
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 144.5
+     }
+    ]
+   },
+   {
+    "bus": "101",
+    "lat": 53.57227449,
+    "lon": 11.6993927,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 119.0775245
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 350.9799876
+     }
+    ]
+   },
+   {
+    "bus": "102",
+    "lat": 53.60099108,
+    "lon": 11.37063737,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 67.9
+     },
+     {
+      "carrier": "Solar",
+      "value": 142.8446996
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 245.3817007
+     }
+    ]
+   },
+   {
+    "bus": "103",
+    "lat": 51.44457894,
+    "lon": 6.948213435,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 9.84236066
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2069181682
+     }
+    ]
+   },
+   {
+    "bus": "104_220kV",
+    "lat": 51.49920568,
+    "lon": 6.926758964,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 3.652558298
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.654438394
+     }
+    ]
+   },
+   {
+    "bus": "105_220kV",
+    "lat": 51.64629594,
+    "lon": 6.680787989,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 93.13376457
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 50.05482247
+     }
+    ]
+   },
+   {
+    "bus": "106_220kV",
+    "lat": 51.38990676,
+    "lon": 7.16721461,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 10.65144263
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.002672439
+     }
+    ]
+   },
+   {
+    "bus": "107_220kV",
+    "lat": 51.44897726,
+    "lon": 7.125572911,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 1.30943921
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2461993092
+     }
+    ]
+   },
+   {
+    "bus": "108",
+    "lat": 51.51416959,
+    "lon": 6.99606888,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 63.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 7.183182552
+     },
+     {
+      "carrier": "Waste",
+      "value": 38.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.178593294
+     }
+    ]
+   },
+   {
+    "bus": "109",
+    "lat": 51.44661139,
+    "lon": 7.313182843,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 9.5608897
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.289793141
+     }
+    ]
+   },
+   {
+    "bus": "10_220kV",
+    "lat": 52.5621144,
+    "lon": 12.9416466,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 159.5702481
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 480.698671
+     }
+    ]
+   },
+   {
+    "bus": "11",
+    "lat": 52.65713628,
+    "lon": 13.20610299,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 103.9986823
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 132.7241137
+     }
+    ]
+   },
+   {
+    "bus": "110",
+    "lat": 51.68370772,
+    "lon": 7.992887233,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 54.7900098
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 76.22161464
+     }
+    ]
+   },
+   {
+    "bus": "111",
+    "lat": 51.42788838,
+    "lon": 8.624800528,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 13.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 138.730049
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 320.4227511
+     }
+    ]
+   },
+   {
+    "bus": "112",
+    "lat": 51.5758105,
+    "lon": 7.353111869,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 13.5
+     },
+     {
+      "carrier": "Run of River",
+      "value": 11.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 2.858986643
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.7782103701
+     }
+    ]
+   },
+   {
+    "bus": "113",
+    "lat": 51.52561218,
+    "lon": 7.123238829,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 4.795493731
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.654557126
+     }
+    ]
+   },
+   {
+    "bus": "114",
+    "lat": 51.17798548,
+    "lon": 8.211705976,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 19.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 86.70357138
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 89.6379932
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 138.0
+     }
+    ]
+   },
+   {
+    "bus": "115",
+    "lat": 51.05559546,
+    "lon": 6.576482088,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 4730.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 25.35650079
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 69.53428995
+     }
+    ]
+   },
+   {
+    "bus": "116",
+    "lat": 51.14710549,
+    "lon": 6.772523094,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 543.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 7.643653137
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.536360557
+     }
+    ]
+   },
+   {
+    "bus": "117_220kV",
+    "lat": 50.79569302,
+    "lon": 6.972577427,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 17.99624589
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.309058647
+     }
+    ]
+   },
+   {
+    "bus": "118",
+    "lat": 50.64286088,
+    "lon": 7.136894697,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 95.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 45.65816882
+     },
+     {
+      "carrier": "Waste",
+      "value": 12.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 13.44688851
+     }
+    ]
+   },
+   {
+    "bus": "119",
+    "lat": 50.87133804,
+    "lon": 6.456552466,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 9.3
+     },
+     {
+      "carrier": "Gas",
+      "value": 16.9
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 61.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 26.20924848
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 50.57527819
+     }
+    ]
+   },
+   {
+    "bus": "120_220kV",
+    "lat": 50.76824191,
+    "lon": 7.863945714,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 83.07541277
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 101.4984725
+     }
+    ]
+   },
+   {
+    "bus": "121",
+    "lat": 50.83834736,
+    "lon": 6.321664915,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 24.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 16.36303151
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 32.6011424
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 238.0
+     }
+    ]
+   },
+   {
+    "bus": "122",
+    "lat": 50.80204429,
+    "lon": 6.16738169,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 43.47717755
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 90.79254102
+     }
+    ]
+   },
+   {
+    "bus": "123_220kV",
+    "lat": 51.00886091,
+    "lon": 6.702203378,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 3455.0
+     },
+     {
+      "carrier": "Gas",
+      "value": 96.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 10.19322889
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 17.95173712
+     }
+    ]
+   },
+   {
+    "bus": "124_220kV",
+    "lat": 51.03592426,
+    "lon": 6.612402315,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 0.8664927293
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.402685889
+     }
+    ]
+   },
+   {
+    "bus": "125_220kV",
+    "lat": 51.06932953,
+    "lon": 6.965684424,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 7.917596663
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.7112068576
+     }
+    ]
+   },
+   {
+    "bus": "126",
+    "lat": 51.23250691,
+    "lon": 7.233196843,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 2.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 60.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 42.0249071
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 8.725012365
+     }
+    ]
+   },
+   {
+    "bus": "127",
+    "lat": 50.82895321,
+    "lon": 6.300901238,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 1800.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 19.39523635
+     },
+     {
+      "carrier": "Waste",
+      "value": 24.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 43.25402315
+     }
+    ]
+   },
+   {
+    "bus": "128_220kV",
+    "lat": 50.40252766,
+    "lon": 7.44948529,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 36.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 67.72395125
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 218.8842114
+     }
+    ]
+   },
+   {
+    "bus": "129_220kV",
+    "lat": 51.26060982,
+    "lon": 6.625827902,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 61.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 8.928556031
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.299938686
+     }
+    ]
+   },
+   {
+    "bus": "12_220kV",
+    "lat": 52.53979526,
+    "lon": 13.70966971,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 150.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 277.7935477
+     },
+     {
+      "carrier": "Waste",
+      "value": 30.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 334.8857427
+     }
+    ]
+   },
+   {
+    "bus": "130",
+    "lat": 51.17158878,
+    "lon": 7.123081952,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 85.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 19.49124941
+     },
+     {
+      "carrier": "Waste",
+      "value": 30.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.416001455
+     }
+    ]
+   },
+   {
+    "bus": "131",
+    "lat": 51.12253905,
+    "lon": 6.80109334,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 586.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 6.052271799
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.5405892071
+     }
+    ]
+   },
+   {
+    "bus": "132",
+    "lat": 51.17425492,
+    "lon": 7.00877914,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 18.57165631
+     },
+     {
+      "carrier": "Storage Hydro",
+      "value": 29.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.462883254
+     }
+    ]
+   },
+   {
+    "bus": "133",
+    "lat": 50.8635385,
+    "lon": 6.842650662,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 137.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 6.420553744
+     },
+     {
+      "carrier": "Waste",
+      "value": 33.4
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.464336002
+     }
+    ]
+   },
+   {
+    "bus": "134",
+    "lat": 50.9662453,
+    "lon": 6.80461158,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 118.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 10.81120294
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.288283043
+     }
+    ]
+   },
+   {
+    "bus": "135",
+    "lat": 51.53420751,
+    "lon": 7.718627215,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 27.97621745
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 25.8188993
+     }
+    ]
+   },
+   {
+    "bus": "136",
+    "lat": 51.67297102,
+    "lon": 7.930770086,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 838.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 765.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 28.18382738
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 29.15489297
+     }
+    ]
+   },
+   {
+    "bus": "137",
+    "lat": 51.69464564,
+    "lon": 6.221831446,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 11.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 193.2347762
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 105.2966211
+     }
+    ]
+   },
+   {
+    "bus": "138_220kV",
+    "lat": 51.59991142,
+    "lon": 7.006749879,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 12.72689216
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.685016616
+     }
+    ]
+   },
+   {
+    "bus": "139",
+    "lat": 51.59854963,
+    "lon": 7.037619885,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 760.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 6.865586146
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.061389552
+     }
+    ]
+   },
+   {
+    "bus": "13_220kV",
+    "lat": 48.29149223,
+    "lon": 11.37042625,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 186.3873773
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 13.27982617
+     }
+    ]
+   },
+   {
+    "bus": "14",
+    "lat": 48.22126647,
+    "lon": 11.8132329,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 27.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 41.38672559
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.06417935809
+     }
+    ]
+   },
+   {
+    "bus": "140",
+    "lat": 51.57357341,
+    "lon": 7.264083463,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 11.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 10.63106978
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.738747137
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 100.0
+     }
+    ]
+   },
+   {
+    "bus": "141",
+    "lat": 51.47228168,
+    "lon": 7.278947113,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 64.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 4.920368041
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.02575387
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 100.0
+     }
+    ]
+   },
+   {
+    "bus": "142",
+    "lat": 51.55058907,
+    "lon": 7.186677553,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 9.8
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 449.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 6.689636718
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.897078313
+     }
+    ]
+   },
+   {
+    "bus": "143_220kV",
+    "lat": 51.56836861,
+    "lon": 7.351357841,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 6.625254804
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.096154954
+     }
+    ]
+   },
+   {
+    "bus": "144",
+    "lat": 51.47220195,
+    "lon": 7.179379125,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 1.9120244
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.3594967089
+     }
+    ]
+   },
+   {
+    "bus": "145",
+    "lat": 51.03352234,
+    "lon": 6.934888697,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 75.3
+     },
+     {
+      "carrier": "Gas",
+      "value": 536.5
+     },
+     {
+      "carrier": "Other",
+      "value": 79.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 8.056387833
+     },
+     {
+      "carrier": "Waste",
+      "value": 45.1
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.7195969473
+     }
+    ]
+   },
+   {
+    "bus": "146",
+    "lat": 51.16267624,
+    "lon": 6.828135969,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 84.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 5.69359713
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.5084531225
+     }
+    ]
+   },
+   {
+    "bus": "147",
+    "lat": 51.40159255,
+    "lon": 7.505973297,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 230.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 20.71711114
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 8.117819377
+     }
+    ]
+   },
+   {
+    "bus": "148",
+    "lat": 51.20559177,
+    "lon": 6.846999311,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 10.2
+     },
+     {
+      "carrier": "Oil",
+      "value": 86.2
+     },
+     {
+      "carrier": "Solar",
+      "value": 8.938454033
+     },
+     {
+      "carrier": "Waste",
+      "value": 53.7
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.4026997514
+     }
+    ]
+   },
+   {
+    "bus": "149",
+    "lat": 50.79833506,
+    "lon": 7.193165783,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 128.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 65.18246534
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.669011551
+     }
+    ]
+   },
+   {
+    "bus": "150",
+    "lat": 50.90552861,
+    "lon": 7.047384524,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 15.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 11.87886208
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.254277911
+     }
+    ]
+   },
+   {
+    "bus": "151",
+    "lat": 51.09094074,
+    "lon": 6.709673695,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 10.19649583
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 19.82276887
+     }
+    ]
+   },
+   {
+    "bus": "152",
+    "lat": 50.61765849,
+    "lon": 7.012937426,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 66.61399269
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 28.38945676
+     }
+    ]
+   },
+   {
+    "bus": "153",
+    "lat": 51.24291615,
+    "lon": 6.330068589,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 121.6710467
+     },
+     {
+      "carrier": "Waste",
+      "value": 12.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 119.4645599
+     }
+    ]
+   },
+   {
+    "bus": "154",
+    "lat": 50.99906841,
+    "lon": 7.023544499,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 12.45258367
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.215733436
+     }
+    ]
+   },
+   {
+    "bus": "155",
+    "lat": 51.40933413,
+    "lon": 7.724384015,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 32.48624886
+     },
+     {
+      "carrier": "Waste",
+      "value": 12.6
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 25.23935626
+     }
+    ]
+   },
+   {
+    "bus": "156_220kV",
+    "lat": 50.85986472,
+    "lon": 6.842231151,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 28.9
+     },
+     {
+      "carrier": "Solar",
+      "value": 38.72488837
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 23.78917131
+     }
+    ]
+   },
+   {
+    "bus": "157_220kV",
+    "lat": 51.92712049,
+    "lon": 8.364229531,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 857.0
+     },
+     {
+      "carrier": "Gas",
+      "value": 22.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 131.682322
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 65.00746688
+     }
+    ]
+   },
+   {
+    "bus": "158",
+    "lat": 50.88107031,
+    "lon": 6.488123264,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 25.8748931
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 52.5273816
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 100.0
+     }
+    ]
+   },
+   {
+    "bus": "159_220kV",
+    "lat": 53.33230269,
+    "lon": 8.054087354,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 59.79175877
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 78.96526471
+     }
+    ]
+   },
+   {
+    "bus": "15_220kV",
+    "lat": 48.20680292,
+    "lon": 11.86815629,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 120.4860973
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.03424845247
+     }
+    ]
+   },
+   {
+    "bus": "16",
+    "lat": 52.36772938,
+    "lon": 10.76104038,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 11.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 84.37801211
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 204.1876235
+     }
+    ]
+   },
+   {
+    "bus": "160_220kV",
+    "lat": 53.42848547,
+    "lon": 8.477910636,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 103.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 35.98692799
+     },
+     {
+      "carrier": "Waste",
+      "value": 14.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 159.1650741
+     }
+    ]
+   },
+   {
+    "bus": "161",
+    "lat": 53.33388096,
+    "lon": 8.052837516,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 58.58
+     },
+     {
+      "carrier": "Solar",
+      "value": 67.433329
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 175.8896272
+     }
+    ]
+   },
+   {
+    "bus": "162",
+    "lat": 50.98417047,
+    "lon": 6.851531138,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 9.643043726
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.8613171277
+     }
+    ]
+   },
+   {
+    "bus": "163",
+    "lat": 50.95252746,
+    "lon": 6.596019795,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 19.16613486
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 45.70370681
+     }
+    ]
+   },
+   {
+    "bus": "164",
+    "lat": 51.63197813,
+    "lon": 7.338612586,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 25.1814057
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 17.64552903
+     }
+    ]
+   },
+   {
+    "bus": "165_220kV",
+    "lat": 51.67620331,
+    "lon": 7.708318489,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 13.57989503
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 11.98018217
+     }
+    ]
+   },
+   {
+    "bus": "166",
+    "lat": 51.63713376,
+    "lon": 7.617020995,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 333.6
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 1324.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 29.11482809
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 8.556783862
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 1.5
+     }
+    ]
+   },
+   {
+    "bus": "167",
+    "lat": 51.53219806,
+    "lon": 7.522280101,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 26.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 46.9
+     },
+     {
+      "carrier": "Solar",
+      "value": 12.16218805
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.622559525
+     }
+    ]
+   },
+   {
+    "bus": "168",
+    "lat": 51.56524245,
+    "lon": 6.90660779,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 29.18359282
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 13.03611345
+     }
+    ]
+   },
+   {
+    "bus": "169",
+    "lat": 51.49086189,
+    "lon": 6.967343931,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 33.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 2.237651892
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.1165177357
+     }
+    ]
+   },
+   {
+    "bus": "17",
+    "lat": 52.58976444,
+    "lon": 13.49476337,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 79.05515506
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 52.70052961
+     }
+    ]
+   },
+   {
+    "bus": "170",
+    "lat": 51.44578334,
+    "lon": 6.872873594,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 23.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 5.023704788
+     },
+     {
+      "carrier": "Waste",
+      "value": 61.5
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.06878836751
+     }
+    ]
+   },
+   {
+    "bus": "171",
+    "lat": 51.37447478,
+    "lon": 6.868044963,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 11.73062273
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.1606245632
+     }
+    ]
+   },
+   {
+    "bus": "172",
+    "lat": 51.5055501,
+    "lon": 6.787522517,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 3.417684013
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.6094513405
+     }
+    ]
+   },
+   {
+    "bus": "173",
+    "lat": 51.25871337,
+    "lon": 6.622843235,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 11.76596002
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 16.02233447
+     }
+    ]
+   },
+   {
+    "bus": "174",
+    "lat": 51.51962001,
+    "lon": 6.812165881,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 24.5
+     },
+     {
+      "carrier": "Other",
+      "value": 38.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 11.14488239
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.35414698
+     }
+    ]
+   },
+   {
+    "bus": "175",
+    "lat": 51.39153254,
+    "lon": 6.720310001,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 95.0
+     },
+     {
+      "carrier": "Other",
+      "value": 21.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 3.732709795
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.043039908
+     }
+    ]
+   },
+   {
+    "bus": "176",
+    "lat": 51.29944581,
+    "lon": 6.542408443,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 3.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 17.4348274
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 13.49808701
+     }
+    ]
+   },
+   {
+    "bus": "177",
+    "lat": 54.28484617,
+    "lon": 13.0786421,
+    "slices": [
+     {
+      "carrier": "Multiple",
+      "value": 32.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 109.3456234
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 238.3777614
+     }
+    ]
+   },
+   {
+    "bus": "178",
+    "lat": 50.92361689,
+    "lon": 8.020290338,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 9.2
+     },
+     {
+      "carrier": "Solar",
+      "value": 23.48155573
+     },
+     {
+      "carrier": "Storage Hydro",
+      "value": 15.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 25.26339109
+     }
+    ]
+   },
+   {
+    "bus": "179",
+    "lat": 53.25217163,
+    "lon": 13.95700555,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 176.9289642
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 502.4091781
+     }
+    ]
+   },
+   {
+    "bus": "180",
+    "lat": 53.09628655,
+    "lon": 14.27083467,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 25.4
+     },
+     {
+      "carrier": "Oil",
+      "value": 333.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 161.2766491
+     },
+     {
+      "carrier": "Waste",
+      "value": 28.9
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 330.0319397
+     }
+    ]
+   },
+   {
+    "bus": "181",
+    "lat": 53.5078686,
+    "lon": 14.03369637,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 84.07056169
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 285.6254115
+     }
+    ]
+   },
+   {
+    "bus": "182",
+    "lat": 53.19674955,
+    "lon": 14.4762521,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 18.43124077
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 57.18857897
+     }
+    ]
+   },
+   {
+    "bus": "183",
+    "lat": 53.48804664,
+    "lon": 9.908847528,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 22.5
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 766.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 38.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 47.53020995
+     },
+     {
+      "carrier": "Waste",
+      "value": 24.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 83.27716286
+     }
+    ]
+   },
+   {
+    "bus": "184_220kV",
+    "lat": 51.47579096,
+    "lon": 6.617381091,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 22.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 17.84148106
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 8.362608393
+     }
+    ]
+   },
+   {
+    "bus": "185",
+    "lat": 51.37952363,
+    "lon": 6.656735195,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 10.79071048
+     },
+     {
+      "carrier": "Waste",
+      "value": 33.1
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.05377981
+     }
+    ]
+   },
+   {
+    "bus": "186",
+    "lat": 51.52618755,
+    "lon": 6.711145274,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 2.680105258
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.345774487
+     }
+    ]
+   },
+   {
+    "bus": "187",
+    "lat": 51.57642289,
+    "lon": 6.68934277,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 5.631300435
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.72184506
+     }
+    ]
+   },
+   {
+    "bus": "188",
+    "lat": 51.37584581,
+    "lon": 6.723652372,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 274.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 1.879380589
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2659895463
+     }
+    ]
+   },
+   {
+    "bus": "189",
+    "lat": 48.06595379,
+    "lon": 8.616647673,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 91.77667043
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 9.029884782
+     }
+    ]
+   },
+   {
+    "bus": "18_220kV",
+    "lat": 54.13909064,
+    "lon": 13.68347697,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 52.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 61.16129998
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 227.6620225
+     }
+    ]
+   },
+   {
+    "bus": "19",
+    "lat": 48.05204277,
+    "lon": 11.2939727,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 10.6
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 370.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 183.8214085
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 6.035538497
+     }
+    ]
+   },
+   {
+    "bus": "190",
+    "lat": 48.31009126,
+    "lon": 8.872942805,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 13.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 186.9421713
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.584042699
+     }
+    ]
+   },
+   {
+    "bus": "191_220kV",
+    "lat": 51.52679087,
+    "lon": 6.715252597,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 3.150178982
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.398947615
+     }
+    ]
+   },
+   {
+    "bus": "192",
+    "lat": 53.8108598,
+    "lon": 12.18576518,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 138.6040867
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 254.2533272
+     }
+    ]
+   },
+   {
+    "bus": "193",
+    "lat": 51.47978767,
+    "lon": 6.72256981,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 3.040324941
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.260081642
+     }
+    ]
+   },
+   {
+    "bus": "194",
+    "lat": 51.57710478,
+    "lon": 6.683065683,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 1017.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 1.600649159
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.8554540085
+     }
+    ]
+   },
+   {
+    "bus": "195_220kV",
+    "lat": 51.57564551,
+    "lon": 6.683106977,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 0.73137968
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.3908799598
+     }
+    ]
+   },
+   {
+    "bus": "196",
+    "lat": 51.49864195,
+    "lon": 6.745416767,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 695.0
+     },
+     {
+      "carrier": "Other",
+      "value": 700.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 1.578206661
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2322199512
+     }
+    ]
+   },
+   {
+    "bus": "197",
+    "lat": 51.6186788,
+    "lon": 6.614278555,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 40.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 48.65971691
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 27.87401047
+     }
+    ]
+   },
+   {
+    "bus": "198",
+    "lat": 51.67684467,
+    "lon": 7.970656894,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 15.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 2.877877434
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.167999065
+     }
+    ]
+   },
+   {
+    "bus": "199",
+    "lat": 51.61850009,
+    "lon": 7.445069304,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 5.227281751
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.306292982
+     }
+    ]
+   },
+   {
+    "bus": "200",
+    "lat": 51.45944374,
+    "lon": 6.73212495,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 27.5
+     },
+     {
+      "carrier": "Gas",
+      "value": 7.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 3.927043423
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.688544563
+     }
+    ]
+   },
+   {
+    "bus": "201_220kV",
+    "lat": 53.11443231,
+    "lon": 9.251034251,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 58.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 66.59412061
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 250.4801135
+     }
+    ]
+   },
+   {
+    "bus": "202",
+    "lat": 52.47145723,
+    "lon": 7.320892575,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 1870.1
+     },
+     {
+      "carrier": "Nuclear",
+      "value": 1329.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 72.67793473
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 85.73955697
+     }
+    ]
+   },
+   {
+    "bus": "203",
+    "lat": 52.24885788,
+    "lon": 6.759174853,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 20.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 111.0430246
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 99.31957924
+     }
+    ]
+   },
+   {
+    "bus": "204",
+    "lat": 51.27858316,
+    "lon": 7.706327269,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 310.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 62.40497053
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 38.22257476
+     }
+    ]
+   },
+   {
+    "bus": "205",
+    "lat": 51.41360821,
+    "lon": 7.450342045,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 417.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 10.57992529
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.219005215
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 153.0
+     }
+    ]
+   },
+   {
+    "bus": "206",
+    "lat": 51.03597994,
+    "lon": 6.634481623,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 4.091033578
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 11.3439713
+     }
+    ]
+   },
+   {
+    "bus": "207",
+    "lat": 51.8986046,
+    "lon": 7.607116122,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 47.97038096
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 38.91636773
+     }
+    ]
+   },
+   {
+    "bus": "208",
+    "lat": 51.64444949,
+    "lon": 7.403544434,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 31.23366266
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 9.814573527
+     }
+    ]
+   },
+   {
+    "bus": "209",
+    "lat": 52.40303324,
+    "lon": 8.939692527,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 26.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 83.17336819
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 179.7127411
+     }
+    ]
+   },
+   {
+    "bus": "20_220kV",
+    "lat": 53.74112878,
+    "lon": 9.98460982,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 9.954719897
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 12.05893074
+     }
+    ]
+   },
+   {
+    "bus": "21",
+    "lat": 53.55513167,
+    "lon": 10.15750152,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 127.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 194.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 37.37903346
+     },
+     {
+      "carrier": "Waste",
+      "value": 16.4
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 36.16353159
+     }
+    ]
+   },
+   {
+    "bus": "210",
+    "lat": 52.03431667,
+    "lon": 9.409520327,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 13.88729347
+     },
+     {
+      "carrier": "Waste",
+      "value": 14.7
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 20.26180528
+     }
+    ]
+   },
+   {
+    "bus": "211",
+    "lat": 49.36939236,
+    "lon": 7.235793445,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 721.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 226.8041078
+     },
+     {
+      "carrier": "Waste",
+      "value": 11.6
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 220.5336733
+     }
+    ]
+   },
+   {
+    "bus": "212",
+    "lat": 49.72483407,
+    "lon": 6.813684315,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 24.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 71.3804125
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 73.07941267
+     }
+    ]
+   },
+   {
+    "bus": "213",
+    "lat": 49.81551406,
+    "lon": 8.588690496,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 104.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 52.14810224
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 21.45456877
+     }
+    ]
+   },
+   {
+    "bus": "214",
+    "lat": 49.44053967,
+    "lon": 8.547160925,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 27.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 17.30061989
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.399953256
+     }
+    ]
+   },
+   {
+    "bus": "215",
+    "lat": 49.52856892,
+    "lon": 8.408269736,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 47.2
+     },
+     {
+      "carrier": "Solar",
+      "value": 39.89246841
+     },
+     {
+      "carrier": "Waste",
+      "value": 73.4
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 8.986035733
+     }
+    ]
+   },
+   {
+    "bus": "216",
+    "lat": 48.91441687,
+    "lon": 9.190787437,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 9.189764825
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2023589923
+     }
+    ]
+   },
+   {
+    "bus": "217",
+    "lat": 54.14245988,
+    "lon": 12.13206997,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 108.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 508.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 40.57564603
+     },
+     {
+      "carrier": "Waste",
+      "value": 17.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 160.6979557
+     }
+    ]
+   },
+   {
+    "bus": "218",
+    "lat": 54.11199985,
+    "lon": 12.21356054,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 74.92243441
+     },
+     {
+      "carrier": "Wind Offshore",
+      "value": 48.3
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 90.59226622
+     }
+    ]
+   },
+   {
+    "bus": "219",
+    "lat": 52.10536496,
+    "lon": 8.571258828,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 254.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 81.03548328
+     },
+     {
+      "carrier": "Waste",
+      "value": 34.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 39.81915712
+     }
+    ]
+   },
+   {
+    "bus": "220_220kV",
+    "lat": 51.99961013,
+    "lon": 8.659372903,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 18.78549076
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 12.12297435
+     }
+    ]
+   },
+   {
+    "bus": "221",
+    "lat": 53.12576656,
+    "lon": 7.311362291,
+    "slices": [
+     {
+      "carrier": "Geothermal",
+      "value": 7.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 112.0180801
+     },
+     {
+      "carrier": "Wind Offshore",
+      "value": 400.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 201.4219564
+     }
+    ]
+   },
+   {
+    "bus": "222",
+    "lat": 53.12353782,
+    "lon": 6.949483972,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 99.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 18.15872946
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 56.01240841
+     }
+    ]
+   },
+   {
+    "bus": "223",
+    "lat": 49.02939809,
+    "lon": 8.273278146,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 87.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 116.6968937
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 25.16666684
+     }
+    ]
+   },
+   {
+    "bus": "224",
+    "lat": 49.42127434,
+    "lon": 8.35233388,
+    "slices": [
+     {
+      "carrier": "Other",
+      "value": 176.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 116.4774655
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 49.89237993
+     }
+    ]
+   },
+   {
+    "bus": "225",
+    "lat": 49.48264743,
+    "lon": 7.729201979,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 11.6
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 13.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 228.38653
+     },
+     {
+      "carrier": "Waste",
+      "value": 15.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 182.6232559
+     }
+    ]
+   },
+   {
+    "bus": "226",
+    "lat": 52.00083925,
+    "lon": 9.797336027,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 20.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 0.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 26.50157337
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 47.54182113
+     }
+    ]
+   },
+   {
+    "bus": "227",
+    "lat": 48.26609016,
+    "lon": 10.08215733,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 11.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 86.23657465
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.5488427978
+     }
+    ]
+   },
+   {
+    "bus": "228",
+    "lat": 49.54359527,
+    "lon": 8.627161258,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 53.65683234
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.80689419
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 100.0
+     }
+    ]
+   },
+   {
+    "bus": "229",
+    "lat": 49.44491151,
+    "lon": 8.501808517,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 24.5
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 1958.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 23.13277374
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.575452592
+     }
+    ]
+   },
+   {
+    "bus": "22_220kV",
+    "lat": 53.89515741,
+    "lon": 9.202104201,
+    "slices": [
+     {
+      "carrier": "Oil",
+      "value": 298.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 230.4009348
+     },
+     {
+      "carrier": "Wind Offshore",
+      "value": 1447.2
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1289.241188
+     }
+    ]
+   },
+   {
+    "bus": "23",
+    "lat": 53.76627767,
+    "lon": 9.988536609,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 37.36933874
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 61.83620424
+     }
+    ]
+   },
+   {
+    "bus": "230",
+    "lat": 48.51846091,
+    "lon": 10.39177606,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 53.34208981
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.242031389
+     }
+    ]
+   },
+   {
+    "bus": "231_220kV",
+    "lat": 47.59547226,
+    "lon": 7.958054023,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 2.674199331
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.03583338137
+     }
+    ]
+   },
+   {
+    "bus": "232_220kV",
+    "lat": 48.26886752,
+    "lon": 10.08375127,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 99.07423491
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.592606084
+     }
+    ]
+   },
+   {
+    "bus": "233_220kV",
+    "lat": 48.30407436,
+    "lon": 9.885515098,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 4.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 20.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 201.7338913
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 18.68196438
+     }
+    ]
+   },
+   {
+    "bus": "234",
+    "lat": 47.84534863,
+    "lon": 9.01340238,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 136.8214853
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.268260842
+     }
+    ]
+   },
+   {
+    "bus": "235",
+    "lat": 47.63976983,
+    "lon": 8.251925481,
+    "slices": [
+     {
+      "carrier": "Other",
+      "value": 19.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 25.60631022
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 9.025990081
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 470.0
+     }
+    ]
+   },
+   {
+    "bus": "236_220kV",
+    "lat": 48.91296344,
+    "lon": 9.196756526,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 15.04811771
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.05314612452
+     }
+    ]
+   },
+   {
+    "bus": "237",
+    "lat": 49.66860865,
+    "lon": 6.139811138,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 5.356105934
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 18.00522857
+     }
+    ]
+   },
+   {
+    "bus": "238",
+    "lat": 49.74893867,
+    "lon": 6.620535568,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 12.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 55.82581516
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 91.17188829
+     }
+    ]
+   },
+   {
+    "bus": "239",
+    "lat": 49.82899442,
+    "lon": 6.702285408,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 800.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 37.29719565
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 57.34270403
+     }
+    ]
+   },
+   {
+    "bus": "240",
+    "lat": 50.04787433,
+    "lon": 8.531514939,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 126.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 25.14980615
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.505906538
+     }
+    ]
+   },
+   {
+    "bus": "241",
+    "lat": 50.09720774,
+    "lon": 8.471371633,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 48.5877681
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.252965318
+     }
+    ]
+   },
+   {
+    "bus": "242",
+    "lat": 50.40606811,
+    "lon": 8.065737966,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 127.6475863
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 67.75446933
+     }
+    ]
+   },
+   {
+    "bus": "245",
+    "lat": 50.06025506,
+    "lon": 8.98953615,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 61.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 52.05178759
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 35.87161681
+     }
+    ]
+   },
+   {
+    "bus": "246",
+    "lat": 50.08260781,
+    "lon": 8.958708562,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 510.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 6.761779816
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.9804824391
+     }
+    ]
+   },
+   {
+    "bus": "247_220kV",
+    "lat": 47.73833681,
+    "lon": 10.36338423,
+    "slices": [
+     {
+      "carrier": "Oil",
+      "value": 34.5
+     },
+     {
+      "carrier": "Run of River",
+      "value": 633.2
+     },
+     {
+      "carrier": "Solar",
+      "value": 236.871781
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 17.5108303
+     }
+    ]
+   },
+   {
+    "bus": "248_220kV",
+    "lat": 51.61461431,
+    "lon": 7.461500259,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 895.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 14.40440855
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.599648669
+     }
+    ]
+   },
+   {
+    "bus": "249",
+    "lat": 51.6743422,
+    "lon": 7.71823232,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 11.70780041
+     },
+     {
+      "carrier": "Waste",
+      "value": 14.6
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 12.33953022
+     }
+    ]
+   },
+   {
+    "bus": "24_220kV",
+    "lat": 54.29142099,
+    "lon": 9.72699197,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 66.11613679
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 99.44001434
+     }
+    ]
+   },
+   {
+    "bus": "25",
+    "lat": 53.92183706,
+    "lon": 9.344760988,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 29.5166073
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 106.787063
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 196.0
+     }
+    ]
+   },
+   {
+    "bus": "250_220kV",
+    "lat": 51.67364307,
+    "lon": 7.71554342,
+    "slices": [
+     {
+      "carrier": "Other",
+      "value": 396.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 0.02837840558
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.02990964835
+     }
+    ]
+   },
+   {
+    "bus": "251_220kV",
+    "lat": 51.67309964,
+    "lon": 7.714594533,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 0.534696196
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.5635473478
+     }
+    ]
+   },
+   {
+    "bus": "252_220kV",
+    "lat": 51.67266366,
+    "lon": 7.712700934,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 2.750906883
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.899340391
+     }
+    ]
+   },
+   {
+    "bus": "253",
+    "lat": 51.67352626,
+    "lon": 7.981221596,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 26.28869184
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 30.59784937
+     }
+    ]
+   },
+   {
+    "bus": "254",
+    "lat": 49.81054878,
+    "lon": 7.792567149,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 10.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 226.2574184
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 593.2304365
+     }
+    ]
+   },
+   {
+    "bus": "255",
+    "lat": 49.97058189,
+    "lon": 6.920130455,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 84.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 183.6319468
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 211.0577693
+     }
+    ]
+   },
+   {
+    "bus": "256",
+    "lat": 49.36486959,
+    "lon": 6.755523406,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 7.21385449
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.806101238
+     }
+    ]
+   },
+   {
+    "bus": "257",
+    "lat": 49.70914681,
+    "lon": 8.414674596,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 75.63885261
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 160.523778
+     }
+    ]
+   },
+   {
+    "bus": "258",
+    "lat": 51.5155075,
+    "lon": 9.882804298,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 32.0
+     },
+     {
+      "carrier": "Other",
+      "value": 28.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 90.77507322
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 34.93148113
+     }
+    ]
+   },
+   {
+    "bus": "259",
+    "lat": 51.64913524,
+    "lon": 9.851393573,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 42.31253808
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.982858357
+     }
+    ]
+   },
+   {
+    "bus": "260",
+    "lat": 48.5837674,
+    "lon": 8.785793025,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 138.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 155.2793973
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 17.48280668
+     }
+    ]
+   },
+   {
+    "bus": "261_220kV",
+    "lat": 48.90296201,
+    "lon": 9.045434968,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 81.92917967
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.142917459
+     }
+    ]
+   },
+   {
+    "bus": "262",
+    "lat": 47.65250432,
+    "lon": 9.801317167,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 156.9790116
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.021367302
+     }
+    ]
+   },
+   {
+    "bus": "263_220kV",
+    "lat": 47.1426453,
+    "lon": 9.810916892,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 2.174990373
+     }
+    ]
+   },
+   {
+    "bus": "264_220kV",
+    "lat": 48.0643508,
+    "lon": 9.425512386,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 226.3836366
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.569855928
+     }
+    ]
+   },
+   {
+    "bus": "265",
+    "lat": 52.26426137,
+    "lon": 8.104959574,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 82.92825126
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 51.24422199
+     }
+    ]
+   },
+   {
+    "bus": "266",
+    "lat": 47.91316548,
+    "lon": 12.13019063,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 59.9
+     },
+     {
+      "carrier": "Oil",
+      "value": 92.8
+     },
+     {
+      "carrier": "Run of River",
+      "value": 214.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 301.6143492
+     },
+     {
+      "carrier": "Waste",
+      "value": 9.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.681275742
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 98.8
+     }
+    ]
+   },
+   {
+    "bus": "267_220kV",
+    "lat": 51.12478806,
+    "lon": 6.801823657,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 1.331591657
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.1189378307
+     }
+    ]
+   },
+   {
+    "bus": "268",
+    "lat": 50.84222544,
+    "lon": 7.985067458,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 19.48896653
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 33.55478031
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 100.0
+     }
+    ]
+   },
+   {
+    "bus": "269",
+    "lat": 50.75907352,
+    "lon": 8.284861779,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 54.06716889
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 75.07508753
+     }
+    ]
+   },
+   {
+    "bus": "26_220kV",
+    "lat": 53.85177746,
+    "lon": 9.344001772,
+    "slices": [
+     {
+      "carrier": "Nuclear",
+      "value": 1410.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 21.83616271
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 86.71321725
+     }
+    ]
+   },
+   {
+    "bus": "27",
+    "lat": 53.61899069,
+    "lon": 9.529605129,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 8.931778796
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 13.02958129
+     }
+    ]
+   },
+   {
+    "bus": "270",
+    "lat": 53.34992715,
+    "lon": 7.224238427,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 50.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 82.15194691
+     },
+     {
+      "carrier": "Wind Offshore",
+      "value": 60.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 575.3682795
+     }
+    ]
+   },
+   {
+    "bus": "271",
+    "lat": 53.34131925,
+    "lon": 7.20605284,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 21.32956598
+     },
+     {
+      "carrier": "Wind Offshore",
+      "value": 1018.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 101.1393999
+     }
+    ]
+   },
+   {
+    "bus": "272_220kV",
+    "lat": 54.71604941,
+    "lon": 9.318195236,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 189.7227917
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 782.4637012
+     }
+    ]
+   },
+   {
+    "bus": "273",
+    "lat": 55.03702648,
+    "lon": 9.270633909,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 2.855273476
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 9.037339723
+     }
+    ]
+   },
+   {
+    "bus": "274",
+    "lat": 55.01872292,
+    "lon": 9.433429304,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 36.26878326
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 82.22503522
+     }
+    ]
+   },
+   {
+    "bus": "275",
+    "lat": 50.43651954,
+    "lon": 7.433489114,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 42.0
+     },
+     {
+      "carrier": "Other",
+      "value": 100.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 55.75084431
+     },
+     {
+      "carrier": "Waste",
+      "value": 12.5
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 14.60540888
+     }
+    ]
+   },
+   {
+    "bus": "276",
+    "lat": 50.38594379,
+    "lon": 7.593301849,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 110.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 16.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 84.30850142
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 188.6910492
+     }
+    ]
+   },
+   {
+    "bus": "277",
+    "lat": 53.56583233,
+    "lon": 8.12215702,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 0.456443333
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.267705836
+     }
+    ]
+   },
+   {
+    "bus": "278",
+    "lat": 52.12389245,
+    "lon": 11.56150747,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 65.28331378
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 339.5105104
+     }
+    ]
+   },
+   {
+    "bus": "279_220kV",
+    "lat": 50.85791851,
+    "lon": 12.81390991,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 90.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 100.61941
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 84.62283802
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 1045.2
+     }
+    ]
+   },
+   {
+    "bus": "28",
+    "lat": 53.69063526,
+    "lon": 9.776544839,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 260.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 101.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 311.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 39.26145038
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 71.65688331
+     }
+    ]
+   },
+   {
+    "bus": "280",
+    "lat": 51.35599616,
+    "lon": 13.38232338,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 220.7586693
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 385.361595
+     }
+    ]
+   },
+   {
+    "bus": "281_220kV",
+    "lat": 50.78125673,
+    "lon": 12.04498252,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 74.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 144.6827168
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 229.9275034
+     }
+    ]
+   },
+   {
+    "bus": "282_220kV",
+    "lat": 51.15707259,
+    "lon": 12.5182221,
+    "slices": [
+     {
+      "carrier": "Oil",
+      "value": 17.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 134.9377796
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 83.55717525
+     }
+    ]
+   },
+   {
+    "bus": "283",
+    "lat": 50.59092043,
+    "lon": 8.480095235,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 51.36716397
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 27.07403754
+     }
+    ]
+   },
+   {
+    "bus": "284",
+    "lat": 50.60554913,
+    "lon": 8.656599236,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 151.90213
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 83.07984183
+     }
+    ]
+   },
+   {
+    "bus": "285",
+    "lat": 52.85863748,
+    "lon": 8.081626706,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 18.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 383.8584734
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 323.4725363
+     }
+    ]
+   },
+   {
+    "bus": "286",
+    "lat": 51.32525733,
+    "lon": 9.567102012,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 60.65565238
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 8.080895871
+     }
+    ]
+   },
+   {
+    "bus": "287",
+    "lat": 52.28851151,
+    "lon": 7.746792484,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 64.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 77.37527681
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 57.12782475
+     }
+    ]
+   },
+   {
+    "bus": "288",
+    "lat": 48.5012883,
+    "lon": 7.910729286,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 18.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 153.8874495
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 21.83339578
+     }
+    ]
+   },
+   {
+    "bus": "289",
+    "lat": 52.2771949,
+    "lon": 7.725706348,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 33.4
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 794.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 89.43942563
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 91.95827534
+     }
+    ]
+   },
+   {
+    "bus": "29",
+    "lat": 52.99325404,
+    "lon": 10.38216666,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 99.74016566
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 293.755375
+     }
+    ]
+   },
+   {
+    "bus": "290",
+    "lat": 51.12070799,
+    "lon": 14.21922829,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 194.4734072
+     },
+     {
+      "carrier": "Waste",
+      "value": 15.7
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 76.13517705
+     }
+    ]
+   },
+   {
+    "bus": "291",
+    "lat": 51.41901368,
+    "lon": 14.57008655,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 1105.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 116.0495256
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 30.8305188
+     }
+    ]
+   },
+   {
+    "bus": "292_220kV",
+    "lat": 51.90851287,
+    "lon": 11.6441811,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 20.3
+     },
+     {
+      "carrier": "Gas",
+      "value": 216.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 155.9901475
+     },
+     {
+      "carrier": "Waste",
+      "value": 59.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 404.4867326
+     }
+    ]
+   },
+   {
+    "bus": "293",
+    "lat": 50.60401548,
+    "lon": 11.47469082,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 33.52594723
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 23.40434506
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 377.6
+     }
+    ]
+   },
+   {
+    "bus": "294",
+    "lat": 50.57352699,
+    "lon": 10.99101463,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 13.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 66.63895444
+     },
+     {
+      "carrier": "Waste",
+      "value": 11.2
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 14.88772729
+     }
+    ]
+   },
+   {
+    "bus": "295",
+    "lat": 52.30183791,
+    "lon": 10.50549912,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 119.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 43.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 35.86931809
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 64.50269425
+     }
+    ]
+   },
+   {
+    "bus": "296",
+    "lat": 52.54579247,
+    "lon": 9.11362796,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 25.6191622
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 82.27869536
+     }
+    ]
+   },
+   {
+    "bus": "297",
+    "lat": 52.16709243,
+    "lon": 10.36923005,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 0.9868412532
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.818419247
+     }
+    ]
+   },
+   {
+    "bus": "298",
+    "lat": 52.23696066,
+    "lon": 10.41954063,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 37.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 3.775325442
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 15.0918417
+     }
+    ]
+   },
+   {
+    "bus": "299",
+    "lat": 52.31513055,
+    "lon": 10.0876468,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 690.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 31.21559119
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 88.95287988
+     }
+    ]
+   },
+   {
+    "bus": "2_220kV",
+    "lat": 52.54385332,
+    "lon": 9.113210075,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 6.782522475
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 21.36640227
+     }
+    ]
+   },
+   {
+    "bus": "3",
+    "lat": 52.02631307,
+    "lon": 9.389745096,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 18.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 31.17911554
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 50.16450648
+     }
+    ]
+   },
+   {
+    "bus": "300",
+    "lat": 52.60964401,
+    "lon": 8.403141436,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 172.1232364
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 235.4873289
+     }
+    ]
+   },
+   {
+    "bus": "301",
+    "lat": 52.29345954,
+    "lon": 10.23586311,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 13.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 25.963706
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 109.2887188
+     }
+    ]
+   },
+   {
+    "bus": "302",
+    "lat": 51.25903558,
+    "lon": 9.514240091,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 33.5
+     },
+     {
+      "carrier": "Gas",
+      "value": 128.0
+     },
+     {
+      "carrier": "Other",
+      "value": 56.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 67.21931332
+     },
+     {
+      "carrier": "Storage Hydro",
+      "value": 79.0
+     },
+     {
+      "carrier": "Waste",
+      "value": 14.7
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 20.16871661
+     }
+    ]
+   },
+   {
+    "bus": "303_220kV",
+    "lat": 51.64073353,
+    "lon": 9.387651257,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 94.47061103
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 66.92071729
+     }
+    ]
+   },
+   {
+    "bus": "304",
+    "lat": 50.52874965,
+    "lon": 9.774150438,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 34.2
+     },
+     {
+      "carrier": "Oil",
+      "value": 24.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 218.7035643
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 201.6995545
+     }
+    ]
+   },
+   {
+    "bus": "305",
+    "lat": 49.03780985,
+    "lon": 9.177459676,
+    "slices": [
+     {
+      "carrier": "Nuclear",
+      "value": 1310.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 136.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 22.19184828
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.5241081157
+     }
+    ]
+   },
+   {
+    "bus": "306",
+    "lat": 49.0393782,
+    "lon": 9.177311103,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 18.4162831
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.3524207106
+     }
+    ]
+   },
+   {
+    "bus": "307_220kV",
+    "lat": 49.14338341,
+    "lon": 9.15135395,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 41.97583488
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.0002820857141
+     }
+    ]
+   },
+   {
+    "bus": "308_220kV",
+    "lat": 49.98121904,
+    "lon": 10.187834,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 27.4
+     },
+     {
+      "carrier": "Nuclear",
+      "value": 1275.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 298.3469793
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 89.07000557
+     }
+    ]
+   },
+   {
+    "bus": "309",
+    "lat": 49.59026293,
+    "lon": 9.446918671,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 136.1905044
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 82.03536129
+     }
+    ]
+   },
+   {
+    "bus": "30_220kV",
+    "lat": 53.54281437,
+    "lon": 9.501789668,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 3.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 36.51832615
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 98.4341165
+     }
+    ]
+   },
+   {
+    "bus": "31",
+    "lat": 50.91683995,
+    "lon": 9.746150816,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 195.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 130.7744021
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 52.78160624
+     }
+    ]
+   },
+   {
+    "bus": "310",
+    "lat": 49.17663795,
+    "lon": 9.207364431,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 778.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 79.27000553
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 6.654726735
+     }
+    ]
+   },
+   {
+    "bus": "311",
+    "lat": 49.23259254,
+    "lon": 9.694656355,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 408.3742201
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 119.7108485
+     }
+    ]
+   },
+   {
+    "bus": "312_220kV",
+    "lat": 48.89710534,
+    "lon": 10.11748669,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 393.9140665
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 105.8008018
+     }
+    ]
+   },
+   {
+    "bus": "313",
+    "lat": 51.19696836,
+    "lon": 12.33742291,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 875.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 46.27700106
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 39.4690057
+     }
+    ]
+   },
+   {
+    "bus": "314",
+    "lat": 48.53946909,
+    "lon": 10.86756588,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 93.80778656
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.429499909
+     }
+    ]
+   },
+   {
+    "bus": "315_220kV",
+    "lat": 48.23803101,
+    "lon": 10.84086956,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 77.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 251.9449386
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.286675909
+     }
+    ]
+   },
+   {
+    "bus": "316",
+    "lat": 48.40130644,
+    "lon": 10.93672893,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 75.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 197.0874297
+     },
+     {
+      "carrier": "Waste",
+      "value": 10.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.10582944
+     }
+    ]
+   },
+   {
+    "bus": "317_220kV",
+    "lat": 47.24442393,
+    "lon": 10.87393576,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 10.37828811
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.1548173376
+     }
+    ]
+   },
+   {
+    "bus": "318",
+    "lat": 48.54682311,
+    "lon": 10.86376162,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 62.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 311.473267
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 38.95051143
+     }
+    ]
+   },
+   {
+    "bus": "319",
+    "lat": 48.46506373,
+    "lon": 9.704231499,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 156.5460893
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 47.37179152
+     }
+    ]
+   },
+   {
+    "bus": "320",
+    "lat": 48.66694244,
+    "lon": 9.400631395,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 9.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 114.6874107
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.231660245
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 90.0
+     }
+    ]
+   },
+   {
+    "bus": "321",
+    "lat": 48.01887499,
+    "lon": 7.572437313,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 0.2
+     },
+     {
+      "carrier": "Solar",
+      "value": 48.44394645
+     },
+     {
+      "carrier": "Waste",
+      "value": 13.6
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.169200798
+     }
+    ]
+   },
+   {
+    "bus": "322_220kV",
+    "lat": 48.09640572,
+    "lon": 7.751862498,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 85.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 50.35142565
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 8.165332918
+     }
+    ]
+   },
+   {
+    "bus": "323",
+    "lat": 50.75312008,
+    "lon": 12.47724652,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 12.9
+     },
+     {
+      "carrier": "Solar",
+      "value": 107.0776217
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 53.09562877
+     }
+    ]
+   },
+   {
+    "bus": "324",
+    "lat": 51.06258622,
+    "lon": 14.94649729,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 90.13667368
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 99.07529999
+     }
+    ]
+   },
+   {
+    "bus": "325",
+    "lat": 51.09057956,
+    "lon": 15.11499074,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 21.99476947
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 25.65564104
+     }
+    ]
+   },
+   {
+    "bus": "326",
+    "lat": 50.99017594,
+    "lon": 13.84126808,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 319.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 112.249863
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 65.61125218
+     }
+    ]
+   },
+   {
+    "bus": "327",
+    "lat": 50.93017824,
+    "lon": 13.25555502,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 26.9
+     },
+     {
+      "carrier": "Solar",
+      "value": 99.8112079
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 170.437781
+     }
+    ]
+   },
+   {
+    "bus": "328",
+    "lat": 48.25652124,
+    "lon": 13.08187712,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 36.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 95.59089996
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.004344490242
+     }
+    ]
+   },
+   {
+    "bus": "329",
+    "lat": 48.26196827,
+    "lon": 13.00278211,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 50.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 159.8185716
+     },
+     {
+      "carrier": "Storage Hydro",
+      "value": 500.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.6264939071
+     }
+    ]
+   },
+   {
+    "bus": "32_220kV",
+    "lat": 50.99890907,
+    "lon": 11.12285456,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 109.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 135.3243608
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 238.3219577
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 220.0
+     }
+    ]
+   },
+   {
+    "bus": "33",
+    "lat": 51.0018133,
+    "lon": 10.38594116,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 31.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 201.7669629
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 304.4297802
+     }
+    ]
+   },
+   {
+    "bus": "330",
+    "lat": 48.58573299,
+    "lon": 12.22083536,
+    "slices": [
+     {
+      "carrier": "Nuclear",
+      "value": 1410.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 35.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 235.5816644
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.512459682
+     }
+    ]
+   },
+   {
+    "bus": "331",
+    "lat": 48.14875584,
+    "lon": 12.74744423,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 227.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 217.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 479.2481558
+     },
+     {
+      "carrier": "Waste",
+      "value": 12.5
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.363037308
+     }
+    ]
+   },
+   {
+    "bus": "332_220kV",
+    "lat": 48.66679296,
+    "lon": 13.10343464,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 97.9
+     },
+     {
+      "carrier": "Run of River",
+      "value": 25.2
+     },
+     {
+      "carrier": "Solar",
+      "value": 849.5769439
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.9389283972
+     }
+    ]
+   },
+   {
+    "bus": "333",
+    "lat": 54.85109861,
+    "lon": 9.196982359,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 276.6400751
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1297.764428
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 525.0
+     }
+    ]
+   },
+   {
+    "bus": "334_220kV",
+    "lat": 50.16221444,
+    "lon": 11.1937278,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 233.4779912
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 45.97218693
+     }
+    ]
+   },
+   {
+    "bus": "335",
+    "lat": 49.92806739,
+    "lon": 10.83601575,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 54.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 272.2153449
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 28.42632168
+     }
+    ]
+   },
+   {
+    "bus": "336_220kV",
+    "lat": 50.18376553,
+    "lon": 11.81070255,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 52.8
+     },
+     {
+      "carrier": "Run of River",
+      "value": 89.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 242.698643
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 188.8228359
+     }
+    ]
+   },
+   {
+    "bus": "337",
+    "lat": 48.60690992,
+    "lon": 12.29688379,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 13.4
+     },
+     {
+      "carrier": "Run of River",
+      "value": 80.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 533.8231587
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.937047565
+     }
+    ]
+   },
+   {
+    "bus": "338_220kV",
+    "lat": 49.29744777,
+    "lon": 12.08225445,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 255.8345756
+     },
+     {
+      "carrier": "Waste",
+      "value": 54.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 26.76591314
+     }
+    ]
+   },
+   {
+    "bus": "339",
+    "lat": 49.56744317,
+    "lon": 8.953681213,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 88.57713954
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 17.8722009
+     }
+    ]
+   },
+   {
+    "bus": "34",
+    "lat": 53.56051605,
+    "lon": 8.122642303,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 757.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 56.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 4.16018945
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 20.66869031
+     }
+    ]
+   },
+   {
+    "bus": "340",
+    "lat": 51.37166295,
+    "lon": 12.46964401,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 299.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 197.7873972
+     },
+     {
+      "carrier": "Storage Hydro",
+      "value": 82.5
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 93.19962786
+     }
+    ]
+   },
+   {
+    "bus": "341",
+    "lat": 51.19788243,
+    "lon": 12.24882391,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 134.0
+     },
+     {
+      "carrier": "Gas",
+      "value": 159.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 111.0
+     },
+     {
+      "carrier": "Other",
+      "value": 42.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 111.2036556
+     },
+     {
+      "carrier": "Waste",
+      "value": 58.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 148.4026923
+     }
+    ]
+   },
+   {
+    "bus": "342",
+    "lat": 51.44018676,
+    "lon": 10.73466943,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 19.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 199.4579832
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 184.1492354
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 79.7
+     }
+    ]
+   },
+   {
+    "bus": "343",
+    "lat": 50.50741497,
+    "lon": 11.00491691,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 80.07062656
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.901974098
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 1052.0
+     }
+    ]
+   },
+   {
+    "bus": "344",
+    "lat": 50.86591272,
+    "lon": 13.0025899,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 69.95
+     },
+     {
+      "carrier": "Solar",
+      "value": 78.48504418
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 98.29335063
+     }
+    ]
+   },
+   {
+    "bus": "345",
+    "lat": 50.56745317,
+    "lon": 12.24283692,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 97.87297441
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 41.68207377
+     }
+    ]
+   },
+   {
+    "bus": "346",
+    "lat": 52.53162389,
+    "lon": 13.24902837,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 7.067063213
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.402107409
+     }
+    ]
+   },
+   {
+    "bus": "347",
+    "lat": 52.52199937,
+    "lon": 13.31551585,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 211.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 89.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 327.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 9.949010115
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.397429657
+     }
+    ]
+   },
+   {
+    "bus": "348",
+    "lat": 52.50314221,
+    "lon": 13.36865846,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 458.9
+     },
+     {
+      "carrier": "Solar",
+      "value": 10.73909242
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.873665959
+     }
+    ]
+   },
+   {
+    "bus": "349",
+    "lat": 48.83822402,
+    "lon": 11.79241384,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 240.9202743
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 27.35648904
+     }
+    ]
+   },
+   {
+    "bus": "35",
+    "lat": 53.60583419,
+    "lon": 8.085650597,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 3.429917136
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 16.36808707
+     }
+    ]
+   },
+   {
+    "bus": "350",
+    "lat": 49.39347312,
+    "lon": 11.32695268,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 18.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 275.4126199
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 177.7787415
+     }
+    ]
+   },
+   {
+    "bus": "351_220kV",
+    "lat": 48.76112399,
+    "lon": 11.50773055,
+    "slices": [
+     {
+      "carrier": "Other",
+      "value": 23.3
+     },
+     {
+      "carrier": "Run of River",
+      "value": 63.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 262.4466979
+     },
+     {
+      "carrier": "Waste",
+      "value": 25.5
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 56.40671708
+     }
+    ]
+   },
+   {
+    "bus": "352",
+    "lat": 48.4554268,
+    "lon": 11.80760564,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 472.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 46.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 73.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 195.8682126
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.01460326
+     }
+    ]
+   },
+   {
+    "bus": "353_220kV",
+    "lat": 48.76489405,
+    "lon": 11.58137052,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 1391.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 23.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 91.30683163
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 15.43804192
+     }
+    ]
+   },
+   {
+    "bus": "354",
+    "lat": 48.17878341,
+    "lon": 11.63931211,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 540.5
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 333.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 123.0606456
+     },
+     {
+      "carrier": "Waste",
+      "value": 40.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.158206696
+     }
+    ]
+   },
+   {
+    "bus": "355",
+    "lat": 49.95306508,
+    "lon": 6.177914512,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 9.486282336
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 23.74405048
+     }
+    ]
+   },
+   {
+    "bus": "356",
+    "lat": 49.95862575,
+    "lon": 6.211020315,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 24.05803953
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 60.86330369
+     }
+    ]
+   },
+   {
+    "bus": "357",
+    "lat": 49.90536466,
+    "lon": 6.114517007,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 1.412166893
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.877299454
+     }
+    ]
+   },
+   {
+    "bus": "358",
+    "lat": 49.77644062,
+    "lon": 6.08346045,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 318.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 1.171033825
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.335515771
+     }
+    ]
+   },
+   {
+    "bus": "359",
+    "lat": 49.19774007,
+    "lon": 6.276941785,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 8.91430562
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 9.594319357
+     }
+    ]
+   },
+   {
+    "bus": "36",
+    "lat": 53.62020258,
+    "lon": 8.060056958,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 11.06
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 280.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 50.28794655
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 273.8557765
+     }
+    ]
+   },
+   {
+    "bus": "360_220kV",
+    "lat": 49.29107421,
+    "lon": 6.773207838,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 42.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 779.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 26.59256128
+     },
+     {
+      "carrier": "Waste",
+      "value": 16.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.06525933057
+     }
+    ]
+   },
+   {
+    "bus": "361",
+    "lat": 49.13851119,
+    "lon": 6.703652357,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 41.72281669
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.004567199551
+     }
+    ]
+   },
+   {
+    "bus": "362_220kV",
+    "lat": 47.55088185,
+    "lon": 8.049363524,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 79.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 12.12651097
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.005193170854
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 100.0
+     }
+    ]
+   },
+   {
+    "bus": "363",
+    "lat": 51.53517409,
+    "lon": 7.500061734,
+    "slices": [
+     {
+      "carrier": "Other",
+      "value": 16.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 6.61764093
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.827013753
+     }
+    ]
+   },
+   {
+    "bus": "364",
+    "lat": 51.03760073,
+    "lon": 6.97593254,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 3.335859718
+     },
+     {
+      "carrier": "Waste",
+      "value": 11.6
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2989403
+     }
+    ]
+   },
+   {
+    "bus": "365",
+    "lat": 52.53495399,
+    "lon": 13.242849,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 81.8
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 688.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 10.43452252
+     },
+     {
+      "carrier": "Waste",
+      "value": 36.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.278321339
+     }
+    ]
+   },
+   {
+    "bus": "366",
+    "lat": 49.13294994,
+    "lon": 8.562181934,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 63.41176517
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.349090049
+     }
+    ]
+   },
+   {
+    "bus": "367",
+    "lat": 49.25140265,
+    "lon": 8.441315485,
+    "slices": [
+     {
+      "carrier": "Nuclear",
+      "value": 1402.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 14.83575776
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.645889878
+     }
+    ]
+   },
+   {
+    "bus": "368",
+    "lat": 47.65334155,
+    "lon": 7.942081286,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 51.10225039
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 11.85400353
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 910.0
+     }
+    ]
+   },
+   {
+    "bus": "369",
+    "lat": 53.56664141,
+    "lon": 9.068791058,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 79.28676627
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 262.264924
+     }
+    ]
+   },
+   {
+    "bus": "370",
+    "lat": 49.35749194,
+    "lon": 6.741376172,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 56.8
+     },
+     {
+      "carrier": "Other",
+      "value": 85.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 21.00674881
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 30.83674758
+     }
+    ]
+   },
+   {
+    "bus": "371",
+    "lat": 49.36517637,
+    "lon": 6.749700094,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 11.30519218
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 12.00398728
+     }
+    ]
+   },
+   {
+    "bus": "372",
+    "lat": 49.36007715,
+    "lon": 6.766015645,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 15.18257133
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 7.879026617
+     }
+    ]
+   },
+   {
+    "bus": "373",
+    "lat": 49.01275181,
+    "lon": 12.15040162,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 25.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 399.1332012
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.757496755
+     }
+    ]
+   },
+   {
+    "bus": "374",
+    "lat": 51.92844167,
+    "lon": 7.591359841,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 100.2
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 725.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 23.20491034
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 23.95857419
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 100.0
+     }
+    ]
+   },
+   {
+    "bus": "375",
+    "lat": 49.00740291,
+    "lon": 8.451544373,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 21.46935677
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.956331856
+     }
+    ]
+   },
+   {
+    "bus": "376",
+    "lat": 52.37958799,
+    "lon": 8.99620818,
+    "slices": [
+     {
+      "carrier": "Geothermal",
+      "value": 0.6
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 875.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 28.15648252
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 17.70827612
+     }
+    ]
+   },
+   {
+    "bus": "377",
+    "lat": 48.70148982,
+    "lon": 9.562823374,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 118.2627118
+     },
+     {
+      "carrier": "Waste",
+      "value": 11.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 20.75859047
+     }
+    ]
+   },
+   {
+    "bus": "378",
+    "lat": 48.71912333,
+    "lon": 9.370845416,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 260.44
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 769.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 33.03122815
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.161123145
+     }
+    ]
+   },
+   {
+    "bus": "379",
+    "lat": 48.81260686,
+    "lon": 9.377605776,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 74.13940826
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.9297631835
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 39.8
+     }
+    ]
+   },
+   {
+    "bus": "37_220kV",
+    "lat": 52.26873468,
+    "lon": 11.63891276,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 52.0
+     },
+     {
+      "carrier": "Nuclear",
+      "value": 1360.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 96.61017777
+     },
+     {
+      "carrier": "Waste",
+      "value": 58.4
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 392.8151579
+     }
+    ]
+   },
+   {
+    "bus": "38",
+    "lat": 52.58062781,
+    "lon": 13.21152765,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 14.78866888
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.856068985
+     }
+    ]
+   },
+   {
+    "bus": "380",
+    "lat": 52.42485525,
+    "lon": 9.821583802,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 250.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 53.40829851
+     },
+     {
+      "carrier": "Waste",
+      "value": 22.5
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 199.1119087
+     }
+    ]
+   },
+   {
+    "bus": "381",
+    "lat": 49.36338696,
+    "lon": 9.076225436,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 47.34525964
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 13.0632584
+     }
+    ]
+   },
+   {
+    "bus": "382_220kV",
+    "lat": 49.98919478,
+    "lon": 10.16029127,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 122.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 199.1845315
+     },
+     {
+      "carrier": "Waste",
+      "value": 20.7
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 107.0081414
+     }
+    ]
+   },
+   {
+    "bus": "383",
+    "lat": 50.0279724,
+    "lon": 10.19649157,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 180.8949571
+     },
+     {
+      "carrier": "Waste",
+      "value": 24.4
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 90.49755897
+     }
+    ]
+   },
+   {
+    "bus": "384_220kV",
+    "lat": 49.37869269,
+    "lon": 10.8431178,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 579.8350508
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 155.2219203
+     }
+    ]
+   },
+   {
+    "bus": "385_220kV",
+    "lat": 49.97004137,
+    "lon": 9.090517549,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 58.4
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 24.8
+     },
+     {
+      "carrier": "Oil",
+      "value": 0.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 122.315703
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 64.1300521
+     }
+    ]
+   },
+   {
+    "bus": "386",
+    "lat": 51.98343663,
+    "lon": 8.813994194,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 23.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 62.57264172
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 56.92886533
+     }
+    ]
+   },
+   {
+    "bus": "387",
+    "lat": 52.19331243,
+    "lon": 8.932218439,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 61.95314255
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 50.79689547
+     }
+    ]
+   },
+   {
+    "bus": "388",
+    "lat": 52.27849498,
+    "lon": 8.959044132,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 30.44516916
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 16.06334321
+     }
+    ]
+   },
+   {
+    "bus": "389",
+    "lat": 49.79844273,
+    "lon": 9.594301589,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 280.6148967
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 218.6754236
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 164.0
+     }
+    ]
+   },
+   {
+    "bus": "39",
+    "lat": 52.56894699,
+    "lon": 11.72735342,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 2299.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 121.4371259
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 603.943953
+     }
+    ]
+   },
+   {
+    "bus": "390",
+    "lat": 49.55850738,
+    "lon": 10.9729039,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 1001.3
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 17.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 173.5156753
+     },
+     {
+      "carrier": "Waste",
+      "value": 18.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 30.13102839
+     }
+    ]
+   },
+   {
+    "bus": "391_220kV",
+    "lat": 50.08601573,
+    "lon": 8.954644121,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 30.6064359
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 23.05178594
+     }
+    ]
+   },
+   {
+    "bus": "392",
+    "lat": 51.47557825,
+    "lon": 7.175904389,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 1.538347726
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2892384347
+     }
+    ]
+   },
+   {
+    "bus": "393",
+    "lat": 48.52976228,
+    "lon": 10.23164155,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 79.71357961
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 26.29308752
+     }
+    ]
+   },
+   {
+    "bus": "394",
+    "lat": 48.73675223,
+    "lon": 10.22245399,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 26.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 196.6793798
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 45.65025359
+     }
+    ]
+   },
+   {
+    "bus": "395",
+    "lat": 47.74459611,
+    "lon": 9.645335033,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 490.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 170.8315838
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.215340848
+     }
+    ]
+   },
+   {
+    "bus": "396",
+    "lat": 48.50992974,
+    "lon": 10.40158686,
+    "slices": [
+     {
+      "carrier": "Nuclear",
+      "value": 2572.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 131.4561533
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.306939311
+     }
+    ]
+   },
+   {
+    "bus": "397",
+    "lat": 50.20347481,
+    "lon": 8.809623309,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 56.56505406
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 29.77303505
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 144.5
+     }
+    ]
+   },
+   {
+    "bus": "398",
+    "lat": 54.28827025,
+    "lon": 9.72460611,
+    "slices": [
+     {
+      "carrier": "Oil",
+      "value": 87.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 81.59195048
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 121.31241
+     }
+    ]
+   },
+   {
+    "bus": "399",
+    "lat": 48.82776184,
+    "lon": 9.097142209,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 35.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 74.10125228
+     },
+     {
+      "carrier": "Waste",
+      "value": 9.5
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.8325244102
+     }
+    ]
+   },
+   {
+    "bus": "4",
+    "lat": 52.53826409,
+    "lon": 9.125265703,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 40.21266568
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 84.26277906
+     }
+    ]
+   },
+   {
+    "bus": "40",
+    "lat": 53.90814698,
+    "lon": 13.14339291,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 48.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 185.5451279
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 426.9799786
+     }
+    ]
+   },
+   {
+    "bus": "400",
+    "lat": 51.99363407,
+    "lon": 8.628864933,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 30.30355169
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 10.08648201
+     }
+    ]
+   },
+   {
+    "bus": "401",
+    "lat": 54.34877082,
+    "lon": 10.0604081,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 31.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 43.29892134
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 70.09832724
+     }
+    ]
+   },
+   {
+    "bus": "402",
+    "lat": 53.9672865,
+    "lon": 9.449636527,
+    "slices": [
+     {
+      "carrier": "Oil",
+      "value": 88.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 60.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 69.263255
+     },
+     {
+      "carrier": "Storage Hydro",
+      "value": 158.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 205.5133211
+     }
+    ]
+   },
+   {
+    "bus": "403_220kV",
+    "lat": 47.63421162,
+    "lon": 8.258859948,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 19.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 23.64507115
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.02771147554
+     }
+    ]
+   },
+   {
+    "bus": "404_220kV",
+    "lat": 47.55614348,
+    "lon": 8.23209442,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 24.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 17.73338036
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.006329641407
+     }
+    ]
+   },
+   {
+    "bus": "405",
+    "lat": 47.53913302,
+    "lon": 7.752590557,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 56.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 84.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 27.72476773
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.7345894789
+     }
+    ]
+   },
+   {
+    "bus": "406",
+    "lat": 47.80643532,
+    "lon": 8.861525753,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 69.89000972
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.102107588
+     }
+    ]
+   },
+   {
+    "bus": "409",
+    "lat": 48.85230532,
+    "lon": 9.215650143,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 8.5
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 112.6
+     },
+     {
+      "carrier": "Oil",
+      "value": 69.9
+     },
+     {
+      "carrier": "Solar",
+      "value": 26.56062457
+     },
+     {
+      "carrier": "Waste",
+      "value": 19.5
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2260569577
+     }
+    ]
+   },
+   {
+    "bus": "41",
+    "lat": 53.08654447,
+    "lon": 11.85310571,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 255.4434296
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1055.735174
+     }
+    ]
+   },
+   {
+    "bus": "410",
+    "lat": 48.51460841,
+    "lon": 10.40128139,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 20.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 81.36196211
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.971188009
+     }
+    ]
+   },
+   {
+    "bus": "411",
+    "lat": 51.70016927,
+    "lon": 8.737572689,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 102.529569
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 214.7192148
+     }
+    ]
+   },
+   {
+    "bus": "412",
+    "lat": 53.91916269,
+    "lon": 10.64146771,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 109.8097897
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 414.1159763
+     }
+    ]
+   },
+   {
+    "bus": "413_220kV",
+    "lat": 49.29043939,
+    "lon": 8.673717289,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 72.07145626
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.02880993319
+     }
+    ]
+   },
+   {
+    "bus": "414",
+    "lat": 53.63655776,
+    "lon": 9.487895027,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 193.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 6.417968929
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 22.70792714
+     }
+    ]
+   },
+   {
+    "bus": "415",
+    "lat": 53.65809828,
+    "lon": 9.491510793,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 12.62933053
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 42.35234245
+     }
+    ]
+   },
+   {
+    "bus": "416",
+    "lat": 47.64661034,
+    "lon": 7.472266857,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 25.58091276
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.09497113779
+     }
+    ]
+   },
+   {
+    "bus": "417",
+    "lat": 48.43454636,
+    "lon": 13.44285419,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 137.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 183.7491329
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.01595773309
+     }
+    ]
+   },
+   {
+    "bus": "418",
+    "lat": 48.51930516,
+    "lon": 13.7106901,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 66.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 132.9751973
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.8372603268
+     }
+    ]
+   },
+   {
+    "bus": "421_220kV",
+    "lat": 49.29461887,
+    "lon": 9.091835297,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 59.6608875
+     },
+     {
+      "carrier": "Waste",
+      "value": 67.3
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.286803971
+     }
+    ]
+   },
+   {
+    "bus": "422",
+    "lat": 49.36008737,
+    "lon": 8.663783158,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 13.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 22.98263184
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.147046745e-08
+     }
+    ]
+   },
+   {
+    "bus": "423",
+    "lat": 47.57914832,
+    "lon": 7.958491273,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 36.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 7.468632928
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.1477160073
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 360.0
+     }
+    ]
+   },
+   {
+    "bus": "424",
+    "lat": 49.01305212,
+    "lon": 8.349126123,
+    "slices": [
+     {
+      "carrier": "Oil",
+      "value": 70.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 19.26468576
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.68832442
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 295.0
+     }
+    ]
+   },
+   {
+    "bus": "425",
+    "lat": 52.16520043,
+    "lon": 10.42038956,
+    "slices": [
+     {
+      "carrier": "Other",
+      "value": 288.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 32.38429439
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 73.48623118
+     }
+    ]
+   },
+   {
+    "bus": "426",
+    "lat": 52.15136493,
+    "lon": 10.38847218,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 32.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 31.43600211
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 56.4599127
+     }
+    ]
+   },
+   {
+    "bus": "427",
+    "lat": 49.01282584,
+    "lon": 8.306262651,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 3.749840234
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2472927137
+     }
+    ]
+   },
+   {
+    "bus": "428",
+    "lat": 51.83327592,
+    "lon": 14.45988682,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 74.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 120.215574
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 70.63358913
+     }
+    ]
+   },
+   {
+    "bus": "429",
+    "lat": 50.9123618,
+    "lon": 6.216192971,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 112.1
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 12.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 9.51469637
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 17.13598331
+     }
+    ]
+   },
+   {
+    "bus": "42_220kV",
+    "lat": 53.81577517,
+    "lon": 12.18698482,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 65.6688094
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 99.10316383
+     }
+    ]
+   },
+   {
+    "bus": "43",
+    "lat": 52.40522843,
+    "lon": 12.49936597,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 196.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 362.5979193
+     },
+     {
+      "carrier": "Waste",
+      "value": 17.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 414.871332
+     }
+    ]
+   },
+   {
+    "bus": "430",
+    "lat": 51.14842639,
+    "lon": 5.918527345,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 38.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 37.61909691
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 63.20717335
+     }
+    ]
+   },
+   {
+    "bus": "431",
+    "lat": 50.94389986,
+    "lon": 6.214015399,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 48.54058001
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 79.10721598
+     }
+    ]
+   },
+   {
+    "bus": "432",
+    "lat": 47.26953047,
+    "lon": 10.96625834,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 7.956444479
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.03615794583
+     }
+    ]
+   },
+   {
+    "bus": "433",
+    "lat": 47.49587267,
+    "lon": 11.27772104,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 15.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 37.60691575
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.0610682185
+     }
+    ]
+   },
+   {
+    "bus": "434",
+    "lat": 47.49286246,
+    "lon": 11.28694383,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 12.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 30.11671052
+     },
+     {
+      "carrier": "Storage Hydro",
+      "value": 124.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.0004555222423
+     }
+    ]
+   },
+   {
+    "bus": "435",
+    "lat": 52.47477885,
+    "lon": 13.50533684,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 164.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 2.241167237
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.229992247
+     }
+    ]
+   },
+   {
+    "bus": "436",
+    "lat": 48.04352362,
+    "lon": 8.4654298,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 121.6874851
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 43.86389107
+     }
+    ]
+   },
+   {
+    "bus": "437",
+    "lat": 47.91484818,
+    "lon": 8.53055555,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 63.65435841
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.298243351
+     }
+    ]
+   },
+   {
+    "bus": "438",
+    "lat": 48.84631652,
+    "lon": 8.248729016,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 146.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 41.22959694
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 7.968859169
+     }
+    ]
+   },
+   {
+    "bus": "439",
+    "lat": 48.84917737,
+    "lon": 8.249750457,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 11.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 27.37441529
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.3433075732
+     }
+    ]
+   },
+   {
+    "bus": "44",
+    "lat": 52.47382231,
+    "lon": 13.50615345,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 21.2737789
+     },
+     {
+      "carrier": "Waste",
+      "value": 26.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 10.35163158
+     }
+    ]
+   },
+   {
+    "bus": "440",
+    "lat": 53.86465745,
+    "lon": 9.459677479,
+    "slices": [
+     {
+      "carrier": "Other",
+      "value": 17.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 25.39437418
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 81.76720847
+     }
+    ]
+   },
+   {
+    "bus": "441",
+    "lat": 50.93039023,
+    "lon": 11.47039412,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 182.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 61.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 84.16360359
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 192.9665876
+     }
+    ]
+   },
+   {
+    "bus": "442",
+    "lat": 50.91144646,
+    "lon": 11.42990658,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 26.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 26.86114381
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 35.20025699
+     }
+    ]
+   },
+   {
+    "bus": "443",
+    "lat": 53.02667163,
+    "lon": 7.254656882,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 32.51282581
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 108.2201459
+     }
+    ]
+   },
+   {
+    "bus": "444",
+    "lat": 53.02671369,
+    "lon": 7.255017735,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 430.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 30.06372919
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 61.22381591
+     }
+    ]
+   },
+   {
+    "bus": "445",
+    "lat": 52.19770665,
+    "lon": 7.371856394,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 217.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 138.2363161
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 176.2136552
+     }
+    ]
+   },
+   {
+    "bus": "446",
+    "lat": 53.79444778,
+    "lon": 13.39982884,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 14.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 68.09777165
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 234.3762721
+     }
+    ]
+   },
+   {
+    "bus": "447",
+    "lat": 53.79333188,
+    "lon": 13.39847083,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 75.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 98.28914094
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 246.0299057
+     }
+    ]
+   },
+   {
+    "bus": "448",
+    "lat": 51.45925839,
+    "lon": 7.424745246,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 2.041288154
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.8059844864
+     }
+    ]
+   },
+   {
+    "bus": "449",
+    "lat": 51.44734439,
+    "lon": 7.123360468,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 6.453373719
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.213356175
+     }
+    ]
+   },
+   {
+    "bus": "45",
+    "lat": 52.23078185,
+    "lon": 13.3057533,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 296.0
+     },
+     {
+      "carrier": "Geothermal",
+      "value": 23.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 77.01748577
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 161.8625967
+     }
+    ]
+   },
+   {
+    "bus": "450_220kV",
+    "lat": 51.45705216,
+    "lon": 7.416707912,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 1.681506524
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.6705420498
+     }
+    ]
+   },
+   {
+    "bus": "451",
+    "lat": 51.46078236,
+    "lon": 7.416582614,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 104.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 2.759448329
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.012570291
+     }
+    ]
+   },
+   {
+    "bus": "452",
+    "lat": 50.39005126,
+    "lon": 6.53175001,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 54.56466535
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 138.8399065
+     }
+    ]
+   },
+   {
+    "bus": "453",
+    "lat": 50.39224278,
+    "lon": 6.533036531,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 30.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 52.64844397
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 109.8214393
+     }
+    ]
+   },
+   {
+    "bus": "454",
+    "lat": 51.03467877,
+    "lon": 6.608792268,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 1.683853551
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.66913458
+     }
+    ]
+   },
+   {
+    "bus": "455",
+    "lat": 51.26860759,
+    "lon": 6.808906247,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 16.9
+     },
+     {
+      "carrier": "Solar",
+      "value": 9.025283467
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.1244545389
+     }
+    ]
+   },
+   {
+    "bus": "456",
+    "lat": 51.34412358,
+    "lon": 6.720331675,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 0.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 3.554415153
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.6738576885
+     }
+    ]
+   },
+   {
+    "bus": "457",
+    "lat": 51.56083139,
+    "lon": 7.139374734,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 7.837575755
+     },
+     {
+      "carrier": "Waste",
+      "value": 29.6
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.493560896
+     }
+    ]
+   },
+   {
+    "bus": "458_220kV",
+    "lat": 51.45751009,
+    "lon": 7.41946378,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 0.1167063056
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.04653950746
+     }
+    ]
+   },
+   {
+    "bus": "459",
+    "lat": 51.41157531,
+    "lon": 7.19597933,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 4.936671912
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.9281875822
+     }
+    ]
+   },
+   {
+    "bus": "460",
+    "lat": 51.42182448,
+    "lon": 7.17920262,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 1.135716646
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2135361852
+     }
+    ]
+   },
+   {
+    "bus": "461",
+    "lat": 51.62138747,
+    "lon": 7.324279583,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 8.374329491
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.732816238
+     }
+    ]
+   },
+   {
+    "bus": "462",
+    "lat": 51.61310494,
+    "lon": 7.343713344,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 1.752880974
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.5217192249
+     }
+    ]
+   },
+   {
+    "bus": "463",
+    "lat": 51.32249547,
+    "lon": 6.522725489,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 25.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 38.46747006
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 19.30638577
+     }
+    ]
+   },
+   {
+    "bus": "464",
+    "lat": 50.83376292,
+    "lon": 6.963305454,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 51.9
+     },
+     {
+      "carrier": "Oil",
+      "value": 66.3
+     },
+     {
+      "carrier": "Run of River",
+      "value": 25.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 4.535799373
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.376509393
+     }
+    ]
+   },
+   {
+    "bus": "465",
+    "lat": 50.84415297,
+    "lon": 6.929092691,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 35.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 80.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 5.120640638
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.077886058
+     }
+    ]
+   },
+   {
+    "bus": "466",
+    "lat": 50.82687168,
+    "lon": 7.095826719,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 6.94095669
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.07377645667
+     }
+    ]
+   },
+   {
+    "bus": "467",
+    "lat": 50.82696709,
+    "lon": 7.09435791,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 5.865468001
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.02611153238
+     }
+    ]
+   },
+   {
+    "bus": "468",
+    "lat": 51.55639118,
+    "lon": 6.577290577,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 17.5
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 79.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 4.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 47.51017524
+     },
+     {
+      "carrier": "Waste",
+      "value": 16.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 25.08454507
+     }
+    ]
+   },
+   {
+    "bus": "469",
+    "lat": 51.55370227,
+    "lon": 6.650667414,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 5.255398193
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.779640851
+     }
+    ]
+   },
+   {
+    "bus": "46_220kV",
+    "lat": 52.53563427,
+    "lon": 13.52419873,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 1.509884186
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.833608678
+     }
+    ]
+   },
+   {
+    "bus": "47",
+    "lat": 52.52145175,
+    "lon": 13.45643069,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 444.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 31.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 5.214714794
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.878561457
+     }
+    ]
+   },
+   {
+    "bus": "470",
+    "lat": 51.75006755,
+    "lon": 7.825990433,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 16.93767113
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 17.86815702
+     }
+    ]
+   },
+   {
+    "bus": "471",
+    "lat": 50.84381695,
+    "lon": 6.928979054,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 4.141211177
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.297197361
+     }
+    ]
+   },
+   {
+    "bus": "472",
+    "lat": 51.82309543,
+    "lon": 7.99395912,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 91.33518364
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 89.33949746
+     }
+    ]
+   },
+   {
+    "bus": "473",
+    "lat": 51.75504035,
+    "lon": 7.834020743,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 24.8426974
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 26.32890249
+     }
+    ]
+   },
+   {
+    "bus": "474",
+    "lat": 52.85324644,
+    "lon": 9.145176872,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 390.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 30.83631847
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 119.6516722
+     }
+    ]
+   },
+   {
+    "bus": "475",
+    "lat": 52.84702699,
+    "lon": 9.137947926,
+    "slices": [
+     {
+      "carrier": "Oil",
+      "value": 250.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 38.1469897
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 134.8005179
+     }
+    ]
+   },
+   {
+    "bus": "476",
+    "lat": 52.06603746,
+    "lon": 8.318889254,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 46.56820012
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 29.55080226
+     }
+    ]
+   },
+   {
+    "bus": "477",
+    "lat": 52.07052004,
+    "lon": 8.334667751,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 31.34757216
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 10.76398675
+     }
+    ]
+   },
+   {
+    "bus": "478",
+    "lat": 51.67665157,
+    "lon": 7.981878319,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 95.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 0.1406278639
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2116144891
+     }
+    ]
+   },
+   {
+    "bus": "479",
+    "lat": 51.89756176,
+    "lon": 9.923829837,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 45.2572345
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 41.07869826
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 100.0
+     }
+    ]
+   },
+   {
+    "bus": "48",
+    "lat": 52.53745652,
+    "lon": 13.53704421,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 9.576490969
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 8.670916276
+     }
+    ]
+   },
+   {
+    "bus": "480",
+    "lat": 51.89876525,
+    "lon": 9.85241625,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 14.82459469
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 12.01978625
+     }
+    ]
+   },
+   {
+    "bus": "481",
+    "lat": 52.02748289,
+    "lon": 9.413681221,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 18.27049863
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 37.46651816
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 100.0
+     }
+    ]
+   },
+   {
+    "bus": "482",
+    "lat": 52.17581096,
+    "lon": 10.35521499,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 12.00049598
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 39.3953665
+     }
+    ]
+   },
+   {
+    "bus": "483",
+    "lat": 47.8264598,
+    "lon": 10.70273189,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 78.11450938
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.987601475
+     }
+    ]
+   },
+   {
+    "bus": "484",
+    "lat": 47.82641598,
+    "lon": 10.70374228,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 65.0
+     },
+     {
+      "carrier": "Other",
+      "value": 6.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 66.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 133.5396592
+     },
+     {
+      "carrier": "Storage Hydro",
+      "value": 45.5
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.679790874
+     }
+    ]
+   },
+   {
+    "bus": "485",
+    "lat": 47.97093688,
+    "lon": 10.19493344,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 26.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 281.8196624
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 25.99248917
+     }
+    ]
+   },
+   {
+    "bus": "486",
+    "lat": 48.02745124,
+    "lon": 10.64128677,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 138.5
+     },
+     {
+      "carrier": "Oil",
+      "value": 11.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 135.4923853
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 7.454500932
+     }
+    ]
+   },
+   {
+    "bus": "487",
+    "lat": 48.02584927,
+    "lon": 10.64180254,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 875.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 11.4
+     },
+     {
+      "carrier": "Solar",
+      "value": 79.18442758
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 7.958001528
+     }
+    ]
+   },
+   {
+    "bus": "488",
+    "lat": 49.30920228,
+    "lon": 8.670099217,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 9.160607209
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.001310664789
+     }
+    ]
+   },
+   {
+    "bus": "489",
+    "lat": 51.81245337,
+    "lon": 9.228088745,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 72.35652264
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 88.26461256
+     }
+    ]
+   },
+   {
+    "bus": "49",
+    "lat": 52.20014197,
+    "lon": 10.99933301,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 352.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 66.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 54.03547092
+     },
+     {
+      "carrier": "Waste",
+      "value": 37.5
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 209.7865237
+     }
+    ]
+   },
+   {
+    "bus": "490",
+    "lat": 51.81011909,
+    "lon": 9.231870023,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 28.89363682
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 33.26090312
+     }
+    ]
+   },
+   {
+    "bus": "491",
+    "lat": 48.52893204,
+    "lon": 10.23416297,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 50.47786619
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.399756981
+     }
+    ]
+   },
+   {
+    "bus": "492",
+    "lat": 50.15919154,
+    "lon": 8.735135734,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 54.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 32.87467639
+     },
+     {
+      "carrier": "Waste",
+      "value": 56.9
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 6.972368535
+     }
+    ]
+   },
+   {
+    "bus": "493",
+    "lat": 50.12972532,
+    "lon": 8.872259639,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 20.25948551
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.730494659
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 100.0
+     }
+    ]
+   },
+   {
+    "bus": "494",
+    "lat": 50.16233798,
+    "lon": 8.743260529,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 8.189799027
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 1.931016687
+     }
+    ]
+   },
+   {
+    "bus": "495",
+    "lat": 54.72102276,
+    "lon": 9.332230166,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 147.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 101.2369151
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 219.0921152
+     }
+    ]
+   },
+   {
+    "bus": "50",
+    "lat": 52.16943332,
+    "lon": 10.97723323,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 92.48028214
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 339.4216426
+     }
+    ]
+   },
+   {
+    "bus": "51",
+    "lat": 51.06036685,
+    "lon": 9.25938382,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 155.3334132
+     },
+     {
+      "carrier": "Storage Hydro",
+      "value": 20.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 134.399019
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 623.0
+     }
+    ]
+   },
+   {
+    "bus": "52_220kV",
+    "lat": 49.00904346,
+    "lon": 8.313340166,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 390.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 1347.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 4.804832053
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.1715784057
+     }
+    ]
+   },
+   {
+    "bus": "53",
+    "lat": 48.0993557,
+    "lon": 7.753495465,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 103.8657744
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 32.65352576
+     }
+    ]
+   },
+   {
+    "bus": "54",
+    "lat": 49.25245973,
+    "lon": 8.438467512,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 40.37634626
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 5.009022207
+     }
+    ]
+   },
+   {
+    "bus": "55",
+    "lat": 49.29396565,
+    "lon": 8.512111329,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 25.99024232
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.190758847
+     }
+    ]
+   },
+   {
+    "bus": "56_220kV",
+    "lat": 49.35658225,
+    "lon": 8.623209675,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 11.7
+     },
+     {
+      "carrier": "Solar",
+      "value": 11.00497264
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.7155224647
+     }
+    ]
+   },
+   {
+    "bus": "57",
+    "lat": 48.98608818,
+    "lon": 8.445542489,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 24.6223726
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.7885993281
+     }
+    ]
+   },
+   {
+    "bus": "58",
+    "lat": 48.89005248,
+    "lon": 8.641584063,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 52.5
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 26.9
+     },
+     {
+      "carrier": "Solar",
+      "value": 112.609207
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.328695903
+     }
+    ]
+   },
+   {
+    "bus": "59",
+    "lat": 53.03172158,
+    "lon": 8.563743997,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 324.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 86.39594177
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 112.6064325
+     }
+    ]
+   },
+   {
+    "bus": "5_220kV",
+    "lat": 52.28464675,
+    "lon": 10.36627494,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 4.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 15.94456132
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 68.76260171
+     }
+    ]
+   },
+   {
+    "bus": "6",
+    "lat": 52.37999631,
+    "lon": 9.918148646,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 20.30452095
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 49.88646933
+     }
+    ]
+   },
+   {
+    "bus": "60",
+    "lat": 53.42865119,
+    "lon": 8.474707049,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 19.12737886
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 77.81765048
+     }
+    ]
+   },
+   {
+    "bus": "61_220kV",
+    "lat": 53.20263528,
+    "lon": 8.51888181,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 334.0
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 350.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 38.0755601
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 103.0050762
+     }
+    ]
+   },
+   {
+    "bus": "62",
+    "lat": 53.10738829,
+    "lon": 8.820024872,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 119.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 9.9
+     },
+     {
+      "carrier": "Solar",
+      "value": 61.88835121
+     },
+     {
+      "carrier": "Waste",
+      "value": 44.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 153.5929857
+     }
+    ]
+   },
+   {
+    "bus": "63",
+    "lat": 48.70483543,
+    "lon": 8.120769098,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 465.0
+     },
+     {
+      "carrier": "Run of River",
+      "value": 22.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 106.2339067
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 15.78344817
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 43.0
+     }
+    ]
+   },
+   {
+    "bus": "64",
+    "lat": 48.17180355,
+    "lon": 11.44077465,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 11.2
+     },
+     {
+      "carrier": "Solar",
+      "value": 58.27282008
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 2.295509646
+     }
+    ]
+   },
+   {
+    "bus": "65",
+    "lat": 50.34637219,
+    "lon": 13.326405,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 164.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 12.83937968
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 26.12004051
+     }
+    ]
+   },
+   {
+    "bus": "66",
+    "lat": 49.63115505,
+    "lon": 12.11476441,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 5.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 358.6763506
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 34.41324635
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 127.0
+     }
+    ]
+   },
+   {
+    "bus": "67",
+    "lat": 53.09253608,
+    "lon": 8.695160756,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 14.8
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 300.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 88.0
+     },
+     {
+      "carrier": "Other",
+      "value": 150.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 29.53177094
+     },
+     {
+      "carrier": "Storage Hydro",
+      "value": 392.0
+     },
+     {
+      "carrier": "Waste",
+      "value": 33.0
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 72.32799236
+     }
+    ]
+   },
+   {
+    "bus": "68_220kV",
+    "lat": 49.97466867,
+    "lon": 8.77244296,
+    "slices": [
+     {
+      "carrier": "Run of River",
+      "value": 4.2
+     },
+     {
+      "carrier": "Solar",
+      "value": 46.72237854
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 8.981696055
+     }
+    ]
+   },
+   {
+    "bus": "69_220kV",
+    "lat": 49.63373568,
+    "lon": 8.419371059,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 11.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 44.23918821
+     },
+     {
+      "carrier": "Waste",
+      "value": 18.8
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 25.03679947
+     }
+    ]
+   },
+   {
+    "bus": "7",
+    "lat": 52.27816861,
+    "lon": 9.91717972,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 26.1592506
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 67.22307676
+     }
+    ]
+   },
+   {
+    "bus": "70",
+    "lat": 49.98230508,
+    "lon": 8.388556368,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 423.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 89.30059662
+     },
+     {
+      "carrier": "Waste",
+      "value": 15.6
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 132.1499831
+     }
+    ]
+   },
+   {
+    "bus": "71",
+    "lat": 51.74102028,
+    "lon": 12.26217349,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 49.0
+     },
+     {
+      "carrier": "Gas",
+      "value": 161.1
+     },
+     {
+      "carrier": "Solar",
+      "value": 328.7185712
+     },
+     {
+      "carrier": "Waste",
+      "value": 9.9
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 405.6421149
+     }
+    ]
+   },
+   {
+    "bus": "72",
+    "lat": 51.40570314,
+    "lon": 11.89426614,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 900.0
+     },
+     {
+      "carrier": "Gas",
+      "value": 151.0
+     },
+     {
+      "carrier": "Oil",
+      "value": 120.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 243.2419092
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 510.0541592
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 198.0
+     }
+    ]
+   },
+   {
+    "bus": "73",
+    "lat": 51.82845166,
+    "lon": 13.15709049,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 203.4434025
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 633.6814885
+     }
+    ]
+   },
+   {
+    "bus": "74_220kV",
+    "lat": 51.87472352,
+    "lon": 13.90243469,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 122.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 383.4181982
+     },
+     {
+      "carrier": "Waste",
+      "value": 23.3
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 758.5479332
+     }
+    ]
+   },
+   {
+    "bus": "75",
+    "lat": 51.58435921,
+    "lon": 11.51655497,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 49.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 232.1279563
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 602.7193706
+     }
+    ]
+   },
+   {
+    "bus": "76",
+    "lat": 51.73635258,
+    "lon": 8.702218449,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 80.40377177
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 113.7143994
+     }
+    ]
+   },
+   {
+    "bus": "77",
+    "lat": 51.3430094,
+    "lon": 8.992792404,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 5.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 144.7159721
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 225.5991696
+     }
+    ]
+   },
+   {
+    "bus": "78_220kV",
+    "lat": 50.53487697,
+    "lon": 11.64637863,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 62.33564312
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 89.47741078
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 79.8
+     }
+    ]
+   },
+   {
+    "bus": "79",
+    "lat": 51.55381272,
+    "lon": 14.47196547,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 750.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 153.6063758
+     },
+     {
+      "carrier": "Waste",
+      "value": 18.7
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 116.6659697
+     }
+    ]
+   },
+   {
+    "bus": "8",
+    "lat": 53.41260688,
+    "lon": 10.41499234,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 68.42540261
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 94.68404413
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 119.1
+     }
+    ]
+   },
+   {
+    "bus": "80",
+    "lat": 51.41371038,
+    "lon": 14.50810918,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 34.26201704
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 36.78249248
+     }
+    ]
+   },
+   {
+    "bus": "81",
+    "lat": 51.88886414,
+    "lon": 14.42818049,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 2835.0
+     },
+     {
+      "carrier": "Other",
+      "value": 124.5
+     },
+     {
+      "carrier": "Solar",
+      "value": 217.0544876
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 384.4495922
+     }
+    ]
+   },
+   {
+    "bus": "82",
+    "lat": 53.56400117,
+    "lon": 8.141913826,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 16.34822248
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 89.14089686
+     }
+    ]
+   },
+   {
+    "bus": "83",
+    "lat": 54.27554825,
+    "lon": 10.15628246,
+    "slices": [
+     {
+      "carrier": "Brown Coal",
+      "value": 750.0
+     },
+     {
+      "carrier": "Other",
+      "value": 53.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 35.16433259
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 45.79389964
+     }
+    ]
+   },
+   {
+    "bus": "84",
+    "lat": 54.33952126,
+    "lon": 10.1773541,
+    "slices": [
+     {
+      "carrier": "Hard Coal",
+      "value": 323.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 21.8924923
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 54.00203223
+     }
+    ]
+   },
+   {
+    "bus": "85",
+    "lat": 52.20286074,
+    "lon": 7.034967965,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 156.2779642
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 155.6052976
+     }
+    ]
+   },
+   {
+    "bus": "86_220kV",
+    "lat": 52.47683539,
+    "lon": 7.308204301,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 6.007970418
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 7.523577813
+     }
+    ]
+   },
+   {
+    "bus": "87_220kV",
+    "lat": 51.69647601,
+    "lon": 7.060306992,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 138.7
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 175.9
+     },
+     {
+      "carrier": "Multiple",
+      "value": 120.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 134.6057329
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 95.43767295
+     }
+    ]
+   },
+   {
+    "bus": "88",
+    "lat": 51.32495747,
+    "lon": 6.674675321,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 39.8
+     },
+     {
+      "carrier": "Solar",
+      "value": 8.151091973
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 3.759037864
+     }
+    ]
+   },
+   {
+    "bus": "89",
+    "lat": 51.35565438,
+    "lon": 6.723767145,
+    "slices": [
+     {
+      "carrier": "Other",
+      "value": 606.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 1.791967597
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.2049514414
+     }
+    ]
+   },
+   {
+    "bus": "9",
+    "lat": 53.21979277,
+    "lon": 10.37877059,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 44.47855777
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 85.79852538
+     }
+    ]
+   },
+   {
+    "bus": "90",
+    "lat": 51.97032442,
+    "lon": 7.545717723,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 81.24992997
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 84.50611987
+     }
+    ]
+   },
+   {
+    "bus": "91",
+    "lat": 52.48014919,
+    "lon": 7.305614485,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 3.685182337
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 4.601121528
+     }
+    ]
+   },
+   {
+    "bus": "92",
+    "lat": 52.482426,
+    "lon": 7.304338755,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 66.0
+     },
+     {
+      "carrier": "Solar",
+      "value": 61.31549039
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 71.02549942
+     }
+    ]
+   },
+   {
+    "bus": "93",
+    "lat": 52.75324259,
+    "lon": 7.277153913,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 191.6352961
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 290.9371978
+     }
+    ]
+   },
+   {
+    "bus": "94_220kV",
+    "lat": 52.34563564,
+    "lon": 8.307756897,
+    "slices": [
+     {
+      "carrier": "Geothermal",
+      "value": 0.2
+     },
+     {
+      "carrier": "Solar",
+      "value": 89.42561932
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 59.25680895
+     }
+    ]
+   },
+   {
+    "bus": "95_220kV",
+    "lat": 52.27739676,
+    "lon": 7.889576712,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 24.3
+     },
+     {
+      "carrier": "Solar",
+      "value": 103.0036831
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 68.19883838
+     }
+    ]
+   },
+   {
+    "bus": "96_220kV",
+    "lat": 52.46911149,
+    "lon": 7.317849944,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 18.98082858
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 24.06892058
+     }
+    ]
+   },
+   {
+    "bus": "97",
+    "lat": 49.58968986,
+    "lon": 13.33528038,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 59.4243426
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 0.0266961327
+     }
+    ]
+   },
+   {
+    "bus": "98",
+    "lat": 54.10032344,
+    "lon": 12.21477351,
+    "slices": [
+     {
+      "carrier": "Solar",
+      "value": 48.53826766
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 83.93066532
+     },
+     {
+      "carrier": "Pumped Hydro",
+      "value": 247.0
+     }
+    ]
+   },
+   {
+    "bus": "99_220kV",
+    "lat": 49.37540931,
+    "lon": 6.996476592,
+    "slices": [
+     {
+      "carrier": "Gas",
+      "value": 113.6
+     },
+     {
+      "carrier": "Hard Coal",
+      "value": 655.6
+     },
+     {
+      "carrier": "Solar",
+      "value": 104.4950969
+     },
+     {
+      "carrier": "Wind Onshore",
+      "value": 64.93774981
+     }
+    ]
+   }
+  ]
+ },
+ "definition": {
+  "form": "capacity_map",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "bus_carrier": null,
+   "carrier": null,
+   "metric": "optimal_capacity"
+  },
+  "source": "capacity_map"
+ },
+ "directive": "::chart{source=\"capacity_map\" form=\"capacity_map\" networks='[\"network-a\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 1461,
+  "series": null,
+  "series_count": 489,
+  "unit": "MW",
+  "x": null
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [],
+ "title": "Optimal capacity",
+ "unit": "MW"
+}

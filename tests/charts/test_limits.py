@@ -8,7 +8,7 @@ import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts import limits
-from tests.charts.helpers import render_spec
+from tests.charts.helpers import render_payload
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
@@ -37,7 +37,7 @@ def test_a_statistics_chart_over_the_row_limit_is_refused(
     query = {"metric": "installed_capacity", "groupby": ["carrier"]}
 
     with pytest.raises(UnprocessableError) as raised:
-        render_spec("statistics", query, f.records, f.networks, "bar")
+        render_payload("statistics", query, f.records, f.networks, "bar")
 
     assert raised.value.status_code == 422
     assert "rows, above the 1 limit; group or filter it further" in raised.value.detail

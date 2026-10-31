@@ -1,4 +1,8 @@
 {
+ "provenance": {
+  "source": "pypsa-eur config/plotting.default.yaml (tech_colors, nice_names) at the workflows/pypsa-eur pointer",
+  "date": "2026-10-12"
+ },
  "carriers": {
   "AC": {
    "niceName": "AC",

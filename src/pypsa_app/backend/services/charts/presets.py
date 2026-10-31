@@ -5,14 +5,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from pypsa_app.backend.schemas.charts import Source
-
 
 @dataclass(frozen=True)
 class Preset:
     id: str
     purpose: str
-    source: Source
+    source: str
     form: str
     query: Mapping[str, Any]
 

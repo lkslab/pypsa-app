@@ -22,6 +22,8 @@ from tests.helpers.bench import check_budget, measure
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from pypsa_app.backend.schemas.charts import ChartDefinition
+
 pytestmark = pytest.mark.benchmark
 
 _SCALES = ("scale", "small")
@@ -55,9 +57,20 @@ CASE_IDS: tuple[str, ...] = tuple(
 )
 
 
+def _definition(case: BenchCase, ids: list[str]) -> ChartDefinition:
+    raw: dict[str, Any] = {
+        "source": case.source,
+        "form": case.form,
+        "query": case.query,
+        "networks": ids,
+    }
+    if case.facet is not None:
+        raw["facet"] = case.facet
+    return parse_definition(raw)
+
+
 def _render(case: BenchCase, path: Path) -> Any:
-    definition = parse_definition(case.source, case.form, case.query, ["bench"])
-    return render_cached(definition, [path], ["bench"])
+    return render_cached(_definition(case, ["bench"]), [path], ["bench"])
 
 
 @pytest.mark.parametrize("case", BENCH_CASES, ids=lambda c: c.name)
@@ -81,11 +94,7 @@ def test_multi_render(k: int, record_case: tuple[str, Path]) -> None:
     check_budget(
         measure(
             f"multi.statistics_bar.{k}.{scale}",
-            lambda: render_cached(
-                parse_definition(_MULTI.source, _MULTI.form, _MULTI.query, ids),
-                [path] * k,
-                ids,
-            ),
+            lambda: render_cached(_definition(_MULTI, ids), [path] * k, ids),
             setup=chart_cache._get_lru.cache_clear,
             repeat=_REPEAT[scale],
         )
@@ -94,10 +103,7 @@ def test_multi_render(k: int, record_case: tuple[str, Path]) -> None:
 
 def _facet_render(k: int, path: Path) -> Any:
     ids = [f"net{i}" for i in range(k)]
-    definition = parse_definition(
-        _FACET.source, _FACET.form, _FACET.query, ids, facet=_FACET.facet
-    )
-    return render_cached(definition, [path] * k, ids)
+    return render_cached(_definition(_FACET, ids), [path] * k, ids)
 
 
 @pytest.mark.parametrize("k", _FACET_KS)

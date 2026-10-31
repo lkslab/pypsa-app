@@ -910,6 +910,96 @@
     "title": "AgentSessionUpdate",
     "type": "object"
    },
+   "AttributeChart": {
+    "additionalProperties": false,
+    "description": "A component attribute of one network, over its members or over time.",
+    "properties": {
+     "form": {
+      "default": "bar",
+      "enum": [
+       "bar",
+       "line",
+       "heatmap"
+      ],
+      "title": "Form",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "query": {
+      "$ref": "#/components/schemas/AttributeQuery"
+     },
+     "source": {
+      "const": "attribute",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "query",
+     "networks"
+    ],
+    "title": "AttributeChart",
+    "type": "object"
+   },
+   "AttributeQuery": {
+    "additionalProperties": false,
+    "description": "A component attribute, over members (bar) or time (line, heatmap).",
+    "properties": {
+     "attribute": {
+      "description": "A numeric attribute of the component: static, input or output.",
+      "minLength": 1,
+      "title": "Attribute",
+      "type": "string"
+     },
+     "component": {
+      "description": "Component type, e.g. Generator, Link, Bus.",
+      "minLength": 1,
+      "title": "Component",
+      "type": "string"
+     },
+     "limit": {
+      "default": 30,
+      "description": "Top members kept, by absolute value.",
+      "maximum": 200.0,
+      "minimum": 1.0,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "step": {
+      "anyOf": [
+       {
+        "enum": [
+         "M",
+         "W",
+         "D",
+         "snapshot"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Time bucket for the line and heatmap forms; omitted picks one from the horizon.",
+      "title": "Step"
+     }
+    },
+    "required": [
+     "component",
+     "attribute"
+    ],
+    "title": "AttributeQuery",
+    "type": "object"
+   },
    "AuthCapabilities": {
     "description": "What the auth system offers, so the client knows which screens to show.",
     "properties": {
@@ -1090,6 +1180,89 @@
     "title": "Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
     "type": "object"
    },
+   "CapacityMapChart": {
+    "additionalProperties": false,
+    "description": "The capacity of one network as pies on a map.",
+    "properties": {
+     "form": {
+      "const": "capacity_map",
+      "default": "capacity_map",
+      "title": "Form",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "query": {
+      "$ref": "#/components/schemas/CapacityMapQuery",
+      "default": {
+       "metric": "optimal_capacity"
+      }
+     },
+     "source": {
+      "const": "capacity_map",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "networks"
+    ],
+    "title": "CapacityMapChart",
+    "type": "object"
+   },
+   "CapacityMapQuery": {
+    "additionalProperties": false,
+    "description": "Which capacity to draw, and for which carriers.",
+    "properties": {
+     "bus_carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The bus carrier whose buses get pies; unset picks AC, else the first bus carrier.",
+      "title": "Bus Carrier"
+     },
+     "carrier": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Keep only these carriers; unset keeps all.",
+      "title": "Carrier"
+     },
+     "metric": {
+      "default": "optimal_capacity",
+      "description": "optimal_capacity needs a solved network.",
+      "enum": [
+       "optimal_capacity",
+       "installed_capacity"
+      ],
+      "title": "Metric",
+      "type": "string"
+     }
+    },
+    "title": "CapacityMapQuery",
+    "type": "object"
+   },
    "CarrierStyle": {
     "description": "A record carrier's own `color` and `nice_name`, theme-free.",
     "properties": {
@@ -1196,131 +1369,66 @@
     "type": "object"
    },
    "ChartData": {
-    "description": "The tidy frame a source drew: column names and row-major cells.",
-    "properties": {
-     "columns": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Columns",
-      "type": "array"
+    "discriminator": {
+     "mapping": {
+      "geo": "#/components/schemas/GeoData",
+      "graph": "#/components/schemas/GraphData",
+      "sankey": "#/components/schemas/SankeyData",
+      "table": "#/components/schemas/TableData",
+      "tree": "#/components/schemas/TreeData"
      },
-     "rows": {
-      "items": {
-       "items": {
-        "anyOf": [
-         {
-          "type": "string"
-         },
-         {
-          "type": "number"
-         },
-         {
-          "type": "null"
-         }
-        ]
-       },
-       "type": "array"
-      },
-      "title": "Rows",
-      "type": "array"
-     }
+     "propertyName": "kind"
     },
-    "required": [
-     "columns",
-     "rows"
-    ],
-    "title": "ChartData",
-    "type": "object"
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/TableData"
+     },
+     {
+      "$ref": "#/components/schemas/SankeyData"
+     },
+     {
+      "$ref": "#/components/schemas/TreeData"
+     },
+     {
+      "$ref": "#/components/schemas/GraphData"
+     },
+     {
+      "$ref": "#/components/schemas/GeoData"
+     }
+    ]
    },
    "ChartDefinition": {
-    "additionalProperties": false,
-    "description": "A chart as data: the source, its form, the source's query and the networks.",
-    "properties": {
-     "facet": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Facet"
+    "discriminator": {
+     "mapping": {
+      "attribute": "#/components/schemas/AttributeChart",
+      "capacity_map": "#/components/schemas/CapacityMapChart",
+      "conversion_graph": "#/components/schemas/ConversionGraphChart",
+      "cost_treemap": "#/components/schemas/CostTreemapChart",
+      "sankey": "#/components/schemas/SankeyChart",
+      "statistics": "#/components/schemas/StatisticsChart"
      },
-     "form": {
-      "title": "Form",
-      "type": "string"
-     },
-     "networks": {
-      "items": {
-       "type": "string"
-      },
-      "maxItems": 8,
-      "minItems": 1,
-      "title": "Networks",
-      "type": "array"
-     },
-     "query": {
-      "additionalProperties": true,
-      "title": "Query",
-      "type": "object"
-     },
-     "source": {
-      "enum": [
-       "statistics",
-       "attribute",
-       "sankey",
-       "cost_treemap",
-       "capacity_map",
-       "conversion_graph"
-      ],
-      "title": "Source",
-      "type": "string"
-     }
+     "propertyName": "source"
     },
-    "required": [
-     "source",
-     "form",
-     "query",
-     "networks"
-    ],
-    "title": "ChartDefinition",
-    "type": "object"
-   },
-   "ChartFormInfo": {
-    "description": "One form of a source, as the listing endpoint describes it.",
-    "properties": {
-     "description": {
-      "title": "Description",
-      "type": "string"
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/StatisticsChart"
      },
-     "facets": {
-      "title": "Facets",
-      "type": "boolean"
+     {
+      "$ref": "#/components/schemas/AttributeChart"
      },
-     "max_networks": {
-      "title": "Max Networks",
-      "type": "integer"
+     {
+      "$ref": "#/components/schemas/SankeyChart"
      },
-     "name": {
-      "title": "Name",
-      "type": "string"
+     {
+      "$ref": "#/components/schemas/CostTreemapChart"
      },
-     "needs_time": {
-      "title": "Needs Time",
-      "type": "boolean"
+     {
+      "$ref": "#/components/schemas/CapacityMapChart"
+     },
+     {
+      "$ref": "#/components/schemas/ConversionGraphChart"
      }
-    },
-    "required": [
-     "name",
-     "description",
-     "max_networks",
-     "needs_time",
-     "facets"
-    ],
-    "title": "ChartFormInfo",
-    "type": "object"
+    ]
    },
    "ChartLint": {
     "description": "What a generic chart would draw, so the agent can check before citing it.",
@@ -1456,69 +1564,39 @@
     "title": "ChartPart",
     "type": "object"
    },
-   "ChartRenderRequest": {
+   "ChartRenderBody": {
     "additionalProperties": false,
-    "description": "A chart to draw: `{source, form, query, networks, facet}` plus the project.\n\n`form` and `query` are validated by the service, which knows the source.",
+    "description": "A chart to draw: the definition plus the project whose networks it names.",
     "properties": {
-     "facet": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Facet"
-     },
-     "form": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Form"
-     },
-     "networks": {
-      "items": {
-       "type": "string"
-      },
-      "maxItems": 8,
-      "minItems": 1,
-      "title": "Networks",
-      "type": "array"
+     "definition": {
+      "$ref": "#/components/schemas/ChartDefinition"
      },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
-     },
-     "query": {
-      "additionalProperties": true,
-      "title": "Query",
-      "type": "object"
-     },
-     "source": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Source",
-      "type": "string"
      }
     },
     "required": [
      "project_id",
-     "source",
-     "networks"
+     "definition"
     ],
-    "title": "ChartRenderRequest",
+    "title": "ChartRenderBody",
     "type": "object"
    },
    "ChartRenderResponse": {
-    "description": "A rendered chart: the canonical definition, its spec and the directive.",
+    "description": "A rendered chart: the canonical definition, the payload flattened in,\nthe networks' names, the title, the directive and the lint.",
     "properties": {
+     "carriers": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/CarrierStyle"
+      },
+      "title": "Carriers",
+      "type": "object"
+     },
+     "data": {
+      "$ref": "#/components/schemas/ChartData"
+     },
      "definition": {
       "$ref": "#/components/schemas/ChartDefinition"
      },
@@ -1536,102 +1614,6 @@
       "title": "Networks",
       "type": "array"
      },
-     "spec": {
-      "$ref": "#/components/schemas/ChartSpec"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     }
-    },
-    "required": [
-     "definition",
-     "spec",
-     "networks",
-     "title",
-     "directive",
-     "lint"
-    ],
-    "title": "ChartRenderResponse",
-    "type": "object"
-   },
-   "ChartSourceInfo": {
-    "description": "A source with its forms and its query's JSON schema.",
-    "properties": {
-     "description": {
-      "title": "Description",
-      "type": "string"
-     },
-     "forms": {
-      "items": {
-       "$ref": "#/components/schemas/ChartFormInfo"
-      },
-      "title": "Forms",
-      "type": "array"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "query_schema": {
-      "additionalProperties": true,
-      "title": "Query Schema",
-      "type": "object"
-     }
-    },
-    "required": [
-     "name",
-     "description",
-     "forms",
-     "query_schema"
-    ],
-    "title": "ChartSourceInfo",
-    "type": "object"
-   },
-   "ChartSpec": {
-    "description": "One rendered chart whose `option` is theme-neutral: series and data items\ncarry `colorKey` and a raw `name` for the client to resolve.",
-    "properties": {
-     "carriers": {
-      "additionalProperties": {
-       "$ref": "#/components/schemas/CarrierStyle"
-      },
-      "title": "Carriers",
-      "type": "object"
-     },
-     "data": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/ChartData"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "encoding": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Encoding"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "form": {
-      "title": "Form",
-      "type": "string"
-     },
-     "height": {
-      "default": 360,
-      "title": "Height",
-      "type": "integer"
-     },
-     "maps": {
-      "additionalProperties": true,
-      "title": "Maps",
-      "type": "object"
-     },
      "notes": {
       "items": {
        "type": "string"
@@ -1639,13 +1621,8 @@
       "title": "Notes",
       "type": "array"
      },
-     "option": {
-      "additionalProperties": true,
-      "title": "Option",
-      "type": "object"
-     },
-     "source": {
-      "title": "Source",
+     "title": {
+      "title": "Title",
       "type": "string"
      },
      "unit": {
@@ -1661,11 +1638,14 @@
      }
     },
     "required": [
-     "source",
-     "form",
-     "option"
+     "definition",
+     "data",
+     "networks",
+     "title",
+     "directive",
+     "lint"
     ],
-    "title": "ChartSpec",
+    "title": "ChartRenderResponse",
     "type": "object"
    },
    "ClearCacheResponse": {
@@ -1826,6 +1806,92 @@
     "title": "ConfigDeviationsResponse",
     "type": "object"
    },
+   "ConversionGraphChart": {
+    "additionalProperties": false,
+    "description": "The carrier topology of one network as a graph.",
+    "properties": {
+     "form": {
+      "const": "conversion_graph",
+      "default": "conversion_graph",
+      "title": "Form",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "query": {
+      "$ref": "#/components/schemas/ConversionGraphQuery",
+      "default": {}
+     },
+     "source": {
+      "const": "conversion_graph",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "networks"
+    ],
+    "title": "ConversionGraphChart",
+    "type": "object"
+   },
+   "ConversionGraphQuery": {
+    "additionalProperties": false,
+    "description": "The graph takes no query fields.",
+    "properties": {},
+    "title": "ConversionGraphQuery",
+    "type": "object"
+   },
+   "CostTreemapChart": {
+    "additionalProperties": false,
+    "description": "The system cost of one network as a treemap.",
+    "properties": {
+     "form": {
+      "const": "cost_treemap",
+      "default": "cost_treemap",
+      "title": "Form",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "query": {
+      "$ref": "#/components/schemas/CostTreemapQuery",
+      "default": {}
+     },
+     "source": {
+      "const": "cost_treemap",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "networks"
+    ],
+    "title": "CostTreemapChart",
+    "type": "object"
+   },
+   "CostTreemapQuery": {
+    "additionalProperties": false,
+    "description": "The treemap takes no query fields.",
+    "properties": {},
+    "title": "CostTreemapQuery",
+    "type": "object"
+   },
    "DimensionInfo": {
     "properties": {
      "count": {
@@ -1979,8 +2045,19 @@
     "type": "object"
    },
    "Encoding": {
-    "description": "Which frame column sits on x, which splits series, and whether x is time.",
+    "description": "Which table column sits on x, which splits series, whether x is time, and\nwhich column splits the chart into panels.",
     "properties": {
+     "facet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Facet"
+     },
      "series": {
       "anyOf": [
        {
@@ -2349,6 +2426,170 @@
      "created_at"
     ],
     "title": "FeedbackResponse",
+    "type": "object"
+   },
+   "GeoData": {
+    "description": "Pies on a map; `basemap` names the client-side outline to draw under them.",
+    "properties": {
+     "basemap": {
+      "title": "Basemap",
+      "type": "string"
+     },
+     "kind": {
+      "const": "geo",
+      "default": "geo",
+      "title": "Kind",
+      "type": "string"
+     },
+     "pies": {
+      "items": {
+       "$ref": "#/components/schemas/GeoPie"
+      },
+      "title": "Pies",
+      "type": "array"
+     }
+    },
+    "required": [
+     "pies",
+     "basemap"
+    ],
+    "title": "GeoData",
+    "type": "object"
+   },
+   "GeoPie": {
+    "description": "A pie at a bus's coordinates.",
+    "properties": {
+     "bus": {
+      "title": "Bus",
+      "type": "string"
+     },
+     "lat": {
+      "title": "Lat",
+      "type": "number"
+     },
+     "lon": {
+      "title": "Lon",
+      "type": "number"
+     },
+     "slices": {
+      "items": {
+       "$ref": "#/components/schemas/PieSlice"
+      },
+      "title": "Slices",
+      "type": "array"
+     }
+    },
+    "required": [
+     "bus",
+     "lon",
+     "lat",
+     "slices"
+    ],
+    "title": "GeoPie",
+    "type": "object"
+   },
+   "GraphData": {
+    "description": "A laid-out graph: nodes with positions in layout units and its edges.",
+    "properties": {
+     "edges": {
+      "items": {
+       "$ref": "#/components/schemas/GraphEdge"
+      },
+      "title": "Edges",
+      "type": "array"
+     },
+     "kind": {
+      "const": "graph",
+      "default": "graph",
+      "title": "Kind",
+      "type": "string"
+     },
+     "nodes": {
+      "items": {
+       "$ref": "#/components/schemas/GraphNode"
+      },
+      "title": "Nodes",
+      "type": "array"
+     }
+    },
+    "required": [
+     "nodes",
+     "edges"
+    ],
+    "title": "GraphData",
+    "type": "object"
+   },
+   "GraphEdge": {
+    "description": "A directed edge between two node names, coloured by the bus carrier.",
+    "properties": {
+     "bus_carrier": {
+      "title": "Bus Carrier",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "target": {
+      "title": "Target",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "target",
+     "bus_carrier"
+    ],
+    "title": "GraphEdge",
+    "type": "object"
+   },
+   "GraphNode": {
+    "description": "A graph node at a layout position: `name` is the unique display name,\n`id` the raw carrier it is coloured by.",
+    "properties": {
+     "dimension": {
+      "enum": [
+       "carrier",
+       "bus_carrier"
+      ],
+      "title": "Dimension",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "bus",
+       "link",
+       "generator",
+       "storage"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "x": {
+      "title": "X",
+      "type": "number"
+     },
+     "y": {
+      "title": "Y",
+      "type": "number"
+     }
+    },
+    "required": [
+     "name",
+     "kind",
+     "dimension",
+     "id",
+     "x",
+     "y"
+    ],
+    "title": "GraphNode",
     "type": "object"
    },
    "HTTPValidationError": {
@@ -3354,6 +3595,25 @@
      "password"
     ],
     "title": "PasswordResetRequest",
+    "type": "object"
+   },
+   "PieSlice": {
+    "description": "One carrier's positive share of a pie.",
+    "properties": {
+     "carrier": {
+      "title": "Carrier",
+      "type": "string"
+     },
+     "value": {
+      "title": "Value",
+      "type": "number"
+     }
+    },
+    "required": [
+     "carrier",
+     "value"
+    ],
+    "title": "PieSlice",
     "type": "object"
    },
    "ProjectContentsResponse": {
@@ -5485,6 +5745,171 @@
     "title": "RunSummary",
     "type": "object"
    },
+   "SankeyChart": {
+    "additionalProperties": false,
+    "description": "The energy balance of one network as a sankey.",
+    "properties": {
+     "form": {
+      "const": "sankey",
+      "default": "sankey",
+      "title": "Form",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "query": {
+      "$ref": "#/components/schemas/SankeyQuery",
+      "default": {
+       "threshold": 0.01
+      }
+     },
+     "source": {
+      "const": "sankey",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "networks"
+    ],
+    "title": "SankeyChart",
+    "type": "object"
+   },
+   "SankeyData": {
+    "description": "Nodes in first-seen edge order and links by descending value.",
+    "properties": {
+     "kind": {
+      "const": "sankey",
+      "default": "sankey",
+      "title": "Kind",
+      "type": "string"
+     },
+     "links": {
+      "items": {
+       "$ref": "#/components/schemas/SankeyLink"
+      },
+      "title": "Links",
+      "type": "array"
+     },
+     "nodes": {
+      "items": {
+       "$ref": "#/components/schemas/SankeyNode"
+      },
+      "title": "Nodes",
+      "type": "array"
+     }
+    },
+    "required": [
+     "nodes",
+     "links"
+    ],
+    "title": "SankeyData",
+    "type": "object"
+   },
+   "SankeyLink": {
+    "description": "A flow of `value` from `source` to `target`, coloured by `carrier`.",
+    "properties": {
+     "carrier": {
+      "title": "Carrier",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "target": {
+      "title": "Target",
+      "type": "string"
+     },
+     "value": {
+      "title": "Value",
+      "type": "number"
+     }
+    },
+    "required": [
+     "source",
+     "target",
+     "value",
+     "carrier"
+    ],
+    "title": "SankeyLink",
+    "type": "object"
+   },
+   "SankeyNode": {
+    "description": "A sankey node: its unique name and the dimension and id it is coloured by.",
+    "properties": {
+     "dimension": {
+      "enum": [
+       "carrier",
+       "bus_carrier"
+      ],
+      "title": "Dimension",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "dimension",
+     "id"
+    ],
+    "title": "SankeyNode",
+    "type": "object"
+   },
+   "SankeyQuery": {
+    "additionalProperties": false,
+    "description": "Which part of the balance to draw.",
+    "properties": {
+     "bus_carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Focus: keep only the flows into or out of this bus carrier.",
+      "title": "Bus Carrier"
+     },
+     "threshold": {
+      "default": 0.01,
+      "description": "Flows under this share of the total flow are left out.",
+      "exclusiveMaximum": 1.0,
+      "minimum": 0.0,
+      "title": "Threshold",
+      "type": "number"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SnapshotWindow"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Restrict the balance to a snapshot range."
+     }
+    },
+    "title": "SankeyQuery",
+    "type": "object"
+   },
    "SetupRequest": {
     "description": "Body for the first-run admin bootstrap.",
     "properties": {
@@ -5617,6 +6042,38 @@
      "parts"
     ],
     "title": "SnapshotEvent",
+    "type": "object"
+   },
+   "SnapshotWindow": {
+    "additionalProperties": false,
+    "description": "A snapshot range to restrict a time metric to.\n\nAn app extension on top of pypsa's statistics, so it is not parity-gated.",
+    "properties": {
+     "end": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start"
+     }
+    },
+    "title": "SnapshotWindow",
     "type": "object"
    },
    "SourceEntry": {
@@ -5805,6 +6262,357 @@
      "values"
     ],
     "title": "SourceValuesResponse",
+    "type": "object"
+   },
+   "StatisticsChart": {
+    "additionalProperties": false,
+    "description": "Any statistic, drawn as one of six cartesian forms over up to eight networks.",
+    "properties": {
+     "facet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Split into small multiples, one panel per value of `network` or a groupby column.",
+      "title": "Facet"
+     },
+     "form": {
+      "default": "bar",
+      "enum": [
+       "bar",
+       "stacked_bar",
+       "line",
+       "area",
+       "duration_curve",
+       "heatmap"
+      ],
+      "title": "Form",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "query": {
+      "$ref": "#/components/schemas/StatisticsParams"
+     },
+     "source": {
+      "const": "statistics",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "query",
+     "networks"
+    ],
+    "title": "StatisticsChart",
+    "type": "object"
+   },
+   "StatisticsFilters": {
+    "additionalProperties": false,
+    "description": "Which assets a statistic counts.",
+    "properties": {
+     "at_port": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "const": "all",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At Port"
+     },
+     "bus_carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bus Carrier"
+     },
+     "carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Carrier"
+     },
+     "components": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Components"
+     }
+    },
+    "title": "StatisticsFilters",
+    "type": "object"
+   },
+   "StatisticsParams": {
+    "additionalProperties": false,
+    "description": "A metric and its options, over whichever networks the caller names.",
+    "properties": {
+     "cost_types": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "marginal_cost",
+          "marginal_cost_quadratic",
+          "marginal_cost_storage",
+          "spill_cost",
+          "start_up_cost",
+          "shut_down_cost",
+          "stand_by_cost"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "opex and system_cost only: cost types to count.",
+      "title": "Cost Types"
+     },
+     "direction": {
+      "anyOf": [
+       {
+        "enum": [
+         "supply",
+         "withdrawal",
+         "both",
+         "input",
+         "output"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "energy_balance: supply, withdrawal or both; revenue: input, output or both.",
+      "title": "Direction"
+     },
+     "drop_zero": {
+      "default": true,
+      "description": "Drop all-zero rows.",
+      "title": "Drop Zero",
+      "type": "boolean"
+     },
+     "filters": {
+      "$ref": "#/components/schemas/StatisticsFilters",
+      "description": "Which assets to count: carrier, bus_carrier, at_port, components."
+     },
+     "groupby": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "const": false,
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Unset groups by the metric's default; false keeps every asset.",
+      "title": "Groupby"
+     },
+     "groupby_time": {
+      "anyOf": [
+       {
+        "enum": [
+         "sum",
+         "mean",
+         "none"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Time aggregation; \"none\" keeps one row per snapshot.",
+      "title": "Groupby Time"
+     },
+     "metric": {
+      "description": "The statistic to compute.",
+      "enum": [
+       "system_cost",
+       "capex",
+       "installed_capex",
+       "expanded_capex",
+       "overnight_cost",
+       "fom",
+       "optimal_capacity",
+       "installed_capacity",
+       "expanded_capacity",
+       "opex",
+       "supply",
+       "withdrawal",
+       "transmission",
+       "energy_balance",
+       "curtailment",
+       "capacity_factor",
+       "revenue",
+       "market_value",
+       "prices"
+      ],
+      "title": "Metric",
+      "type": "string"
+     },
+     "step": {
+      "anyOf": [
+       {
+        "enum": [
+         "M",
+         "W",
+         "D",
+         "snapshot"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Time resolution of the result.",
+      "title": "Step"
+     },
+     "storage": {
+      "default": false,
+      "description": "Capacity metrics only: count storage units.",
+      "title": "Storage",
+      "type": "boolean"
+     },
+     "weighting": {
+      "default": "load",
+      "description": "prices only: weight by load or by time.",
+      "enum": [
+       "load",
+       "time"
+      ],
+      "title": "Weighting",
+      "type": "string"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SnapshotWindow"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Restrict a time metric to a snapshot range."
+     }
+    },
+    "required": [
+     "metric"
+    ],
+    "title": "StatisticsParams",
+    "type": "object"
+   },
+   "TableData": {
+    "description": "A tidy table in frame order: columns, row-major cells and the encoding.\n\nTimestamps are ISO strings, missing and non-finite numbers `null`. Nothing\nis sorted or pivoted: the duration curve sorts and the heatmap pivots on\nthe client.",
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "encoding": {
+      "$ref": "#/components/schemas/Encoding"
+     },
+     "kind": {
+      "const": "table",
+      "default": "table",
+      "title": "Kind",
+      "type": "string"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Rows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows",
+     "encoding"
+    ],
+    "title": "TableData",
     "type": "object"
    },
    "TaskListItem": {
@@ -6220,6 +7028,62 @@
      "touched"
     ],
     "title": "ToolResultEvent",
+    "type": "object"
+   },
+   "TreeData": {
+    "description": "A treemap as one root whose groups hold the valued leaves.",
+    "properties": {
+     "kind": {
+      "const": "tree",
+      "default": "tree",
+      "title": "Kind",
+      "type": "string"
+     },
+     "root": {
+      "$ref": "#/components/schemas/TreeNode"
+     }
+    },
+    "required": [
+     "root"
+    ],
+    "title": "TreeData",
+    "type": "object"
+   },
+   "TreeNode": {
+    "description": "A treemap node: a leaf carries a signed `value`, a group its `children`.",
+    "properties": {
+     "children": {
+      "items": {
+       "$ref": "#/components/schemas/TreeNode"
+      },
+      "title": "Children",
+      "type": "array"
+     },
+     "dimension": {
+      "title": "Dimension",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Value"
+     }
+    },
+    "required": [
+     "name",
+     "dimension"
+    ],
+    "title": "TreeNode",
     "type": "object"
    },
    "TurnStartedResponse": {
@@ -8985,13 +9849,13 @@
   },
   "/api/v1/charts/render": {
    "post": {
-    "description": "Draw a chart definition fresh from the networks' current records.\n\n404 for an unknown project, one the caller may not view, or a network path\nthat is no record in it (naming the path); 422 for an unknown source or\nform, an invalid query or too many networks.",
+    "description": "Draw a chart definition fresh from the networks' current records.\n\n404 for an unknown project, one the caller may not view, or a network path\nthat is no record in it (naming the path); 422 for a definition the union\nrefuses (unknown source or form, invalid query, too many networks) or a\nfacet the form does not draw.",
     "operationId": "render_chart_route_api_v1_charts_render_post",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ChartRenderRequest"
+        "$ref": "#/components/schemas/ChartRenderBody"
        }
       }
      },
@@ -9020,32 +9884,6 @@
      }
     },
     "summary": "Render Chart Route",
-    "tags": [
-     "charts"
-    ]
-   }
-  },
-  "/api/v1/charts/sources": {
-   "get": {
-    "description": "Every chart source with its forms and query schema.",
-    "operationId": "get_chart_sources_api_v1_charts_sources_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/ChartSourceInfo"
-         },
-         "title": "Response Get Chart Sources Api V1 Charts Sources Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Chart Sources",
     "tags": [
      "charts"
     ]

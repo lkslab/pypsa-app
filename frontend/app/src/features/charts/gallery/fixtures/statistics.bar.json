@@ -1,0 +1,99 @@
+{
+ "carriers": {
+  "AC": {
+   "color": "orange",
+   "nice_name": null
+  },
+  "DC": {
+   "color": "purple",
+   "nice_name": null
+  },
+  "gas": {
+   "color": "red",
+   "nice_name": null
+  },
+  "wind": {
+   "color": "blue",
+   "nice_name": null
+  }
+ },
+ "data": {
+  "columns": [
+   "carrier",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": null,
+   "time": false,
+   "x": "carrier"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "gas",
+    150000.0
+   ],
+   [
+    "wind",
+    290.0
+   ],
+   [
+    "AC",
+    280000.0
+   ],
+   [
+    "DC",
+    4000.0
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "form": "bar",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "cost_types": null,
+   "direction": null,
+   "drop_zero": true,
+   "filters": {
+    "at_port": null,
+    "bus_carrier": null,
+    "carrier": null,
+    "components": null
+   },
+   "groupby": [
+    "carrier"
+   ],
+   "groupby_time": null,
+   "metric": "installed_capacity",
+   "step": null,
+   "storage": false,
+   "weighting": "load",
+   "window": null
+  },
+  "source": "statistics"
+ },
+ "directive": "::chart{source=\"statistics\" form=\"bar\" networks='[\"network-a\"]' query='{\"metric\":\"installed_capacity\",\"groupby\":[\"carrier\"]}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 4,
+  "series": null,
+  "series_count": 1,
+  "unit": "MW",
+  "x": "carrier"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [],
+ "title": "Installed capacity",
+ "unit": "MW"
+}

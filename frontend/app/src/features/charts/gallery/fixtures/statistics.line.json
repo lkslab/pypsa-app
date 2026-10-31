@@ -1,0 +1,91 @@
+{
+ "carriers": {
+  "gas": {
+   "color": "red",
+   "nice_name": null
+  },
+  "load": {
+   "color": "black",
+   "nice_name": null
+  },
+  "wind": {
+   "color": "blue",
+   "nice_name": null
+  }
+ },
+ "data": {
+  "columns": [
+   "carrier",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": null,
+   "time": false,
+   "x": "carrier"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "gas",
+    1465.274387
+   ],
+   [
+    "wind",
+    31082.3537
+   ],
+   [
+    "load",
+    -32547.62808
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "form": "line",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "cost_types": null,
+   "direction": null,
+   "drop_zero": true,
+   "filters": {
+    "at_port": null,
+    "bus_carrier": "AC",
+    "carrier": null,
+    "components": null
+   },
+   "groupby": [
+    "carrier"
+   ],
+   "groupby_time": null,
+   "metric": "energy_balance",
+   "step": null,
+   "storage": false,
+   "weighting": "load",
+   "window": null
+  },
+  "source": "statistics"
+ },
+ "directive": "::chart{source=\"statistics\" form=\"line\" networks='[\"network-a\"]' query='{\"metric\":\"energy_balance\",\"groupby\":[\"carrier\"],\"filters\":{\"bus_carrier\":\"AC\"}}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 3,
+  "series": null,
+  "series_count": 1,
+  "unit": "",
+  "x": "carrier"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [],
+ "title": "Energy balance",
+ "unit": ""
+}

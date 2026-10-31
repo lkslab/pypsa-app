@@ -110,7 +110,8 @@ def _check_options(query: StatisticsQuery) -> None:
                 f"{query.direction!r} is not a direction of {metric}, "
                 f"use one of {sorted(allowed)}",
             )
-    if "weighting" in query.model_fields_set and metric != "prices":
+    default_weighting = StatisticsParams.model_fields["weighting"].default
+    if query.weighting != default_weighting and metric != "prices":
         _refuse("weighting", f"is not an option of {metric}")
     for field in _time_options_refused(metric):
         if getattr(query, field) is not None:

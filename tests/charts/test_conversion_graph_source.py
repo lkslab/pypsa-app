@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -9,10 +10,9 @@ import pypsa
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.services.charts.compilers import graph
-from pypsa_app.backend.services.charts.definition import FORMS
+from pypsa_app.backend.services.charts.sources import conversion_graph as graph
 from pypsa_app.backend.workdir.record import write_network_record
-from tests.charts.helpers import render_spec
+from tests.charts.helpers import render_payload
 from tests.helpers.networks import sited_network
 
 if TYPE_CHECKING:
@@ -26,23 +26,19 @@ def record_of(network: pypsa.Network, tmp_path: Path) -> Path:
 
 
 def render(record: Path) -> dict[str, Any]:
-    return render_spec("conversion_graph", {}, [record], ["n"]).model_dump()
-
-
-def test_registered_with_one_network() -> None:
-    assert FORMS["conversion_graph"]["conversion_graph"].max_networks == 1
+    return render_payload("conversion_graph", {}, [record], ["n"]).model_dump()
 
 
 def test_every_bus_carrier_is_a_hub(tmp_path: Path) -> None:
     spec = render(record_of(sited_network(), tmp_path))
-    series = spec["option"]["series"][0]
-    hubs = {
-        n["colorKey"]["value"]
-        for n in series["data"]
-        if n["colorKey"]["dimension"] == "bus_carrier"
-    }
+    assert spec["data"]["kind"] == "graph"
+    data = spec["data"]
+    hubs = {n["id"] for n in data["nodes"] if n["dimension"] == "bus_carrier"}
     assert hubs == {"AC", "H2"}
-    nodes = {(n["kind"], n["colorKey"]["value"]) for n in series["data"]}
+    assert all(
+        n["kind"] == "bus" for n in data["nodes"] if n["dimension"] == "bus_carrier"
+    )
+    nodes = {(n["kind"], n["id"]) for n in data["nodes"]}
     assert ("link", "electrolysis") in nodes
     assert ("link", "threeport") in nodes
     assert ("generator", "wind") in nodes
@@ -51,17 +47,33 @@ def test_every_bus_carrier_is_a_hub(tmp_path: Path) -> None:
     # transmission links touch one bus carrier only
     assert ("link", "H2 pipeline") not in nodes
     assert any("H2 pipeline" in note for note in spec["notes"])
-    names = {n["name"] for n in series["data"]}
-    assert len(names) == len(series["data"])
-    for link in series["links"]:
-        assert link["source"] in names
-        assert link["target"] in names
-        assert link["colorKey"]["dimension"] == "bus_carrier"
+    names = {n["name"] for n in data["nodes"]}
+    assert len(names) == len(data["nodes"])
+    assert {n["id"] for n in data["nodes"]} <= set(spec["carriers"]) | hubs
+    for edge in data["edges"]:
+        assert edge["source"] in names
+        assert edge["target"] in names
+        assert edge["bus_carrier"] in hubs
+
+
+def test_nodes_carry_finite_unscaled_positions(tmp_path: Path) -> None:
+    data = render(record_of(sited_network(), tmp_path))["data"]
+    for node in data["nodes"]:
+        assert math.isfinite(node["x"])
+        assert math.isfinite(node["y"])
+        assert node["x"] == round(node["x"], 4)
+        assert node["y"] == round(node["y"], 4)
+    xs = [n["x"] for n in data["nodes"]]
+    ys = [n["y"] for n in data["nodes"]]
+    # layout units, not pixels: a kamada-kawai component spans about two units
+    assert max(xs) - min(xs) < 10
+    assert max(ys) - min(ys) < 10
+    assert len({(n["x"], n["y"]) for n in data["nodes"]}) == len(data["nodes"])
 
 
 def test_conversion_link_runs_input_to_output(tmp_path: Path) -> None:
-    series = render(record_of(sited_network(), tmp_path))["option"]["series"][0]
-    edges = {(link["source"], link["target"]) for link in series["links"]}
+    data = render(record_of(sited_network(), tmp_path))["data"]
+    edges = {(edge["source"], edge["target"]) for edge in data["edges"]}
     assert ("AC", "electrolysis") in edges
     assert ("electrolysis", "H2") in edges
 
@@ -79,21 +91,21 @@ def test_node_cap_keeps_hubs_and_notes() -> None:
         buses=["AC", "H2"],
         generators=[(f"gen{i}", "AC") for i in range(graph.MAX_NODES + 50)],
     )
-    drawn, notes = graph.conversion_graph(topology)
-    data = drawn.option["series"][0]["data"]
-    assert len(data) == graph.MAX_NODES
-    assert {n["name"] for n in data[:2]} == {"AC", "H2"}
+    data, notes = graph.graph_data(topology)
+    assert len(data.nodes) == graph.MAX_NODES
+    assert {n.name for n in data.nodes[:2]} == {"AC", "H2"}
     assert len(notes) == 1
     assert str(graph.MAX_NODES) in notes[0]
-    names = {n["name"] for n in data}
-    assert all(
-        link["source"] in names and link["target"] in names
-        for link in drawn.option["series"][0]["links"]
-    )
+    names = {n.name for n in data.nodes}
+    assert all(e.source in names and e.target in names for e in data.edges)
 
 
 def test_node_named_like_its_hub_is_qualified() -> None:
     topology = graph.Topology(buses=["gas"], generators=[("gas", "gas")])
-    drawn, _ = graph.conversion_graph(topology)
-    names = [n["name"] for n in drawn.option["series"][0]["data"]]
-    assert names == ["gas", "gas (generator)"]
+    data, _ = graph.graph_data(topology)
+    assert [n.name for n in data.nodes] == ["gas", "gas (generator)"]
+    assert [n.id for n in data.nodes] == ["gas", "gas"]
+    assert [n.dimension for n in data.nodes] == ["bus_carrier", "carrier"]
+    assert [(e.source, e.target, e.bus_carrier) for e in data.edges] == [
+        ("gas (generator)", "gas", "gas")
+    ]

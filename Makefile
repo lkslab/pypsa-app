@@ -98,12 +98,11 @@ bench:
 	rm -f .pytest_cache/d/benchmarks/results.json
 	rc=0; for m in tests/benchmarks/test_*.py; do uv run pytest -m benchmark "$$m" -v || rc=1; done; exit $$rc
 
-# Renders every gallery case (tests/charts/gallery_cases.py) to light and dark SVGs
-# plus an index.html under data/chart-gallery/ (gitignored). Not part of `check`.
+# Rewrites the committed gallery payload fixtures, then renders them to gitignored SVGs under data/chart-gallery/.
 chart-gallery:
 	rm -rf data/chart-gallery
-	CHART_GALLERY_DIR=$(CURDIR)/data/chart-gallery/specs uv run pytest tests/charts/test_gallery.py -q
-	cd frontend/app && GALLERY_IN=$(CURDIR)/data/chart-gallery/specs GALLERY_OUT=$(CURDIR)/data/chart-gallery npm run gallery
+	UPDATE_GALLERY=1 uv run pytest tests/charts/test_gallery.py -q
+	cd frontend/app && GALLERY_OUT=$(CURDIR)/data/chart-gallery npm run gallery
 	@echo "open data/chart-gallery/index.html"
 
 # Docker-only, so kept out of `check`, which stays Docker-free.

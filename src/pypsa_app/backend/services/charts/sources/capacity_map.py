@@ -7,12 +7,18 @@ gives. Buses without valid coordinates are not drawn, and `(0, 0)` is a place.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, cast
+import math
+from typing import TYPE_CHECKING, Final
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.charts import CapacityMapQuery, ChartData, ChartSpec
+from pypsa_app.backend.schemas.charts import (
+    CapacityMapChart,
+    ChartPayload,
+    GeoData,
+    GeoPie,
+    PieSlice,
+)
 from pypsa_app.backend.services.charts.carriers import carrier_styles
-from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, BusPie, geo_pies
 from pypsa_app.backend.services.map.carriers import resolve_bus_carrier
 from pypsa_app.backend.services.map.catalog import BRANCH_COMPONENTS, statistic_query
 from recordstats import open_record
@@ -21,32 +27,36 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from pydantic import BaseModel
+
+BASEMAP = "europe_countries"
+"""The outline the client draws under the pies, by the id it loads it under."""
+
+
+def _pie(bus: str, lon: float, lat: float, capacity: dict[str, float]) -> GeoPie | None:
+    """The pie of `capacity` at a bus, None when no slice is positive."""
+    slices = [
+        PieSlice(carrier=carrier, value=value)
+        for carrier, value in capacity.items()
+        if math.isfinite(value) and value > 0
+    ]
+    if not slices:
+        return None
+    return GeoPie(bus=bus, lon=lon, lat=lat, slices=slices)
 
 
 class CapacityMapSource:
     """Capacity of one network as pies on a map."""
 
     name: Final = "capacity_map"
-    description = (
-        "Capacity of one network as a pie per bus on a map of Europe, sliced "
-        "by carrier. metric picks optimal or installed capacity, carrier "
-        "keeps some carriers, bus_carrier picks which buses get pies (AC by "
-        "default). Buses without valid coordinates are not drawn."
-    )
-    query_model = CapacityMapQuery
 
     def render(
         self,
-        form: str,
-        query: BaseModel,
+        definition: CapacityMapChart,
         records: Sequence[Path],
         network_ids: Sequence[str],  # noqa: ARG002
-        *,
-        facet: str | None = None,  # noqa: ARG002
-    ) -> ChartSpec:
-        """Compute the capacity by (bus, carrier), place the buses, compile."""
-        params = cast("CapacityMapQuery", query)  # parse_definition validated it
+    ) -> ChartPayload:
+        """Compute the capacity by (bus, carrier), place the buses, slice the pies."""
+        params = definition.query
         with open_record(records[0]) as reader:
             reader.require_flat()
             names = reader.carriers()
@@ -105,37 +115,24 @@ class CapacityMapSource:
             mix[str(carrier)] = mix.get(str(carrier), 0.0) + float(value)
         dropped = [bus for bus in per_bus if bus not in places]
         pies = [
-            BusPie(bus, *places[bus], capacity)
+            pie
             for bus, capacity in per_bus.items()
-            if bus in places
+            if bus in places and (pie := _pie(bus, *places[bus], capacity)) is not None
         ]
         if not pies:
             msg = "no bus carrying capacity has coordinates, so there is no map to draw"
             raise UnprocessableError(msg)
-        drawn, basemap = geo_pies(pies, unit)
         notes = (
             [f"{len(dropped)} bus(es) without valid coordinates are not on the map"]
             if dropped
             else []
         )
-        slices = {c for pie in pies for c in pie.capacity}
-        return ChartSpec(
-            source=self.name,
-            form=form,
-            option=drawn.option,
-            height=drawn.height,
-            maps={BASEMAP: basemap},
+        slices = {s.carrier for pie in pies for s in pie.slices}
+        return ChartPayload(
+            data=GeoData(pies=pies, basemap=BASEMAP),
             unit=unit,
             notes=notes,
             carriers=carrier_styles(records, slices),
-            data=ChartData(
-                columns=["bus", "carrier", "value"],
-                rows=[
-                    [pie.name, carrier, value]
-                    for pie in pies
-                    for carrier, value in pie.capacity.items()
-                ],
-            ),
         )
 
 

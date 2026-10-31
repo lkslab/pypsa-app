@@ -12,8 +12,6 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.charts.definition import FORMS
-
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -55,14 +53,17 @@ def chart_directive(
     definition: ChartDefinition, frame: Mapping[str, str] | None = None
 ) -> str:
     """The canonical directive line that draws `definition` in a report."""
-    attrs: list[tuple[str, str]] = [("source", definition.source)]
-    if len(FORMS[definition.source]) > 1:
-        attrs.append(("form", definition.form))
-    attrs.append(("networks", _json(definition.networks)))
-    if definition.query:
-        attrs.append(("query", _json(definition.query)))
-    if definition.facet:
-        attrs.append(("facet", definition.facet))
+    attrs: list[tuple[str, str]] = [
+        ("source", definition.source),
+        ("form", definition.form),
+        ("networks", _json(definition.networks)),
+    ]
+    query = definition.query.model_dump(mode="json", exclude_unset=True)
+    if query:
+        attrs.append(("query", _json(query)))
+    facet = getattr(definition, "facet", None)
+    if facet:
+        attrs.append(("facet", facet))
     for name in _FRAME_ATTRS:
         value = (frame or {}).get(name)
         if value:

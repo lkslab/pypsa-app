@@ -1,0 +1,176 @@
+{
+ "carriers": {},
+ "data": {
+  "columns": [
+   "network",
+   "snapshot",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "network",
+   "time": true,
+   "x": "snapshot"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "network-a",
+    "2015-01-01T00:00:00",
+    3166.980309
+   ],
+   [
+    "network-a",
+    "2015-01-01T01:00:00",
+    3980.854818
+   ],
+   [
+    "network-a",
+    "2015-01-01T02:00:00",
+    1688.819344
+   ],
+   [
+    "network-a",
+    "2015-01-01T03:00:00",
+    3340.069809
+   ],
+   [
+    "network-a",
+    "2015-01-01T04:00:00",
+    2689.439194
+   ],
+   [
+    "network-a",
+    "2015-01-01T05:00:00",
+    3361.550533
+   ],
+   [
+    "network-a",
+    "2015-01-01T06:00:00",
+    3238.845375
+   ],
+   [
+    "network-a",
+    "2015-01-01T07:00:00",
+    2840.016435
+   ],
+   [
+    "network-a",
+    "2015-01-01T08:00:00",
+    3788.242463
+   ],
+   [
+    "network-a",
+    "2015-01-01T09:00:00",
+    2987.535416
+   ],
+   [
+    "network-b",
+    "2015-01-01T00:00:00",
+    3958.725386
+   ],
+   [
+    "network-b",
+    "2015-01-01T01:00:00",
+    4976.068523
+   ],
+   [
+    "network-b",
+    "2015-01-01T02:00:00",
+    2111.02418
+   ],
+   [
+    "network-b",
+    "2015-01-01T03:00:00",
+    4175.087261
+   ],
+   [
+    "network-b",
+    "2015-01-01T04:00:00",
+    3361.798993
+   ],
+   [
+    "network-b",
+    "2015-01-01T05:00:00",
+    4411.047953
+   ],
+   [
+    "network-b",
+    "2015-01-01T06:00:00",
+    4048.556719
+   ],
+   [
+    "network-b",
+    "2015-01-01T07:00:00",
+    3550.020544
+   ],
+   [
+    "network-b",
+    "2015-01-01T08:00:00",
+    4735.303079
+   ],
+   [
+    "network-b",
+    "2015-01-01T09:00:00",
+    3891.62808
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "form": "duration_curve",
+  "networks": [
+   "network-a",
+   "network-b"
+  ],
+  "query": {
+   "cost_types": null,
+   "direction": null,
+   "drop_zero": true,
+   "filters": {
+    "at_port": null,
+    "bus_carrier": null,
+    "carrier": "wind",
+    "components": null
+   },
+   "groupby": [
+    "bus_carrier"
+   ],
+   "groupby_time": "none",
+   "metric": "energy_balance",
+   "step": null,
+   "storage": false,
+   "weighting": "load",
+   "window": null
+  },
+  "source": "statistics"
+ },
+ "directive": "::chart{source=\"statistics\" form=\"duration_curve\" networks='[\"network-a\",\"network-b\"]' query='{\"metric\":\"energy_balance\",\"groupby\":[\"bus_carrier\"],\"filters\":{\"carrier\":\"wind\"},\"groupby_time\":\"none\"}'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "bus_carrier: AC"
+  ],
+  "panels": 1,
+  "points": 20,
+  "series": "network",
+  "series_count": 2,
+  "unit": null,
+  "x": "snapshot"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  },
+  {
+   "id": "network-b",
+   "name": "Network B"
+  }
+ ],
+ "notes": [
+  "bus_carrier: AC"
+ ],
+ "title": "Energy balance duration curve",
+ "unit": null
+}

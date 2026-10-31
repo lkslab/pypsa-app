@@ -1,0 +1,129 @@
+{
+ "carriers": {
+  "AC": {
+   "color": "orange",
+   "nice_name": null
+  },
+  "DC": {
+   "color": "purple",
+   "nice_name": null
+  },
+  "gas": {
+   "color": "red",
+   "nice_name": null
+  },
+  "wind": {
+   "color": "blue",
+   "nice_name": null
+  }
+ },
+ "data": {
+  "columns": [
+   "network",
+   "carrier",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "network",
+   "time": false,
+   "x": "carrier"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "network-a",
+    "gas",
+    150000.0
+   ],
+   [
+    "network-a",
+    "wind",
+    290.0
+   ],
+   [
+    "network-a",
+    "AC",
+    280000.0
+   ],
+   [
+    "network-a",
+    "DC",
+    4000.0
+   ],
+   [
+    "network-b",
+    "gas",
+    150000.0
+   ],
+   [
+    "network-b",
+    "wind",
+    290.0
+   ],
+   [
+    "network-b",
+    "AC",
+    280000.0
+   ],
+   [
+    "network-b",
+    "DC",
+    4000.0
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "form": "bar",
+  "networks": [
+   "network-a",
+   "network-b"
+  ],
+  "query": {
+   "cost_types": null,
+   "direction": null,
+   "drop_zero": true,
+   "filters": {
+    "at_port": null,
+    "bus_carrier": null,
+    "carrier": null,
+    "components": null
+   },
+   "groupby": [
+    "carrier"
+   ],
+   "groupby_time": null,
+   "metric": "installed_capacity",
+   "step": null,
+   "storage": false,
+   "weighting": "load",
+   "window": null
+  },
+  "source": "statistics"
+ },
+ "directive": "::chart{source=\"statistics\" form=\"bar\" networks='[\"network-a\",\"network-b\"]' query='{\"metric\":\"installed_capacity\",\"groupby\":[\"carrier\"]}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 8,
+  "series": "network",
+  "series_count": 2,
+  "unit": "MW",
+  "x": "carrier"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  },
+  {
+   "id": "network-b",
+   "name": "Network B"
+  }
+ ],
+ "notes": [],
+ "title": "Installed capacity",
+ "unit": "MW"
+}

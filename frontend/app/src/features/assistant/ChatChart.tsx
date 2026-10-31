@@ -9,17 +9,15 @@
 import { useEffect, useRef, useState } from "react"
 import { Check, Copy } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
-import type { ECharts, EChartsOption } from "@/components/chart"
+import type { ECharts } from "@/components/chart"
+import { CHART_PILL_HOVER_REVEAL_CLASSES, ChartPill, ChartView } from "@/features/charts"
 import type { ChartPart, ChartRenderResponse } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
-import { ChartView } from "@/features/charts"
-import { CHART_PILL_HOVER_REVEAL_CLASSES, ChartPill } from "@/features/reports"
 import { AddToReportButton } from "./AddToReportButton"
 
 export function ChatChart({ part }: { part: ChartPart }) {
   const [chart, setChart] = useState<ECharts | null>(null)
-  const [option, setOption] = useState<EChartsOption | null>(null)
-  const [response, setResponse] = useState<ChartRenderResponse | undefined>()
+  const [payload, setPayload] = useState<ChartRenderResponse | null>(null)
   const [copied, setCopied] = useState(false)
   const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(resetTimer.current), [])
@@ -40,8 +38,7 @@ export function ChatChart({ part }: { part: ChartPart }) {
         onWidth={() => {}}
         actions={{
           chart,
-          option,
-          data: response?.spec.data ?? null,
+          payload,
           title: part.title || "chart",
           extra: (
             <>
@@ -54,14 +51,13 @@ export function ChatChart({ part }: { part: ChartPart }) {
         }}
         className={CHART_PILL_HOVER_REVEAL_CLASSES}
       />
-      {part.title && <div className="mb-1 pr-24 text-sm font-semibold text-foreground">{part.title}</div>}
+      {part.title && <div className="mb-1 pr-24 text-sm font-medium text-foreground">{part.title}</div>}
       <ChartView
         projectId={part.project_id}
         definition={part.definition}
-        onChart={(c, opt, res) => {
+        onChart={(c, res) => {
           setChart(c)
-          setOption(opt)
-          setResponse(res)
+          setPayload(res)
         }}
       />
     </div>

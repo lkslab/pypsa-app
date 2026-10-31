@@ -36,7 +36,7 @@ from pypsa_app.backend.models import (
     UserStatus,
     utcnow,
 )
-from pypsa_app.backend.schemas.charts import ChartDefinition
+from pypsa_app.backend.schemas.charts import StatisticsChart
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.charts.directive import chart_directive
@@ -599,7 +599,14 @@ def test_contents_lists_runs_and_reports_newest_first(
 
 def _chart(networks: list[str]) -> str:
     return chart_directive(
-        ChartDefinition(source="statistics", form="bar", query={}, networks=networks)
+        StatisticsChart.model_validate(
+            {
+                "source": "statistics",
+                "form": "bar",
+                "query": {"metric": "optimal_capacity"},
+                "networks": networks,
+            }
+        )
     )
 
 

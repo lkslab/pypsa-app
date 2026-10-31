@@ -10,7 +10,8 @@ import pandas as pd
 from pydantic import BaseModel
 
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.services.charts.spec import chart_data
+from pypsa_app.backend.schemas.charts import Encoding
+from pypsa_app.backend.services.charts.encoding import table_data
 from pypsa_app.backend.settings import Settings
 from tests.test_app_wiring import build_authenticated
 
@@ -27,16 +28,25 @@ def test_agent_and_chart_schemas_import_neither_pandas_nor_pypsa() -> None:
     assert done.returncode == 0, done.stderr
 
 
-def test_chart_data_nulls_nan_and_inf_and_keeps_strings() -> None:
+def test_table_data_nulls_nan_and_inf_and_writes_timestamps_as_iso() -> None:
     frame = pd.DataFrame(
         {
+            "snapshot": pd.to_datetime(
+                ["2030-01-01T00:00", "2030-01-01T06:00", "2030-01-02T00:00"]
+            ),
             "carrier": ["wind", "solar", "gas"],
             "value": [1.5, float("nan"), float("inf")],
         }
     )
-    data = chart_data(frame)
-    assert data.columns == ["carrier", "value"]
-    assert data.rows == [["wind", 1.5], ["solar", None], ["gas", None]]
+    data = table_data(frame, Encoding(x="snapshot", series="carrier", time=True))
+    assert data.kind == "table"
+    assert data.columns == ["snapshot", "carrier", "value"]
+    assert data.rows == [
+        ["2030-01-01T00:00:00", "wind", 1.5],
+        ["2030-01-01T06:00:00", "solar", None],
+        ["2030-01-02T00:00:00", "gas", None],
+    ]
+    assert data.encoding.x == "snapshot"
 
 
 _ORIGINS = (

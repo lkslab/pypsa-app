@@ -1,4 +1,4 @@
-"""`GET /charts/sources` and `POST /charts/render`: the stateless chart surface."""
+"""`POST /charts/render`: the stateless chart surface."""
 
 from __future__ import annotations
 
@@ -51,40 +51,23 @@ def _row(project, network) -> str:
 def _body(project, networks: list[str], **extra: object) -> dict:
     return {
         "project_id": str(project.id),
-        "source": "statistics",
-        "form": "stacked_bar",
-        "query": _QUERY,
-        "networks": networks,
-        **extra,
+        "definition": {
+            "source": "statistics",
+            "form": "stacked_bar",
+            "query": _QUERY,
+            "networks": networks,
+            **extra,
+        },
     }
 
 
-def test_sources_lists_the_six_with_forms(app: FastAPI, db: Session) -> None:
+def test_the_sources_listing_is_gone(app: FastAPI, db: Session) -> None:
     authenticate_as(app, add_user(db))
 
-    res = TestClient(app).get("/charts/sources")
-
-    assert res.status_code == 200, res.text
-    by_name = {s["name"]: s for s in res.json()}
-    assert list(by_name) == [
-        "statistics",
-        "attribute",
-        "sankey",
-        "cost_treemap",
-        "capacity_map",
-        "conversion_graph",
-    ]
-    assert {f["name"] for f in by_name["statistics"]["forms"]} >= {"bar", "heatmap"}
-    assert all(s["forms"] and s["query_schema"] for s in by_name.values())
-    faceting = {f["name"] for s in by_name.values() for f in s["forms"] if f["facets"]}
-    assert faceting == {"bar", "stacked_bar", "line", "area", "duration_curve"}
-    assert not any(f["facets"] for f in by_name["sankey"]["forms"])
-    assert not any(
-        f["facets"] for f in by_name["statistics"]["forms"] if f["name"] == "heatmap"
-    )
+    assert TestClient(app).get("/charts/sources").status_code == 404
 
 
-def test_a_viewer_gets_spec_lint_directive_and_names(
+def test_a_viewer_gets_data_lint_directive_and_names(
     app: FastAPI, db: Session, solved_network
 ) -> None:
     project = add_project(db, add_user(db))
@@ -97,16 +80,21 @@ def test_a_viewer_gets_spec_lint_directive_and_names(
 
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["definition"] == {
-        "source": "statistics",
-        "form": "stacked_bar",
-        "query": _QUERY,
-        "networks": [path],
-        "facet": None,
-    }
+    definition = body["definition"]
+    assert (definition["source"], definition["form"]) == ("statistics", "stacked_bar")
+    assert definition["networks"] == [path]
+    assert definition["facet"] is None
+    # the canonical definition carries the query's defaults
+    assert definition["query"]["metric"] == "optimal_capacity"
+    assert definition["query"]["groupby"] == ["carrier"]
+    assert definition["query"]["drop_zero"] is True
     assert body["lint"]["panels"] == 1
-    assert body["spec"]["option"]["series"]
-    assert body["lint"]["points"] > 0
+    assert body["data"]["kind"] == "table"
+    assert body["data"]["columns"] == ["carrier", "value"]
+    assert body["data"]["encoding"]["x"] == "carrier"
+    assert body["lint"]["points"] == len(body["data"]["rows"]) > 0
+    assert body["unit"]
+    assert "spec" not in body
     assert body["title"] == "Optimal capacity"
     assert [n["id"] for n in body["networks"]] == [path]
     assert body["networks"][0]["name"]
@@ -149,7 +137,11 @@ def test_a_bad_form_is_422(app: FastAPI, db: Session) -> None:
     )
 
     assert res.status_code == 422, res.text
-    assert "unknown form 'pie'" in res.json()["detail"]
+    [error] = res.json()["detail"]
+    assert error["loc"] == ["body", "definition", "statistics", "form"]
+    assert error["input"] == "pie"
+    for form in ("bar", "stacked_bar", "heatmap"):
+        assert form in error["msg"]
 
 
 def test_an_unknown_source_lists_the_known_ones(app: FastAPI, db: Session) -> None:
@@ -162,7 +154,10 @@ def test_an_unknown_source_lists_the_known_ones(app: FastAPI, db: Session) -> No
     )
 
     assert res.status_code == 422, res.text
-    assert "statistics" in res.json()["detail"]
+    [error] = res.json()["detail"]
+    assert error["loc"] == ["body", "definition"]
+    for source in ("statistics", "attribute", "sankey", "conversion_graph"):
+        assert source in error["msg"]
 
 
 def test_an_invalid_query_is_422(app: FastAPI, db: Session) -> None:
@@ -214,7 +209,8 @@ def test_a_facet_returns_two_panels_the_lint_and_the_directive(
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["definition"]["facet"] == "network"
-    assert len(body["spec"]["option"]["grid"]) == 2
+    assert body["data"]["encoding"]["facet"] == "network"
+    assert body["data"]["columns"] == ["network", "carrier", "value"]
     assert body["lint"]["facet"] == "network"
     assert body["lint"]["panels"] == 2
     assert body["title"] == "Optimal capacity by network"
@@ -231,31 +227,48 @@ def test_a_facet_on_a_non_faceting_form_is_422(
     authenticate_as(app, owner)
 
     res = TestClient(app).post(
-        "/charts/render",
-        json={
-            "project_id": str(project.id),
-            "source": "sankey",
-            "networks": [path],
-            "facet": "network",
-        },
+        "/charts/render", json=_body(project, [path], form="heatmap", facet="network")
     )
 
     assert res.status_code == 422, res.text
     assert "draws no facets" in res.text
 
 
-def test_render_chart_response_422s_an_unknown_form() -> None:
-    from pypsa_app.backend.errors import UnprocessableError
-    from pypsa_app.backend.schemas.charts import ChartRenderRequest
-    from pypsa_app.backend.services.charts.render import render_chart_response
+def test_a_facet_on_a_special_is_an_unknown_field(
+    app: FastAPI, db: Session, solved_network
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    path = _row(project, solved_network)
+    authenticate_as(app, owner)
 
-    body = ChartRenderRequest(
-        project_id=uuid.uuid4(),
+    res = TestClient(app).post(
+        "/charts/render",
+        json={
+            "project_id": str(project.id),
+            "definition": {"source": "sankey", "networks": [path], "facet": "network"},
+        },
+    )
+
+    assert res.status_code == 422, res.text
+    assert "facet" in res.text
+    assert "Extra inputs are not permitted" in res.text
+
+
+def test_render_chart_response_422s_a_facet_on_a_heatmap() -> None:
+    from pypsa_app.backend.errors import UnprocessableError
+    from pypsa_app.backend.schemas.charts import StatisticsChart
+    from pypsa_app.backend.services.charts.render import render_chart_response
+    from recordstats import StatisticsParams
+
+    definition = StatisticsChart(
         source="statistics",
-        form="pie",
-        query={"metric": "capex"},
+        form="heatmap",
+        query=StatisticsParams(metric="prices"),
         networks=["a.nc"],
+        facet="carrier",
     )
     with pytest.raises(UnprocessableError) as exc:
-        render_chart_response(None, body)  # type: ignore[arg-type]
+        render_chart_response(None, definition)  # type: ignore[arg-type]
     assert exc.value.status_code == 422
+    assert "draws no facets" in exc.value.detail

@@ -8,20 +8,24 @@ its own node.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Final, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.charts import ChartData, ChartSpec, SankeyQuery
+from pypsa_app.backend.schemas.charts import (
+    ChartPayload,
+    SankeyChart,
+    SankeyData,
+    SankeyLink,
+    SankeyNode,
+)
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
-from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
 from recordstats import COMPONENTS, open_record
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
-
-    from pydantic import BaseModel
 
 # A bus unit in tonnes (`t`, `t_co2`, `Mt`): mass, not energy.
 _TONNE_UNIT = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
@@ -32,8 +36,113 @@ _PASSIVE = ("Line", "Transformer")
 _REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK, *_PASSIVE})
 # Relative floor under which a value is float noise, not a flow.
 _NOISE = 1e-9
+BACK_TO = "back to "
 
 Row = tuple[str, str, float]
+NodeKey = tuple[str, str]
+
+
+@dataclass(frozen=True)
+class Edge:
+    """A flow from `source` to `target`, coloured by `carrier`."""
+
+    source: str
+    target: str
+    value: float
+    carrier: str
+
+
+def find_cycle(edges: list[Edge]) -> list[Edge] | None:
+    """One directed cycle of `edges`, None when they form a DAG."""
+    out: dict[str, list[Edge]] = {}
+    for edge in edges:
+        out.setdefault(edge.source, []).append(edge)
+    state: dict[str, int] = {}
+    path: list[Edge] = []
+    nodes: list[str] = []
+
+    def visit(node: str) -> list[Edge] | None:
+        state[node] = 1
+        nodes.append(node)
+        for edge in out.get(node, []):
+            nxt = edge.target
+            if state.get(nxt, 0) == 1:
+                return [*path[nodes.index(nxt) :], edge]
+            if state.get(nxt, 0) == 0:
+                path.append(edge)
+                if (found := visit(nxt)) is not None:
+                    return found
+                path.pop()
+        nodes.pop()
+        state[node] = 2
+        return None
+
+    for node in list(out):
+        if state.get(node, 0) == 0 and (found := visit(node)) is not None:
+            return found
+    return None
+
+
+def break_cycles(edges: list[Edge]) -> tuple[list[Edge], list[str]]:
+    """`edges` with every loop broken at its weakest edge, and a note per loop.
+
+    The weakest edge `a -> b` is redirected to a leaf `back to b`, so its flow
+    stays drawn and every total stays exact. Ties go to the edge names, so a
+    summation order never decides.
+    """
+    kept = list(edges)
+    notes: list[str] = []
+    while (cycle := find_cycle(kept)) is not None:
+        weakest = min(cycle, key=lambda e: (e.value, e.source, e.target))
+        back = f"{BACK_TO}{weakest.target}"
+        kept.remove(weakest)
+        twin = next(
+            (
+                e
+                for e in kept
+                if (e.source, e.target, e.carrier)
+                == (weakest.source, back, weakest.carrier)
+            ),
+            None,
+        )
+        if twin is None:
+            kept.append(Edge(weakest.source, back, weakest.value, weakest.carrier))
+        else:
+            kept[kept.index(twin)] = Edge(
+                twin.source, back, twin.value + weakest.value, twin.carrier
+            )
+        notes.append(
+            f"loop broken at {weakest.source} -> {weakest.target} "
+            f"({weakest.value:g}), drawn as {back!r}"
+        )
+    return kept, notes
+
+
+def sankey_data(
+    edges: list[Edge], node_keys: dict[str, NodeKey]
+) -> tuple[SankeyData, list[str]]:
+    """The sankey over `edges`, with the notes for the loops it broke.
+
+    `node_keys` gives each node's `(dimension, id)`; a node named apart from
+    its carrier (`gas supply`) keeps the raw id, and a `back to X` leaf takes
+    the key of `X`. Nodes sit in the order they first appear in the edges,
+    links run by descending value.
+    """
+    kept, notes = break_cycles(edges)
+    names: list[str] = []
+    for edge in kept:
+        for name in (edge.source, edge.target):
+            if name not in names:
+                names.append(name)
+    nodes = []
+    for name in names:
+        dimension, raw = node_keys.get(name) or node_keys[name.removeprefix(BACK_TO)]
+        nodes.append(SankeyNode(name=name, dimension=dimension, id=raw))
+    links = [
+        SankeyLink(source=e.source, target=e.target, value=e.value, carrier=e.carrier)
+        for e in sorted(kept, key=lambda e: (-e.value, e.source, e.target))
+    ]
+    return SankeyData(nodes=nodes, links=links), notes
 
 
 def _mass_bus_carriers(record: Path) -> dict[str, str]:
@@ -89,24 +198,15 @@ class SankeySource:
     """Energy balance of one network as a sankey."""
 
     name: Final = "sankey"
-    description = (
-        "Energy flows of one network as a sankey: carriers supplying and "
-        "drawing from each bus carrier, summed over the window. bus_carrier "
-        "focuses one carrier, threshold drops the smallest flows."
-    )
-    query_model = SankeyQuery
 
     def render(
         self,
-        form: str,
-        query: BaseModel,
+        definition: SankeyChart,
         records: Sequence[Path],
         network_ids: Sequence[str],
-        *,
-        facet: str | None = None,  # noqa: ARG002
-    ) -> ChartSpec:
-        """Compute the balance, build the edges and compile them."""
-        params = cast("SankeyQuery", query)  # parse_definition validated it
+    ) -> ChartPayload:
+        """Compute the balance, build the edges and return them as the sankey."""
+        params = definition.query
         mass = _mass_bus_carriers(records[0])
         rows: list[tuple[str, str, str, float]] = []
         unit: str | None = None
@@ -174,7 +274,7 @@ class SankeySource:
         if not edges:
             msg = "threshold: every flow is under it; lower the threshold"
             raise UnprocessableError(msg)
-        keys: dict[str, tuple[str, str]] = {}
+        keys: dict[str, NodeKey] = {}
         for e in edges:
             for node in (e.source, e.target):
                 keys[node] = (
@@ -182,19 +282,12 @@ class SankeySource:
                     if node in bus_carriers
                     else ("carrier", raw.get(node, node))
                 )
-        drawn, loop_notes = sankey(edges, keys, unit)
-        return ChartSpec(
-            source=self.name,
-            form=form,
-            option=drawn.option,
-            height=drawn.height,
+        data, loop_notes = sankey_data(edges, keys)
+        return ChartPayload(
+            data=data,
             unit=unit,
             notes=[*notes, *loop_notes],
             carriers=carrier_styles(records, {value for _, value in keys.values()}),
-            data=ChartData(
-                columns=["source", "target", "value"],
-                rows=[[e.source, e.target, e.value] for e in edges],
-            ),
         )
 
 

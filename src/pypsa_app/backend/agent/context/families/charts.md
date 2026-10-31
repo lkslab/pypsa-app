@@ -1,23 +1,20 @@
 Charts. A chart is a definition, never a script or an option: a source, a
-form, a query and the networks it draws. Call `list_chart_sources` for the
-sources, their forms and their query schemas, then `create_chart` with the
-source, the network paths from `list_networks` in drawing order, the query
-and, when the source draws several forms, the form. The app renders it live
+form, a query and the networks it draws. Call `create_chart` with a
+definition: the source, the network paths from `list_networks` in drawing
+order, the query and, when the source draws several forms, the form; the
+tool's schema types each source's query. The app renders it live
 and themed, so you set content only, never colours, axes or layout. Nothing
 is stored: `create_chart` validates and renders, and a refusal names the
 field or rule to change.
 
 Each source draws only some forms, with a network bound and a time need per
-form; `list_chart_sources` carries that compatibility table. A form that
-needs time takes a time-resolved metric with groupby_time="none" or a step.
-The sources are statistics (forms bar, stacked_bar, line, area,
-duration_curve, heatmap), attribute (a raw component attribute the
-statistics engine does not cover, one network), sankey, cost_treemap,
-capacity_map and conversion_graph, the last four each drawing their own
-single form.
+form; this catalog is that compatibility table, one block per source with
+its forms, then the limits every chart keeps:
 
-A statistics chart's query is the statistics source's query_schema, as
-`list_chart_sources` returns it: the metric and its options. Nothing else
+$catalog
+
+A statistics chart's query is the statistics source's query, as the
+`create_chart` schema types it: the metric and its options. Nothing else
 shapes the chart: there is no x, y, colour or stacked option; the one layout choice is facet, below. The encoding
 is a deterministic rule on the frame the query returns. x is the time column (snapshot or step) when the frame has one,
 else the first groupby column, else a structural level (network, period,
@@ -32,9 +29,9 @@ the metric is prices; any other metric refuses an explicit value.
 A frame with more dimensions than that is refused, and the refusal names what
 to drop or filter: shorten groupby, or filter a dimension down to one value
 (carrier, bus_carrier, at_port, components). Bus-level dimensions
-can only be reduced through groupby, since there is no bus filter. More than 24 series is refused
-the same way: filter to fewer. For an intensive metric (capacity_factor,
-market_value, prices) that is refused because it spans several components,
+can only be reduced through groupby, since there is no bus filter. Too many series is refused
+the same way: filter to fewer. For a metric that cannot be summed across
+components and is refused because it spans several of them,
 filter components down to one or set groupby to false. The word
 component is not a valid groupby value, so never add it there. Nothing derives groupby for
 you: set it deliberately, and read lint (x, series, series_count, points,
@@ -46,14 +43,9 @@ bus_carrier; there is no sector grouper.
 Facets. Pass facet to `create_chart` to split a statistics chart into small
 multiples, one panel per value of a dimension, each with x and series chosen
 as usual. Facet by network to compare scenarios over time and carrier, or
-by a groupby column. Only bar, stacked_bar, line, area and duration_curve
-facet. At most 9 panels. Read the lint's panels and its note to confirm the
-split. A refusal for more than two dimensions is fixed by a facet on one of
-them.
-
-Prefer a form that fits: stacked_bar for a mix, bar for a comparison, line or
-area over time, duration_curve (each series sorted descending over the share
-of snapshots) and heatmap (time on x, one row per series value).
+by a groupby column; the catalog flags the forms that facet and caps the
+panels. Read the lint's panels and its note to confirm the split. A refusal
+for more than two dimensions is fixed by a facet on one of them.
 
 Paste the result's directive as the finding's chart line, as is. The
 directive is the full definition (source, form, networks, query). To change

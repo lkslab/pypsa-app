@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event"
 import { render, screen, waitFor } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { fixture } from "@/features/charts/compilers/test-fixtures"
 import type { ChartRenderResponse } from "@/lib/api/client"
 import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { newReportEditor } from "./doc/editor"
@@ -14,7 +15,6 @@ import { newReportEditor } from "./doc/editor"
 const setOption = vi.fn()
 const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
 vi.mock("echarts", () => ({ init, registerMap: vi.fn() }))
-vi.mock("echarts/theme/dark", () => ({}))
 
 afterEach(() => vi.clearAllMocks())
 
@@ -23,12 +23,10 @@ const NET = "results/networks/base.record"
 const DIRECTIVE = `::chart{source="statistics" form="bar" networks='["${NET}"]' query='{"metric":"installed_capacity"}' title="Mine"}`
 
 const RENDERED: ChartRenderResponse = {
-  definition: { source: "statistics", form: "bar", query: { metric: "installed_capacity" }, networks: [NET] },
+  ...fixture("statistics.bar"),
   directive: DIRECTIVE,
-  lint: { facet: null, notes: [], panels: 1, points: 1, series: null, series_count: 1, unit: null, x: null },
   networks: [{ id: NET, name: "Base case" }],
   title: "Capacity",
-  spec: { source: "statistics", form: "bar", height: 300, option: { series: [{ type: "bar", name: "Gas", data: [1] }] } },
 }
 
 function mount(markdown: string) {
@@ -49,10 +47,7 @@ describe("ChartNodeView", () => {
       method: "POST",
       body: {
         project_id: PROJECT,
-        source: "statistics",
-        form: "bar",
-        query: { metric: "installed_capacity" },
-        networks: [NET],
+        definition: { source: "statistics", form: "bar", query: { metric: "installed_capacity" }, networks: [NET] },
       },
     })
     // The lone node is selected, so its frame fields are inputs.
@@ -69,7 +64,7 @@ describe("ChartNodeView", () => {
     await waitFor(() => expect(setOption).toHaveBeenCalled())
     expect(http.requests.find((r) => r.path === "/api/v1/charts/render")).toMatchObject({
       method: "POST",
-      body: { facet: "network" },
+      body: { definition: { facet: "network" } },
     })
   })
 
@@ -85,7 +80,7 @@ describe("ChartNodeView", () => {
   it("says what is missing from an incomplete definition and does not post", () => {
     const http = stubFetch()
 
-    mount(`::chart{source="statistics" networks="not json"}`)
+    mount(`::chart{source="statistics" form="bar" networks="not json"}`)
 
     expect(screen.getByText(/definition is incomplete: networks is not valid JSON/)).toBeInTheDocument()
     expect(http.requests.some((r) => r.path === "/api/v1/charts/render")).toBe(false)
@@ -95,6 +90,12 @@ describe("ChartNodeView", () => {
     stubFetch()
     mount(`::chart{networks='["a"]'}`)
     expect(screen.getByText(/definition is incomplete: no source/)).toBeInTheDocument()
+  })
+
+  it("flags a node written without a form", () => {
+    stubFetch()
+    mount(`::chart{source="sankey" networks='["a"]'}`)
+    expect(screen.getByText(/definition is incomplete: no form/)).toBeInTheDocument()
   })
 
   it("shows unknown attrs in the edit popover and writes them back on save", async () => {

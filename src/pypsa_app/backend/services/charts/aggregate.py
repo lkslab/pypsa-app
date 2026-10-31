@@ -48,7 +48,7 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
 
     Several periods or scenarios are refused, and an empty result unless `allow_empty`.
     """
-    (network_id,) = network_ids  # the registry already refuses several
+    (network_id,) = network_ids  # parse_definition already refuses several
     (record,) = records
     query = StatisticsQuery(
         metric=metric,

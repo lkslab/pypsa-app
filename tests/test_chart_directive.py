@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from pypsa_app.backend.schemas.charts import ChartDefinition
-from pypsa_app.backend.services.charts.definition import parse_definition
+from pypsa_app.backend.schemas.charts import CHART_VARIANTS, StatisticsChart
+from pypsa_app.backend.services.charts.definition import parse_definition, source_of
 from pypsa_app.backend.services.charts.directive import (
     chart_directive,
     directive_networks,
@@ -13,14 +13,14 @@ from pypsa_app.backend.services.charts.directive import (
 )
 
 
-def _definition(**overrides: object) -> ChartDefinition:
+def _definition(**overrides: object) -> StatisticsChart:
     base = {
         "source": "statistics",
         "form": "bar",
         "query": {"metric": "optimal_capacity", "groupby": ["carrier"]},
         "networks": ["results/a.record"],
     }
-    return ChartDefinition(**{**base, **overrides})
+    return StatisticsChart.model_validate({**base, **overrides})
 
 
 def test_the_canonical_line() -> None:
@@ -30,17 +30,45 @@ def test_the_canonical_line() -> None:
     )
 
 
-def test_a_special_omits_the_form_and_an_empty_query() -> None:
-    definition = parse_definition("sankey", None, {}, ["a.record"])
+def test_a_special_writes_its_form_and_omits_an_empty_query() -> None:
+    definition = parse_definition({"source": "sankey", "networks": ["a.record"]})
 
     assert chart_directive(definition) == (
-        '::chart{source="sankey" networks=\'["a.record"]\'}'
+        '::chart{source="sankey" form="sankey" networks=\'["a.record"]\'}'
     )
+
+
+@pytest.mark.parametrize("variant", CHART_VARIANTS, ids=source_of)
+def test_every_variant_writes_its_form(variant: type) -> None:
+    source = source_of(variant)
+    query = {
+        "statistics": {"metric": "prices"},
+        "attribute": {"component": "Link", "attribute": "p0"},
+    }.get(source, {})
+    definition = parse_definition(
+        {"source": source, "query": query, "networks": ["a.record"]}
+    )
+
+    [parsed] = parse_chart_directives(chart_directive(definition))
+
+    assert parsed.attrs["source"] == source
+    assert parsed.attrs["form"] == definition.form
+    assert list(parsed.attrs)[:3] == ["source", "form", "networks"]
+
+
+def test_the_query_carries_only_what_was_set() -> None:
+    definition = parse_definition(
+        {"source": "sankey", "query": {"threshold": 0.05}, "networks": ["a.record"]}
+    )
+
+    [parsed] = parse_chart_directives(chart_directive(definition))
+
+    assert parsed.attrs["query"] == '{"threshold":0.05}'
 
 
 def test_frame_attrs_follow_in_order() -> None:
     line = chart_directive(
-        _definition(query={}),
+        _definition(),
         {"width": "half", "credit": "me", "title": "T", "caption": "C"},
     )
 

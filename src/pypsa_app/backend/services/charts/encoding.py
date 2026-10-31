@@ -1,25 +1,38 @@
-"""Which frame column goes where: the one rule behind every generic chart."""
+"""Which frame column goes where: the one rule behind every generic chart, and
+the frame as the table payload.
+"""
 
 from __future__ import annotations
 
+import math
+import numbers
 from typing import TYPE_CHECKING
 
 import pandas as pd
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.charts import Encoding
+from pypsa_app.backend.schemas.charts import Encoding, TableData
+from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from recordstats import METRICS
 
 if TYPE_CHECKING:
     from recordstats import StatisticsFrame, StatisticsQuery
 
-__all__ = ["MAX_SERIES", "assign_encoding"]
+__all__ = [
+    "MAX_SERIES",
+    "TIME_COLUMNS",
+    "VALUE",
+    "assign_encoding",
+    "table_data",
+    "zero_noise",
+]
 
 MAX_SERIES = 24
 
 TIME_COLUMNS = ("snapshot", "step")
 _STRUCTURAL = ("network", "period", "scenario")
 VALUE = "value"
+_NOISE_RELATIVE = 1e-9
 
 
 def assign_encoding(
@@ -30,7 +43,8 @@ def assign_encoding(
 
     Single-valued categorical and structural columns are dropped, then x is the
     time column or the first candidate and the series the next. A `facet`
-    column is set aside first, so the rule applies per panel.
+    column is set aside first, so the rule applies per panel; it must be a
+    dimension of the frame and hold at most `MAX_PANELS` values.
     """
     data = frame.frame
     if data.empty:
@@ -53,6 +67,14 @@ def assign_encoding(
             f"dimensions: {', '.join(columns)}; {hint}"
         )
         raise UnprocessableError(msg)
+    if facet is not None:
+        panels = data[facet].nunique()
+        if panels > MAX_PANELS:
+            msg = (
+                f"{panels} panels on {facet!r} exceed the {MAX_PANELS} a chart "
+                f"draws; filter {facet} to fewer values"
+            )
+            raise UnprocessableError(msg)
     columns = [c for c in columns if c != facet]
     time = [c for c in columns if c in TIME_COLUMNS]
     structural = [c for c in columns if c in _STRUCTURAL]
@@ -118,3 +140,45 @@ def _collapse_component(data: pd.DataFrame, query: StatisticsQuery) -> pd.DataFr
     return data.groupby(keys, sort=False, as_index=False, observed=True)[VALUE].sum(
         min_count=1
     )
+
+
+def zero_noise(frame: pd.DataFrame) -> pd.DataFrame:
+    """`frame` with values at float-noise level snapped to exactly 0.
+
+    Noise is below `_NOISE_RELATIVE` of the largest magnitude, or below that
+    absolute amount when every value is tiny, so a constant attribute that sums
+    to rounding error plots as a flat zero line. Noise differs in its last bits
+    across platforms, so a payload that kept it would too.
+    """
+    if frame.empty or VALUE not in frame:
+        return frame
+    values = pd.to_numeric(frame[VALUE], errors="coerce")
+    peak = values.abs().max()
+    if pd.isna(peak):
+        return frame
+    floor = max(peak * _NOISE_RELATIVE, _NOISE_RELATIVE)
+    out = frame.copy()
+    out[VALUE] = values.mask(values.abs() < floor, 0.0).where(values.notna())
+    return out
+
+
+def table_data(frame: pd.DataFrame, enc: Encoding) -> TableData:
+    """`frame` in its own row order as the table payload, with `enc`.
+
+    Timestamps become ISO strings, missing and non-finite numbers `None`,
+    anything else its string.
+    """
+    rows = [[_cell(v) for v in raw] for raw in frame.itertuples(index=False, name=None)]
+    return TableData(columns=[str(c) for c in frame.columns], rows=rows, encoding=enc)
+
+
+def _cell(value: object) -> str | float | None:
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return None
+    if isinstance(value, pd.Timestamp):
+        return str(value.isoformat())
+    if pd.isna(value):
+        return None
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
+        return float(value) if math.isfinite(value) else None
+    return str(value)
