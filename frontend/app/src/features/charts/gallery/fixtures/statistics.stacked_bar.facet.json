@@ -1,0 +1,131 @@
+{
+ "carriers": {
+  "AC": {
+   "color": "orange",
+   "nice_name": null
+  },
+  "DC": {
+   "color": "purple",
+   "nice_name": null
+  },
+  "gas": {
+   "color": "red",
+   "nice_name": null
+  },
+  "wind": {
+   "color": "blue",
+   "nice_name": null
+  }
+ },
+ "data": {
+  "columns": [
+   "network",
+   "carrier",
+   "value"
+  ],
+  "encoding": {
+   "facet": "network",
+   "series": null,
+   "time": false,
+   "x": "carrier"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "network-a",
+    "gas",
+    982.0344827
+   ],
+   [
+    "network-a",
+    "wind",
+    7292.134056
+   ],
+   [
+    "network-a",
+    "AC",
+    5613.829314
+   ],
+   [
+    "network-a",
+    "DC",
+    4003.901101
+   ],
+   [
+    "network-b",
+    "gas",
+    1018.433316
+   ],
+   [
+    "network-b",
+    "wind",
+    9223.555278
+   ],
+   [
+    "network-b",
+    "AC",
+    6787.384581
+   ],
+   [
+    "network-b",
+    "DC",
+    4932.985384
+   ]
+  ]
+ },
+ "definition": {
+  "facet": "network",
+  "form": "stacked_bar",
+  "networks": [
+   "network-a",
+   "network-b"
+  ],
+  "query": {
+   "cost_types": null,
+   "direction": null,
+   "drop_zero": true,
+   "filters": {
+    "at_port": null,
+    "bus_carrier": null,
+    "carrier": null,
+    "components": null
+   },
+   "groupby": [
+    "carrier"
+   ],
+   "groupby_time": null,
+   "metric": "optimal_capacity",
+   "step": null,
+   "storage": false,
+   "weighting": "load",
+   "window": null
+  },
+  "source": "statistics"
+ },
+ "directive": "::chart{source=\"statistics\" form=\"stacked_bar\" networks='[\"network-a\",\"network-b\"]' query='{\"metric\":\"optimal_capacity\",\"groupby\":[\"carrier\"]}' facet=\"network\"}",
+ "lint": {
+  "facet": "network",
+  "notes": [
+   "2 panels by network (at most 9); each panel: x=carrier, series=None"
+  ],
+  "panels": 2,
+  "points": 8,
+  "series": null,
+  "series_count": 1,
+  "unit": "MW",
+  "x": "carrier"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  },
+  {
+   "id": "network-b",
+   "name": "Network B"
+  }
+ ],
+ "notes": [],
+ "title": "Optimal capacity by network",
+ "unit": "MW"
+}

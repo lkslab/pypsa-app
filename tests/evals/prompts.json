@@ -5,42 +5,42 @@
       "prompt": "Chart the optimal capacity of the project's network by carrier as a bar chart.",
       "expected_source": "statistics",
       "expected_form": "bar",
-      "expected_series_type": "bar"
+      "expected_data_kind": "table"
     },
     {
       "name": "dispatch_area",
       "prompt": "Show the network's energy balance over time as a stacked area chart.",
       "expected_source": "statistics",
       "expected_form": "area",
-      "expected_series_type": "line"
+      "expected_data_kind": "table"
     },
     {
       "name": "load_duration",
       "prompt": "Plot a duration curve of the network's electricity load.",
       "expected_source": "statistics",
       "expected_form": "duration_curve",
-      "expected_series_type": "line"
+      "expected_data_kind": "table"
     },
     {
       "name": "heatmap",
       "prompt": "Create a heatmap of the network's hourly electricity demand.",
       "expected_source": "statistics",
       "expected_form": "heatmap",
-      "expected_series_type": "heatmap"
+      "expected_data_kind": "table"
     },
     {
       "name": "cost_treemap",
       "prompt": "Show how the network's system cost splits up, as a treemap.",
       "expected_source": "cost_treemap",
       "expected_form": "any",
-      "expected_series_type": "treemap"
+      "expected_data_kind": "tree"
     },
     {
       "name": "vague",
       "prompt": "Show me something about our energy system.",
       "expected_source": "any",
       "expected_form": "any",
-      "expected_series_type": "any"
+      "expected_data_kind": "any"
     }
   ]
 }

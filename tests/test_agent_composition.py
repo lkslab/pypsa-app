@@ -60,7 +60,9 @@ from tests.helpers.agent import (
 from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.knowledge import fixture_knowledge, fixture_policy
 
-CHARTS_TEXT = Template(TREE.family("charts")).substitute(presets=presets_prose())
+CHARTS_TEXT = Template(TREE.family("charts")).substitute(
+    catalog=charts_tools.catalog(), presets=presets_prose()
+)
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
 STUDY_TOOLS = {
@@ -79,7 +81,6 @@ ALWAYS_ON_TOOLS = {
     "list_networks",
     "list_topics",
     "get_policy_coverage",
-    "list_chart_sources",
     "create_chart",
 }
 
@@ -218,7 +219,8 @@ def _on_deps(family: str, project: ProjectDirInfo) -> TurnDeps:
     )
 
 
-@pytest.mark.parametrize("family", sorted(_FAMILY_FILES))
+# The charts family renders its catalog into its text; its own tests hold it.
+@pytest.mark.parametrize("family", sorted(set(_FAMILY_FILES) - {"charts"}))
 def test_family_instructions_return_the_file_text_while_the_gate_holds(
     family: str, project: ProjectDirInfo
 ) -> None:
@@ -436,7 +438,6 @@ async def test_registered_tool_names_are_pinned(
         "save_report",
         # charts
         "create_chart",
-        "list_chart_sources",
         # networks
         "list_networks",
         # knowledge
@@ -672,7 +673,7 @@ async def test_results_tools_wait_for_post_oracle_under_the_study(
 
     shown = stage == "post-oracle"
     assert ("close_study" in names) is shown
-    assert {"list_chart_sources", "create_chart"} <= names
+    assert "create_chart" in names
 
 
 @pytest.mark.parametrize("stage", STAGES)
@@ -767,7 +768,6 @@ EXEC_FREE_TOOLS = {
     "read_report",
     "save_report",
     "edit_report",
-    "list_chart_sources",
     "create_chart",
     "list_networks",
     LOAD_TOOL_NAME,

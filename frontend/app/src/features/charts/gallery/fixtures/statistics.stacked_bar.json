@@ -1,0 +1,104 @@
+{
+ "carriers": {
+  "AC": {
+   "color": null,
+   "nice_name": null
+  },
+  "battery": {
+   "color": null,
+   "nice_name": null
+  },
+  "gas": {
+   "color": null,
+   "nice_name": null
+  },
+  "wind": {
+   "color": null,
+   "nice_name": null
+  }
+ },
+ "data": {
+  "columns": [
+   "carrier",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": null,
+   "time": false,
+   "x": "carrier"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "gas",
+    576.4789112
+   ],
+   [
+    "wind",
+    5971.321147
+   ],
+   [
+    "AC",
+    7535.470674
+   ],
+   [
+    "battery",
+    3334.893853
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "form": "stacked_bar",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "cost_types": null,
+   "direction": null,
+   "drop_zero": true,
+   "filters": {
+    "at_port": null,
+    "bus_carrier": null,
+    "carrier": null,
+    "components": null
+   },
+   "groupby": [
+    "bus_carrier",
+    "carrier"
+   ],
+   "groupby_time": null,
+   "metric": "optimal_capacity",
+   "step": null,
+   "storage": false,
+   "weighting": "load",
+   "window": null
+  },
+  "source": "statistics"
+ },
+ "directive": "::chart{source=\"statistics\" form=\"stacked_bar\" networks='[\"network-a\"]' query='{\"metric\":\"optimal_capacity\",\"groupby\":[\"bus_carrier\",\"carrier\"]}'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "bus_carrier: AC"
+  ],
+  "panels": 1,
+  "points": 4,
+  "series": null,
+  "series_count": 1,
+  "unit": "MW",
+  "x": "carrier"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [
+  "bus_carrier: AC"
+ ],
+ "title": "Optimal capacity",
+ "unit": "MW"
+}

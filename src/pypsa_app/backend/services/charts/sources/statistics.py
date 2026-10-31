@@ -1,21 +1,21 @@
-"""The `statistics` source: any statistics query, drawn as one of six forms."""
+"""The `statistics` source: any statistics query, as a table in one of six forms."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, cast
+import dataclasses
+from typing import TYPE_CHECKING, Final
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.charts import ChartSpec, Encoding
+from pypsa_app.backend.schemas.charts import ChartPayload, Encoding, StatisticsChart
 from pypsa_app.backend.services.charts.carriers import carrier_styles
-from pypsa_app.backend.services.charts.compilers.bars import bars
-from pypsa_app.backend.services.charts.compilers.duration import duration
-from pypsa_app.backend.services.charts.compilers.facets import facet_panels
-from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
-from pypsa_app.backend.services.charts.compilers.lines import lines
-from pypsa_app.backend.services.charts.definition import FORMS
-from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, assign_encoding
+from pypsa_app.backend.services.charts.encoding import (
+    TIME_COLUMNS,
+    VALUE,
+    assign_encoding,
+    table_data,
+    zero_noise,
+)
 from pypsa_app.backend.services.charts.limits import require_within_row_limit
-from pypsa_app.backend.services.charts.spec import chart_data
 from recordstats import (
     STATIC_METRICS,
     StatisticsFrame,
@@ -29,11 +29,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import pandas as pd
-    from pydantic import BaseModel
-
-    from pypsa_app.backend.services.charts.compilers.axes import Drawn
 
 NO_TIME_AXIS = 'needs a time axis: set groupby_time="none" or a step'
+TOTAL = "total"
 
 
 def compute_encoded(
@@ -47,12 +45,17 @@ def compute_encoded(
     """Run the statistics query `params` names and encode its frame.
 
     `require_time` refuses a frame with no time column before encoding; `facet`
-    names the column to split into panels.
+    names the column to split into panels. Float noise is snapped to 0 and,
+    under `drop_zero`, dropped with the exact zeros.
     """
     query = StatisticsQuery(
         networks=list(network_ids), **params.model_dump(exclude_unset=True)
     )
     result = compute_statistics(query, records)
+    snapped = zero_noise(result.frame)
+    if query.drop_zero:
+        snapped = snapped[snapped[VALUE] != 0].reset_index(drop=True)
+    result = dataclasses.replace(result, frame=snapped)
     require_within_row_limit(len(result.frame))
     if require_time and not set(TIME_COLUMNS) & set(result.frame.columns):
         raise UnprocessableError(NO_TIME_AXIS)
@@ -60,49 +63,35 @@ def compute_encoded(
     return result, frame, enc, notes
 
 
-def _draw(
-    form: str,
-    frame: pd.DataFrame,
-    enc: Encoding,
-    unit: str | None,
-    order: Sequence[str],
-) -> Drawn:
-    if enc.facet is not None:
-        return facet_panels(
-            frame, enc, unit, form, order=order if enc.facet == "network" else None
-        )
-    if form in ("bar", "stacked_bar"):
-        return bars(frame, enc, unit, stacked=form == "stacked_bar")
-    if form in ("line", "area"):
-        return lines(frame, enc, unit, area=form == "area")
-    if form == "duration_curve":
-        return duration(frame, enc, unit)
-    return heatmap(frame, enc, unit)
+def _require_sortable_series(frame: pd.DataFrame, enc: Encoding) -> None:
+    """A duration curve sorts each series by value, so one with no value at all
+    is refused by name.
+    """
+    groups = (
+        [(TOTAL, frame)]
+        if enc.series is None
+        else [(str(k), part) for k, part in frame.groupby(enc.series, sort=False)]
+    )
+    for name, part in groups:
+        if not part[VALUE].notna().any():
+            msg = f"series {name!r} has no values to sort"
+            raise UnprocessableError(msg)
 
 
 class StatisticsSource:
-    """Statistics query, encoded by `assign_encoding`, drawn by one compiler."""
+    """Statistics query, encoded by `assign_encoding`, returned as a table."""
 
     name: Final = "statistics"
-    description = (
-        "Any statistic. Dimensions map to axes by one rule: time (or the first "
-        "groupby column) on x, the next dimension as series; more than two is "
-        "refused."
-    )
-    query_model = StatisticsParams
 
     def render(
         self,
-        form: str,
-        query: BaseModel,
+        definition: StatisticsChart,
         records: Sequence[Path],
         network_ids: Sequence[str],
-        *,
-        facet: str | None = None,
-    ) -> ChartSpec:
-        """Compute the statistic, encode its frame and draw it as `form`."""
-        params = cast("StatisticsParams", query)  # parse_definition validated it
-        needs_time = FORMS["statistics"][form].needs_time
+    ) -> ChartPayload:
+        """Compute the statistic, encode its frame and return it as the table."""
+        params, form, facet = definition.query, definition.form, definition.facet
+        needs_time = StatisticsChart.FORMS[form].needs_time
         if needs_time and params.metric in STATIC_METRICS:
             msg = (
                 f"{params.metric} has no time axis; "
@@ -112,23 +101,19 @@ class StatisticsSource:
         result, frame, enc, notes = compute_encoded(
             params, records, network_ids, require_time=needs_time, facet=facet
         )
-        drawn = _draw(form, frame, enc, result.unit, network_ids)
+        if form == "duration_curve":
+            _require_sortable_series(frame, enc)
         used = {
             str(v)
             for dim in (enc.x, enc.series, enc.facet)
             if dim == "carrier"
             for v in frame[dim].unique()
         }
-        return ChartSpec(
-            source=self.name,
-            form=form,
-            option=drawn.option,
-            height=drawn.height,
+        return ChartPayload(
+            data=table_data(frame, enc),
             unit=result.unit,
-            carriers=carrier_styles(records, used),
             notes=notes,
-            encoding=enc,
-            data=chart_data(frame),
+            carriers=carrier_styles(records, used),
         )
 
 

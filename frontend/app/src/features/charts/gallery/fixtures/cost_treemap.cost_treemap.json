@@ -1,0 +1,89 @@
+{
+ "carriers": {
+  "AC": {
+   "color": null,
+   "nice_name": null
+  },
+  "battery": {
+   "color": null,
+   "nice_name": null
+  },
+  "gas": {
+   "color": null,
+   "nice_name": null
+  },
+  "wind": {
+   "color": null,
+   "nice_name": null
+  }
+ },
+ "data": {
+  "kind": "tree",
+  "root": {
+   "children": [
+    {
+     "children": [
+      {
+       "children": [],
+       "dimension": "carrier",
+       "name": "gas",
+       "value": 73921.45376
+      },
+      {
+       "children": [],
+       "dimension": "carrier",
+       "name": "wind",
+       "value": 14099848.69
+      },
+      {
+       "children": [],
+       "dimension": "carrier",
+       "name": "AC",
+       "value": 673.7122771
+      },
+      {
+       "children": [],
+       "dimension": "carrier",
+       "name": "battery",
+       "value": 2120386.427
+      }
+     ],
+     "dimension": "bus_carrier",
+     "name": "AC",
+     "value": null
+    }
+   ],
+   "dimension": "total",
+   "name": "system_cost",
+   "value": null
+  }
+ },
+ "definition": {
+  "form": "cost_treemap",
+  "networks": [
+   "network-a"
+  ],
+  "query": {},
+  "source": "cost_treemap"
+ },
+ "directive": "::chart{source=\"cost_treemap\" form=\"cost_treemap\" networks='[\"network-a\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 4,
+  "series": null,
+  "series_count": 4,
+  "unit": "currency",
+  "x": null
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [],
+ "title": "Cost treemap",
+ "unit": "currency"
+}

@@ -748,30 +748,11 @@ export interface paths {
          * @description Draw a chart definition fresh from the networks' current records.
          *
          *     404 for an unknown project, one the caller may not view, or a network path
-         *     that is no record in it (naming the path); 422 for an unknown source or
-         *     form, an invalid query or too many networks.
+         *     that is no record in it (naming the path); 422 for a definition the union
+         *     refuses (unknown source or form, invalid query, too many networks) or a
+         *     facet the form does not draw.
          */
         post: operations["render_chart_route_api_v1_charts_render_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/charts/sources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Chart Sources
-         * @description Every chart source with its forms and query schema.
-         */
-        get: operations["get_chart_sources_api_v1_charts_sources_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2121,6 +2102,53 @@ export interface components {
             name?: string | null;
         };
         /**
+         * AttributeChart
+         * @description A component attribute of one network, over its members or over time.
+         */
+        AttributeChart: {
+            /**
+             * Form
+             * @default bar
+             * @enum {string}
+             */
+            form: "bar" | "line" | "heatmap";
+            /** Networks */
+            networks: string[];
+            query: components["schemas"]["AttributeQuery"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "attribute";
+        };
+        /**
+         * AttributeQuery
+         * @description A component attribute, over members (bar) or time (line, heatmap).
+         */
+        AttributeQuery: {
+            /**
+             * Attribute
+             * @description A numeric attribute of the component: static, input or output.
+             */
+            attribute: string;
+            /**
+             * Component
+             * @description Component type, e.g. Generator, Link, Bus.
+             */
+            component: string;
+            /**
+             * Limit
+             * @description Top members kept, by absolute value.
+             * @default 30
+             */
+            limit: number;
+            /**
+             * Step
+             * @description Time bucket for the line and heatmap forms; omitted picks one from the horizon.
+             */
+            step?: ("M" | "W" | "D" | "snapshot") | null;
+        };
+        /**
          * AuthCapabilities
          * @description What the auth system offers, so the client knows which screens to show.
          */
@@ -2203,6 +2231,54 @@ export interface components {
             path: string;
         };
         /**
+         * CapacityMapChart
+         * @description The capacity of one network as pies on a map.
+         */
+        CapacityMapChart: {
+            /**
+             * Form
+             * @default capacity_map
+             * @constant
+             */
+            form: "capacity_map";
+            /** Networks */
+            networks: string[];
+            /**
+             * @default {
+             *       "metric": "optimal_capacity"
+             *     }
+             */
+            query: components["schemas"]["CapacityMapQuery"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "capacity_map";
+        };
+        /**
+         * CapacityMapQuery
+         * @description Which capacity to draw, and for which carriers.
+         */
+        CapacityMapQuery: {
+            /**
+             * Bus Carrier
+             * @description The bus carrier whose buses get pies; unset picks AC, else the first bus carrier.
+             */
+            bus_carrier?: string | null;
+            /**
+             * Carrier
+             * @description Keep only these carriers; unset keeps all.
+             */
+            carrier?: string[] | null;
+            /**
+             * Metric
+             * @description optimal_capacity needs a solved network.
+             * @default optimal_capacity
+             * @enum {string}
+             */
+            metric: "optimal_capacity" | "installed_capacity";
+        };
+        /**
          * CarrierStyle
          * @description A record carrier's own `color` and `nice_name`, theme-free.
          */
@@ -2243,53 +2319,8 @@ export interface components {
             /** Status */
             status: string;
         };
-        /**
-         * ChartData
-         * @description The tidy frame a source drew: column names and row-major cells.
-         */
-        ChartData: {
-            /** Columns */
-            columns: string[];
-            /** Rows */
-            rows: (string | number | null)[][];
-        };
-        /**
-         * ChartDefinition
-         * @description A chart as data: the source, its form, the source's query and the networks.
-         */
-        ChartDefinition: {
-            /** Facet */
-            facet?: string | null;
-            /** Form */
-            form: string;
-            /** Networks */
-            networks: string[];
-            /** Query */
-            query: {
-                [key: string]: unknown;
-            };
-            /**
-             * Source
-             * @enum {string}
-             */
-            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph";
-        };
-        /**
-         * ChartFormInfo
-         * @description One form of a source, as the listing endpoint describes it.
-         */
-        ChartFormInfo: {
-            /** Description */
-            description: string;
-            /** Facets */
-            facets: boolean;
-            /** Max Networks */
-            max_networks: number;
-            /** Name */
-            name: string;
-            /** Needs Time */
-            needs_time: boolean;
-        };
+        ChartData: components["schemas"]["TableData"] | components["schemas"]["SankeyData"] | components["schemas"]["TreeData"] | components["schemas"]["GraphData"] | components["schemas"]["GeoData"];
+        ChartDefinition: components["schemas"]["StatisticsChart"] | components["schemas"]["AttributeChart"] | components["schemas"]["SankeyChart"] | components["schemas"]["CostTreemapChart"] | components["schemas"]["CapacityMapChart"] | components["schemas"]["ConversionGraphChart"];
         /**
          * ChartLint
          * @description What a generic chart would draw, so the agent can check before citing it.
@@ -2344,92 +2375,38 @@ export interface components {
             type: "chart";
         };
         /**
-         * ChartRenderRequest
-         * @description A chart to draw: `{source, form, query, networks, facet}` plus the project.
-         *
-         *     `form` and `query` are validated by the service, which knows the source.
+         * ChartRenderBody
+         * @description A chart to draw: the definition plus the project whose networks it names.
          */
-        ChartRenderRequest: {
-            /** Facet */
-            facet?: string | null;
-            /** Form */
-            form?: string | null;
-            /** Networks */
-            networks: string[];
+        ChartRenderBody: {
+            definition: components["schemas"]["ChartDefinition"];
             /**
              * Project Id
              * Format: uuid
              */
             project_id: string;
-            /** Query */
-            query?: {
-                [key: string]: unknown;
-            };
-            /** Source */
-            source: string;
         };
         /**
          * ChartRenderResponse
-         * @description A rendered chart: the canonical definition, its spec and the directive.
+         * @description A rendered chart: the canonical definition, the payload flattened in,
+         *     the networks' names, the title, the directive and the lint.
          */
         ChartRenderResponse: {
+            /** Carriers */
+            carriers?: {
+                [key: string]: components["schemas"]["CarrierStyle"];
+            };
+            data: components["schemas"]["ChartData"];
             definition: components["schemas"]["ChartDefinition"];
             /** Directive */
             directive: string;
             lint: components["schemas"]["ChartLint"];
             /** Networks */
             networks: components["schemas"]["ChartNetwork"][];
-            spec: components["schemas"]["ChartSpec"];
-            /** Title */
-            title: string;
-        };
-        /**
-         * ChartSourceInfo
-         * @description A source with its forms and its query's JSON schema.
-         */
-        ChartSourceInfo: {
-            /** Description */
-            description: string;
-            /** Forms */
-            forms: components["schemas"]["ChartFormInfo"][];
-            /** Name */
-            name: string;
-            /** Query Schema */
-            query_schema: {
-                [key: string]: unknown;
-            };
-        };
-        /**
-         * ChartSpec
-         * @description One rendered chart whose `option` is theme-neutral: series and data items
-         *     carry `colorKey` and a raw `name` for the client to resolve.
-         */
-        ChartSpec: {
-            /** Carriers */
-            carriers?: {
-                [key: string]: components["schemas"]["CarrierStyle"];
-            };
-            data?: components["schemas"]["ChartData"] | null;
-            encoding?: components["schemas"]["Encoding"] | null;
-            /** Form */
-            form: string;
-            /**
-             * Height
-             * @default 360
-             */
-            height: number;
-            /** Maps */
-            maps?: {
-                [key: string]: unknown;
-            };
             /** Notes */
             notes?: string[];
-            /** Option */
-            option: {
-                [key: string]: unknown;
-            };
-            /** Source */
-            source: string;
+            /** Title */
+            title: string;
             /** Unit */
             unit?: string | null;
         };
@@ -2498,6 +2475,58 @@ export interface components {
             /** Deviations */
             deviations: components["schemas"]["ConfigDeviation"][];
         };
+        /**
+         * ConversionGraphChart
+         * @description The carrier topology of one network as a graph.
+         */
+        ConversionGraphChart: {
+            /**
+             * Form
+             * @default conversion_graph
+             * @constant
+             */
+            form: "conversion_graph";
+            /** Networks */
+            networks: string[];
+            /** @default {} */
+            query: components["schemas"]["ConversionGraphQuery"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "conversion_graph";
+        };
+        /**
+         * ConversionGraphQuery
+         * @description The graph takes no query fields.
+         */
+        ConversionGraphQuery: Record<string, never>;
+        /**
+         * CostTreemapChart
+         * @description The system cost of one network as a treemap.
+         */
+        CostTreemapChart: {
+            /**
+             * Form
+             * @default cost_treemap
+             * @constant
+             */
+            form: "cost_treemap";
+            /** Networks */
+            networks: string[];
+            /** @default {} */
+            query: components["schemas"]["CostTreemapQuery"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "cost_treemap";
+        };
+        /**
+         * CostTreemapQuery
+         * @description The treemap takes no query fields.
+         */
+        CostTreemapQuery: Record<string, never>;
         /** DimensionInfo */
         DimensionInfo: {
             /** Count */
@@ -2558,9 +2587,12 @@ export interface components {
         };
         /**
          * Encoding
-         * @description Which frame column sits on x, which splits series, and whether x is time.
+         * @description Which table column sits on x, which splits series, whether x is time, and
+         *     which column splits the chart into panels.
          */
         Encoding: {
+            /** Facet */
+            facet?: string | null;
             /** Series */
             series?: string | null;
             /**
@@ -2707,6 +2739,87 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /**
+         * GeoData
+         * @description Pies on a map; `basemap` names the client-side outline to draw under them.
+         */
+        GeoData: {
+            /** Basemap */
+            basemap: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "geo";
+            /** Pies */
+            pies: components["schemas"]["GeoPie"][];
+        };
+        /**
+         * GeoPie
+         * @description A pie at a bus's coordinates.
+         */
+        GeoPie: {
+            /** Bus */
+            bus: string;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Slices */
+            slices: components["schemas"]["PieSlice"][];
+        };
+        /**
+         * GraphData
+         * @description A laid-out graph: nodes with positions in layout units and its edges.
+         */
+        GraphData: {
+            /** Edges */
+            edges: components["schemas"]["GraphEdge"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "graph";
+            /** Nodes */
+            nodes: components["schemas"]["GraphNode"][];
+        };
+        /**
+         * GraphEdge
+         * @description A directed edge between two node names, coloured by the bus carrier.
+         */
+        GraphEdge: {
+            /** Bus Carrier */
+            bus_carrier: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
+        /**
+         * GraphNode
+         * @description A graph node at a layout position: `name` is the unique display name,
+         *     `id` the raw carrier it is coloured by.
+         */
+        GraphNode: {
+            /**
+             * Dimension
+             * @enum {string}
+             */
+            dimension: "carrier" | "bus_carrier";
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "bus" | "link" | "generator" | "storage";
+            /** Name */
+            name: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3048,6 +3161,16 @@ export interface components {
         PasswordResetRequest: {
             /** Password */
             password: string;
+        };
+        /**
+         * PieSlice
+         * @description One carrier's positive share of a pie.
+         */
+        PieSlice: {
+            /** Carrier */
+            carrier: string;
+            /** Value */
+            value: number;
         };
         /**
          * ProjectContentsResponse
@@ -3868,6 +3991,94 @@ export interface components {
             workflow: string;
         };
         /**
+         * SankeyChart
+         * @description The energy balance of one network as a sankey.
+         */
+        SankeyChart: {
+            /**
+             * Form
+             * @default sankey
+             * @constant
+             */
+            form: "sankey";
+            /** Networks */
+            networks: string[];
+            /**
+             * @default {
+             *       "threshold": 0.01
+             *     }
+             */
+            query: components["schemas"]["SankeyQuery"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "sankey";
+        };
+        /**
+         * SankeyData
+         * @description Nodes in first-seen edge order and links by descending value.
+         */
+        SankeyData: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "sankey";
+            /** Links */
+            links: components["schemas"]["SankeyLink"][];
+            /** Nodes */
+            nodes: components["schemas"]["SankeyNode"][];
+        };
+        /**
+         * SankeyLink
+         * @description A flow of `value` from `source` to `target`, coloured by `carrier`.
+         */
+        SankeyLink: {
+            /** Carrier */
+            carrier: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Value */
+            value: number;
+        };
+        /**
+         * SankeyNode
+         * @description A sankey node: its unique name and the dimension and id it is coloured by.
+         */
+        SankeyNode: {
+            /**
+             * Dimension
+             * @enum {string}
+             */
+            dimension: "carrier" | "bus_carrier";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * SankeyQuery
+         * @description Which part of the balance to draw.
+         */
+        SankeyQuery: {
+            /**
+             * Bus Carrier
+             * @description Focus: keep only the flows into or out of this bus carrier.
+             */
+            bus_carrier?: string | null;
+            /**
+             * Threshold
+             * @description Flows under this share of the total flow are left out.
+             * @default 0.01
+             */
+            threshold: number;
+            /** @description Restrict the balance to a snapshot range. */
+            window?: components["schemas"]["SnapshotWindow"] | null;
+        };
+        /**
          * SetupRequest
          * @description Body for the first-run admin bootstrap.
          */
@@ -3925,6 +4136,18 @@ export interface components {
             parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"])[];
         };
         /**
+         * SnapshotWindow
+         * @description A snapshot range to restrict a time metric to.
+         *
+         *     An app extension on top of pypsa's statistics, so it is not parity-gated.
+         */
+        SnapshotWindow: {
+            /** End */
+            end?: string | null;
+            /** Start */
+            start?: string | null;
+        };
+        /**
          * SourceEntry
          * @description One selectable map source, catalog metadata only, no values.
          */
@@ -3975,6 +4198,125 @@ export interface components {
             unit: string | null;
             /** Values */
             values: (number | null)[][];
+        };
+        /**
+         * StatisticsChart
+         * @description Any statistic, drawn as one of six cartesian forms over up to eight networks.
+         */
+        StatisticsChart: {
+            /**
+             * Facet
+             * @description Split into small multiples, one panel per value of `network` or a groupby column.
+             */
+            facet?: string | null;
+            /**
+             * Form
+             * @default bar
+             * @enum {string}
+             */
+            form: "bar" | "stacked_bar" | "line" | "area" | "duration_curve" | "heatmap";
+            /** Networks */
+            networks: string[];
+            query: components["schemas"]["StatisticsParams"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "statistics";
+        };
+        /**
+         * StatisticsFilters
+         * @description Which assets a statistic counts.
+         */
+        StatisticsFilters: {
+            /** At Port */
+            at_port?: number | number[] | "all" | null;
+            /** Bus Carrier */
+            bus_carrier?: string | string[] | null;
+            /** Carrier */
+            carrier?: string | string[] | null;
+            /** Components */
+            components?: string[] | null;
+        };
+        /**
+         * StatisticsParams
+         * @description A metric and its options, over whichever networks the caller names.
+         */
+        StatisticsParams: {
+            /**
+             * Cost Types
+             * @description opex and system_cost only: cost types to count.
+             */
+            cost_types?: ("marginal_cost" | "marginal_cost_quadratic" | "marginal_cost_storage" | "spill_cost" | "start_up_cost" | "shut_down_cost" | "stand_by_cost")[] | null;
+            /**
+             * Direction
+             * @description energy_balance: supply, withdrawal or both; revenue: input, output or both.
+             */
+            direction?: ("supply" | "withdrawal" | "both" | "input" | "output") | null;
+            /**
+             * Drop Zero
+             * @description Drop all-zero rows.
+             * @default true
+             */
+            drop_zero: boolean;
+            /** @description Which assets to count: carrier, bus_carrier, at_port, components. */
+            filters?: components["schemas"]["StatisticsFilters"];
+            /**
+             * Groupby
+             * @description Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Unset groups by the metric's default; false keeps every asset.
+             */
+            groupby?: string[] | false | null;
+            /**
+             * Groupby Time
+             * @description Time aggregation; "none" keeps one row per snapshot.
+             */
+            groupby_time?: ("sum" | "mean" | "none") | null;
+            /**
+             * Metric
+             * @description The statistic to compute.
+             * @enum {string}
+             */
+            metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
+            /**
+             * Step
+             * @description Time resolution of the result.
+             */
+            step?: ("M" | "W" | "D" | "snapshot") | null;
+            /**
+             * Storage
+             * @description Capacity metrics only: count storage units.
+             * @default false
+             */
+            storage: boolean;
+            /**
+             * Weighting
+             * @description prices only: weight by load or by time.
+             * @default load
+             * @enum {string}
+             */
+            weighting: "load" | "time";
+            /** @description Restrict a time metric to a snapshot range. */
+            window?: components["schemas"]["SnapshotWindow"] | null;
+        };
+        /**
+         * TableData
+         * @description A tidy table in frame order: columns, row-major cells and the encoding.
+         *
+         *     Timestamps are ISO strings, missing and non-finite numbers `null`. Nothing
+         *     is sorted or pivoted: the duration curve sorts and the heatmap pivots on
+         *     the client.
+         */
+        TableData: {
+            /** Columns */
+            columns: string[];
+            encoding: components["schemas"]["Encoding"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "table";
+            /** Rows */
+            rows: (string | number | null)[][];
         };
         /**
          * TaskListItem
@@ -4158,6 +4500,32 @@ export interface components {
             summary: string;
             /** Touched */
             touched: components["schemas"]["Resource"][];
+        };
+        /**
+         * TreeData
+         * @description A treemap as one root whose groups hold the valued leaves.
+         */
+        TreeData: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "tree";
+            root: components["schemas"]["TreeNode"];
+        };
+        /**
+         * TreeNode
+         * @description A treemap node: a leaf carries a signed `value`, a group its `children`.
+         */
+        TreeNode: {
+            /** Children */
+            children?: components["schemas"]["TreeNode"][];
+            /** Dimension */
+            dimension: string;
+            /** Name */
+            name: string;
+            /** Value */
+            value?: number | null;
         };
         /** TurnStartedResponse */
         TurnStartedResponse: {
@@ -5701,7 +6069,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ChartRenderRequest"];
+                "application/json": components["schemas"]["ChartRenderBody"];
             };
         };
         responses: {
@@ -5721,26 +6089,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_chart_sources_api_v1_charts_sources_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChartSourceInfo"][];
                 };
             };
         };

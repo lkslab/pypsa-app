@@ -7,12 +7,27 @@
  * Categorical slots 9-12 are overflow colours, not validated as a 12-set for
  * colour-blind contrast; prefer 8 series or fewer.
  */
-import type { ChartTheme } from "@/components/chart"
 import tokens from "./chart-tokens.json"
 
 export interface CarrierToken {
   niceName: string
   color: string
+}
+
+/** The theme's chrome and ramps, one block of `chart-tokens.json`. */
+export interface ChartTheme {
+  categorical: string[]
+  sequential: string[]
+  diverging: string[]
+  ink: string
+  muted: string
+  grid: string
+  axis: string
+  /** A map's land fill and its hairline border; the sea is the page ground. */
+  land: string
+  landBorder: string
+  /** The card ground a treemap's level bands and gaps take, so they sit on the page instead of glaring white. */
+  surface: string
 }
 
 export const CARRIER_TOKENS: Record<string, CarrierToken> = tokens.carriers

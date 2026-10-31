@@ -1,10 +1,13 @@
-"""The most rows a chart's statistics result may have before it must be narrowed."""
+"""The most rows a chart's statistics result may have before it must be narrowed,
+and the most panels a facet may draw.
+"""
 
 from __future__ import annotations
 
 from pypsa_app.backend.errors import UnprocessableError
 
 MAX_ROWS = 100_000
+MAX_PANELS = 9
 
 
 def require_within_row_limit(rows: int) -> None:

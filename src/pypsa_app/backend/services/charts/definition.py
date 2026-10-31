@@ -1,196 +1,63 @@
-"""A chart definition: which source draws which form of what query on which networks.
+"""A chart definition: the one validation point for a `ChartDefinition`.
 
-`FORMS` is the compatibility table, the one place that says which forms a
-source draws, how many networks each takes and whether it needs a time axis.
+The variants in `schemas.charts` say which forms a source draws, how many
+networks each takes and whether it needs a time axis; `parse_definition` adds
+the facet rules pydantic cannot state.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import PurePosixPath
-from typing import Any, Literal
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, get_args
 
-from pydantic import BaseModel, ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
-    MAX_NETWORKS,
-    AttributeQuery,
-    CapacityMapQuery,
     ChartDefinition,
-    ConversionGraphQuery,
-    CostTreemapQuery,
-    SankeyQuery,
-    Source,
+    StatisticsChart,
 )
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, VALUE
-from recordstats import StatisticsParams
 
-__all__ = [
-    "FORMS",
-    "AttributeForm",
-    "FormRule",
-    "StatisticsForm",
-    "parse_definition",
-    "query_model",
-]
+if TYPE_CHECKING:
+    from pydantic import BaseModel
 
-StatisticsForm = Literal[
-    "bar", "stacked_bar", "line", "area", "duration_curve", "heatmap"
-]
-AttributeForm = Literal["bar", "line", "heatmap"]
+__all__ = ["parse_definition", "source_of"]
 
-_TIME_NEEDED = 'Needs a time-resolved metric with groupby_time="none" or a step.'
+_ADAPTER: TypeAdapter[ChartDefinition] = TypeAdapter(ChartDefinition)
 
 
-@dataclass(frozen=True)
-class FormRule:
-    """One drawable form: what it is, its network bound and its time need."""
-
-    description: str
-    max_networks: int
-    needs_time: bool = False
-    facets: bool = False
+def source_of(variant: type[BaseModel]) -> str:
+    """The `source` tag of a variant: its `source` Literal's one argument."""
+    (source,) = get_args(variant.model_fields["source"].annotation)
+    return str(source)
 
 
-FORMS: dict[Source, dict[str, FormRule]] = {
-    "statistics": {
-        "bar": FormRule(
-            "Bars: time (or the first groupby column) on x, the next dimension "
-            "as series.",
-            MAX_NETWORKS,
-            facets=True,
-        ),
-        "stacked_bar": FormRule(
-            "Bars with the series stacked.", MAX_NETWORKS, facets=True
-        ),
-        "line": FormRule("Lines of the statistic.", MAX_NETWORKS, facets=True),
-        "area": FormRule("Stacked areas of the statistic.", MAX_NETWORKS, facets=True),
-        "duration_curve": FormRule(
-            "Each series sorted descending over the share of snapshots "
-            f"(0-100 %). {_TIME_NEEDED}",
-            MAX_NETWORKS,
-            needs_time=True,
-            facets=True,
-        ),
-        "heatmap": FormRule(
-            f"Time on x, one row per series value, colour by value. {_TIME_NEEDED}",
-            MAX_NETWORKS,
-            needs_time=True,
-        ),
-    },
-    "attribute": {
-        "bar": FormRule(
-            "One bar per component over the whole horizon, top `limit` by "
-            "absolute value.",
-            1,
-        ),
-        "line": FormRule("The attribute aggregated over components per step.", 1),
-        "heatmap": FormRule("The top `limit` components per step, colour by value.", 1),
-    },
-    "sankey": {
-        "sankey": FormRule(
-            "Energy flows of one network: carriers supplying and drawing from "
-            "each bus carrier, summed over the window.",
-            1,
-        )
-    },
-    "cost_treemap": {
-        "cost_treemap": FormRule(
-            "System cost of one network: bus carriers outside, carriers inside, "
-            "sized by cost.",
-            1,
-        )
-    },
-    "capacity_map": {
-        "capacity_map": FormRule(
-            "Capacity of one network as a pie per bus on a map, sliced by carrier.",
-            1,
-        )
-    },
-    "conversion_graph": {
-        "conversion_graph": FormRule(
-            "What converts into what in one network: bus carriers as hubs, with "
-            "the generator, storage and link carriers between them.",
-            1,
-        )
-    },
-}
+def parse_definition(raw: Mapping[str, Any] | ChartDefinition) -> ChartDefinition:
+    """Validate `raw` into a `ChartDefinition`, else a `UnprocessableError`.
 
-_QUERY_MODELS: dict[Source, type[BaseModel]] = {
-    "statistics": StatisticsParams,
-    "attribute": AttributeQuery,
-    "sankey": SankeyQuery,
-    "cost_treemap": CostTreemapQuery,
-    "capacity_map": CapacityMapQuery,
-    "conversion_graph": ConversionGraphQuery,
-}
-
-
-def query_model(source: Source) -> type[BaseModel]:
-    """The pydantic model validating `source`'s query."""
-    return _QUERY_MODELS[source]
-
-
-def parse_definition(
-    source: str,
-    form: str | None,
-    query: dict[str, Any],
-    networks: list[str],
-    facet: str | None = None,
-) -> ChartDefinition:
-    """Validate a chart request into a `ChartDefinition`, else a `UnprocessableError`.
-
-    A missing `form` defaults to the source's own form for the specials and to
-    `bar` for statistics and attribute. The returned `query` keeps only the
-    fields the caller set.
+    A mapping goes through the union (a `ValidationError` becomes a 422 naming
+    each field); a variant instance is taken as validated. The facet rules run
+    on both, as they are the one thing the variants cannot say for themselves.
     """
-    if source not in FORMS:
-        msg = f"unknown source {source!r}, known sources: {', '.join(FORMS)}"
-        raise UnprocessableError(msg)
-    known = source
-    forms = FORMS[known]
-    chosen = form if form is not None else _default_form(known)
-    if chosen not in forms:
-        msg = (
-            f"unknown form {chosen!r} for source {source!r}, "
-            f"its forms: {', '.join(forms)}"
-        )
-        raise UnprocessableError(msg)
-    try:
-        validated = _QUERY_MODELS[known].model_validate(query)
-    except ValidationError as err:
-        raise UnprocessableError(_describe(source, err)) from err
-    limit = forms[chosen].max_networks
-    if not networks:
-        msg = f"source {source!r} needs at least one network"
-        raise UnprocessableError(msg)
-    if len(networks) > limit:
-        msg = (
-            f"source {source!r} form {chosen!r} draws at most {limit} "
-            f"network(s), got {len(networks)}"
-        )
-        raise UnprocessableError(msg)
-    if facet is not None:
-        _check_facet(known, chosen, facet)
-    return ChartDefinition(
-        source=known,
-        form=chosen,
-        query=validated.model_dump(mode="json", exclude_unset=True),
-        networks=[PurePosixPath(p).as_posix() for p in networks],
-        facet=facet,
-    )
+    if isinstance(raw, Mapping):
+        try:
+            definition = _ADAPTER.validate_python(raw)
+        except ValidationError as err:
+            raise UnprocessableError(_describe(err)) from err
+    else:
+        definition = raw
+    if isinstance(definition, StatisticsChart) and definition.facet is not None:
+        _check_facet(definition, definition.facet)
+    return definition
 
 
-def _check_facet(source: Source, form: str, facet: str) -> None:
-    faceting = [name for name, rule in FORMS[source].items() if rule.facets]
-    if not faceting:
-        msg = f"source {source!r} draws no facets"
-        raise UnprocessableError(msg)
-    if form not in faceting:
+def _check_facet(definition: StatisticsChart, facet: str) -> None:
+    faceting = [name for name, rule in definition.FORMS.items() if rule.facets]
+    if not definition.FORMS[definition.form].facets:
         msg = (
-            f"source {source!r} form {form!r} draws no facets; "
-            f"facets work on {source}'s forms {faceting}"
+            f"source {definition.source!r} form {definition.form!r} draws no "
+            f"facets; facets work on {definition.source}'s forms {faceting}"
         )
         raise UnprocessableError(msg)
     if facet == VALUE:
@@ -201,14 +68,9 @@ def _check_facet(source: Source, form: str, facet: str) -> None:
         raise UnprocessableError(msg)
 
 
-def _default_form(source: Source) -> str:
-    forms = FORMS[source]
-    return "bar" if "bar" in forms else next(iter(forms))
-
-
-def _describe(source: str, err: ValidationError) -> str:
-    parts = [
-        f"{'.'.join(str(p) for p in e['loc']) or 'query'}: {e['msg']}"
-        for e in err.errors()
-    ]
-    return f"invalid query for source {source!r}: " + "; ".join(parts)
+def _describe(err: ValidationError) -> str:
+    parts = []
+    for e in err.errors():
+        loc = ".".join(str(p) for p in e["loc"])
+        parts.append(f"{loc}: {e['msg']}" if loc else e["msg"])
+    return "invalid chart definition: " + "; ".join(parts)

@@ -1,25 +1,24 @@
-"""The statistics source: encoding, compilers, its six forms and the registry."""
+"""The statistics source: the encoding, the table payload of its six forms and
+the registry.
+"""
 
 from __future__ import annotations
 
-from itertools import pairwise
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.charts import Encoding
-from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
-from pypsa_app.backend.services.charts.definition import FORMS, StatisticsForm
+from pypsa_app.backend.schemas.charts import CHART_VARIANTS, StatisticsChart
 from pypsa_app.backend.services.charts.encoding import (
     MAX_SERIES,
     assign_encoding,
 )
-from pypsa_app.backend.services.charts.registry import SOURCES, source_infos
-from pypsa_app.backend.services.charts.spec import ENGINE_SALT
-from recordstats import StatisticsFrame, StatisticsQuery
-from tests.charts.helpers import render_spec
+from pypsa_app.backend.services.charts.registry import SOURCES
+from pypsa_app.backend.services.charts.sources import statistics as statistics_source
+from recordstats import StatisticsFrame
+from tests.charts.helpers import render_payload, synthetic
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
@@ -44,18 +43,18 @@ def render_form(
     store: FixtureStore, fixture: str, form: str | None, query: dict[str, Any]
 ) -> dict[str, Any]:
     f = store.get(fixture)
-    return render_spec("statistics", query, f.records, f.networks, form).model_dump()
+    return render_payload("statistics", query, f.records, f.networks, form).model_dump()
 
 
-def synthetic(
-    frame: pd.DataFrame, **query: Any
-) -> tuple[StatisticsFrame, StatisticsQuery]:
-    dims = tuple(c for c in frame.columns if c != "value")
-    metric = query.pop("metric", "installed_capacity")
-    return (
-        StatisticsFrame(frame=frame, unit="MW", dimensions=dims),
-        StatisticsQuery(metric=metric, networks=["n"], **query),
-    )
+def column(payload: dict[str, Any], name: str) -> list[Any]:
+    """One column of the table payload, in row order."""
+    data = payload["data"]
+    at = data["columns"].index(name)
+    return [row[at] for row in data["rows"]]
+
+
+def encoding(**fields: Any) -> dict[str, Any]:
+    return {"x": None, "series": None, "time": False, "facet": None, **fields}
 
 
 def test_capacity_bar_has_carrier_on_x_and_no_series(
@@ -66,16 +65,15 @@ def test_capacity_bar_has_carrier_on_x_and_no_series(
         "ac_dc_meshed",
         {"metric": "installed_capacity", "groupby": ["carrier"], "kind": "bar"},
     )
-    assert spec["encoding"] == {"x": "carrier", "series": None, "time": False}
-    (series,) = spec["option"]["series"]
-    assert series["type"] == "bar"
-    assert all(d["colorKey"]["dimension"] == "carrier" for d in series["data"])
-    assert all(d["name"] == d["colorKey"]["value"] for d in series["data"])
+    data = spec["data"]
+    assert data["kind"] == "table"
+    assert data["encoding"] == encoding(x="carrier")
+    assert data["columns"] == ["carrier", "value"]
+    carriers = column(spec, "carrier")
+    assert len(carriers) == len(set(carriers))
     assert spec["unit"] == "MW"
     assert "gas" in spec["carriers"]
-    assert "color" not in str(spec["option"]).lower().replace("colorkey", "").replace(
-        "colorby", ""
-    )
+    assert set(spec["carriers"]) == set(carriers)
 
 
 def test_two_network_comparison_gives_network_series(
@@ -87,14 +85,12 @@ def test_two_network_comparison_gives_network_series(
         "comparison",
         {"metric": "installed_capacity", "groupby": ["carrier"], "kind": "bar"},
     )
-    assert spec["encoding"]["series"] == "network"
-    keys = {s["colorKey"]["value"] for s in spec["option"]["series"]}
-    assert keys == set(f.networks)
-    assert {s["name"] for s in spec["option"]["series"]} == set(f.networks)
-    assert {s["colorKey"]["dimension"] for s in spec["option"]["series"]} == {"network"}
+    assert spec["data"]["encoding"] == encoding(x="carrier", series="network")
+    assert spec["data"]["columns"] == ["network", "carrier", "value"]
+    assert set(column(spec, "network")) == set(f.networks)
 
 
-def test_energy_balance_area_stacks_withdrawal_samesign(
+def test_energy_balance_area_keeps_the_withdrawal_sign(
     stats_fixtures: FixtureStore,
 ) -> None:
     spec = render(
@@ -108,12 +104,12 @@ def test_energy_balance_area_stacks_withdrawal_samesign(
             "kind": "area",
         },
     )
-    series = spec["option"]["series"]
-    assert all(
-        s["stack"] == "total" and s["stackStrategy"] == "samesign" for s in series
-    )
-    load = next(s for s in series if s["name"] == "load")
-    assert any(v is not None and v < 0 for _, v in load["data"])
+    assert spec["data"]["encoding"] == encoding(x="step", series="carrier", time=True)
+    assert spec["data"]["columns"] == ["carrier", "step", "value"]
+    rows = spec["data"]["rows"]
+    load = [v for carrier, _, v in rows if carrier == "load"]
+    assert load
+    assert any(v is not None and v < 0 for v in load)
 
 
 def test_snapshot_time_on_x(stats_fixtures: FixtureStore) -> None:
@@ -128,9 +124,12 @@ def test_snapshot_time_on_x(stats_fixtures: FixtureStore) -> None:
             "kind": "line",
         },
     )
-    assert spec["encoding"]["x"] == "snapshot"
-    assert spec["encoding"]["time"] is True
-    assert spec["option"]["xAxis"]["type"] == "time"
+    assert spec["data"]["encoding"] == encoding(
+        x="snapshot", series="carrier", time=True
+    )
+    stamps = column(spec, "snapshot")
+    assert all(isinstance(t, str) and "T" in t for t in stamps)
+    assert stamps[0] == pd.Timestamp(stamps[0]).isoformat()
 
 
 def test_three_multi_valued_dimensions_refused_naming_the_leftover(
@@ -261,42 +260,44 @@ def test_too_many_series_refused_naming_dimension() -> None:
         assign_encoding(*synthetic(frame, groupby=["carrier", "bus"]))
 
 
-def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> None:
+def test_param_order_does_not_change_the_payload(stats_fixtures: FixtureStore) -> None:
     one = {"metric": "installed_capacity", "groupby": ["carrier"], "kind": "bar"}
     two = dict(reversed(list(one.items())))
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "4"
 
 
 def test_registry_lists_statistics_with_its_six_forms() -> None:
     assert next(iter(SOURCES)) == "statistics"
-    (info,) = [i for i in source_infos() if i.name == "statistics"]
-    assert [f.name for f in info.forms] == list(get_args(StatisticsForm))
-    assert {f.name for f in info.forms if f.needs_time} == {"duration_curve", "heatmap"}
-    assert "kind" not in info.query_schema["properties"]
-    assert set(FORMS["statistics"]) == set(get_args(StatisticsForm))
+    assert list(StatisticsChart.FORMS) == [
+        "bar",
+        "stacked_bar",
+        "line",
+        "area",
+        "duration_curve",
+        "heatmap",
+    ]
+    assert {n for n, r in StatisticsChart.FORMS.items() if r.needs_time} == {
+        "duration_curve",
+        "heatmap",
+    }
+    assert "kind" not in StatisticsChart.model_fields
 
 
-def test_a_missing_form_defaults_to_bar(stats_fixtures: FixtureStore) -> None:
+def test_a_missing_form_draws_the_bar_table(stats_fixtures: FixtureStore) -> None:
     spec = render_form(
         stats_fixtures,
         "ac_dc_meshed",
         None,
         {"metric": "installed_capacity", "groupby": ["carrier"]},
     )
-    assert (spec["source"], spec["form"]) == ("statistics", "bar")
-
-
-def test_spec_data_is_the_encoded_frame(stats_fixtures: FixtureStore) -> None:
-    spec = render(
+    assert spec == render_form(
         stats_fixtures,
         "ac_dc_meshed",
-        {"metric": "installed_capacity", "groupby": ["carrier"], "kind": "bar"},
+        "bar",
+        {"metric": "installed_capacity", "groupby": ["carrier"]},
     )
-    assert spec["data"]["columns"] == ["carrier", "value"]
-    assert len(spec["data"]["rows"]) == len(spec["option"]["series"][0]["data"])
 
 
 @pytest.mark.parametrize(
@@ -310,7 +311,7 @@ def test_old_capacity_kinds_map_to_bars(
         "ac_dc_meshed",
         {"metric": metric, "groupby": ["carrier"], "kind": "bar"},
     )
-    assert spec["encoding"]["x"] == "carrier"
+    assert spec["data"]["encoding"]["x"] == "carrier"
 
 
 def test_old_energy_balance_kind(stats_fixtures: FixtureStore) -> None:
@@ -325,7 +326,7 @@ def test_old_energy_balance_kind(stats_fixtures: FixtureStore) -> None:
             "kind": "area",
         },
     )
-    assert spec["encoding"] == {"x": "step", "series": "carrier", "time": True}
+    assert spec["data"]["encoding"] == encoding(x="step", series="carrier", time=True)
 
 
 def test_old_transmission_kind(stats_fixtures: FixtureStore) -> None:
@@ -334,7 +335,7 @@ def test_old_transmission_kind(stats_fixtures: FixtureStore) -> None:
         "ac_dc_meshed",
         {"metric": "transmission", "groupby": ["carrier"], "step": "D", "kind": "line"},
     )
-    assert spec["encoding"]["x"] == "step"
+    assert spec["data"]["encoding"]["x"] == "step"
 
 
 def test_old_marginal_price_kind(stats_fixtures: FixtureStore) -> None:
@@ -350,31 +351,33 @@ def test_old_marginal_price_kind(stats_fixtures: FixtureStore) -> None:
             "kind": "line",
         },
     )
-    assert spec["encoding"] == {"x": "step", "series": None, "time": True}
+    assert spec["data"]["encoding"] == encoding(x="step", time=True)
     assert spec["notes"] == ["bus_carrier: AC"]
 
 
 # --- duration curve and heatmap forms ----------------------------------------
 
 
-def test_duration_monotone_non_increasing_on_percent_grid(
+def test_duration_curve_rows_are_the_unsorted_time_rows(
     stats_fixtures: FixtureStore,
 ) -> None:
     spec = render_form(stats_fixtures, "ac_dc_meshed", "duration_curve", BALANCE)
-    series = spec["option"]["series"]
-    assert series
-    for s in series:
-        xs = [x for x, _ in s["data"]]
-        ys = [y for _, y in s["data"]]
-        assert xs[0] == 0
-        assert xs[-1] == 100
-        assert len(xs) <= 500
-        assert all(a >= b for a, b in pairwise(ys))
-        assert s["colorKey"] == {"dimension": "carrier", "value": s["name"]}
-    assert len({tuple(x for x, _ in s["data"]) for s in series}) == 1
+    assert spec["data"]["encoding"] == encoding(
+        x="snapshot", series="carrier", time=True
+    )
+    assert spec["data"]["columns"] == ["carrier", "snapshot", "value"]
+    rows = spec["data"]["rows"]
+    per_carrier: dict[str, list[str]] = {}
+    for carrier, stamp, _ in rows:
+        per_carrier.setdefault(carrier, []).append(stamp)
+    assert per_carrier
+    for stamps in per_carrier.values():
+        # chronological, as the engine returned them: the client sorts by value
+        assert stamps == sorted(stamps)
+        assert len(stamps) == len(set(stamps))
 
 
-def test_duration_multi_network_gives_per_network_series(
+def test_duration_multi_network_keeps_the_network_series(
     stats_fixtures: FixtureStore,
 ) -> None:
     # network + snapshot + a retained single-valued bus_carrier: refused
@@ -385,14 +388,31 @@ def test_duration_multi_network_gives_per_network_series(
         "duration_curve",
         {**BALANCE, "groupby": ["bus_carrier"]},
     )
-    series = spec["option"]["series"]
-    assert len(series) == 2
-    assert [s["colorKey"]["dimension"] for s in series] == ["network", "network"]
-    assert spec["encoding"] == {"x": "snapshot", "series": "network", "time": True}
+    assert spec["data"]["encoding"] == encoding(
+        x="snapshot", series="network", time=True
+    )
+    assert len(set(column(spec, "network"))) == 2
     assert "bus_carrier: AC" in spec["notes"]
-    for s in series:
-        ys = [y for _, y in s["data"]]
-        assert all(a >= b for a, b in pairwise(ys))
+
+
+def test_duration_curve_refuses_a_series_without_values(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "snapshot": pd.to_datetime(["2030-01-01", "2030-01-02"] * 2),
+            "carrier": ["wind", "wind", "gas", "gas"],
+            "value": [1.0, 2.0, float("nan"), float("nan")],
+        }
+    )
+    monkeypatch.setattr(
+        statistics_source,
+        "compute_statistics",
+        lambda _q, _r: StatisticsFrame(frame, "MWh", ("snapshot", "carrier")),
+    )
+    with pytest.raises(UnprocessableError) as raised:
+        render_form(stats_fixtures, "ac_dc_meshed", "duration_curve", BALANCE)
+    assert raised.value.detail == "series 'gas' has no values to sort"
 
 
 def test_heatmap_cell_count_is_steps_times_members(
@@ -409,15 +429,15 @@ def test_heatmap_cell_count_is_steps_times_members(
             "step": "D",
         },
     )
-    option = spec["option"]
-    steps = option["xAxis"]["data"]
-    members = option["yAxis"]["data"]
+    assert spec["data"]["columns"] == ["carrier", "step", "value"]
+    assert spec["data"]["encoding"] == encoding(x="step", series="carrier", time=True)
+    steps = set(column(spec, "step"))
+    members = set(column(spec, "carrier"))
     assert members
-    assert len(option["series"][0]["data"]) == len(steps) * len(members)
-    vm = option["visualMap"]
-    assert vm["colorKey"]["dimension"] == "value"
-    assert vm["colorKey"]["value"] == "diverging"
-    assert vm["min"] == -vm["max"]
+    # unpivoted: one row per (step, member), the client builds the grid
+    assert len(spec["data"]["rows"]) == len(steps) * len(members)
+    values = [v for v in column(spec, "value") if v is not None]
+    assert min(values) < 0 < max(values)
 
 
 @pytest.mark.parametrize("form", ["duration_curve", "heatmap"])
@@ -451,32 +471,6 @@ def test_time_axis_refusal_precedes_dimension_refusal(
     assert raised.value.detail == NO_TIME
 
 
-def test_heatmap_time_steps_sorted() -> None:
-    frame = pd.DataFrame(
-        {
-            "snapshot": pd.to_datetime(["2030-01-02", "2030-01-01", "2030-01-02"]),
-            "carrier": ["a", "a", "b"],
-            "value": [1.0, 2.0, 3.0],
-        }
-    )
-    drawn = heatmap(frame, Encoding(x="snapshot", series="carrier", time=True), None)
-    steps = drawn.option["xAxis"]["data"]
-    assert steps == sorted(steps)
-    assert len(steps) == 2
-
-
-def test_heatmap_string_steps_keep_first_seen_order() -> None:
-    frame = pd.DataFrame(
-        {
-            "step": ["t1", "t10", "t2", "t1"],
-            "carrier": ["a", "a", "a", "b"],
-            "value": [1.0, 2.0, 3.0, 4.0],
-        }
-    )
-    drawn = heatmap(frame, Encoding(x="step", series="carrier", time=True), None)
-    assert drawn.option["xAxis"]["data"] == ["t1", "t10", "t2"]
-
-
 FACET_CAPACITY: dict[str, Any] = {"metric": "optimal_capacity", "groupby": ["carrier"]}
 
 
@@ -488,23 +482,21 @@ def render_facet(
     facet: str | None,
 ) -> dict[str, Any]:
     f = store.get(fixture)
-    return render_spec(
+    return render_payload(
         "statistics", query, f.records, f.networks, form, facet
     ).model_dump()
 
 
-def test_two_networks_faceted_by_network_draw_two_titled_grids(
+def test_two_networks_faceted_by_network_keep_the_network_column(
     stats_fixtures: FixtureStore,
 ) -> None:
     f = stats_fixtures.get("comparison")
     spec = render_facet(
         stats_fixtures, "comparison", "stacked_bar", FACET_CAPACITY, "network"
     )
-    option = spec["option"]
-    assert len(option["grid"]) == 2
-    assert [t["text"] for t in option["title"]] == list(f.networks)
-    assert [t["labelKey"]["dimension"] for t in option["title"]] == ["network"] * 2
-    assert spec["encoding"] == {"x": "carrier", "series": None, "time": False}
+    assert spec["data"]["encoding"] == encoding(x="carrier", facet="network")
+    assert spec["data"]["columns"] == ["network", "carrier", "value"]
+    assert set(column(spec, "network")) == set(f.networks)
 
 
 def test_carrier_facet_with_a_second_groupby_draws_it_as_x(
@@ -517,12 +509,11 @@ def test_carrier_facet_with_a_second_groupby_draws_it_as_x(
         {"metric": "optimal_capacity", "groupby": ["carrier", "bus_carrier"]},
         "carrier",
     )
-    assert spec["encoding"]["x"] == "bus_carrier"
-    assert spec["encoding"]["series"] is None
-    assert len(spec["option"]["grid"]) > 1
+    assert spec["data"]["encoding"] == encoding(x="bus_carrier", facet="carrier")
+    panels = set(column(spec, "carrier"))
+    assert len(panels) > 1
     # the carrier styles cover the faceted carriers
-    titles = {t["text"] for t in spec["option"]["title"]}
-    assert titles <= set(spec["carriers"])
+    assert panels <= set(spec["carriers"])
 
 
 def test_a_facet_outside_the_groupby_is_refused_naming_the_dimensions(
@@ -599,7 +590,7 @@ def test_the_beyond_two_refusal_with_a_facet_does_not_repeat_the_suggestion() ->
 
 
 def test_facet_form_table_marks_the_five_cartesian_forms() -> None:
-    assert {n for n, r in FORMS["statistics"].items() if r.facets} == {
+    assert {n for n, r in StatisticsChart.FORMS.items() if r.facets} == {
         "bar",
         "stacked_bar",
         "line",
@@ -608,15 +599,7 @@ def test_facet_form_table_marks_the_five_cartesian_forms() -> None:
     }
     assert not any(
         r.facets
-        for s, forms in FORMS.items()
-        if s != "statistics"
-        for r in forms.values()
+        for variant in CHART_VARIANTS
+        if variant is not StatisticsChart
+        for r in variant.FORMS.values()
     )
-    (info,) = [i for i in source_infos() if i.name == "statistics"]
-    assert {f.name for f in info.forms if f.facets} == {
-        "bar",
-        "stacked_bar",
-        "line",
-        "area",
-        "duration_curve",
-    }

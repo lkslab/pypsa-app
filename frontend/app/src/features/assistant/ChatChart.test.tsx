@@ -1,13 +1,14 @@
 /**
  * `ChatChart` in isolation: a `chart` part drawn through `ChartView` with no card, its title
- * above, a view-only `ChartPill` with Copy directive and Add to report. The binding itself is
- * `ChartView`'s and `bindFigure`'s own tests' job.
+ * above, a view-only `ChartPill` with Copy directive and Add to report. The compiling itself is
+ * `ChartView`'s job.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
+import { fixture } from "@/features/charts/compilers/test-fixtures"
 import type { ChartPart, ChartRenderResponse } from "@/lib/api/client"
 import { editorMarkdown, newReportEditor } from "@/features/reports/doc/editor"
 import { registerReportEditor } from "@/features/reports/report-editors"
@@ -18,7 +19,6 @@ import { ChatChart } from "./ChatChart"
 const setOption = vi.fn()
 const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
 vi.mock("echarts", () => ({ init, registerMap: vi.fn() }))
-vi.mock("echarts/theme/dark", () => ({}))
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
@@ -35,12 +35,7 @@ afterEach(() => {
 
 const PROJECT_ID = "44444444-4444-4444-8444-444444444444"
 const NET = "results/networks/base.record"
-const DEFINITION: ChartPart["definition"] = {
-  source: "statistics",
-  form: "bar",
-  query: { metric: "installed_capacity" },
-  networks: [NET],
-}
+const DEFINITION: ChartPart["definition"] = { ...fixture("statistics.bar").definition, networks: [NET] }
 const DIRECTIVE = `::chart{source="statistics" form="bar" networks='["${NET}"]' query='{"metric":"installed_capacity"}'}`
 
 const PART: ChartPart = {
@@ -52,12 +47,11 @@ const PART: ChartPart = {
 }
 
 const RENDERED: ChartRenderResponse = {
+  ...fixture("statistics.bar"),
   definition: DEFINITION,
   directive: DIRECTIVE,
-  lint: { facet: null, notes: [], panels: 1, points: 1, series: null, series_count: 1, unit: null, x: null },
   networks: [{ id: NET, name: "Base case" }],
   title: "Capacity by carrier",
-  spec: { source: "statistics", form: "bar", height: 300, option: { series: [{ type: "bar", name: "Gas", data: [1] }] } },
 }
 
 function mount() {
@@ -86,19 +80,16 @@ describe("ChatChart", () => {
 
     expect(http.requests.find((r) => r.path === "/api/v1/charts/render")?.body).toEqual({
       project_id: PROJECT_ID,
-      source: "statistics",
-      form: "bar",
-      query: { metric: "installed_capacity" },
-      networks: [NET],
-      facet: null,
+      definition: DEFINITION,
     })
   })
 
-  it("exposes Download PNG, Fullscreen and Copy directive, no Delete", async () => {
+  it("exposes Download PNG, CSV, Fullscreen and Copy directive, no Delete", async () => {
     mount()
     await waitFor(() => expect(setOption).toHaveBeenCalled())
 
     expect(screen.getByRole("button", { name: "Download PNG" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Download CSV" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Fullscreen" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copy directive" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()

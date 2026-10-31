@@ -1,0 +1,95 @@
+{
+ "carriers": {
+  "gas": {
+   "color": "red",
+   "nice_name": null
+  },
+  "load": {
+   "color": "black",
+   "nice_name": null
+  },
+  "wind": {
+   "color": "blue",
+   "nice_name": null
+  }
+ },
+ "data": {
+  "columns": [
+   "carrier",
+   "step",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "carrier",
+   "time": true,
+   "x": "step"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "gas",
+    "2015-01-01T00:00:00",
+    1465.274387
+   ],
+   [
+    "wind",
+    "2015-01-01T00:00:00",
+    31082.3537
+   ],
+   [
+    "load",
+    "2015-01-01T00:00:00",
+    -32547.62808
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "form": "heatmap",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "cost_types": null,
+   "direction": null,
+   "drop_zero": true,
+   "filters": {
+    "at_port": null,
+    "bus_carrier": "AC",
+    "carrier": null,
+    "components": null
+   },
+   "groupby": [
+    "carrier"
+   ],
+   "groupby_time": null,
+   "metric": "energy_balance",
+   "step": "D",
+   "storage": false,
+   "weighting": "load",
+   "window": null
+  },
+  "source": "statistics"
+ },
+ "directive": "::chart{source=\"statistics\" form=\"heatmap\" networks='[\"network-a\"]' query='{\"metric\":\"energy_balance\",\"groupby\":[\"carrier\"],\"filters\":{\"bus_carrier\":\"AC\"},\"step\":\"D\"}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 3,
+  "series": "carrier",
+  "series_count": 3,
+  "unit": "",
+  "x": "step"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [],
+ "title": "Energy balance heatmap",
+ "unit": ""
+}

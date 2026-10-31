@@ -1,7 +1,9 @@
 import path from "node:path"
-import { defineConfig } from "vitest/config"
+import { configDefaults, defineConfig } from "vitest/config"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
+
+const GALLERY_TESTS = "src/features/charts/gallery/**/*.test.ts"
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -24,11 +26,29 @@ export default defineConfig({
     emptyOutDir: true,
   },
   test: {
-    // Components and the stores that touch localStorage need a document; the
-    // pure modules do not care which environment they get.
-    environment: "jsdom",
-    setupFiles: ["./src/test/setup.ts"],
     restoreMocks: true,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          // Components and localStorage stores need a document.
+          environment: "jsdom",
+          setupFiles: ["./src/test/setup.ts"],
+          include: ["src/**/*.test.{ts,tsx}"],
+          exclude: [...configDefaults.exclude, GALLERY_TESTS],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "gallery",
+          // Server-side SVG rendering, no document and no canvas.
+          environment: "node",
+          include: [GALLERY_TESTS],
+        },
+      },
+    ],
     coverage: {
       provider: "v8",
       // text for the CI log, lcov for the Codecov upload.

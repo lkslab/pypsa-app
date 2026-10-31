@@ -38,7 +38,6 @@ const AUTH: AuthState = {
 vi.mock("echarts", () => ({
   init: vi.fn(() => ({ setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), dispatchAction: vi.fn() })),
 }))
-vi.mock("echarts/theme/dark", () => ({}))
 
 const RUN_ID = "33333333-3333-3333-3333-333333333333"
 

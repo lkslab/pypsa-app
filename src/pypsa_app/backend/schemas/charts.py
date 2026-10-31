@@ -1,56 +1,54 @@
-"""Chart schemas: the render request and response, and the chart wire types."""
+"""Chart schemas: the definition union, the data kinds a chart draws, the
+payload a source returns, and the render body and response.
+"""
 
-from typing import Any, Literal
+from typing import Annotated, ClassVar, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Discriminator, Field
 
-from recordstats import SnapshotWindow
+from recordstats import SnapshotWindow, StatisticsParams
 
 MAX_NETWORKS = 8
 
 __all__ = [
+    "CHART_VARIANTS",
     "MAX_NETWORKS",
+    "AttributeChart",
     "AttributeQuery",
+    "CapacityMapChart",
     "CapacityMapQuery",
     "CarrierStyle",
     "ChartData",
     "ChartDefinition",
-    "ChartFormInfo",
     "ChartLint",
     "ChartNetwork",
-    "ChartRenderRequest",
+    "ChartPayload",
+    "ChartRenderBody",
     "ChartRenderResponse",
-    "ChartSourceInfo",
-    "ChartSpec",
-    "ColorKey",
+    "ChartVariant",
+    "ConversionGraphChart",
     "ConversionGraphQuery",
+    "CostTreemapChart",
     "CostTreemapQuery",
     "Encoding",
+    "FormRule",
+    "GeoData",
+    "GeoPie",
+    "GraphData",
+    "GraphEdge",
+    "GraphNode",
+    "PieSlice",
+    "SankeyChart",
+    "SankeyData",
+    "SankeyLink",
+    "SankeyNode",
     "SankeyQuery",
-    "Source",
+    "StatisticsChart",
+    "TableData",
+    "TreeData",
+    "TreeNode",
 ]
-
-Source = Literal[
-    "statistics",
-    "attribute",
-    "sankey",
-    "cost_treemap",
-    "capacity_map",
-    "conversion_graph",
-]
-
-
-class ChartDefinition(BaseModel):
-    """A chart as data: the source, its form, the source's query and the networks."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    source: Source
-    form: str
-    query: dict[str, Any]
-    networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
-    facet: str | None = None
 
 
 class AttributeQuery(BaseModel):
@@ -128,11 +126,215 @@ class SankeyQuery(BaseModel):
     )
 
 
-class ColorKey(BaseModel):
-    """A dimension and a raw id: what the client resolves colour and name from."""
+class FormRule(BaseModel, frozen=True):
+    """One drawable form: what it is, whether it needs a time axis and facets."""
 
-    dimension: str
-    value: str
+    description: str
+    needs_time: bool = False
+    facets: bool = False
+
+
+_TIME_NEEDED = 'Needs a time-resolved metric with groupby_time="none" or a step.'
+
+
+class StatisticsChart(BaseModel):
+    """Any statistic, drawn as one of six cartesian forms over up to eight networks."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "Any statistic. Dimensions map to axes by one rule: time (or the first "
+        "groupby column) on x, the next dimension as series; more than two is "
+        "refused."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "bar": FormRule(
+            description="Bars: time (or the first groupby column) on x, the next "
+            "dimension as series.",
+            facets=True,
+        ),
+        "stacked_bar": FormRule(
+            description="Bars with the series stacked.", facets=True
+        ),
+        "line": FormRule(description="Lines of the statistic.", facets=True),
+        "area": FormRule(description="Stacked areas of the statistic.", facets=True),
+        "duration_curve": FormRule(
+            description="Each series sorted descending over the share of snapshots "
+            f"(0-100 %). {_TIME_NEEDED}",
+            needs_time=True,
+            facets=True,
+        ),
+        "heatmap": FormRule(
+            description="Time on x, one row per series value, colour by value. "
+            f"{_TIME_NEEDED}",
+            needs_time=True,
+        ),
+    }
+
+    source: Literal["statistics"]
+    form: Literal["bar", "stacked_bar", "line", "area", "duration_curve", "heatmap"] = (
+        "bar"
+    )
+    query: StatisticsParams
+    networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
+    facet: str | None = Field(
+        default=None,
+        description="Split into small multiples, one panel per value of `network` "
+        "or a groupby column.",
+    )
+
+
+class AttributeChart(BaseModel):
+    """A component attribute of one network, over its members or over time."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "Any numeric attribute of a component type (static, input or output). "
+        "bar: one bar per component over the whole horizon, top `limit` by "
+        "absolute value. line: the attribute aggregated over components per "
+        "step. heatmap: the top `limit` components per step."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "bar": FormRule(
+            description="One bar per component over the whole horizon, top `limit` "
+            "by absolute value."
+        ),
+        "line": FormRule(
+            description="The attribute aggregated over components per step."
+        ),
+        "heatmap": FormRule(
+            description="The top `limit` components per step, colour by value."
+        ),
+    }
+
+    source: Literal["attribute"]
+    form: Literal["bar", "line", "heatmap"] = "bar"
+    query: AttributeQuery
+    networks: list[str] = Field(min_length=1, max_length=1)
+
+
+class SankeyChart(BaseModel):
+    """The energy balance of one network as a sankey."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "Energy flows of one network as a sankey: carriers supplying and "
+        "drawing from each bus carrier, summed over the window. bus_carrier "
+        "focuses one carrier, threshold drops the smallest flows."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "sankey": FormRule(
+            description="Energy flows of one network: carriers supplying and "
+            "drawing from each bus carrier, summed over the window."
+        )
+    }
+
+    source: Literal["sankey"]
+    form: Literal["sankey"] = "sankey"
+    query: SankeyQuery = SankeyQuery()
+    networks: list[str] = Field(min_length=1, max_length=1)
+
+
+class CostTreemapChart(BaseModel):
+    """The system cost of one network as a treemap."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "System cost of one network as a treemap: bus carriers outside, "
+        "carriers inside, sized by cost. Revenues get a panel of their own."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "cost_treemap": FormRule(
+            description="System cost of one network: bus carriers outside, "
+            "carriers inside, sized by cost."
+        )
+    }
+
+    source: Literal["cost_treemap"]
+    form: Literal["cost_treemap"] = "cost_treemap"
+    query: CostTreemapQuery = CostTreemapQuery()
+    networks: list[str] = Field(min_length=1, max_length=1)
+
+
+class CapacityMapChart(BaseModel):
+    """The capacity of one network as pies on a map."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "Capacity of one network as a pie per bus on a map of Europe, sliced "
+        "by carrier. metric picks optimal or installed capacity, carrier "
+        "keeps some carriers, bus_carrier picks which buses get pies (AC by "
+        "default). Buses without valid coordinates are not drawn."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "capacity_map": FormRule(
+            description="Capacity of one network as a pie per bus on a map, "
+            "sliced by carrier."
+        )
+    }
+
+    source: Literal["capacity_map"]
+    form: Literal["capacity_map"] = "capacity_map"
+    query: CapacityMapQuery = CapacityMapQuery()
+    networks: list[str] = Field(min_length=1, max_length=1)
+
+
+class ConversionGraphChart(BaseModel):
+    """The carrier topology of one network as a graph."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "What converts into what in one network: bus carriers as hubs, with "
+        "the generator, storage and conversion-link carriers between them. "
+        "Structure only, no numbers."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "conversion_graph": FormRule(
+            description="What converts into what in one network: bus carriers as "
+            "hubs, with the generator, storage and link carriers between them."
+        )
+    }
+
+    source: Literal["conversion_graph"]
+    form: Literal["conversion_graph"] = "conversion_graph"
+    query: ConversionGraphQuery = ConversionGraphQuery()
+    networks: list[str] = Field(min_length=1, max_length=1)
+
+
+# The `type` statement gives the union one `ChartDefinition` component.
+type ChartDefinition = Annotated[
+    StatisticsChart
+    | AttributeChart
+    | SankeyChart
+    | CostTreemapChart
+    | CapacityMapChart
+    | ConversionGraphChart,
+    Discriminator("source"),
+]
+
+# The variant classes, so `DESCRIPTION`, `FORMS` and `networks` read off them typed.
+type ChartVariant = type[
+    StatisticsChart
+    | AttributeChart
+    | SankeyChart
+    | CostTreemapChart
+    | CapacityMapChart
+    | ConversionGraphChart
+]
+
+CHART_VARIANTS: tuple[ChartVariant, ...] = (
+    StatisticsChart,
+    AttributeChart,
+    SankeyChart,
+    CostTreemapChart,
+    CapacityMapChart,
+    ConversionGraphChart,
+)
 
 
 class CarrierStyle(BaseModel):
@@ -143,78 +345,147 @@ class CarrierStyle(BaseModel):
 
 
 class Encoding(BaseModel):
-    """Which frame column sits on x, which splits series, and whether x is time."""
+    """Which table column sits on x, which splits series, whether x is time, and
+    which column splits the chart into panels.
+    """
 
     x: str | None = None
     series: str | None = None
     time: bool = False
-    # Server-side only, excluded from the public encoding.
-    facet: str | None = Field(default=None, exclude=True)
+    facet: str | None = None
 
 
-# A chart is drawn between these heights, in pixels.
-MIN_HEIGHT = 240
-MAX_HEIGHT = 960
-DEFAULT_HEIGHT = 360
+class TableData(BaseModel):
+    """A tidy table in frame order: columns, row-major cells and the encoding.
 
-
-class ChartData(BaseModel):
-    """The tidy frame a source drew: column names and row-major cells."""
-
-    columns: list[str]
-    rows: list[list[str | float | None]]
-
-
-class ChartSpec(BaseModel):
-    """One rendered chart whose `option` is theme-neutral: series and data items
-    carry `colorKey` and a raw `name` for the client to resolve.
+    Timestamps are ISO strings, missing and non-finite numbers `null`. Nothing
+    is sorted or pivoted: the duration curve sorts and the heatmap pivots on
+    the client.
     """
 
+    kind: Literal["table"] = "table"
+    columns: list[str]
+    rows: list[list[str | float | None]]
+    encoding: Encoding
+
+
+class SankeyNode(BaseModel):
+    """A sankey node: its unique name and the dimension and id it is coloured by."""
+
+    name: str
+    dimension: Literal["carrier", "bus_carrier"]
+    id: str
+
+
+class SankeyLink(BaseModel):
+    """A flow of `value` from `source` to `target`, coloured by `carrier`."""
+
     source: str
-    form: str
-    option: dict[str, Any]
-    height: int = DEFAULT_HEIGHT
-    maps: dict[str, Any] = Field(default_factory=dict)
+    target: str
+    value: float
+    carrier: str
+
+
+class SankeyData(BaseModel):
+    """Nodes in first-seen edge order and links by descending value."""
+
+    kind: Literal["sankey"] = "sankey"
+    nodes: list[SankeyNode]
+    links: list[SankeyLink]
+
+
+class TreeNode(BaseModel):
+    """A treemap node: a leaf carries a signed `value`, a group its `children`."""
+
+    name: str
+    dimension: str
+    value: float | None = None
+    children: list["TreeNode"] = Field(default_factory=list)
+
+
+class TreeData(BaseModel):
+    """A treemap as one root whose groups hold the valued leaves."""
+
+    kind: Literal["tree"] = "tree"
+    root: TreeNode
+
+
+class GraphNode(BaseModel):
+    """A graph node at a layout position: `name` is the unique display name,
+    `id` the raw carrier it is coloured by.
+    """
+
+    name: str
+    kind: Literal["bus", "link", "generator", "storage"]
+    dimension: Literal["carrier", "bus_carrier"]
+    id: str
+    x: float
+    y: float
+
+
+class GraphEdge(BaseModel):
+    """A directed edge between two node names, coloured by the bus carrier."""
+
+    source: str
+    target: str
+    bus_carrier: str
+
+
+class GraphData(BaseModel):
+    """A laid-out graph: nodes with positions in layout units and its edges."""
+
+    kind: Literal["graph"] = "graph"
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+
+
+class PieSlice(BaseModel):
+    """One carrier's positive share of a pie."""
+
+    carrier: str
+    value: float
+
+
+class GeoPie(BaseModel):
+    """A pie at a bus's coordinates."""
+
+    bus: str
+    lon: float
+    lat: float
+    slices: list[PieSlice]
+
+
+class GeoData(BaseModel):
+    """Pies on a map; `basemap` names the client-side outline to draw under them."""
+
+    kind: Literal["geo"] = "geo"
+    pies: list[GeoPie]
+    basemap: str
+
+
+type ChartData = Annotated[
+    TableData | SankeyData | TreeData | GraphData | GeoData, Discriminator("kind")
+]
+
+
+class ChartPayload(BaseModel):
+    """What a source returns and the cache stores: the data plus its unit, notes
+    and the carrier styles the data names.
+    """
+
+    data: ChartData
     unit: str | None = None
     notes: list[str] = Field(default_factory=list)
     carriers: dict[str, CarrierStyle] = Field(default_factory=dict)
-    encoding: Encoding | None = None
-    data: ChartData | None = None
 
 
-class ChartFormInfo(BaseModel):
-    """One form of a source, as the listing endpoint describes it."""
-
-    name: str
-    description: str
-    max_networks: int
-    needs_time: bool
-    facets: bool
-
-
-class ChartSourceInfo(BaseModel):
-    """A source with its forms and its query's JSON schema."""
-
-    name: str
-    description: str
-    forms: list[ChartFormInfo]
-    query_schema: dict[str, Any]
-
-
-class ChartRenderRequest(BaseModel):
-    """A chart to draw: `{source, form, query, networks, facet}` plus the project.
-
-    `form` and `query` are validated by the service, which knows the source.
-    """
+class ChartRenderBody(BaseModel):
+    """A chart to draw: the definition plus the project whose networks it names."""
 
     model_config = ConfigDict(extra="forbid")
 
     project_id: UUID
-    source: str = Field(..., min_length=1, max_length=64)
-    form: str | None = None
-    query: dict[str, Any] = Field(default_factory=dict)
-    networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
-    facet: str | None = None
+    definition: ChartDefinition
 
 
 class ChartNetwork(BaseModel):
@@ -238,10 +509,15 @@ class ChartLint(BaseModel):
 
 
 class ChartRenderResponse(BaseModel):
-    """A rendered chart: the canonical definition, its spec and the directive."""
+    """A rendered chart: the canonical definition, the payload flattened in,
+    the networks' names, the title, the directive and the lint.
+    """
 
     definition: ChartDefinition
-    spec: ChartSpec
+    data: ChartData
+    unit: str | None = None
+    notes: list[str] = Field(default_factory=list)
+    carriers: dict[str, CarrierStyle] = Field(default_factory=dict)
     networks: list[ChartNetwork]
     title: str
     directive: str

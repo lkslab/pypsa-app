@@ -16,14 +16,14 @@ import pypsa
 import pytest
 
 from pypsa_app.backend.errors import DomainError, UnprocessableError, recordstats_status
-from pypsa_app.backend.services.charts.definition import FORMS
+from pypsa_app.backend.schemas.charts import AttributeChart
+from pypsa_app.backend.services.charts.encoding import zero_noise
 from pypsa_app.backend.services.charts.sources.attribute import (
     _step_typing,
-    _zero_noise,
 )
 from pypsa_app.backend.workdir.record import write_network_record
 from recordstats import AttributeNotFoundError, RecordStatsError
-from tests.charts.helpers import render_spec
+from tests.charts.helpers import render_payload
 from tests.helpers.networks import (
     dispatch_network,
     drop_record_rows,
@@ -42,17 +42,26 @@ def record(n: pypsa.Network, tmp_path: Path) -> Path:
 
 
 def render(path: Path, form: str | None = None, **query: Any) -> dict[str, Any]:
-    return render_spec("attribute", query, [path], ["n"], form).model_dump()
+    return render_payload("attribute", query, [path], ["n"], form).model_dump()
+
+
+def rows(body: dict[str, Any]) -> list[list[Any]]:
+    return body["data"]["rows"]
 
 
 def bar_values(body: dict[str, Any]) -> dict[str, float | None]:
-    """`{member: value}` in drawn order, read off the single `total` series."""
-    data = body["option"]["series"][0]["data"]
-    return {d["name"]: d["value"] for d in data}
+    """`{member: value}` in row order."""
+    assert body["data"]["columns"] == ["member", "value"]
+    return dict(rows(body))
 
 
 def line_values(body: dict[str, Any]) -> dict[str, float | None]:
-    return dict(body["option"]["series"][0]["data"])
+    assert body["data"]["columns"] == ["step", "value"]
+    return dict(rows(body))
+
+
+def encoding(**fields: Any) -> dict[str, Any]:
+    return {"x": None, "series": None, "time": False, "facet": None, **fields}
 
 
 def solve(n: pypsa.Network) -> pypsa.Network:
@@ -141,14 +150,14 @@ def _sparse_output_network() -> pypsa.Network:
 
 def test_float_noise_snaps_to_zero_but_real_values_survive() -> None:
     noisy = pd.DataFrame({"value": [1e-13, -2e-13, None]})
-    assert _zero_noise(noisy)["value"].dropna().tolist() == [0.0, 0.0]
-    mixed = _zero_noise(pd.DataFrame({"value": [1000.0, 1e-9, 0.5]}))
+    assert zero_noise(noisy)["value"].dropna().tolist() == [0.0, 0.0]
+    mixed = zero_noise(pd.DataFrame({"value": [1000.0, 1e-9, 0.5]}))
     assert mixed["value"].tolist() == [1000.0, 0.0, 0.5]
 
 
 def test_registered() -> None:
-    assert set(FORMS["attribute"]) == {"bar", "line", "heatmap"}
-    assert all(rule.max_networks == 1 for rule in FORMS["attribute"].values())
+    assert set(AttributeChart.FORMS) == {"bar", "line", "heatmap"}
+    assert "facet" not in AttributeChart.model_fields
 
 
 # --- form=bar, a static attribute ---------------------------------------
@@ -162,10 +171,9 @@ def test_static_member_values_match_the_component_frame(tmp_path: Path) -> None:
     expected = n.links["p_nom"].to_dict()
     assert actual == pytest.approx(expected)
     assert set(actual) == set(expected)
-    assert body["encoding"] == {"x": "member", "series": None, "time": False}
-    # A single-series bar colours each member by its own colorKey.
-    item = body["option"]["series"][0]["data"][0]
-    assert item["colorKey"] == {"dimension": "member", "value": item["name"]}
+    assert body["data"]["kind"] == "table"
+    assert body["data"]["encoding"] == encoding(x="member")
+    assert body["unit"] == "MW"
 
 
 def test_member_limit_truncates_to_the_top_members(tmp_path: Path) -> None:
@@ -325,7 +333,7 @@ def test_time_line_of_a_mean_rule_input_matches_the_switchable_frame(
     assert len(actual) == len(reference)
     for step, value in reference.items():
         assert actual[step] == pytest.approx(float(value), rel=1e-9, abs=1e-9)
-    assert body["encoding"] == {"x": "step", "series": None, "time": True}
+    assert body["data"]["encoding"] == encoding(x="step", time=True)
 
 
 def test_time_line_of_a_sum_rule_input_matches_the_switchable_frame(
@@ -357,7 +365,7 @@ def test_automatic_step_gives_per_snapshot_buckets_on_a_short_horizon(
         form="line",
     )
 
-    assert len(body["option"]["series"][0]["data"]) == 6
+    assert len(rows(body)) == 6
 
 
 def test_integer_snapshot_axis_without_step_gives_one_point_per_snapshot(
@@ -368,8 +376,9 @@ def test_integer_snapshot_axis_without_step_gives_one_point_per_snapshot(
     varying = render(path, "line", component="Load", attribute="p_set")
     static = render(path, "line", component="Generator", attribute="p_nom")
 
-    assert len(varying["option"]["series"][0]["data"]) == 6
-    assert len(static["option"]["series"][0]["data"]) == 6
+    assert len(rows(varying)) == 6
+    assert len(rows(static)) == 6
+    assert varying["data"]["encoding"] == encoding(x="step")
 
 
 def test_heatmap_carries_every_kept_member_at_every_step(tmp_path: Path) -> None:
@@ -383,20 +392,21 @@ def test_heatmap_carries_every_kept_member_at_every_step(tmp_path: Path) -> None
         limit=2,
     )
 
-    option = body["option"]
-    steps = option["xAxis"]["data"]
-    members = option["yAxis"]["data"]
+    assert body["data"]["columns"] == ["step", "member", "value"]
+    cells = rows(body)
+    steps = {step for step, _, _ in cells}
+    members = {member for _, member, _ in cells}
     assert len(steps) == 4
     assert sorted(members) == ["store_a", "store_b"]
-    cells = option["series"][0]["data"]
+    # unpivoted: one row per (step, member), the client builds the grid
     assert len(cells) == len(steps) * len(members)
 
     dense = n.get_switchable_as_dense("Store", "e_set")
-    for x, y, value in cells:
+    for step, member, value in cells:
         assert value == pytest.approx(
-            float(dense.loc[pd.Timestamp(steps[x]), members[y]]), rel=1e-9, abs=1e-9
+            float(dense.loc[pd.Timestamp(step), member]), rel=1e-9, abs=1e-9
         )
-    assert body["encoding"] == {"x": "step", "series": "member", "time": True}
+    assert body["data"]["encoding"] == encoding(x="step", series="member", time=True)
 
 
 # --- sparse outputs ----------------------------------------------------------
@@ -421,9 +431,7 @@ def test_a_member_missing_its_output_row_falls_back_to_the_registry_default(
     assert actual["lk_ext"] is not None
 
 
-def test_heatmap_omits_missing_cells_and_keeps_visualmap_finite(
-    sparse_output_record: Path,
-) -> None:
+def test_heatmap_keeps_a_missing_cell_as_null(sparse_output_record: Path) -> None:
     body = render(
         sparse_output_record,
         component="Link",
@@ -432,15 +440,13 @@ def test_heatmap_omits_missing_cells_and_keeps_visualmap_finite(
         limit=2,
     )
 
-    option = body["option"]
-    assert "lk_plain" in option["yAxis"]["data"]
-    assert "lk_ext" in option["yAxis"]["data"]
-    cells = option["series"][0]["data"]
-    assert len(cells) == len(option["xAxis"]["data"])  # only lk_ext's cells
-    assert all(v is not None for _, _, v in cells)
-    visual_map = option["visualMap"]
-    assert not math.isnan(visual_map["min"])
-    assert not math.isnan(visual_map["max"])
+    cells = rows(body)
+    by_member: dict[str, list[float | None]] = {}
+    for _, member, value in cells:
+        by_member.setdefault(member, []).append(value)
+    assert set(by_member) == {"lk_plain", "lk_ext"}
+    assert all(v is None for v in by_member["lk_plain"])
+    assert all(v is not None and not math.isnan(v) for v in by_member["lk_ext"])
 
 
 def test_an_all_uncovered_nan_default_sum_member_reads_none_not_zero(
@@ -545,40 +551,11 @@ def test_the_form_decides_members_or_time(tmp_path: Path) -> None:
     bar = render(path, "bar", component="Load", attribute="p_set")
     line = render(path, "line", component="Load", attribute="p_set", step="snapshot")
 
-    assert bar["encoding"]["x"] == "member"
-    assert line["encoding"] == {"x": "step", "series": None, "time": True}
-    assert line["option"]["series"][0]["type"] == "line"
+    assert bar["data"]["encoding"] == encoding(x="member")
+    assert line["data"]["encoding"] == encoding(x="step", time=True)
     assert bar["data"]["columns"] == ["member", "value"]
     assert line["data"]["columns"] == ["step", "value"]
-
-
-def test_option_has_no_title(tmp_path: Path) -> None:
-    body = render(
-        record(dispatch_network(), tmp_path), component="Link", attribute="p_nom"
-    )
-
-    assert "title" not in body["option"]
-
-
-def test_heatmap_orders_x_by_given_steps_not_first_appearance() -> None:
-    from pypsa_app.backend.schemas.charts import Encoding
-    from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
-
-    # the first series misses "a" and "b", so first appearance would read c, a, b
-    frame = pd.DataFrame(
-        {
-            "step": ["c", "a", "b", "c"],
-            "member": ["m1", "m2", "m2", "m2"],
-            "value": [1.0, 2.0, 3.0, 4.0],
-        }
-    )
-    drawn = heatmap(
-        frame, Encoding(x="step", series="member"), None, steps=["a", "b", "c"]
-    )
-    assert drawn.option["xAxis"]["data"] == ["a", "b", "c"]
-    cells = {tuple(c[:2]): c[2] for c in drawn.option["series"][0]["data"]}
-    assert cells[(2, 0)] == 1.0
-    assert cells[(0, 1)] == 2.0
+    assert all(isinstance(step, str) and "T" in step for step, _ in rows(line))
 
 
 def test_step_typing_follows_the_full_order_not_the_frame_subset() -> None:

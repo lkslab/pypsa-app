@@ -22,7 +22,7 @@ from tests.evals.turns import TurnEvent, create_session, events_named, post_turn
 RENDER_URL = f"{API_V1_PREFIX}/charts/render"
 MAX_CREATE_ATTEMPTS = 2
 # A family whose prompt does not pin one chart form (see the "vague" case in
-# prompts.json) uses this sentinel instead of a specific source, form or series type.
+# prompts.json) uses this sentinel instead of a specific source, form or data kind.
 ANY = "any"
 
 FAMILIES: list[dict[str, Any]] = json.loads(
@@ -69,27 +69,22 @@ async def test_family_produces_a_valid_chart(
 
     definition = charts[0]["definition"]
     chart = await _render(http, str(project.id), definition)
-    raw_series = chart["spec"]["option"].get("series")
-    # `series` may be a single object rather than an array: wrap it so
-    # series[0] below reads the object itself instead of raising KeyError.
-    series = [raw_series] if isinstance(raw_series, dict) else list(raw_series or [])
-    assert series, "chart option has no series"
-    actual_type = series[0].get("type")
+    actual_kind = chart["data"].get("kind")
 
     print(
         f"[eval] {family['name']}: create_chart attempts={attempts}, "
         f"source={definition['source']!r}/{definition['form']!r} "
         f"(expected {family['expected_source']!r}/{family['expected_form']!r}), "
-        f"series[0].type={actual_type!r} (expected {family['expected_series_type']!r})"
+        f"data.kind={actual_kind!r} (expected {family['expected_data_kind']!r})"
     )
     if family["expected_source"] != ANY:
         assert definition["source"] == family["expected_source"]
     if family["expected_form"] != ANY:
         assert definition["form"] == family["expected_form"]
-    if family["expected_series_type"] != ANY:
-        assert actual_type == family["expected_series_type"]
+    if family["expected_data_kind"] != ANY:
+        assert actual_kind == family["expected_data_kind"]
     else:
-        assert actual_type, "series[0] has no type"
+        assert actual_kind, "the payload has no data kind"
 
 
 def test_eval_suite_is_skipped_without_credentials(

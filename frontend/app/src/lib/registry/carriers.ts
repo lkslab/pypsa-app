@@ -1,13 +1,22 @@
+/**
+ * The one carrier colour and name resolver, for charts and the map alike: the
+ * record's own `Carrier` table (the payload's `carriers`, or the network's
+ * facets and table) first, then the PyPSA-Eur tokens, then a stable hash.
+ */
 import { useMemo } from "react"
 import type { ComponentDataResponse, NetworkDetail } from "@/lib/api/client"
 import { useComponentData, useNetworkDetail } from "@/lib/api/queries"
+import { useIsDark } from "@/stores/theme"
+import { CARRIER_TOKENS, type CarrierToken } from "./chart-tokens"
+import { liftForDark } from "./colour"
 
-export interface CarrierInfo {
-  color: string
-  niceName: string
+/** What a record says about a carrier: the `Carrier` table's `color` and `nice_name`, either possibly missing. */
+export interface CarrierRecord {
+  color?: string | null
+  nice_name?: string | null
 }
 
-export type CarrierMap = Record<string, CarrierInfo>
+export type CarrierMap = Record<string, CarrierRecord>
 
 /** Deterministic fallback color for carriers without one (hash -> HSL). */
 export function hashColor(name: string): string {
@@ -17,21 +26,82 @@ export function hashColor(name: string): string {
   return `hsl(${hue}, 55%, 50%)`
 }
 
-function isValidColor(c: unknown): c is string {
-  return typeof c === "string" && c.trim() !== "" && c !== "nan" && c !== "None"
+/** A record colour the chart can use: pandas writes a missing one as `nan` or `None`. */
+function validColor(color: unknown): color is string {
+  return typeof color === "string" && color.trim() !== "" && color !== "nan" && color !== "None"
 }
 
+const CARRIER_SUFFIX = "-Carrier"
+
+/** An id and, when it ends in `-Carrier`, the id without it. */
+function candidates(id: string): string[] {
+  return id.endsWith(CARRIER_SUFFIX) ? [id, id.slice(0, -CARRIER_SUFFIX.length)] : [id]
+}
+
+/**
+ * Display names records use, keyed lowercase, to the PyPSA-Eur ids the tokens carry; only names a gallery fixture hits.
+ */
+export const CARRIER_ALIASES: Record<string, string> = {
+  "wind onshore": "onwind",
+  "wind offshore": "offwind-ac",
+  "hard coal": "coal",
+  "brown coal": "lignite",
+  "pumped hydro": "PHS",
+  "storage hydro": "hydro",
+}
+
+const TOKENS_LOWER = new Map(Object.entries(CARRIER_TOKENS).map(([id, token]) => [id.toLowerCase(), token]))
+
+/** The token for an id: exact, then case-insensitive, then through the alias table. */
+function tokenFor(id: string): CarrierToken | undefined {
+  const exact = CARRIER_TOKENS[id]
+  if (exact) return exact
+  const lower = id.toLowerCase()
+  const alias = CARRIER_ALIASES[lower]
+  return TOKENS_LOWER.get(lower) ?? (alias ? CARRIER_TOKENS[alias] : undefined)
+}
+
+/** A raw id made presentable for display: the first letter of each word capitalised, the rest kept. */
+function humanize(id: string): string {
+  return id.replace(/(^|\s)(\p{L})/gu, (_, space: string, letter: string) => space + letter.toUpperCase())
+}
+
+/**
+ * The colour for a carrier id: the record's, else the token's, else a hash of the id, lifted on the dark ground.
+ */
+export function carrierColor(id: string, records: Record<string, CarrierRecord>, isDark: boolean): string {
+  const resolve = () => {
+    for (const candidate of candidates(id)) {
+      const record = records[candidate]?.color
+      if (validColor(record)) return record
+      const token = tokenFor(candidate)?.color
+      if (token) return token
+    }
+    return hashColor(candidates(id).at(-1)!)
+  }
+  const color = resolve()
+  return isDark ? liftForDark(color) : color
+}
+
+/** The display name for a carrier id: the record's `nice_name`, else the token's, else the id humanized. */
+export function carrierName(id: string, records: Record<string, CarrierRecord>): string {
+  for (const candidate of candidates(id)) {
+    const record = records[candidate]?.nice_name
+    if (record) return record
+    const token = tokenFor(candidate)?.niceName
+    if (token) return token
+  }
+  return humanize(candidates(id).at(-1)!)
+}
+
+/** The network's carrier records: facets first, each refined by the `Carrier` table where it has a value. */
 export function buildCarrierMap(network: NetworkDetail | undefined, table: ComponentDataResponse | undefined): CarrierMap {
   const map: CarrierMap = {}
 
-  const facetCarriers = (network?.facets as { carriers?: Record<string, { color?: string; nice_name?: string }> } | null)
-    ?.carriers
+  const facetCarriers = (network?.facets as { carriers?: Record<string, CarrierRecord> } | null)?.carriers
   if (facetCarriers) {
     for (const [name, info] of Object.entries(facetCarriers)) {
-      map[name] = {
-        color: isValidColor(info?.color) ? info.color : hashColor(name),
-        niceName: info?.nice_name || name,
-      }
+      map[name] = { color: info?.color, nice_name: info?.nice_name }
     }
   }
 
@@ -43,8 +113,8 @@ export function buildCarrierMap(network: NetworkDetail | undefined, table: Compo
       const color = colorIdx >= 0 ? row?.[colorIdx] : undefined
       const nice = niceIdx >= 0 ? row?.[niceIdx] : undefined
       map[name] = {
-        color: isValidColor(color) ? color : (map[name]?.color ?? hashColor(name)),
-        niceName: typeof nice === "string" && nice !== "" ? nice : (map[name]?.niceName ?? name),
+        color: validColor(color) ? color : map[name]?.color,
+        nice_name: typeof nice === "string" && nice !== "" ? nice : map[name]?.nice_name,
       }
     })
   }
@@ -53,9 +123,7 @@ export function buildCarrierMap(network: NetworkDetail | undefined, table: Compo
 }
 
 /**
- * Carrier -> {color, niceName}: facets first, refined by the Carrier table, hash
- * fallback. Takes only the project and path, so every panel showing the same network agrees on
- * a carrier's colour — both queries are cached, so no caller pays for the lookup.
+ * Carrier colour and name for one network, through the resolver the charts use.
  */
 export function useCarrierColors(projectId: string | undefined, path: string | undefined) {
   const { data: network } = useNetworkDetail(projectId, path)
@@ -65,6 +133,7 @@ export function useCarrierColors(projectId: string | undefined, path: string | u
   // inherits keepPreviousData, so switching networks can show the previous
   // one's carrier colors for a frame. Give useComponentData an opt-out if that shows.
   const { data: table } = useComponentData(projectId, path, "Carrier", { limit: 500 })
+  const isDark = useIsDark()
 
   // Memoized: colorFor is a dependency of the map/chart option memos downstream,
   // so a fresh identity here invalidates every one of them on each render.
@@ -72,9 +141,8 @@ export function useCarrierColors(projectId: string | undefined, path: string | u
     const map = buildCarrierMap(network, table)
     return {
       carriers: map,
-      colorFor: (name: string | null | undefined) =>
-        name && map[name] ? map[name].color : hashColor(name ?? "unknown"),
-      nameFor: (name: string) => map[name]?.niceName ?? name,
+      colorFor: (name: string | null | undefined) => carrierColor(name ?? "unknown", map, isDark),
+      nameFor: (name: string) => carrierName(name, map),
     }
-  }, [network, table])
+  }, [network, table, isDark])
 }

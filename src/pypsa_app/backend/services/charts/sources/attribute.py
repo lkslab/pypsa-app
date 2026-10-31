@@ -2,24 +2,24 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final, Literal, cast
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import pandas as pd
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.charts import AttributeQuery, ChartSpec, Encoding
-from pypsa_app.backend.services.charts.compilers.bars import bars
-from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
-from pypsa_app.backend.services.charts.compilers.lines import lines
-from pypsa_app.backend.services.charts.spec import chart_data
+from pypsa_app.backend.schemas.charts import (
+    AttributeChart,
+    AttributeQuery,
+    ChartPayload,
+    Encoding,
+)
+from pypsa_app.backend.services.charts.encoding import table_data, zero_noise
 from pypsa_app.backend.utils.serializers import clean_float
 from recordstats import Step, open_record
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
-
-    from pydantic import BaseModel
 
     from recordstats import RecordReader
 
@@ -160,8 +160,12 @@ def _time_frame(
     form: str,
     *,
     is_datetime: bool,
-) -> tuple[pd.DataFrame, list[Any]]:
-    """The frame, and the full step order (the frame may miss steps)."""
+) -> pd.DataFrame:
+    """`[step, value]` per step, or `[step, member, value]` for the heatmap.
+
+    The step column is typed against the full step order, since the frame may
+    miss steps.
+    """
     step = _resolve_step(reader, params.step)
     read = reader.attribute_values(params.component, params.attribute, step=step)
     resolved = read.resolved
@@ -181,7 +185,7 @@ def _time_frame(
     steps = steps_meta.start
     columns = [STEP, MEMBER, "value"] if form == "heatmap" else [STEP, "value"]
     if not steps or not member_names:
-        return pd.DataFrame(columns=columns), []
+        return pd.DataFrame(columns=columns)
     if form == "heatmap":
         frame = _heatmap_frame(
             steps,
@@ -193,37 +197,14 @@ def _time_frame(
         )
     else:
         frame = _line_frame(steps, step_values, how=how)
-    typed = _step_typing(steps, is_datetime=is_datetime)
-    frame[STEP] = typed(frame[STEP])
-    return frame, list(typed(pd.Series(list(steps))))
-
-
-_NOISE_RELATIVE = 1e-9
-
-
-def _zero_noise(frame: pd.DataFrame) -> pd.DataFrame:
-    """`frame` with values at float-noise level snapped to exactly 0.
-
-    Noise is below `_NOISE_RELATIVE` of the largest magnitude, or below that
-    absolute amount when every value is tiny, so a constant attribute that sums
-    to rounding error plots as a flat zero line.
-    """
-    if frame.empty or "value" not in frame:
-        return frame
-    values = pd.to_numeric(frame["value"], errors="coerce")
-    peak = values.abs().max()
-    if pd.isna(peak):
-        return frame
-    floor = max(peak * _NOISE_RELATIVE, _NOISE_RELATIVE)
-    out = frame.copy()
-    out["value"] = values.mask(values.abs() < floor, 0.0).where(values.notna())
-    return out
+    frame[STEP] = _step_typing(steps, is_datetime=is_datetime)(frame[STEP])
+    return frame
 
 
 def _attribute_frame(
     reader: RecordReader, params: AttributeQuery, form: str
-) -> tuple[pd.DataFrame, Encoding, str | None, list[Any] | None]:
-    """The frame, its encoding and unit, and the heatmap's step order."""
+) -> tuple[pd.DataFrame, Encoding, str | None]:
+    """The frame, its encoding and its unit."""
     resolved = reader.resolve_attribute(params.component, params.attribute)
     if resolved.dtype == "categorical":
         msg = f"categorical attribute '{params.attribute}' cannot be charted"
@@ -237,55 +218,31 @@ def _attribute_frame(
 
     if form == "bar":
         frame = _member_frame(reader, params)
-        return frame, Encoding(x=MEMBER), resolved.unit, None
+        return frame, Encoding(x=MEMBER), resolved.unit
     is_datetime = reader.snapshot_is_timestamp
-    frame, steps = _time_frame(reader, params, form, is_datetime=is_datetime)
+    frame = _time_frame(reader, params, form, is_datetime=is_datetime)
     series = MEMBER if form == "heatmap" else None
-    frame = _zero_noise(frame)
+    frame = zero_noise(frame)
     enc = Encoding(x=STEP, series=series, time=is_datetime)
-    return frame, enc, resolved.unit, steps
+    return frame, enc, resolved.unit
 
 
 class AttributeSource:
-    """A component attribute over members or time, via the shared compilers."""
+    """A component attribute over members or time, as a table."""
 
     name: Final = "attribute"
-    description = (
-        "Any numeric attribute of a component type (static, input or output). "
-        "bar: one bar per component over the whole horizon, top `limit` by "
-        "absolute value. line: the attribute aggregated over components per "
-        "step. heatmap: the top `limit` components per step."
-    )
-    query_model = AttributeQuery
 
     def render(
         self,
-        form: str,
-        query: BaseModel,
+        definition: AttributeChart,
         records: Sequence[Path],
         network_ids: Sequence[str],  # noqa: ARG002
-        *,
-        facet: str | None = None,  # noqa: ARG002
-    ) -> ChartSpec:
-        """Build the attribute frame from the one record and compile it."""
-        params = cast("AttributeQuery", query)  # parse_definition validated it
+    ) -> ChartPayload:
+        """Build the attribute frame from the one record and return it as the table."""
+        params, form = definition.query, definition.form
         with open_record(records[0]) as reader:
-            frame, enc, unit, steps = _attribute_frame(reader, params, form)
-        if form == "bar":
-            drawn = bars(frame, enc, unit, stacked=False)
-        elif form == "line":
-            drawn = lines(frame, enc, unit, area=False)
-        else:
-            drawn = heatmap(frame, enc, unit, steps=steps)
-        return ChartSpec(
-            source=self.name,
-            form=form,
-            option=drawn.option,
-            height=drawn.height,
-            unit=unit,
-            encoding=enc,
-            data=chart_data(frame),
-        )
+            frame, enc, unit = _attribute_frame(reader, params, form)
+        return ChartPayload(data=table_data(frame, enc), unit=unit)
 
 
 SOURCE = AttributeSource()

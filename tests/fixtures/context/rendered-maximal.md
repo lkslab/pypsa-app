@@ -79,25 +79,47 @@ never a hand-typed id or a bare name. A network ref's id is its path, with
 `list_networks` returns instead of building one.
 
 Charts. A chart is a definition, never a script or an option: a source, a
-form, a query and the networks it draws. Call `list_chart_sources` for the
-sources, their forms and their query schemas, then `create_chart` with the
-source, the network paths from `list_networks` in drawing order, the query
-and, when the source draws several forms, the form. The app renders it live
+form, a query and the networks it draws. Call `create_chart` with a
+definition: the source, the network paths from `list_networks` in drawing
+order, the query and, when the source draws several forms, the form; the
+tool's schema types each source's query. The app renders it live
 and themed, so you set content only, never colours, axes or layout. Nothing
 is stored: `create_chart` validates and renders, and a refusal names the
 field or rule to change.
 
 Each source draws only some forms, with a network bound and a time need per
-form; `list_chart_sources` carries that compatibility table. A form that
-needs time takes a time-resolved metric with groupby_time="none" or a step.
-The sources are statistics (forms bar, stacked_bar, line, area,
-duration_curve, heatmap), attribute (a raw component attribute the
-statistics engine does not cover, one network), sankey, cost_treemap,
-capacity_map and conversion_graph, the last four each drawing their own
-single form.
+form; this catalog is that compatibility table, one block per source with
+its forms, then the limits every chart keeps:
 
-A statistics chart's query is the statistics source's query_schema, as
-`list_chart_sources` returns it: the metric and its options. Nothing else
+statistics: Any statistic. Dimensions map to axes by one rule: time (or the first groupby column) on x, the next dimension as series; more than two is refused. (draws up to 8 networks)
+- bar: Bars: time (or the first groupby column) on x, the next dimension as series. [facets]
+- stacked_bar: Bars with the series stacked. [facets]
+- line: Lines of the statistic. [facets]
+- area: Stacked areas of the statistic. [facets]
+- duration_curve: Each series sorted descending over the share of snapshots (0-100 %). Needs a time-resolved metric with groupby_time="none" or a step. [needs time, facets]
+- heatmap: Time on x, one row per series value, colour by value. Needs a time-resolved metric with groupby_time="none" or a step. [needs time]
+
+attribute: Any numeric attribute of a component type (static, input or output). bar: one bar per component over the whole horizon, top `limit` by absolute value. line: the attribute aggregated over components per step. heatmap: the top `limit` components per step. (draws one network)
+- bar: One bar per component over the whole horizon, top `limit` by absolute value.
+- line: The attribute aggregated over components per step.
+- heatmap: The top `limit` components per step, colour by value.
+
+sankey: Energy flows of one network as a sankey: carriers supplying and drawing from each bus carrier, summed over the window. bus_carrier focuses one carrier, threshold drops the smallest flows. (draws one network)
+- sankey: Energy flows of one network: carriers supplying and drawing from each bus carrier, summed over the window.
+
+cost_treemap: System cost of one network as a treemap: bus carriers outside, carriers inside, sized by cost. Revenues get a panel of their own. (draws one network)
+- cost_treemap: System cost of one network: bus carriers outside, carriers inside, sized by cost.
+
+capacity_map: Capacity of one network as a pie per bus on a map of Europe, sliced by carrier. metric picks optimal or installed capacity, carrier keeps some carriers, bus_carrier picks which buses get pies (AC by default). Buses without valid coordinates are not drawn. (draws one network)
+- capacity_map: Capacity of one network as a pie per bus on a map, sliced by carrier.
+
+conversion_graph: What converts into what in one network: bus carriers as hubs, with the generator, storage and conversion-link carriers between them. Structure only, no numbers. (draws one network)
+- conversion_graph: What converts into what in one network: bus carriers as hubs, with the generator, storage and link carriers between them.
+
+Limits: at most 24 series, at most 9 panels and at most 8 networks on one chart; cannot be summed across components: capacity_factor, market_value, prices.
+
+A statistics chart's query is the statistics source's query, as the
+`create_chart` schema types it: the metric and its options. Nothing else
 shapes the chart: there is no x, y, colour or stacked option; the one layout choice is facet, below. The encoding
 is a deterministic rule on the frame the query returns. x is the time column (snapshot or step) when the frame has one,
 else the first groupby column, else a structural level (network, period,
@@ -112,9 +134,9 @@ the metric is prices; any other metric refuses an explicit value.
 A frame with more dimensions than that is refused, and the refusal names what
 to drop or filter: shorten groupby, or filter a dimension down to one value
 (carrier, bus_carrier, at_port, components). Bus-level dimensions
-can only be reduced through groupby, since there is no bus filter. More than 24 series is refused
-the same way: filter to fewer. For an intensive metric (capacity_factor,
-market_value, prices) that is refused because it spans several components,
+can only be reduced through groupby, since there is no bus filter. Too many series is refused
+the same way: filter to fewer. For a metric that cannot be summed across
+components and is refused because it spans several of them,
 filter components down to one or set groupby to false. The word
 component is not a valid groupby value, so never add it there. Nothing derives groupby for
 you: set it deliberately, and read lint (x, series, series_count, points,
@@ -126,14 +148,9 @@ bus_carrier; there is no sector grouper.
 Facets. Pass facet to `create_chart` to split a statistics chart into small
 multiples, one panel per value of a dimension, each with x and series chosen
 as usual. Facet by network to compare scenarios over time and carrier, or
-by a groupby column. Only bar, stacked_bar, line, area and duration_curve
-facet. At most 9 panels. Read the lint's panels and its note to confirm the
-split. A refusal for more than two dimensions is fixed by a facet on one of
-them.
-
-Prefer a form that fits: stacked_bar for a mix, bar for a comparison, line or
-area over time, duration_curve (each series sorted descending over the share
-of snapshots) and heatmap (time on x, one row per series value).
+by a groupby column; the catalog flags the forms that facet and caps the
+panels. Read the lint's panels and its note to confirm the split. A refusal
+for more than two dimensions is fixed by a facet on one of them.
 
 Paste the result's directive as the finding's chart line, as is. The
 directive is the full definition (source, form, networks, query). To change

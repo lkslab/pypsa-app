@@ -1,12 +1,10 @@
 /**
- * Charts as inline definitions, drawn live. `ChartView` renders a definition for a project
- * (`useChartRender` posts it to the stateless render route, binding the spec for the theme
- * and width), `parseChartAttrs` and `parseChartDirective` convert between a definition and its
- * `::chart{...}` directive.
+ * The chart feature: `ChartView` posts a definition to the stateless render route and compiles the typed
+ * payload into an ECharts option; `ChartPill` and `ChartFrame` wrap it for a report node or chat part.
  */
 export { ChartView } from "./ChartView"
-export { chartStyle } from "./chart-style"
+export { ChartPill, CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, type ChartPillActions } from "./ChartPill"
+export { WIDTH_CLASSES, type WidthClass } from "./width"
+export { ChartFrame } from "./ChartFrame"
 export { ChartNotes } from "./ChartNotes"
-export { CHART_ATTRS, parseChartAttrs, parseChartDirective } from "./definition"
-export type { ChartDefinition, ChartDirectiveParse, ChartFrameAttrs, ParsedChart } from "./definition"
-export { useChartRender } from "./queries"
+export { CHART_ATTRS, definitionFromAttrs, type ChartFrameAttrs } from "./attrs"

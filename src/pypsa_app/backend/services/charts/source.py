@@ -8,46 +8,28 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from pydantic import BaseModel
-
-    from pypsa_app.backend.schemas.charts import ChartSpec, Source
+    from pypsa_app.backend.schemas.charts import ChartPayload
 
 
-class ChartSource(Protocol):
-    """A named way to read records into a tidy frame and draw it.
+class ChartSource[DefinitionT](Protocol):
+    """A named way to read records into a typed payload.
 
-    `query_model` validates the source's query; which forms it draws and over how
-    many networks is the `FORMS` table's business. `records` is aligned with
+    `DefinitionT` is the `ChartDefinition` variant the source draws; its forms,
+    network bound and facet rules are the variant's business, checked by
+    `parse_definition` before `render` runs. `records` is aligned with
     `network_ids`.
     """
 
     @property
-    def name(self) -> Source:
-        """The registry key."""
-        ...
-
-    @property
-    def description(self) -> str:
-        """What the source reads, as the model and the UI read it."""
-        ...
-
-    @property
-    def query_model(self) -> type[BaseModel]:
-        """The query schema."""
+    def name(self) -> str:
+        """The registry key, the variant's `source` tag."""
         ...
 
     def render(
         self,
-        form: str,
-        query: BaseModel,
+        definition: DefinitionT,
         records: Sequence[Path],
         network_ids: Sequence[str],
-        *,
-        facet: str | None = None,
-    ) -> ChartSpec:
-        """Draw `query` as `form` over `records`, aligned with `network_ids`.
-
-        `facet` splits the chart into panels, `parse_definition` refuses it
-        for sources whose forms do not facet.
-        """
+    ) -> ChartPayload:
+        """The payload of the validated `definition` over `records`."""
         ...

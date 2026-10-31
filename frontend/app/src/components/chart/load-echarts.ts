@@ -1,9 +1,5 @@
 /**
- * Loads the full echarts build and its dark theme, once per page. Kept in
- * its own module (not EChart.tsx) so exporting `loadEcharts` for a direct
- * test of its cache-clearing behavior doesn't trip the fast-refresh
- * "only export components" lint rule, which flags any non-component export
- * from a component file.
+ * Loads the full echarts build once per page, apart from EChart.tsx so the export passes the fast-refresh lint rule.
  */
 import type * as EchartsNamespace from "echarts"
 
@@ -18,11 +14,9 @@ let echartsPromise: Promise<EchartsModule> | null = null
  * failure indefinitely.
  */
 export function loadEcharts(): Promise<EchartsModule> {
-  echartsPromise ??= Promise.all([import("echarts"), import("echarts/theme/dark")])
-    .then(([mod]) => mod)
-    .catch((error: unknown) => {
-      echartsPromise = null
-      throw error
-    })
+  echartsPromise ??= import("echarts").catch((error: unknown) => {
+    echartsPromise = null
+    throw error
+  })
   return echartsPromise
 }

@@ -1,4 +1,6 @@
-"""Rendering a chart definition: records from its networks, through the cache."""
+"""Rendering a chart definition: records from its networks, through the cache,
+flattened into the response with its title, directive and lint.
+"""
 
 from __future__ import annotations
 
@@ -11,14 +13,18 @@ from pypsa_app.backend.schemas.charts import (
     ChartLint,
     ChartNetwork,
     ChartRenderResponse,
+    GeoData,
+    GraphData,
+    SankeyData,
+    StatisticsChart,
+    TableData,
+    TreeData,
+    TreeNode,
 )
-from pypsa_app.backend.services.charts.cache import cached_spec
-from pypsa_app.backend.services.charts.compilers.facets import MAX_PANELS
-from pypsa_app.backend.services.charts.definition import (
-    parse_definition,
-    query_model,
-)
+from pypsa_app.backend.services.charts.cache import cached_payload
+from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.directive import chart_directive
+from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.titles import default_title
 from pypsa_app.backend.services.networks.store import network_name, optional_network
@@ -28,67 +34,81 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pypsa_app.backend.models import Project
-    from pypsa_app.backend.schemas.charts import (
-        ChartDefinition,
-        ChartRenderRequest,
-        ChartSpec,
-    )
+    from pypsa_app.backend.schemas.charts import ChartDefinition, ChartPayload
 
 __all__ = [
-    "RenderedChart",
     "cache_dump",
     "chart_lint",
+    "chart_response",
     "render_cached",
-    "render_chart",
     "render_chart_response",
-    "resolve_records",
 ]
 
 
 @dataclass(frozen=True)
 class RenderedChart:
     definition: ChartDefinition
-    spec: ChartSpec
+    payload: ChartPayload
     networks: list[ChartNetwork]
 
 
 def cache_dump(definition: ChartDefinition) -> dict[str, Any]:
     """The definition as the cache hashes it: the query in full, defaults included."""
-    query = query_model(definition.source).model_validate(definition.query)
-    return {
-        "source": definition.source,
-        "form": definition.form,
-        "query": query.model_dump(mode="json"),
-        "networks": list(definition.networks),
-        "facet": definition.facet,
-    }
+    return definition.model_dump(mode="json")
 
 
-def chart_lint(spec: ChartSpec, facet: str | None = None) -> ChartLint:
-    """What `spec` draws, so the agent can check it before citing it.
+def _leaves(node: TreeNode) -> int:
+    if not node.children:
+        return 1
+    return sum(_leaves(child) for child in node.children)
 
-    `facet` comes from the definition, the cached spec's encoding omits it.
+
+def _distinct(table: TableData, column: str | None) -> int:
+    """How many values `column` takes over the rows, 1 without the column."""
+    if column is None:
+        return 1
+    at = table.columns.index(column)
+    return len({row[at] for row in table.rows})
+
+
+def chart_lint(definition: ChartDefinition, payload: ChartPayload) -> ChartLint:
+    """What `payload` draws, so the agent can check it before citing it.
+
+    A table reads its encoding: `series_count` is the distinct series values,
+    `points` the rows, `panels` the distinct values of the definition's facet.
+    The other kinds count their items: nodes and links, leaves, nodes and
+    edges, pies and slices.
     """
-    series = spec.option.get("series", [])
-    points = sum(len(s.get("data", [])) for s in series)
-    enc = spec.encoding
-    x = enc.x if enc else None
-    split = enc.series if enc else None
-    names = {s.get("name", f"#{i}") for i, s in enumerate(series)}
-    notes = list(spec.notes)
+    data = payload.data
+    x = series = facet = None
     panels = 1
-    if facet is not None:
-        panels = len(spec.option.get("grid", [])) or 1
-        notes.append(
-            f"{panels} panels by {facet} (at most {MAX_PANELS}); "
-            f"each panel: x={x}, series={split}"
-        )
+    notes = list(payload.notes)
+    if isinstance(data, TableData):
+        x, series = data.encoding.x, data.encoding.series
+        series_count, points = _distinct(data, series), len(data.rows)
+        if isinstance(definition, StatisticsChart) and definition.facet is not None:
+            facet = definition.facet
+            panels = _distinct(data, facet)
+            notes.append(
+                f"{panels} panels by {facet} (at most {MAX_PANELS}); "
+                f"each panel: x={x}, series={series}"
+            )
+    elif isinstance(data, SankeyData):
+        series_count, points = len(data.nodes), len(data.links)
+    elif isinstance(data, TreeData):
+        series_count = points = _leaves(data.root)
+    elif isinstance(data, GraphData):
+        series_count, points = len(data.nodes), len(data.edges)
+    else:
+        assert isinstance(data, GeoData)  # noqa: S101 the union is exhausted
+        series_count = len(data.pies)
+        points = sum(len(pie.slices) for pie in data.pies)
     return ChartLint(
         x=x,
-        series=split,
-        series_count=len(names),
+        series=series,
+        series_count=series_count,
         points=points,
-        unit=spec.unit,
+        unit=payload.unit,
         notes=notes,
         facet=facet,
         panels=panels,
@@ -124,9 +144,9 @@ def resolve_records(
 
 def render_cached(
     definition: ChartDefinition, records: Sequence[Path], network_ids: Sequence[str]
-) -> ChartSpec:
+) -> ChartPayload:
     """`render_definition` through the cache, keyed on `cache_dump(definition)`."""
-    return cached_spec(
+    return cached_payload(
         cache_dump(definition),
         records,
         lambda: render_definition(definition, records, network_ids),
@@ -134,15 +154,15 @@ def render_cached(
 
 
 def render_chart(project: Project, definition: ChartDefinition) -> RenderedChart:
-    """The definition's spec and its networks' current names.
+    """The definition's payload and its networks' current names.
 
     Names are read after the cache, so a rename never serves a stale one.
     """
     paths, records = resolve_records(project, definition)
-    spec = render_cached(definition, records, paths)
+    payload = render_cached(definition, records, paths)
     return RenderedChart(
         definition=definition,
-        spec=spec,
+        payload=payload,
         networks=[
             ChartNetwork(id=path, name=network_name(record, path))
             for path, record in zip(paths, records, strict=True)
@@ -150,19 +170,35 @@ def render_chart(project: Project, definition: ChartDefinition) -> RenderedChart
     )
 
 
-def render_chart_response(
-    project: Project, body: ChartRenderRequest
+def chart_response(
+    definition: ChartDefinition,
+    payload: ChartPayload,
+    networks: list[ChartNetwork],
 ) -> ChartRenderResponse:
-    """The chart `body` asks for over the project's networks, with title and lint."""
-    definition = parse_definition(
-        body.source, body.form, body.query, body.networks, body.facet
-    )
-    rendered = render_chart(project, definition)
+    """`payload` flattened into the response, with the title, directive and lint
+    of `definition`.
+    """
     return ChartRenderResponse(
-        definition=rendered.definition,
-        spec=rendered.spec,
-        networks=rendered.networks,
-        title=default_title(rendered.definition),
-        directive=chart_directive(rendered.definition),
-        lint=chart_lint(rendered.spec, rendered.definition.facet),
+        definition=definition,
+        data=payload.data,
+        unit=payload.unit,
+        notes=payload.notes,
+        carriers=payload.carriers,
+        networks=networks,
+        title=default_title(definition),
+        directive=chart_directive(definition),
+        lint=chart_lint(definition, payload),
     )
+
+
+def render_chart_response(
+    project: Project, definition: ChartDefinition
+) -> ChartRenderResponse:
+    """`definition` drawn over the project's networks, with title and lint.
+
+    The one validation point: the facet rules run here, whether the definition
+    came through the route's body or the agent's tool arguments.
+    """
+    checked = parse_definition(definition)
+    rendered = render_chart(project, checked)
+    return chart_response(rendered.definition, rendered.payload, rendered.networks)

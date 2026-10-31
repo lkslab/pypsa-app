@@ -1,15 +1,3 @@
 export { EChart, type EChartsOption } from "./EChart"
-export {
-  bindFigure,
-  probeTooltip,
-  type BoundFigure,
-  type ChartTheme,
-  type FigureLayout,
-  type FigureSpec,
-  type FigureStyle,
-} from "./figure-spec"
-export { downloadCsv, downloadEChartPng, toCsv } from "./export"
-export { layoutOption } from "./layout"
-export { loadEcharts } from "./load-echarts"
-export { layoutBottomLegends, legendRows, legendHeight, DEFAULT_FIGURE_WIDTH } from "./legend-layout"
+export { loadEcharts, type EchartsModule } from "./load-echarts"
 export type { ECharts } from "echarts"

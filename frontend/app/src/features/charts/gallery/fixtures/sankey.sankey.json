@@ -1,0 +1,97 @@
+{
+ "carriers": {
+  "AC": {
+   "color": null,
+   "nice_name": null
+  },
+  "battery": {
+   "color": null,
+   "nice_name": null
+  },
+  "wind": {
+   "color": null,
+   "nice_name": null
+  }
+ },
+ "data": {
+  "kind": "sankey",
+  "links": [
+   {
+    "carrier": "wind",
+    "source": "wind",
+    "target": "AC",
+    "value": 119416.7404
+   },
+   {
+    "carrier": "unassigned",
+    "source": "AC",
+    "target": "unassigned",
+    "value": 114505.0749
+   },
+   {
+    "carrier": "battery",
+    "source": "AC",
+    "target": "battery net charge",
+    "value": 6376.98759
+   }
+  ],
+  "nodes": [
+   {
+    "dimension": "bus_carrier",
+    "id": "AC",
+    "name": "AC"
+   },
+   {
+    "dimension": "carrier",
+    "id": "battery",
+    "name": "battery net charge"
+   },
+   {
+    "dimension": "carrier",
+    "id": "wind",
+    "name": "wind"
+   },
+   {
+    "dimension": "carrier",
+    "id": "unassigned",
+    "name": "unassigned"
+   }
+  ]
+ },
+ "definition": {
+  "form": "sankey",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "bus_carrier": null,
+   "threshold": 0.01,
+   "window": null
+  },
+  "source": "sankey"
+ },
+ "directive": "::chart{source=\"sankey\" form=\"sankey\" networks='[\"network-a\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "1 flows under 1.0% of the total flow left out (1465.32)"
+  ],
+  "panels": 1,
+  "points": 3,
+  "series": null,
+  "series_count": 4,
+  "unit": null,
+  "x": null
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [
+  "1 flows under 1.0% of the total flow left out (1465.32)"
+ ],
+ "title": "Sankey",
+ "unit": null
+}

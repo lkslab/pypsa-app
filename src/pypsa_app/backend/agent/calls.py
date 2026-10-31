@@ -3,7 +3,10 @@
 Each call opens its own session and re-resolves the turn user's `Access`, so a
 user disabled or removed mid-turn is refused on the next call. Refusals and
 failures come back as an `{"error": ...}` result instead of raising, since a
-tool's default `retries=1` would otherwise fail the whole turn.
+tool's default `retries=1` would otherwise fail the whole turn. A tool argument
+the parameter schema itself refuses (a `create_chart` definition outside the
+union) comes back as pydantic-ai's retry prompt instead, and the charts toolset
+raises its retry cap for that reason.
 """
 
 from __future__ import annotations

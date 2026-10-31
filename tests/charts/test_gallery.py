@@ -1,7 +1,8 @@
-"""The gallery cases all render: serialisable, coloured, and covering the registry.
+"""Every gallery case renders to its committed payload fixture, the input of the
+frontend gallery (`frontend/app/src/features/charts/gallery/fixtures/`).
 
-With `CHART_GALLERY_DIR` set every spec is also written as `<case>.json`, the
-input of the frontend gallery renderer (`make chart-gallery`).
+A diff against the committed file fails; `UPDATE_GALLERY=1` rewrites it, which
+`make chart-gallery` sets.
 """
 
 from __future__ import annotations
@@ -9,114 +10,163 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.services.charts.definition import (
-    FORMS,
-    AttributeForm,
-    StatisticsForm,
+from pypsa_app.backend.schemas.charts import (
+    CHART_VARIANTS,
+    ChartNetwork,
+    ChartRenderResponse,
+    GraphData,
+    SankeyData,
+    TableData,
+    TreeData,
+    TreeNode,
 )
+from pypsa_app.backend.services.charts.definition import parse_definition, source_of
+from pypsa_app.backend.services.charts.registry import render_definition
+from pypsa_app.backend.services.charts.render import chart_response
 from tests.charts.gallery_cases import GALLERY_CASES, GalleryCase
-from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
-    from tests.recordstats.fixtures import FixtureStore
+    from pypsa_app.backend.schemas.charts import ChartData
+    from tests.recordstats.fixtures import Fixture, FixtureStore
+
+FIXTURES = (
+    Path(__file__).resolve().parents[2]
+    / "frontend/app/src/features/charts/gallery/fixtures"
+)
+UPDATE_HINT = (
+    "run UPDATE_GALLERY=1 uv run pytest tests/charts/test_gallery.py "
+    "(what make chart-gallery does) to rewrite it"
+)
 
 
-def _uncoloured(series: dict[str, Any], path: str) -> list[str]:
-    """Where a series or a drawn item names no `colorKey`.
-
-    A series colours itself (a line, a bar group) or colours each of its data
-    items (pie slices, sankey and graph nodes, treemap groups and children).
+def gallery_response(case: GalleryCase, fixture: Fixture) -> ChartRenderResponse:
+    """The case drawn over `fixture` as `render_chart_response` would, with
+    stable network ids and names (`network-a`: `Network A`) in place of the
+    fixture's per-session ids.
     """
-    items = [i for i in series.get("data", []) if isinstance(i, dict)]
-    if "colorKey" not in series and not items:
-        return [path]
-    missing: list[str] = []
-    for i, item in enumerate(items):
-        where = f"{path}.data[{i}]"
-        if "colorKey" not in item:
-            missing.append(where)
-        if item.get("children"):
-            missing += _uncoloured({"data": item["children"]}, f"{where}.children")
-    return missing
+    letters = [chr(ord("a") + i) for i in range(len(fixture.networks))]
+    ids = [f"network-{letter}" for letter in letters]
+    raw = {
+        "source": case.source,
+        "form": case.form,
+        "query": case.query,
+        "networks": ids,
+        **({"facet": case.facet} if case.facet else {}),
+    }
+    definition = parse_definition(raw)
+    payload = render_definition(definition, fixture.records, ids)
+    networks = [
+        ChartNetwork(id=i, name=f"Network {letter.upper()}")
+        for i, letter in zip(ids, letters, strict=True)
+    ]
+    return chart_response(definition, payload, networks)
 
 
-def _all_zero(series: list[dict[str, Any]]) -> bool:
-    """Whether every numeric value a line or bar series plots is zero.
+def _stable(value: object) -> object:
+    """`value` with every float cut to 10 significant digits.
 
-    Only cartesian series are inspected; a frame the engine refuses as empty
-    never gets here, but an all-zero one would draw a flat, empty chart.
+    Reductions differ in their last bits across platforms (Linux CI against a
+    macOS dev box), so full precision would make the fixture machine-specific.
     """
-    values: list[float] = []
-    for s in series:
-        if s.get("type") not in {"line", "bar"}:
-            return False
-        for point in s.get("data", []):
-            cell = point[-1] if isinstance(point, list) else point
-            if isinstance(cell, dict):
-                cell = cell.get("value")
-            if isinstance(cell, (int, float)):
-                values.append(float(cell))
-    return bool(values) and all(v == 0.0 for v in values)
+    if isinstance(value, float):
+        return float(f"{value:.10g}")
+    if isinstance(value, dict):
+        return {k: _stable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_stable(v) for v in value]
+    return value
+
+
+def fixture_text(response: ChartRenderResponse) -> str:
+    """The fixture file's exact content: a sorted, indented JSON dump."""
+    dumped = _stable(response.model_dump(mode="json"))
+    return json.dumps(dumped, sort_keys=True, indent=1) + "\n"
+
+
+def _leaves(node: TreeNode) -> list[TreeNode]:
+    if not node.children:
+        return [node]
+    return [leaf for child in node.children for leaf in _leaves(child)]
+
+
+def carrier_ids(data: ChartData) -> set[str] | None:
+    """The carrier ids the data names, None when it has no carrier dimension."""
+    if isinstance(data, TableData):
+        if "carrier" not in data.columns:
+            return None
+        at = data.columns.index("carrier")
+        return {str(row[at]) for row in data.rows}
+    if isinstance(data, SankeyData):
+        return {n.id for n in data.nodes if n.dimension == "carrier"}
+    if isinstance(data, TreeData):
+        return {leaf.name for leaf in _leaves(data.root)}
+    if isinstance(data, GraphData):
+        return {n.id for n in data.nodes if n.dimension == "carrier"}
+    return {s.carrier for pie in data.pies for s in pie.slices}
+
+
+def numbers(data: ChartData) -> list[float]:
+    """Every number the data plots."""
+    if isinstance(data, TableData):
+        at = data.columns.index("value")
+        return [float(row[at]) for row in data.rows if row[at] is not None]  # type: ignore[arg-type]
+    if isinstance(data, SankeyData):
+        return [link.value for link in data.links]
+    if isinstance(data, TreeData):
+        return [leaf.value for leaf in _leaves(data.root) if leaf.value is not None]
+    if isinstance(data, GraphData):
+        return [c for n in data.nodes for c in (n.x, n.y)]
+    return [s.value for pie in data.pies for s in pie.slices]
 
 
 @pytest.mark.parametrize("case", GALLERY_CASES, ids=lambda c: c.name)
-def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
-    f = stats_fixtures.get(case.fixture)
-    spec = render_spec(
-        case.source, case.query, f.records, f.networks, case.form, case.facet
-    ).model_dump()
+def test_case_matches_its_fixture(
+    case: GalleryCase, stats_fixtures: FixtureStore
+) -> None:
+    response = gallery_response(case, stats_fixtures.get(case.fixture))
+    text = fixture_text(response)
+    path = FIXTURES / f"{case.name}.json"
+    if os.environ.get("UPDATE_GALLERY") == "1":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    assert path.exists(), f"{path.name} is missing; {UPDATE_HINT}"
+    assert path.read_text() == text, (
+        f"{path.name} differs from the render; {UPDATE_HINT}"
+    )
 
-    payload = json.dumps(spec)  # raises on anything unserialisable
-    series = spec["option"].get("series", [])
-    heatmap = bool(series) and all(s.get("type") == "heatmap" for s in series)
-    if heatmap:
-        assert spec["option"]["visualMap"]["colorKey"]
-    else:
-        assert series
-        missing = [
-            m
-            for i, s in enumerate(series)
-            for m in _uncoloured(s, f"series[{i}]")
-            if "colorKey" not in s
-        ]
-        assert not missing, f"no colorKey at {missing}"
+    carriers = carrier_ids(response.data)
+    if carriers is not None:
+        assert carriers, "the chart has a carrier dimension but names no carrier"
+    values = numbers(response.data)
+    assert values
+    if case.name == "attribute.line":
         # a constant attribute is float noise, snapped to a flat zero by the source
-        if case.name != "attribute-line":
-            assert not _all_zero(series), "every plotted value is zero"
-
-    out = os.environ.get("CHART_GALLERY_DIR")
-    if out:
-        Path(out).mkdir(parents=True, exist_ok=True)
-        # named as the app resolves them from ChartResponse.networks, never by id
-        doc = {
-            "case": case.name,
-            "source": case.source,
-            "form": case.form,
-            "networks": [
-                {"id": n, "name": f"Network {chr(ord('A') + i)}"}
-                for i, n in enumerate(f.networks)
-            ],
-            "spec": json.loads(payload),
-        }
-        (Path(out) / f"{case.name}.json").write_text(json.dumps(doc))
+        assert all(v == 0.0 for v in values)
+    else:
+        assert any(v != 0.0 for v in values), "every plotted value is zero"
 
 
-def test_every_source_and_form_has_a_case() -> None:
-    """Each `(source, form)` of the compatibility table renders a fixture network."""
-    assert {(c.source, c.form) for c in GALLERY_CASES} == {
-        (source, form) for source, forms in FORMS.items() for form in forms
+def test_the_fixture_files_are_the_cases() -> None:
+    assert {p.name for p in FIXTURES.glob("*.json")} == {
+        f"{c.name}.json" for c in GALLERY_CASES
     }
 
 
-def test_form_literals_equal_the_table() -> None:
-    assert set(get_args(StatisticsForm)) == set(FORMS["statistics"])
-    assert set(get_args(AttributeForm)) == set(FORMS["attribute"])
+def test_every_source_and_form_has_a_case() -> None:
+    """Each form of each variant renders a fixture network."""
+    assert {(c.source, c.form) for c in GALLERY_CASES} == {
+        (source_of(variant), form)
+        for variant in CHART_VARIANTS
+        for form in variant.FORMS  # type: ignore[attr-defined]
+    }
 
 
-def test_case_names_are_unique() -> None:
+def test_case_names_are_unique_and_name_source_and_form() -> None:
     names = [c.name for c in GALLERY_CASES]
     assert len(names) == len(set(names))
+    for case in GALLERY_CASES:
+        assert case.name.split(".")[:2] == [case.source, case.form]

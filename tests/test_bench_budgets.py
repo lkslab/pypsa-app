@@ -6,8 +6,8 @@ source and form has a bench case.
 
 from __future__ import annotations
 
-from pypsa_app.backend.schemas.charts import MAX_NETWORKS
-from pypsa_app.backend.services.charts.definition import FORMS
+from pypsa_app.backend.schemas.charts import CHART_VARIANTS, MAX_NETWORKS
+from pypsa_app.backend.services.charts.definition import source_of
 from tests.benchmarks import (
     test_chart_render,
     test_export,
@@ -45,7 +45,9 @@ def test_every_source_and_form_is_covered() -> None:
     # attribute's heatmap form shares the attribute_time cost shape and has no
     # case of its own, since a new case would need a new budget.
     assert {(c.source, c.form) for c in BENCH_CASES} == {
-        (source, form) for source, forms in FORMS.items() for form in forms
+        (source_of(variant), form)
+        for variant in CHART_VARIANTS
+        for form in variant.FORMS
     } - {("attribute", "heatmap")}
 
 

@@ -82,7 +82,7 @@ def _chart(directive: str = "::chart{a}", title: str = "Capacity") -> ChartPart:
             "definition": {
                 "source": "statistics",
                 "form": "bar",
-                "query": {},
+                "query": {"metric": "optimal_capacity"},
                 "networks": ["n1"],
             },
             "title": title,

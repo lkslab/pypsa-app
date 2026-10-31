@@ -1,0 +1,87 @@
+{
+ "carriers": {
+  "gas": {
+   "color": "red",
+   "nice_name": null
+  },
+  "wind": {
+   "color": "blue",
+   "nice_name": null
+  }
+ },
+ "data": {
+  "basemap": "europe_countries",
+  "kind": "geo",
+  "pies": [
+   {
+    "bus": "Frankfurt",
+    "lat": 50.12,
+    "lon": 8.7,
+    "slices": [
+     {
+      "carrier": "gas",
+      "value": 982.0344827
+     },
+     {
+      "carrier": "wind",
+      "value": 1667.72442
+     }
+    ]
+   },
+   {
+    "bus": "Manchester",
+    "lat": 53.47,
+    "lon": -2.2,
+    "slices": [
+     {
+      "carrier": "wind",
+      "value": 4090.809778
+     }
+    ]
+   },
+   {
+    "bus": "Norway",
+    "lat": 60.0,
+    "lon": 10.75,
+    "slices": [
+     {
+      "carrier": "wind",
+      "value": 1533.599858
+     }
+    ]
+   }
+  ]
+ },
+ "definition": {
+  "form": "capacity_map",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "bus_carrier": null,
+   "carrier": null,
+   "metric": "optimal_capacity"
+  },
+  "source": "capacity_map"
+ },
+ "directive": "::chart{source=\"capacity_map\" form=\"capacity_map\" networks='[\"network-a\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 4,
+  "series": null,
+  "series_count": 3,
+  "unit": "MW",
+  "x": null
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [],
+ "title": "Optimal capacity",
+ "unit": "MW"
+}

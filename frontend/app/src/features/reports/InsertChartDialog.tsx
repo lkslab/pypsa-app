@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { requestNewChat } from "@/features/assistant"
-import { parseChartDirective } from "@/features/charts"
+import { definitionFromAttrs } from "@/features/charts"
+import { chartAttrsFromLine } from "./doc/chart-node"
 
 export function InsertChartDialog({
   projectId,
@@ -33,11 +34,14 @@ export function InsertChartDialog({
   const [error, setError] = useState<string | null>(null)
 
   const submit = () => {
-    const parsed = parseChartDirective(text)
-    if (!parsed.ok) {
-      setError(
-        parsed.problem.startsWith("not a ") ? parsed.problem : `This chart's definition is incomplete: ${parsed.problem}`,
-      )
+    const attrs = chartAttrsFromLine(text)
+    if (!attrs) {
+      setError("not a ::chart{...} directive")
+      return
+    }
+    const { problem } = definitionFromAttrs(attrs)
+    if (problem) {
+      setError(`This chart's definition is incomplete: ${problem}`)
       return
     }
     insert(text.trim())

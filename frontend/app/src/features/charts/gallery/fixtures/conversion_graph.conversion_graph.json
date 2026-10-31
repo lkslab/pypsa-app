@@ -1,0 +1,202 @@
+{
+ "carriers": {
+  "battery storage": {
+   "color": "yellowgreen",
+   "nice_name": null
+  },
+  "electricity-Carrier": {
+   "color": "grey",
+   "nice_name": null
+  },
+  "electrolysis": {
+   "color": "magenta",
+   "nice_name": null
+  },
+  "hydrogen storage": {
+   "color": "black",
+   "nice_name": null
+  },
+  "hydrogen-Carrier": {
+   "color": "grey",
+   "nice_name": null
+  },
+  "load shedding": {
+   "color": "darkorange",
+   "nice_name": null
+  },
+  "solar": {
+   "color": "gold",
+   "nice_name": null
+  },
+  "turbine": {
+   "color": "red",
+   "nice_name": null
+  },
+  "wind": {
+   "color": "dodgerblue",
+   "nice_name": null
+  }
+ },
+ "data": {
+  "edges": [
+   {
+    "bus_carrier": "electricity-Carrier",
+    "source": "load shedding",
+    "target": "electricity-Carrier"
+   },
+   {
+    "bus_carrier": "electricity-Carrier",
+    "source": "solar",
+    "target": "electricity-Carrier"
+   },
+   {
+    "bus_carrier": "electricity-Carrier",
+    "source": "wind",
+    "target": "electricity-Carrier"
+   },
+   {
+    "bus_carrier": "electricity-Carrier",
+    "source": "electricity-Carrier",
+    "target": "battery storage"
+   },
+   {
+    "bus_carrier": "electricity-Carrier",
+    "source": "battery storage",
+    "target": "electricity-Carrier"
+   },
+   {
+    "bus_carrier": "hydrogen-Carrier",
+    "source": "hydrogen-Carrier",
+    "target": "hydrogen storage"
+   },
+   {
+    "bus_carrier": "hydrogen-Carrier",
+    "source": "hydrogen storage",
+    "target": "hydrogen-Carrier"
+   },
+   {
+    "bus_carrier": "electricity-Carrier",
+    "source": "electricity-Carrier",
+    "target": "electrolysis"
+   },
+   {
+    "bus_carrier": "hydrogen-Carrier",
+    "source": "electrolysis",
+    "target": "hydrogen-Carrier"
+   },
+   {
+    "bus_carrier": "hydrogen-Carrier",
+    "source": "hydrogen-Carrier",
+    "target": "turbine"
+   },
+   {
+    "bus_carrier": "electricity-Carrier",
+    "source": "turbine",
+    "target": "electricity-Carrier"
+   }
+  ],
+  "kind": "graph",
+  "nodes": [
+   {
+    "dimension": "bus_carrier",
+    "id": "electricity-Carrier",
+    "kind": "bus",
+    "name": "electricity-Carrier",
+    "x": 0.5056,
+    "y": -0.1028
+   },
+   {
+    "dimension": "bus_carrier",
+    "id": "hydrogen-Carrier",
+    "kind": "bus",
+    "name": "hydrogen-Carrier",
+    "x": 1.3031,
+    "y": 0.2802
+   },
+   {
+    "dimension": "carrier",
+    "id": "electrolysis",
+    "kind": "link",
+    "name": "electrolysis",
+    "x": 1.0222,
+    "y": -0.1114
+   },
+   {
+    "dimension": "carrier",
+    "id": "turbine",
+    "kind": "link",
+    "name": "turbine",
+    "x": 0.8219,
+    "y": 0.3058
+   },
+   {
+    "dimension": "carrier",
+    "id": "load shedding",
+    "kind": "generator",
+    "name": "load shedding",
+    "x": 0.2197,
+    "y": 0.3393
+   },
+   {
+    "dimension": "carrier",
+    "id": "solar",
+    "kind": "generator",
+    "name": "solar",
+    "x": 0.0,
+    "y": -0.0735
+   },
+   {
+    "dimension": "carrier",
+    "id": "wind",
+    "kind": "generator",
+    "name": "wind",
+    "x": 0.2123,
+    "y": -0.5157
+   },
+   {
+    "dimension": "carrier",
+    "id": "battery storage",
+    "kind": "storage",
+    "name": "battery storage",
+    "x": 0.6719,
+    "y": -0.6023
+   },
+   {
+    "dimension": "carrier",
+    "id": "hydrogen storage",
+    "kind": "storage",
+    "name": "hydrogen storage",
+    "x": 1.7196,
+    "y": 0.4802
+   }
+  ]
+ },
+ "definition": {
+  "form": "conversion_graph",
+  "networks": [
+   "network-a"
+  ],
+  "query": {},
+  "source": "conversion_graph"
+ },
+ "directive": "::chart{source=\"conversion_graph\" form=\"conversion_graph\" networks='[\"network-a\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 11,
+  "series": null,
+  "series_count": 9,
+  "unit": null,
+  "x": null
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [],
+ "title": "Conversion graph",
+ "unit": null
+}

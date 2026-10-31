@@ -10,16 +10,16 @@ import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts import aggregate
-from pypsa_app.backend.services.charts.compilers.sankey import (
+from pypsa_app.backend.services.charts.registry import SOURCES
+from pypsa_app.backend.services.charts.sources import sankey as sankey_source
+from pypsa_app.backend.services.charts.sources.sankey import (
+    BACK_TO,
     Edge,
     break_cycles,
     find_cycle,
 )
-from pypsa_app.backend.services.charts.definition import FORMS
-from pypsa_app.backend.services.charts.registry import SOURCES
-from pypsa_app.backend.services.charts.sources import sankey as sankey_source
 from recordstats import StatisticsFrame, StatisticsQuery, compute_statistics
-from tests.charts.helpers import render_spec
+from tests.charts.helpers import render_payload
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
@@ -29,7 +29,15 @@ FIXTURES = ["ac_dc_meshed", "storage_hvdc", "model_energy"]
 
 def render(store: FixtureStore, fixture: str, **params: Any) -> dict[str, Any]:
     f = store.get(fixture)
-    return render_spec("sankey", params, f.records, f.networks).model_dump()
+    return render_payload("sankey", params, f.records, f.networks).model_dump()
+
+
+def nodes(spec: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {n["name"]: n for n in spec["data"]["nodes"]}
+
+
+def links(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    return spec["data"]["links"]
 
 
 def engine_supply(
@@ -60,17 +68,16 @@ def engine_supply(
 
 def drawn_supply(spec: dict[str, Any]) -> dict[tuple[str, str], float]:
     """Links from the carrier's own node into a bus node (or its `back to` leaf)."""
-    series = spec["option"]["series"][0]
-    node = {n["name"]: n["colorKey"] for n in series["data"]}
+    node = nodes(spec)
     drawn: dict[tuple[str, str], float] = {}
-    for link in series["links"]:
-        target = link["target"].removeprefix("back to ")
+    for link in links(spec):
+        target = link["target"].removeprefix(BACK_TO)
         # a renamed source (`gas supply`, `X net discharge`) maps back to its carrier
         if (
-            node[link["source"]]["value"] == link["colorKey"]["value"]
+            node[link["source"]]["id"] == link["carrier"]
             and node[link["target"]]["dimension"] == "bus_carrier"
         ):
-            key = (link["colorKey"]["value"], target)
+            key = (link["carrier"], target)
             drawn[key] = drawn.get(key, 0.0) + link["value"]
     return drawn
 
@@ -80,7 +87,6 @@ def test_registered_after_attribute() -> None:
     assert names.index("sankey") < names.index("cost_treemap")
     assert names.index("cost_treemap") < names.index("capacity_map")
     assert names.index("attribute") < names.index("sankey")
-    assert FORMS["sankey"]["sankey"].max_networks == 1
 
 
 @pytest.mark.parametrize("fixture", FIXTURES)
@@ -98,41 +104,55 @@ def test_supply_flows_equal_engine_supply(
     )
 
 
-def test_every_item_carries_color_key_and_raw_name(
+def test_every_node_carries_its_dimension_and_raw_id(
     stats_fixtures: FixtureStore,
 ) -> None:
     spec = render(stats_fixtures, "storage_hvdc")
-    series = spec["option"]["series"][0]
-    assert series["type"] == "sankey"
-    for node in series["data"]:
+    assert spec["data"]["kind"] == "sankey"
+    names = nodes(spec)
+    for node in names.values():
         # a node named apart from its carrier (`battery net charge`) keeps the raw id
-        assert node["name"].startswith(node["colorKey"]["value"])
-        assert node["colorKey"]["dimension"] in {"carrier", "bus_carrier"}
-    for link in series["links"]:
-        assert link["colorKey"]["dimension"] == "carrier"
-        assert link["source"] in {n["name"] for n in series["data"]}
-    assert {n["name"] for n in series["data"]} >= {"wind", "AC", "battery net charge"}
-    assert "color" not in str(spec["option"]).lower().replace("colorkey", "")
+        assert node["name"].startswith(node["id"])
+        assert node["dimension"] in {"carrier", "bus_carrier"}
+    for link in links(spec):
+        assert link["source"] in names
+        assert link["target"] in names
+        assert link["carrier"] in spec["carriers"] or link["carrier"] == "unassigned"
+    assert set(names) >= {"wind", "AC", "battery net charge"}
+    assert names["AC"]["dimension"] == "bus_carrier"
+    assert names["battery net charge"] == {
+        "name": "battery net charge",
+        "dimension": "carrier",
+        "id": "battery",
+    }
+    assert links(spec) == sorted(
+        links(spec), key=lambda x: (-x["value"], x["source"], x["target"])
+    )
 
 
 def test_focus_keeps_only_edges_touching_it(stats_fixtures: FixtureStore) -> None:
     spec = render(
         stats_fixtures, "model_energy", bus_carrier="hydrogen-Carrier", threshold=0
     )
-    links = spec["option"]["series"][0]["links"]
-    assert links
-    assert all("hydrogen-Carrier" in (link["source"], link["target"]) for link in links)
+    focused = links(spec)
+    assert focused
+    assert all("hydrogen-Carrier" in (x["source"], x["target"]) for x in focused)
     full = render(stats_fixtures, "model_energy", threshold=0)
-    assert len(full["option"]["series"][0]["links"]) > len(links)
+    assert len(links(full)) > len(focused)
 
 
 def test_conversion_loop_is_broken_and_noted(stats_fixtures: FixtureStore) -> None:
     # electricity -> electrolysis -> hydrogen -> turbine -> electricity
     spec = render(stats_fixtures, "model_energy", threshold=0)
     assert any(n.startswith("loop broken") for n in spec["notes"])
-    links = spec["option"]["series"][0]["links"]
-    edges = [Edge(x["source"], x["target"], x["value"], "c") for x in links]
+    edges = [Edge(x["source"], x["target"], x["value"], "c") for x in links(spec)]
     assert find_cycle(edges) is None
+    names = nodes(spec)
+    back = [n for n in names.values() if n["name"].startswith(BACK_TO)]
+    assert back
+    for node in back:
+        origin = names[node["name"].removeprefix(BACK_TO)]
+        assert (node["dimension"], node["id"]) == (origin["dimension"], origin["id"])
 
 
 def test_unknown_focus_is_refused(stats_fixtures: FixtureStore) -> None:
@@ -144,15 +164,14 @@ def test_threshold_drops_small_flows_and_notes_them(
     stats_fixtures: FixtureStore,
 ) -> None:
     spec = render(stats_fixtures, "storage_hvdc", threshold=0.1)
-    links = spec["option"]["series"][0]["links"]
-    assert all(link["source"] != "gas" and link["target"] != "gas" for link in links)
+    assert all(x["source"] != "gas" and x["target"] != "gas" for x in links(spec))
     assert any("left out" in n for n in spec["notes"])
 
 
 def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get("comparison")
     with pytest.raises(UnprocessableError, match="at most 1"):
-        render_spec("sankey", {}, f.records, f.networks)
+        render_payload("sankey", {}, f.records, f.networks)
 
 
 def test_cycle_ends_in_a_back_to_leaf_and_keeps_every_flow() -> None:
@@ -224,8 +243,7 @@ def test_large_network_excludes_mass_and_keeps_self_named_flows(
     mass = sankey_source._mass_bus_carriers(f.records[0])
     assert mass
     spec = render(stats_fixtures, fixture, threshold=0)
-    series = spec["option"]["series"][0]
-    names = {n["name"] for n in series["data"]}
+    names = set(nodes(spec))
     assert not names & set(mass)
     assert any(c in n and "not energy" in n for c in mass for n in spec["notes"])
     assert any(

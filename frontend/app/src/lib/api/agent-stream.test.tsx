@@ -90,7 +90,12 @@ const chart = (title: string): MessagePart => ({
   project_id: "p1",
   title,
   directive: '::chart{source="statistics"}',
-  definition: { source: "statistics", form: "bar", query: {}, networks: ["a.record"] },
+  definition: {
+    source: "statistics",
+    form: "bar",
+    query: { metric: "installed_capacity", drop_zero: true, storage: false, weighting: "load" },
+    networks: ["a.record"],
+  },
 })
 
 beforeEach(() => {

@@ -1,0 +1,176 @@
+/** Facets: one table fanned out into panels on ECharts grids with shared value and time axes, titled by the facet's display names. */
+import type { GridComponentOption, TitleComponentOption } from "echarts"
+import { clampHeight, GRID_LEFT, niceBounds, tiltInset, type Bounds, type CartesianAxis } from "./axes"
+import { barLayout, barPanel } from "./bar"
+import { durationPanel } from "./duration-curve"
+import { houseLegend } from "./legend"
+import { linePanel } from "./line"
+import { columnIndex, label, panelValues, seriesDimension, seriesGroups, xLabels, type Frame } from "./series"
+import { applyTheme, titleStyle } from "./theme"
+import { tableTooltip } from "./tooltip"
+import type { CartesianSeries, Compiled, CompileOptions, Encoding, Panel, TablePayload } from "./types"
+
+export const FACET_FORMS = ["bar", "stacked_bar", "line", "area", "duration_curve"] as const
+export type FacetForm = (typeof FACET_FORMS)[number]
+
+export const isFacetForm = (form: string): form is FacetForm => (FACET_FORMS as readonly string[]).includes(form)
+
+const BAR_FORMS: readonly FacetForm[] = ["bar", "stacked_bar"]
+/** Forms whose value axis must include zero. */
+const ZERO_FORMS: readonly FacetForm[] = ["bar", "stacked_bar", "area"]
+
+export const TITLE_PX = 24
+export const UNIT_PX = 20
+export const PANEL_PX = 200
+export const GAP_PX = 12
+export const CELL_PX = TITLE_PX + UNIT_PX + PANEL_PX + GAP_PX
+const MARGIN_PX = 8
+/** Grid width left empty to the right of each panel, in percent of the chart. */
+const RIGHT_PCT = 3
+
+const pct = (value: number) => `${Number(value.toFixed(4))}%`
+
+function filterRows(frame: Frame, column: string, value: string): Frame {
+  const index = columnIndex(frame, column)
+  return { columns: frame.columns, rows: frame.rows.filter((row) => label(row[index]) === value) }
+}
+
+/** A series' `(x key, value)` points, missing values dropped. */
+function points(series: CartesianSeries): [string | number, number][] {
+  const out: [string | number, number][] = []
+  ;(series.data ?? []).forEach((item, i) => {
+    if (typeof item === "number") out.push([i, item])
+    else if (Array.isArray(item)) {
+      const [key, value] = item
+      if (typeof value === "number" && (typeof key === "string" || typeof key === "number")) out.push([key, value])
+    } else if (item && typeof item === "object" && !(item instanceof Date) && typeof item.value === "number") out.push([i, item.value])
+  })
+  return out
+}
+
+/** The lowest and highest value any panel draws, stacks summed per x, zero included for bars and areas. */
+function extent(panels: Panel[], form: FacetForm): [number, number] | null {
+  const lows: number[] = []
+  const highs: number[] = []
+  for (const panel of panels) {
+    const stacks = new Map<string, [number, number]>()
+    for (const series of panel.series) {
+      for (const [key, value] of points(series)) {
+        if (series.stack) {
+          const slot = stacks.get(`${series.stack}\u0000${key}`) ?? [0, 0]
+          slot[value < 0 ? 0 : 1] += value
+          stacks.set(`${series.stack}\u0000${key}`, slot)
+        } else {
+          lows.push(value)
+          highs.push(value)
+        }
+      }
+    }
+    for (const [negative, positive] of stacks.values()) {
+      lows.push(negative)
+      highs.push(positive)
+    }
+  }
+  if (lows.length === 0) return null
+  const low = Math.min(...lows)
+  const high = Math.max(...highs)
+  return ZERO_FORMS.includes(form) ? [Math.min(low, 0), Math.max(high, 0)] : [low, high]
+}
+
+const withBounds = (axis: CartesianAxis, bounds: Bounds): CartesianAxis =>
+  axis.type === "value" ? { ...axis, min: bounds.min, max: bounds.max, interval: bounds.interval } : axis
+
+const withTimeExtent = (axis: CartesianAxis, first: string, last: string): CartesianAxis =>
+  axis.type === "time" ? { ...axis, min: first, max: last } : axis
+
+const unnamed = (axis: CartesianAxis): CartesianAxis => ({ ...axis, name: "" })
+
+export function compileFacets(payload: TablePayload, options: CompileOptions, form: FacetForm): Compiled {
+  const { data, unit } = payload
+  const enc = data.encoding
+  const facet = enc.facet
+  if (!facet) throw new Error("facets need a facet column")
+  const { style, width } = options
+  const order = facet === "network" ? payload.networks.map((network) => network.id) : undefined
+  const values = panelValues(data, facet, order)
+  const inner: Encoding = { x: enc.x, series: enc.series, time: enc.time, facet: null }
+  const count = values.length
+  const cols = count === 1 ? 1 : count === 2 || count === 4 ? 2 : 3
+  const rows = Math.ceil(count / cols)
+
+  const legendNames = enc.series ? seriesGroups(data, inner).map((group) => group.name) : []
+  const legend = houseLegend(legendNames, (name) => style.nameFor(name, seriesDimension(enc)), width, style.theme)
+  const height = options.height ?? clampHeight(rows * CELL_PX + MARGIN_PX) + legend.height
+  const cell = (height - legend.height - MARGIN_PX) / rows
+  const panelPx = Math.round(cell - TITLE_PX - UNIT_PX - GAP_PX)
+
+  const plotWidth = Math.round((width * (100 / cols - RIGHT_PCT)) / 100)
+  // Categories and the bar orientation come from the whole table, so panels compare.
+  const stacked = form === "stacked_bar"
+  const layout = BAR_FORMS.includes(form) ? barLayout(data, enc, style.nameFor) : undefined
+  const categories = enc.time ? undefined : xLabels(data, enc)
+  const horizontal = layout?.horizontal ?? false
+  const panels = values.map((value): Panel => {
+    const part = filterRows(data, facet, value)
+    if (layout) return barPanel(part, inner, unit, style, { stacked, layout, cols, plotWidth })
+    if (form === "duration_curve") return durationPanel(part, inner, unit, style)
+    return linePanel(part, inner, unit, style, { area: form === "area", categories, cols, plotWidth })
+  })
+
+  const bounds = (() => {
+    const range = extent(panels, form)
+    return range ? niceBounds(range[0], range[1]) : undefined
+  })()
+  const stamps = enc.time ? panels.flatMap((panel) => panel.series.flatMap((series) => points(series).map(([key]) => String(key)))) : []
+  const sorted = [...stamps].sort()
+  const timeExtent: [string, string] | undefined = sorted.length ? [sorted[0], sorted[sorted.length - 1]] : undefined
+
+  const grids: GridComponentOption[] = []
+  const titles: TitleComponentOption[] = []
+  const xAxes: CartesianAxis[] = []
+  const yAxes: CartesianAxis[] = []
+  const series: CartesianSeries[] = []
+  panels.forEach((panel, i) => {
+    const row = Math.floor(i / cols)
+    const col = i % cols
+    const left = pct((100 * col) / cols)
+    const top = Math.round(row * cell)
+    const inset = cols === 1 && !horizontal && categories ? tiltInset(categories, plotWidth) : 0
+    grids.push({ left: inset ? Math.max(inset, GRID_LEFT) : left, width: pct(100 / cols - RIGHT_PCT), top: top + TITLE_PX + UNIT_PX, height: panelPx, containLabel: true })
+    titles.push({ text: style.nameFor(values[i], facet), left, top, textStyle: titleStyle(style.theme) })
+    const bottomRow = i + cols >= count
+    const keepsUnit = horizontal ? bottomRow : col === 0
+    let xAxis: CartesianAxis = { ...panel.xAxis, gridIndex: i }
+    let yAxis: CartesianAxis = { ...panel.yAxis, gridIndex: i }
+    // The value-axis side only: a duration curve's x is a value axis of shares.
+    if (bounds) {
+      if (horizontal) xAxis = withBounds(xAxis, bounds)
+      else yAxis = withBounds(yAxis, bounds)
+    }
+    if (timeExtent) xAxis = withTimeExtent(xAxis, ...timeExtent)
+    if (!keepsUnit) {
+      if (horizontal) xAxis = unnamed(xAxis)
+      else yAxis = unnamed(yAxis)
+    }
+    if (form === "duration_curve" && !bottomRow) xAxis = unnamed(xAxis)
+    xAxes.push(xAxis)
+    yAxes.push(yAxis)
+    for (const item of panel.series) {
+      series.push({ ...item, xAxisIndex: i, yAxisIndex: i, ...(item.stack && { stack: `${item.stack}-${i}` }) })
+    }
+  })
+
+  const option = applyTheme(
+    {
+      title: titles,
+      grid: grids,
+      xAxis: xAxes,
+      yAxis: yAxes,
+      ...(legend.legend && { legend: legend.legend }),
+      tooltip: tableTooltip(enc, style, unit, layout ? "shadow" : "cross"),
+      series,
+    },
+    style.theme,
+  )
+  return { option, height }
+}

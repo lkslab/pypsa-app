@@ -3,7 +3,9 @@
  * inline. A key's shape changing silently breaks invalidation elsewhere, so
  * each shape is asserted once, in one place.
  */
+import { hashKey } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
+import type { ChartDefinition } from "@/lib/api/client"
 import { keys } from "./keys"
 
 describe("keys", () => {
@@ -53,5 +55,14 @@ describe("keys", () => {
       "",
       "",
     ])
+  })
+
+  it("keys a chart render on the request body, hashed by sorted keys", () => {
+    const a: ChartDefinition = { source: "sankey", form: "sankey", query: { threshold: 0.01 }, networks: ["a.record"] }
+    const b: ChartDefinition = { networks: ["a.record"], query: { threshold: 0.01 }, form: "sankey", source: "sankey" }
+    expect(keys.chartRender("p1", a)).toEqual(["chart-render", "p1", a])
+    expect(keys.chartRender("p1", null)).toEqual(["chart-render", "p1", null])
+    expect(hashKey(keys.chartRender("p1", a))).toBe(hashKey(keys.chartRender("p1", b)))
+    expect(hashKey(keys.chartRender("p1", a))).not.toBe(hashKey(keys.chartRender("p1", { ...a, networks: ["b.record"] })))
   })
 })

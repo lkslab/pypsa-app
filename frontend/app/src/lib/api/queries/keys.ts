@@ -8,6 +8,7 @@
  * write to both, and `invalidateRunLists` lives here instead of at each call site.
  */
 import type { QueryClient } from "@tanstack/react-query"
+import type { ChartDefinition } from "@/lib/api/client"
 import type { AdminSessionListParams } from "./admin"
 import type { AdminFeedbackListParams } from "./feedback"
 import type { ComponentParams, TimeWindow } from "./networks"
@@ -76,8 +77,8 @@ export const keys = {
   /** The whole workdir tree of one project, every directory at once. */
   projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
-  /** One inline definition's render, `canonicalJSON` of the definition. */
-  chartRender: (projectId: string | undefined, definition: string | undefined) => ["chart-render", projectId, definition],
+  /** One inline definition's render, keyed on the request body as sent. */
+  chartRender: (projectId: string | undefined, definition: ChartDefinition | null) => ["chart-render", projectId, definition],
   /** One search's results, nested under the member list its own invalidation also covers. */
   memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q],
 

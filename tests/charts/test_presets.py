@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pypsa_app.backend.schemas.charts import TableData
 from pypsa_app.backend.services.charts.presets import PRESETS, Preset, presets_prose
-from tests.charts.helpers import render_spec
+from tests.charts.helpers import render_payload
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
@@ -33,12 +34,13 @@ def test_every_preset_renders_on_the_meshed_fixture(
     preset: Preset, stats_fixtures: FixtureStore
 ) -> None:
     f = stats_fixtures.get("ac_dc_meshed")
-    spec = render_spec(
+    payload = render_payload(
         preset.source, dict(preset.query), f.records, f.networks, preset.form
     )
 
-    assert spec.option["series"]
-    assert bool(spec.unit) is (preset.id not in UNITLESS)
+    assert isinstance(payload.data, TableData)
+    assert payload.data.rows
+    assert bool(payload.unit) is (preset.id not in UNITLESS)
 
 
 @pytest.mark.parametrize("preset_id", ["capacity_mix", "compare_system_cost"])
@@ -47,12 +49,13 @@ def test_comparison_presets_render_on_two_networks(
 ) -> None:
     preset = PRESETS[preset_id]
     f = stats_fixtures.get("comparison")
-    spec = render_spec(
+    payload = render_payload(
         preset.source, dict(preset.query), f.records, f.networks, preset.form
     )
 
     assert len(f.networks) == 2
-    assert spec.option["series"]
+    assert isinstance(payload.data, TableData)
+    assert payload.data.rows
 
 
 def test_line_is_source_form_and_compact_query() -> None:
