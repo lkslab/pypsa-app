@@ -5,7 +5,6 @@ import pytest
 from pypsa_app.backend.agent import charts_tools, effects
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.events import ref_part
-from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.agent import ChartPart
 from pypsa_app.backend.schemas.charts import (
@@ -15,6 +14,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartRenderResponse,
 )
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
+from pypsa_app.backend.services.charts.presets import PRESETS
 from pypsa_app.backend.services.charts.registry import source_infos
 from tests.helpers.agent import (
     bare_deps,
@@ -26,7 +26,7 @@ from tests.helpers.agent import (
 )
 from tests.helpers.agent_services import stub_service
 
-CHART_GUIDE = TREE.family("charts")
+CHART_GUIDE = charts_tools.instructions(run_context(bare_deps())) or ""
 NETWORK_ID = "22222222-3333-4444-5555-666666666666"
 DIRECTIVE = (
     f'::chart{{source="statistics" networks=\'["{NETWORK_ID}"]\' '
@@ -254,3 +254,13 @@ async def test_chart_guide_present_without_exec_config(deps: TurnDeps) -> None:
     instructions = await instructions_text(deps)
 
     assert CHART_GUIDE in instructions
+
+
+async def test_chart_guide_lists_every_preset_rendered(deps: TurnDeps) -> None:
+    instructions = await instructions_text(deps)
+
+    for preset_id in PRESETS:
+        assert preset_id in CHART_GUIDE
+        assert preset_id in instructions
+    assert "$presets" not in CHART_GUIDE
+    assert "$presets" not in instructions

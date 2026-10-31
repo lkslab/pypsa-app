@@ -144,6 +144,17 @@ and for repairing a broken network path: networks is single-quoted JSON, like
 networks='["results/new.record"]', never a bare path. Reuse a directive you
 already have instead of calling again.
 
+Presets. A topic card's presets name these ids. Compose `create_chart` from
+a preset's source, form and query, add the networks, and change the query when
+the question needs it:
+
+- capacity_mix: what the system built: capacity by carrier, one bar per network. source=statistics form=stacked_bar query={"metric":"optimal_capacity","groupby":["carrier"]}
+- compare_system_cost: what each scenario costs: system cost by carrier, one bar per network. source=statistics form=bar query={"metric":"system_cost","groupby":["carrier"]}
+- dispatch_weeks: the hourly balance of one bus carrier; add a window for the weeks that bind, change bus_carrier for heat or hydrogen. source=statistics form=area query={"metric":"energy_balance","groupby":["carrier"],"filters":{"bus_carrier":"AC"},"groupby_time":"none"}
+- marginal_prices: the level: load-weighted mean price per bus carrier, one bar per network. source=statistics form=bar query={"metric":"prices","groupby":["bus_carrier"]}
+- price_duration: the statistics: each bus carrier's price sorted descending over the share of snapshots. source=statistics form=duration_curve query={"metric":"prices","groupby":["bus_carrier"],"step":"snapshot"}
+- price_heatmap: the temporal shape: daily price per bus carrier, time on x. source=statistics form=heatmap query={"metric":"prices","groupby":["bus_carrier"],"step":"D"}
+
 `list_networks` lists the project's networks. Open a network as `pypsa.Network("<path>")`, where `<path>` is the
 project-relative record path `list_networks` returns. The code runs in the
 project directory, so that path resolves as written, not as a filesystem

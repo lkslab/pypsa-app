@@ -115,10 +115,10 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `agent`
   2. `study`
-  3. `projects | map`
+  3. `projects`
   4. `reports | tasks`
   5. `charts | execution`
-  6. `networks`
+  6. `map | networks`
   7. `runs`
   8. `monitor_subjects | llm`
 - Ignored imports:
@@ -356,6 +356,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `directive.py`: The inline `::chart{...}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
 - `limits.py`: The most rows a chart's statistics result may have before it must be narrowed.
+- `presets.py`: Named chart presets the assistant's knowledge topics cite by id.
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache.
 - `source.py`: The protocol every chart source satisfies.
@@ -644,6 +645,7 @@ Statistics over stored network records, free of the app and any web stack.
 - `assets.py`: The asset-port layer: one row per (component, scenario, name, port).
 - `attributes.py`: Resolving and reading one attribute of a component type.
 - `axis.py`: The snapshot axis of a flat record: its horizon, steps and weights.
+- `buses.py`: The bus placement rule shared by the map and the capacity chart.
 - `cache.py`: The process-wide cache of opened records behind `open_record`.
 - `capacity.py`: Installed, optimal and expanded capacity.
 - `costs.py`: The cost metrics: capex, installed and expanded capex, overnight cost, fom, opex.

@@ -42,7 +42,7 @@ def test_topic_card_leads_with_approach_trade_offs_and_limitations():
         "when_to_use",
         "methods",
         "defaults",
-        "plots",
+        "presets",
         "version_anchor",
     ]
     assert card["methods"][0]["id"] == "flat"

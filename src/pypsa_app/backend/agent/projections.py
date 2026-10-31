@@ -29,6 +29,7 @@ from pypsa_app.backend.agent.registry import (
     query,
     resolve_technology,
 )
+from pypsa_app.backend.services.charts.presets import PRESETS
 
 ROW_CAP = 40
 
@@ -83,6 +84,18 @@ def topic_card(root: Path, model: Model, slug: str) -> dict[str, Any]:
     topic = knowledge.load_topic(root, slug)
     section = _section(topic.section, model)
     dump = section.model_dump(mode="json")
+    presets = [
+        {
+            "id": plot.id,
+            "role": plot.role,
+            "purpose": preset.purpose,
+            "source": preset.source,
+            "form": preset.form,
+            "query": dict(preset.query),
+        }
+        for plot in section.plots
+        if (preset := PRESETS.get(plot.id))
+    ]
     return {
         "approach": dump["approach"],
         "trade_offs": dump["trade_offs"],
@@ -93,7 +106,7 @@ def topic_card(root: Path, model: Model, slug: str) -> dict[str, Any]:
         "when_to_use": topic.when_to_use,
         "methods": dump["methods"],
         "defaults": dump["defaults"],
-        "plots": dump["plots"],
+        "presets": presets,
         "version_anchor": dump["version_anchor"],
     }
 

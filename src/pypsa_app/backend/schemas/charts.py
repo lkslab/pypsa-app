@@ -87,6 +87,13 @@ class CapacityMapQuery(BaseModel):
     carrier: list[str] | None = Field(
         default=None, description="Keep only these carriers; unset keeps all."
     )
+    bus_carrier: str | None = Field(
+        default=None,
+        description=(
+            "The bus carrier whose buses get pies; unset picks AC, else the "
+            "first bus carrier."
+        ),
+    )
 
 
 class ConversionGraphQuery(BaseModel):

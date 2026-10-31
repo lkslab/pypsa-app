@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Self, cast
 import narwhals as nw
 import pandas as pd
 
-from recordstats import attributes, axis
+from recordstats import attributes, axis, buses
 from recordstats.attributes import AttributeValues
 from recordstats.errors import (
     ComponentNotFoundError,
@@ -201,6 +201,10 @@ class RecordReader:
             for name in [NAME_COLUMN, *(c for c in wanted if c != NAME_COLUMN)]
         )
         return self.query(f"SELECT {select} FROM {view}")  # noqa: S608
+
+    def bus_locations(self) -> pd.DataFrame:
+        """One row per bus with its location and coordinates, `NaN` when unplaced."""
+        return buses.bus_locations(self)
 
     def connections(self, component: str) -> pd.DataFrame:
         """`name, bus, role, order_key` of `component`'s connection rows.

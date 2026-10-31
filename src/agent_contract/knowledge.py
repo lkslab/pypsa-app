@@ -64,6 +64,13 @@ class MethodRef(_Card):
     role: str = ""
 
 
+class PlotRef(_Card):
+    """A plot a topic cites by id, and what it shows here."""
+
+    id: str
+    role: str = ""
+
+
 class _Sectioned(_Card):
     """A card with one `models[]` section per model it covers."""
 
@@ -90,7 +97,7 @@ class TopicSection(_Card):
     limitations: list[str]
     methods: list[MethodRef] = []
     defaults: list[dict[str, Any]] = []
-    plots: list[dict[str, Any]] = []
+    plots: list[PlotRef] = []
     version_anchor: VersionAnchor | None = None
 
 
