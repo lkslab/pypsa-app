@@ -5,6 +5,8 @@ here before it ships. Skipped when the submodule is not fetched, a failure
 under REQUIRE_KNOWLEDGE_TESTS=1.
 """
 
+from pathlib import Path
+
 import pytest
 
 from knowledge import CARRIER_BOOKS, MODELS, TABLES, Knowledge, Model, Policy
@@ -12,6 +14,8 @@ from pypsa_app.backend.settings import KNOWLEDGE_ROOT
 from pypsa_app.backend.workflows.profile import PROFILES
 
 pytestmark = pytest.mark.knowledge
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _open(model: Model) -> Knowledge:
@@ -53,20 +57,20 @@ def test_policy_registry_reads_from_the_policy_tree():
 
 def test_dockerignore_reincludes_every_read_set_directory():
     """Docker only walks a `**`-excluded directory some `!` line names literally."""
-    repo = KNOWLEDGE_ROOT.parents[2]
-    lines = (repo / ".dockerignore").read_text().splitlines()
+    lines = (REPO_ROOT / ".dockerignore").read_text().splitlines()
     prefix = "!src/pypsa_app/knowledge/"
     reincluded = [
         line.removeprefix(prefix) for line in lines if line.startswith(prefix)
     ]
+    checkout_tree = REPO_ROOT / "src" / "pypsa_app" / "knowledge"
     directories = {
-        path.parent.relative_to(KNOWLEDGE_ROOT).as_posix()
+        path.parent.relative_to(checkout_tree).as_posix()
         for pattern in (
             "carriers/*/*.yaml",
             "data_quality/*/countries/*.yaml",
             "methods/*/spec.yaml",
         )
-        for path in KNOWLEDGE_ROOT.glob(pattern)
+        for path in checkout_tree.glob(pattern)
     }
 
     assert directories
