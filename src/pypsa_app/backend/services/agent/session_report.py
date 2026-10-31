@@ -1,59 +1,29 @@
-"""A session's own report: one row, created lazily on first write.
+"""A session's own report: a link to one document, created lazily on first write.
 
-The session's Findings document is its `Report` row
-(`AgentSession.report_id`), the same document a saved report is.
+The session's Findings document is a `Report` row (`AgentSession.report_id`),
+the same document a saved report is, written through `document`.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from pypsa_app.backend.errors import ConflictError, ErrorCode, UnprocessableError
-from pypsa_app.backend.models import AgentSession, ProjectRole, Report
-from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.agent.results import AgentReportResponse
-from pypsa_app.backend.services.reports.report import (
-    edit_report,
-    save_report,
-)
-from pypsa_app.backend.workdir.paths import read_report_file, write_report_file
+from pypsa_app.backend.errors import UnprocessableError
+from pypsa_app.backend.models import AgentSession, Report
+from pypsa_app.backend.services.reports import document
 
 if TYPE_CHECKING:
     from datetime import datetime
 
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.schemas.report import ReportResponse
     from pypsa_app.backend.services.access.policy import Access
 
 
 REPORT_NAME = "Findings"
-
-
-class ReportConflictError(ConflictError):
-    """Refused: a save's ``updated_at`` token is missing or stale, answered
-    with the ``current`` report so the caller can merge and retry."""
-
-    code = ErrorCode.REPORT_CONFLICT
-
-    def __init__(self, current: dict[str, Any]) -> None:
-        super().__init__("The report changed since you read it.")
-        self.current = current
-
-    def extras(self) -> dict[str, Any]:
-        """The ``current`` report."""
-        return {"current": self.current}
-
-
-def _current_body(report: Report) -> dict[str, Any]:
-    """The report as the tools hand it out, for a 409's ``current``."""
-    return AgentReportResponse(
-        report_id=report.id,
-        name=report.name,
-        markdown=read_report_file(report.project, report.id),
-        updated_at=report.updated_at,
-    ).model_dump(mode="json")
 
 
 def session_report(db: Session, session: AgentSession) -> Report | None:
@@ -63,7 +33,7 @@ def session_report(db: Session, session: AgentSession) -> Report | None:
     return db.get(Report, session.report_id)
 
 
-def _ensure(db: Session, session: AgentSession) -> tuple[Report, bool]:
+def _ensure(db: Session, access: Access, session: AgentSession) -> tuple[Report, bool]:
     """The session's report row and whether this call created it.
 
     Locks the AgentSession row first, then re-checks ``report_id``, so two
@@ -80,10 +50,7 @@ def _ensure(db: Session, session: AgentSession) -> tuple[Report, bool]:
     existing = session_report(db, locked)
     if existing is not None:
         return existing, False
-    report = Report(project_id=locked.project_id, name=REPORT_NAME)
-    db.add(report)
-    db.flush()
-    write_report_file(locked.project, report.id, "")
+    report = document.add_report(db, access, REPORT_NAME, "")
     locked.report_id = report.id
     db.flush()
     return report, True
@@ -91,17 +58,18 @@ def _ensure(db: Session, session: AgentSession) -> tuple[Report, bool]:
 
 def edit_session_report(
     db: Session, access: Access, session: AgentSession, old: str, new: str
-) -> Report:
+) -> ReportResponse:
     """Snippet-edit the session's report, a session with none reads as "".
 
     So only an empty ``old`` can apply, and any refused edit leaves no row.
     """
-    require(access, ProjectRole.EDITOR)
+    document.check_length("old_string", old)
+    document.check_length("new_string", new)
     if session.report_id is None and old != "":
         msg = "old_string not found in the report"
         raise UnprocessableError(msg)
-    report, _ = _ensure(db, session)
-    return edit_report(db, report, old, new)
+    report, _ = _ensure(db, access, session)
+    return document.edit_report(db, access, report, old, new)
 
 
 def save_session_report(
@@ -111,18 +79,18 @@ def save_session_report(
     *,
     expected: datetime | None,
     markdown: str,
-) -> Report:
+) -> ReportResponse:
     """Whole-document save of the session's report.
 
     The save that creates the row needs no token, every later one does.
     """
-    require(access, ProjectRole.EDITOR)
-    report, created = _ensure(db, session)
-    return save_report(
+    document.check_length("markdown", markdown)
+    report, created = _ensure(db, access, session)
+    return document.save_report(
         db,
+        access,
         report,
         expected=report.updated_at if created else expected,
         name=None,
         markdown=markdown,
-        conflict=lambda current: ReportConflictError(_current_body(current)),
     )

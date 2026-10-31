@@ -105,7 +105,7 @@ async def save_report(
         )
     except CallRefusal as e:
         if e.code == ErrorCode.REPORT_CONFLICT:
-            return {"error": e.detail, "current": e.body["current"]}
+            return {"error": e.detail, "current": e.body["report"]}
         return await calls.error_result(deps, e)
     except CallError as e:
         return await calls.error_result(deps, e)

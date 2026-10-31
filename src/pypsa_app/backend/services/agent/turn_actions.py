@@ -37,6 +37,7 @@ from pypsa_app.backend.services.agent.session_report import (
     session_report,
 )
 from pypsa_app.backend.services.projects.workflow import clone_project_workflow
+from pypsa_app.backend.services.reports import document
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.access import get_user_backends, select_backend
 from pypsa_app.backend.services.runs.callback import send_async
@@ -47,21 +48,19 @@ from pypsa_app.backend.services.runs.dispatch import (
 )
 from pypsa_app.backend.services.runs.live import live_run, run_label
 from pypsa_app.backend.services.study.submit import submit_bundle
-from pypsa_app.backend.workdir.paths import read_report_file
 
 if TYPE_CHECKING:
     from datetime import datetime
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import AgentSession, Report
+    from pypsa_app.backend.models import AgentSession
     from pypsa_app.backend.schemas.agent import MonitorResponse
     from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
 
 CONFIGFILE_MAX = 512
-REPORT_TEXT_MAX = 200_000
 MONITOR_TIMEOUT_MAX = 7200
 # Names the clone's task monitor so a not-ready site can find it in `deps.monitors`.
 WORKFLOW_CLONE_TASK_NAME = "workflow clone"
@@ -73,27 +72,17 @@ def _check_text(name: str, value: str, *, longest: int, shortest: int = 0) -> No
         raise UnprocessableError(msg)
 
 
-def _report_response(report: Report) -> AgentReportResponse:
-    return AgentReportResponse(
-        report_id=report.id,
-        name=report.name,
-        markdown=read_report_file(report.project, report.id),
-        updated_at=report.updated_at,
-    )
-
-
 def read_report_action(
     db: Session, access: Access, session: AgentSession
 ) -> AgentReportResponse:
     """The session's bound report, markdown plus the ``updated_at`` token a save
     must echo back. ``NotFoundError`` before the session's first save.
     """
-    require(access, ProjectRole.EDITOR)
     report = session_report(db, session)
     if report is None:
         msg = "No report yet"
         raise NotFoundError(msg)
-    return _report_response(report)
+    return AgentReportResponse.from_report(document.report_response(report, access))
 
 
 def save_report_action(
@@ -109,8 +98,6 @@ def save_report_action(
     Once the session has a report, ``expected`` must match its ``updated_at``, else
     the conflict carries the current report.
     """
-    require(access, ProjectRole.EDITOR)
-    _check_text("markdown", markdown, longest=REPORT_TEXT_MAX)
     report = save_session_report(
         db, access, session, expected=expected, markdown=markdown
     )
@@ -118,24 +105,19 @@ def save_report_action(
         "Agent report saved",
         extra={"report_id": str(report.id), "created_by": access.user.username},
     )
-    return AgentReportSaved(
-        report_id=report.id, name=report.name, updated_at=report.updated_at
-    )
+    return AgentReportSaved.from_report(report)
 
 
 def edit_report_action(
     db: Session, access: Access, session: AgentSession, old: str, new: str
 ) -> AgentReportResponse:
     """Replace one unique snippet of the session's report, no token needed."""
-    require(access, ProjectRole.EDITOR)
-    _check_text("old_string", old, longest=REPORT_TEXT_MAX)
-    _check_text("new_string", new, longest=REPORT_TEXT_MAX)
     report = edit_session_report(db, access, session, old, new)
     logger.info(
         "Agent report edited",
         extra={"report_id": str(report.id), "created_by": access.user.username},
     )
-    return _report_response(report)
+    return AgentReportResponse.from_report(report)
 
 
 async def start_session_run(  # noqa: PLR0913 - the run tool's own arguments

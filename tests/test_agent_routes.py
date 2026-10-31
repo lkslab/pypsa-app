@@ -42,7 +42,7 @@ from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.session_report import save_session_report
 from pypsa_app.backend.services.agent.session_view import session_responses
 from pypsa_app.backend.services.agent.turn_log import LogEntry
-from pypsa_app.backend.services.reports.report import create_report
+from pypsa_app.backend.services.reports.document import create_report
 from pypsa_app.backend.services.runs import dispatch as dispatch_module
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.workdir.paths import (

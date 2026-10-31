@@ -32,7 +32,7 @@ from pypsa_app.backend.models import (
     ReportRunStatus,
 )
 from pypsa_app.backend.services.agent.status import TURN_BACKSTOP_SLACK
-from pypsa_app.backend.services.reports.cell_runs import REPORT_RUN_BACKSTOP_SLACK
+from pypsa_app.backend.services.reports.runs import REPORT_RUN_BACKSTOP_SLACK
 from pypsa_app.backend.tasks import reaper
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_project, add_user
@@ -353,7 +353,7 @@ def test_a_run_past_the_backstop_times_out_despite_a_live_lease(
 def test_a_settled_run_is_left_alone_and_reaping_touches_no_file(
     engine_db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from pypsa_app.backend.services.reports import cell_runs
+    from pypsa_app.backend.services.reports import cells
 
     rows = _Rows(engine_db, tmp_path, _live(), run_lease=_LAPSED)
     with new_session() as s:
@@ -367,7 +367,7 @@ def test_a_settled_run_is_left_alone_and_reaping_touches_no_file(
     def _boom(*_a: object, **_k: object) -> None:
         raise OSError("disk")
 
-    monkeypatch.setattr(cell_runs, "write_report_outputs", _boom)
+    monkeypatch.setattr(cells, "write_report_outputs", _boom)
 
     assert reaper.reap().report_runs == 0
     assert rows.state(engine_db)[1] == "done"

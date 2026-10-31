@@ -1,12 +1,13 @@
 """Result shapes the agent's session actions and tools return."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from pypsa_app.backend.models import RunStatus
+from pypsa_app.backend.schemas.report import ReportResponse
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.utils.refs import report_ref, run_ref
 
@@ -18,6 +19,15 @@ class AgentReportResponse(BaseModel):
     name: str
     markdown: str
     updated_at: datetime
+
+    @classmethod
+    def from_report(cls, report: ReportResponse) -> Self:
+        return cls(
+            report_id=report.id,
+            name=report.name,
+            markdown=report.markdown,
+            updated_at=report.updated_at,
+        )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -31,6 +41,10 @@ class AgentReportSaved(BaseModel):
     report_id: UUID
     name: str
     updated_at: datetime
+
+    @classmethod
+    def from_report(cls, report: ReportResponse) -> Self:
+        return cls(report_id=report.id, name=report.name, updated_at=report.updated_at)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

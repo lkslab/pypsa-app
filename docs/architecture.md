@@ -65,6 +65,15 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `knowledge`
 - Forbidden: `pypsa_app`, `runner`, `recordstats`, `pydantic_ai`, `sqlalchemy`, `fastapi`
 
+### report-document-seam
+
+- Type: `layers`
+- Containers: `pypsa_app.backend.services.reports`
+- Layers, highest first:
+  1. `runs`
+  2. `cells`
+  3. `document`
+
 ### only-runner-vm-imports-microsandbox
 
 - Type: `forbidden`
@@ -335,7 +344,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `resume.py`: Deliver settled monitors into their session: the ``delivery`` job and the fold.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
-- `session_report.py`: A session's own report: one row, created lazily on first write.
+- `session_report.py`: A session's own report: a link to one document, created lazily on first write.
 - `session_view.py`: Session and message responses: the ORM rows plus what only a query knows.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `status.py`: The one writer moving an agent message off an open status.
@@ -426,15 +435,16 @@ Project lifecycle: creation, membership, registry, git and workflow.
 
 ### src/pypsa_app/backend/services/reports
 
-Reports: report documents and the cell runs that execute their code.
+Reports: the report document, its cells, and the runs that execute them.
 
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_events.py`: The events a report cell run yields, per-cell start and result then an end.
 - `cell_job.py`: The worker's `cell_run` runner: claim the run row, run its cells, persist them.
 - `cell_run.py`: Drives `cell_driver.py` through the generic `stream_script` seam.
-- `cell_runs.py`: Report cell runs: the fence extractor, the run rows, and the sidecar.
-- `report.py`: Reports: owns the row+file invariant, plus response assembly.
+- `cells.py`: The `{python}` cells of a report and their outputs sidecar.
+- `document.py`: The report document: its row + file invariant, its lock and its responses.
 - `run_sink.py`: The in-process half of a report cell run, folding driver events into its row.
+- `runs.py`: Report cell runs: the run rows and the entry points that start, stop and reap them.
 
 ### src/pypsa_app/backend/services/runs
 

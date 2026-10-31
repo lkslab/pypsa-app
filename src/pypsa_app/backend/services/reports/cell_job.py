@@ -11,8 +11,8 @@ from pypsa_app.backend.services.reports.cell_events import (
     CellStarted,
 )
 from pypsa_app.backend.services.reports.cell_run import run_cells
-from pypsa_app.backend.services.reports.cell_runs import BegunCellRun, begin_cell_run
 from pypsa_app.backend.services.reports.run_sink import CellOutcome, CellRunSink
+from pypsa_app.backend.services.reports.runs import BegunCellRun, begin_cell_run
 from pypsa_app.backend.settings import settings
 from runner.calls.runtime import CallSurface
 from runner.errors import ExecutorError

@@ -20,7 +20,7 @@ from pypsa_app.backend.models import (
     ReportRunStatus,
 )
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from pypsa_app.backend.services.reports import cell_job, cell_runs
+from pypsa_app.backend.services.reports import cell_job, runs
 from pypsa_app.backend.workdir.paths import project_dir, write_report_outputs
 from pypsa_app.worker import loop
 from runner.calls.runtime import ProcessRuntime
@@ -115,7 +115,7 @@ class _Run:
 @pytest.fixture(autouse=True)
 def _env(app_factory, monkeypatch: pytest.MonkeyPatch) -> None:
     app_factory()
-    monkeypatch.setattr(cell_runs, "exec_payload", _exec)
+    monkeypatch.setattr(runs, "exec_payload", _exec)
 
 
 def _make(db: Session, *codes: str) -> _Run:

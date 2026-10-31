@@ -6,6 +6,7 @@ import importlib
 import inspect
 import pkgutil
 import uuid
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -28,10 +29,10 @@ from pypsa_app.backend.errors import (
     UnprocessableError,
     recordstats_status,
 )
-from pypsa_app.backend.models import RunStatus
-from pypsa_app.backend.services.agent.session_report import ReportConflictError
+from pypsa_app.backend.models import ProjectRole, RunStatus
+from pypsa_app.backend.schemas.report import ReportResponse
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
-from pypsa_app.backend.services.reports.report import ReportSaveConflictError
+from pypsa_app.backend.services.reports.document import ReportConflictError
 from pypsa_app.backend.services.runs.live import RunInProgressError
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
@@ -190,22 +191,30 @@ def test_every_survivor_has_a_string_detail() -> None:
         configfile=None,
         workflow="wf",
     )
-    saved = SimpleNamespace(model_dump=lambda mode: {"id": "r"})
+    current = ReportResponse(
+        id=uuid.uuid4(),
+        name="R",
+        project_id=uuid.uuid4(),
+        markdown="body",
+        effective_role=ProjectRole.EDITOR,
+        created_at=datetime(2024, 1, 1, tzinfo=UTC),
+        updated_at=datetime(2024, 1, 1, tzinfo=UTC),
+    )
     survivors = [
         WorkflowNotReadyError(),
         WorkflowReadyError(),
         RunInProgressError(run),
-        ReportConflictError({}),
-        ReportSaveConflictError(saved),
+        ReportConflictError(current),
     ]
 
     for exc in survivors:
         assert isinstance(exc.body()["detail"], str)
         assert str(exc) == exc.detail
     assert "code" not in survivors[2].body()
-    assert survivors[4].body() == {
-        "detail": "This report changed since you opened it.",
-        "report": {"id": "r"},
+    assert survivors[3].body() == {
+        "detail": "The report changed since you opened it.",
+        "code": "report_conflict",
+        "report": current.model_dump(mode="json"),
     }
 
 
@@ -274,7 +283,6 @@ def test_the_error_class_tree_is_the_nine_kinds_plus_the_survivors() -> None:
         "WorkflowNotReadyError",
         "RunInProgressError",
         "ReportConflictError",
-        "ReportSaveConflictError",
         "AccountPendingError",
         "AccountDisabledError",
         "OIDCError",

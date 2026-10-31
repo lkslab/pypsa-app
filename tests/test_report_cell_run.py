@@ -3,7 +3,6 @@ real python3 (three-cell fixture: print, matplotlib figure, ZeroDivisionError),
 and the executor staging a run's inputs."""
 
 import asyncio
-import hashlib
 import os
 import sys
 from pathlib import Path
@@ -27,6 +26,7 @@ from runner.calls.call import Call, ExecResult
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.policy import MountPolicy
+from tests.helpers.reports import cell_hash
 from tests.helpers.waiting import wait_for
 
 PRINT_CODE = "print('hi')"
@@ -39,12 +39,8 @@ ERROR_CODE = "1 / 0"
 AFTER_ERROR_CODE = "print('should not run')"
 
 
-def _hash(code: str) -> str:
-    return hashlib.sha256(code.rstrip("\n").encode()).hexdigest()
-
-
 def _cell(index: int, code: str) -> CellSpec:
-    return CellSpec(index=index, hash=_hash(code), code=code)
+    return CellSpec(index=index, hash=cell_hash(code), code=code)
 
 
 def _exec_config(**overrides: Any) -> ExecConfig:
@@ -140,7 +136,7 @@ async def test_three_cell_fixture_prints_figures_then_stops_on_error(
 
     assert cell0.ok is True
     assert cell0.index == 0
-    assert cell0.hash == _hash(PRINT_CODE)
+    assert cell0.hash == cell_hash(PRINT_CODE)
     assert any(
         o["output_type"] == "stream" and "hi" in o["text"] for o in cell0.outputs
     )
@@ -184,8 +180,8 @@ async def test_each_cell_is_announced_before_it_runs(tmp_path: Path) -> None:
         CellResult,
         CellRunEnd,
     ]
-    assert events[0] == CellStarted(index=0, hash=_hash(PRINT_CODE))
-    assert events[2] == CellStarted(index=1, hash=_hash("1 + 1"))
+    assert events[0] == CellStarted(index=0, hash=cell_hash(PRINT_CODE))
+    assert events[2] == CellStarted(index=1, hash=cell_hash("1 + 1"))
     assert events[-1] == CellRunEnd(outcome="done", detail=None)
 
 

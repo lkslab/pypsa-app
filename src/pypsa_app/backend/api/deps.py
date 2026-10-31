@@ -28,7 +28,7 @@ from pypsa_app.backend.services.access.resolve import (
 from pypsa_app.backend.services.accounts.auth import require_active
 from pypsa_app.backend.services.agent.session import get_own_session
 from pypsa_app.backend.services.agent.turn_log import TurnLog
-from pypsa_app.backend.services.reports.report import load_report
+from pypsa_app.backend.services.reports.document import load_report
 from pypsa_app.backend.services.runs.queries import load_run
 
 

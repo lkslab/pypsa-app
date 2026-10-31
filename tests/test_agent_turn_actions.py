@@ -22,6 +22,7 @@ from pypsa_app.backend.models import (
     MonitorState,
     Project,
     ProjectRole,
+    Report,
     Run,
     RunStatus,
     Task,
@@ -29,7 +30,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.agent import turn_actions
-from pypsa_app.backend.services.agent.session_report import ReportConflictError
+from pypsa_app.backend.services.reports import document
 from pypsa_app.backend.services.study.submit import Submitted
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.users import add_project, add_user, editor_access
@@ -508,17 +509,51 @@ def test_a_stale_report_save_conflicts_with_the_current_report(
         engine_db, turn.access, turn.session, expected=None, markdown="one"
     )
 
-    with pytest.raises(ReportConflictError) as conflict:
+    with pytest.raises(document.ReportConflictError) as conflict:
         turn_actions.save_report_action(
             engine_db, turn.access, turn.session, expected=None, markdown="two"
         )
 
-    assert conflict.value.body()["current"]["markdown"] == "one"
+    body = conflict.value.body()
+    assert body["code"] == "report_conflict"
+    assert body["report"]["markdown"] == "one"
 
 
-def test_report_actions_refuse_a_viewer(engine_db: Session, turn: _Turn) -> None:
-    with pytest.raises(ForbiddenError):
-        turn_actions.read_report_action(engine_db, turn.viewer, turn.session)
+def _assert_no_report(db: Session, tmp_path: Path) -> None:
+    assert db.query(Report).count() == 0
+    assert list(tmp_path.rglob("*.md")) == []
+
+
+def test_an_over_limit_first_save_leaves_no_row_and_no_file(
+    engine_db: Session, turn: _Turn, tmp_path: Path, data_dir: None
+) -> None:
+    too_long = "x" * (document.REPORT_TEXT_MAX + 1)
+    with pytest.raises(UnprocessableError):
+        turn_actions.save_report_action(
+            engine_db, turn.access, turn.session, expected=None, markdown=too_long
+        )
+    _assert_no_report(engine_db, tmp_path)
+
+
+def test_an_over_limit_first_edit_leaves_no_row_and_no_file(
+    engine_db: Session, turn: _Turn, tmp_path: Path, data_dir: None
+) -> None:
+    too_long = "x" * (document.REPORT_TEXT_MAX + 1)
+    with pytest.raises(UnprocessableError):
+        turn_actions.edit_report_action(
+            engine_db, turn.access, turn.session, "", too_long
+        )
+    _assert_no_report(engine_db, tmp_path)
+
+
+def test_a_viewer_reads_the_report_but_cannot_write_it(
+    engine_db: Session, turn: _Turn, data_dir: None
+) -> None:
+    turn_actions.save_report_action(
+        engine_db, turn.access, turn.session, expected=None, markdown="shared"
+    )
+    read = turn_actions.read_report_action(engine_db, turn.viewer, turn.session)
+    assert read.markdown == "shared"
     with pytest.raises(ForbiddenError):
         turn_actions.save_report_action(
             engine_db, turn.viewer, turn.session, expected=None, markdown="x"
@@ -561,16 +596,3 @@ async def test_start_run_refuses_a_configfile_out_of_range(
             pull=None,
             backend=None,
         )
-
-
-def test_report_actions_refuse_text_past_the_limit(
-    engine_db: Session, turn: _Turn
-) -> None:
-    long = "x" * (turn_actions.REPORT_TEXT_MAX + 1)
-
-    with pytest.raises(UnprocessableError, match="markdown"):
-        turn_actions.save_report_action(
-            engine_db, turn.access, turn.session, expected=None, markdown=long
-        )
-    with pytest.raises(UnprocessableError, match="new_string"):
-        turn_actions.edit_report_action(engine_db, turn.access, turn.session, "", long)

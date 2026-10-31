@@ -55,8 +55,10 @@ from pypsa_app.backend.services.access.policy import (
     visible_projects_clause,
 )
 from pypsa_app.backend.services.networks.verdicts import prune_verdicts
-from pypsa_app.backend.services.reports.cell_runs import fence_report
-from pypsa_app.backend.services.reports.report import report_network_paths
+from pypsa_app.backend.services.reports.document import (
+    lock_report,
+    report_network_paths,
+)
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import (
@@ -142,7 +144,7 @@ def _delete_reports_and_sessions_sync(
 ) -> None:
     """First blocking half of the project cascade, reports then sessions."""
     for report in contents.reports:
-        fence_report(db, report.id)
+        lock_report(db, report.id)
         # Explicitly: SQLite does not enforce the FK cascade.
         db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report.id))
         db.delete(report)
