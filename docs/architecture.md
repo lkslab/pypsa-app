@@ -48,7 +48,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 ### record-doors
 
 - Type: `forbidden`
-- Source: `pypsa_app`, `agent_contract`, `runner`
+- Source: `pypsa_app`, `runner`
 - Forbidden: `datarecord`
 - Ignored imports:
   - `pypsa_app.backend.workdir.record -> datarecord`
@@ -57,12 +57,18 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `recordstats`
-- Forbidden: `pypsa_app`, `agent_contract`, `runner`, `fastapi`, `sqlalchemy`, `httpx`, `pydantic_ai`
+- Forbidden: `pypsa_app`, `knowledge`, `runner`, `fastapi`, `sqlalchemy`, `httpx`, `pydantic_ai`
+
+### knowledge-standalone
+
+- Type: `forbidden`
+- Source: `knowledge`
+- Forbidden: `pypsa_app`, `runner`, `recordstats`, `pydantic_ai`, `sqlalchemy`, `fastapi`
 
 ### only-runner-vm-imports-microsandbox
 
 - Type: `forbidden`
-- Source: `pypsa_app`, `agent_contract`, `runner`, `recordstats`
+- Source: `pypsa_app`, `runner`, `recordstats`
 - Forbidden: `microsandbox`
 - Ignored imports:
   - `runner.vm.** -> microsandbox`
@@ -71,12 +77,12 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `runner`
-- Forbidden: `pypsa_app`, `agent_contract`
+- Forbidden: `pypsa_app`, `knowledge`
 
 ### runner-toolkit
 
 - Type: `forbidden`
-- Source: `pypsa_app`, `agent_contract`
+- Source: `pypsa_app`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
 - Open surface: `runner.caching`, `runner.calls`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.snakemake_args`, `runner.wrapper`
 - Ignored imports:
@@ -167,10 +173,8 @@ The assistant loop for pypsa-app.
 - `loop.py`: Translate one PydanticAI run into typed wire events and sink signals.
 - `model.py`: Build a PydanticAI model from the per-turn config, over the OpenAI chat completions protocol.
 - `networks_tools.py`: The networks family: listing the project's networks and their conversion state.
-- `policy_tools.py`: Policy registry tools over `agent.projections`, one table per call.
+- `policy_tools.py`: Policy registry tools, one table per call.
 - `primary.py`: The assistant agent: the tool families, each behind its own `available` gate.
-- `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
-- `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `reports_tools.py`: The reports family: reading, saving and editing the session's bound report.
 - `runs_tools.py`: The runs family: dispatching, watching, cancelling and cloning, no exec needed.
 - `skills_tools.py`: The skills family: `load_skill`, which adds a skill to the turn's loaded set.
@@ -286,7 +290,7 @@ Pydantic schemas for API request/response models.
 - `settings.py`: Instance-wide assistant connection and curated-model schemas.
 - `study.py`: The study's wire shapes: the verdict family, specs entries and the bundle contract.
 - `task.py`: Task response schemas
-- `turn.py`: Turn shapes shared by the turn input (services) and the agent's wire request.
+- `turn.py`: Turn shapes the turn input carries in process, not a wire request.
 - `turn_events.py`: The turn stream's wire vocabulary, one model per SSE event keyed by ``event``.
 - `version.py`: Version response schemas
 
@@ -556,13 +560,15 @@ The worker: claims jobs from the ``jobs`` table and runs each in a child process
 - `child.py`: The per-job child process: ``python -m pypsa_app.worker.child <kind> <ref_id>``.
 - `loop.py`: The worker loop that claims jobs, runs each in a child process or in-loop task and keeps the leases alive.
 
-## src/agent_contract
+## src/knowledge
 
-### src/agent_contract
+### src/knowledge
 
-The knowledge loader, until #299 deletes this package.
+The knowledge reader: cards and policy tables as a pure function of a root.
 
-- `knowledge.py`: Typed loader for the assistant's knowledge base.
+- `cards.py`: Typed reader for the assistant's knowledge cards.
+- `errors.py`: The knowledge package's one error.
+- `policy.py`: Query the assistant's policy registry, the knowledge base's `policy/` CSV tables.
 
 ## src/runner
 

@@ -4,7 +4,6 @@ post-oracle, close, reload. SQLite, no run executes."""
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -32,6 +31,7 @@ from pypsa_app.backend.services.study.stage import session_stage
 from pypsa_app.backend.services.study.submit import submit_bundle
 from pypsa_app.backend.workdir.paths import project_dir
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.knowledge import FIXTURE_TREE
 from tests.helpers.networks import add_network
 from tests.helpers.study import (
     CORE_SPECS,
@@ -48,12 +48,13 @@ from tests.helpers.study import (
 from tests.helpers.users import editor_access
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
 
-KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 SPECS_CITATION = {"book": "specs", "card": "extraction", "rung": "L0"}
 
 _PIXI_SHIM = """#!/bin/bash
@@ -67,7 +68,7 @@ exit 0
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory(mode="server", knowledge_root=KNOWLEDGE_ROOT)
+    return app_factory(mode="server", knowledge_dir=str(FIXTURE_TREE))
 
 
 @pytest.fixture

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 from pydantic import ValidationError
 
-from agent_contract import knowledge
+from knowledge import Knowledge
 from pypsa_app.backend.schemas.study import Bundle, Verdict
 from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study.bundle import check_bundle
@@ -32,7 +32,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from agent_contract.knowledge import CarrierSection, Model
     from pypsa_app.backend.models import Project, Study
     from pypsa_app.backend.workflows.profile import ConfigLayout, WorkflowProfile
 
@@ -44,20 +43,6 @@ class Gated:
     bundle: Bundle | None
     profile: WorkflowProfile | None
     verdict: Verdict
-
-
-@dataclass
-class KnowledgeCards:
-    """Carrier cards of one knowledge model, read from the knowledge checkout."""
-
-    root: Path
-    model: Model
-    workflow_sha: str | None
-
-    def carrier(self, book: str, card: str) -> CarrierSection:
-        """The carrier's section for the model, raising `KnowledgeError`."""
-        carrier = knowledge.load_carrier(self.root, card, book)  # type: ignore[arg-type]
-        return carrier.section(self.model)
 
 
 def _load_default_config(
@@ -163,15 +148,10 @@ def gate(db: Session, study: Study, project: Project) -> Gated:
     )
     schema = _load_default_schema(model_root, layout, verdict)
     consumers = partial(grep_consumers, model_root) if model_root.is_dir() else None
-    cards = None
-    if (
-        profile is not None
-        and profile.knowledge_model is not None
-        and knowledge.is_available(settings.knowledge_path)
-    ):
-        cards = KnowledgeCards(
-            settings.knowledge_path, profile.knowledge_model, project.workflow_sha
-        )
+    cards = Knowledge.open(
+        settings.knowledge_path,
+        profile.knowledge_model if profile is not None else None,
+    )
 
     specs = study.specs or {}
     verdict.merge(
@@ -183,10 +163,11 @@ def gate(db: Session, study: Study, project: Project) -> Gated:
             consumers=consumers,
             settled={key: entry["value"] for key, entry in specs.items()},
             cards=cards,
+            workflow_sha=project.workflow_sha,
         )
     )
     verdict.merge(check_specs(specs, "pre-bundle", profile))
     return Gated(bundle, profile, verdict)
 
 
-__all__ = ["Gated", "KnowledgeCards", "gate"]
+__all__ = ["Gated", "gate"]

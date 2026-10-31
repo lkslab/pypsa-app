@@ -85,7 +85,7 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
 - Import direction is gated by `[tool.importlinter]` in `pyproject.toml` (the `lint-imports`
   hook); [docs/architecture.md](docs/architecture.md)'s "Import contracts" section renders every
   contract. `backend/agent` sits beside `api`, imports services and nothing below them
-  (`agent-above-services`); wire types go in `backend/schemas/`; `src/agent_contract` holds only the knowledge loader until #299.
+  (`agent-above-services`); wire types go in `backend/schemas/`. `src/knowledge` is the standalone reader of the knowledge tree (`Knowledge.open`, `Policy.open`) under `knowledge-standalone`; the tree itself stays at `src/pypsa_app/knowledge` with `KNOWLEDGE_ROOT` in settings.
 
 ## Invariants
 
@@ -136,7 +136,7 @@ Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/test
 - Request, run and task ids come from the `observability/correlation.py` contextvars and are never passed in `extra`; a log line names its subject via `extra` only when that subject is not the bound context.
 - `backend/policy.py` is the only place a project role is computed: 404 with no role, 403 when the
   role ranks too low ([docs/authorization.md](docs/authorization.md)).
-- mypy strict and coverage span `src/pypsa_app`, `src/agent_contract`, `src/runner`, `src/recordstats`.
+- mypy strict and coverage span `src/pypsa_app`, `src/runner`, `src/recordstats`, `src/knowledge`.
 - Frontend: one feature domain per `src/features/<domain>/` with a curated `index.ts` barrel;
   cross-feature imports go through the barrel, enforced by oxlint `no-restricted-imports`. The
   README's Frontend section has the full layout.

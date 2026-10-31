@@ -40,7 +40,9 @@ from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.helpers.agent import seed_turn
 from tests.helpers.agent_llm import seed_agent_models
+from tests.helpers.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
 from tests.helpers.networks import add_network
+from tests.helpers.settings import settings_override
 from tests.helpers.study import GOOD_SPECS, settle_all, study_for
 from tests.helpers.users import admin_user
 
@@ -309,8 +311,10 @@ def test_build_turn_input_model_resolves_an_enabled_but_unlisted_model(
 
 def test_build_turn_input_knowledge_root(db: Session) -> None:
     _ready_model(db)
+    settings_override(knowledge_dir=str(FIXTURE_TREE))
     request = _build(db, seed_turn(db))
-    assert request.knowledge.root == str(settings.knowledge_path)
+    assert request.knowledge == fixture_knowledge()
+    assert request.policy == fixture_policy()
 
 
 def test_build_turn_input_monitors_default_is_empty(db: Session) -> None:

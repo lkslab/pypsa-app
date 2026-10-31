@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from knowledge import Knowledge, Policy
 from pypsa_app.backend.agent.events import (
     MAX_CONCURRENT_DELEGATIONS,
     TREE_REQUEST_BUDGET,
@@ -15,7 +16,6 @@ from pypsa_app.backend.agent.events import (
 from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import (
     BackendInfo,
-    KnowledgeConfig,
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
@@ -47,7 +47,8 @@ class TurnDeps:
     skills: set[str] = field(default_factory=set)
     # The subset of `skills` the user invoked, read only by the catalog.
     invoked_skills: frozenset[str] = frozenset()
-    knowledge: KnowledgeConfig | None = None
+    knowledge: Knowledge | None = None
+    policy: Policy | None = None
     monitors: MonitorContext | None = None
     backends: list[BackendInfo] = field(default_factory=list)
     local_mode: bool = False

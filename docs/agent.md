@@ -87,8 +87,8 @@ stay typed. Each current family stands on at least one leg:
 | `reports` | `read_report`, `edit_report`, `save_report` | always | Reliability-critical structured ops, with an `updated_at` token guarding concurrent edits, and a ref the UI renders. |
 | `charts` | `list_chart_sources`, `create_chart` | always | UI part: the result adds a chart part the UI renders. The prose lists the presets from `services/charts/presets.py`. |
 | `networks` | `list_networks` | always | Auth boundary and ref strings the UI renders. |
-| `knowledge` | `list_topics`, `get_topic_card`, `get_data_quality`, `get_method`, `get_carrier`, `list_carriers` | the turn carries a knowledge model | Reliability-critical structured ops: the per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does not mount into the guest. |
-| `policy` | `get_policy_coverage`, `query_policy` | always | Same as knowledge, over the country policy registry. |
+| `knowledge` | `list_topics`, `get_topic_card`, `get_data_quality`, `get_method`, `get_carrier`, `list_carriers` | the turn carries a knowledge handle (a profiled workflow with a model and the tree present) | Reliability-critical structured ops: the per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does not mount into the guest. |
+| `policy` | `get_policy_coverage`, `query_policy` | the knowledge tree is present | Same as knowledge, over the country policy registry. |
 | `backends` | `add_backend` | local mode | Auth boundary: it registers a cluster from an ssh alias through the backend service. |
 | `study` | `settle_spec`, `drop_spec`, `write_bundle`, `check_study`, `submit_bundle`, `close_study` | the study skill is loaded; `submit_bundle` from pre-bundle, `close_study` at post-oracle | Reliability-critical structured ops over the study row. |
 | `skills` | `load_skill` | always | Reliability-critical structured op: it loads a skill by name, adding it to the turn's skills. |
@@ -98,15 +98,27 @@ stay typed. Each current family stands on at least one leg:
 ## Knowledge base
 
 The knowledge base is the `src/pypsa_app/knowledge` submodule (private `lkslab/zygon-knowledge`),
-shipped as `pypsa_app` package data and read in place at `settings.knowledge_path`. Bump the
-gitlink to ship new knowledge content. `KNOWLEDGE_DIR` overrides the root, for local mode or a
-checkout visible at the same path in the `api` and `worker` containers.
+read in place at `settings.knowledge_path` by the worker alone; the api never opens it. Bump the
+gitlink to ship new knowledge content. `KNOWLEDGE_DIR` overrides the root, for a local checkout
+(or one visible at the same path in the `api` and `worker` containers).
 
-`src/agent_contract/knowledge.py` resolves cards under that root, and the retrieval tools
-(`src/pypsa_app/backend/agent/knowledge_tools.py`) are hidden when the turn carries no knowledge model. The Docker
-image and the wheel refuse to build without the tree (`make knowledge` initialises it; CI uses the
-`KNOWLEDGE_REPO_TOKEN` Actions secret), so unit tests never need it and point at
-`tests/fixtures/knowledge` instead.
+`src/knowledge/` is the standalone reader. `Knowledge.open(root, model)` and `Policy.open(root)`
+are its only doors, and each returns nothing when the tree is absent. A session binds one model:
+the worker's `build_turn_input` opens the handle from the profile's `knowledge_model` and puts it
+on the turn (`TurnDeps.knowledge`, with `TurnDeps.policy` beside it), and the study gate opens its
+own the same way. The `knowledge` tools show only when the turn carries a handle, the `policy`
+tools when the tree is present.
+
+The wheel and the Docker image carry the tree's read set and nothing else: `topics/*.yaml`,
+`carriers/*/*.yaml`, `methods/*.yaml`, `methods/*/spec.yaml`, `data_quality/*/countries/*.yaml`
+and `policy/*.csv`. Shipping the private tree's read set in the public image is intended, since
+the curated corpus is the product. Both builds refuse to run without the tree (`make knowledge`
+initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret).
+
+`Knowledge.anchors()` is the pin rule. Every card of a model names one workflow commit, the
+profile's `pinned_ref`, and preflight and `tests/test_knowledge_real_tree.py` both check the
+tree against it through `anchors()`. Unit tests never need the real tree: they point at
+`tests/fixtures/knowledge` through the `knowledge_dir` setting.
 
 ## Turns
 

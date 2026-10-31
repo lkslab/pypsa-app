@@ -9,8 +9,10 @@ returned Verdict, never raised past this module.
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
-from agent_contract.knowledge import (
+from knowledge import (
     CARRIER_BOOKS,
+    Carrier,
+    CarrierBook,
     CarrierSection,
     KnowledgeError,
     Lever,
@@ -24,12 +26,12 @@ _SPECS_KEY_IDS = frozenset(spec.id for spec in KEYS)
 
 
 class CardResolver(Protocol):
-    """The loaded knowledge for one model: carrier cards and the checkout's sha."""
+    """The loaded knowledge for one model: carrier cards."""
 
-    workflow_sha: str | None
-
-    def carrier(self, book: str, card: str) -> CarrierSection:
-        """The carrier's section for the model, raising `KnowledgeError`."""
+    def carrier(
+        self, slug: str, book: CarrierBook | None = None
+    ) -> tuple[Carrier, CarrierSection]:
+        """The carrier card and the model's section, raising `KnowledgeError`."""
         ...
 
 
@@ -65,16 +67,20 @@ def _check_specs_citation(
 
 
 def _check_carrier_citation(
-    addr: str, change: ConfigChange, cards: CardResolver, verdict: Verdict
+    addr: str,
+    change: ConfigChange,
+    cards: CardResolver,
+    workflow_sha: str | None,
+    verdict: Verdict,
 ) -> None:
     jb = change.justified_by
     try:
-        section = cards.carrier(jb.book, jb.card)
+        _, section = cards.carrier(jb.card, jb.book)  # type: ignore[arg-type]
     except KnowledgeError as e:
         verdict.fail("citation-unresolvable", f"{addr}: {e}")
         return
 
-    sha = cards.workflow_sha
+    sha = workflow_sha
     ref = section.version_anchor.ref
     if sha and not (ref.startswith(sha) or sha.startswith(ref)):
         verdict.warn(
@@ -115,6 +121,7 @@ def check_citations(
     *,
     settled: Mapping[str, Any],
     cards: CardResolver | None,
+    workflow_sha: str | None,
 ) -> Verdict:
     """Resolve every change's citation. `cards=None` skips each one."""
     verdict = Verdict(checker="citations")
@@ -130,7 +137,7 @@ def check_citations(
         elif jb.book == SPECS_BOOK:
             _check_specs_citation(addr, jb.card, settled, verdict)
         elif jb.book in CARRIER_BOOKS:
-            _check_carrier_citation(addr, change, cards, verdict)
+            _check_carrier_citation(addr, change, cards, workflow_sha, verdict)
         else:
             verdict.fail(
                 "book-not-citable",

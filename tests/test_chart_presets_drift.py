@@ -2,7 +2,7 @@
 
 import pytest
 
-from agent_contract import knowledge
+from knowledge import MODELS, Knowledge
 from pypsa_app.backend.services.charts.presets import PRESETS
 from pypsa_app.backend.settings import KNOWLEDGE_ROOT
 
@@ -12,7 +12,9 @@ pytestmark = pytest.mark.knowledge
 def cited_ids() -> set[str]:
     return {
         plot.id
-        for topic in knowledge.list_topics(KNOWLEDGE_ROOT)
+        for model in MODELS
+        if (handle := Knowledge.open(KNOWLEDGE_ROOT, model))
+        for topic in handle.topics()
         for section in topic.models
         for plot in section.plots
     }

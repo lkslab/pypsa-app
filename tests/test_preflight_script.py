@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
+from knowledge import Knowledge
 from scripts.preflight import (
     BLOCK,
-    EUR_ANCHOR_SOURCE,
     GITLINK_SOURCE,
     OK,
     WARN,
@@ -36,13 +36,10 @@ from scripts.preflight import (
     knowledge_root,
     launch_entry,
     main,
-    parse_earth_anchor,
-    parse_eur_anchor,
     parse_ps,
     pin_trio,
     provider_state,
     read_dotenv,
-    scan_foreign_anchors,
     scan_toy_versions,
     stamped_revision,
 )
@@ -54,8 +51,10 @@ PROFILE = (
     Path(__file__).resolve().parents[1]
     / "src/pypsa_app/backend/workflows/profiles/pypsa-eur.yaml"
 )
-TOPIC = "topics/e-fuels.yaml"
-CARRIER = "carriers/generation_conversion/electrolysers.yaml"
+FIXTURE_TREE = Path(__file__).parent / "fixtures" / "knowledge"
+FIXTURE_REF = "308c7397"
+TOPIC = "topics/alpha"
+CARRIER = "carriers/generation_conversion/hydro"
 
 
 def test_head_revision_is_the_newest_id(tmp_path: Path) -> None:
@@ -123,25 +122,6 @@ def test_scan_toy_versions_names_the_stale_models(tmp_path: Path) -> None:
 
     assert scan_toy_versions(tmp_path, "0.35.1") == [("b", "1.3.0"), ("c", "missing")]
     assert scan_toy_versions(tmp_path / "absent", "0.35.1") == []
-
-
-def test_scan_foreign_anchors_finds_the_sha_the_validator_skips(tmp_path: Path) -> None:
-    topics = tmp_path / "topics"
-    topics.mkdir()
-    (topics / "x.md").write_text(f"version_anchor: {{ref: {EUR}, date: 2026-10-10}}\n")
-    methods = tmp_path / "methods" / "annual-matching"
-    methods.mkdir(parents=True)
-    (methods / "spec.yaml").write_text(f"version_anchor:\n  ref: '{STALE}'\n")
-
-    found = scan_foreign_anchors(tmp_path, {EUR, EARTH})
-
-    assert found == [("methods/annual-matching/spec.yaml", STALE)]
-
-
-def test_anchor_parsers() -> None:
-    assert parse_eur_anchor(f'# comment\nEUR_ANCHOR = "{EUR}"\n') == EUR
-    assert parse_eur_anchor("EUR_ANCHOR = None\n") is None
-    assert parse_earth_anchor(f'ANCHORS = {{"pypsa-earth": "{EARTH}"}}') == EARTH
 
 
 def test_backends_default_status() -> None:
@@ -315,48 +295,55 @@ def _repo(root: Path, *, pin: str = EUR, link: str = EUR) -> Path:
     return repo
 
 
-def _card(eur: str) -> str:
-    return (
-        "id: x\nmodels:\n"
-        f"- model: pypsa-eur\n  version_anchor:\n    ref: {eur}\n"
-        f"- model: pypsa-earth\n  version_anchor:\n    ref: {EARTH}\n"
-    )
-
-
-def _knowledge(
-    root: Path, *, anchor: str = EUR, topic: str = EUR, carrier: str = EUR
-) -> Path:
+def _knowledge(root: Path, **refs: str) -> Path:
+    """The fixture tree with eur anchors at `EUR`, `refs` overriding per card."""
     kb = root / "kb"
-    (kb / "tools").mkdir(parents=True)
-    (kb / "tools/validate.py").write_text(f'EUR_ANCHOR = "{anchor}"\n')
-    for rel, sha in [(TOPIC, topic), (CARRIER, carrier)]:
-        (kb / rel).parent.mkdir(parents=True, exist_ok=True)
-        (kb / rel).write_text(_card(sha))
+    shutil.copytree(FIXTURE_TREE, kb)
+    for path in kb.rglob("*.yaml"):
+        path.write_text(path.read_text().replace(FIXTURE_REF, EUR))
+    wind = kb / "carriers/generation_conversion/wind.yaml"
+    head, _, tail = wind.read_text().rpartition(EUR)
+    wind.write_text(head + EARTH + tail)
+    for key, ref in refs.items():
+        path = kb / f"{key}.yaml"
+        path.write_text(path.read_text().replace(EUR, ref, 1))
     return kb
 
 
+def _eur_cards(kb: Path) -> int:
+    handle = Knowledge.open(kb, "pypsa-eur")
+    assert handle is not None
+    return len(handle.anchors())
+
+
 def test_pin_trio_agrees_when_all_sources_match(tmp_path: Path) -> None:
-    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path))
+    kb = _knowledge(tmp_path)
+
+    trio = pin_trio(_repo(tmp_path), kb)
 
     assert trio.pinned_ref == EUR
     assert trio.agree
     assert trio.disagreeing == ()
-    assert [s.name for s in trio.sources][-2:] == [CARRIER, TOPIC]
-    assert "2 cards at 29489d3b" in trio.describe()
+    assert [s.name for s in trio.sources][2:] == sorted(
+        s.name for s in trio.sources[2:]
+    )
+    assert f"{_eur_cards(kb)} cards at 29489d3b" in trio.describe()
 
 
 def test_pin_trio_names_the_card_that_differs(tmp_path: Path) -> None:
-    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path, carrier=STALE))
+    kb = _knowledge(tmp_path, **{CARRIER: STALE})
+
+    trio = pin_trio(_repo(tmp_path), kb)
 
     assert [s.name for s in trio.disagreeing] == [CARRIER]
     assert f"9a0c6bc5  {CARRIER}" in trio.describe()
-    assert "1 cards at 29489d3b" in trio.describe()
+    assert f"{_eur_cards(kb) - 1} cards at 29489d3b" in trio.describe()
 
 
-def test_pin_trio_flags_a_differing_eur_anchor(tmp_path: Path) -> None:
-    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path, anchor=STALE))
+def test_pin_trio_names_a_method_card_that_differs(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path, **{"methods/flat": STALE}))
 
-    assert [s.name for s in trio.disagreeing] == [EUR_ANCHOR_SOURCE]
+    assert [s.name for s in trio.disagreeing] == ["methods/flat"]
 
 
 def test_pin_trio_flags_a_differing_gitlink(tmp_path: Path) -> None:
@@ -373,25 +360,40 @@ def test_pin_trio_ignores_earth_sections(tmp_path: Path) -> None:
     assert EARTH not in {s.sha for s in trio.disagreeing}
 
 
-def test_pin_trio_without_the_validator_disagrees(tmp_path: Path) -> None:
+def test_pin_trio_without_a_tree_disagrees(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path), tmp_path / "absent")
+
+    assert not trio.agree
+    assert [s.name for s in trio.disagreeing] == [trio.sources[-1].name]
+    assert trio.sources[-1].name.startswith("knowledge cards")
+    assert trio.sources[-1].sha is None
+
+
+def test_pin_trio_disagrees_on_a_malformed_card(tmp_path: Path) -> None:
     kb = _knowledge(tmp_path)
-    shutil.rmtree(kb / "tools")
+    (kb / "topics/broken.yaml").write_text("models: [\n")
 
     trio = pin_trio(_repo(tmp_path), kb)
 
     assert not trio.agree
-    assert trio.source(EUR_ANCHOR_SOURCE).sha is None
-    assert [s.name for s in trio.disagreeing] == [EUR_ANCHOR_SOURCE]
+    assert next(s.name for s in trio.disagreeing).startswith("knowledge cards")
+    assert trio.sources[-1].sha is None
+
+
+def _stale_ctx(tmp_path: Path, kb: Path) -> Ctx:
+    ctx = _ctx(tmp_path)
+    ctx.repo, ctx.knowledge = _repo(tmp_path), kb
+    return ctx
 
 
 def test_check_knowledge_anchor_caps_the_cards_it_names(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
     kb = _knowledge(tmp_path)
+    alpha = (kb / "topics/alpha.yaml").read_text()
     for i in range(8):
-        (kb / f"topics/stale-{i}.yaml").write_text(_card(STALE))
-    (kb / "topics/broken.yaml").write_text("models: [\n")
-    ctx = _ctx(tmp_path)
-    ctx.repo, ctx.knowledge = repo, kb
+        (kb / f"topics/stale-{i}.yaml").write_text(
+            alpha.replace("id: alpha", f"id: stale-{i}").replace(EUR, STALE)
+        )
+    ctx = _stale_ctx(tmp_path, kb)
 
     check_knowledge_anchor(ctx)
 
@@ -400,9 +402,32 @@ def test_check_knowledge_anchor_caps_the_cards_it_names(tmp_path: Path) -> None:
     assert row.actual.startswith(
         f"29489d3b  profile pinned_ref; 29489d3b  {GITLINK_SOURCE}"
     )
-    assert "-  topics/broken.yaml" in row.actual
-    assert row.actual.count("topics/stale-") == 5
-    assert row.actual.endswith(" …; 2 cards at 29489d3b")
+    assert row.actual.count("topics/stale-") == 6
+    assert row.actual.endswith(f" …; {_eur_cards(kb) - 8} cards at 29489d3b")
+
+
+def test_check_knowledge_anchor_is_ok_when_everything_matches(tmp_path: Path) -> None:
+    ctx = _stale_ctx(tmp_path, _knowledge(tmp_path))
+
+    check_knowledge_anchor(ctx)
+
+    assert {c.name: c.status for c in ctx.checks} == {
+        "knowledge anchor": OK,
+        "stale anchors": OK,
+    }
+
+
+def test_the_one_anchor_row_warns_on_a_model_with_two_refs(tmp_path: Path) -> None:
+    ctx = _stale_ctx(tmp_path, _knowledge(tmp_path, **{CARRIER: STALE}))
+
+    check_knowledge_anchor(ctx)
+
+    row = next(c for c in ctx.checks if c.name == "stale anchors")
+    assert row.status == WARN
+    assert "pypsa-eur" in row.actual
+    assert "9a0c6bc5" in row.actual
+    assert "29489d3b" in row.actual
+    assert "pypsa-earth" not in row.actual
 
 
 def test_parse_ps_reads_local_mode_instances() -> None:

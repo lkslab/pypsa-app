@@ -1,10 +1,9 @@
-"""Turn shapes shared by the turn input (services) and the agent's wire request."""
+"""Turn shapes the turn input carries in process, not a wire request."""
 
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_contract.knowledge import Model
 from pypsa_app.backend.schemas.exec import ExecProject
 from pypsa_app.backend.schemas.study import Stage
 
@@ -68,13 +67,6 @@ class BackendInfo(BaseModel):
     type: str
     # The backend a run lands on when the run tool names none.
     default: bool
-
-
-class KnowledgeConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    root: str
-    model: Model | None = None
 
 
 class ArmedMonitor(BaseModel):

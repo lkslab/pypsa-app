@@ -1,23 +1,19 @@
 """Knowledge retrieval tools and the honesty gates they enforce.
 
-The tools are thin over the projections, so these tests run against the same
-fixture tree. What is worth pinning here is the wiring: the root comes from the
-turn, loader failures become retries, and the toolset is gated on the turn's
-knowledge config.
+The tools read the turn's bound `Knowledge` handle over the fixture tree. What
+is worth pinning is the shape the model sees: the honest parts of a topic first,
+one model section instead of a whole card, retries that name the next call
+instead of a path, and a toolset gated on the turn's handle.
 """
-
-from pathlib import Path
 
 import pytest
 from pydantic_ai import ModelRetry
 
 from pypsa_app.backend.agent import knowledge_tools
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.schemas.turn import KnowledgeConfig
 from pypsa_app.backend.services.charts.presets import PRESETS
 from tests.helpers.agent import bare_deps, run_context, tool_names
-
-FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
+from tests.helpers.knowledge import fixture_knowledge, fixture_policy
 
 KNOWLEDGE_TOOLS = {
     "list_topics",
@@ -31,21 +27,24 @@ KNOWLEDGE_TOOLS = {
 
 @pytest.fixture
 def deps() -> TurnDeps:
-    return bare_deps(
-        knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT), model="pypsa-eur")
-    )
+    return bare_deps(knowledge=fixture_knowledge(), policy=fixture_policy())
+
+
+def earth(deps: TurnDeps) -> TurnDeps:
+    deps.knowledge = fixture_knowledge("pypsa-earth")
+    return deps
 
 
 # --- visibility gate --------------------------------------------------------
 
 
-async def test_knowledge_tools_exposed_with_a_knowledge_config(
+async def test_knowledge_tools_exposed_with_a_knowledge_handle(
     deps: TurnDeps,
 ) -> None:
     assert KNOWLEDGE_TOOLS <= await tool_names(deps)
 
 
-async def test_knowledge_tools_hidden_without_a_knowledge_config(
+async def test_knowledge_tools_hidden_without_a_knowledge_handle(
     deps: TurnDeps,
 ) -> None:
     deps.knowledge = None
@@ -56,36 +55,63 @@ async def test_knowledge_tools_hidden_without_a_knowledge_config(
     assert {"read_report", "save_report"} <= names
 
 
-async def test_knowledge_tools_hidden_without_a_knowledge_model(
-    deps: TurnDeps,
-) -> None:
-    deps.knowledge = KnowledgeConfig(root=str(FIXTURE_ROOT))
-
-    names = await tool_names(deps)
-
-    assert names & KNOWLEDGE_TOOLS == set()
-    assert {"read_report", "save_report"} <= names
+@pytest.mark.parametrize("name", sorted(KNOWLEDGE_TOOLS))
+def test_no_knowledge_tool_has_a_model_parameter(name: str) -> None:
+    schema = knowledge_tools.toolset.tools[name].function_schema.json_schema
+    assert "model" not in schema.get("properties", {})
 
 
 # --- topics -----------------------------------------------------------------
 
 
 async def test_list_topics_returns_summary_rows(deps: TurnDeps) -> None:
-    rows = await knowledge_tools.list_topics(run_context(deps), "pypsa-eur")
+    rows = await knowledge_tools.list_topics(run_context(deps))
 
     assert [row["id"] for row in rows] == ["alpha"]
+    assert rows[0]["title"] == "Onshore wind expansion"
+    assert rows[0]["question"].startswith("How much onshore wind")
     assert set(rows[0]) == {"id", "title", "question"}
 
 
-async def test_topic_card_leads_with_the_honest_parts(deps: TurnDeps) -> None:
-    card = await knowledge_tools.get_topic_card(run_context(deps), "alpha", "pypsa-eur")
+async def test_list_topics_leaves_out_topics_without_a_section_for_the_model(
+    deps: TurnDeps,
+) -> None:
+    rows = await knowledge_tools.list_topics(run_context(earth(deps)))
 
-    assert list(card)[:3] == ["approach", "trade_offs", "limitations"]
+    assert [row["id"] for row in rows] == ["alpha", "beta"]
+
+
+async def test_topic_card_leads_with_the_honest_parts(deps: TurnDeps) -> None:
+    card = await knowledge_tools.get_topic_card(run_context(deps), "alpha")
+
+    assert list(card) == [
+        "approach",
+        "trade_offs",
+        "limitations",
+        "id",
+        "title",
+        "question",
+        "when_to_use",
+        "methods",
+        "defaults",
+        "presets",
+        "version_anchor",
+    ]
     assert card["methods"][0]["id"] == "flat"
+    assert card["version_anchor"] == {"ref": "308c7397", "date": "2026-09-01"}
+    for gone in ("coverage", "rank", "schema_version", "usable", "note", "plots"):
+        assert gone not in card
+
+
+async def test_topic_card_is_the_session_models_section(deps: TurnDeps) -> None:
+    card = await knowledge_tools.get_topic_card(run_context(earth(deps)), "alpha")
+
+    assert card["approach"].startswith("Onshore wind is built from")
+    assert card["version_anchor"] is None
 
 
 async def test_topic_card_carries_the_presets_its_plots_name(deps: TurnDeps) -> None:
-    card = await knowledge_tools.get_topic_card(run_context(deps), "alpha", "pypsa-eur")
+    card = await knowledge_tools.get_topic_card(run_context(deps), "alpha")
 
     preset = PRESETS["capacity_mix"]
     assert "plots" not in card
@@ -103,120 +129,141 @@ async def test_topic_card_carries_the_presets_its_plots_name(deps: TurnDeps) -> 
 
 async def test_topic_card_unknown_slug_is_retryable(deps: TurnDeps) -> None:
     with pytest.raises(ModelRetry, match="No topic 'gamma'"):
-        await knowledge_tools.get_topic_card(run_context(deps), "gamma", "pypsa-eur")
+        await knowledge_tools.get_topic_card(run_context(deps), "gamma")
 
 
-async def test_topic_card_for_the_wrong_model_retries_naming_the_right_one(
+async def test_topic_card_for_the_wrong_model_names_the_models_it_covers(
     deps: TurnDeps,
 ) -> None:
-    with pytest.raises(ModelRetry, match="pypsa-earth"):
-        await knowledge_tools.get_topic_card(run_context(deps), "beta", "pypsa-eur")
+    with pytest.raises(ModelRetry) as exc:
+        await knowledge_tools.get_topic_card(run_context(deps), "beta")
+
+    assert "it covers: pypsa-earth" in str(exc.value)
+    assert "Do not carry it over to pypsa-eur" in str(exc.value)
 
 
 # --- carriers ---------------------------------------------------------------
 
 
 async def test_list_carriers_groups_rows_by_book(deps: TurnDeps) -> None:
-    rows = await knowledge_tools.list_carriers(run_context(deps), "pypsa-eur")
+    rows = await knowledge_tools.list_carriers(run_context(deps))
 
-    assert set(rows) == {"generation_conversion", "demand"}
-    assert [row["id"] for row in rows["demand"]] == ["electricity-load"]
+    assert rows == {
+        "generation_conversion": [
+            {"id": "hydro", "title": "Hydro reservoirs and pumped storage"},
+            {"id": "wind", "title": "Onshore and offshore wind generators"},
+        ],
+        "demand": [{"id": "electricity-load", "title": "Electricity load"}],
+    }
 
 
-async def test_carrier_returns_only_the_requested_model_section(
-    deps: TurnDeps,
-) -> None:
-    carrier = await knowledge_tools.get_carrier(
-        run_context(deps), "wind", None, "pypsa-eur"
-    )
+async def test_list_carriers_skips_carriers_the_model_lacks(deps: TurnDeps) -> None:
+    rows = await knowledge_tools.list_carriers(run_context(earth(deps)))
 
-    assert carrier["id"] == "wind"
+    assert [row["id"] for row in rows["generation_conversion"]] == ["wind"]
+    assert rows["demand"] == []
+
+
+async def test_carrier_returns_only_the_session_model_section(deps: TurnDeps) -> None:
+    carrier = await knowledge_tools.get_carrier(run_context(deps), "wind")
+
+    assert list(carrier) == [
+        "id",
+        "book",
+        "title",
+        "summary",
+        "when_to_use",
+        "section",
+    ]
     assert carrier["book"] == "generation_conversion"
-    assert carrier["section"]["levers"][0]["key"].startswith("renewable.onwind")
+    assert "model" not in carrier["section"]
+    assert (
+        carrier["section"]["levers"][0]["key"] == "renewable.onwind.capacity_per_sqkm"
+    )
+    assert carrier["section"]["boundary"][0]["rung"] == "L1"
     assert "models" not in carrier
 
 
 async def test_carrier_without_a_section_names_the_models_it_has(
     deps: TurnDeps,
 ) -> None:
-    with pytest.raises(ModelRetry, match="pypsa-eur"):
-        await knowledge_tools.get_carrier(
-            run_context(deps), "hydro", None, "pypsa-earth"
-        )
+    with pytest.raises(ModelRetry) as exc:
+        await knowledge_tools.get_carrier(run_context(earth(deps)), "hydro")
+
+    assert "carriers/hydro has no pypsa-earth section, it covers: pypsa-eur" in str(
+        exc.value
+    )
+    assert "Do not carry it over to pypsa-earth" in str(exc.value)
 
 
 async def test_carrier_unknown_slug_is_retryable(deps: TurnDeps) -> None:
     with pytest.raises(ModelRetry, match="call list_carriers"):
-        await knowledge_tools.get_carrier(run_context(deps), "solar", None, "pypsa-eur")
+        await knowledge_tools.get_carrier(run_context(deps), "solar")
+
+
+async def test_carrier_in_the_wrong_book_is_a_miss(deps: TurnDeps) -> None:
+    with pytest.raises(ModelRetry, match="call list_carriers"):
+        await knowledge_tools.get_carrier(run_context(deps), "wind", "demand")
 
 
 # --- methods ----------------------------------------------------------------
 
 
 async def test_method_carries_no_status_or_note(deps: TurnDeps) -> None:
-    method = await knowledge_tools.get_method(run_context(deps), "flat", "pypsa-eur")
+    method = await knowledge_tools.get_method(run_context(deps), "flat")
 
+    assert list(method) == [
+        "id",
+        "title",
+        "family",
+        "what",
+        "when_to_use",
+        "notes",
+        "section",
+    ]
     assert method["family"] == "comparison"
+    assert method["notes"] == "Needs both networks solved with the same carriers."
     assert method["section"]["success_metric"][0]["name"] == "capacity-differs"
+    assert "model" not in method["section"]
     assert "status" not in method
     assert "note" not in method
 
 
-async def test_unknown_method_is_retryable(deps: TurnDeps) -> None:
+async def test_method_reads_a_directory_spec(deps: TurnDeps) -> None:
+    method = await knowledge_tools.get_method(run_context(deps), "dir")
+
+    assert method["section"]["invalidates"] == ["solve_network"]
+
+
+async def test_unknown_method_points_at_the_topic_card(deps: TurnDeps) -> None:
     with pytest.raises(ModelRetry, match="get_topic_card"):
-        await knowledge_tools.get_method(run_context(deps), "old", "pypsa-eur")
+        await knowledge_tools.get_method(run_context(deps), "old")
 
 
-async def test_method_without_a_section_for_the_model_is_retryable(
+async def test_method_without_a_section_for_the_model_stops_the_carry_over(
     deps: TurnDeps,
 ) -> None:
-    with pytest.raises(ModelRetry, match="pypsa-eur"):
-        await knowledge_tools.get_method(run_context(deps), "dir", "pypsa-earth")
+    with pytest.raises(ModelRetry, match="Do not carry it over to pypsa-earth"):
+        await knowledge_tools.get_method(run_context(earth(deps)), "dir")
 
 
 # --- data quality -----------------------------------------------------------
 
 
 async def test_data_quality_accepts_a_lower_case_code(deps: TurnDeps) -> None:
-    card = await knowledge_tools.get_data_quality(run_context(deps), "de", "pypsa-eur")
+    card = await knowledge_tools.get_data_quality(run_context(deps), "de")
 
     assert card["name"] == "Germany"
+    assert card["families"]["demand-balances"] == {"grade": "B"}
+    assert "build_evidence" not in card
 
 
 @pytest.mark.parametrize("code", ["deu", "d", "", "Germany"])
 async def test_data_quality_rejects_non_iso2_codes(deps: TurnDeps, code: str) -> None:
     with pytest.raises(ModelRetry, match="two-letter"):
-        await knowledge_tools.get_data_quality(run_context(deps), code, "pypsa-eur")
+        await knowledge_tools.get_data_quality(run_context(deps), code)
 
 
 async def test_data_quality_unknown_country_is_retryable(deps: TurnDeps) -> None:
     with pytest.raises(ModelRetry, match="FR"):
-        await knowledge_tools.get_data_quality(run_context(deps), "fr", "pypsa-eur")
-
-
-# --- missing installation ------------------------------------------------------
-
-
-async def test_missing_tree_surfaces_as_a_retry(deps: TurnDeps, tmp_path: Path) -> None:
-    deps.knowledge = KnowledgeConfig(root=str(tmp_path), model="pypsa-eur")
-
-    with pytest.raises(ModelRetry, match="missing from this installation"):
-        await knowledge_tools.list_topics(run_context(deps), "pypsa-eur")
-
-
-@pytest.mark.parametrize("name", sorted(KNOWLEDGE_TOOLS))
-def test_model_is_optional_and_described(name: str) -> None:
-    """A bare `list_topics` call must not cost a retry."""
-    schema = knowledge_tools.toolset.tools[name].function_schema.json_schema
-    assert "model" not in schema.get("required", [])
-    assert "session's model" in schema["properties"]["model"]["description"]
-
-
-async def test_list_topics_defaults_to_the_session_model(deps: TurnDeps) -> None:
-    assert deps.knowledge is not None
-    deps.knowledge = KnowledgeConfig(root=deps.knowledge.root, model="pypsa-earth")
-    tool = knowledge_tools.toolset.tools["list_topics"]
-    default = await tool.function(run_context(deps))
-    explicit = await knowledge_tools.list_topics(run_context(deps), "pypsa-earth")
-    assert default == explicit
-    assert default != await knowledge_tools.list_topics(run_context(deps), "pypsa-eur")
+        await knowledge_tools.get_data_quality(run_context(deps), "fr")

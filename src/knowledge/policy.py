@@ -1,24 +1,17 @@
-"""Query the assistant's policy registry, ported from zygon's registry.py.
+"""Query the assistant's policy registry, the knowledge base's `policy/` CSV tables.
 
-The registry is a longitudinal database of national energy targets, assets,
-subsidies and regulation, shipped as CSV tables under the knowledge base's
-`policy/` tree. This module resolves a
-technology alias, brackets a milestone year, ranks scenarios and unions bloc
-rows into a member state's query.
-
-Every function is a pure function of a root directory, so the caller is
-tested against a fixture tree rather than the real multi-thousand-row
-tables. `RegistryError` messages name a table or a country code, never a
-filesystem path.
+A `Policy` handle bound to a root resolves a technology alias, brackets a
+milestone year, ranks scenarios and unions bloc rows into a member state's
+query.
 """
 
 import csv
-from collections.abc import Collection
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, Self, cast
 
-from agent_contract import knowledge
+from knowledge.errors import KnowledgeError
 
 Table = Literal["targets", "assets", "subsidies", "regulation"]
 TABLES: tuple[Table, ...] = ("assets", "targets", "subsidies", "regulation")
@@ -26,8 +19,7 @@ TABLES: tuple[Table, ...] = ("assets", "targets", "subsidies", "regulation")
 Coverage = Literal["complete", "partial", "seed", "missing"]
 _COVERAGE_VALUES = frozenset({"complete", "partial", "seed", "missing"})
 
-# Bloc kinds unioned into a member state's query by default. `--bloc` opt-in
-# for kinds outside this set (e.g. IMO shipping) is not ported.
+# Bloc kinds unioned into a member state's query.
 _UNION_KINDS = frozenset(
     {"supranational_binding", "intergovernmental", "global_instrument"}
 )
@@ -51,62 +43,14 @@ _SCEN_RANK = {
 _TARGET_GROUP_KEYS = ("country", "technology", "metric", "unit", "basis")
 _COUNTRY_CODE_LEN = 2
 
-# A query for one of these tokens also matches every token of its taxonomy group.
-_FAMILY_GROUPS = {"renewables": "renewable", "fossil": "fossil", "storage": "storage"}
 
-
-class RegistryError(Exception):
-    """A registry table is unavailable or a country code is malformed.
-
-    The message is client-facing and never carries a filesystem path.
-    """
-
-
-def resolve_technology(root: Path, token: str) -> str | None:
+def _resolve_technology(root: Path, token: str) -> str | None:
     """The canonical technology token for an alias, or None when unknown."""
     amap = _alias_map(_load(root, "technology_taxonomy"))
     return amap.get(token.strip().lower())
 
 
-def expand_technology(root: Path, token: str) -> list[str]:
-    """The canonical token for `token` plus the tokens of its family.
-
-    A family is the tokens prefixed `<canonical>_` (`wind` covers
-    `wind_onshore`, `wind_offshore` and `wind_offshore_float`) and, for the
-    aggregate tokens in `_FAMILY_GROUPS`, every token of that taxonomy
-    group (`renewables` covers solar, the winds, hydro, biomass, ...).
-    Empty for an unknown token.
-    """
-    canonical = resolve_technology(root, token)
-    if canonical is None:
-        return []
-    taxonomy = _load(root, "technology_taxonomy")
-    prefix = f"{canonical.lower()}_"
-    group = _FAMILY_GROUPS.get(canonical.lower())
-    out = [canonical]
-    for row in taxonomy:
-        name = row["technology"].strip()
-        if name == canonical:
-            continue
-        if name.lower().startswith(prefix) or (
-            group is not None and row["group"].strip().lower() == group
-        ):
-            out.append(name)
-    return out
-
-
-def technologies_present(root: Path, country: str, table: Table) -> list[str]:
-    """The distinct technology tokens of a country's rows in one table.
-
-    Bloc rows count, since a query returns them too. Sorted, so the list
-    reads the same on every call.
-    """
-    code = _normalize_country(country)
-    rows = _country_filter(root, _load(root, table), code)
-    return sorted({r["technology"] for r in rows if r["technology"]})
-
-
-def coverage(root: Path, country: str) -> dict[Table, Coverage]:
+def _coverage(root: Path, country: str) -> dict[Table, Coverage]:
     """The '*' roll-up coverage verdict per table for a country.
 
     A table with no roll-up row for the country is `missing`, a statement
@@ -130,13 +74,13 @@ def coverage(root: Path, country: str) -> dict[Table, Coverage]:
     return result
 
 
-def query(
+def _query(
     root: Path,
     country: str,
     table: Table,
     *,
     year: int | None = None,
-    technology: str | Collection[str] | None = None,
+    technology: str | None = None,
     scenario: str | None = None,
 ) -> list[dict[str, str]]:
     """Registry rows for a country, filtered and flagged per table semantics.
@@ -146,18 +90,12 @@ def query(
     basis), picks the requested (or best-ranked) scenario, then the exact
     year else the bracketing rows flagged `nearest`. `assets`, `subsidies`
     and `regulation` are filtered by their active window when `year` is
-    given. `technology` is one already-resolved canonical token or a
-    collection of them, any of which a row may carry.
+    given. `technology` is one already-resolved canonical token.
     """
     code = _normalize_country(country)
     rows = _country_filter(root, _load(root, table), code)
     if technology:
-        tokens = (
-            {technology.lower()}
-            if isinstance(technology, str)
-            else {t.lower() for t in technology}
-        )
-        rows = [r for r in rows if r["technology"].lower() in tokens]
+        rows = [r for r in rows if r["technology"].lower() == technology.lower()]
     if table == "targets":
         return _select_targets(rows, year, scenario)
     if table == "assets":
@@ -169,11 +107,6 @@ def query(
     return [dict(r, _flag="") for r in rows]
 
 
-def record_ids(root: Path, table: Table) -> frozenset[str]:
-    """The `record_id` column of one table, as a set."""
-    return frozenset(r["record_id"] for r in _load(root, table))
-
-
 def _as_coverage(value: str) -> Coverage:
     return cast("Coverage", value) if value in _COVERAGE_VALUES else "missing"
 
@@ -182,7 +115,7 @@ def _normalize_country(country: str) -> str:
     code = country.strip().upper()
     if len(code) != _COUNTRY_CODE_LEN:
         msg = f"'{country}' is not a valid two-letter country code"
-        raise RegistryError(msg)
+        raise KnowledgeError(msg)
     return code
 
 
@@ -299,12 +232,12 @@ def _active_in_year(
 
 
 def _load(root: Path, name: str) -> tuple[dict[str, str], ...]:
-    path = knowledge.policy_dir(root) / f"{name}.csv"
+    path = root / "policy" / f"{name}.csv"
     try:
         mtime = path.stat().st_mtime
     except OSError as exc:
         msg = f"policy registry table {name} is not available"
-        raise RegistryError(msg) from exc
+        raise KnowledgeError(msg) from exc
     return _load_cached(path, mtime)
 
 
@@ -317,3 +250,44 @@ def _load_cached(path: Path, mtime: float) -> tuple[dict[str, str], ...]:  # noq
             {k: (v if v is not None else "") for k, v in row.items()}
             for row in csv.DictReader(f)
         )
+
+
+@dataclass(frozen=True)
+class Policy:
+    """The policy registry under `root`."""
+
+    root: Path
+
+    @classmethod
+    def open(cls, root: Path | None) -> Self | None:
+        """A handle, or None without a `policy/` directory under `root`."""
+        if root is None or not (root / "policy").is_dir():
+            return None
+        return cls(root)
+
+    def coverage(self, country: str) -> dict[Table, Coverage]:
+        """The '*' roll-up coverage verdict per table for a country."""
+        return _coverage(self.root, country)
+
+    def query(
+        self,
+        country: str,
+        table: Table,
+        *,
+        year: int | None = None,
+        technology: str | None = None,
+        scenario: str | None = None,
+    ) -> list[dict[str, str]]:
+        """Registry rows for a country, filtered and flagged per table semantics."""
+        return _query(
+            self.root,
+            country,
+            table,
+            year=year,
+            technology=technology,
+            scenario=scenario,
+        )
+
+    def resolve_technology(self, token: str) -> str | None:
+        """The canonical technology token for an alias, or None when unknown."""
+        return _resolve_technology(self.root, token)

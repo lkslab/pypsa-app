@@ -80,6 +80,7 @@ def make_turn(**fields: Any) -> TurnInput:
         "exec": None,
         "project": ProjectDirInfo(project_id=str(project_id), workdir=""),
         "knowledge": None,
+        "policy": None,
         "backends": [],
         "local_mode": False,
         "timeout": 300.0,

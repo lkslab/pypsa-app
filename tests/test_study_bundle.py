@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from agent_contract.knowledge import KnowledgeError
+from knowledge import Carrier, CarrierBook, CarrierSection, KnowledgeError
 from pypsa_app.backend.services.study.bundle import check_bundle
 from tests.helpers.study import make_bundle, make_change
 
@@ -12,10 +12,10 @@ DEFAULT_CFG: dict[str, Any] = {"renewable": {"onwind": {"capacity_per_sqkm": 3.0
 
 
 class NoCards:
-    workflow_sha = None
-
-    def carrier(self, book: str, card: str) -> Any:
-        msg = f"no card '{card}'"
+    def carrier(
+        self, slug: str, book: CarrierBook | None = None
+    ) -> tuple[Carrier, CarrierSection]:
+        msg = f"no card '{slug}'"
         raise KnowledgeError(msg)
 
 
@@ -30,6 +30,7 @@ def test_a_clean_bundle_passes_every_check() -> None:
         consumers=lambda _token: ["scripts/a.py"],
         settled={"countries": ["DE"]},
         cards=NoCards(),
+        workflow_sha=None,
     )
 
     assert verdict.checker == "bundle"
@@ -55,6 +56,7 @@ def test_the_merged_verdict_carries_the_findings_of_all_three_checkers() -> None
         consumers=lambda _token: [],
         settled={},
         cards=NoCards(),
+        workflow_sha=None,
     )
 
     codes = {f.code for f in verdict.findings if f.level == "fail"}
@@ -80,6 +82,7 @@ def test_without_cards_or_consumers_the_bundle_degrades_to_skips_and_warns() -> 
         consumers=None,
         settled={},
         cards=None,
+        workflow_sha=None,
     )
 
     assert verdict.failed is False

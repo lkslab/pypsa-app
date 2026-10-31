@@ -41,7 +41,6 @@ EXPECTED_SERVER_ONLY = {
     "agent_exec_output_cap",
     "agent_exec_python",
     "agent_dryrun_timeout",
-    "knowledge_repo_token",
     "redis_url",
     "chart_cache_ttl",
     "ratelimit_enabled",

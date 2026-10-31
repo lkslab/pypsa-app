@@ -8,6 +8,24 @@
 !alembic.ini
 !entrypoint.sh
 !src/
+# Docker walks a directory only if a `!` line starts with its literal path, so one line per directory.
+src/pypsa_app/knowledge/**
+!src/pypsa_app/knowledge/topics/*.yaml
+!src/pypsa_app/knowledge/methods/*.yaml
+!src/pypsa_app/knowledge/methods/annual-matching/spec.yaml
+!src/pypsa_app/knowledge/methods/flow-based-market-coupling/spec.yaml
+!src/pypsa_app/knowledge/methods/hourly-matching/spec.yaml
+!src/pypsa_app/knowledge/methods/investment-geography/spec.yaml
+!src/pypsa_app/knowledge/methods/multi-scenario/spec.yaml
+!src/pypsa_app/knowledge/methods/pathway-perfect/spec.yaml
+!src/pypsa_app/knowledge/methods/redispatch/spec.yaml
+!src/pypsa_app/knowledge/methods/single-asset-cba/spec.yaml
+!src/pypsa_app/knowledge/methods/storage-economics/spec.yaml
+!src/pypsa_app/knowledge/carriers/demand/*.yaml
+!src/pypsa_app/knowledge/carriers/generation_conversion/*.yaml
+!src/pypsa_app/knowledge/data_quality/pypsa-eur/countries/*.yaml
+!src/pypsa_app/knowledge/data_quality/pypsa-earth/countries/*.yaml
+!src/pypsa_app/knowledge/policy/*.csv
 !frontend/app/
 !docker/
 docker/guest/tools/.pixi/
@@ -15,5 +33,3 @@ frontend/app/node_modules/
 **/__pycache__/
 src/pypsa_app.egg-info/
 src/pypsa_app/backend/static/app/
-# The submodule's gitdir pointer, meaningless outside the checkout.
-src/pypsa_app/knowledge/.git

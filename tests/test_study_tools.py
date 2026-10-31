@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import timedelta
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -30,6 +29,7 @@ from pypsa_app.backend.services.agent.skills import close_study_for_run, record_
 from pypsa_app.backend.services.study.lifecycle import open_study_of
 from tests.helpers.agent import deps_for, local_exec, run_context, tool_names
 from tests.helpers.agent_services import stub_service
+from tests.helpers.knowledge import FIXTURE_TREE
 from tests.helpers.networks import add_network
 from tests.helpers.study import (
     GOOD_SPECS,
@@ -44,12 +44,13 @@ from tests.helpers.study import (
 from tests.helpers.users import add_member, add_project, add_user, editor_access
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.agent.deps import TurnDeps
 
-KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 STUDY_TOOLS = {
     "settle_spec",
     "drop_spec",
@@ -72,7 +73,7 @@ SUCCESS = AgentBundleSubmitResponse(
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory(mode="server", knowledge_root=KNOWLEDGE_ROOT)
+    return app_factory(mode="server", knowledge_dir=str(FIXTURE_TREE))
 
 
 @pytest.fixture

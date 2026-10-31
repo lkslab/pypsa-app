@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from agent_contract.knowledge import Rung
+from knowledge import Rung
 from pypsa_app.backend.models import RunJobCauseClass
 from pypsa_app.backend.workflows.profile import VerifyStage
 

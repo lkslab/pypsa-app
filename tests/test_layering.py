@@ -490,6 +490,20 @@ def test_worker_import_contracts_are_declared() -> None:
     assert above["source_modules"] == ["pypsa_app.worker"]
     assert set(above["forbidden_modules"]) == {"fastapi", "pypsa_app.backend.api"}
 
+    standalone = contracts["knowledge-standalone"]
+    assert standalone["type"] == "forbidden"
+    assert standalone["source_modules"] == ["knowledge"]
+    assert set(standalone["forbidden_modules"]) == {
+        "pypsa_app",
+        "runner",
+        "recordstats",
+        "pydantic_ai",
+        "sqlalchemy",
+        "fastapi",
+    }
+    for peer in ("runner-standalone", "recordstats-standalone"):
+        assert "knowledge" in contracts[peer]["forbidden_modules"]
+
     below = contracts["backend-never-imports-worker"]
     assert below["source_modules"] == ["pypsa_app.backend"]
     assert below["forbidden_modules"] == ["pypsa_app.worker"]

@@ -60,9 +60,6 @@ RUNNING_SCOPE = (
 )
 Z3_SNAKEMAKE_FLAG = "--storage-cached-http-skip-remote-checks"
 PROFILES_REL = "src/pypsa_app/backend/workflows/profiles"
-# The trio reads only the cards the knowledge validator anchors.
-EUR_CARD_GLOBS = ("topics/*.yaml", "carriers/*/*.yaml")
-KNOWLEDGE_CARD_DIRS = ("topics", "carriers", "methods", "data_quality")
 # Keys a `.env` still carries from before the workflow profiles.
 DEAD_ENV_KEYS = ("DEFAULT_WORKFLOW_REPO",)
 TOOL_TIMEOUT_S = 180
@@ -72,9 +69,6 @@ WARN = "warn"
 BLOCK = "block"
 
 _SHA_RE = re.compile(r"\b[0-9a-f]{40}\b")
-_ANCHOR_REF_RE = re.compile(r"\bref:\s*['\"]?([0-9a-f]{40})")
-_EUR_ANCHOR_RE = re.compile(r'^EUR_ANCHOR\s*=\s*"([0-9a-f]{40})"', re.MULTILINE)
-_EARTH_ANCHOR_RE = re.compile(r'"pypsa-earth":\s*"([0-9a-f]{40})"')
 _REVISION_FILE_RE = re.compile(r"^(\d{4})_")
 
 
@@ -102,8 +96,7 @@ class Instance:
 
 PROFILE_SOURCE = "profile pinned_ref"
 GITLINK_SOURCE = f"gitlink {FORK_REL}"
-EUR_ANCHOR_SOURCE = "knowledge EUR_ANCHOR"
-NAMED_SOURCES = (PROFILE_SOURCE, GITLINK_SOURCE, EUR_ANCHOR_SOURCE)
+NAMED_SOURCES = (PROFILE_SOURCE, GITLINK_SOURCE)
 
 
 @dataclass(frozen=True)
@@ -238,55 +231,19 @@ def knowledge_root(repo: Path, dotenv: dict[str, str], environ: dict[str, str]) 
     return repo / KNOWLEDGE_REL
 
 
-def parse_eur_anchor(validate_py: str) -> str | None:
-    m = _EUR_ANCHOR_RE.search(validate_py)
-    return m.group(1) if m else None
+def _card_sources(knowledge: Path) -> list[PinSource]:
+    """One source per pypsa-eur card anchor, or one unreadable source naming why."""
+    # Imported here so `--help` and the tests of the other comparators stay cheap.
+    from knowledge import Knowledge, KnowledgeError  # noqa: PLC0415
 
-
-def parse_earth_anchor(restructure_py: str) -> str | None:
-    m = _EARTH_ANCHOR_RE.search(restructure_py)
-    return m.group(1) if m else None
-
-
-def scan_foreign_anchors(root: Path, known: set[str]) -> list[tuple[str, str]]:
-    """Every `version_anchor` ref under the card dirs that is not a known anchor.
-
-    The knowledge validator checks topics and carriers only, so a stale sha in
-    `methods/` or `data_quality/` survives it.
-    """
-    found: list[tuple[str, str]] = []
-    for sub in KNOWLEDGE_CARD_DIRS:
-        base = root / sub
-        if not base.is_dir():
-            continue
-        for path in sorted(base.rglob("*")):
-            if path.suffix not in {".yaml", ".yml", ".md"} or not path.is_file():
-                continue
-            rel = str(path.relative_to(root))
-            shas = _ANCHOR_REF_RE.findall(path.read_text(errors="replace"))
-            found.extend((rel, sha) for sha in shas if sha not in known)
-    return found
-
-
-def _eur_card_sources(knowledge: Path) -> list[PinSource]:
-    """One source per `pypsa-eur` section of a topic or carrier card."""
-    found: list[PinSource] = []
-    paths = sorted(p for pattern in EUR_CARD_GLOBS for p in knowledge.glob(pattern))
-    for path in paths:
-        rel = str(path.relative_to(knowledge))
-        try:
-            card = yaml.safe_load(path.read_text())
-        except (yaml.YAMLError, UnicodeDecodeError):
-            found.append(PinSource(rel, None))
-            continue
-        models = card.get("models") if isinstance(card, dict) else None
-        for entry in models if isinstance(models, list) else []:
-            if not isinstance(entry, dict) or entry.get("model") != "pypsa-eur":
-                continue
-            anchor = entry.get("version_anchor")
-            ref = anchor.get("ref") if isinstance(anchor, dict) else None
-            found.append(PinSource(rel, str(ref) if ref else None))
-    return found
+    handle = Knowledge.open(knowledge, "pypsa-eur")
+    if handle is None:
+        return [PinSource("knowledge cards: no knowledge tree", None)]
+    try:
+        anchors = handle.anchors()
+    except KnowledgeError as e:
+        return [PinSource(f"knowledge cards: {e}", None)]
+    return [PinSource(card, ref) for card, ref in sorted(anchors.items())]
 
 
 def pin_trio(repo: Path, knowledge: Path) -> PinTrio:
@@ -295,24 +252,16 @@ def pin_trio(repo: Path, knowledge: Path) -> PinTrio:
     The gitlink is read from the git tree, so the fork needs no checkout. A
     malformed profile raises `ValueError`.
     """
-    # Imported here so `--help` and the tests of the other comparators stay cheap.
     from pypsa_app.backend.workflows.profile import load_profiles  # noqa: PLC0415
 
     profiles_dir = repo / PROFILES_REL
     profile = (
         load_profiles(profiles_dir).get("pypsa-eur") if profiles_dir.is_dir() else None
     )
-    validate_py = knowledge / "tools/validate.py"
     sources = (
         PinSource(PROFILE_SOURCE, profile.pinned_ref if profile else None),
         PinSource(GITLINK_SOURCE, gitlink(repo, FORK_REL)),
-        PinSource(
-            EUR_ANCHOR_SOURCE,
-            parse_eur_anchor(validate_py.read_text())
-            if validate_py.is_file()
-            else None,
-        ),
-        *_eur_card_sources(knowledge),
+        *_card_sources(knowledge),
     )
     return PinTrio(profile.pinned_ref if profile else None, sources)
 
@@ -634,12 +583,9 @@ def check_knowledge_tree(ctx: Ctx) -> None:
 
 
 def check_knowledge_anchor(ctx: Ctx) -> None:
+    from knowledge import MODELS, Knowledge, KnowledgeError  # noqa: PLC0415
+
     trio = ctx.trio or pin_trio(ctx.repo, ctx.knowledge)
-    restructure = ctx.knowledge / "archive/tools/restructure.py"
-    earth = (
-        parse_earth_anchor(restructure.read_text()) if restructure.is_file() else None
-    )
-    pin = trio.pinned_ref
     off = [
         s for s in trio.disagreeing if s.name not in (PROFILE_SOURCE, GITLINK_SOURCE)
     ]
@@ -647,30 +593,34 @@ def check_knowledge_anchor(ctx: Ctx) -> None:
         "repo",
         "knowledge anchor",
         OK if not off else BLOCK,
-        "EUR_ANCHOR in tools/validate.py and every eur topic and carrier card"
-        " == pinned_ref (the referee's check_anchor compares cards with the checkout)",
+        "every pypsa-eur topic, carrier and method card == pinned_ref"
+        " (the referee's check_anchor compares cards with the checkout)",
         "; ".join(trio.lines(max_cards=6)),
         ""
         if not off
-        else "re-anchor the knowledge tree on the pin (its CLAUDE.md recipe: fetch by"
-        " URL, EUR_ANCHOR, sed refs+dates, validate, resolve), or pin the app to"
-        " the anchor",
+        else "re-anchor the named cards on the pin (the version_anchor of their"
+        " pypsa-eur section), or pin the app to the anchor",
     )
-    known = {s for s in (pin, earth) if s}
-    foreign = scan_foreign_anchors(ctx.knowledge, known)
+    split: list[str] = []
+    for model in MODELS:
+        handle = Knowledge.open(ctx.knowledge, model)
+        if handle is None:
+            continue
+        try:
+            refs = sorted(set(handle.anchors().values()))
+        except KnowledgeError:
+            continue  # the pin row already names a malformed card
+        if len(refs) > 1:
+            split.append(f"{model}: {', '.join(short(r) for r in refs)}")
     ctx.add(
         "repo",
         "stale anchors",
-        OK if not foreign else WARN,
-        "every version_anchor ref is the eur or earth anchor"
-        " (the validator skips methods/ and data_quality/)",
-        "none"
-        if not foreign
-        else ", ".join(f"{p} {short(s)}" for p, s in foreign[:6])
-        + (" …" if len(foreign) > 6 else ""),  # noqa: PLR2004
+        OK if not split else WARN,
+        "one anchor per model: every card section of a model names one ref",
+        "none" if not split else "; ".join(split),
         ""
-        if not foreign
-        else "re-anchor those cards by hand; the sed recipe misses them",
+        if not split
+        else "re-anchor the model's cards on one ref; `Knowledge.anchors()` lists them",
     )
 
 

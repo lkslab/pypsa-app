@@ -41,7 +41,6 @@ from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListRe
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
-    KnowledgeConfig,
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
@@ -75,8 +74,7 @@ from runner.envstore import DisabledEnvs
 from tests.helpers.agent import EXEC_CONFIG, collect_events, make_turn, of, tool_calls
 from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_services import stub_service
-
-FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
+from tests.helpers.knowledge import fixture_knowledge
 
 
 class _RecordingExecutor:
@@ -368,9 +366,7 @@ async def test_retrieval_discipline_reaches_the_model_request(
 
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     request = _request()
-    request = replace(
-        request, knowledge=KnowledgeConfig(root="/nonexistent", model="pypsa-eur")
-    )
+    request = replace(request, knowledge=fixture_knowledge())
     await collect_events(request)
 
     assert received

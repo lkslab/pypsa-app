@@ -7,8 +7,8 @@ agent) and hands it back. `run_git` layers git's fixed commit identity and
 terminal-prompt suppression on top of it, for the read-only diff machinery and
 the workflow clone alike.
 
-`agent_contract/knowledge.py` and `src/runner` are a deliberate exception: each
-owns its own runner at its own process boundary.
+`src/runner` is the one exception: it owns its own runner at its own process
+boundary.
 """
 
 from __future__ import annotations

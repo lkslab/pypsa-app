@@ -47,6 +47,7 @@ from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.settings import API_V1_PREFIX
 from runner.calls.runtime import ProcessRuntime
 from tests.evals.exec_cases import seed_exec_project
+from tests.helpers.knowledge import FIXTURE_TREE
 from tests.helpers.worker import serving_worker
 
 if TYPE_CHECKING:
@@ -54,7 +55,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
-KNOWLEDGE_ROOT = Path(__file__).parent.parent / "fixtures" / "knowledge"
 
 ENV_URL = "EVAL_MODEL_URL"
 ENV_KEY = "EVAL_MODEL_KEY"
@@ -94,7 +94,7 @@ def app(app_factory) -> "FastAPI":
         (agent_router, AGENT_PREFIX),
         (projects_router, f"{API_V1_PREFIX}/projects"),
         (charts_router, API_V1_PREFIX),
-        knowledge_root=KNOWLEDGE_ROOT,
+        knowledge_dir=str(FIXTURE_TREE),
         agent_exec_python=sys.executable,
     )
     app.state.turn_log = MemoryTurnLog()

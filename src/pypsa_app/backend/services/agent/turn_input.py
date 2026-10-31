@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
+from knowledge import Knowledge, Policy
 from pypsa_app.backend.errors import NotFoundError, UnavailableError
 from pypsa_app.backend.models import AgentMessage, AgentSession, Project
 from pypsa_app.backend.schemas.agent import AgentMessageParts, MessagePart
@@ -17,7 +18,6 @@ from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import (
     BackendInfo,
     HistoryEntry,
-    KnowledgeConfig,
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
@@ -69,7 +69,8 @@ class TurnInput:
     model: ModelConfig
     exec: ExecConfig | None
     project: ProjectDirInfo
-    knowledge: KnowledgeConfig | None
+    knowledge: Knowledge | None
+    policy: Policy | None
     backends: list[BackendInfo]
     local_mode: bool
     timeout: float
@@ -144,9 +145,8 @@ def build_turn_input(
                 ),
             }
         ),
-        knowledge=KnowledgeConfig(
-            root=str(settings.knowledge_path), model=knowledge_model
-        ),
+        knowledge=Knowledge.open(settings.knowledge_path, knowledge_model),
+        policy=Policy.open(settings.knowledge_path),
         backends=[
             BackendInfo.model_validate(b) for b in backends_payload(db, session.user_id)
         ],

@@ -1,6 +1,6 @@
 """Generate docs/architecture.md from module docstrings and feature-barrel comments.
 
-Walks the `PY_ROOTS` (`src/pypsa_app`, `src/agent_contract`, `src/runner`,
+Walks the `PY_ROOTS` (`src/pypsa_app`, `src/knowledge`, `src/runner`,
 `src/recordstats`), skipping `src/pypsa_app/knowledge`,
 `src/pypsa_app/backend/alembic` and any `__pycache__`, and renders one
 section per directory listing each module's first docstring paragraph, then
@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 PY_ROOTS = [
     "src/pypsa_app",
-    "src/agent_contract",
+    "src/knowledge",
     "src/runner",
     "src/recordstats",
 ]

@@ -16,7 +16,7 @@ from pypsa_app.backend.services.study.checks.config_static import (
 from pypsa_app.backend.services.study.checks.cross_field import check_cross_field
 
 
-def check_bundle(
+def check_bundle(  # noqa: PLR0913 - one merge, the arguments are its checks' inputs
     bundle: Bundle,
     *,
     prior_run_ids: Collection[UUID],
@@ -25,6 +25,7 @@ def check_bundle(
     consumers: ConsumerIndex | None,
     settled: Mapping[str, Any],
     cards: CardResolver | None,
+    workflow_sha: str | None,
 ) -> Verdict:
     """Every pure check on a bundle, merged into one verdict. Pure."""
     verdict = check_cross_field(bundle, prior_run_ids=prior_run_ids)
@@ -36,5 +37,9 @@ def check_bundle(
             consumers=consumers,
         )
     )
-    verdict.merge(check_citations(bundle.changes, settled=settled, cards=cards))
+    verdict.merge(
+        check_citations(
+            bundle.changes, settled=settled, cards=cards, workflow_sha=workflow_sha
+        )
+    )
     return verdict

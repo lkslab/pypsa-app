@@ -1,12 +1,14 @@
 """The shared builder of a family's `instructions` callable."""
 
 import string
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
-from pydantic_ai import RunContext
+from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
+from knowledge import KnowledgeError
 from pypsa_app.backend.agent.deps import Gate, TurnDeps
 from pypsa_app.backend.agent.tree import TREE, TreeError
 
@@ -38,3 +40,12 @@ def instructions(
         return TREE.family_off(family_id)
 
     return render
+
+
+@contextmanager
+def model_facing() -> Iterator[None]:
+    """Turn a `KnowledgeError` into a `ModelRetry` carrying its model-facing message."""
+    try:
+        yield
+    except KnowledgeError as e:
+        raise ModelRetry(str(e)) from e

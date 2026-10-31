@@ -28,6 +28,8 @@ benchmark'"`, so a plain `uv run pytest` skips those four. A command-line `-m` r
 | `scale` | statistics over a full-year hourly record | run by the Statistics scale job on pushes to main; excluded by default |
 | `benchmark` | timed read-path cases with budgets | `make bench`, serial; excluded by default |
 
+`tests/helpers/knowledge.py` is the one pointer at the fixture tree (`tests/fixtures/knowledge`): `FIXTURE_TREE`, `fixture_knowledge()` and `fixture_policy()`. App tests pass `knowledge_dir=str(FIXTURE_TREE)` to `app_factory`.
+
 The integration marker is carried by the directory: `tests/integration/conftest.py` auto-marks
 everything under it. The suite is strictly black-box: HTTP only, real auth endpoints, no app
 imports, no DB access.

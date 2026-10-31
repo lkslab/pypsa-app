@@ -306,9 +306,8 @@ async def test_a_profiled_project_turn_carries_its_knowledge_model(db: Session) 
 async def test_an_unprofiled_project_turn_has_no_knowledge_model(db: Session) -> None:
     request = _turn_for(db, FIXTURE_URL)
 
-    assert request.knowledge is not None
-    assert request.knowledge.root
-    assert request.knowledge.model is None
+    assert request.knowledge is None
+    assert request.policy is not None
     assert request.project is not None
     assert not request.project.profiled
     assert request.project.workflow_model == "workflow"

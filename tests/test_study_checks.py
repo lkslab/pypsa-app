@@ -6,9 +6,10 @@ from typing import Any
 
 import pytest
 
-from agent_contract import knowledge
-from agent_contract.knowledge import (
+from knowledge import (
     BoundaryRung,
+    Carrier,
+    CarrierBook,
     CarrierSection,
     KnowledgeError,
     Lever,
@@ -29,9 +30,9 @@ from pypsa_app.backend.services.study.checks.config_static import (
     type_compatible,
 )
 from pypsa_app.backend.services.study.checks.cross_field import check_cross_field
+from tests.helpers.knowledge import fixture_knowledge
 from tests.helpers.study import fail_codes, make_bundle, make_change
 
-KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 KEY = "renewable.onwind.capacity_per_sqkm"
 DEFAULT_CFG: dict[str, Any] = {"renewable": {"onwind": {"capacity_per_sqkm": 3.0}}}
 SCHEMA: dict[str, Any] = {
@@ -274,19 +275,16 @@ def test_grep_consumers_finds_word_boundary_readers(tmp_path: Path) -> None:
 class FakeCards:
     """A resolver over canned carrier sections."""
 
-    def __init__(
-        self,
-        section: CarrierSection | None = None,
-        workflow_sha: str | None = None,
-    ) -> None:
+    def __init__(self, section: CarrierSection | None = None) -> None:
         self.section = section
-        self.workflow_sha = workflow_sha
 
-    def carrier(self, book: str, card: str) -> CarrierSection:
+    def carrier(
+        self, slug: str, book: CarrierBook | None = None
+    ) -> tuple[Carrier, CarrierSection]:
         if self.section is None:
-            msg = f"no card '{card}' in {book}"
+            msg = f"no card '{slug}' in {book}"
             raise KnowledgeError(msg)
-        return self.section
+        return fixture_knowledge().carrier("wind")[0], self.section
 
 
 def _section(
@@ -309,6 +307,7 @@ def test_without_cards_every_change_is_skipped() -> None:
         [make_change(), make_change(book="specs", card="question")],
         settled={},
         cards=None,
+        workflow_sha=None,
     )
 
     assert _codes(verdict, "skip") == ["citation-skip", "citation-skip"]
@@ -320,6 +319,7 @@ def test_a_settled_specs_key_passes() -> None:
         [make_change(book="specs", card="countries")],
         settled={"countries": ["DE"]},
         cards=FakeCards(),
+        workflow_sha=None,
     )
 
     assert _codes(verdict, "pass") == ["specs-citation"]
@@ -330,6 +330,7 @@ def test_a_key_settled_to_null_counts_as_settled() -> None:
         [make_change(book="specs", card="carriers")],
         settled={"carriers": None},
         cards=FakeCards(),
+        workflow_sha=None,
     )
 
     assert verdict.failed is False
@@ -337,7 +338,10 @@ def test_a_key_settled_to_null_counts_as_settled() -> None:
 
 def test_an_unsettled_specs_key_fails() -> None:
     verdict = check_citations(
-        [make_change(book="specs", card="countries")], settled={}, cards=FakeCards()
+        [make_change(book="specs", card="countries")],
+        settled={},
+        cards=FakeCards(),
+        workflow_sha=None,
     )
 
     assert fail_codes(verdict) == ["specs-key-unsettled"]
@@ -348,13 +352,16 @@ def test_an_unknown_specs_key_fails() -> None:
         [make_change(book="specs", card="bogus")],
         settled={"bogus": 1},
         cards=FakeCards(),
+        workflow_sha=None,
     )
 
     assert fail_codes(verdict) == ["specs-key-unknown"]
 
 
 def test_a_rung_on_the_ladder_with_a_covering_lever_passes() -> None:
-    verdict = check_citations([make_change()], settled={}, cards=FakeCards(_section()))
+    verdict = check_citations(
+        [make_change()], settled={}, cards=FakeCards(_section()), workflow_sha=None
+    )
 
     assert verdict.failed is False
     assert _codes(verdict, "pass") == ["lever-match"]
@@ -362,7 +369,10 @@ def test_a_rung_on_the_ladder_with_a_covering_lever_passes() -> None:
 
 def test_a_rung_off_the_ladder_fails() -> None:
     verdict = check_citations(
-        [make_change(rung="L0")], settled={}, cards=FakeCards(_section())
+        [make_change(rung="L0")],
+        settled={},
+        cards=FakeCards(_section()),
+        workflow_sha=None,
     )
 
     assert fail_codes(verdict) == ["rung-not-on-ladder"]
@@ -370,7 +380,10 @@ def test_a_rung_off_the_ladder_fails() -> None:
 
 def test_a_card_without_a_ladder_warns() -> None:
     verdict = check_citations(
-        [make_change()], settled={}, cards=FakeCards(_section(rungs=()))
+        [make_change()],
+        settled={},
+        cards=FakeCards(_section(rungs=())),
+        workflow_sha=None,
     )
 
     assert verdict.failed is False
@@ -379,7 +392,10 @@ def test_a_card_without_a_ladder_warns() -> None:
 
 def test_a_key_outside_the_levers_warns() -> None:
     verdict = check_citations(
-        [make_change()], settled={}, cards=FakeCards(_section(levers=("other.key",)))
+        [make_change()],
+        settled={},
+        cards=FakeCards(_section(levers=("other.key",))),
+        workflow_sha=None,
     )
 
     assert verdict.failed is False
@@ -387,7 +403,9 @@ def test_a_key_outside_the_levers_warns() -> None:
 
 
 def test_an_unresolvable_card_fails() -> None:
-    verdict = check_citations([make_change()], settled={}, cards=FakeCards(None))
+    verdict = check_citations(
+        [make_change()], settled={}, cards=FakeCards(None), workflow_sha=None
+    )
 
     assert fail_codes(verdict) == ["citation-unresolvable"]
 
@@ -396,15 +414,17 @@ def test_a_mismatched_anchor_warns_and_a_prefix_is_silent() -> None:
     off = check_citations(
         [make_change()],
         settled={},
-        cards=FakeCards(_section(ref="abc123"), workflow_sha="ffff0000"),
+        cards=FakeCards(_section(ref="abc123")),
+        workflow_sha="ffff0000",
     )
     prefix = check_citations(
         [make_change()],
         settled={},
-        cards=FakeCards(_section(ref="abc123"), workflow_sha="abc"),
+        cards=FakeCards(_section(ref="abc123")),
+        workflow_sha="abc",
     )
     unknown = check_citations(
-        [make_change()], settled={}, cards=FakeCards(_section(), workflow_sha=None)
+        [make_change()], settled={}, cards=FakeCards(_section()), workflow_sha=None
     )
 
     assert "anchor-mismatch" in _codes(off, "warn")
@@ -417,23 +437,22 @@ def test_a_book_that_is_neither_specs_nor_a_carrier_fails() -> None:
         [make_change(book="methods", card="flat")],
         settled={},
         cards=FakeCards(_section()),
+        workflow_sha=None,
     )
 
     assert fail_codes(verdict) == ["book-not-citable"]
 
 
 def test_a_resolver_over_the_fixture_knowledge_tree() -> None:
-    class Fixture:
-        workflow_sha = None
+    cards = fixture_knowledge()
 
-        def carrier(self, book: str, card: str) -> CarrierSection:
-            return knowledge.load_carrier(KNOWLEDGE_ROOT, card, book).section(
-                "pypsa-eur"
-            )
-
-    ok = check_citations([make_change()], settled={}, cards=Fixture())
-    off = check_citations([make_change(rung="L0")], settled={}, cards=Fixture())
-    missing = check_citations([make_change(card="nope")], settled={}, cards=Fixture())
+    ok = check_citations([make_change()], settled={}, cards=cards, workflow_sha=None)
+    off = check_citations(
+        [make_change(rung="L0")], settled={}, cards=cards, workflow_sha=None
+    )
+    missing = check_citations(
+        [make_change(card="nope")], settled={}, cards=cards, workflow_sha=None
+    )
 
     assert ok.failed is False
     assert fail_codes(off) == ["rung-not-on-ladder"]

@@ -569,14 +569,6 @@ class Settings(BaseSettings):
         description="Wall clock limit in seconds for one report cell run.",
         json_schema_extra={"category": "Agent"},
     )
-    knowledge_repo_token: str | None = Field(
-        default=None,
-        description=(
-            "GitHub token for cloning the private knowledge base repo. "
-            "Unset relies on ambient git credentials."
-        ),
-        json_schema_extra={"server_only": True, "category": "Agent"},
-    )
 
     @property
     def report_run_job_timeout(self) -> int:

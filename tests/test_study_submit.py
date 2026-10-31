@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import uuid
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -37,6 +36,7 @@ from pypsa_app.backend.workdir.paths import (
     study_run_config_file,
     study_run_configfile,
 )
+from tests.helpers.knowledge import FIXTURE_TREE
 from tests.helpers.study import (
     CORE_SPECS,
     FIXTURE_URL,
@@ -51,10 +51,11 @@ from tests.helpers.study import (
 from tests.helpers.users import editor_access
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
-KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 # What the pypsa-eur profile renders to for the fixture workdir's config.
 COMPOSED_TARGET = "resources/test/networks/composed_2050.nc"
 RENDERED_TARGET = "results/test/networks/solved_2050.nc"
@@ -82,7 +83,7 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory(mode="server", knowledge_root=KNOWLEDGE_ROOT)
+    return app_factory(mode="server", knowledge_dir=str(FIXTURE_TREE))
 
 
 def _study(

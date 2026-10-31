@@ -37,7 +37,6 @@ from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
     BackendInfo,
-    KnowledgeConfig,
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
@@ -59,8 +58,8 @@ from tests.helpers.agent import (
     tool_names,
 )
 from tests.helpers.agent_llm import patch_build_model
+from tests.helpers.knowledge import fixture_knowledge, fixture_policy
 
-FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 CHARTS_TEXT = Template(TREE.family("charts")).substitute(presets=presets_prose())
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -113,7 +112,8 @@ def _full_request(skills: list[str] | None = None) -> TurnInput:
             workdir=f"/nonexistent/projects/{PROJECT_ID}",
             stage="post-oracle",
         ),
-        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"),
+        knowledge=fixture_knowledge(),
+        policy=fixture_policy(),
     )
 
 
@@ -211,9 +211,8 @@ def _on_deps(family: str, project: ProjectDirInfo) -> TurnDeps:
     return bare_deps(
         project=project,
         exec=local_exec() if family in {"exec", "subagents"} else None,
-        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur")
-        if family == "knowledge"
-        else None,
+        knowledge=fixture_knowledge() if family == "knowledge" else None,
+        policy=fixture_policy() if family == "policy" else None,
         skills={"study"} if family == "study" else set(),
         local_mode=family == "backends",
     )
@@ -231,7 +230,9 @@ def test_family_instructions_return_the_file_text_while_the_gate_holds(
     assert module.instructions(run_context(deps)) == expected
 
 
-@pytest.mark.parametrize("family", ["knowledge", "study", "backends", "subagents"])
+@pytest.mark.parametrize(
+    "family", ["knowledge", "policy", "study", "backends", "subagents"]
+)
 def test_family_instructions_are_none_while_the_gate_is_shut(
     family: str, project: ProjectDirInfo
 ) -> None:
@@ -266,7 +267,8 @@ async def test_a_real_turn_orders_the_parts_stable_first(
     deps = bare_deps(
         project=project,
         exec=local_exec(),
-        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"),
+        knowledge=fixture_knowledge(),
+        policy=fixture_policy(),
         skills={"study"},
         local_mode=True,
         backends=[_LOCAL, _ZECM],
@@ -744,9 +746,8 @@ async def test_each_study_section_names_only_tools_callable_at_its_stage(
     """The callable set is whatever the gates show at that stage, never a list."""
     section = study_sections(TREE.skill("study").body)[heading]
     deps = _stage_deps(project, EXEC_CONFIG, stage=stage)
-    deps.knowledge = KnowledgeConfig(
-        root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"
-    )
+    deps.knowledge = fixture_knowledge()
+    deps.policy = fixture_policy()
     skill_names = {skill.name for skill in TREE.skills}
 
     mentioned = backticked_tool_mentions(section) - skill_names
@@ -769,8 +770,6 @@ EXEC_FREE_TOOLS = {
     "list_chart_sources",
     "create_chart",
     "list_networks",
-    "get_policy_coverage",
-    "query_policy",
     LOAD_TOOL_NAME,
 }
 KNOWLEDGE_TOOLS = {
@@ -802,7 +801,8 @@ async def test_an_exec_on_turn_offers_delegate_naming_the_diagnostician() -> Non
 async def test_a_halted_turn_offers_no_tool() -> None:
     deps = bare_deps(
         exec=local_exec(),
-        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"),
+        knowledge=fixture_knowledge(),
+        policy=fixture_policy(),
         local_mode=True,
         skills={"study"},
     )
@@ -812,18 +812,9 @@ async def test_a_halted_turn_offers_no_tool() -> None:
     assert await tool_names(deps) == set()
 
 
-async def test_knowledge_tools_hide_without_a_knowledge_model_and_show_with_one() -> (
-    None
-):
-    none = bare_deps()
-    no_model = bare_deps(knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT)))
-    with_model = bare_deps(
-        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur")
-    )
-
-    assert await tool_names(none) & KNOWLEDGE_TOOLS == set()
-    assert await tool_names(no_model) & KNOWLEDGE_TOOLS == set()
-    assert KNOWLEDGE_TOOLS <= await tool_names(with_model)
+async def test_knowledge_tools_hide_without_a_handle_and_show_with_one() -> None:
+    assert await tool_names(bare_deps()) & KNOWLEDGE_TOOLS == set()
+    assert KNOWLEDGE_TOOLS <= await tool_names(bare_deps(knowledge=fixture_knowledge()))
 
 
 async def test_add_backend_shows_only_in_local_mode() -> None:

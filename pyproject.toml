@@ -124,13 +124,23 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
+include-package-data = false
 
 [tool.setuptools.packages.find]
 where = ["src"]
+exclude = ["pypsa_app.knowledge*"]
 
 [tool.setuptools.package-data]
-"pypsa_app" = ["knowledge/**/*", "backend/workflows/profiles/*.yaml"]
-"pypsa_app.backend" = ["static/**/*"]
+"pypsa_app" = [
+  "knowledge/topics/*.yaml",
+  "knowledge/carriers/*/*.yaml",
+  "knowledge/methods/*.yaml",
+  "knowledge/methods/*/spec.yaml",
+  "knowledge/data_quality/*/countries/*.yaml",
+  "knowledge/policy/*.csv",
+  "backend/workflows/profiles/*.yaml",
+]
+"pypsa_app.backend" = ["static/**/*", "templates/*.j2", "alembic/README", "alembic/script.py.mako"]
 "pypsa_app.backend.services.charts" = ["basemaps/*.json"]
 "pypsa_app.backend.agent" = ["context/**/*"]
 
@@ -174,7 +184,7 @@ python_version = "3.13"
 platform = "linux"
 files = [
     "src/pypsa_app",
-    "src/agent_contract",
+    "src/knowledge",
     "src/runner",
     "src/recordstats",
 ]
@@ -203,7 +213,7 @@ addopts = "-m 'not integration and not eval and not scale and not benchmark'"
 
 [tool.coverage.run]
 branch = true
-source = ["pypsa_app", "agent_contract", "runner", "recordstats"]
+source = ["pypsa_app", "knowledge", "runner", "recordstats"]
 omit = ["tests/*", "src/pypsa_app/backend/alembic/*"]
 
 [tool.coverage.report]
@@ -219,7 +229,7 @@ exclude_also = [
 # src/pypsa_app/knowledge/{toymodels,policy/tools,archive}/**. None of them
 # import fastapi, pypsa_app.backend.api or runner, so no contract below
 # needs to carve them out.
-root_packages = ["pypsa_app", "agent_contract", "runner", "recordstats"]
+root_packages = ["pypsa_app", "knowledge", "runner", "recordstats"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -297,7 +307,7 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "record-doors"
 type = "forbidden"
-source_modules = ["pypsa_app", "agent_contract", "runner"]
+source_modules = ["pypsa_app", "runner"]
 forbidden_modules = ["datarecord"]
 # Direct imports only: recordstats owns the read-side door, and consumers reach it.
 allow_indirect_imports = true
@@ -310,7 +320,7 @@ type = "forbidden"
 source_modules = ["recordstats"]
 forbidden_modules = [
     "pypsa_app",
-    "agent_contract",
+    "knowledge",
     "runner",
     "fastapi",
     "sqlalchemy",
@@ -319,9 +329,22 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "knowledge-standalone"
+type = "forbidden"
+source_modules = ["knowledge"]
+forbidden_modules = [
+    "pypsa_app",
+    "runner",
+    "recordstats",
+    "pydantic_ai",
+    "sqlalchemy",
+    "fastapi",
+]
+
+[[tool.importlinter.contracts]]
 name = "only-runner-vm-imports-microsandbox"
 type = "forbidden"
-source_modules = ["pypsa_app", "agent_contract", "runner", "recordstats"]
+source_modules = ["pypsa_app", "runner", "recordstats"]
 forbidden_modules = ["microsandbox"]
 # Direct imports only: runner.vm reaches the SDK, and consumers reach runner.vm.
 allow_indirect_imports = true
@@ -331,12 +354,12 @@ ignore_imports = ["runner.vm.** -> microsandbox"]
 name = "runner-standalone"
 type = "forbidden"
 source_modules = ["runner"]
-forbidden_modules = ["pypsa_app", "agent_contract"]
+forbidden_modules = ["pypsa_app", "knowledge"]
 
 [[tool.importlinter.contracts]]
 name = "runner-toolkit"
 type = "forbidden"
-source_modules = ["pypsa_app", "agent_contract"]
+source_modules = ["pypsa_app"]
 forbidden_modules = [
     "runner.backend",
     "runner.transport",

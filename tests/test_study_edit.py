@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -12,6 +11,7 @@ from pypsa_app.backend.errors import ForbiddenError, UnprocessableError
 from pypsa_app.backend.models import AgentSession, Project, ProjectRole, Study, User
 from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.study import edit
+from tests.helpers.knowledge import FIXTURE_TREE
 from tests.helpers.study import (
     GOOD_SPECS,
     bundle_doc,
@@ -23,15 +23,15 @@ from tests.helpers.study import (
 from tests.helpers.users import editor_access
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
-
-KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory(mode="server", knowledge_root=KNOWLEDGE_ROOT)
+    return app_factory(mode="server", knowledge_dir=str(FIXTURE_TREE))
 
 
 @pytest.fixture

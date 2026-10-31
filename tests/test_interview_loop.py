@@ -36,16 +36,16 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.study import Bundle
-from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.outcomes import outcome_text
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.workdir.paths import create_session_dir
 from tests.helpers.agent import capture_opened_turns, deps_for, run_context
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
 from tests.helpers.study import GOOD_SPECS, bundle_doc
 
-KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 # The pypsa-eur profile's composed target for the workdir's run.name "test"
 # and horizon 2050. The solved half matches RENDERED_TARGET in
@@ -61,7 +61,7 @@ BUNDLE = Bundle.model_validate(bundle_doc())
 def app(app_factory) -> FastAPI:
     return app_factory(
         mode="server",
-        knowledge_root=KNOWLEDGE_ROOT,
+        knowledge_dir=str(FIXTURE_TREE),
         exec_runtime="unsafe-process",
     )
 
@@ -183,7 +183,8 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         project=ProjectDirInfo(
             project_id=str(project.id), workflow_url=None, workdir=str(repo)
         ),
-        knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT), model="pypsa-eur"),
+        knowledge=fixture_knowledge(),
+        policy=fixture_policy(),
     )
 
     # 1. policy coverage, then one DE regulation query for the coal row.

@@ -44,8 +44,8 @@ only what the next step needs:
 5. The cited carrier's boundary rung routes the change: L0 and L1 route to
    a config change, and only config changes execute in this deployment.
    A change's `justified_by.book` is the carrier's book and
-   `justified_by.card` the carrier or method id (the bundle contract's field
-   names). For a settled specs key, cite book specs with the key as the card.
+   `justified_by.card` the carrier id, never a method (the bundle contract's
+   field names). For a settled specs key, cite book specs with the key as the card.
    When a question needs a rung this deployment cannot execute, say so
    plainly instead of attempting it.
 

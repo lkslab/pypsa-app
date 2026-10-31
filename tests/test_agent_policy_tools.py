@@ -1,10 +1,9 @@
 """Policy registry tools and the trimming they apply to raw registry rows.
 
-The tools are thin over `agent.registry`, so these tests run against the same
-mini policy fixture the registry tests use. What is worth pinning
-here is the shape the model sees,
-coverage first, one table per call, rows capped and trimmed to model-facing
-columns with empty strings dropped.
+The tools read the turn's bound `Policy` handle over the mini policy fixture.
+What is worth pinning here is the shape the model sees: coverage first, one
+table per call, rows capped and trimmed to model-facing columns with empty
+strings dropped.
 """
 
 import shutil
@@ -12,52 +11,41 @@ from pathlib import Path
 
 import pytest
 from pydantic_ai import ModelRetry
-from pydantic_ai.models.test import TestModel
 
-from pypsa_app.backend.agent import policy_tools, primary, projections
+from knowledge import Policy
+from pypsa_app.backend.agent import policy_tools
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.schemas.turn import KnowledgeConfig
-from tests.helpers.agent import bare_deps, run_context
-
-FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
+from tests.helpers.agent import bare_deps, run_context, tool_names
+from tests.helpers.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
 
 POLICY_TOOLS = {"get_policy_coverage", "query_policy"}
 
 
 @pytest.fixture
 def deps() -> TurnDeps:
-    return bare_deps(
-        knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT), model="pypsa-eur")
-    )
+    return bare_deps(knowledge=fixture_knowledge(), policy=fixture_policy())
 
 
 # --- visibility gate --------------------------------------------------------
 
 
-async def _tool_names(deps: TurnDeps) -> set[str]:
-    model = TestModel(call_tools=[], custom_output_text="ok")
-    await primary.agent.run("hi", deps=deps, model=model)
-    return {t.name for t in model.last_model_request_parameters.function_tools}
+async def test_policy_tools_visible_with_a_policy_handle(deps: TurnDeps) -> None:
+    assert POLICY_TOOLS <= await tool_names(deps)
 
 
-async def test_policy_tools_always_visible(deps: TurnDeps) -> None:
-    assert POLICY_TOOLS <= await _tool_names(deps)
-
-
-async def test_policy_tools_stay_exposed_without_a_knowledge_model(
-    deps: TurnDeps,
-) -> None:
-    deps.knowledge = KnowledgeConfig(root=str(FIXTURE_ROOT))
-
-    assert POLICY_TOOLS <= await _tool_names(deps)
-
-
-async def test_policy_tools_without_a_knowledge_config_retry(deps: TurnDeps) -> None:
+async def test_policy_tools_show_without_a_knowledge_handle(deps: TurnDeps) -> None:
     deps.knowledge = None
 
-    assert POLICY_TOOLS <= await _tool_names(deps)
-    with pytest.raises(ModelRetry, match="knowledge base is not available"):
-        await policy_tools.get_policy_coverage(run_context(deps), "DE")
+    assert POLICY_TOOLS <= await tool_names(deps)
+
+
+async def test_policy_tools_hide_without_a_policy_handle(deps: TurnDeps) -> None:
+    deps.policy = None
+
+    names = await tool_names(deps)
+
+    assert names & POLICY_TOOLS == set()
+    assert {"read_report", "save_report"} <= names
 
 
 # --- coverage -----------------------------------------------------------
@@ -149,7 +137,7 @@ async def test_query_over_the_cap_returns_forty_rows_and_narrowing_note(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
     root = tmp_path / "knowledge"
-    shutil.copytree(FIXTURE_ROOT, root)
+    shutil.copytree(FIXTURE_TREE, root)
     table_dir = root / "policy"
     header = (
         "record_id,country,technology,model_carrier,asset_name,operator,"
@@ -163,14 +151,14 @@ async def test_query_over_the_cap_returns_forty_rows_and_narrowing_note(
         for i in range(45)
     )
     (table_dir / "assets.csv").write_text(header + row_lines, encoding="utf-8")
-    deps.knowledge = KnowledgeConfig(root=str(root), model="pypsa-eur")
+    deps.policy = Policy.open(root)
 
     result = await policy_tools.query_policy(
         run_context(deps), "DE", "assets", year=None, technology=None, scenario=None
     )
 
     assert result["total"] == 45
-    assert len(result["rows"]) == projections.ROW_CAP
+    assert len(result["rows"]) == policy_tools.ROW_CAP
     assert "narrow" in result["note"].lower()
 
 
@@ -182,7 +170,7 @@ async def test_query_missing_table_raises_model_retry_without_a_path(
 ) -> None:
     root = tmp_path / "knowledge"
     (root / "policy").mkdir(parents=True)
-    deps.knowledge = KnowledgeConfig(root=str(root), model="pypsa-eur")
+    deps.policy = Policy.open(root)
 
     with pytest.raises(ModelRetry) as exc_info:
         await policy_tools.query_policy(
@@ -201,12 +189,11 @@ async def test_query_missing_table_raises_model_retry_without_a_path(
 async def test_query_missing_taxonomy_raises_model_retry_without_a_path(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
-    """resolve_technology's RegistryError must surface as a ModelRetry too,
-    same as query's, since it runs before `query` is ever reached."""
+    """resolve_technology's KnowledgeError surfaces as a ModelRetry like query's."""
     root = tmp_path / "knowledge"
-    shutil.copytree(FIXTURE_ROOT, root)
+    shutil.copytree(FIXTURE_TREE, root)
     (root / "policy" / "technology_taxonomy.csv").unlink()
-    deps.knowledge = KnowledgeConfig(root=str(root), model="pypsa-eur")
+    deps.policy = Policy.open(root)
 
     with pytest.raises(ModelRetry) as exc_info:
         await policy_tools.query_policy(

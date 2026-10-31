@@ -11,7 +11,7 @@ from typing import Any, Literal, NamedTuple, Self
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from agent_contract.knowledge import Model
+from knowledge import Model
 
 VerifyStage = Literal["prepared", "solved", "collected"]
 

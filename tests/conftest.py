@@ -17,7 +17,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
-from agent_contract import knowledge
+from knowledge import Knowledge
 from pypsa_app.backend import jobs_nudge
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
@@ -90,7 +90,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 
 def _knowledge_skip_reason() -> str | None:
     """Why a `knowledge`-marked test can't run here, or None when it can."""
-    if not knowledge.is_available(settings_module.KNOWLEDGE_ROOT):
+    if Knowledge.open(settings_module.KNOWLEDGE_ROOT, "pypsa-eur") is None:
         return "the knowledge submodule is not fetched (make knowledge)"
     return None
 
@@ -434,8 +434,7 @@ def _keep_caplog_handler(monkeypatch: pytest.MonkeyPatch) -> None:
 def _bundled_knowledge(
     _restore_installed_settings: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Unit tests read fixture trees through KNOWLEDGE_ROOT, never a developer's
-    KNOWLEDGE_DIR (a local .env may point the singleton at a real checkout)."""
+    """Unit tests ignore a developer's KNOWLEDGE_DIR unless passed `knowledge_dir`."""
     monkeypatch.setattr(settings_module.settings, "knowledge_dir", None)
 
 
@@ -468,14 +467,10 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     def _make(
         *routers: tuple[APIRouter, str],
-        knowledge_root: Path | None = None,
         **settings_overrides: object,
     ) -> FastAPI:
         # Mirror local mode's derived layout ({data_dir}/pypsa-app.db) so a
         # flow subprocess handed only DATA_DIR resolves the same database.
-        # The bundled knowledge tree is a module constant, not a setting.
-        if knowledge_root is not None:
-            monkeypatch.setattr(settings_module, "KNOWLEDGE_ROOT", knowledge_root)
         url = f"sqlite:///{tmp_path}/pypsa-app.db"
         # Local mode derives the URL from data_dir and rejects an explicit one.
         # Server mode demands postgres, redis and a coherent agent wiring that

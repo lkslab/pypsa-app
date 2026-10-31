@@ -12,7 +12,6 @@ from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
     BackendInfo,
-    KnowledgeConfig,
     MonitorContext,
     ProjectDirInfo,
 )
@@ -23,11 +22,10 @@ from tests.helpers.agent import (
     local_exec,
     tool_names,
 )
+from tests.helpers.knowledge import fixture_knowledge, fixture_policy
 
 TESTS = Path(__file__).parent
 SNAPSHOT = TESTS / "fixtures" / "context" / "rendered-maximal.md"
-KNOWLEDGE_ROOT = TESTS / "fixtures" / "knowledge"
-KNOWLEDGE = KnowledgeConfig(root=str(KNOWLEDGE_ROOT), model="pypsa-eur")
 AGENT_PACKAGE = TESTS.parent / "src" / "pypsa_app" / "backend" / "agent"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -47,7 +45,8 @@ def maximal_deps(**fields: object) -> TurnDeps:
             specs_block="- question (text, due scoping): settled: 2030 heat",
         ),
         "exec": local_exec(),
-        "knowledge": KNOWLEDGE,
+        "knowledge": fixture_knowledge(),
+        "policy": fixture_policy(),
         "local_mode": True,
         "skills": {"study"},
         "invoked_skills": frozenset({"study"}),
@@ -104,7 +103,8 @@ def test_every_fragment_is_rendered_exactly_once_in_the_package() -> None:
 _FAMILY_DEPS = {
     "exec": lambda: bare_deps(exec=local_exec()),
     "subagents": lambda: bare_deps(exec=local_exec()),
-    "knowledge": lambda: bare_deps(knowledge=KNOWLEDGE),
+    "knowledge": lambda: bare_deps(knowledge=fixture_knowledge()),
+    "policy": lambda: bare_deps(policy=fixture_policy()),
     "study": lambda: bare_deps(skills={"study"}),
     "backends": lambda: bare_deps(local_mode=True),
 }

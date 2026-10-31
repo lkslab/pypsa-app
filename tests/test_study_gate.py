@@ -18,6 +18,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.study.gate import gate
+from tests.helpers.knowledge import FIXTURE_TREE
 from tests.helpers.study import (
     CHANGE_KEY,
     CORE_SPECS,
@@ -39,7 +40,6 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.schemas.study import Verdict
 
-KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -59,7 +59,7 @@ SPECS_CITATION = {"book": "specs", "card": "extraction", "rung": "L0"}
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory(mode="server", knowledge_root=KNOWLEDGE_ROOT)
+    return app_factory(mode="server", knowledge_dir=str(FIXTURE_TREE))
 
 
 def _study(
@@ -135,7 +135,9 @@ def test_a_profiled_project_passes_a_cited_carrier_at_l1(
 def test_a_named_knowledge_model_with_no_checkout_skips_every_citation(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings_module, "KNOWLEDGE_ROOT", tmp_path / "absent")
+    monkeypatch.setattr(
+        settings_module.settings, "knowledge_dir", str(tmp_path / "absent")
+    )
     project, study = _study(db, tmp_path, bundle_doc())
 
     verdict = gate(db, study, project).verdict

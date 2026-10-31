@@ -128,6 +128,7 @@ def turn_deps(
         skills=skills,
         invoked_skills=frozenset(turn.invoked_skills) & skills,
         knowledge=turn.knowledge,
+        policy=turn.policy,
         monitors=turn.monitors,
         backends=turn.backends,
         local_mode=turn.local_mode,
