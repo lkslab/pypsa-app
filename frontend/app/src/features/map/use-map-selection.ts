@@ -290,7 +290,7 @@ export function useMapSelection(args: {
 
   const onShowInTables = useCallback(
     (component: string, row: string) =>
-      setTabState({ view: "tables", component, row, [`tables:${component}`]: { search: row, offset: 0 } }),
+      setTabState({ section: "tables", component, row, [`tables:${component}`]: { search: row, offset: 0 } }),
     [setTabState],
   )
 
