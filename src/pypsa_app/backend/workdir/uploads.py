@@ -7,6 +7,7 @@ import itertools
 import os
 import re
 import shutil
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -22,6 +23,10 @@ if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
 
 _STAGED_UPLOADS_DIR = "uploads"
+_URL_MARKER = ".url"
+_PARTIAL_PREFIX = ".part-"
+# A partial file written this recently is still being received.
+_RECEIVING_GRACE_SECONDS = 3600
 
 
 @dataclass(frozen=True)
@@ -31,6 +36,7 @@ class StagedUpload:
     upload_id: str
     filename: str
     staged_at: float
+    url: str | None = None
 
 
 # Room kept under the 255-byte name limit for `-N.record`.
@@ -151,22 +157,48 @@ def _staged_dir(project: Project, upload_id: str) -> Path:
     return app_dir(project) / _STAGED_UPLOADS_DIR / upload_id
 
 
-def stage_upload(project: Project, filename: str) -> tuple[str, Path]:
-    """Make a staging dir for an incoming file and return its id and file path, which
-    keeps its own name."""
+def stage_upload(
+    project: Project, filename: str, *, url: str | None = None
+) -> tuple[str, Path]:
+    """Make a staging dir for an incoming file and return its id and file path.
+
+    Without a `url` the caller streams into `partial_upload_path(path)` and publishes
+    with `finish_staged_upload`, so a scan never sees a half-written file.
+    """
     name = PurePosixPath(filename).name
     upload_id = uuid.uuid4().hex
     directory = _staged_dir(project, upload_id)
     directory.mkdir(parents=True)
     path = directory / name
-    path.touch()
+    if url is not None:
+        (directory / _URL_MARKER).write_text(url, encoding="utf-8")
+        path.touch()
+    else:
+        partial_upload_path(path).touch()
     return upload_id, path
 
 
+def partial_upload_path(path: Path) -> Path:
+    """The hidden name a file is streamed into before it is published as `path`."""
+    return path.with_name(f"{_PARTIAL_PREFIX}{path.name}")
+
+
+def finish_staged_upload(path: Path) -> None:
+    """Publish the streamed partial file under its final name."""
+    os.replace(partial_upload_path(path), path)  # noqa: PTH105
+
+
 def _staged_file(directory: Path) -> Path | None:
-    """The one regular file of a staging dir, None when it holds none."""
+    """The one regular file of a staging dir, None when it holds none, markers aside."""
     try:
-        return next((child for child in directory.iterdir() if child.is_file()), None)
+        return next(
+            (
+                child
+                for child in directory.iterdir()
+                if child.is_file() and not child.name.startswith(".")
+            ),
+            None,
+        )
     except FileNotFoundError:
         return None
 
@@ -194,8 +226,52 @@ def list_staged_uploads(project: Project) -> list[StagedUpload]:
             staged_at = path.stat().st_mtime
         except FileNotFoundError:
             continue
-        found.append(StagedUpload(directory.name, path.name, staged_at))
+        found.append(
+            StagedUpload(directory.name, path.name, staged_at, _staged_url(directory))
+        )
     return found
+
+
+def _staged_url(directory: Path) -> str | None:
+    try:
+        return (directory / _URL_MARKER).read_text(encoding="utf-8") or None
+    except FileNotFoundError:
+        return None
+
+
+def is_receiving_upload(project: Project, upload_id: str) -> bool:
+    """Whether upload `upload_id` still has a recently written partial file."""
+    return _is_receiving(_staged_dir(project, upload_id))
+
+
+def _is_receiving(directory: Path) -> bool:
+    """Whether the dir holds a partial file written within the grace period."""
+    try:
+        children = list(directory.iterdir())
+    except FileNotFoundError:
+        return False
+    for child in children:
+        if not child.name.startswith(_PARTIAL_PREFIX):
+            continue
+        try:
+            age = time.time() - child.stat().st_mtime
+        except FileNotFoundError:
+            continue  # published meanwhile
+        if age < _RECEIVING_GRACE_SECONDS:
+            return True
+    return False
+
+
+def list_staging_ids(project: Project) -> list[str]:
+    """The id of every staging dir of the project, except those still receiving."""
+    root = app_dir(project) / _STAGED_UPLOADS_DIR
+    if not root.is_dir():
+        return []
+    return sorted(
+        child.name
+        for child in root.iterdir()
+        if child.is_dir() and not _is_receiving(child)
+    )
 
 
 def drop_staged_upload(project: Project, upload_id: str) -> None:

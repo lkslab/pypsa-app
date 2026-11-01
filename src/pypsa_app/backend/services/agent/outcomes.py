@@ -21,7 +21,7 @@ from pypsa_app.backend.models import (
     TaskStatus,
 )
 from pypsa_app.backend.schemas.study import Finding, Verdict
-from pypsa_app.backend.services.networks.store import run_networks
+from pypsa_app.backend.services.networks.scan import scan
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
 from pypsa_app.backend.services.runs.live import run_label
@@ -103,7 +103,11 @@ def _run_fired_text(db: Session, run: Run) -> str:
 
     The console tail only shows when no failed job carries an exception.
     """
-    networks = run_networks(run.project, run.id)
+    networks = [
+        e
+        for e in scan(db, run.project, live=True).entries
+        if e.state == "ready" and e.run_id == run.id
+    ]
     listed = (
         ", ".join(f"{network_ref(n.path)} ({n.name})" for n in networks)
         if networks

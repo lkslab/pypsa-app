@@ -34,12 +34,6 @@ vi.mock("sonner", () => ({
 }))
 const { toast } = await import("sonner")
 
-// The import mutation's subject is what it does once the task settles, not the
-// polling itself, so the task runner is stubbed out.
-vi.mock("./tasks", () => ({ runTask: vi.fn() }))
-const { runTask } = await import("./tasks")
-const taskRunner = vi.mocked(runTask)
-
 let http: FetchStub
 
 beforeEach(() => {
@@ -170,45 +164,33 @@ describe("useCancelRun", () => {
 })
 
 describe("useUploadNetwork", () => {
+  const UPLOADED = { path: "networks/grid.nc", state: "converting", name: "grid", origin: "upload" }
+
   beforeEach(() => {
-    taskRunner.mockReset()
     vi.mocked(toast.success).mockClear()
+    http.route("/api/v1/projects/p9/networks/upload-url", UPLOADED, 202)
   })
 
-  it("offers the new network instead of opening it, so a late upload cannot steal focus", async () => {
-    taskRunner.mockResolvedValue({ data: { path: "networks/grid.record" } })
+  it("reports the upload as received and does not navigate", async () => {
     const { result, invalidated } = setupWithLocation(() => useUploadNetwork())
     result.current.hook.mutate({ url: "https://example.org/grid.nc", projectId: "p9" })
 
     await waitFor(() => expect(result.current.hook.isSuccess).toBe(true))
     expect(keys(invalidated)).toEqual([`["project-networks","p9"]`])
-
-    const [message, options] = vi.mocked(toast.success).mock.calls[0] as [
-      string,
-      { action: { label: string; onClick: () => void } },
-    ]
-    expect(message).toBe("Network added")
-    expect(options.action.label).toBe("Open network")
+    expect(toast.success).toHaveBeenCalledWith("Upload received", {
+      description: "grid is converting; it appears in the sidebar when ready.",
+    })
     expect(result.current.location.pathname).toBe("/")
-
-    options.action.onClick()
-    await waitFor(() =>
-      expect(result.current.location.pathname).toBe("/projects/p9/networks/networks/grid.record"),
-    )
   })
 
   it("still reports the outcome after the dialog that started it is gone", async () => {
     // The whole non-blocking design rests on this: hook-level callbacks outlive
     // the observer, so closing the dialog mid-upload cannot swallow the result.
-    let release: (r: unknown) => void = () => {}
-    taskRunner.mockReturnValue(new Promise((r) => (release = r)))
-
     const client = testQueryClient()
     const { result, unmount } = renderHook(() => useUploadNetwork(), { wrapper: wrapper(client) })
     result.current.mutate({ url: "https://example.org/grid.nc", projectId: "p9" })
     unmount()
-    release({ data: { path: "networks/grid.record" } })
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Network added", expect.anything()))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Upload received", expect.anything()))
   })
 })
 

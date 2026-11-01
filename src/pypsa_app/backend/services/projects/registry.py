@@ -15,6 +15,7 @@ from sqlalchemy import select
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
+from pypsa_app.backend.services.networks.scan import enqueue_reconcile
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.workdir.paths import (
     exclude_app_dir,
@@ -60,6 +61,7 @@ def register_project_dir(db: Session, path: str | Path, user: User) -> Project:
         write_project_identity(project)
 
     exclude_app_dir(path, best_effort=True)
+    enqueue_reconcile(db, project.id)
     logger.info(
         "Registered project directory",
         extra={"project_id": str(project.id), "path": str(path)},

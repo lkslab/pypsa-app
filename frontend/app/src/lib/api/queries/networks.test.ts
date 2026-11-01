@@ -1,7 +1,7 @@
 /**
  * The project networks listing: polling while an entry converts, and the cached
  * reads of an entry dropping when its `version` moves. And the upload's success
- * toast, which carries the rename note.
+ * toast.
  */
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -13,9 +13,7 @@ import { useDeleteNetwork, useProjectNetworks, useUploadNetwork } from "./networ
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
-vi.mock("../tasks", () => ({ runTask: vi.fn() }))
 const { toast } = await import("sonner")
-const { runTask } = await import("../tasks")
 
 const LIST = "/api/v1/projects/p1/networks"
 const listing = (...data: (typeof NETWORK_ENTRY)[]) => ({ data })
@@ -112,23 +110,19 @@ describe("useDeleteNetwork", () => {
   })
 })
 
-const NOTE = "1 clashing name was suffixed with its component type: Load 1."
+const UPLOADED = { path: "networks/net.nc", state: "converting", name: "net", origin: "upload" }
 
 describe("upload listing refresh", () => {
-  it("invalidates the listing once the task is queued, before it finishes", async () => {
+  it("invalidates the listing once after the POST", async () => {
     const http = stubFetch()
-    http.route("/api/v1/projects/p1/networks/upload-url", () => ({ task_id: "t1" }))
+    http.route("/api/v1/projects/p1/networks/upload-url", UPLOADED, 202)
     const client = testQueryClient()
     client.setQueryData(keys.projectNetworks("p1"), { data: [] })
-    let invalidatedMidTask: boolean | undefined
-    vi.mocked(runTask).mockImplementationOnce(async (queue) => {
-      await queue()
-      invalidatedMidTask = client.getQueryState(keys.projectNetworks("p1"))?.isInvalidated
-      return { data: { path: "networks/net.record" } }
-    })
+    const invalidate = vi.spyOn(client, "invalidateQueries")
     const { result } = renderHook(() => useUploadNetwork(), { wrapper: wrapper(client) })
     await act(() => result.current.mutateAsync({ url: "https://host/net.nc", projectId: "p1" }))
-    expect(invalidatedMidTask).toBe(true)
+    expect(invalidate).toHaveBeenCalledTimes(1)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.projectNetworks("p1") })
   })
 })
 
@@ -137,21 +131,14 @@ describe("upload toast", () => {
     vi.mocked(toast.success).mockClear()
   })
 
-  const uploaded = async (data: { path?: string; rename_note?: string | null }) => {
-    vi.mocked(runTask).mockResolvedValueOnce({ data })
+  it("reports the upload as received, with no action to open it", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/projects/p1/networks/upload-url", UPLOADED, 202)
     const { result } = renderHook(() => useUploadNetwork(), { wrapper: wrapper(testQueryClient()) })
     await act(() => result.current.mutateAsync({ url: "https://host/net.nc", projectId: "p1" }))
-    return vi.mocked(toast.success).mock.calls[0]
-  }
-
-  it("carries the rename note and offers to open the record", async () => {
-    const [title, options] = await uploaded({ path: "networks/net.record", rename_note: NOTE })
-    expect(title).toBe("Network added")
-    expect(options).toMatchObject({ description: NOTE, action: { label: "Open network" } })
-  })
-
-  it("a clean upload's toast carries no description", async () => {
-    const [, options] = await uploaded({ path: "networks/net.record", rename_note: null })
-    expect(options?.description).toBeUndefined()
+    const [title, options] = vi.mocked(toast.success).mock.calls[0]
+    expect(title).toBe("Upload received")
+    expect(options?.description).toBe("net is converting; it appears in the sidebar when ready.")
+    expect(options).not.toHaveProperty("action")
   })
 })

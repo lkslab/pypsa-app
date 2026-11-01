@@ -62,7 +62,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 |----------|-------------|---------|------|
 | `WORKER_KINDS` | Comma-separated job kinds this worker claims, a subset of 'run', 'task', 'turn' and 'cell_run'. | `run,task,turn,cell_run` | both |
 | `WORKER_RUNS` | How many workflow runs one worker executes at once. Every run, local or HPC, only launches and polls a compute backend job, so a server worker can afford more than one. 0 never claims runs. | `2` | both |
-| `WORKER_TASKS` | How many short tasks (imports, workflow clones) one worker executes at once. 0 never claims tasks. | `2` | both |
+| `WORKER_TASKS` | How many short tasks (workflow clones, network reconciles) one worker executes at once. 0 never claims tasks. | `2` | both |
 | `WORKER_TURNS` | How many agent turns one worker executes at once. Turns run in the worker process and mostly wait on the model. 0 never claims turns. | `4` | both |
 | `WORKER_CELL_RUNS` | How many report cell runs one worker executes at once. 0 never claims cell runs. | `2` | both |
 

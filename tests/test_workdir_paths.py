@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, ProjectRole
-from pypsa_app.backend.services.networks.store import convert_project_source
+from pypsa_app.backend.services.networks.reconcile import reconcile
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.networks import upload_listing_rel
@@ -271,7 +271,7 @@ def test_create_project_route_leaves_only_the_app_dir(app_factory) -> None:
 
 async def test_cascade_delete_removes_the_workdir(nc_workdir_env) -> None:
     db, _user, project, _source = nc_workdir_env
-    convert_project_source(project, "results/net.nc")
+    reconcile(project, quiet=True)
     db.commit()
     workdir = project_dir(project)
 
@@ -301,7 +301,7 @@ async def test_cascade_delete_keeps_a_registered_directory(
     source = Path(project.path) / "results" / "net.nc"
     source.parent.mkdir(parents=True)
     shutil.copy(nc_file, source)
-    convert_project_source(project, "results/net.nc")
+    reconcile(project, quiet=True)
     promoted = Path(project.path) / "results" / "net.record"
     db.commit()
     owned = Path(project.path)

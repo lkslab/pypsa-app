@@ -13,9 +13,8 @@ from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import AgentMessage
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.turn_input import build_turn_input
-from pypsa_app.backend.services.execution.view import project_networks_payload
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent import capture_opened_turns, seed_turn
+from tests.helpers.agent import capture_opened_turns, networks_payload, seed_turn
 from tests.helpers.agent_llm import forbid_http, seed_agent_models
 from tests.helpers.users import add_project, admin_user
 
@@ -72,7 +71,7 @@ def test_the_hot_path_runs_off_rows_with_http_forbidden(
         select(AgentMessage).where(AgentMessage.id == opened[0].message_id)
     ).one()
     request = build_turn_input(
-        db, message, project_networks_payload(message.session.project)
+        db, message, networks_payload(db, message.session.project)
     )
     assert request.model.model == "m2"
 
@@ -86,4 +85,4 @@ def test_without_rows_the_assistant_is_unconfigured_and_the_claim_503s(
 
     message = seed_turn(db)
     with pytest.raises(UnavailableError, match="No assistant model"):
-        build_turn_input(db, message, project_networks_payload(message.session.project))
+        build_turn_input(db, message, networks_payload(db, message.session.project))

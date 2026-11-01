@@ -7,11 +7,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, select
 from sqlalchemy.exc import IntegrityError
 
 from pypsa_app.backend.database import db_now
-from pypsa_app.backend.models import NetworkSourceVerdict
+from pypsa_app.backend.models import NetworkSourceVerdict, SourceOrigin, VerdictKind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -81,9 +81,13 @@ def set_verdict(
 
 
 def prune_verdicts(db: Session, project: Project, keep: set[str]) -> None:
-    """Drop every verdict of the project whose source path is not in `keep`."""
+    """Drop every verdict whose source path is not in `keep`, except failed uploads."""
     stmt = delete(NetworkSourceVerdict).where(
-        NetworkSourceVerdict.project_id == project.id
+        NetworkSourceVerdict.project_id == project.id,
+        ~and_(
+            NetworkSourceVerdict.kind == VerdictKind.FAILED,
+            NetworkSourceVerdict.origin == SourceOrigin.UPLOAD,
+        ),
     )
     if keep:
         stmt = stmt.where(NetworkSourceVerdict.path.not_in(keep))

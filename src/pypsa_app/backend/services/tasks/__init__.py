@@ -1,1 +1,1 @@
-"""Short background tasks (clone, upload, convert) as `tasks` rows."""
+"""Short background tasks (clone) as `tasks` rows."""

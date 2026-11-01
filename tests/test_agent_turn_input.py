@@ -34,11 +34,10 @@ from pypsa_app.backend.services.agent.turn_input import (
     build_turn_input,
 )
 from pypsa_app.backend.services.agent.turn_open import open_spec
-from pypsa_app.backend.services.execution.view import project_networks_payload
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.selection import default_workflow_url
-from tests.helpers.agent import seed_turn
+from tests.helpers.agent import networks_payload, seed_turn
 from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
 from tests.helpers.networks import add_network
@@ -56,9 +55,7 @@ def app(app_factory) -> FastAPI:
 
 def _build(db: Session, message: AgentMessage) -> TurnInput:
     """`build_turn_input` with the networks the caller scans beforehand."""
-    return build_turn_input(
-        db, message, project_networks_payload(message.session.project)
-    )
+    return build_turn_input(db, message, networks_payload(db, message.session.project))
 
 
 def _ready_model(db: Session, *ids: str) -> None:

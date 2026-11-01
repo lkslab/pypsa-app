@@ -17,7 +17,7 @@ from pypsa_app.backend.observability.tracking import (
     init_error_tracking,
 )
 from pypsa_app.backend.settings import Settings
-from pypsa_app.backend.tasks.scope import job_scope
+from pypsa_app.worker.scope import job_scope
 from tests.helpers.settings import settings_override
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"

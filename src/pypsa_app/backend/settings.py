@@ -25,7 +25,7 @@ DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
 # The job kinds a worker can claim, one per business row type.
-JobKind = Literal["run", "task", "turn", "cell_run", "settle", "delivery"]
+JobKind = Literal["run", "task", "turn", "cell_run", "settle", "delivery", "reconcile"]
 JOB_KINDS: tuple[JobKind, ...] = (
     "run",
     "task",
@@ -33,11 +33,10 @@ JOB_KINDS: tuple[JobKind, ...] = (
     "cell_run",
     "settle",
     "delivery",
+    "reconcile",
 )
 # The kinds an operator names in WORKER_KINDS and caps.
 WORKER_KIND_NAMES: tuple[JobKind, ...] = ("run", "task", "turn", "cell_run")
-# A kind claimed under another kind's name and cap.
-RIDERS: dict[JobKind, JobKind] = {"settle": "task", "delivery": "turn"}
 
 # Database pool settings (PostgreSQL only)
 DB_POOL_SIZE = 20
@@ -385,8 +384,8 @@ class Settings(BaseSettings):
         default=2,
         ge=0,
         description=(
-            "How many short tasks (imports, workflow clones) one worker "
-            "executes at once. 0 never claims tasks."
+            "How many short tasks (workflow clones, network reconciles) one "
+            "worker executes at once. 0 never claims tasks."
         ),
         json_schema_extra={"category": "Worker"},
     )

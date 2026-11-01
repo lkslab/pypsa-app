@@ -1,4 +1,4 @@
-"""Tests for the run job body (`tasks/run_job.py`), scripted end to end.
+"""Tests for the run job body (`worker/jobs/run.py`), scripted end to end.
 
 `execute_run` is driven directly against the per-test SQLite database, with
 `FakeComputeBackend` (`tests/helpers/compute.py`) patched onto both
@@ -51,9 +51,10 @@ from pypsa_app.backend.services.runs.status import (
     REASON_TIMED_OUT,
     transition,
 )
-from pypsa_app.backend.tasks import run_job
-from pypsa_app.backend.tasks.run_job import execute_run
 from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.backend.workdir.record import read_stamp
+from pypsa_app.worker.jobs import run as run_job
+from pypsa_app.worker.jobs.run import execute_run
 from runner.events import SCHEMA_VERSION, JobError
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers import evidence
@@ -75,6 +76,7 @@ from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import editor_access
 
 if TYPE_CHECKING:
+    import pypsa
     from sqlalchemy.orm import Session
 
 WORKFLOW_URL = "https://example.invalid/workflow.git"
@@ -1038,6 +1040,57 @@ async def test_fresh_terminal_fires_the_callback_exactly_once_after_the_pull(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.COMPLETED
     assert row.completed_at is not None
+
+
+async def test_finalize_reconciles_the_outputs_while_running_and_before_the_terminal(
+    db: Session, monkeypatch: pytest.MonkeyPatch, sample_network: pypsa.Network
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(db, project, _backend(db))
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+    root = project_dir(project)
+    record = root / "results" / "study.record"
+
+    def _on_collect() -> None:
+        (root / "results").mkdir(exist_ok=True)
+        sample_network.export_to_netcdf(root / "results" / "study.nc")
+
+    fake.on_collect = _on_collect
+    real = run_job.reconcile
+    seen: list[dict[str, object]] = []
+
+    def _probe(proj: Project, **kwargs: object) -> None:
+        with new_session() as peek:
+            before = peek.get(Run, run.id).status
+        real(proj, **kwargs)
+        with new_session() as peek:
+            after = peek.get(Run, run.id).status
+        seen.append(
+            {
+                "before": before,
+                "after": after,
+                "run": kwargs["run"].id,
+                "stamped": read_stamp(record),
+            }
+        )
+
+    monkeypatch.setattr(run_job, "reconcile", _probe)
+
+    await _execute(run)
+
+    assert len(seen) == 1
+    assert seen[0]["before"] is RunStatus.RUNNING
+    assert seen[0]["after"] is RunStatus.RUNNING
+    assert seen[0]["run"] == run.id
+    stamp = seen[0]["stamped"]
+    assert stamp is not None
+    assert stamp.run_id == str(run.id)
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.COMPLETED
 
 
 async def test_failed_run_is_still_running_during_the_pull_and_calls_back_after(

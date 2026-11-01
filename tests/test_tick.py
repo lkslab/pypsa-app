@@ -38,7 +38,7 @@ from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.backend_sync import LOCAL_BACKEND_NAME
-from pypsa_app.backend.tasks import tick
+from pypsa_app.worker import tick
 from tests.helpers.agent import capture_opened_turns
 from tests.helpers.jobs import drain_jobs
 

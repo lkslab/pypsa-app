@@ -5,16 +5,11 @@ from __future__ import annotations
 import re
 import tempfile
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
 
 from starlette.background import BackgroundTask
 from starlette.responses import FileResponse
 
-from pypsa_app.backend.services.networks.store import require_network
 from recordstats import load_network
-
-if TYPE_CHECKING:
-    from pypsa_app.backend.models import Project
 
 # Non-ASCII (headers are latin-1), plus quotes and slashes that break the filename.
 _UNSAFE_FILENAME_CHARS = re.compile(r'[^\x20-\x7e]|["\\/]')
@@ -47,9 +42,9 @@ def export_netcdf(record_dir: Path) -> Path:
     return tmp_path
 
 
-def export_response(project: Project, path: str) -> FileResponse:
+def export_response(record_dir: Path, path: str) -> FileResponse:
     """The record at `path` built fresh and returned as a netCDF download."""
-    tmp_path = export_netcdf(require_network(project, path))
+    tmp_path = export_netcdf(record_dir)
     try:
         return FileResponse(
             tmp_path,

@@ -40,7 +40,7 @@ def _task(
     status: TaskStatus = TaskStatus.QUEUED,
     label: str = "a task",
     open_job: bool = True,
-    kind: str = "upload",
+    kind: str = "clone",
     **fields,
 ) -> Task:
     task = Task(
@@ -84,7 +84,7 @@ async def test_queue_task_inserts_a_row_and_an_open_job(app: FastAPI, db: Sessio
 
     queued = await queue.queue_task(
         db,
-        kind="upload",
+        kind="clone",
         owner=owner,
         project=project,
         label="Upload network",
@@ -93,7 +93,7 @@ async def test_queue_task_inserts_a_row_and_an_open_job(app: FastAPI, db: Sessio
 
     task = db.get(Task, uuid.UUID(queued.task_id))
     assert task.status is TaskStatus.QUEUED
-    assert task.kind == "upload"
+    assert task.kind == "clone"
     assert task.user_id == owner.id
     assert task.project_id == project.id
     assert task.label == "Upload network"
@@ -151,7 +151,7 @@ async def test_queue_task_truncates_an_overlong_label(app: FastAPI, db: Session)
 def test_a_repeated_idempotency_key_returns_the_first_row(app: FastAPI, db: Session):
     project = add_project(db, admin_user(db))
     kwargs = {
-        "kind": "convert",
+        "kind": "clone",
         "project": project,
         "payload": {},
         "label": "c",
@@ -332,7 +332,7 @@ def test_latest_task_and_tasks_by_ids(app: FastAPI, db: Session):
     db.commit()
 
     assert queue.latest_task(db, kind="clone", project_id=project.id).id == second.id
-    assert queue.latest_task(db, kind="upload", project_id=project.id) is None
+    assert queue.latest_task(db, kind="other", project_id=project.id) is None
     found = queue.tasks_by_ids(db, [first.id, uuid.uuid4()])
     assert set(found) == {first.id}
     assert queue.tasks_by_ids(db, []) == {}

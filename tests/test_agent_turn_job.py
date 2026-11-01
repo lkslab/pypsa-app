@@ -13,7 +13,6 @@ import pytest
 from pypsa_app.backend import jobs
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.agent import turn_job
-from pypsa_app.backend.agent.turn_job import run_turn
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.inloop import JobSignals
 from pypsa_app.backend.models import (
@@ -27,6 +26,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_log import LogFrame, MemoryTurnLog
 from pypsa_app.worker import loop
+from pypsa_app.worker.jobs.turn import run_turn
 from tests.helpers.agent import enqueue_turn
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.fakellm_server import make_fakellm_ready

@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from functools import partial
 from typing import TYPE_CHECKING
 from unittest import mock
 
-from pypsa_app.backend.agent.turn_job import run_turn
-from pypsa_app.backend.services.agent.resume import run_delivery
-from pypsa_app.backend.services.reports.cell_job import run_cell_run
 from pypsa_app.worker import loop
+from pypsa_app.worker.jobs import Runtime, runners
 from pypsa_app.worker.loop import Worker
 
 if TYPE_CHECKING:
@@ -33,11 +30,7 @@ def inloop_runners(
     exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> dict[JobKind, InLoopRunner]:
     """The `turn`, `cell_run` and `delivery` runners over a log and call surface."""
-    return {
-        "turn": partial(run_turn, log=log, exec=exec),
-        "cell_run": partial(run_cell_run, exec=exec),
-        "delivery": run_delivery,
-    }
+    return runners(Runtime(log, exec))
 
 
 @contextlib.asynccontextmanager

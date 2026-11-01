@@ -2,10 +2,11 @@
 
 from collections.abc import Generator
 from dataclasses import dataclass
-from typing import cast
+from pathlib import Path as FsPath
+from typing import Annotated, cast
 from uuid import UUID
 
-from fastapi import Depends, Path, Request
+from fastapi import Depends, Path, Query, Request
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.cookies import request_session_id
@@ -28,6 +29,7 @@ from pypsa_app.backend.services.access.resolve import (
 from pypsa_app.backend.services.accounts.auth import require_active
 from pypsa_app.backend.services.agent.session import get_own_session
 from pypsa_app.backend.services.agent.turn_log import TurnLog
+from pypsa_app.backend.services.networks.records import require_network
 from pypsa_app.backend.services.reports.report import load_report
 from pypsa_app.backend.services.runs.queries import load_run
 
@@ -124,6 +126,21 @@ def require_project(
     return Authorized(model=cast("Project", project), user=user, access=access)
 
 
+NetworkPath = Annotated[
+    str, Query(description="The network record's path inside the project's workdir")
+]
+
+
+def require_record(
+    auth: Annotated[Authorized[Project], Depends(require_project)], path: NetworkPath
+) -> FsPath:
+    """The record directory of the network at `path`, or 404."""
+    return require_network(auth.model, path)
+
+
+RecordDir = Annotated[FsPath, Depends(require_record)]
+
+
 def require_editable_session(
     request: Request,
     session_id: UUID = Path(...),
@@ -211,6 +228,8 @@ def admin_user(
 
 __all__ = [
     "Authorized",
+    "NetworkPath",
+    "RecordDir",
     "admin_backend",
     "admin_user",
     "get_active_user",
@@ -220,6 +239,7 @@ __all__ = [
     "require_admin",
     "require_editable_session",
     "require_project",
+    "require_record",
     "require_report",
     "require_run",
     "resolve_body_project",

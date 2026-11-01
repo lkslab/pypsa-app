@@ -833,8 +833,7 @@ export interface paths {
         put?: never;
         /**
          * Open Project File
-         * @description Open one network file from disk as a new project holding it, converted
-         *     into its `networks/` folder. Synchronous, and the file is never written to.
+         * @description Open one network file from disk as a new project holding a copy of it.
          */
         post: operations["open_project_file_api_v1_projects_open_file_post"];
         delete?: never;
@@ -854,10 +853,7 @@ export interface paths {
         put?: never;
         /**
          * Register Project
-         * @description Adopt a local directory as a project. Synchronous, the directory must
-         *     already be a checkout. The caller ends up an owner, so the response's
-         *     access can be a plain OWNER role. The directory's network files are
-         *     converted in the background once the response is sent.
+         * @description Adopt a local directory that is already a checkout as a project.
          */
         post: operations["register_project_api_v1_projects_register_post"];
         delete?: never;
@@ -1177,8 +1173,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Network
-         * @description Accept a network file (`.nc`, `.h5`, `.xlsx`) and convert it into a record
-         *     in the project's `networks/` folder in the background.
+         * @description Accept a network file (`.nc`, `.h5`, `.xlsx`) and stage it for conversion.
          */
         post: operations["upload_network_api_v1_projects__project_id__networks_upload_post"];
         delete?: never;
@@ -1198,8 +1193,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Network From Url
-         * @description Download a network file from a URL and convert it into a record in the
-         *     project's `networks/` folder in the background.
+         * @description Stage a network file URL for download and conversion.
          */
         post: operations["upload_network_from_url_api_v1_projects__project_id__networks_upload_url_post"];
         delete?: never;
@@ -6665,10 +6659,10 @@ export interface operations {
     get_component_data_api_v1_projects__project_id__networks_components__component_name__get: {
         parameters: {
             query: {
-                /** @description The network record's path inside the project's workdir */
-                path: string;
                 search?: string | null;
                 name_eq?: string | null;
+                /** @description The network record's path inside the project's workdir */
+                path: string;
                 offset?: number;
                 limit?: number;
                 sort_by?: string | null;
@@ -6777,9 +6771,9 @@ export interface operations {
     get_network_map_api_v1_projects__project_id__networks_map_get: {
         parameters: {
             query: {
+                carrier?: string | null;
                 /** @description The network record's path inside the project's workdir */
                 path: string;
-                carrier?: string | null;
             };
             header?: never;
             path: {
@@ -6848,9 +6842,9 @@ export interface operations {
     get_network_map_sources_api_v1_projects__project_id__networks_map_sources_get: {
         parameters: {
             query: {
+                carrier?: string | null;
                 /** @description The network record's path inside the project's workdir */
                 path: string;
-                carrier?: string | null;
             };
             header?: never;
             path: {
@@ -6884,14 +6878,14 @@ export interface operations {
     get_network_map_values_api_v1_projects__project_id__networks_map_values_get: {
         parameters: {
             query: {
-                /** @description The network record's path inside the project's workdir */
-                path: string;
                 target: "bus" | "branch";
                 source: string;
                 carrier?: string | null;
                 step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
                 start?: string | null;
                 end?: string | null;
+                /** @description The network record's path inside the project's workdir */
+                path: string;
             };
             header?: never;
             path: {
@@ -6944,7 +6938,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
+                    "application/json": components["schemas"]["NetworkEntry"];
                 };
             };
             /** @description Validation Error */
@@ -6980,7 +6974,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
+                    "application/json": components["schemas"]["NetworkEntry"];
                 };
             };
             /** @description Validation Error */
