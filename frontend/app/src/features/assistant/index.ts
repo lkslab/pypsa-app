@@ -7,3 +7,4 @@
  */
 export { default as ProjectAssistantPanel } from "./ProjectAssistantPanel"
 export { requestNewChat } from "./new-chat"
+export { parseSessions, useActiveSessions } from "./sessions"

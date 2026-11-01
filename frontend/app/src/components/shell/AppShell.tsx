@@ -4,7 +4,7 @@
  * stay pure content.
  */
 import { Fragment, Suspense, useEffect, useState } from "react"
-import { Link, Outlet, useLocation, useMatch } from "react-router"
+import { Link, Outlet, useLocation } from "react-router"
 import { ExternalLink, X } from "lucide-react"
 import {
   Breadcrumb,
@@ -24,12 +24,12 @@ import { KEYS } from "@/lib/keys"
 import { GITHUB_ISSUES_URL } from "@/lib/links"
 import { readString, writeString } from "@/lib/storage"
 import { useRunCompletionNotices } from "@/features/runs"
-import { ChatToggle } from "@/workspace"
+import { ChatToggle, useProjectId } from "@/workspace"
 import { useAuth } from "@/stores/auth"
 import { useBreadcrumbSegments } from "@/stores/breadcrumb"
 import { useDialogStore } from "@/stores/dialogs"
 import { usePaletteStore } from "@/stores/palette"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useSidebarState } from "./sidebar-state"
 import { AppDialogs } from "./AppDialogs"
 import { Sidebar } from "./Sidebar"
 
@@ -148,11 +148,16 @@ export function AppShell() {
   useBaselineTitle(SECTIONS[sectionOf(pathname)])
   // A run outlives the user's attention, so finishing has to announce itself.
   useRunCompletionNotices(runsEnabled)
-  // The layout store stays the source of truth. The provider mirrors it.
-  const expanded = useWorkspaceLayout((s) => s.sidebar)
+  // The sidebar state stays the source of truth. The provider mirrors it.
+  const expanded = useSidebarState((s) => s.sidebar)
   // The chat toggle sits here, not in the panel, so it outlives the panel
   // unmounting and can bring it back. Only a project workspace has a chat.
-  const inWorkspace = useMatch("/projects/:projectId/*")
+  // The project on screen is the freshest recent.
+  const projectId = useProjectId()
+  const inWorkspace = projectId !== undefined
+  useEffect(() => {
+    if (projectId) useSidebarState.getState().visitProject(projectId)
+  }, [projectId])
 
   return (
     <>
@@ -161,7 +166,7 @@ export function AppShell() {
         <DevBanner />
         <SidebarProvider
           open={expanded}
-          onOpenChange={(v) => useWorkspaceLayout.setState({ sidebar: v })}
+          onOpenChange={(v) => useSidebarState.getState().setSidebar(v)}
           className="min-h-0 flex-1"
         >
           <Sidebar />

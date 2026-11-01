@@ -273,7 +273,7 @@ describe("MapInspector show-in-tables tab store patch", () => {
   }
 
   it("switches the lens to tables, selects the row and seeds the table's search", async () => {
-    const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1" }, state: { fields: {}, scratch: {} } }
+    const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
     useTabStore.setState({
       projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
       activeProjectId: "p1",

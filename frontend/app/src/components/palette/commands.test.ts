@@ -6,8 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, type FetchStub } from "@/test/query-harness"
-import { groupsOf, useTabStore } from "@/workspace"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { DEFAULT_FRAME, groupsOf, useTabStore } from "@/workspace"
 import {
   commands,
   groupedCommands,
@@ -21,6 +20,7 @@ import {
 
 const ids = (groups: [string, { id: string }[]][]) => groups.flatMap(([, cs]) => cs.map((c) => c.id))
 const navigate = () => {}
+const toggleSidebar = () => {}
 /** Every gate open, so a command missing from this list is one that is gated. */
 const FULL: CommandCtx = {
   networkPath: "networks/n1.record",
@@ -29,6 +29,8 @@ const FULL: CommandCtx = {
   inWorkspace: true,
   isLocal: true,
   navigate,
+  toggleSidebar,
+  selectSession: () => {},
 }
 
 describe("groupedCommands", () => {
@@ -93,6 +95,12 @@ describe("groupedCommands", () => {
     }
   })
 
+  it("runs the host's toggleSidebar from the sidebar command", () => {
+    const toggle = vi.fn()
+    commands.find((c) => c.id === "panel.sidebar")!.run({ ...FULL, toggleSidebar: toggle })
+    expect(toggle).toHaveBeenCalledOnce()
+  })
+
   it("offers the sidebar toggle labeled for the expanding sidebar", () => {
     const sidebar = commands.find((c) => c.id === "panel.sidebar")
     expect(sidebar?.label).toBe("Toggle sidebar")
@@ -106,7 +114,7 @@ describe("groupedCommands", () => {
 
   it("names the panel toggles after the columns the frame has", () => {
     useTabStore.getState().setActiveProject("p1")
-    useTabStore.getState().open({ kind: "network", path: "n1" })
+    useTabStore.getState().open({ kind: "network", path: "n1", projectId: "p1" })
 
     const all = ids(groupedCommands(FULL))
     expect(all).toContain("panel.sidebar")
@@ -149,7 +157,7 @@ describe("create.report", () => {
   /** Run the command, returning the routes it navigated to. */
   const run = (ctx: Partial<CommandCtx> = {}) => {
     const routes: string[] = []
-    create.run({ navigate: (to) => routes.push(to), ...ctx })
+    create.run({ navigate: (to) => routes.push(to), toggleSidebar, selectSession: () => {}, ...ctx })
     return routes
   }
 
@@ -195,6 +203,15 @@ describe("create.report", () => {
 })
 
 describe("dynamic command builders", () => {
+  beforeEach(() => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+    useTabStore.getState().setActiveProject("p1")
+  })
+  afterEach(() => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+  })
+  const openKeys = () => groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)
+
   it("labels a network by name and lists only the ready ones", () => {
     const built = networkCommands(
       [
@@ -207,11 +224,12 @@ describe("dynamic command builders", () => {
     expect(built.map((c) => c.label)).toEqual(["Grid"])
   })
 
-  it("navigates a network to its in-project path", () => {
+  it("opens a network as a tab in the project without navigating", () => {
     const [cmd] = networkCommands([{ path: "n1", name: "Grid", state: "ready" }], "p1")
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
-    expect(routes).toEqual(["/projects/p1/networks/n1"])
+    expect(openKeys()).toEqual(["network:n1"])
+    expect(routes).toEqual([])
   })
 
   it("opens one project per entry at its workspace route", () => {
@@ -253,26 +271,28 @@ describe("dynamic command builders", () => {
     expect(withoutConfig?.label).toBe("wf")
   })
 
-  it("opens a report at its in-project report path, grouped as Open report", () => {
+  it("opens a report as a tab without navigating, grouped as Open report", () => {
     const [cmd] = reportCommands([{ id: "rp1", name: "Summary" }], "p1")
     expect(cmd.label).toBe("Summary")
     expect(cmd.group).toBe("Open report")
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
-    expect(routes).toEqual(["/projects/p1/reports/rp1"])
+    expect(openKeys()).toEqual(["report:rp1"])
+    expect(routes).toEqual([])
   })
 
-  it("navigates a run to its in-project run path", () => {
+  it("opens a run as a tab without navigating", () => {
     const [cmd] = runCommands([{ id: "r1", workflow: "wf" }], "p1")
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
-    expect(routes).toEqual(["/projects/p1/runs/r1"])
+    expect(openKeys()).toEqual(["run:r1"])
+    expect(routes).toEqual([])
   })
 })
 
 describe("sessionCommands", () => {
   afterEach(() => {
-    useWorkspaceLayout.setState({ activeSessions: {}, chat: true })
+    useTabStore.setState({ frame: { ...DEFAULT_FRAME } })
   })
 
   it("labels a session by its name, grouped as Open chat", () => {
@@ -293,25 +313,20 @@ describe("sessionCommands", () => {
     expect(built.map((c) => c.id)).toEqual(["chat.s1", "chat.s2"])
   })
 
-  it("sets the active session and shows the chat panel without navigating from inside the project's workspace", () => {
+  it("selects the session and shows the chat panel without navigating", () => {
     const [cmd] = sessionCommands([{ id: "s1", name: "First chat" }], "p1")
-    useWorkspaceLayout.setState({ chat: false })
+    useTabStore.setState({ frame: { ...DEFAULT_FRAME, chat: false } })
     const routes: string[] = []
+    const selected: [string, string][] = []
 
-    cmd.run({ ...FULL, navigate: (to) => routes.push(to), pathname: "/projects/p1/networks/n1" })
+    cmd.run({
+      ...FULL,
+      navigate: (to) => routes.push(to),
+      selectSession: (p, s) => selected.push([p, s]),
+    })
 
-    expect(useWorkspaceLayout.getState().activeSessions).toEqual({ p1: "s1" })
-    expect(useWorkspaceLayout.getState().chat).toBe(true)
+    expect(selected).toEqual([["p1", "s1"]])
+    expect(useTabStore.getState().frame.chat).toBe(true)
     expect(routes).toEqual([])
-  })
-
-  it("navigates into the project when picked from another route", () => {
-    const [cmd] = sessionCommands([{ id: "s1", name: "First chat" }], "p1")
-    const routes: string[] = []
-
-    cmd.run({ ...FULL, navigate: (to) => routes.push(to), pathname: "/runs" })
-
-    expect(useWorkspaceLayout.getState().activeSessions).toEqual({ p1: "s1" })
-    expect(routes).toEqual(["/projects/p1"])
   })
 })

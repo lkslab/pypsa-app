@@ -79,7 +79,7 @@ export function OverviewTab({
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    render={<Link to={tabHref(run.project_id, { kind: "network", path: n.path })} />}
+                    render={<Link to={tabHref({ kind: "network", path: n.path, projectId: run.project_id })} />}
                   >
                     <ExternalLink className="size-3.5" />
                     Open

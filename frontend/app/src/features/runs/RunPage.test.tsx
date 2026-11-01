@@ -12,9 +12,9 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { TabProvider, type TabEntry } from "@/workspace"
-import { activeEntry, groupsOf, useTabStore } from "@/workspace"
+import { useActiveSessions } from "@/features/assistant"
+import { OwnerGuard, TabProvider, type TabEntry } from "@/workspace"
+import { activeEntry, DEFAULT_FRAME, groupsOf, useTabStore } from "@/workspace"
 import {
   LIST_META,
   ME,
@@ -125,7 +125,8 @@ beforeAll(() => import("./sections"), 30_000)
 beforeEach(() => {
   http = stubFetch()
   useDialogStore.setState({ open: null })
-  useWorkspaceLayout.setState({ activeSessions: {}, chat: false })
+  useActiveSessions.setState({ activeSessions: {} })
+  useTabStore.setState({ frame: { ...DEFAULT_FRAME, chat: false } })
   noDeviations()
 })
 
@@ -135,7 +136,6 @@ function LocationProbe() {
   return <div data-testid="pathname">{location.pathname}</div>
 }
 
-const pathname = () => screen.getByTestId("pathname").textContent
 // The frame's section bar renders once the run has loaded, whatever section
 // is active, so it is a section-independent "the page is up" signal, unlike
 // "pypsa-eur", which only shows on Overview.
@@ -152,7 +152,9 @@ function Host() {
   if (!entry) return null
   return (
     <TabProvider groupId={group.id} entry={entry} isFocused>
-      <RunPage />
+      <OwnerGuard groupId={group.id} entry={entry}>
+        <RunPage />
+      </OwnerGuard>
     </TabProvider>
   )
 }
@@ -162,7 +164,7 @@ function renderPage(fields: TabEntry["state"]["fields"] = {}, activeProjectId = 
   useTabStore.setState({
     projects: {
       [activeProjectId]: {
-        groups: [{ id: "g1", entries: [{ key, desc: { kind: "run", runId: RUN_ID }, state: { fields, scratch: {} } }], activeKey: key }],
+        groups: [{ id: "g1", entries: [{ key, desc: { kind: "run", runId: RUN_ID, projectId: activeProjectId }, state: { fields, scratch: {} } }], activeKey: key }],
         focusedGroupId: "g1",
       },
     },
@@ -396,8 +398,8 @@ describe("RunPage", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: /dispatched from chat/i }))
 
-    expect(useWorkspaceLayout.getState().activeSessions[PROJECT_ID]).toBe("sess-1")
-    expect(useWorkspaceLayout.getState().chat).toBe(true)
+    expect(useActiveSessions.getState().activeSessions[PROJECT_ID]).toBe("sess-1")
+    expect(useTabStore.getState().frame.chat).toBe(true)
     // Still on the run's own tab, nothing to navigate away to.
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
   })
@@ -438,17 +440,6 @@ describe("RunPage", () => {
     expect(screen.queryByText(/^Editor via /)).not.toBeInTheDocument()
   })
 
-  it("offers Close tab for a run that is gone, instead of spinning", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup({ runMissing: true })
-    expect(await screen.findByText(/could not load/i)).toBeInTheDocument()
-    expect(screen.getByText(/run not found/i)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole("button", { name: /close tab/i }))
-    expect(runTabOpen()).toBe(false)
-  })
-
   it("closes its tab after deleting the run being viewed", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     const client = setup({ runOverrides: { status: "COMPLETED" } })
@@ -487,11 +478,6 @@ describe("RunPage", () => {
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
     expect(screen.queryByText("Output files")).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === `/api/v1/runs/${RUN_ID}/outputs`)).toBe(false)
-  })
-
-  it("redirects to the run's own project when the route names a different one", async () => {
-    setup({ activeProjectId: "other-project", state: { section: "config" } })
-    await waitFor(() => expect(pathname()).toBe(`/projects/${PROJECT_ID}/runs/${RUN_ID}`))
   })
 
   it("asks for compare candidates from this project only", async () => {

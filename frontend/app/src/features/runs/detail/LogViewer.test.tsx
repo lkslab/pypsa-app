@@ -18,7 +18,7 @@ vi.mock("@/lib/api/sse", () => ({
 // though no test here writes to them.
 const renderInTab = (runId: string, cancelling = false) =>
   render(
-    <TabProvider groupId="g1" entry={{ key: `run:${runId}`, desc: { kind: "run", runId }, state: { fields: {}, scratch: {} } }} isFocused>
+    <TabProvider groupId="g1" entry={{ key: `run:${runId}`, desc: { kind: "run", runId, projectId: "p1" }, state: { fields: {}, scratch: {} } }} isFocused>
       <LogViewer runId={runId} cancelling={cancelling} />
     </TabProvider>,
   )
@@ -41,7 +41,7 @@ describe("LogViewer row identity across ring-buffer drops", () => {
       reconnect: vi.fn(),
     }
     rerender(
-      <TabProvider groupId="g1" entry={{ key: "run:r1", desc: { kind: "run", runId: "r1" }, state: { fields: {}, scratch: {} } }} isFocused>
+      <TabProvider groupId="g1" entry={{ key: "run:r1", desc: { kind: "run", runId: "r1", projectId: "p1" }, state: { fields: {}, scratch: {} } }} isFocused>
         <LogViewer runId="r1" />
       </TabProvider>,
     )

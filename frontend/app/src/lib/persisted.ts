@@ -8,9 +8,9 @@ export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typ
  * result is merged over the live state. No version, so a blob written under a
  * different one is discarded by zustand.
  */
-export function persisted<S, P extends Partial<S>>(
+export function persisted<S, P>(
   key: string,
-  parse: (raw: unknown) => P,
+  parse: (raw: unknown) => Partial<S>,
   partialize: (s: S) => P,
 ): PersistOptions<S, P> {
   return {

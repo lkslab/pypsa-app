@@ -18,6 +18,7 @@ import { KEYS } from "@/lib/keys"
 import { NotFound } from "@/components/NotFound"
 import { cn } from "@/lib/utils"
 import { kindOf } from "./kinds"
+import { OwnerGuard } from "./OwnerGuard"
 import { TabProvider } from "./TabProvider"
 import { activeEntry, focusedGroupIdOf, groupsOf, useTabStore, type TabGroup } from "./store"
 import { TabStrip } from "./TabStrip"
@@ -132,11 +133,13 @@ export function EditorGroup({
         // Keyed by the tab: content never has to handle its artifact changing under it.
         <TabProvider key={entry.key} groupId={group.id} entry={entry} isFocused={isFocused}>
           <ContentDropZone groupId={group.id}>
-            <ErrorBoundary>
-              <Suspense fallback={<Spinner />}>
-                <Content />
-              </Suspense>
-            </ErrorBoundary>
+            <OwnerGuard groupId={group.id} entry={entry}>
+              <ErrorBoundary>
+                <Suspense fallback={<Spinner />}>
+                  <Content />
+                </Suspense>
+              </ErrorBoundary>
+            </OwnerGuard>
           </ContentDropZone>
         </TabProvider>
       )}

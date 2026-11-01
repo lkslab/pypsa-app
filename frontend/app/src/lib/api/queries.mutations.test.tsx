@@ -6,7 +6,6 @@
 import { renderHook, waitFor } from "@testing-library/react"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { groupsOf, useTabStore } from "@/workspace"
 import {
   recordInvalidations,
   stubFetch,
@@ -15,14 +14,16 @@ import {
   type FetchStub,
 } from "@/test/query-harness"
 import { ApiError } from "./client"
+import { keys as keys_ } from "./queries/keys"
 import {
   showApiError,
   useAdminDeleteSession,
   useAdminSessions,
   useCancelRun,
   useDeleteNetwork,
-  useDeleteProject,
+  useDeleteReport,
   useDeleteRun,
+  useProject,
   useDisableUser,
   useEnableUser,
   useSetUserRole,
@@ -38,9 +39,6 @@ let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
-  useTabStore.persist?.clearStorage?.()
-  useTabStore.setState(useTabStore.getInitialState())
-  useTabStore.getState().setActiveProject("p1")
 })
 
 /** Render a mutation hook against a fresh client, exposing the invalidations it caused. */
@@ -80,64 +78,36 @@ describe("useDeleteNetwork", () => {
     expect(keys(invalidated)).toEqual([`["project-networks","p1"]`])
   })
 
-  it("closes the deleted network's tab — the cross-store contract", async () => {
-    useTabStore.getState().setActiveProject("p1")
-    useTabStore.getState().open({ kind: "network", path: "n1" })
-    expect(groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key.includes("n1")))).toBe(
-      true,
-    )
-
-    const { result } = setup(() => useDeleteNetwork())
+  it("resets the artifact's detail query so an active read refetches", async () => {
+    const { result, client } = setup(() => useDeleteNetwork())
+    const reset = vi.spyOn(client, "resetQueries")
     result.current.mutate({ projectId: "p1", path: "n1" })
-
-    await waitFor(() =>
-      expect(
-        groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key.includes("n1"))),
-      ).toBe(false),
-    )
-  })
-
-  it("leaves other tabs alone", async () => {
-    useTabStore.getState().setActiveProject("p1")
-    useTabStore.getState().open({ kind: "network", path: "n1" })
-    useTabStore.getState().open({ kind: "network", path: "n2" })
-
-    const { result } = setup(() => useDeleteNetwork())
-    result.current.mutate({ projectId: "p1", path: "n1" })
-
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    const open = groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
-    expect(open.some((k) => k.includes("n2"))).toBe(true)
-    expect(open.some((k) => k.includes("n1"))).toBe(false)
+    expect(reset).toHaveBeenCalledWith({ queryKey: keys_.networkData("p1", "n1") })
   })
 })
 
-describe("useDeleteProject", () => {
-  const contents = {
-    runs: [],
-    reports: [{ id: "r1", name: "Summary" }],
-    sessions: [],
-  }
-
-  it("closes the tabs of everything the project held, and forgets its workspace", async () => {
-    useTabStore.getState().open({ kind: "network", path: "n1" })
-    useTabStore.getState().open({ kind: "report", reportId: "r1" })
-    useTabStore.getState().setActiveProject("p2")
-    useTabStore.getState().open({ kind: "network", path: "n1" })
-    // Deletes are fired from the project list, outside any workspace.
-    useTabStore.getState().setActiveProject(null)
-
-    const client = testQueryClient()
-    client.setQueryData(["project", "p1", "contents"], contents)
-    const { result } = renderHook(() => useDeleteProject(), { wrapper: wrapper(client) })
-    result.current.mutate("p1")
-
+describe("useDeleteReport", () => {
+  it("resets the report's detail query so an active read refetches", async () => {
+    const { result, client } = setup(() => useDeleteReport())
+    const reset = vi.spyOn(client, "resetQueries")
+    result.current.mutate("rep1")
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(useTabStore.getState().projects.p1).toBeUndefined()
-    // The same path open in another project is a different network, so it stays.
-    expect(useTabStore.getState().projects.p2!.groups.flatMap((g) => g.entries.map((e) => e.key))).toEqual([
-      "network:n1",
-    ])
+    expect(reset).toHaveBeenCalledWith({ queryKey: keys_.report("rep1") })
+  })
+})
+
+describe("useProject", () => {
+  it("does not retry a 404", async () => {
+    const { client } = setup(() => useProject("p1"))
+    await waitFor(() => expect(client.getQueryCache().find({ queryKey: keys_.project("p1") })).toBeDefined())
+    const retry = client.getQueryCache().find({ queryKey: keys_.project("p1") })!.options.retry as (
+      count: number,
+      error: unknown,
+    ) => boolean
+    expect(retry(0, new ApiError(404, "gone"))).toBe(false)
+    expect(retry(0, new ApiError(500, "boom"))).toBe(true)
+    expect(retry(1, new ApiError(500, "boom"))).toBe(false)
   })
 })
 
@@ -262,16 +232,13 @@ describe("failed writes", () => {
     expect(invalidated).toEqual([])
   })
 
-  it("does not close a tab when the delete failed", async () => {
-    useTabStore.getState().open({ kind: "network", path: "n1" })
+  it("does not reset on failure", async () => {
     http.reply({ detail: "nope" }, 500)
-
-    const { result } = setup(() => useDeleteNetwork())
+    const { result, client } = setup(() => useDeleteNetwork())
+    const reset = vi.spyOn(client, "resetQueries")
     result.current.mutate({ projectId: "p1", path: "n1" })
-
     await waitFor(() => expect(result.current.isError).toBe(true))
-    const open = groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
-    expect(open.some((k) => k.includes("n1"))).toBe(true)
+    expect(reset).not.toHaveBeenCalled()
   })
 })
 

@@ -122,7 +122,7 @@ function MonitorRunRow({ monitor }: { monitor: MonitorResponse }) {
 
   return (
     <Link
-      to={tabHref(projectId, { kind: "run", runId: monitor.subject_id })}
+      to={tabHref({ kind: "run", runId: monitor.subject_id, projectId })}
       className={`${ROW_CLASS} hover:bg-accent`}
     >
       {content}

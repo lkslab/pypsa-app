@@ -9,7 +9,7 @@ import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReportResponse } from "@/lib/api/client"
-import { EMPTY_CONTENTS, RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { focusedGroup, useTabStore } from "@/workspace"
 import { isRefKind } from "./kinds"
 import { ReferenceChip } from "./ReferenceChip"
@@ -182,10 +182,6 @@ describe("ReferenceChip", () => {
       project_id: "p1",
       configfile: "config/test/config.validator.yaml",
     })
-    http.route("/api/v1/projects/p1/contents", {
-      ...EMPTY_CONTENTS,
-      runs: [{ id: "r1", workflow: RUN.workflow, status: RUN.status, created_at: RUN.created_at }],
-    })
     useTabStore.getState().setActiveProject("p1")
     render(
       <MemoryRouter initialEntries={["/projects/p1"]}>
@@ -198,11 +194,10 @@ describe("ReferenceChip", () => {
 
     const link = await screen.findByRole("link")
     expect(link).toHaveAttribute("href", "/projects/p1/runs/r1")
-    // The membership check answers from the contents query, so wait for it.
-    await waitFor(async () => {
-      await userEvent.click(link)
-      expect(focusedGroup(useTabStore.getState()).activeKey).toBe("run:r1")
-    })
+    await userEvent.click(link)
+    const group = focusedGroup(useTabStore.getState())
+    expect(group.activeKey).toBe("run:r1")
+    expect(group.entries.find((e) => e.key === "run:r1")?.desc.projectId).toBe("p1")
     expect(screen.getByTestId("location").textContent).toBe("/projects/p1")
   })
 })

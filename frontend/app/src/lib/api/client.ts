@@ -113,6 +113,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether a failure is the server saying the thing is not there. */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404
+}
+
 /** Sentences for the statuses a user can do something about. */
 const STATUS_MESSAGE: Record<number, string> = {
   401: "Your session has expired. Sign in again to continue.",

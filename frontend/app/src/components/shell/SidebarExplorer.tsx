@@ -7,7 +7,6 @@
  */
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react"
 import { Ban, ChevronDown, ChevronRight, CircleAlert, FileText, Plus, Trash2 } from "lucide-react"
-import { matchPath, useLocation } from "react-router"
 import { EmptyList } from "@/components/list-rows"
 import { DateTime } from "@/components/date-time"
 import { RunStatusDot } from "@/components/run-status"
@@ -25,14 +24,13 @@ import {
   useProjectRuns,
 } from "@/lib/api/queries"
 import { networkFolder } from "@/lib/network-path"
-import { useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
 import { runLabel } from "@/lib/run-label"
 import type { NetworkEntry } from "@/lib/api/client"
 import { useAuth } from "@/stores/auth"
-import { activeEntry, focusedGroup, kindOf, openTab, tabKey, useTabStore, type TabDescriptor, type TabKindId } from "@/workspace"
+import { activeEntry, focusedGroup, kindOf, openTab, tabKey, useProjectId, useTabStore, type TabDescriptor, type TabKindId } from "@/workspace"
 import { showDialog } from "@/stores/dialogs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useSidebarState } from "./sidebar-state"
 import { ExplorerRow, type RowMenuItem } from "./ExplorerRow"
 import { buildLinkIndex, rowLinkState, type LinkRef, type LinkSource } from "./explorer-links"
 
@@ -56,8 +54,8 @@ function Category({
   action?: ReactNode
   children: ReactNode
 }) {
-  const folded = useWorkspaceLayout((s) => s.foldedCategories.includes(title))
-  const toggle = useWorkspaceLayout((s) => s.toggleCategory)
+  const folded = useSidebarState((s) => s.foldedCategories.includes(title))
+  const toggle = useSidebarState((s) => s.toggleCategory)
   const headingId = `explorer-category-${title}`
   return (
     <div className="flex flex-col" role="group" aria-labelledby={headingId}>
@@ -146,21 +144,19 @@ function orderNetworks(entries: NetworkEntry[]): NetworkEntry[] {
 }
 
 export function SidebarExplorer({ expanded }: { expanded: boolean }) {
-  const { pathname } = useLocation()
-  const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
+  const projectId = useProjectId()
   const { data } = useProjectContents(projectId)
   const { data: project } = useProject(projectId)
   const networksQuery = useProjectNetworks(projectId)
   const { runsEnabled } = useAuth()
   const runsQuery = useProjectRuns(projectId, runsEnabled)
-  const open = useOpenInProject(projectId)
   const activeKey = useTabStore((s) => activeEntry(focusedGroup(s))?.key)
   const activeDesc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
   const [hovered, setHovered] = useState<LinkRef | null>(null)
   const [focused, setFocused] = useState<LinkRef | null>(null)
-  const pins = useWorkspaceLayout((s) => (projectId ? s.pins[projectId] : undefined))
-  const togglePin = useWorkspaceLayout((s) => s.togglePin)
-  const prunePins = useWorkspaceLayout((s) => s.prunePins)
+  const pins = useSidebarState((s) => (projectId ? s.pins[projectId] : undefined))
+  const togglePin = useSidebarState((s) => s.togglePin)
+  const prunePins = useSidebarState((s) => s.prunePins)
   const linkNetworks = networksQuery.data?.data
   const linkReports = data?.reports
   const index = useMemo(() => buildLinkIndex(linkNetworks ?? [], linkReports ?? []), [linkNetworks, linkReports])
@@ -249,7 +245,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
               label="New report"
               onClick={() => {
                 void createProjectReport(projectId).then((report) => {
-                  if (report) open({ kind: "report", reportId: report.id })
+                  if (report) openTab({ kind: "report", reportId: report.id, projectId })
                 })
               }}
             />
@@ -257,7 +253,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
         }
       >
         {section("report", reports, (r) => r.id, (r, pin) => {
-          const desc: TabDescriptor = { kind: "report", reportId: r.id }
+          const desc: TabDescriptor = { kind: "report", reportId: r.id, projectId }
           const key = tabKey(desc)
           return (
             <ExplorerRow
@@ -265,7 +261,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
               {...linkProps({ kind: "report", id: r.id })}
               {...pin}
               active={key === activeKey}
-              onClick={() => open(desc)}
+              onClick={() => openTab(desc)}
               trailing={
                 r.network_paths.length > 0 && (
                   <span aria-label={`${r.network_paths.length} networks`} className="text-2xs text-muted-foreground">
@@ -306,7 +302,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
             networks,
             (n) => n.path,
             (n, pin) => {
-              const desc: TabDescriptor = { kind: "network", path: n.path }
+              const desc: TabDescriptor = { kind: "network", path: n.path, projectId }
               const key = tabKey(desc)
               const folder = networkFolder(n.path)
               // Headings go only on unpinned rows: pinned rows float above every group.
@@ -330,7 +326,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
                     {...linkProps({ kind: "network", id: n.path })}
                     {...pin}
                     active={key === activeKey}
-                    onClick={() => open(desc)}
+                    onClick={() => openTab(desc)}
                     menu={menu}
                     icon={<PypsaIcon className="size-3.5 shrink-0 text-muted-foreground" />}
                     label={n.name}
@@ -376,7 +372,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
             <EmptyList>The assistant starts runs.</EmptyList>
           ) : (
             section("run", runs, ({ run }) => run.id, ({ run, label }, pin) => {
-              const desc: TabDescriptor = { kind: "run", runId: run.id }
+              const desc: TabDescriptor = { kind: "run", runId: run.id, projectId }
               const key = tabKey(desc)
               return (
                 <ExplorerRow
@@ -384,7 +380,6 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
                   {...linkProps({ kind: "run", id: run.id })}
                   {...pin}
                   active={key === activeKey}
-                  // The list is this project's own runs, so no membership check.
                   onClick={() => openTab(desc)}
                   menu={editable ? runMenu(run.id, run.status, label) : undefined}
                   icon={<RunStatusDot status={run.status} cancelling={run.cancelling} />}

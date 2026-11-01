@@ -31,7 +31,7 @@ export function RunChip({ runId, name }: { runId: string; name: string }) {
       label={label}
       duration={duration}
       title={runId}
-      to={projectId ? tabHref(projectId, { kind: "run", runId }) : undefined}
+      to={projectId ? tabHref({ kind: "run", runId, projectId }) : undefined}
     />
   )
 }

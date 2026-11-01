@@ -12,7 +12,7 @@ import { activeEntry, focusedGroup, useTabStore } from "./store"
 /** One per kind (keyed by it), so the kind's name hook set is stable across renders. */
 function TabTitle({ desc, projectId }: { desc: TabDescriptor; projectId: string | undefined }) {
   const { data: project } = useProject(projectId)
-  const tabName = kindOf(desc).useName(desc, projectId ?? "")
+  const tabName = kindOf(desc).useName(desc)
   // An unnamed tab leaves the title to the project rather than announcing that something is loading.
   useDocumentTitle(tabName ? [tabName, project?.name].filter(Boolean).join(" · ") : project?.name)
   return null

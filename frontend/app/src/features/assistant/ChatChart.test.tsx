@@ -112,7 +112,7 @@ describe("ChatChart", () => {
     const user = userEvent.setup()
     const editor: Editor = newReportEditor({ content: "", editable: true })
     const unregister = registerReportEditor("r1", "g1", editor)
-    const entry = { key: "report:r1", desc: { kind: "report" as const, reportId: "r1" }, state: { fields: {}, scratch: {} } }
+    const entry = { key: "report:r1", desc: { kind: "report" as const, reportId: "r1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
     useTabStore.setState({
       activeProjectId: "p1",
       projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" } },

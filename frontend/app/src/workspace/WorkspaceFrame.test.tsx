@@ -25,10 +25,12 @@ import {
   testQueryClient,
   type FetchStub,
 } from "@/test/query-harness"
-import { useMobileView } from "@/stores/mobile-view"
-import { openTab as openTabDoor } from "./open"
+import { openTab as openTabDoor } from "./actions"
+import { DEFAULT_FRAME, type FrameState } from "./frame"
 import { useTabStore } from "./store"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+
+const setFrame = (patch: Partial<FrameState>) =>
+  useTabStore.setState((s) => ({ frame: { ...s.frame, ...patch } }))
 import { WorkspaceFrame, ChatToggle } from "./WorkspaceFrame"
 
 // A store, so a test can flip the breakpoint and re-render the frame.
@@ -50,7 +52,10 @@ const mobileFlag = vi.hoisted(() => {
 
 vi.mock("@/hooks/use-mobile", async () => {
   const { useSyncExternalStore } = await import("react")
-  return { useIsMobile: () => useSyncExternalStore(mobileFlag.subscribe, mobileFlag.get) }
+  return {
+    useIsMobile: () => useSyncExternalStore(mobileFlag.subscribe, mobileFlag.get),
+    isMobileViewport: () => mobileFlag.get(),
+  }
 })
 
 const setMobile = (v: boolean) => act(() => mobileFlag.set(v))
@@ -118,10 +123,8 @@ beforeEach(() => {
   fetchStub.route("/api/v1/reports/", [])
   fetchStub.route("/api/v1/auth/me", ME)
   fetchStub.route("/api/v1/version/", { ...VERSION, agent: "ready" as const })
-  useTabStore.setState({ projects: {}, activeProjectId: null })
+  useTabStore.setState({ projects: {}, activeProjectId: null, frame: { ...DEFAULT_FRAME } })
   useTabStore.getState().setActiveProject("A")
-  useWorkspaceLayout.setState({ sidebar: true, chat: true, sizes: {} })
-  useMobileView.setState({ view: "editor" })
 })
 
 /** A chat with state of its own, standing in for the draft a remount would lose. */
@@ -189,8 +192,8 @@ const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, pat
 const chat = () => screen.queryByTestId("chat-pane")
 /** The chat's DOM node, in the document whether or not it is showing. */
 const draftBox = () => screen.getByLabelText("draft") as HTMLInputElement
-const openTab = () => useTabStore.getState().open({ kind: "network", path: "n1" })
-const openSecondTab = () => openTabDoor({ kind: "network", path: "n2" })
+const openTab = () => useTabStore.getState().open({ kind: "network", path: "n1", projectId: "A" })
+const openSecondTab = () => openTabDoor({ kind: "network", path: "n2", projectId: "A" })
 const closeTab = () => useTabStore.getState().close("g1", "network:n1")
 /** mod+B, with both modifiers set so the assertion holds on either platform. */
 const press = (altKey = false) =>
@@ -257,7 +260,7 @@ describe("WorkspaceFrame", () => {
 
     press(true)
     expect(chat()).toBeInTheDocument()
-    expect(useWorkspaceLayout.getState().chat).toBe(true)
+    expect(useTabStore.getState().frame.chat).toBe(true)
 
     act(() => openTab())
     await within(editorTabStrip()).findByRole("tab")
@@ -270,7 +273,7 @@ describe("WorkspaceFrame", () => {
   })
 
   it("shows the chat with no tab open even when the store has it closed, and hides it once a tab opens", async () => {
-    useWorkspaceLayout.setState({ chat: false })
+    setFrame({ chat: false })
     renderFrame()
 
     expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
@@ -279,11 +282,11 @@ describe("WorkspaceFrame", () => {
     await within(editorTabStrip()).findByRole("tab")
 
     expect(chat()).not.toBeVisible()
-    expect(useWorkspaceLayout.getState().chat).toBe(false)
+    expect(useTabStore.getState().frame.chat).toBe(false)
   })
 
   it("returns to the filling chat once the last tab closes, even with the store's chat closed", async () => {
-    useWorkspaceLayout.setState({ chat: false })
+    setFrame({ chat: false })
     renderFrame()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
@@ -293,7 +296,7 @@ describe("WorkspaceFrame", () => {
     act(() => closeTab())
 
     expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
-    expect(useWorkspaceLayout.getState().chat).toBe(false)
+    expect(useTabStore.getState().frame.chat).toBe(false)
   })
 
   it("gives the chat panel half the frame with no ceiling, and the editor a floor", async () => {
@@ -334,7 +337,7 @@ describe("WorkspaceFrame", () => {
   })
 
   it("discards sizes persisted under the old surface key but keeps the new one", async () => {
-    useWorkspaceLayout.setState({ sizes: { workspace: { sizes: [30, 70] } } })
+    setFrame({ sizes: { workspace: { sizes: [30, 70] } } })
     renderFrame()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
@@ -344,7 +347,7 @@ describe("WorkspaceFrame", () => {
 
   it("carries sizes persisted under the new surface key", async () => {
     const layout = { sizes: [40, 60] }
-    useWorkspaceLayout.setState({ sizes: { "workspace-split": layout } })
+    setFrame({ sizes: { "workspace-split": layout } })
     renderFrame()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
@@ -429,7 +432,7 @@ describe("layout changes keep the chat mounted", () => {
   })
 
   it("keeps a hidden chat in the document, out of sight", async () => {
-    useWorkspaceLayout.setState({ chat: false })
+    setFrame({ chat: false })
     renderFrame()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
@@ -447,11 +450,11 @@ describe("layout changes keep the chat mounted", () => {
 
     const split = { "editor-area": 40, chat: 60 }
     act(() => onLayoutChanged?.(split))
-    expect(useWorkspaceLayout.getState().sizes["workspace-split"]).toEqual(split)
+    expect(useTabStore.getState().frame.sizes["workspace-split"]).toEqual(split)
 
     act(() => onLayoutChanged?.({ "editor-area": 100 }))
     act(() => onLayoutChanged?.({ chat: 100 }))
-    expect(useWorkspaceLayout.getState().sizes["workspace-split"]).toEqual(split)
+    expect(useTabStore.getState().frame.sizes["workspace-split"]).toEqual(split)
   })
 })
 
@@ -473,7 +476,7 @@ describe("ChatToggle", () => {
 
     await userEvent.click(toggle)
     expect(screen.getByTestId("chat-pane")).toBeInTheDocument()
-    expect(useWorkspaceLayout.getState().chat).toBe(true)
+    expect(useTabStore.getState().frame.chat).toBe(true)
   })
 
   it("stays disabled for a project with content while no tab is open", async () => {
@@ -558,7 +561,7 @@ describe("on mobile", () => {
     expect(chat()).not.toBeVisible()
     expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(2)
     expect(selectedTabIndex()).toBe(selectedBefore)
-    expect(useWorkspaceLayout.getState().chat).toBe(true)
+    expect(useTabStore.getState().frame.chat).toBe(true)
   })
 
   it("brings the editor forward when a tab opens while the chat is showing", async () => {
@@ -573,7 +576,7 @@ describe("on mobile", () => {
 
     expect(chat()).not.toBeVisible()
     expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(2)
-    expect(useWorkspaceLayout.getState().chat).toBe(true)
+    expect(useTabStore.getState().frame.chat).toBe(true)
   })
 
   it("lands on the filling chat once the last tab closes", async () => {
@@ -589,7 +592,7 @@ describe("on mobile", () => {
   })
 
   it("never reads or writes the persisted desktop chat preference", async () => {
-    useWorkspaceLayout.setState({ chat: false })
+    setFrame({ chat: false })
     renderFrameWithToggle()
     await screen.findByTestId("chat-pane")
     act(() => openTab())
@@ -599,11 +602,11 @@ describe("on mobile", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /show chat/i }))
     expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
-    expect(useWorkspaceLayout.getState().chat).toBe(false)
+    expect(useTabStore.getState().frame.chat).toBe(false)
 
     await userEvent.click(screen.getByRole("button", { name: /hide chat/i }))
     expect(chat()).not.toBeVisible()
-    expect(useWorkspaceLayout.getState().chat).toBe(false)
+    expect(useTabStore.getState().frame.chat).toBe(false)
   })
 
   it("mod+alt+B swaps the frame and leaves the persisted preference alone", async () => {
@@ -617,6 +620,6 @@ describe("on mobile", () => {
 
     press(true)
     expect(chat()).not.toBeVisible()
-    expect(useWorkspaceLayout.getState().chat).toBe(true)
+    expect(useTabStore.getState().frame.chat).toBe(true)
   })
 })

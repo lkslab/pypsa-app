@@ -46,7 +46,7 @@ function Harness() {
 }
 
 const setup = (fields: TabEntry["state"]["fields"] = {}) => {
-  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: NETWORK_ID }, state: { fields, scratch: {} } }
+  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: NETWORK_ID, projectId: "p1" }, state: { fields, scratch: {} } }
   useTabStore.setState({
     activeProjectId: "p1",
     projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
@@ -116,23 +116,25 @@ describe("view.map and view.tables commands", () => {
   const mapCmd = commands.find((c) => c.id === "view.map")!
   const tablesCmd = commands.find((c) => c.id === "view.tables")!
   const navigate = () => {}
+  const toggleSidebar = () => {}
+  const selectSession = () => {}
 
   it("are hidden with no focused network", () => {
-    expect(mapCmd.enabled?.({ navigate })).toBe(false)
-    expect(tablesCmd.enabled?.({ navigate })).toBe(false)
+    expect(mapCmd.enabled?.({ navigate, toggleSidebar, selectSession })).toBe(false)
+    expect(tablesCmd.enabled?.({ navigate, toggleSidebar, selectSession })).toBe(false)
   })
 
   it("are offered once a network tab is focused", () => {
-    expect(mapCmd.enabled?.({ networkPath: NETWORK_ID, navigate })).toBe(true)
-    expect(tablesCmd.enabled?.({ networkPath: NETWORK_ID, navigate })).toBe(true)
+    expect(mapCmd.enabled?.({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession })).toBe(true)
+    expect(tablesCmd.enabled?.({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession })).toBe(true)
   })
 
   it("write their section into the focused tab", () => {
     setup()
-    tablesCmd.run({ networkPath: NETWORK_ID, navigate })
+    tablesCmd.run({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession })
     expect(entryOf()?.state.fields.section).toBe("tables")
 
-    mapCmd.run({ networkPath: NETWORK_ID, navigate })
+    mapCmd.run({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession })
     // "map" is the network default, so the field is cleared rather than stored.
     expect(entryOf()?.state.fields.section).toBeUndefined()
   })

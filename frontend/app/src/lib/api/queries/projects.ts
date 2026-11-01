@@ -6,13 +6,12 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
 import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
-import { closeDeletedTab, removeProjectTabs } from "@/workspace"
 import {
   api,
+  isNotFound,
   unwrap,
   unwrapVoid,
   type MemberLookupResponse,
-  type ProjectContentsResponse,
   type ProjectCreate,
   type ProjectListResponse,
   type ProjectMemberListResponse,
@@ -89,6 +88,7 @@ export function useProject(id: string | undefined) {
       unwrap(await api.GET("/api/v1/projects/{project_id}", { params: { path: { project_id: id! } } })),
     enabled: !!id,
     staleTime: 60_000,
+    retry: (count, error) => !isNotFound(error) && count < 1,
   })
 }
 
@@ -243,9 +243,7 @@ export function useUpdateProject(id: string) {
 
 /**
  * Delete a project and everything in it. Every member list loses rows, so all of
- * them are invalidated rather than the project list alone, and the tabs pointing
- * at what is gone are closed. The contents the delete dialog already read say
- * which ones those are.
+ * them are invalidated rather than the project list alone.
  */
 export function useDeleteProject() {
   const qc = useQueryClient()
@@ -255,10 +253,6 @@ export function useDeleteProject() {
     onSuccess: (data, id) => {
       // The server knows whether this was a delete or an unregister, so the message comes from it.
       toast.success(data.message)
-      const contents = qc.getQueryData<ProjectContentsResponse>(keys.projectContents(id))
-      for (const r of contents?.reports ?? []) closeDeletedTab({ kind: "report", reportId: r.id })
-      // The workspace itself is gone, blob and all.
-      removeProjectTabs(id)
       qc.removeQueries({ queryKey: keys.project(id) })
       qc.removeQueries({ queryKey: keys.projectNetworks(id) })
       qc.removeQueries({ queryKey: keys.projectNetworkData(id) })

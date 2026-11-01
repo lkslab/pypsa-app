@@ -10,11 +10,13 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { AppShell } from "@/components/shell/AppShell"
 import { NotFound } from "@/components/NotFound"
 import { CommandPalette } from "@/components/palette/CommandPalette"
+import { useSidebarState } from "@/components/shell/sidebar-state"
 import { isSettingsSectionId } from "@/lib/settings-sections"
 import { useAuth } from "@/stores/auth"
 import { AuthProvider } from "@/stores/auth-provider"
 import { openSettings } from "@/stores/dialogs"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
+import { useActiveSessions } from "@/features/assistant"
 import { LoginPage, RegisterPage, SetupPage } from "@/features/auth"
 import { useProjects } from "@/lib/api/queries"
 import { queryClient } from "@/lib/api/query-client"
@@ -52,6 +54,9 @@ function Unreachable() {
 function RootLayout() {
   const { mode, setupRequired } = useAuth()
   const { pathname, search } = useLocation()
+  const toggleSidebar = useSidebarState((s) => s.toggleSidebar)
+  const setActiveSession = useActiveSessions((s) => s.setActiveSession)
+  const host = { toggleSidebar, selectSession: setActiveSession }
 
   if (mode === "loading") return <Spinner />
   if (mode === "error") return <Unreachable />
@@ -64,7 +69,7 @@ function RootLayout() {
   return (
     <>
       <AppShell />
-      <CommandPalette />
+      <CommandPalette host={host} />
     </>
   )
 }

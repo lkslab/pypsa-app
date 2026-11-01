@@ -122,9 +122,6 @@ const DEBT: DebtLine[] = [
     to: "stores/report-drafts",
     unit: "#307",
   },
-  { from: "lib/open", to: "workspace", unit: "#453" },
-  { from: "lib/api/queries", to: "workspace", unit: "#453" },
-  { from: "stores/workspace-layout", to: "workspace", unit: "#453" },
 ];
 
 const STORES_ALLOWED = [
@@ -140,8 +137,6 @@ const STORES_DEBT: Record<string, string> = {
   "chat-drafts": "#306",
   "first-chat-handoff": "#306",
   "report-drafts": "#307",
-  "workspace-layout": "#453",
-  "mobile-view": "#453",
 };
 
 function debtLine(e: Edge): DebtLine | undefined {
@@ -163,6 +158,7 @@ describe("layerOf", () => {
     ["hooks/use-x.ts", 0],
     ["components/ui/button.tsx", 1],
     ["components/NotFound", 1],
+    ["components/use-list-state.ts", 1],
     ["components/data-table/x.tsx", 1],
     ["components/chart/x.tsx", 1],
     ["stores/theme", 2],

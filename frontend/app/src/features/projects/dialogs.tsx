@@ -36,6 +36,7 @@ import {
 } from "@/lib/api/queries"
 import { canOwn } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
+import { removeProject } from "@/workspace"
 import { MembersPanel } from "./MembersPanel"
 
 interface DialogProps {
@@ -328,7 +329,10 @@ export function DeleteProjectDialog({
       onConfirm={() =>
         remove
           .mutateAsync(projectId)
-          .then(() => onOpenChange(false))
+          .then(() => {
+            removeProject(projectId)
+            onOpenChange(false)
+          })
           .catch(() => {})
       }
       onOpenChange={onOpenChange}

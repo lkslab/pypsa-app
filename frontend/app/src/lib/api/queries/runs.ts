@@ -5,9 +5,8 @@
 import { useEffect, useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { api, ApiError, unwrap, type RunListResponse, type RunStatus } from "../client"
+import { api, isNotFound, unwrap, type RunListResponse, type RunStatus } from "../client"
 import { invalidateRunLists, keys } from "./keys"
-import { closeDeletedTab } from "@/workspace"
 import { projectFilterQ } from "./projects"
 import { showApiError } from "./shared"
 
@@ -61,7 +60,7 @@ export function useRun(id: string | undefined) {
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/runs/{run_id}", { params: { path: { run_id: id! } } })),
     enabled: !!id,
-    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+    retry: (count, error) => !isNotFound(error) && count < 1,
     refetchInterval: (query) => (query.state.data && NON_TERMINAL.has(query.state.data.status) ? 5000 : false),
   })
 }
@@ -136,7 +135,7 @@ export function useRunConfig(id: string | undefined) {
       ),
     enabled: !!id,
     staleTime: Infinity,
-    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+    retry: (count, error) => !isNotFound(error) && count < 1,
   })
 }
 
@@ -157,7 +156,7 @@ export function useRunConfigDeviations(id: string | undefined) {
       ),
     enabled: !!id,
     staleTime: Infinity,
-    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+    retry: (count, error) => !isNotFound(error) && count < 1,
   })
 }
 
@@ -185,7 +184,6 @@ export function useDeleteRun() {
         : unwrap(await api.DELETE("/api/v1/runs/{run_id}", { params: { path: { run_id: id } } })),
     onSuccess: (_data, { id }) => {
       toast.success("Run deleted")
-      closeDeletedTab({ kind: "run", runId: id })
       invalidateRunLists(qc)
       // Another view watching this id must not keep showing the deleted run.
       // react-query keeps stale data on a failed refetch, so an invalidate

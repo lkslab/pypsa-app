@@ -7,7 +7,7 @@ import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
 import { humanize } from "@/lib/format"
 import { showDialog } from "@/stores/dialogs"
-import { useListState, useOffsetGuard } from "@/lib/use-list-state"
+import { useListState, useOffsetGuard } from "@/components/use-list-state"
 import type { RunSummary } from "@/lib/api/client"
 import { useAdminRuns } from "@/lib/api/queries"
 import { RunStatusBadge } from "@/components/run-status"
@@ -81,11 +81,11 @@ export function RunsTab() {
         sortDir={sortDir}
         onSort={toggleSort}
         rowKey={(r) => r.id}
-        onRowClick={(r) => navigate(tabHref(r.project_id, { kind: "run", runId: r.id }))}
+        onRowClick={(r) => navigate(tabHref({ kind: "run", runId: r.id, projectId: r.project_id }))}
         renderPrimaryCell={(r) => (
           <button
             className="max-w-72 truncate font-medium hover:underline"
-            onClick={() => navigate(tabHref(r.project_id, { kind: "run", runId: r.id }))}
+            onClick={() => navigate(tabHref({ kind: "run", runId: r.id, projectId: r.project_id }))}
           >
             {r.workflow}
           </button>

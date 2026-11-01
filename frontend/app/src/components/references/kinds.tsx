@@ -23,7 +23,7 @@ export function isRefKind(s: string): s is RefKind {
 }
 
 /** Where a resolved reference opens, a workspace tab in the active project. */
-export type RefTarget = { kind: "tab"; descriptor(id: string): TabDescriptor }
+export type RefTarget = { kind: "tab"; descriptor(id: string, projectId: string): TabDescriptor }
 
 /** What a chip reads off an entity lookup: the entity once found, and whether the lookup is still out. */
 export type RefQuery<T> = Pick<UseQueryResult<T>, "data" | "isPending">
@@ -51,7 +51,7 @@ const run: RefKindSpec<RunResponse> = {
   projectId: (r) => r.project_id,
   label: (r) => r.configfile ?? runLabel(undefined, r.workflow),
   Icon: (r) => (r ? <RunStatusDot status={r.status} cancelling={r.cancelling} className="size-3" /> : <TAB_KINDS.run.Icon className="size-3" />),
-  target: { kind: "tab", descriptor: (id) => ({ kind: "run", runId: id }) },
+  target: { kind: "tab", descriptor: (id, projectId) => ({ kind: "run", runId: id, projectId }) },
   Card: RunCard,
 }
 
@@ -79,7 +79,7 @@ const network: RefKindSpec<NetworkRefEntity> = {
   projectId: (n) => n.projectId,
   label: (n) => n.name,
   Icon: () => <TAB_KINDS.network.Icon className="size-3.5" />,
-  target: { kind: "tab", descriptor: (id) => ({ kind: "network", path: decodeRefId(id) }) },
+  target: { kind: "tab", descriptor: (id, projectId) => ({ kind: "network", path: decodeRefId(id), projectId }) },
   Card: NetworkCard,
 }
 
@@ -89,7 +89,7 @@ const report: RefKindSpec<ReportResponse> = {
   projectId: (r) => r.project_id,
   label: (r) => r.name,
   Icon: () => <TAB_KINDS.report.Icon className="size-3.5" />,
-  target: { kind: "tab", descriptor: (id) => ({ kind: "report", reportId: id }) },
+  target: { kind: "tab", descriptor: (id, projectId) => ({ kind: "report", reportId: id, projectId }) },
   Card: ReportCard,
 }
 

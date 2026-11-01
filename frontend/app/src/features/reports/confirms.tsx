@@ -1,9 +1,7 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { useDeleteReport, useReport } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
-import { clearDirty, isDirtyKey } from "@/workspace"
 import { clearStash } from "@/stores/report-drafts"
-import { groupsOf, useTabStore } from "@/workspace"
 
 type DeleteRequest = Extract<DialogRequest, { kind: "deleteReport" }>
 type DiscardRequest = Extract<DialogRequest, { kind: "discardTab" }>
@@ -33,20 +31,9 @@ export function DeleteReportConfirm({
   )
 }
 
-/** The dirty tabs a close would take with it, resolved from the store at render time. */
-function affectedKeys(request: DiscardRequest): { key: string; reportId?: string }[] {
-  const group = groupsOf(useTabStore.getState()).find((g) => g.id === request.groupId)
-  const entries = (group?.entries ?? []).filter((e) =>
-    request.mode === "close" ? e.key === request.key : e.key !== request.key,
-  )
-  return entries
-    .filter((e) => isDirtyKey(e.key))
-    .map((e) => ({ key: e.key, reportId: e.desc.kind === "report" ? e.desc.reportId : undefined }))
-}
-
 /**
- * The stop between a close and edits that live only in memory. Reached only when
- * something is actually dirty — see stores/close-guard.ts.
+ * The stop between a close and edits that live only in memory. The workspace
+ * raises it only when a tab it would close is dirty.
  */
 export function DiscardEditsConfirm({
   request,
@@ -55,10 +42,10 @@ export function DiscardEditsConfirm({
   request: DiscardRequest
   onOpenChange: (open: boolean) => void
 }) {
-  const affected = affectedKeys(request)
-  const single = request.mode === "close" ? affected[0] : undefined
+  const reportIds = request.tabs.flatMap(({ desc }) => (desc.kind === "report" ? [desc.reportId] : []))
+  const single = request.mode === "close" ? reportIds[0] : undefined
   // The warm cache, not a fetch: the tab being closed was just rendered from it.
-  const { data: report } = useReport(single?.reportId)
+  const { data: report } = useReport(single)
   const name = report?.name?.trim()
 
   const description =
@@ -67,13 +54,8 @@ export function DiscardEditsConfirm({
       : "Some tabs in this group have edits that could not be saved. Closing them discards those edits."
 
   const confirm = () => {
-    for (const { key, reportId } of affected) {
-      if (reportId) clearStash(reportId)
-      clearDirty(key)
-    }
-    const tabs = useTabStore.getState()
-    if (request.mode === "close") tabs.close(request.groupId, request.key)
-    else tabs.closeOthers(request.groupId, request.key)
+    for (const id of reportIds) clearStash(id)
+    request.discard()
     onOpenChange(false)
   }
 

@@ -52,7 +52,7 @@ import { canEdit } from "@/lib/roles"
 import { openSettings, showDialog } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useActiveSessions } from "./sessions"
 
 export default function ProjectAssistantPanel({
   projectId,
@@ -63,8 +63,8 @@ export default function ProjectAssistantPanel({
 }) {
   const { agent, mode, deploymentMode, canConfigureModels } = useAuth()
   const navigate = useNavigate()
-  const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
-  const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
+  const openedId = useActiveSessions((s) => s.activeSessions[projectId])
+  const setActiveSession = useActiveSessions((s) => s.setActiveSession)
   const intentProjectId = useNewChatIntent((s) => s.projectId)
   const clearNewChatIntent = useNewChatIntent((s) => s.clear)
   const firstChatHandoff = useFirstChatHandoff((s) => s.handoff)

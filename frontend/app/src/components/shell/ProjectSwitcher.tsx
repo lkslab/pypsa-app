@@ -11,7 +11,7 @@
  * an escape hatch to the full list and a way to start a new one.
  */
 import { Check, ChevronsUpDown, FolderPlus, Loader2 } from "lucide-react"
-import { matchPath, useLocation, useNavigate } from "react-router"
+import { useNavigate } from "react-router"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useNewProject } from "@/features/projects"
 import { showDialog } from "@/stores/dialogs"
+import { useProjectId } from "@/workspace"
 import { initials, useRecentProjects } from "./recent-projects"
 
 /** The logo/switcher divider, rendered only once the switcher has content beside it. */
@@ -55,9 +56,8 @@ function Tile({ name }: { name?: string }) {
 
 export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
   const navigate = useNavigate()
-  const { pathname } = useLocation()
-  const urlProjectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId ?? ""
-  const { projects: menuProjects, isPending } = useRecentProjects(urlProjectId)
+  const urlProjectId = useProjectId() ?? ""
+  const { projects: menuProjects, isPending } = useRecentProjects()
   const { start, starting } = useNewProject()
 
   const current = menuProjects.find((p) => p.id === urlProjectId)

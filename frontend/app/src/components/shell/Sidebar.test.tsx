@@ -14,7 +14,8 @@ import { testQueryClient } from "@/test/query-harness"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useDialogStore } from "@/stores/dialogs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useTabStore } from "@/workspace"
+import { useSidebarState } from "./sidebar-state"
 import { Sidebar } from "./Sidebar"
 import { shortVersion } from "./version"
 
@@ -74,7 +75,7 @@ beforeEach(() => {
   useActiveRunCount.mockImplementation(() => activeRunCount)
   localStorage.removeItem("pypsa-version-cache")
   useDialogStore.setState({ open: null })
-  useWorkspaceLayout.setState({ sidebar: true, currentProjectId: "", recentProjects: [], foldedCategories: [] })
+  useSidebarState.setState({ sidebar: true, recentProjects: [], foldedCategories: [] })
 })
 
 function Probe() {
@@ -83,6 +84,7 @@ function Probe() {
 }
 
 function renderSidebar(path = "/projects") {
+  useTabStore.setState({ activeProjectId: path.match(/^\/projects\/([^/]+)/)?.[1] ?? null })
   return render(
     <MemoryRouter initialEntries={[path]}>
       <QueryClientProvider client={testQueryClient()}>
@@ -181,10 +183,10 @@ describe("Sidebar toggle", () => {
   })
 
   it("flips the store on mod+B", () => {
-    useWorkspaceLayout.setState({ sidebar: true })
+    useSidebarState.setState({ sidebar: true })
     renderSidebar()
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true }))
-    expect(useWorkspaceLayout.getState().sidebar).toBe(false)
+    expect(useSidebarState.getState().sidebar).toBe(false)
   })
 })
 
@@ -192,9 +194,9 @@ describe("Sidebar edge rail", () => {
   // The rail only reaches the store through a controlled provider, as in AppShell.
   function renderControlled() {
     function Controlled() {
-      const expanded = useWorkspaceLayout((s) => s.sidebar)
+      const expanded = useSidebarState((s) => s.sidebar)
       return (
-        <SidebarProvider open={expanded} onOpenChange={(v) => useWorkspaceLayout.setState({ sidebar: v })}>
+        <SidebarProvider open={expanded} onOpenChange={(v) => useSidebarState.setState({ sidebar: v })}>
           <Sidebar />
         </SidebarProvider>
       )
@@ -209,18 +211,18 @@ describe("Sidebar edge rail", () => {
   }
 
   it("renders the rail and clicking it collapses the sidebar", async () => {
-    useWorkspaceLayout.setState({ sidebar: true })
+    useSidebarState.setState({ sidebar: true })
     renderControlled()
     const rail = screen.getByRole("button", { name: "Sidebar rail" })
     await userEvent.click(rail)
-    expect(useWorkspaceLayout.getState().sidebar).toBe(false)
+    expect(useSidebarState.getState().sidebar).toBe(false)
   })
 
   it("expands a collapsed sidebar on rail click", async () => {
-    useWorkspaceLayout.setState({ sidebar: false })
+    useSidebarState.setState({ sidebar: false })
     renderControlled()
     await userEvent.click(screen.getByRole("button", { name: "Sidebar rail" }))
-    expect(useWorkspaceLayout.getState().sidebar).toBe(true)
+    expect(useSidebarState.getState().sidebar).toBe(true)
   })
 })
 
@@ -284,7 +286,7 @@ describe("Sidebar collapsed rail", () => {
       user: { username: "ada", email: "ada@example.com", avatar_url: null },
     }
     projectRows = [{ id: "A", name: "Alpha", effective_role: "owner" }]
-    useWorkspaceLayout.setState({ sidebar: false, currentProjectId: "A", recentProjects: [] })
+    useSidebarState.setState({ sidebar: false, recentProjects: ["A"] })
     renderSidebar("/projects/A")
 
     const present = (name: string | RegExp) =>
@@ -299,7 +301,7 @@ describe("Sidebar collapsed rail", () => {
   })
 
   it("renders no body content when collapsed off a project", () => {
-    useWorkspaceLayout.setState({ sidebar: false })
+    useSidebarState.setState({ sidebar: false })
     renderSidebar("/settings")
     expect(screen.queryByTitle("All projects")).not.toBeInTheDocument()
   })

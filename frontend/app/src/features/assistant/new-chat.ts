@@ -5,7 +5,7 @@
  * would be lost.
  */
 import { create } from "zustand"
-import { showChat } from "@/stores/workspace-layout"
+import { showChat } from "@/workspace"
 
 interface NewChatIntentStore {
   projectId: string | null

@@ -33,7 +33,7 @@ function fakeKind(component: ComponentType<{ entity: string }>, defaultSection: 
 const NESTING_KIND = fakeKind(NestedSectionBar, "one")
 const MARKER_KIND = fakeKind(Marker, "two")
 
-const entry: TabEntry = { key: "network:e1", desc: { kind: "network", path: "e1" }, state: { fields: {}, scratch: {} } }
+const entry: TabEntry = { key: "network:e1", desc: { kind: "network", path: "e1", projectId: "A" }, state: { fields: {}, scratch: {} } }
 
 describe("TabPage", () => {
   it("throws when a section renders its own SectionBar", () => {
