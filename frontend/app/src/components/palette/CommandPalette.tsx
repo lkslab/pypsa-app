@@ -15,7 +15,7 @@ import { useProjectContents, useProjectNetworks, useProjectRuns, useProjects } f
 import { isMac, isTypingTarget } from "@/lib/keys"
 import { canEdit } from "@/lib/roles"
 import { usePaletteStore } from "@/stores/palette"
-import { useFocusedNetworkPath, useTabStore } from "@/stores/tabs"
+import { useFocusedDescriptor, useTabStore } from "@/workspace"
 import {
   groupedCommands,
   networkCommands,
@@ -28,7 +28,8 @@ import {
 import { searchCommandGroups } from "./search"
 
 function PaletteBody({ onDone }: { onDone: () => void }) {
-  const networkPath = useFocusedNetworkPath()
+  const focused = useFocusedDescriptor()
+  const networkPath = focused?.kind === "network" ? focused.path : undefined
   const navigate = useNavigate()
   const pathname = useLocation().pathname
   const inWorkspace = pathname.startsWith("/projects/")

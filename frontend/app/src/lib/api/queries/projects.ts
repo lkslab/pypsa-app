@@ -6,7 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
 import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
-import { closeDeletedTab, removeProjectTabs } from "@/stores/tabs"
+import { closeDeletedTab, removeProjectTabs } from "@/workspace"
 import {
   api,
   unwrap,

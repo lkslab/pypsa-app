@@ -21,7 +21,7 @@ import {
 } from "lucide-react"
 import { requestNewChat } from "@/features/assistant"
 import { showDialog } from "@/stores/dialogs"
-import { useTabStore } from "@/stores/tabs"
+import { useTabStore } from "@/workspace"
 import { CALLOUT_NAME } from "./doc/callout"
 import { CELL_LANGUAGE } from "./doc/code-block"
 import { ROW_NAME } from "./doc/row-node"

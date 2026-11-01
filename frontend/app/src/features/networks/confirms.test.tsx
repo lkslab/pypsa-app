@@ -8,7 +8,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { groupsOf, useTabStore } from "@/stores/tabs"
+import { groupsOf, useTabStore } from "@/workspace"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { DeleteNetworkConfirm } from "./confirms"
 

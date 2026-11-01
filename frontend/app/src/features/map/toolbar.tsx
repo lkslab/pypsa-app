@@ -4,7 +4,7 @@
  * map section's `Toolbar` row above MapView's canvas.
  */
 import { X } from "lucide-react"
-import { Toolbar } from "@/components/shell/Toolbar"
+import { Toolbar } from "@/workspace"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { MapGeoResponse } from "@/lib/api/client"

@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { MapGeoResponse } from "@/lib/api/client"
-import type { useSetTabState } from "@/stores/tab-context"
+import type { TabContextValue } from "@/workspace"
 import { lassoHits, type LngLat } from "./geometry"
 import type { HoverTarget } from "./hover"
 import type { InspectorTarget } from "./inspector"
@@ -79,7 +79,8 @@ export interface MapSelection {
 export function useMapSelection(args: {
   mapState: MapTabState
   setMapState(patch: Partial<MapTabState>): void
-  setTabState: ReturnType<typeof useSetTabState>
+  setFields: TabContextValue["setFields"]
+  setScratch: TabContextValue["setScratch"]
   geo: MapGeoResponse | undefined
   // MapView writes `layers.glyphs` here after useMapLayers runs (after this
   // hook), and onMapClick reads `.current` at click time, avoiding a
@@ -87,7 +88,7 @@ export function useMapSelection(args: {
   glyphsRef: React.RefObject<BusGlyph[]>
   map: Pick<Maplibre, "mapRef" | "containerRef">
 }): MapSelection {
-  const { mapState, setMapState, setTabState, geo, glyphsRef, map } = args
+  const { mapState, setMapState, setFields, setScratch, geo, glyphsRef, map } = args
 
   const selection: Selection = useMemo(() => new Set(mapState.selection), [mapState.selection])
   const hidden = useMemo(() => new Set(mapState.hidden), [mapState.hidden])
@@ -289,9 +290,11 @@ export function useMapSelection(args: {
   )
 
   const onShowInTables = useCallback(
-    (component: string, row: string) =>
-      setTabState({ section: "tables", component, row, [`tables:${component}`]: { search: row, offset: 0 } }),
-    [setTabState],
+    (component: string, row: string) => {
+      setFields({ section: "tables", component, row })
+      setScratch("tables", { [component]: { search: row, offset: 0 } })
+    },
+    [setFields, setScratch],
   )
 
   return {

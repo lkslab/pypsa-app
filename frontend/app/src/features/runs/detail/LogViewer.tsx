@@ -4,10 +4,10 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { Toolbar } from "@/components/shell/Toolbar"
+import { Toolbar } from "@/workspace"
 import { useEventSource } from "@/lib/api/sse"
 import { copyToClipboard } from "@/lib/clipboard"
-import { useSectionState } from "@/stores/tab-context"
+import { useScratch } from "@/workspace"
 import { STREAM_LABEL } from "./log-stream-label"
 
 /** Mounted only while the logs tab is showing, so the stream opens with it. */
@@ -16,7 +16,7 @@ export function LogViewer({ runId, cancelling = false }: { runId: string; cancel
   // Autoscroll resets to on every time the section mounts, unlike query and
   // wrap, which persist in the tab so a viewer's filter survives a section switch.
   const [autoscroll, setAutoscroll] = useState(true)
-  const [{ query, wrap }, setLogsState] = useSectionState("logs", { query: "", wrap: true })
+  const [{ query, wrap }, setLogsState] = useScratch("logs", { query: "", wrap: true })
   const setQuery = (v: string) => setLogsState({ query: v })
   const setWrap = (v: boolean) => setLogsState({ wrap: v })
   const scrollRef = useRef<HTMLDivElement>(null)

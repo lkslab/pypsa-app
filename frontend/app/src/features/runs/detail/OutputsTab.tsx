@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { WorkdirTree } from "@/features/projects"
 import { useProjectNetworks } from "@/lib/api/queries"
-import { projectPath } from "@/lib/open"
+import { tabHref } from "@/workspace"
 
 export function OutputsTab({
   projectId,
@@ -31,7 +31,7 @@ export function OutputsTab({
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    render={<Link to={projectPath(projectId, { kind: "network", path: n.path })} />}
+                    render={<Link to={tabHref(projectId, { kind: "network", path: n.path })} />}
                   >
                     <ExternalLink className="size-3.5" />
                     Open

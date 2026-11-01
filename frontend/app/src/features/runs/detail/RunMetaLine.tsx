@@ -6,8 +6,7 @@ import { isTerminalRun } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
 import { ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
-import { showChat } from "@/stores/mobile-view"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { showChat, useWorkspaceLayout } from "@/stores/workspace-layout"
 import { DurationChip } from "./chips"
 
 /**

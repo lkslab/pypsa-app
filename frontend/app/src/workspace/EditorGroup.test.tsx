@@ -1,0 +1,121 @@
+/**
+ * The group's own wiring: the tab context menu reaches the store (Close through
+ * the close guard) and a pointer press anywhere inside focuses the group.
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { MemoryRouter } from "react-router"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { stubFetch, testQueryClient } from "@/test/query-harness"
+import { useDialogStore } from "@/stores/dialogs"
+import { EditorGroup } from "./EditorGroup"
+import { markDirty, useDirtyStore } from "./dirty"
+import { groupsOf, useTabStore } from "./store"
+import type { TabEntry } from "./types"
+
+vi.mock("@/features/networks/NetworkTab", () => ({ default: () => <p>network pane</p> }))
+vi.mock("@/features/reports/ReportTab", () => ({ default: () => <p>report pane</p> }))
+vi.mock("@/features/runs/RunPage", () => ({ default: () => <p>run pane</p> }))
+
+const entry = (reportId: string): TabEntry => ({
+  key: `report:${reportId}`,
+  desc: { kind: "report", reportId },
+  state: { fields: {}, scratch: {} },
+})
+const [R1, R2, R3] = [entry("r1"), entry("r2"), entry("r3")]
+
+const seed = (groups: { id: string; entries: TabEntry[]; activeKey: string | null }[], focusedGroupId = "g1") =>
+  useTabStore.setState({ projects: { A: { groups, focusedGroupId } }, activeProjectId: "A" })
+
+const groups = () => groupsOf(useTabStore.getState())
+const keysOf = (id: string) => groups().find((g) => g.id === id)?.entries.map((e) => e.key)
+
+function renderGroup() {
+  const group = groups().find((g) => g.id === "g1")!
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={testQueryClient()}>
+        <EditorGroup group={group} />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+}
+
+async function pick(tabIndex: number, item: string) {
+  fireEvent.contextMenu(screen.getAllByRole("tab")[tabIndex]!)
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }))
+}
+
+beforeEach(() => {
+  stubFetch()
+  useTabStore.setState(useTabStore.getInitialState())
+  useDirtyStore.setState({ keys: {} })
+  useDialogStore.setState({ open: null })
+})
+
+describe("EditorGroup", () => {
+  it("renders the active tab's pane from its kind", async () => {
+    seed([{ id: "g1", entries: [R1], activeKey: R1.key }])
+    renderGroup()
+    expect(await screen.findByText("report pane")).toBeTruthy()
+  })
+
+  it("Close closes a clean tab", async () => {
+    seed([{ id: "g1", entries: [R1, R2], activeKey: R1.key }])
+    renderGroup()
+    await pick(1, "Close")
+    await waitFor(() => expect(keysOf("g1")).toEqual([R1.key]))
+  })
+
+  it("Close on a dirty tab raises the discard dialog and keeps the tab", async () => {
+    seed([{ id: "g1", entries: [R1, R2], activeKey: R1.key }])
+    markDirty(R2.key)
+    renderGroup()
+    await pick(1, "Close")
+    await waitFor(() =>
+      expect(useDialogStore.getState().open).toMatchObject({ kind: "discardTab", groupId: "g1", key: R2.key, mode: "close" }),
+    )
+    expect(keysOf("g1")).toEqual([R1.key, R2.key])
+  })
+
+  it("Close Others keeps only the chosen tab", async () => {
+    seed([{ id: "g1", entries: [R1, R2, R3], activeKey: R1.key }])
+    renderGroup()
+    await pick(1, "Close Others")
+    await waitFor(() => expect(keysOf("g1")).toEqual([R2.key]))
+  })
+
+  it("Split Right clones the tab into a new group", async () => {
+    seed([{ id: "g1", entries: [R1, R2], activeKey: R1.key }])
+    renderGroup()
+    await pick(1, "Split Right")
+    await waitFor(() => expect(groups()).toHaveLength(2))
+    expect(keysOf("g1")).toEqual([R1.key, R2.key])
+    expect(groups()[1]!.entries.map((e) => e.key)).toEqual([R2.key])
+  })
+
+  it("Move to Other Group sends the tab to the other group", async () => {
+    seed([
+      { id: "g1", entries: [R1, R2], activeKey: R1.key },
+      { id: "g2", entries: [R3], activeKey: R3.key },
+    ])
+    renderGroup()
+    await pick(1, "Move to Other Group")
+    await waitFor(() => expect(keysOf("g2")).toContain(R2.key))
+    expect(keysOf("g1")).toEqual([R1.key])
+  })
+
+  it("focuses the group on a pointerdown inside it", async () => {
+    seed(
+      [
+        { id: "g1", entries: [R1], activeKey: R1.key },
+        { id: "g2", entries: [R3], activeKey: R3.key },
+      ],
+      "g2",
+    )
+    renderGroup()
+    expect(useTabStore.getState().projects.A.focusedGroupId).toBe("g2")
+    fireEvent.pointerDown(await screen.findByText("report pane"))
+    expect(useTabStore.getState().projects.A.focusedGroupId).toBe("g1")
+  })
+})

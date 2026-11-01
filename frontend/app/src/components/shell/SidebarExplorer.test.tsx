@@ -11,11 +11,11 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
 import { queryClient } from "@/lib/api/query-client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
-import { groupsOf, useTabStore } from "@/stores/tabs"
+import { groupsOf, useTabStore } from "@/workspace"
+import { ProjectUrlSync } from "@/workspace/WorkspaceShell"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { EMPTY_CONTENTS, LIST_META, NETWORK_ENTRY, RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { SidebarExplorer } from "./SidebarExplorer"
@@ -377,8 +377,8 @@ describe("SidebarExplorer rows", () => {
       projects: {
         A: {
           groups: [
-            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: {} }], activeKey: "network:n1" },
-            { id: "g2", entries: [{ key: "network:n2", desc: { kind: "network", path: "n2" }, state: {} }], activeKey: "network:n2" },
+            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n1" },
+            { id: "g2", entries: [{ key: "network:n2", desc: { kind: "network", path: "n2" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n2" },
           ],
           focusedGroupId: "g2",
         },
@@ -709,7 +709,7 @@ describe("SidebarExplorer links", () => {
       useTabStore.setState({
         projects: {
           A: {
-            groups: [{ id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: {} }], activeKey: "network:n1" }],
+            groups: [{ id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n1" }],
             focusedGroupId: "g1",
           },
         },
@@ -886,7 +886,7 @@ describe("SidebarExplorer links", () => {
       projects: {
         A: {
           groups: [
-            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: {} }], activeKey: "network:n1" },
+            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n1" },
             { id: "g2", entries: [], activeKey: null },
           ],
           focusedGroupId: "g2",

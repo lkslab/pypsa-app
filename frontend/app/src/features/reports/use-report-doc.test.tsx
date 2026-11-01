@@ -8,7 +8,7 @@
  */
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useDirtyStore } from "@/stores/dirty"
+import { useDirtyStore } from "@/workspace"
 import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { ReportResponse } from "@/lib/api/client"

@@ -23,7 +23,7 @@ import { AppRoutes } from "./App"
 import "@/test/jsdom-shims"
 
 // A page that breaks while rendering.
-vi.mock("@/features/workspace/WorkspaceShell", () => ({
+vi.mock("@/workspace/WorkspaceShell", () => ({
   default: function BrokenWorkspaceShell(): never {
     throw new Error("workspace render boom")
   },

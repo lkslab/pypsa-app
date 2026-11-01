@@ -11,11 +11,10 @@
  *     this exists.
  * Anything else that talks to the backend belongs under this directory.
  *
- * This directory and ../../open.ts import from stores/, the only
- * places under lib/ that do. This is deliberate, because a write's
- * consequences reach past the cache, so deleting a network closes the tab
- * pointing at it and a background task reports its progress. The rest of
- * lib/ is a leaf.
+ * This directory and ../../open.ts reach up into @/workspace, and reports.ts
+ * into stores/report-drafts (listed debt in src/test/layers.test.ts). This is
+ * deliberate, because a write's consequences reach past the cache, so deleting
+ * a network closes the tab pointing at it. The rest of lib/ is a leaf.
  *
  * One file per domain (auth, networks, projects, reports, runs, admin, agent,
  * feedback, settings, charts), keys.ts for the cache-key factories every hook and mutation draws

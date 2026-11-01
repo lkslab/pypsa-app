@@ -1,6 +1,6 @@
 /**
  * Which dialog each request kind opens — the third shell -> feature seam, beside
- * editor-content.ts for tabs and tools/registry.tsx for tools. List pages, dock
+ * workspace/kinds.ts for tabs and tools/registry.tsx for tools. List pages, dock
  * tools, the palette and the admin page all raise the same request through
  * stores/dialogs.ts and get the same wording and effects.
  *

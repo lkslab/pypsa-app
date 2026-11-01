@@ -17,7 +17,7 @@ import { errorMessage } from "@/lib/api/client"
 import { useMapGeo, useMapSources, useVersion } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/stores/theme"
-import { useSetTabState, useTabField, useTabState } from "@/stores/tab-context"
+import { useScratch, useTabEntry, useTabField } from "@/workspace"
 import { branchKeys, type BranchKey } from "./layers"
 import { MapHoverCard } from "./hover"
 import { MapInspector } from "./inspector"
@@ -37,9 +37,9 @@ import { useMapTables } from "./use-map-tables"
 import { useMapTime } from "./use-map-time"
 
 export default function MapView({ projectId, path }: { projectId: string; path: string }) {
-  const [carrier, setCarrier] = useTabField("carrier", "")
+  const [carrier, setCarrier] = useTabField("carrier")
   // Shape matches MapTabState (declared once in use-map-selection.ts).
-  const [mapState, setMapState] = useTabState("map", {
+  const [mapState, setMapState] = useScratch("map", {
     selection: [] as string[],
     mode: "pan" as MapMode,
     hidden: [] as BranchKey[],
@@ -50,7 +50,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
     hiddenCarriers: [] as string[],
     geometry: false,
   })
-  const setTabState = useSetTabState()
+  const { setFields, setScratch } = useTabEntry()
   const { data: version } = useVersion()
   const { data: geo, isLoading, error } = useMapGeo(projectId, path, carrier)
   const { data: sources, error: sourcesError } = useMapSources(projectId, path, carrier)
@@ -105,7 +105,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
   // onMapClick (inside useMapSelection) resolves a pick off this shared ref,
   // written below but current by click time.
   const glyphsRef = useRef<BusGlyph[]>([])
-  const selection = useMapSelection({ mapState, setMapState, setTabState, geo, glyphsRef, map })
+  const selection = useMapSelection({ mapState, setMapState, setFields, setScratch, geo, glyphsRef, map })
 
   const layers = useMapLayers({
     geo,

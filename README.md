@@ -137,11 +137,13 @@ Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because 
 **Layout** (paths below relative to `frontend/app/`):
 
 - `src/features/<domain>/` — one directory per domain (networks, projects, runs, reports,
-  workspace, tables, assistant, admin, auth, settings, tasks, changes, map, …). Each exposes a
+  tables, assistant, admin, auth, settings, tasks, changes, map, …). Each exposes a
   curated `index.ts` barrel: named re-exports only, no `export *`. A module reached only through
-  a dynamic `import()` (dialogs/confirms opened from `AppDialogs.tsx`, `WorkspaceShell`, lazy tab
-  panels) stays off the barrel — re-exporting it statically would pull it into the main bundle
-  and undo the code split. `features/tables` renders a network tab's component tables. `features/map`
+  a dynamic `import()` (dialogs/confirms opened from `AppDialogs.tsx`, lazy tab panels) stays off
+  the barrel, and a feature reached only that way may have none —
+  re-exporting it statically would pull it into the main bundle and undo the code split.
+  Each tab kind is one `features/<kind>/kind.ts` (networks, runs, reports); `features/map/fields.ts`
+  declares the 12 lens fields with defaults and history mode. `features/tables` renders a network tab's component tables. `features/map`
   renders a network tab's map lens over four endpoints under `GET /projects/{id}/networks/map`: the
   bare path for geometry, `map/snapshots` for the snapshot axis, `map/sources` for the catalog of
   statistics and attributes the record can show, and `map/values` for one source's values per bus
@@ -151,18 +153,23 @@ Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because 
   adoption and stash-and-recover on a failed save (`use-report-doc.ts`); new reports start from the
   sidebar Reports heading's plus button or the project overview's "New report" action, and the
   slash menu's Chart item inserts a chart definition into the document.
-- `src/components/` — cross-feature UI. `shell/` is the app chrome (`AppShell`, tab strip, URL
-  sync, `AppDialogs.tsx` as the dialog host, see below); `ui/` is shadcn primitives;
+- `src/workspace/` — the one tabbed surface: the engine behind `/projects/:projectId/*`. `kinds.ts`
+  is the one table of tab kinds, `store.ts` the tab store, `codec.ts` the URL codec (`tabHref`,
+  `resolveLocation`), `open.ts` the programmatic `openTab`, `UrlSync.tsx` the only writer of the
+  router from the store; `EditorArea`, `EditorGroup`, `TabStrip`, `TabPage`, `SectionBar`,
+  `Toolbar`, `WorkspaceShell` and `WorkspaceFrame` render it. One barrel, `index.ts`.
+- `src/components/` — cross-feature UI. `shell/` is the app chrome only (`AppShell`, sidebar,
+  breadcrumb bar, project switcher, explorer links, `AppDialogs.tsx` as the dialog host, see below); `ui/` is shadcn primitives;
   `components/run-status` (`RunStatusBadge`/`RunStatusDot`/`RunProgress`) with `lib/run-status`
   (`RUN_STATUS_LABEL`) is the one place run state is worded and coloured.
-- `src/stores/` — zustand client state: tabs, dialogs, auth, theme, workspace layout, file
-  chooser, and more. `stores/auth.ts` (session state, session bootstrap) and
+- `src/stores/` — zustand client state: dialogs, auth, theme, workspace layout, file
+  chooser, and more (the tab store is `workspace/store.ts`). `stores/auth.ts` (session state, session bootstrap) and
   `stores/auth-provider.tsx` (the `AuthProvider` component) live here rather than under
-  `features/auth/` because shell chrome reads session state the same way it reads tabs and panels.
+  `features/auth/` because shell chrome reads session state the same way it reads panels.
 - `src/lib/` — leaf utilities; nothing under `lib/` imports from `features/`, and only
-  `lib/api/queries/` and `lib/open.ts` import from `stores/` — deliberately,
-  since a write's consequences reach past the cache (deleting a network closes the tab pointing at
-  it; a background task reports its own progress).
+  `lib/api/queries/` and `lib/open.ts` reach up into `workspace/`, and `lib/api/queries/reports.ts`
+  into `stores/report-drafts` (listed debt in `src/test/layers.test.ts`) — deliberately, since a
+  write's consequences reach past the cache (deleting a network closes the tab pointing at it).
   - `lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary; `queries/` is the cached
     reads/writes — one file per domain plus `keys.ts` for cache-key factories — re-exported
     through the `queries/index.ts` barrel, which is what everything outside `lib/api/` imports
@@ -176,11 +183,23 @@ Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because 
     into, whether one already exists for it); shared by six features plus the shell and the
     command palette, so it sits under `lib/`, not a single feature.
 
-**Import rules:** cross-feature imports, and `components/shell/` importing from a feature, go
-through the feature's barrel (`@/features/<domain>`); imports within the same feature are
-relative, not through the barrel; dynamic `import()` — the shell's lazy dialogs, `App.tsx`'s lazy
-routes, `editor-content.ts`'s lazy tab panels, `WorkspaceShell`/`features/networks/sections.tsx`'s
-lazy sub-views — always keeps deep paths so code splitting stays intact.
+**Import rules:** `src/test/layers.test.ts` holds the layer order and fails on a violation.
+Imports go downward only: `lib`/`hooks` < `components` root, `ui`, `data-table`, `chart` <
+`stores` < `workspace` < `components/references`, `components/palette` < `features` <
+`components/shell` < `App`/`main`. Type-only imports are not edges. The one permanent upward
+edge is the registry: `workspace/kinds.ts` imports each `features/<kind>/kind.ts` deep, and a
+`kind.ts` imports `@/workspace` as types only and lazy-loads its renderers. Listed debt, by unit:
+#304 (`lib/registry/carriers` and `components/ui/sonner` read `stores/theme`), #306 (stores
+`chat-drafts`, `first-chat-handoff`), #307 (`lib/api/queries/reports` reads `stores/report-drafts`,
+a store that belongs to reports), #453 (`lib/open`, `lib/api/queries` and `stores/workspace-layout`
+import `workspace`; `mobile-view` stays in `stores/`). `stores/` holds only `auth`,
+`auth-provider`, `theme`, `dialogs`, `palette`, `breadcrumb`, `file-chooser` plus that debt.
+Cross-feature imports, and `components/shell/` importing from a feature, go through the feature's
+barrel (`@/features/<domain>`); imports within a feature are relative. Deep feature paths appear in
+four files only: `App.tsx` (lazy routes and `WorkspaceShell`, which takes the chat panel as a render
+prop so the engine imports no feature), `components/shell/AppDialogs.tsx` (lazy dialogs),
+`workspace/kinds.ts` (the static registry edge above) and `features/networks/sections.tsx` (lazy
+sub-views); the dynamic ones keep deep paths so code splitting stays intact.
 
 **Dialog host:** `components/shell/AppDialogs.tsx` + `stores/dialogs.ts` is the one dialog seam.
 A `DialogRequest` (a discriminated union tagged by `kind`, carrying whatever the dialog needs — an
@@ -189,12 +208,14 @@ palette and the admin page all raise the same request and get the same dialog, w
 effects. `AppDialogs.tsx` lazy-loads each dialog/confirm by kind, and is the one place
 `components/shell/` is allowed to import from `features/`.
 
-**Persisted stores:** zustand `persist`, four keys — `pypsa-workspace-layout` (recent projects,
-expanded workdir directories), `pypsa-file-chooser` (last directory used), `pypsa-editor-tabs`
-(open tabs per project), `pypsa-theme`. Raw `lib/storage.ts` keys: `pypsa-dev-banner-dismissed`,
-`pypsa-version-cache`, and `pypsa-cols-*` (one per table, suffixed by the caller's own storage
-key). These keys never change: there is no migration path for a browser's `localStorage`, so a
-rename just loses whatever a returning user had stored under the old name.
+**Persisted stores:** zustand `persist`, four keys — `pypsa-workspace` (open tabs and groups per
+project, `workspace/store.ts`), `pypsa-workspace-layout` (recent projects, expanded workdir
+directories, column widths), `pypsa-file-chooser` (last directory used), `pypsa-theme`. Raw
+`lib/storage.ts` keys: `pypsa-dev-banner-dismissed`, `pypsa-version-cache`, and `pypsa-cols-*`
+(one per table, suffixed by the caller's own storage key). There are no versions and no
+migrations: a stored blob is parsed and what does not validate is dropped (`workspace/persistence.ts`),
+and a rename just loses what a returning user had. Alpha users lose their open tabs and layout
+once; the old `pypsa-editor-tabs` key is no longer read.
 
 **Error surfacing:** mutations declare their own success toast and `onError: showApiError`
 (`lib/api/queries/shared.ts`); a component calling a query hook never catches an `ApiError` or
@@ -202,12 +223,12 @@ picks an invalidation key itself.
 
 **Lint gate:** `npm run lint` runs `oxlint --deny-warnings` — zero warnings tolerated.
 `.oxlintrc.json`'s `no-restricted-imports` rule bans `@/features/*/**` (its message points at the
-barrel); overrides exempt test files and the handful of files that legitimately
-lazy-load deep feature paths for code-splitting.
+barrel); overrides exempt test files and the four files that legitimately
+import deep feature paths (listed above).
 
 **Fast Refresh:** component files export only components; constants/hooks/helpers live in
-sibling `.ts` files (e.g. `ui/*-variants.ts`, `reports/use-report-doc.ts`, `stores/tab-context.ts`
-vs `tab-providers.tsx`).
+sibling `.ts` files (e.g. `ui/*-variants.ts`, `reports/use-report-doc.ts`, `workspace/section-context.ts`
+vs `TabProvider.tsx`).
 
 ## Running Tests
 

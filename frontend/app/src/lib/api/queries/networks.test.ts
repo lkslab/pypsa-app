@@ -6,7 +6,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NETWORK_ENTRY, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
-import { useTabStore } from "@/stores/tabs"
+import { useTabStore } from "@/workspace"
 import { keys } from "./keys"
 import { useDeleteNetwork, useProjectNetworks, useUploadNetwork } from "./networks"
 

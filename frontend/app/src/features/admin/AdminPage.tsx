@@ -1,7 +1,7 @@
 import { ShieldOff } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { SectionBar } from "@/components/shell/SectionBar"
+import { SectionBar } from "@/workspace"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 import { useNavigate, useParams } from "react-router"

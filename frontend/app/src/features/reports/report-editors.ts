@@ -11,7 +11,7 @@
 import { useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import type { Editor } from "@tiptap/core"
-import { focusedGroupIdOf, useFocusedReportId, useTabStore } from "@/stores/tabs"
+import { focusedGroupIdOf, useFocusedDescriptor, useTabStore } from "@/workspace"
 
 interface RegistryEntry {
   editor: Editor
@@ -94,7 +94,8 @@ function insertDirective(entry: RegistryEntry, directive: string): void {
  * shows up correctly the next time this re-renders.
  */
 export function useInsertTarget(): { reportId: string; insert: (directive: string) => void } | null {
-  const reportId = useFocusedReportId()
+  const focused = useFocusedDescriptor()
+  const reportId = focused?.kind === "report" ? focused.reportId : undefined
   const focusedGroupId = useTabStore(focusedGroupIdOf)
   useSyncExternalStore(subscribe, getVersion)
   if (!reportId) return null

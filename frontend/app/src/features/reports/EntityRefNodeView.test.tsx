@@ -9,7 +9,7 @@ import { render, screen, fireEvent } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { useTabStore } from "@/stores/tabs"
+import { useTabStore } from "@/workspace"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 
 function pmDom(): HTMLElement {

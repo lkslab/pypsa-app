@@ -6,7 +6,7 @@
 import { renderHook, waitFor } from "@testing-library/react"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { groupsOf, useTabStore } from "@/stores/tabs"
+import { groupsOf, useTabStore } from "@/workspace"
 import {
   recordInvalidations,
   stubFetch,

@@ -9,12 +9,12 @@ import { useState } from "react"
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { TabProvider } from "@/stores/tab-providers"
-import { activeEntry, groupsOf, useTabStore } from "@/stores/tabs"
+import { TabProvider, type TabEntry } from "@/workspace"
+import { activeEntry, groupsOf, useTabStore } from "@/workspace"
 import {
   LIST_META,
   ME,
@@ -119,6 +119,9 @@ const PROJECT = {
 
 let http: FetchStub
 
+// Loaded first by the lazy import mid-render, ./sections would bind the real @/lib/api/queries, not this file's vi.mock.
+beforeAll(() => import("./sections"), 30_000)
+
 beforeEach(() => {
   http = stubFetch()
   useDialogStore.setState({ open: null })
@@ -138,7 +141,8 @@ const pathname = () => screen.getByTestId("pathname").textContent
 // "pypsa-eur", which only shows on Overview.
 const loaded = () => screen.findByRole("tab", { name: /overview/i })
 /** The run tab's own state, where section and job live. */
-const tabState = () => groupsOf(useTabStore.getState())[0]?.entries[0]?.state ?? {}
+const tabState = () => groupsOf(useTabStore.getState())[0]?.entries[0]?.state.fields ?? {}
+const scratchState = () => groupsOf(useTabStore.getState())[0]?.entries[0]?.state.scratch ?? {}
 const runTabOpen = () => groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key === `run:${RUN_ID}`))
 
 /** The run tab as the editor group mounts it, following the live store. */
@@ -153,12 +157,12 @@ function Host() {
   )
 }
 
-function renderPage(state: Record<string, unknown> = {}, activeProjectId = PROJECT_ID) {
+function renderPage(fields: TabEntry["state"]["fields"] = {}, activeProjectId = PROJECT_ID) {
   const key = `run:${RUN_ID}`
   useTabStore.setState({
     projects: {
       [activeProjectId]: {
-        groups: [{ id: "g1", entries: [{ key, desc: { kind: "run", runId: RUN_ID }, state }], activeKey: key }],
+        groups: [{ id: "g1", entries: [{ key, desc: { kind: "run", runId: RUN_ID }, state: { fields, scratch: {} } }], activeKey: key }],
         focusedGroupId: "g1",
       },
     },
@@ -607,7 +611,7 @@ describe("RunPage sections", () => {
     expect(screen.getByRole("tab", { name: /outputs/i })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("keeps a log filter across a switch to Jobs and back, the tab holding section:logs throughout", async () => {
+  it("keeps a log filter across a switch to Jobs and back, the tab holding the logs section throughout", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup() // a live run, defaulting to Logs
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
@@ -755,7 +759,7 @@ describe("RunPage config tab", () => {
     expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")
     expect(screen.getByRole("button", { name: "Raw" })).toHaveAttribute("data-pressed")
     // The tab's own state, not just the rendered lens, holds the choice.
-    expect(tabState()).toMatchObject({ "section:config": { lens: "raw" } })
+    expect(scratchState()).toMatchObject({ config: { lens: "raw" } })
   })
 
   it("falls back to the raw view with the lens hidden when deviations 404", async () => {

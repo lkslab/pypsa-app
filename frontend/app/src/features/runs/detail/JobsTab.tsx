@@ -5,10 +5,10 @@ import { DetailSkeleton } from "@/components/skeletons"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { Toolbar } from "@/components/shell/Toolbar"
+import { Toolbar } from "@/workspace"
 import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
-import { useSectionState } from "@/stores/tab-context"
+import { useScratch } from "@/workspace"
 import { cn } from "@/lib/utils"
 import { buildJobsView, filterLanes } from "./jobs-model"
 import { JobDrawer } from "./JobDrawer"
@@ -41,7 +41,7 @@ export function JobsTab({
 }) {
   const terminal = isTerminalRun(run.status)
   const { data, isPending, dataUpdatedAt } = useRunJobs(run.id, !terminal)
-  const [{ query, dimCached }, setJobsState] = useSectionState("jobs", { query: "", dimCached: false })
+  const [{ query, dimCached }, setJobsState] = useScratch("jobs", { query: "", dimCached: false })
   const setQuery = (v: string) => setJobsState({ query: v })
   const setDimCached = (v: boolean) => setJobsState({ dimCached: v })
   // The timestamp of the last successful fetch, not the wall clock: it only

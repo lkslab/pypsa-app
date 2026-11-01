@@ -1,2 +1,2 @@
-/** The map domain's public surface is the lens the network lens toggle lazily mounts. */
-export { default as MapView } from "./MapView"
+/** The map domain's public surface is its URL field table; MapView is reached only through its lazy import. */
+export { MAP_FIELDS } from "./fields"

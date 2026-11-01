@@ -6,7 +6,7 @@ import { RunStatusBadge } from "@/components/run-status"
 import type { MonitorResponse } from "@/lib/api/client"
 import { useResolvedRun } from "@/lib/api/queries"
 import { formatClock } from "@/lib/format"
-import { runPath } from "@/lib/open"
+import { tabHref } from "@/workspace"
 import { readString, writeString } from "@/lib/storage"
 import { useTick } from "@/lib/use-tick"
 
@@ -122,7 +122,7 @@ function MonitorRunRow({ monitor }: { monitor: MonitorResponse }) {
 
   return (
     <Link
-      to={runPath(projectId, monitor.subject_id)}
+      to={tabHref(projectId, { kind: "run", runId: monitor.subject_id })}
       className={`${ROW_CLASS} hover:bg-accent`}
     >
       {content}

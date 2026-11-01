@@ -4,7 +4,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { tabKey, useTabStore } from "@/stores/tabs"
+import { tabKey, useTabStore } from "@/workspace"
 import { api, unwrap, type NetworkEntry, type ProjectNetworkListResponse } from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"

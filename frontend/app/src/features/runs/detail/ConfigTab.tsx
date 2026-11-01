@@ -14,11 +14,11 @@ import { ErrorState } from "@/components/list-rows"
 import { Spinner } from "@/components/ui/spinner"
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Toolbar } from "@/components/shell/Toolbar"
+import { Toolbar } from "@/workspace"
 import { diffOptions } from "@/lib/diff-theme"
 import { useAuth } from "@/stores/auth"
 import { useIsDark } from "@/stores/theme"
-import { useSectionState } from "@/stores/tab-context"
+import { useScratch } from "@/workspace"
 import { ApiError } from "@/lib/api/client"
 import { DetailSkeleton } from "@/components/skeletons"
 import { useProjectRuns, useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
@@ -38,7 +38,7 @@ type ConfigLens = "deviations" | "raw"
 export function ConfigTab({ runId, projectId }: { runId: string; projectId: string }) {
   const { runsEnabled } = useAuth()
   const isDark = useIsDark()
-  const [{ lens, compareId }, setConfigState] = useSectionState("config", {
+  const [{ lens, compareId }, setConfigState] = useScratch("config", {
     lens: "deviations" as ConfigLens,
     compareId: "",
   })

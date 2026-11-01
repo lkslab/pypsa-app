@@ -10,7 +10,8 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReportResponse } from "@/lib/api/client"
 import { EMPTY_CONTENTS, RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { focusedGroup, useTabStore } from "@/stores/tabs"
+import { focusedGroup, useTabStore } from "@/workspace"
+import { isRefKind } from "./kinds"
 import { ReferenceChip } from "./ReferenceChip"
 
 let http: FetchStub
@@ -210,3 +211,10 @@ function LocationProbe() {
   const { pathname } = useLocation()
   return <div data-testid="location">{pathname}</div>
 }
+
+describe("isRefKind", () => {
+  it("accepts the table's reference kinds and nothing else", () => {
+    for (const kind of ["network", "report", "run"]) expect(isRefKind(kind)).toBe(true)
+    for (const kind of ["dashboard", "", "Network"]) expect(isRefKind(kind)).toBe(false)
+  })
+})

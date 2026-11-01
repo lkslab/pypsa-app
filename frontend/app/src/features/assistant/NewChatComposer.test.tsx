@@ -9,7 +9,7 @@ import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createAgentSession, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
 import { useDialogStore } from "@/stores/dialogs"
-import { useTabStore, type TabEntry } from "@/stores/tabs"
+import { useTabStore, type TabEntry } from "@/workspace"
 import { SUGGESTIONS } from "./suggestions"
 import { NewChatComposer } from "./NewChatComposer"
 
@@ -49,7 +49,7 @@ const session = { id: "s9", name: "New session", model: null, project_id: PROJEC
 
 /** Seeds a focused report tab, the same shape `ReportTab.test.tsx` seeds. */
 function focusReportTab(reportId: string) {
-  const entry: TabEntry = { key: `report:${reportId}`, desc: { kind: "report", reportId }, state: {} }
+  const entry: TabEntry = { key: `report:${reportId}`, desc: { kind: "report", reportId }, state: { fields: {}, scratch: {} } }
   useTabStore.setState({
     activeProjectId: PROJECT,
     projects: {

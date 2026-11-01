@@ -1,0 +1,188 @@
+import { useEffect, useRef } from "react"
+import { X } from "lucide-react"
+import { IconButton } from "@/components/icon-button"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
+import { cn } from "@/lib/utils"
+import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine"
+import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter"
+import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element"
+import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
+import { useEdgeDraggable } from "./use-edge-drag"
+import { requestCloseOthers, requestCloseTab } from "./close-guard"
+import {
+  focusedGroupIdOf,
+  groupsOf,
+  useTabStore,
+  type TabGroup,
+} from "./store"
+import { kindOf, type TabDescriptor } from "./kinds"
+import type { TabEntry } from "./types"
+
+/** A tab's icon, name and trailing status, all from its kind, which never changes, so the name hook is stable. */
+function TabLabel({ desc }: { desc: TabDescriptor }) {
+  const kind = kindOf(desc)
+  const projectId = useTabStore((s) => s.activeProjectId) ?? ""
+  const name = kind.useName(desc, projectId)
+  return (
+    <>
+      <kind.Icon className="size-3.5 shrink-0 opacity-60" />
+      <span className="truncate">{name ?? "…"}</span>
+      {kind.Glyph && <kind.Glyph desc={desc} />}
+    </>
+  )
+}
+
+function Tab({
+  groupId,
+  entry,
+  index,
+  active,
+  focused,
+  onlyTab,
+  soleGroup,
+}: {
+  groupId: string
+  entry: TabEntry
+  index: number
+  active: boolean
+  /** Whether this tab's group is the focused one — an unfocused active tab dims. */
+  focused: boolean
+  /** The group's only tab. */
+  onlyTab: boolean
+  /** No second group exists (yet). */
+  soleGroup: boolean
+}) {
+  // Actions off getState(), not the hook: subscribing here re-renders every tab in
+  // every group on any tab-state patch, per keystroke in a table's search box.
+  // close/closeOthers go through the guard rather than the store, so a tab holding
+  // edits that exist nowhere else cannot be closed by accident.
+  const { activate, splitRight, moveToOtherGroup } = useTabStore.getState()
+  const data: TabDragData = { type: "tab", groupId, key: entry.key, index }
+  const { ref, dragging, closestEdge } = useEdgeDraggable<HTMLDivElement>({
+    dragData: data,
+    dropData: data,
+    allowedEdges: ["left", "right"],
+    canDrop: isTabDragData,
+    isSelf: (source) => source.key === entry.key && source.groupId === groupId,
+  })
+
+  const closeTab = () => requestCloseTab(groupId, entry.key)
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={
+          <div
+            ref={ref}
+            role="tab"
+            aria-selected={active}
+            tabIndex={0}
+            onClick={() => activate(groupId, entry.key)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault()
+                activate(groupId, entry.key)
+              } else if (e.key === "Delete") {
+                closeTab()
+              }
+            }}
+            onAuxClick={(e) => {
+              if (e.button === 1) closeTab()
+            }}
+            className={cn(
+              "group relative flex h-full max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-chrome-border px-3 text-panel",
+              active
+                ? focused
+                  ? "bg-editor text-foreground shadow-tab-active"
+                  : "bg-editor text-muted-foreground"
+                : "bg-chrome text-muted-foreground hover:text-foreground",
+              dragging && "opacity-40",
+            )}
+          />
+        }
+      >
+          {closestEdge && (
+            <span
+              className={cn(
+                "pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary",
+                closestEdge === "left" ? "-left-px" : "-right-px",
+              )}
+            />
+          )}
+          <TabLabel desc={entry.desc} />
+          <span className={cn("ml-1 flex", !active && "opacity-0 group-hover:opacity-100")}>
+            <IconButton
+              label="Close tab"
+              size="icon-xs"
+              onClick={(e) => {
+                e.stopPropagation()
+                closeTab()
+              }}
+            >
+              <X className="size-3.5" />
+            </IconButton>
+          </span>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuItem onClick={closeTab}>Close</ContextMenuItem>
+        <ContextMenuItem onClick={() => requestCloseOthers(groupId, entry.key)} disabled={onlyTab}>
+          Close Others
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem onClick={() => splitRight(groupId, entry.key)}>Split Right</ContextMenuItem>
+        {/* Moving the sole group's only tab out would just recreate the same layout. */}
+        <ContextMenuItem onClick={() => moveToOtherGroup(groupId, entry.key)} disabled={onlyTab && soleGroup}>
+          Move to Other Group
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+}
+
+export function TabStrip({ group }: { group: TabGroup }) {
+  const focused = useTabStore((s) => focusedGroupIdOf(s) === group.id)
+  const soleGroup = useTabStore((s) => groupsOf(s).length === 1)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  // Tabs are drop targets with a left/right edge; the strip itself catches
+  // drops past the last tab — from either group. The single monitor in
+  // EditorArea (useTabDropMonitor) resolves every drop to a store mutation.
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const data: TailDropData = { type: "tail", groupId: group.id }
+    return combine(
+      dropTargetForElements({
+        element: list,
+        canDrop: ({ source }) => isTabDragData(source.data),
+        getData: () => data,
+      }),
+      autoScrollForElements({ element: list }),
+    )
+  }, [group.id])
+
+  return (
+    <div data-tabstrip={group.id} className="flex h-9 shrink-0 items-stretch border-b border-chrome-border bg-chrome print:hidden">
+      <div ref={listRef} role="tablist" className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
+        {group.entries.map((entry, index) => (
+          <Tab
+            key={entry.key}
+            groupId={group.id}
+            entry={entry}
+            index={index}
+            active={entry.key === group.activeKey}
+            focused={focused}
+            onlyTab={group.entries.length === 1}
+            soleGroup={soleGroup}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}

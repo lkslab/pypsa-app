@@ -6,11 +6,12 @@
  */
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
+import { isMobileViewport } from "@/hooks/use-mobile"
+import { isRecord, persisted } from "@/lib/persisted"
+import { KINDS, type TabKindId } from "@/workspace"
+import { useMobileView } from "./mobile-view"
 
 export type LayoutPanel = "sidebar" | "chat"
-
-/** The explorer item kinds that link to one another and can be pinned. */
-export type LinkKind = "network" | "report" | "run"
 
 /** Recent-project list length. */
 const RECENT_CAP = 5
@@ -33,7 +34,7 @@ export interface WorkspaceLayoutState {
   /** Per resizable surface id, its react-resizable-panels layout. Opaque to this store. */
   sizes: Record<string, unknown>
   /** Per project id, per kind, pinned ids (a network's id is its record path). Persisted. */
-  pins: Record<string, Partial<Record<LinkKind, string[]>>>
+  pins: Record<string, Partial<Record<TabKindId, string[]>>>
   toggle: (panel: LayoutPanel) => void
   show: (panel: LayoutPanel) => void
   /** Make a project current, demoting the previous current to the front of recents. */
@@ -43,22 +44,15 @@ export interface WorkspaceLayoutState {
   /** null forgets the project's session. */
   setActiveSession: (projectId: string, sessionId: string | null) => void
   setSizes: (surface: string, layout: unknown) => void
-  togglePin: (projectId: string, kind: LinkKind, id: string) => void
+  togglePin: (projectId: string, kind: TabKindId, id: string) => void
   /** Drop pinned ids of `kind` not in `liveIds`. No-op (same state object) when nothing changes. */
-  prunePins: (projectId: string, kind: LinkKind, liveIds: ReadonlySet<string>) => void
+  prunePins: (projectId: string, kind: TabKindId, liveIds: ReadonlySet<string>) => void
 }
 
 /** The persisted half. Actions never reach storage. */
 type LayoutData = Pick<
   WorkspaceLayoutState,
-  | "sidebar"
-  | "chat"
-  | "recentProjects"
-  | "foldedCategories"
-  | "currentProjectId"
-  | "activeSessions"
-  | "sizes"
-  | "pins"
+  "sidebar" | "chat" | "recentProjects" | "foldedCategories" | "currentProjectId" | "activeSessions" | "sizes" | "pins"
 >
 
 const DEFAULTS: LayoutData = {
@@ -72,9 +66,11 @@ const DEFAULTS: LayoutData = {
   pins: {},
 }
 
-const PIN_KINDS: readonly LinkKind[] = ["network", "report", "run"]
-
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
+/** Read at hydration: entering through `kinds.ts` reaches this store (via queries -> barrel -> UrlSync) before `KINDS` exists. */
+const pinKinds = (): TabKindId[] =>
+  Object.values(KINDS)
+    .filter((k) => k.pins)
+    .map((k) => k.id)
 
 /** String entries only, deduped, order preserved. */
 const cleanIds = (v: unknown): string[] =>
@@ -86,8 +82,8 @@ function cleanPins(v: unknown): LayoutData["pins"] {
   if (!isRecord(v)) return pins
   for (const [projectId, byKind] of Object.entries(v)) {
     if (!isRecord(byKind)) continue
-    const entry: Partial<Record<LinkKind, string[]>> = {}
-    for (const kind of PIN_KINDS) {
+    const entry: Partial<Record<TabKindId, string[]>> = {}
+    for (const kind of pinKinds()) {
       const ids = cleanIds(byKind[kind])
       if (ids.length) entry[kind] = ids
     }
@@ -97,23 +93,11 @@ function cleanPins(v: unknown): LayoutData["pins"] {
 }
 
 /** `pins` with `kind` of `projectId` set to `ids`, pruning emptied entries. */
-function withPins(pins: LayoutData["pins"], projectId: string, kind: LinkKind, ids: string[]): LayoutData["pins"] {
+function withPins(pins: LayoutData["pins"], projectId: string, kind: TabKindId, ids: string[]): LayoutData["pins"] {
   const { [projectId]: current, ...rest } = pins
   const { [kind]: _old, ...other } = current ?? {}
   const entry = ids.length ? { ...other, [kind]: ids } : other
   return Object.keys(entry).length ? { ...rest, [projectId]: entry } : rest
-}
-
-/** A persisted payload without any project's network pins. */
-function dropNetworkPins(persisted: unknown): unknown {
-  if (!isRecord(persisted) || !isRecord(persisted.pins)) return persisted
-  const pins: Record<string, unknown> = {}
-  for (const [projectId, byKind] of Object.entries(persisted.pins)) {
-    if (!isRecord(byKind)) continue
-    const { network: _network, ...rest } = byKind
-    pins[projectId] = rest
-  }
-  return { ...persisted, pins }
 }
 
 /**
@@ -195,32 +179,32 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
           return kept.length === ids.length ? s : { pins: withPins(s.pins, projectId, kind, kept) }
         }),
     }),
-    {
-      name: "pypsa-workspace-layout",
-      // v1: network pins moved from a row id to a record path, so stored
-      // network pins name nothing the new build can resolve.
-      version: 1,
-      migrate: (persisted, version) => (version < 1 ? dropNetworkPins(persisted) : persisted),
-      partialize: ({
-        sidebar,
-        chat,
-        recentProjects,
-        foldedCategories,
-        currentProjectId,
-        activeSessions,
-        sizes,
-        pins,
-      }) => ({
-        sidebar,
-        chat,
-        recentProjects,
-        foldedCategories,
-        currentProjectId,
-        activeSessions,
-        sizes,
-        pins,
-      }),
-      merge: (persisted, current) => ({ ...current, ...mergePersistedLayout(persisted) }),
-    },
+    persisted<WorkspaceLayoutState, LayoutData>("pypsa-workspace-layout", mergePersistedLayout, (s) => ({
+      sidebar: s.sidebar,
+      chat: s.chat,
+      recentProjects: s.recentProjects,
+      foldedCategories: s.foldedCategories,
+      currentProjectId: s.currentProjectId,
+      activeSessions: s.activeSessions,
+      sizes: s.sizes,
+      pins: s.pins,
+    })),
   ),
 )
+
+/**
+ * Show the chat on whichever surface the viewport uses, the mobile view below
+ * md, the persisted desktop panel above. The one entry for non-hook chat-show
+ * intents (palette, new-chat, run links), so none of them can write the
+ * desktop preference on mobile.
+ */
+export function showChat(): void {
+  if (isMobileViewport()) useMobileView.setState({ view: "chat" })
+  else useWorkspaceLayout.getState().show("chat")
+}
+
+/** Toggle likewise, the non-hook counterpart of the header toggle. */
+export function toggleChat(): void {
+  if (isMobileViewport()) useMobileView.getState().toggle()
+  else useWorkspaceLayout.getState().toggle("chat")
+}

@@ -26,50 +26,55 @@ The exception is the workspace, the app's one tabbed surface, mounted under
 sidebar | editor | chat
 ```
 
-The sidebar with the project tree belongs to `AppShell`. `features/workspace/WorkspaceFrame.tsx`
-owns the editor and the chat as two resizable columns, and the chat column only exists where the
-agent is enabled. One chat toggle lives top-right, at the rightmost tab strip's end while the
-chat is closed and inside the chat panel's header once open. `stores/workspace-layout.ts`
-remembers which columns are showing and how wide they sit, so a reload restores the frame the
-user left.
+The sidebar with the project tree belongs to `AppShell`. `workspace/WorkspaceFrame.tsx` owns the
+editor and the chat as two resizable columns, and the chat column only exists where the agent is
+enabled. One chat toggle lives top-right, at the rightmost tab strip's end while the chat is
+closed and inside the chat panel's header once open. `stores/workspace-layout.ts` remembers which
+columns are showing and how wide they sit, so a reload restores the frame the user left.
+
+`src/workspace/` is the engine of that surface; `components/shell/` keeps only the chrome
+(sidebar, breadcrumb bar, dialog host, project switcher, explorer links).
 
 **Tabs** are the artifacts worth editing side by side, and there are three kinds: `network`,
-`report` and `run`. `src/stores/tabs.ts` is the source of truth; the URL is a projection of
-the focused group's active tab, maintained by `components/shell/UrlSync.tsx`, which is the only
-code that touches the router for tabs. Components never navigate to switch tabs, they call
-store actions and the URL follows. `components/shell/editor-content.ts` maps each tab kind to
-the lazy component that renders it. Content reads *its own* tab through `stores/tab-context.ts`,
+`report` and `run`. Each kind is one `features/<kind>/kind.ts`, registered in the one table
+`workspace/kinds.ts`. `workspace/store.ts` is the source of truth; the URL is a projection of the
+focused group's active tab, maintained by `workspace/UrlSync.tsx`, which is the only code that
+writes the router from the store. There are two doors: `tabHref` (`workspace/codec.ts`) for
+anything a user may middle-click or copy, and `openTab` (`workspace/open.ts`) for programmatic
+opens. Content reads *its own* tab through `useTabEntry`/`useTabField` (`workspace/hooks.ts`),
 never "the active tab", so the same component works in both editor groups.
 
-`components/shell/EditorArea.tsx` lays out the editor groups, one full-size or two side by
-side, and `EditorGroup.tsx` pairs a tab strip with its content.
+`workspace/EditorArea.tsx` lays out the editor groups, one full-size or two side by side, and
+`EditorGroup.tsx` pairs a `TabStrip` with the active tab's kind `content`, which renders a `TabPage`.
 
-Start at `src/stores/tabs.ts` and `src/features/workspace/WorkspaceFrame.tsx` — between them
-they explain most of the shell.
+Start at `src/workspace/kinds.ts` and `src/workspace/WorkspaceFrame.tsx` — between them they
+explain most of the shell.
 
 ## Directories
 
 | Path | Holds |
 |---|---|
 | `src/components/ui/` | Base UI primitives (Base UI + Tailwind), no domain knowledge |
-| `src/components/shell/` | App chrome: nav rail, editor area and groups, tab strip, URL sync, dialog host |
+| `src/workspace/` | The one tabbed surface: kind table, tab store, URL codec and sync, editor area, groups, tab strip, tab page |
+| `src/components/shell/` | App chrome only: nav rail, sidebar, breadcrumb bar, project switcher, dialog host |
 | `src/components/palette/` | The command palette and the commands it offers |
 | `src/features/assistant/ai-elements/` | Chat rendering primitives — message, response, tool call |
 | `src/components/` (root) | Widgets shared across features — list controls and rows, confirm dialog, error boundary |
 | `src/features/<domain>/` | One domain each: its pages, its panels, its dialogs |
-| `src/stores/` | Zustand stores and the hooks that read them. `tabs`, `workspace-layout` and `theme` persist to localStorage. `auth.ts` is the session and capability source of truth |
+| `src/stores/` | Zustand stores and the hooks that read them. `workspace-layout`, `file-chooser` and `theme` persist to localStorage. `auth.ts` is the session and capability source of truth |
 | `src/lib/` (root) | Leaf utilities — formatting, keys, small hooks. Imports nothing from the app |
 | `src/lib/api/` | `client.ts` is the HTTP boundary, `queries/` the cached reads and writes (barrel `index.ts`, one file per domain, `keys.ts` cache-key factories, `shared.ts`) |
 | `src/lib/registry/` | Static PyPSA knowledge: component specs, carrier colours |
 
-Three stores persist, each under its own key: `tabs` as `pypsa-editor-tabs`,
-`workspace-layout` as `pypsa-workspace-layout`, `theme` as `pypsa-theme`. The tab and layout
-stores are versioned and validate what they load, since a stale blob is cheap to drop and
-expensive to crash on.
+Four stores persist, each under its own key: `workspace/store.ts` as `pypsa-workspace`,
+`workspace-layout` as `pypsa-workspace-layout`, `file-chooser` as `pypsa-file-chooser`, `theme`
+as `pypsa-theme`. There are no versions and no migrations: a stored blob is parsed and what does
+not validate is dropped (`workspace/persistence.ts`). Alpha users lose their open tabs and layout
+once; the old `pypsa-editor-tabs` key is no longer read.
 
 `features/map` and `features/tables` are the two sections of a network tab, declared in
-`features/networks/sections.tsx` and rendered by `components/shell/TabPage.tsx`, the section
-stored on the tab as `section`.
+`features/networks/kind.ts`, rendered by `features/networks/sections.tsx` and `workspace/TabPage.tsx`,
+the section stored on the tab as `section`. `features/map/fields.ts` declares the map's URL fields.
 
 The report is a Tiptap document: `features/reports/doc/` holds the editor extensions
 (`chart-node.ts`, `row-node.ts`, `callout.ts`, `code-block.ts`, `entity-ref-node.ts`,

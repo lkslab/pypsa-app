@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useMapSnapshots } from "@/lib/api/queries"
-import { useTabField } from "@/stores/tab-context"
+import { useTabField } from "@/workspace"
 import {
   ALL,
   axisOf,
@@ -31,7 +31,7 @@ export function useMapTime(projectId: string, path: string, timeVarying: boolean
   const snapshots = useMapSnapshots(projectId, path, timeVarying)
   const axis = useMemo(() => (snapshots.data ? axisOf(snapshots.data) : null), [snapshots.data])
 
-  const [t, setT] = useTabField("t", "")
+  const [t, setT] = useTabField("t")
   // `committed` is the selection `t` encodes - ALL for an empty, unparsable
   // or (before the axis loads) unresolvable field. `live` tracks it while
   // scrubbing, following it whenever it changes (a fresh `t`, a new axis)

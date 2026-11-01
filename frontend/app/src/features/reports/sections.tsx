@@ -1,15 +1,10 @@
-/**
- * The report tab's kind descriptor, one section, so `TabPage` renders no bar,
- * just `ReportEditor` filling the pane.
- */
+/** The report tab's one section, `ReportEditor` filling the pane. */
 import { Button } from "@/components/ui/button"
 import { ErrorState } from "@/components/list-rows"
-import type { TabKindDescriptor } from "@/components/shell/tab-kind"
-import { useTabEntry } from "@/stores/tab-context"
-import { closeDeletedTab } from "@/stores/tabs"
+import { closeDeletedTab, useTabEntry } from "@/workspace"
 import ReportEditor from "./ReportEditor"
 
-function DocumentSection({ entity: reportId }: { entity: string }) {
+export function DocumentSection({ entity: reportId }: { entity: string }) {
   const { groupId } = useTabEntry()
   return (
     <ReportEditor
@@ -31,10 +26,4 @@ function DocumentSection({ entity: reportId }: { entity: string }) {
       )}
     />
   )
-}
-
-/** The report tab's entity is the report id. */
-export const REPORT_KIND: TabKindDescriptor<string> = {
-  sections: [{ id: "document", label: "Document", component: DocumentSection }],
-  defaultSection: () => "document",
 }
