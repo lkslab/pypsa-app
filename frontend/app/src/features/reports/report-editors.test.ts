@@ -8,7 +8,7 @@
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
-import { useTabStore } from "@/stores/tabs"
+import { useTabStore } from "@/workspace"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 import { registerReportEditor, touchReportEditors, useInsertTarget } from "./report-editors"
 
@@ -24,7 +24,7 @@ const DIRECTIVE = `::chart{source="statistics" networks='["a.record"]'}`
 const DIRECTIVE2 = `::chart{source="statistics" networks='["b.record"]'}`
 
 function focusReportTab(reportId: string, groupId = GROUP_ID) {
-  const entry = { key: `report:${reportId}`, desc: { kind: "report" as const, reportId }, state: {} }
+  const entry = { key: `report:${reportId}`, desc: { kind: "report" as const, reportId }, state: { fields: {}, scratch: {} } }
   useTabStore.setState({
     activeProjectId: PROJECT,
     projects: {
@@ -36,7 +36,7 @@ function focusReportTab(reportId: string, groupId = GROUP_ID) {
 /** Both split groups holding the same report (same tab key in each, entry
  *  identity is (groupId, key)), `focusedGroupId` naming which one is on screen. */
 function focusReportInBothGroups(reportId: string, focusedGroupId: string) {
-  const entry = () => ({ key: `report:${reportId}`, desc: { kind: "report" as const, reportId }, state: {} })
+  const entry = () => ({ key: `report:${reportId}`, desc: { kind: "report" as const, reportId }, state: { fields: {}, scratch: {} } })
   useTabStore.setState({
     activeProjectId: PROJECT,
     projects: {

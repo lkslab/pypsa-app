@@ -1,9 +1,9 @@
 /** Pure link index between a project's networks, reports and runs, and the per-row highlight it drives. */
 
-import type { LinkKind } from "@/stores/workspace-layout"
+import type { TabKindId } from "@/workspace"
 
 export interface LinkRef {
-  kind: LinkKind
+  kind: TabKindId
   /** A network's id is its record path. */
   id: string
 }

@@ -13,7 +13,7 @@ import type { SkillName } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { clearChatDraft, newChatDraftKey, peekChatDraft, stashChatDraft } from "@/stores/chat-drafts"
-import { useFocusedReportId } from "@/stores/tabs"
+import { useFocusedDescriptor } from "@/workspace"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { SUGGESTIONS } from "./suggestions"
@@ -66,7 +66,8 @@ export function NewChatComposer({
   // against the currently focused report (rather than clearing it on an
   // effect) re-arms the chip for free the moment a different report tab is
   // focused, since a fresh id can never equal a stale dismissal.
-  const focusedReportId = useFocusedReportId()
+  const focused = useFocusedDescriptor()
+  const focusedReportId = focused?.kind === "report" ? focused.reportId : undefined
   const [dismissedReportId, setDismissedReportId] = useState<string | undefined>(undefined)
   const boundReportId = focusedReportId && focusedReportId !== dismissedReportId ? focusedReportId : undefined
   const { data: boundReport } = useReport(boundReportId)

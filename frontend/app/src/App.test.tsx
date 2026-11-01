@@ -10,7 +10,7 @@ import { AuthProvider } from "@/stores/auth-provider"
 import { useLastSettingsSection } from "@/features/settings/sections"
 import { useDialogStore } from "@/stores/dialogs"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
-import { useTabStore } from "@/stores/tabs"
+import { useTabStore } from "@/workspace"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import {
   editorTabStrip,
@@ -30,7 +30,7 @@ import { AppRoutes } from "./App"
 // Warm the lazy page chunks. A redirect only commits once its target chunk has
 // loaded, and vitest's on-demand transform would blow the waitFor budget.
 import "@/features/projects/ProjectsListPage"
-import "@/features/workspace/WorkspaceShell"
+import "@/workspace/WorkspaceShell"
 import "@/features/runs/RunPage"
 import "@/features/settings/SettingsDialog"
 import "@/test/jsdom-shims"
@@ -690,7 +690,7 @@ describe("AppRoutes mis-filed artifacts", () => {
           groups: [
             {
               id: "g1",
-              entries: [{ key: "report:r1", desc: { kind: "report", reportId: "r1" }, state: {} }],
+              entries: [{ key: "report:r1", desc: { kind: "report", reportId: "r1" }, state: { fields: {}, scratch: {} } }],
               activeKey: "report:r1",
             },
           ],

@@ -1,0 +1,45 @@
+import { NETWORK_KIND } from "@/features/networks/kind"
+import { REPORT_KIND } from "@/features/reports/kind"
+import { RUN_KIND } from "@/features/runs/kind"
+import type { FieldDef, TabKind } from "./types"
+
+export const KINDS = {
+  network: NETWORK_KIND,
+  report: REPORT_KIND,
+  run: RUN_KIND,
+} as const
+
+export type TabKindId = keyof typeof KINDS
+
+/** The descriptor shape of one kind. */
+export type DescriptorOf<K extends TabKindId> = Parameters<(typeof KINDS)[K]["key"]>[0]
+
+export type TabDescriptor = DescriptorOf<TabKindId>
+
+type Kinds = (typeof KINDS)[TabKindId]
+type SectionFields<K> = K extends { sections: readonly (infer S)[] }
+  ? S extends { fields: readonly (infer F)[] }
+    ? F
+    : never
+  : never
+type KindFields<K> = K extends { fields: readonly (infer F)[] } ? F : never
+
+/** Every field name any kind or section declares. */
+export type FieldName = (KindFields<Kinds> | SectionFields<Kinds>) extends infer F
+  ? F extends { name: infer N extends string }
+    ? N
+    : never
+  : never
+
+export function kindOf(desc: TabDescriptor): TabKind {
+  return KINDS[desc.kind] as unknown as TabKind
+}
+
+/** Kind-owned fields, then each section's in order. */
+export function allFields(kind: TabKind): readonly FieldDef[] {
+  return [...kind.fields, ...kind.sections.flatMap((s) => s.fields)]
+}
+
+export function fieldOf(kind: TabKind, name: string): FieldDef | undefined {
+  return allFields(kind).find((f) => f.name === name)
+}

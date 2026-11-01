@@ -7,11 +7,11 @@ import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
 import { humanize } from "@/lib/format"
 import { showDialog } from "@/stores/dialogs"
-import { useListState, useOffsetGuard } from "@/stores/use-list-state"
+import { useListState, useOffsetGuard } from "@/lib/use-list-state"
 import type { RunSummary } from "@/lib/api/client"
 import { useAdminRuns } from "@/lib/api/queries"
 import { RunStatusBadge } from "@/components/run-status"
-import { runPath } from "@/lib/open"
+import { tabHref } from "@/workspace"
 
 const RUN_COLUMNS: ListColumn<RunSummary>[] = [
   { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} cancelling={r.cancelling} /> },
@@ -81,11 +81,11 @@ export function RunsTab() {
         sortDir={sortDir}
         onSort={toggleSort}
         rowKey={(r) => r.id}
-        onRowClick={(r) => navigate(runPath(r.project_id, r.id))}
+        onRowClick={(r) => navigate(tabHref(r.project_id, { kind: "run", runId: r.id }))}
         renderPrimaryCell={(r) => (
           <button
             className="max-w-72 truncate font-medium hover:underline"
-            onClick={() => navigate(runPath(r.project_id, r.id))}
+            onClick={() => navigate(tabHref(r.project_id, { kind: "run", runId: r.id }))}
           >
             {r.workflow}
           </button>

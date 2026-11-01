@@ -47,11 +47,11 @@ rule "sm/xl/2xl breakpoint" '\b(sm|xl|2xl):[a-z-]'
 # across five files are load-bearing, npm run lint fails without them,
 # and are excluded here rather than deleted.
 PRAGMA_FILES=(
-  "components/shell/UrlSync.tsx"
+  "workspace/UrlSync.tsx"
   "features/assistant/ChatPane.tsx"
   "features/reports/use-report-doc.ts"
   "lib/api/queries/runs.ts"
-  "stores/use-list-state.ts"
+  "lib/use-list-state.ts"
 )
 PRAGMA_SITES=$(IFS='|'; echo "${PRAGMA_FILES[*]//./\\.}")
 rule "eslint-disable outside the pinned files" '\beslint-disable\b' "$PRAGMA_SITES"

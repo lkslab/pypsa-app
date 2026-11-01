@@ -2,13 +2,12 @@ import { useCallback } from "react"
 import { useNavigate } from "react-router"
 import { useProjectContents, useReport, useRun } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
-import { encodeUrlPath } from "@/lib/url-path"
-import { openTab, type TabDescriptor } from "@/stores/tabs"
+import { openTab, tabHref, type TabDescriptor } from "@/workspace"
 
 /**
  * Artifact navigation and project-membership logic, built on queries, the
  * router, and the tab store, with no JSX. It lives here rather than in
- * `features/workspace/` because it is consumed by six features plus the
+ * `workspace/` because it is consumed by six features plus the
  * shell and the palette, not just the workspace.
  *
  * A project's verdict on an artifact:
@@ -94,26 +93,8 @@ export function useOpenInProject(projectId: string | undefined) {
       const verdict = member(desc)
       if (verdict === "pending") return
       if (verdict === "member") openTab(desc)
-      else if (projectId) navigate(projectPath(projectId, desc))
+      else if (projectId) navigate(tabHref(projectId, desc))
     },
     [member, navigate, projectId],
   )
-}
-
-/** The address an artifact opens at inside a project's workspace. */
-export const projectPath = (projectId: string, desc: TabDescriptor): string => {
-  const base = `/projects/${projectId}`
-  if (desc.kind === "network") return `${base}/networks/${encodeUrlPath(desc.path)}`
-  if (desc.kind === "run") return `${base}/runs/${desc.runId}`
-  return `${base}/reports/${desc.reportId}`
-}
-
-/** The address a run's tab opens at, with its section and job when given. */
-export const runPath = (projectId: string, runId: string, opts?: { section?: string; job?: string }): string => {
-  const params = new URLSearchParams()
-  if (opts?.section) params.set("section", opts.section)
-  if (opts?.job) params.set("job", opts.job)
-  const query = params.toString()
-  const base = `/projects/${projectId}/runs/${runId}`
-  return query ? `${base}?${query}` : base
 }

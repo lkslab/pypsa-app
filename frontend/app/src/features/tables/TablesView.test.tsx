@@ -7,8 +7,8 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it } from "vitest"
-import { TabProvider } from "@/stores/tab-providers"
-import { useTabStore, type TabEntry } from "@/stores/tabs"
+import { TabProvider } from "@/workspace"
+import { useTabStore, type TabEntry } from "@/workspace"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { components } from "@/lib/api/schema"
 import TablesView from "./TablesView"
@@ -58,8 +58,8 @@ function Harness() {
   )
 }
 
-const setup = (state: Record<string, unknown> = {}) => {
-  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: NETWORK_ID }, state }
+const setup = (fields: TabEntry["state"]["fields"] = {}, scratch: TabEntry["state"]["scratch"] = {}) => {
+  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: NETWORK_ID }, state: { fields, scratch } }
   useTabStore.setState({
     activeProjectId: "p1",
     projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
@@ -124,8 +124,8 @@ describe("TablesView", () => {
     await userEvent.keyboard("{Enter}")
 
     await waitFor(() => {
-      expect(entryOf()?.state.component).toBe("Generator")
-      expect(entryOf()?.state.row).toBe("gen1")
+      expect(entryOf()?.state.fields.component).toBe("Generator")
+      expect(entryOf()?.state.fields.row).toBe("gen1")
     })
   })
 
@@ -137,8 +137,8 @@ describe("TablesView", () => {
     await userEvent.keyboard(" ")
 
     await waitFor(() => {
-      expect(entryOf()?.state.component).toBe("Generator")
-      expect(entryOf()?.state.row).toBe("gen1")
+      expect(entryOf()?.state.fields.component).toBe("Generator")
+      expect(entryOf()?.state.fields.row).toBe("gen1")
     })
   })
 
@@ -149,13 +149,13 @@ describe("TablesView", () => {
     await userEvent.click(screen.getByText("gen2"))
 
     await waitFor(() => {
-      expect(entryOf()?.state.component).toBe("Generator")
-      expect(entryOf()?.state.row).toBe("gen2")
+      expect(entryOf()?.state.fields.component).toBe("Generator")
+      expect(entryOf()?.state.fields.row).toBe("gen2")
     })
   })
 
   it("a hidden column is omitted from header and cells", async () => {
-    setup({ "tables:Generator": { hiddenCols: ["carrier"] } })
+    setup({}, { tables: { Generator: { hiddenCols: ["carrier"] } } })
     await screen.findByText("gen1")
 
     expect(screen.queryByRole("columnheader", { name: "carrier" })).not.toBeInTheDocument()

@@ -10,21 +10,19 @@ import {
   MessageSquare,
   Monitor,
   Moon,
-  Network,
   PanelLeft,
   PanelRight,
-  Play,
   Plus,
   Settings,
   Shield,
   Sun,
   Table,
   X,
-  type LucideIcon,
 } from "lucide-react"
+import type { ComponentType } from "react"
 import { createProjectReport } from "@/lib/api/queries"
 import { KEYS } from "@/lib/keys"
-import { requestCloseTab } from "@/stores/close-guard"
+import { requestCloseTab } from "@/workspace"
 import { openSettings, showDialog } from "@/stores/dialogs"
 import {
   activeEntry,
@@ -32,14 +30,14 @@ import {
   focusedGroupIdOf,
   groupsOf,
   isEditorEmpty,
+  KINDS,
   openTab,
-  setFocusedTabState,
+  setFocusedFields,
+  tabHref,
   useTabStore,
-} from "@/stores/tabs"
+} from "@/workspace"
 import { useThemeStore } from "@/stores/theme"
-import { showChat, toggleChat } from "@/stores/mobile-view"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { projectPath, runPath } from "@/lib/open"
+import { showChat, toggleChat, useWorkspaceLayout } from "@/stores/workspace-layout"
 import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
@@ -81,7 +79,7 @@ export interface Command {
   id: string
   label: string
   group: string
-  icon?: LucideIcon
+  icon?: ComponentType<{ className?: string }>
   shortcut?: string
   /**
    * Not a pure function of ctx: the Editor predicates read live tab-store state,
@@ -159,7 +157,7 @@ export const commands: Command[] = [
     icon: MapIcon,
     // Nothing to draw a map of outside a focused network tab.
     enabled: (c) => !!c.networkPath,
-    run: () => setFocusedTabState({ section: "map" }),
+    run: () => setFocusedFields({ section: "map" }),
   },
   {
     id: "view.tables",
@@ -167,7 +165,7 @@ export const commands: Command[] = [
     group: "View",
     icon: Table,
     enabled: (c) => !!c.networkPath,
-    run: () => setFocusedTabState({ section: "tables" }),
+    run: () => setFocusedFields({ section: "tables" }),
   },
   {
     id: "editor.close",
@@ -304,8 +302,8 @@ export function networkCommands(
       id: `network.${n.path}`,
       label: n.name,
       group: "Open network",
-      icon: Network,
-      run: (c) => c.navigate(projectPath(projectId, { kind: "network", path: n.path })),
+      icon: KINDS.network.Icon,
+      run: (c) => c.navigate(tabHref(projectId, { kind: "network", path: n.path })),
     }))
 }
 
@@ -314,8 +312,8 @@ export function reportCommands(reports: { id: string; name: string }[], projectI
     id: `report.${r.id}`,
     label: r.name,
     group: "Open report",
-    icon: FileText,
-    run: (c) => c.navigate(projectPath(projectId, { kind: "report", reportId: r.id })),
+    icon: KINDS.report.Icon,
+    run: (c) => c.navigate(tabHref(projectId, { kind: "report", reportId: r.id })),
   }))
 }
 
@@ -337,8 +335,8 @@ export function runCommands(
     id: `run.${r.id}`,
     label: runLabel(r.configfile, r.workflow),
     group: "Open run",
-    icon: Play,
-    run: (c) => c.navigate(runPath(projectId, r.id)),
+    icon: KINDS.run.Icon,
+    run: (c) => c.navigate(tabHref(projectId, { kind: "run", runId: r.id })),
   }))
 }
 

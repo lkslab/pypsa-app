@@ -5,7 +5,7 @@
  */
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import { TabProvider } from "@/stores/tab-providers"
+import { TabProvider } from "@/workspace"
 import { LogViewer } from "./LogViewer"
 
 let sseState = { lines: [] as string[], status: "open" as const, dropped: 0, reconnect: vi.fn() }
@@ -18,7 +18,7 @@ vi.mock("@/lib/api/sse", () => ({
 // though no test here writes to them.
 const renderInTab = (runId: string, cancelling = false) =>
   render(
-    <TabProvider groupId="g1" entry={{ key: `run:${runId}`, desc: { kind: "run", runId }, state: {} }} isFocused>
+    <TabProvider groupId="g1" entry={{ key: `run:${runId}`, desc: { kind: "run", runId }, state: { fields: {}, scratch: {} } }} isFocused>
       <LogViewer runId={runId} cancelling={cancelling} />
     </TabProvider>,
   )
@@ -41,7 +41,7 @@ describe("LogViewer row identity across ring-buffer drops", () => {
       reconnect: vi.fn(),
     }
     rerender(
-      <TabProvider groupId="g1" entry={{ key: "run:r1", desc: { kind: "run", runId: "r1" }, state: {} }} isFocused>
+      <TabProvider groupId="g1" entry={{ key: "run:r1", desc: { kind: "run", runId: "r1" }, state: { fields: {}, scratch: {} } }} isFocused>
         <LogViewer runId="r1" />
       </TabProvider>,
     )

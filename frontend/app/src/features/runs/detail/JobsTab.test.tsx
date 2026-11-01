@@ -3,8 +3,8 @@ import { act, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { RUN, RUN_JOBS, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { RunResponse } from "@/lib/api/client"
-import { TabProvider } from "@/stores/tab-providers"
-import { useTabStore } from "@/stores/tabs"
+import { TabProvider } from "@/workspace"
+import { useTabStore } from "@/workspace"
 import { JobsTab } from "./JobsTab"
 
 // ScrollArea/Sheet ask the viewport for its animations, which jsdom lacks.
@@ -25,7 +25,7 @@ beforeEach(() => {
     activeProjectId: "p1",
     projects: {
       p1: {
-        groups: [{ id: "g1", entries: [{ key: TAB_KEY, desc: { kind: "run", runId: RUN_ID }, state: {} }], activeKey: TAB_KEY }],
+        groups: [{ id: "g1", entries: [{ key: TAB_KEY, desc: { kind: "run", runId: RUN_ID }, state: { fields: {}, scratch: {} } }], activeKey: TAB_KEY }],
         focusedGroupId: "g1",
       },
     },

@@ -21,7 +21,7 @@ import {
 } from "lucide-react"
 import { DetailSkeleton } from "@/components/skeletons"
 import { IconButton } from "@/components/icon-button"
-import { Toolbar } from "@/components/shell/Toolbar"
+import { Toolbar } from "@/workspace"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,

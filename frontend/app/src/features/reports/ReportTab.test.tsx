@@ -13,13 +13,13 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import type { Editor } from "@tiptap/core"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
-import { useDirtyStore } from "@/stores/dirty"
+import { useDirtyStore } from "@/workspace"
 import { clearStash, peekStash } from "@/stores/report-drafts"
-import { TabProvider } from "@/stores/tab-providers"
-import { useTabStore, type TabEntry } from "@/stores/tabs"
+import { TabProvider } from "@/workspace"
+import { useTabStore, type TabEntry } from "@/workspace"
 import type { ReportResponse } from "@/lib/api/client"
 import { ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { cellHash } from "./cell-bindings"
@@ -86,7 +86,7 @@ function Harness() {
 }
 
 const seedTab = () => {
-  const entry: TabEntry = { key: TAB_KEY, desc: { kind: "report", reportId: REPORT_ID }, state: {} }
+  const entry: TabEntry = { key: TAB_KEY, desc: { kind: "report", reportId: REPORT_ID }, state: { fields: {}, scratch: {} } }
   useTabStore.setState({
     activeProjectId: PROJECT_ID,
     projects: {
@@ -109,6 +109,9 @@ const setup = () => {
 }
 
 const liveEditor = () => (globalThis as Record<string, unknown>).__reportEditor as Editor
+
+// The kind lazy-loads its sections; a cold chunk makes the first render slower than findBy's timeout.
+beforeAll(() => import("./sections"), 30_000)
 
 beforeEach(() => {
   http = stubFetch()

@@ -7,9 +7,9 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
-import { TabProvider } from "@/stores/tab-providers"
-import { useSetTabState } from "@/stores/tab-context"
-import { useTabStore, type TabEntry } from "@/stores/tabs"
+import { TabProvider } from "@/workspace"
+import { useTabEntry } from "@/workspace"
+import { useTabStore, type TabEntry } from "@/workspace"
 import type { MapGeoResponse, SourceValuesResponse } from "@/lib/api/client"
 import { MapInspector, type InspectorTarget } from "./inspector"
 import { valuesBusTable } from "./model"
@@ -264,14 +264,16 @@ describe("MapInspector show-in-tables tab store patch", () => {
   const KEY = "network:n1"
 
   function ShowInTablesHarness({ target }: { target: InspectorTarget }) {
-    const setState = useSetTabState()
-    const onShowInTables = (component: string, row: string) =>
-      setState({ section: "tables", component, row, [`tables:${component}`]: { search: row, offset: 0 } })
+    const { setFields, setScratch } = useTabEntry()
+    const onShowInTables = (component: string, row: string) => {
+      setFields({ section: "tables", component, row })
+      setScratch("tables", { [component]: { search: row, offset: 0 } })
+    }
     return <MapInspector {...baseProps} target={target} onShowInTables={onShowInTables} />
   }
 
   it("switches the lens to tables, selects the row and seeds the table's search", async () => {
-    const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1" }, state: {} }
+    const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1" }, state: { fields: {}, scratch: {} } }
     useTabStore.setState({
       projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
       activeProjectId: "p1",
@@ -286,9 +288,9 @@ describe("MapInspector show-in-tables tab store patch", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show in tables" }))
 
     const state = useTabStore.getState().projects.p1?.groups[0].entries[0].state
-    expect(state?.section).toBe("tables")
-    expect(state?.component).toBe("Bus")
-    expect(state?.row).toBe("A")
-    expect(state?.["tables:Bus"]).toEqual({ search: "A", offset: 0 })
+    expect(state?.fields.section).toBe("tables")
+    expect(state?.fields.component).toBe("Bus")
+    expect(state?.fields.row).toBe("A")
+    expect(state?.scratch.tables).toEqual({ Bus: { search: "A", offset: 0 } })
   })
 })

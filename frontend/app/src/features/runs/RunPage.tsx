@@ -3,20 +3,16 @@ import { useNavigate } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { ErrorState } from "@/components/list-rows"
-import { TabPage } from "@/components/shell/TabPage"
 import { useAuth } from "@/stores/auth"
 import { useRun } from "@/lib/api/queries"
 import { DetailSkeleton } from "@/components/skeletons"
-import { runPath } from "@/lib/open"
-import { runIdOf, closeDeletedTab, useTabStore } from "@/stores/tabs"
-import { useTabEntry } from "@/stores/tab-context"
-import { RUN_KIND } from "./sections"
+import { KINDS, TabPage, tabHref, closeDeletedTab, useDescriptor, useTabEntry, useTabStore } from "@/workspace"
 
 /** A run's tab, for watching it next to its project's other artifacts. */
 export default function RunPage() {
   const navigate = useNavigate()
   const { entry } = useTabEntry()
-  const runId = runIdOf(entry.desc)!
+  const runId = useDescriptor("run").runId
   const projectId = useTabStore((s) => s.activeProjectId)
   const { runsEnabled, mode } = useAuth()
   // Hooks run before the guards below, so the id is withheld rather than the
@@ -28,15 +24,11 @@ export default function RunPage() {
   // whose artifact home is not this route's project. Reads the tab's raw
   // state rather than TabPage's resolved section, since this effect runs before
   // TabPage mounts and locks its own default.
-  const rawSection = entry.state.section
-  const section = typeof rawSection === "string" ? rawSection : undefined
-  const rawJob = entry.state.job
-  const job = typeof rawJob === "string" ? rawJob : undefined
   useEffect(() => {
     if (run && run.project_id !== projectId) {
-      navigate(runPath(run.project_id, runId, { section, job }), { replace: true })
+      navigate(tabHref(run.project_id, entry.desc, entry.state.fields), { replace: true })
     }
-  }, [run, projectId, runId, section, job, navigate])
+  }, [run, projectId, entry.desc, entry.state.fields, navigate])
 
   if (mode === "loading") return null
   if (!runsEnabled)
@@ -69,5 +61,5 @@ export default function RunPage() {
   // initial load, or a redirect to the run's own project waiting to land.
   if (!run || run.project_id !== projectId) return <DetailSkeleton />
 
-  return <TabPage kind={RUN_KIND} entity={run} />
+  return <TabPage kind={KINDS.run} entity={run} />
 }

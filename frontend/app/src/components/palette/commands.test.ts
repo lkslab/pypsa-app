@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, type FetchStub } from "@/test/query-harness"
-import { groupsOf, useTabStore } from "@/stores/tabs"
+import { groupsOf, useTabStore } from "@/workspace"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import {
   commands,

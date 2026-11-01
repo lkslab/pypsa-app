@@ -6,7 +6,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { isTerminalRun, useProjectNetworks, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
 import { RunStatusBadge } from "@/components/run-status"
-import { projectPath } from "@/lib/open"
+import { tabHref } from "@/workspace"
 import { FailureBanner } from "./FailureBanner"
 import { RunMetaLine } from "./RunMetaLine"
 import { StatTiles } from "./StatTiles"
@@ -79,7 +79,7 @@ export function OverviewTab({
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    render={<Link to={projectPath(run.project_id, { kind: "network", path: n.path })} />}
+                    render={<Link to={tabHref(run.project_id, { kind: "network", path: n.path })} />}
                   >
                     <ExternalLink className="size-3.5" />
                     Open

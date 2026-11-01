@@ -11,7 +11,7 @@ import { useNavigate } from "react-router"
 import { toast } from "sonner"
 import { isTerminalRun, useActiveRunSummaries } from "@/lib/api/queries"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
-import { runPath } from "@/lib/open"
+import { tabHref } from "@/workspace"
 
 /** Ask once, at the moment a user launches something worth being told about. */
 export function requestRunNotifications() {
@@ -59,7 +59,7 @@ export function useRunCompletionNotices(enabled = true) {
       next.set(run.id, run.status)
       if (!before || isTerminalRun(before) || !isTerminalRun(run.status)) continue
 
-      const open = () => navigate(runPath(run.project_id, run.id))
+      const open = () => navigate(tabHref(run.project_id, { kind: "run", runId: run.id }))
       const label = RUN_STATUS_LABEL[run.status]
       const failed = run.status === "FAILED" || run.status === "CRASHED"
       const line = `${run.workflow} — ${label.toLowerCase()}`

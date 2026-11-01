@@ -26,7 +26,7 @@ import { copyToClipboard } from "@/lib/clipboard"
 import { buildIssueLink, type IssueContext, type ReportKind } from "@/lib/links"
 import { useSendFeedback } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
-import { useTabStore } from "@/stores/tabs"
+import { useTabStore } from "@/workspace"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 const COMMENT_MAX = 4000

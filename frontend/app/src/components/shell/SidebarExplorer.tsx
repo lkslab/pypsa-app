@@ -30,9 +30,9 @@ import { canEdit } from "@/lib/roles"
 import { runLabel } from "@/lib/run-label"
 import type { NetworkEntry } from "@/lib/api/client"
 import { useAuth } from "@/stores/auth"
-import { activeEntry, focusedGroup, openTab, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
+import { activeEntry, focusedGroup, kindOf, openTab, tabKey, useTabStore, type TabDescriptor, type TabKindId } from "@/workspace"
 import { showDialog } from "@/stores/dialogs"
-import { useWorkspaceLayout, type LinkKind } from "@/stores/workspace-layout"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { ExplorerRow, type RowMenuItem } from "./ExplorerRow"
 import { buildLinkIndex, rowLinkState, type LinkRef, type LinkSource } from "./explorer-links"
 
@@ -123,12 +123,7 @@ const runMenu = (id: string, status: string, label: string): RowMenuItem[] => [
   deleteItem(() => showDialog({ kind: "deleteRun", id, label })),
 ]
 
-const linkRefOf = (d: TabDescriptor): LinkRef =>
-  d.kind === "network"
-    ? { kind: "network", id: d.path }
-    : d.kind === "report"
-      ? { kind: "report", id: d.reportId }
-      : { kind: "run", id: d.runId }
+const linkRefOf = (d: TabDescriptor): LinkRef => ({ kind: d.kind, id: kindOf(d).key(d) })
 
 const sameRef = (a: LinkRef | null, b: LinkRef) => a?.kind === b.kind && a.id === b.id
 
@@ -208,12 +203,12 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
     onLinkBlur: () => setFocused((f) => (sameRef(f, ref) ? null : f)),
   })
 
-  const pinnedSet = (kind: LinkKind) => new Set(pins?.[kind] ?? NO_IDS)
-  const pinProps = (kind: LinkKind, id: string, pinned: boolean) => ({
+  const pinnedSet = (kind: TabKindId) => new Set(pins?.[kind] ?? NO_IDS)
+  const pinProps = (kind: TabKindId, id: string, pinned: boolean) => ({
     pin: { pinned, onToggle: () => togglePin(projectId, kind, id) },
   })
   const section = <T,>(
-    kind: LinkKind,
+    kind: TabKindId,
     items: T[],
     idOf: (item: T) => string,
     renderRow: (item: T, pin: ReturnType<typeof pinProps>) => ReactNode,

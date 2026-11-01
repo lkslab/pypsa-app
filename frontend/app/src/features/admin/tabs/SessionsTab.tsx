@@ -11,7 +11,7 @@ import { ListBody, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
 import { showDialog } from "@/stores/dialogs"
-import { useListState, useOffsetGuard } from "@/stores/use-list-state"
+import { useListState, useOffsetGuard } from "@/lib/use-list-state"
 import type { AgentSessionAdminResponse } from "@/lib/api/client"
 import { useAdminSessions } from "@/lib/api/queries"
 

@@ -7,7 +7,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner"
 import { api, ApiError, unwrap, type RunListResponse, type RunStatus } from "../client"
 import { invalidateRunLists, keys } from "./keys"
-import { closeDeletedTab } from "@/stores/tabs"
+import { closeDeletedTab } from "@/workspace"
 import { projectFilterQ } from "./projects"
 import { showApiError } from "./shared"
 

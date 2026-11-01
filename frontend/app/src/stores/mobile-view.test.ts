@@ -4,8 +4,9 @@
  * desktop preference on mobile.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { showChat, toggleChat, useMobileView } from "./mobile-view"
-import { useWorkspaceLayout } from "./workspace-layout"
+import { openTab, useTabStore } from "@/workspace"
+import { useMobileView } from "./mobile-view"
+import { showChat, toggleChat, useWorkspaceLayout } from "./workspace-layout"
 
 const setWidth = (width: number) =>
   Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true })
@@ -54,5 +55,26 @@ describe("on a mobile viewport", () => {
     toggleChat()
     expect(useMobileView.getState().view).toBe("editor")
     expect(useWorkspaceLayout.getState().chat).toBe(false)
+  })
+})
+
+describe("opening a tab on a mobile viewport", () => {
+  beforeEach(() => {
+    setWidth(500)
+    useMobileView.setState({ view: "chat" })
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+    useTabStore.getState().setActiveProject("p1")
+  })
+
+  it("openTab brings the editor forward", () => {
+    openTab({ kind: "network", path: "n1" })
+
+    expect(useMobileView.getState().view).toBe("editor")
+  })
+
+  it("the store's open alone leaves the view alone", () => {
+    useTabStore.getState().open({ kind: "network", path: "n1" })
+
+    expect(useMobileView.getState().view).toBe("chat")
   })
 })

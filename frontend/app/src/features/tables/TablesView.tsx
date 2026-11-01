@@ -1,7 +1,7 @@
-import { useMemo } from "react"
+import { useCallback, useMemo } from "react"
 import { Info } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Toolbar } from "@/components/shell/Toolbar"
+import { Toolbar } from "@/workspace"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
@@ -22,12 +22,22 @@ import { useNetworkDetail, useComponentData } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { componentCounts, getComponentSpec, groupFields, orderComponents } from "@/lib/registry/components"
 import { useDebounced } from "@/lib/use-debounced"
-import { useOffsetGuard } from "@/stores/use-list-state"
+import { useOffsetGuard } from "@/lib/use-list-state"
 import { cn } from "@/lib/utils"
-import { useTabEntry, useTabState } from "@/stores/tab-context"
-import { useSelect, useSelection } from "@/stores/workspace"
+import { useScratch, useTabEntry } from "@/workspace"
+import { useSelect, useSelection } from "@/features/networks"
 
 const PAGE_SIZE = 100
+
+interface TableState {
+  search: string
+  offset: number
+  sortBy: string
+  sortDir: "asc" | "desc"
+  hiddenCols: string[]
+}
+
+const TABLE_DEFAULTS: TableState = { search: "", offset: 0, sortBy: "", sortDir: "asc", hiddenCols: [] }
 
 export default function TablesView({ projectId, path }: { projectId: string; path: string }) {
   const { entry } = useTabEntry()
@@ -38,19 +48,18 @@ export default function TablesView({ projectId, path }: { projectId: string; pat
 
   const counts = componentCounts(network?.components_count) ?? {}
   const available = orderComponents(Object.keys(counts).filter((k) => counts[k] > 0))
-  const stored = entry.state.component
-  const component = (typeof stored === "string" && stored) || available[0]
+  const component = entry.state.fields.component || available[0]
 
-  // Sort, search and hidden columns are per component — a slot each, so switching
-  // component never sends the previous one's sort column to the API, however the
-  // switch was made (toolbar, outline, deep link).
-  const [table, setTable] = useTabState(`tables:${component ?? ""}`, {
-    search: "",
-    offset: 0,
-    sortBy: "",
-    sortDir: "asc" as "asc" | "desc",
-    hiddenCols: [] as string[],
-  })
+  // Sort, search and hidden columns are kept per component, so switching component never sends the previous one's sort column to the API.
+  const [slot, patchSlot] = useScratch("tables", {} as Record<string, Partial<TableState>>)
+  // A template string, not `component ?? ""`: the compiler lint cannot prove the latter stable for the callback below.
+  const key = `${component ?? ""}`
+  const table: TableState = { ...TABLE_DEFAULTS, ...slot[key] }
+  // The updater merges against the slot at call time, so the callback stays stable across renders.
+  const setTable = useCallback(
+    (patch: Partial<TableState>) => patchSlot((cur) => ({ ...cur, [key]: { ...cur[key], ...patch } })),
+    [key, patchSlot],
+  )
   const { search, offset, sortBy, sortDir } = table
   const debouncedSearch = useDebounced(search, 300)
   const hiddenCols = useMemo(() => new Set(table.hiddenCols), [table.hiddenCols])

@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Pager, SearchInput } from "@/components/list-controls"
-import type { ListState } from "@/stores/use-list-state"
+import type { ListState } from "@/lib/use-list-state"
 
 /**
  * The two-layer scaffold every list surface shares: `ListShell` is the page

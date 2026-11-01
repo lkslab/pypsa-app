@@ -17,7 +17,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/detail/LogViewer.tsx`).
 - Spacing: Tailwind 4px grid only. No arbitrary `[Npx]` sizes; `h-[22px]` is `h-6`, `[35px]` is `h-9`.
   Page container `px-6 py-10 gap-8` (`features/projects/ProjectsListPage.tsx`), sections `gap-8`, inside a
-  block `gap-2` to `gap-4`, toolbars `px-3 py-1.5` (`components/shell/Toolbar.tsx`).
+  block `gap-2` to `gap-4`, toolbars `px-3 py-1.5` (`workspace/Toolbar.tsx`).
 - Radius tokens: sm 6, md 8, lg 10, xl 14, 2xl 24 (`--radius`, `--radius-*` in `src/index.css`).
   Nesting rule: outer = inner + padding. Sanctioned pairs: `p-1` + `rounded-sm` in `rounded-lg`,
   `p-2` + `rounded-sm` in `rounded-xl`, `p-4` + `rounded-md` in `rounded-2xl` (cards). Stock `ui/` internals
@@ -47,10 +47,10 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - List page: `div.h-full.overflow-y-auto` > `div.mx-auto.flex.max-w-5xl.flex-col.gap-8.px-6.py-10`.
   Header row `flex flex-wrap items-end gap-4`: `h1.text-2xl.font-semibold.tracking-tight` + one-line
   `p.text-sm.text-muted-foreground` left, actions right (`ProjectsListPage.tsx`). Admin `max-w-6xl`.
-- Tab pane: `flex h-full flex-col` > `SectionBar` (`shell/SectionBar.tsx`, `h-8`, `text-panel`, hairline
+- Tab pane: `flex h-full flex-col` > `SectionBar` (`workspace/SectionBar.tsx`, `h-8`, `text-panel`, hairline
   below, scrolls sideways with a trailing fade, rendered only when a kind has more than one section) >
-  the active section's `Toolbar` (`shell/Toolbar.tsx`, left and right clusters, `px-3 py-1.5`) > body,
-  assembled by `shell/TabPage.tsx` from the kind's descriptor. A section has its own toolbar, body and
+  the active section's `Toolbar` (`workspace/Toolbar.tsx`, left and right clusters, `px-3 py-1.5`) > body,
+  assembled by `workspace/TabPage.tsx` from the kind's descriptor. A section has its own toolbar, body and
   the `section` URL field; anything that switches rendering inside a section is a toolbar control
   (`features/runs/detail/ConfigTab.tsx`), never a second bar; one item's detail is a drawer addressed in
   the URL (`features/runs/detail/JobDrawer.tsx`); the tab strip names the entity, so no pane repeats it.
@@ -85,8 +85,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   sidebar, skeleton, sonner, spinner, switch, table, tabs, textarea, toggle, toggle-group, tooltip.
 - Shared widgets: `components/list-controls.tsx` (SearchInput, FacetFilter, ColumnsMenu, SortButton,
   ListTable, Pager), `list-rows.tsx` (Row, Empty, ErrorState, InfoRow, TitleAction), `skeletons.tsx`,
-  `date-time.tsx`, `ConfirmDialog.tsx`, `shell/SectionBar.tsx`, `shell/Toolbar.tsx`,
-  `shell/TabPage.tsx`, `data-table/app-table.tsx`.
+  `date-time.tsx`, `ConfirmDialog.tsx`, `workspace/SectionBar.tsx`, `workspace/Toolbar.tsx`,
+  `workspace/TabPage.tsx`, `data-table/app-table.tsx`.
 - No new primitives in `ui/`, no hand-written ones. Add via the shadcn registry. Never edit `ui/` files
   beyond authoring variants (`*-variants.ts` plus the prop pass-through in the component); override
   structural primitives with `className` or `[data-slot]` rules in `src/index.css` (input-fill block at its end).
@@ -105,13 +105,13 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   inside, button disabled), disabled, `aria-disabled` (dimmed but still hoverable, for a tooltip
   explaining why), focus ring in `primary` (`ui/button.tsx`). Dialog footer buttons `min-w-24`.
 - Reveal-on-hover lives on a row-owned wrapper around the button (`opacity-0 group-hover:opacity-100`),
-  never on the button (`shell/TabStrip.tsx`).
+  never on the button (`workspace/TabStrip.tsx`).
 - Tooltips on every icon-only button. A button bound in `src/lib/keys.ts` shows its shortcut with `Kbd`
   in the tooltip (`components/palette/CommandPalette.tsx`).
 - Loading: `PageSkeleton`, `TableSkeleton`, `DetailSkeleton` match the shape they replace
   (`components/skeletons.tsx`). `Spinner` renders after a 150 ms delay (`ui/spinner.tsx` `delay` prop).
 - Empty: `Empty` + `EmptyHeader` + `EmptyTitle` + one-sentence `EmptyDescription` + one CTA in
-  `EmptyContent`; `border-0 py-0` inside a table (`ProjectsListPage.tsx`, `shell/NotFound.tsx`).
+  `EmptyContent`; `border-0 py-0` inside a table (`ProjectsListPage.tsx`, `components/NotFound.tsx`).
 - Error: failed reads render `ErrorState` with retry, never an empty state (`list-rows.tsx`). Render
   crashes hit `ErrorBoundary.tsx`, which shows a generic sentence plus collapsible details, never the
   raw exception as the headline.

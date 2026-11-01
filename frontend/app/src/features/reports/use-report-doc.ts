@@ -29,10 +29,9 @@ import type { Editor } from "@tiptap/core"
 import { errorMessage, type ReportResponse } from "@/lib/api/client"
 import { ReportConflictError, useReport, useSaveReport } from "@/lib/api/queries"
 import { canEdit } from "@/lib/roles"
-import { projectPath } from "@/lib/open"
-import { clearDirty, markDirty } from "@/stores/dirty"
+import { clearDirty, markDirty } from "@/workspace"
 import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
-import { tabKey } from "@/stores/tabs"
+import { tabHref, tabKey } from "@/workspace"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 import { registerReportEditor, touchReportEditors } from "./report-editors"
 
@@ -198,7 +197,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
         // The report's place in its project workspace, so the recovery works from
         // anywhere in the app. A report filed nowhere has no address to offer.
         const target = meta.project_id
-          ? projectPath(meta.project_id, { kind: "report", reportId: meta.id })
+          ? tabHref(meta.project_id, { kind: "report", reportId: meta.id })
           : undefined
         // One id, so a burst of failing debounced saves updates a single toast. The
         // action is what makes a failure the user has already navigated away from

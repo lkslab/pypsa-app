@@ -7,8 +7,8 @@ import { useEffect } from "react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import type { MapSourcesResponse, SourceEntry } from "@/lib/api/client"
-import { TabProvider } from "@/stores/tab-providers"
-import { useTabStore, type TabEntry } from "@/stores/tabs"
+import { TabProvider } from "@/workspace"
+import { useTabStore, type TabEntry } from "@/workspace"
 import { resolveChannel, type Channel, type ChannelResolution } from "./encoding"
 import { EncodingChips, MoreEditor, type EncodingProps } from "./editor"
 import { useMapEncoding } from "./use-map-encoding"
@@ -320,9 +320,9 @@ describe("useMapEncoding through the chips", () => {
     )
   }
 
-  function renderWithTab(state: Record<string, unknown> = {}, sources = SOURCES) {
+  function renderWithTab(fields: TabEntry["state"]["fields"] = {}, sources = SOURCES) {
     hostSources = sources
-    const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1" }, state }
+    const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1" }, state: { fields, scratch: {} } }
     useTabStore.setState({
       projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
       activeProjectId: "p1",
@@ -330,7 +330,7 @@ describe("useMapEncoding through the chips", () => {
     render(<Host />)
   }
 
-  const tabState = () => useTabStore.getState().projects.p1?.groups[0].entries[0].state
+  const tabState = () => useTabStore.getState().projects.p1?.groups[0].entries[0].state.fields
 
   it("opens Size on its default with a clean tab", () => {
     renderWithTab()

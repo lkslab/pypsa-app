@@ -11,7 +11,7 @@ import type { MessagePart } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries"
 import { AuthProvider } from "@/stores/auth-provider"
 import { clearChatDraft, sessionDraftKey } from "@/stores/chat-drafts"
-import { useTabStore } from "@/stores/tabs"
+import { useTabStore } from "@/workspace"
 import type { components } from "@/lib/api/schema"
 import {
   LIST_META,

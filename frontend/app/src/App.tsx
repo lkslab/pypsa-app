@@ -8,7 +8,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AppShell } from "@/components/shell/AppShell"
-import { NotFound } from "@/components/shell/NotFound"
+import { NotFound } from "@/components/NotFound"
 import { CommandPalette } from "@/components/palette/CommandPalette"
 import { isSettingsSectionId } from "@/lib/settings-sections"
 import { useAuth } from "@/stores/auth"
@@ -20,7 +20,8 @@ import { useProjects } from "@/lib/api/queries"
 import { queryClient } from "@/lib/api/query-client"
 
 const ProjectsListPage = lazy(() => import("@/features/projects/ProjectsListPage"))
-const WorkspaceShell = lazy(() => import("@/features/workspace/WorkspaceShell"))
+const WorkspaceShell = lazy(() => import("@/workspace/WorkspaceShell"))
+const ProjectAssistantPanel = lazy(() => import("@/features/assistant/ProjectAssistantPanel"))
 const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
 // Reaches past the assistant barrel directly so this import still gets its own
 // code-split chunk, like the pages above.
@@ -132,7 +133,13 @@ export function AppRoutes() {
         <Route element={<RootLayout />}>
           <Route index element={<IndexRoute />} />
           <Route path="projects" element={<ProjectsListPage />} />
-          <Route path="projects/:projectId/*" element={<WorkspaceShell />} />
+          <Route path="projects/:projectId/*" element={
+              <WorkspaceShell
+                chat={(projectId, { fill }) => (
+                  <ProjectAssistantPanel projectId={projectId} fill={fill} />
+                )}
+              />
+            } />
           <Route path="settings" element={<SettingsRedirect />} />
           <Route path="settings/:section" element={<SettingsRedirect />} />
           <Route path="admin" element={<Navigate to="/admin/users" replace />} />

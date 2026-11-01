@@ -1,8 +1,8 @@
 import type { MouseEvent } from "react"
 import { Unlink } from "lucide-react"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
-import { projectPath, useOpenInProject } from "@/lib/open"
-import { useTabStore } from "@/stores/tabs"
+import { useOpenInProject } from "@/lib/open"
+import { tabHref, useTabStore } from "@/workspace"
 import { NotFoundCard } from "./cards"
 import { KINDS, type RefKind, type RefKindSpec } from "./kinds"
 
@@ -63,7 +63,7 @@ function ReferenceChipFor<T>({ spec, id }: { spec: RefKindSpec<T>; id: string })
   const pid = spec.projectId(entity)
   const Card = spec.Card
   const target = spec.target
-  const href = projectPath(pid, target.descriptor(id))
+  const href = tabHref(pid, target.descriptor(id))
   const onOpen = () => openInProject(target.descriptor(id))
 
   return (

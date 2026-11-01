@@ -1,11 +1,7 @@
-import { TabPage } from "@/components/shell/TabPage"
-import { useTabEntry } from "@/stores/tab-context"
-import { REPORT_KIND } from "./sections"
+import { KINDS, TabPage, useDescriptor } from "@/workspace"
 
 /** The workspace-tab surface of a report, for authoring next to a network. */
 export default function ReportTab() {
-  const { entry } = useTabEntry()
-  const reportId = entry.desc.kind === "report" ? entry.desc.reportId : undefined
-  if (!reportId) return null
-  return <TabPage kind={REPORT_KIND} entity={reportId} />
+  const { reportId } = useDescriptor("report")
+  return <TabPage kind={KINDS.report} entity={reportId} />
 }
