@@ -18,10 +18,10 @@ from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.settings import JOB_KINDS, WORKER_KIND_NAMES
 from pypsa_app.worker import child, host
 from pypsa_app.worker.jobs import (
+    CARRIER,
     CHILD_KINDS,
     INLOOP_KINDS,
     KINDS,
-    RIDERS,
     Runtime,
     child_entry,
     runners,
@@ -43,14 +43,12 @@ def test_each_kind_has_exactly_one_runner(kind: str) -> None:
 
 
 @pytest.mark.parametrize("kind", sorted(KINDS))
-def test_carrier_is_served_and_a_rider_rides_a_non_rider(kind: str) -> None:
-    carrier = KINDS[kind].carrier
-    assert carrier in WORKER_KIND_NAMES
-    assert KINDS[carrier].carrier == carrier
+def test_carrier_is_a_capacity(kind: str) -> None:
+    assert KINDS[kind].carrier in WORKER_KIND_NAMES
 
 
-def test_riders_match_the_carriers() -> None:
-    assert set(RIDERS) == {k for k, v in KINDS.items() if v.carrier != k}
+def test_carrier_matches_the_table() -> None:
+    assert CARRIER == {k: v.carrier for k, v in KINDS.items()}
 
 
 def test_runners_are_the_inloop_kinds() -> None:
@@ -106,12 +104,13 @@ def test_only_the_host_builds_a_worker(module_name: str) -> None:
     assert _imports_build_worker_from_host(module)
 
 
-def test_build_worker_serves_the_task_carrier_and_its_riders() -> None:
+def test_build_worker_serves_the_task_capacity_kinds() -> None:
     settings_override(worker_kinds="task")
     worker = host.build_worker(
         Runtime(log=MemoryTurnLog(), exec=None), nudge=MemoryJobNudge()
     )
-    assert worker.kinds == {"task", "settle", "reconcile"}
+    assert worker.kinds == {"clone", "settle", "reconcile"}
+    assert worker.capped == {"task"}
 
 
 @pytest.mark.parametrize("kind", sorted(KINDS))

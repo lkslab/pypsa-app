@@ -29,8 +29,6 @@ from pypsa_app.backend.models import (
     Project,
     Run,
     RunStatus,
-    Task,
-    TaskStatus,
 )
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import JobSignals, Worker
@@ -283,7 +281,7 @@ async def test_a_raising_nudge_ends_the_loop_and_still_stops_the_children(
 
 async def test_claims_only_listed_kinds_and_never_above_a_cap(engine_db) -> None:
     runs = [_enqueue("run") for _ in range(3)]
-    task_ref = _enqueue("task")
+    task_ref = _enqueue("clone")
     spawner = FakeSpawner()
     worker = _worker(spawner, kinds=frozenset({"run"}), caps={"run": 2, "task": 5})
 
@@ -294,7 +292,7 @@ async def test_claims_only_listed_kinds_and_never_above_a_cap(engine_db) -> None
         assert worker.held == {"run": 2}
         assert {c.ref_id for c in spawner.children} == set(runs[:2])
         assert _job(runs[2]).claimed_by is None
-        assert _job(task_ref, "task").claimed_by is None
+        assert _job(task_ref, "clone").claimed_by is None
 
         first = spawner.children[0]
         _mark_done("run", first.ref_id)
@@ -304,7 +302,7 @@ async def test_claims_only_listed_kinds_and_never_above_a_cap(engine_db) -> None
 
 
 async def test_a_kind_capped_at_zero_is_never_claimed(engine_db) -> None:
-    task_ref = _enqueue("task")
+    task_ref = _enqueue("clone")
     run_ref = _enqueue("run")
     spawner = FakeSpawner()
     worker = _worker(spawner, caps={"run": 1, "task": 0})
@@ -314,7 +312,7 @@ async def test_a_kind_capped_at_zero_is_never_claimed(engine_db) -> None:
         await asyncio.sleep(INTERVAL * 6)
 
     assert [c.ref_id for c in spawner.children] == [run_ref]
-    assert _job(task_ref, "task").claimed_by is None
+    assert _job(task_ref, "clone").claimed_by is None
     assert worker.held == {"run": 0}
 
 
@@ -560,41 +558,6 @@ async def test_a_done_job_leaves_its_child_alone(engine_db) -> None:
     assert not child.terminated
 
 
-async def test_a_cancelled_task_child_is_terminated_and_settled(engine_db) -> None:
-    task_id = uuid.uuid4()
-    with new_session() as db:
-        db.add(
-            Task(
-                id=task_id,
-                kind="upload",
-                status=TaskStatus.RUNNING,
-                label="t",
-                payload={},
-            )
-        )
-        jobs.enqueue(db, "task", task_id, group_key=None)
-        db.commit()
-    spawner = FakeSpawner()
-    worker = _worker(spawner, kinds=frozenset({"task"}))
-
-    async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
-        child = spawner.children[0]
-        with new_session() as db:
-            jobs.request_cancel(db, "task", task_id)
-            db.commit()
-        await _until(lambda: child.terminated, "the task child is terminated")
-        await _until(lambda: worker.held["task"] == 0, "reaped")
-
-    with new_session() as db:
-        task = db.get(Task, task_id)
-        assert task is not None
-        assert task.status is TaskStatus.CANCELLED
-        assert task.finished_at is not None
-        assert jobs.open_job(db, "task", task_id) is None
-    assert len(spawner.children) == 1
-
-
 async def test_a_cancel_flag_on_a_run_child_is_left_to_the_child(engine_db) -> None:
     ref = _enqueue("run")
     spawner = FakeSpawner()
@@ -612,12 +575,12 @@ async def test_a_cancel_flag_on_a_run_child_is_left_to_the_child(engine_db) -> N
 async def test_request_stop_terminates_and_releases_before_children_exit(
     engine_db,
 ) -> None:
-    refs = [_enqueue("run"), _enqueue("task")]
+    refs = [_enqueue("run"), _enqueue("clone")]
     spawner = FakeSpawner(exit_on_terminate=False)
     worker = _worker(spawner)
     task = asyncio.create_task(worker.run())
     await _until(lambda: len(spawner.children) == 2, "both claimed")
-    job_ids = [_job(refs[0]).id, _job(refs[1], "task").id]
+    job_ids = [_job(refs[0]).id, _job(refs[1], "clone").id]
 
     worker.request_stop()
     await _until(
@@ -803,7 +766,7 @@ async def test_the_default_spawner_runs_the_child_module(
         return object()
 
     monkeypatch.setattr(loop, "spawn_service", fake_spawn)
-    job = Job(id=uuid.uuid4(), kind="task", ref_id=uuid.uuid4())
+    job = Job(id=uuid.uuid4(), kind="clone", ref_id=uuid.uuid4())
 
     await loop.spawn_child(job)
 
@@ -811,7 +774,7 @@ async def test_the_default_spawner_runs_the_child_module(
         sys.executable,
         "-m",
         "pypsa_app.worker.child",
-        "task",
+        "clone",
         str(job.ref_id),
     ]
 
@@ -893,7 +856,7 @@ async def test_a_worker_without_a_runner_never_claims_the_kind(engine_db) -> Non
     ref = _enqueue("turn")
     spawner = FakeSpawner()
     worker = _worker(spawner, kinds=ALL_KINDS, caps=ALL_CAPS)
-    assert worker.kinds == {"run", "task", "settle", "reconcile"}
+    assert worker.kinds == {"run", "clone", "settle", "reconcile"}
 
     async with _running(worker):
         await asyncio.sleep(INTERVAL * 6)
@@ -1001,7 +964,7 @@ async def test_stop_cancels_a_runner_after_the_grace_while_a_child_is_terminated
 
     assert runner.cancelled == 1
     assert time.monotonic() - started >= 0.3
-    assert worker.held == {"run": 0, "task": 0, "turn": 0}
+    assert worker.held == {"run": 0, "task": 0, "turn": 0, "cell_run": 0}
 
 
 async def test_a_cancel_during_the_drain_grace_reaches_the_runner(
@@ -1033,7 +996,7 @@ async def test_a_settle_job_waits_for_a_task_child_under_the_task_cap(
 ) -> None:
     spawner = FakeSpawner()
     worker = _worker(spawner, kinds=frozenset({"task"}), caps={"task": 1})
-    task_ref = _enqueue("task")
+    task_ref = _enqueue("clone")
 
     async with _running(worker):
         await _until(lambda: spawner.children, "the task is claimed")
@@ -1042,7 +1005,7 @@ async def test_a_settle_job_waits_for_a_task_child_under_the_task_cap(
         assert len(spawner.children) == 1
         assert _job(settle_ref, "settle").claimed_by is None
 
-        _mark_done("task", task_ref)
+        _mark_done("clone", task_ref)
         spawner.children[0].finish()
         await _until(lambda: len(spawner.children) == 2, "the settle is claimed")
         assert spawner.children[1].kind == "settle"
@@ -1068,7 +1031,7 @@ async def test_a_settle_job_counts_against_the_task_cap(engine_db) -> None:
     spawner = FakeSpawner()
     worker = _worker(spawner, kinds=frozenset({"task"}), caps={"task": 1})
     _enqueue("settle")
-    _enqueue("task")
+    _enqueue("clone")
 
     async with _running(worker):
         await _until(lambda: spawner.children, "the settle is claimed")

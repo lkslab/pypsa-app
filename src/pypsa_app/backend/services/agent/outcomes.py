@@ -1,13 +1,12 @@
 """Model-facing prose for a settled monitor, read from the database only.
 
 ``outcome_text`` renders one monitor's outcome for the assistant: a run's status,
-networks, bundle verdict and failed jobs, or a task's result. ``early_wake_text``
-renders a live run's first failed job. Nothing here writes.
+networks, bundle verdict and failed jobs, or a workflow clone's result.
+``early_wake_text`` renders a live run's first failed job. Nothing here writes.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -18,7 +17,6 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
     StudyRun,
-    TaskStatus,
 )
 from pypsa_app.backend.schemas.study import Finding, Verdict
 from pypsa_app.backend.services.networks.scan import scan
@@ -38,7 +36,6 @@ _LOG_TAIL_MAX_BYTES = 4000
 _LOG_READ_WINDOW = _LOG_TAIL_MAX_BYTES * 8
 _LOGS_UNAVAILABLE = "logs unavailable"
 _FAILURE_STATUSES = frozenset({RunStatus.FAILED, RunStatus.CRASHED})
-_RESULT_JSON_CAP = 2000
 
 
 def verdict_block(row: StudyRun | None) -> str:
@@ -68,9 +65,9 @@ def verdict_block(row: StudyRun | None) -> str:
     return "\n".join(lines)
 
 
-def task_failure(outcome: dict[str, Any]) -> tuple[bool, str | None]:
-    """Whether a fired task-kind outcome counts as failed, and its error."""
-    if outcome.get("state") == TaskStatus.FAILED.value:
+def clone_failure(outcome: dict[str, Any]) -> tuple[bool, str | None]:
+    """Whether a fired clone-kind outcome counts as failed, and its error."""
+    if outcome.get("state") == "failed":
         return True, outcome.get("error")
     return False, None
 
@@ -210,39 +207,28 @@ def _run_outcome_text(db: Session, monitor: AgentMonitor) -> str:
     return _run_fired_text(db, run)
 
 
-def _task_success_text(monitor: AgentMonitor, result: Any) -> str:
-    data = result.get("data") if isinstance(result, dict) else None
-    if isinstance(data, str):
-        return f"Task {monitor.name} ({monitor.subject_id}) finished at commit {data}."
-    header = f"Task {monitor.name} ({monitor.subject_id}) finished."
-    rendered = json.dumps(data, default=str)[:_RESULT_JSON_CAP]
-    return f"{header}\n{rendered}"
-
-
-def _task_outcome_text(monitor: AgentMonitor) -> str:
+def _clone_outcome_text(monitor: AgentMonitor) -> str:
     outcome = monitor.outcome or {}
+    pid = monitor.subject_id
     if monitor.state == MonitorState.EXPIRED:
-        state = outcome.get("state", "unknown")
         return (
-            f"Monitor {monitor.id} on task {monitor.name} ({monitor.subject_id}) "
-            f"timed out; the task is still {state}. "
-            f"Call monitor({monitor.subject_id}) to keep waiting."
+            f"Monitor {monitor.id} on the workflow clone of project {pid} "
+            f"timed out; it is still cloning. Call monitor({pid}) to keep waiting."
         )
     if monitor.state == MonitorState.CLEARED:
         state = outcome.get("state", "unknown")
         return (
-            f"Monitor {monitor.id} on task {monitor.name} ({monitor.subject_id}) "
+            f"Monitor {monitor.id} on the workflow clone of project {pid} "
             f"cleared: {state}."
         )
-    if task_failure(outcome)[0]:
-        return (
-            f"Task {monitor.name} ({monitor.subject_id}) failed: {outcome.get('error')}"
-        )
-    return _task_success_text(monitor, outcome.get("result"))
+    failed, error = clone_failure(outcome)
+    if failed:
+        return f"Workflow clone of project {pid} failed: {error}"
+    return f"Workflow clone of project {pid} finished at commit {outcome.get('sha')}."
 
 
 def outcome_text(db: Session, monitor: AgentMonitor) -> str:
     """One model-facing paragraph reporting a settled monitor's outcome."""
     if monitor.kind == MonitorKind.RUN:
         return _run_outcome_text(db, monitor)
-    return _task_outcome_text(monitor)
+    return _clone_outcome_text(monitor)

@@ -73,7 +73,7 @@ class ArmedMonitor(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    kind: Literal["run", "task"]
+    kind: Literal["run", "clone"]
     subject_id: str
     name: str
     started_at: str

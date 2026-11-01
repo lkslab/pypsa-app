@@ -11,12 +11,12 @@ lease lapsed on a row still this instance's (re-acquired), or another instance
 re-claimed it (child terminated). A child that exits with its job open has its lease
 released for the next claim, and a failed spawn leaves the lease to expire.
 
-``run``, ``task`` and ``settle`` jobs run in a child process. ``turn``, ``cell_run`` and
-``delivery`` jobs (``INLOOP_KINDS``) run as an asyncio task of a ``runners`` entry,
-which gets the job and its ``JobSignals``. ``cancel`` is set when a renewal sees the
-cancel flag, ``stop`` when the worker stops. A worker without a runner for an in-loop
-kind never claims it. A runner that raises is logged and its job row is left to the
-reaper. A lost lease cancels the task.
+``run``, ``clone``, ``settle`` and ``reconcile`` jobs run in a child process.
+``turn``, ``cell_run`` and ``delivery`` jobs (``INLOOP_KINDS``) run as an asyncio task
+of a ``runners`` entry, which gets the job and its ``JobSignals``. ``cancel`` is set
+when a renewal sees the cancel flag, ``stop`` when the worker stops. A worker without
+a runner for an in-loop kind never claims it. A runner that raises is logged and its
+job row is left to the reaper. A lost lease cancels the task.
 
 ``request_stop`` stops claiming, terminates every child, releases every held lease at
 once as a handover (the claim's attempt is given back) and waits for the children, so
@@ -49,8 +49,7 @@ from pypsa_app.backend.jobs import claim_job
 from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import Job
 from pypsa_app.backend.process.command import spawn_service
-from pypsa_app.backend.services.tasks.queue import settle_cancelled
-from pypsa_app.worker.jobs import INLOOP_KINDS, RIDERS
+from pypsa_app.worker.jobs import CARRIER, INLOOP_KINDS
 from pypsa_app.worker.tick import TickHealth, tick_once
 
 if TYPE_CHECKING:
@@ -58,7 +57,7 @@ if TYPE_CHECKING:
     from datetime import timedelta
 
     from pypsa_app.backend.jobs_nudge import JobNudge
-    from pypsa_app.backend.settings import JobKind
+    from pypsa_app.backend.settings import Capacity, JobKind
 
 logger = logging.getLogger(__name__)
 
@@ -137,16 +136,16 @@ class _Held:
 class Worker:
     """Claims jobs of ``kinds`` under per-kind ``caps``, supervising the children.
 
-    ``kinds`` is the served subset: kinds capped at 0 and in-loop kinds without a
-    ``runners`` entry are dropped. A rider (``RIDERS``) is served whenever its carrier
-    is, and counts against the carrier's cap.
+    ``kinds`` names the served capacities. Every job kind whose carrier (``CARRIER``)
+    is capped above 0 is claimed, bar in-loop kinds without a ``runners`` entry, and
+    counts against its carrier's cap.
     """
 
     def __init__(  # noqa: PLR0913 keyword-only knobs, tests vary each
         self,
         *,
-        kinds: frozenset[JobKind],
-        caps: Mapping[JobKind, int],
+        kinds: frozenset[Capacity],
+        caps: Mapping[Capacity, int],
         tick_interval: float,
         reconcile: bool,
         runners: Mapping[JobKind, InLoopRunner] | None = None,
@@ -155,12 +154,12 @@ class Worker:
         nudge: JobNudge | None = None,
     ) -> None:
         self._runners: Mapping[JobKind, InLoopRunner] = runners or {}
-        capped = frozenset(k for k in kinds if caps.get(k, 0) > 0)
-        capped |= frozenset(r for r, carrier in RIDERS.items() if carrier in capped)
+        self.capped = frozenset(c for c in kinds if caps.get(c, 0) > 0)
+        carried = frozenset(k for k, c in CARRIER.items() if c in self.capped)
         self.kinds = frozenset(
-            k for k in capped if k not in INLOOP_KINDS or k in self._runners
+            k for k in carried if k not in INLOOP_KINDS or k in self._runners
         )
-        if unserved := sorted(capped - self.kinds):
+        if unserved := sorted(carried - self.kinds):
             logger.info("No runner for %s, not claiming them", ", ".join(unserved))
         self._caps = caps
         self._tick_interval = tick_interval
@@ -177,15 +176,12 @@ class Worker:
         self.tick_health = TickHealth()
 
     @property
-    def held(self) -> dict[JobKind, int]:
-        """Running children and in-loop tasks per capped kind, a rider counted under
-        its carrier, none present as 0."""
-        counts: dict[JobKind, int] = dict.fromkeys(
-            (k for k in self.kinds if k not in RIDERS), 0
-        )
+    def held(self) -> dict[Capacity, int]:
+        """Running jobs per capped capacity, 0 when none."""
+        counts: dict[Capacity, int] = dict.fromkeys(self.capped, 0)
         for held in self._held.values():
-            carrier = RIDERS.get(held.kind, held.kind)
-            counts[carrier] = counts.get(carrier, 0) + 1
+            carrier = CARRIER[held.kind]
+            counts[carrier] += 1
         return counts
 
     def request_stop(self) -> None:
@@ -251,11 +247,7 @@ class Worker:
 
     def _free_kinds(self) -> list[JobKind]:
         held = self.held
-        return [
-            k
-            for k in self.kinds
-            if held.get(RIDERS.get(k, k), 0) < self._caps.get(RIDERS.get(k, k), 0)
-        ]
+        return [k for k in self.kinds if held[CARRIER[k]] < self._caps[CARRIER[k]]]
 
     @staticmethod
     def _claim_one(kinds: list[JobKind], exclude: list[uuid.UUID]) -> Job | None:
@@ -334,12 +326,6 @@ class Worker:
                 db.expunge(job)
             return job
 
-    @staticmethod
-    def _settle_cancelled(task_id: uuid.UUID) -> None:
-        with new_session() as db:
-            settle_cancelled(db, task_id)
-            db.commit()
-
     def _terminate(self, held: _Held) -> None:
         if held.terminating or held.waiter.done():
             return
@@ -398,10 +384,7 @@ class Worker:
                 continue
             try:
                 state = await self._renew_state(held)
-                if state == "cancel" and held.kind == "task":
-                    self._terminate(held)
-                    await asyncio.to_thread(self._settle_cancelled, held.ref_id)
-                elif state == "done":
+                if state == "done":
                     if held.leave_until is None:
                         held.leave_until = time.monotonic() + DONE_GRACE
                 elif state == "lost":

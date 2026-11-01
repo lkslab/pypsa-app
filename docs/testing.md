@@ -43,7 +43,7 @@ tools=<ordered names>`. `tests/test_eval_exec_cases.py` runs each case's referen
 in the default suite, with no model.
 
 **Jobs.** `tests/helpers/jobs.py::drain_jobs` runs claimed jobs in-process, the stand-in for the
-worker loop; tests that enqueue a task or run call it instead of spawning a child. The jobs
+worker loop; tests that enqueue a clone or run call it instead of spawning a child. The jobs
 contract test (`tests/test_jobs_contract.py`) runs the claim and job primitives on both
 databases through `engine_db`: a `sqlite` leg and a `postgres` leg, which skips without `TEST_POSTGRES_URL`.
 The worker seam for the assistant is in process too: `tests/test_worker_lifecycle.py` mounts the

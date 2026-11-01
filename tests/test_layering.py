@@ -540,7 +540,7 @@ def test_backend_layer_contracts_are_declared() -> None:
         "agent",
         "study",
         "projects",
-        "reports | tasks",
+        "reports",
         "charts | execution",
         "map | networks",
         "runs",
@@ -612,3 +612,36 @@ def test_record_reads_write_no_sql() -> None:
         and _SQL_SHAPES.search(text := path.read_text())
     }
     assert not offenders
+
+
+def test_no_task_rows_remain() -> None:
+    """The Task row dissolved into project state and the `clone` job."""
+    from pypsa_app.backend.models import Base
+
+    gone = {"Task", "TaskStatus", "TaskKind"}
+    removed = {
+        "pypsa_app.backend.services.tasks",
+        "pypsa_app.backend.schemas.task",
+    }
+    offenders = []
+    for path in PYPSA_APP_ROOT.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                if node.module.startswith("pypsa_app.backend.models") and any(
+                    a.name in gone for a in node.names
+                ):
+                    offenders.append(f"{path}: {node.module}")
+                if any(
+                    node.module == m or node.module.startswith(f"{m}.") for m in removed
+                ):
+                    offenders.append(f"{path}: {node.module}")
+            elif isinstance(node, ast.Import):
+                offenders.extend(
+                    f"{path}: {a.name}"
+                    for a in node.names
+                    if any(a.name == m or a.name.startswith(f"{m}.") for m in removed)
+                )
+    assert offenders == []
+    assert "tasks" not in Base.metadata.tables
+    assert not (BACKEND_ROOT / "services" / "tasks").exists()

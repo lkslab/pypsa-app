@@ -15,17 +15,17 @@ from sqlalchemy.orm import Session, aliased
 
 from pypsa_app.backend.database import db_now, for_update_skip_locked
 from pypsa_app.backend.jobs_nudge import PENDING_KEY
-from pypsa_app.backend.models import Job, Task
+from pypsa_app.backend.models import Job
 from pypsa_app.backend.settings import JobKind
 
 LEASE: dict[JobKind, timedelta] = {
     "turn": timedelta(seconds=30),
     "cell_run": timedelta(seconds=30),
     "run": timedelta(seconds=60),
-    "task": timedelta(seconds=60),
     "settle": timedelta(seconds=60),
     "delivery": timedelta(seconds=30),
     "reconcile": timedelta(seconds=60),
+    "clone": timedelta(seconds=60),
 }
 """How long a claim or renewal holds a job; a lapsed lease is what marks it stale."""
 JOB_RETENTION = timedelta(days=1)
@@ -152,19 +152,14 @@ def open_job(db: Session, kind: JobKind, ref_id: uuid.UUID) -> Job | None:
 
 
 def prune(db: Session, older_than: timedelta = JOB_RETENTION) -> int:
-    """Delete done jobs and finished tasks past ``older_than``. The caller commits."""
+    """Delete done jobs past ``older_than``. The caller commits."""
     cutoff = db_now(-older_than)
-    jobs = db.execute(
+    result = db.execute(
         delete(Job)
         .where(Job.done_at < cutoff)
         .execution_options(synchronize_session=False)
     )
-    tasks = db.execute(
-        delete(Task)
-        .where(Task.finished_at < cutoff)
-        .execution_options(synchronize_session=False)
-    )
-    return int(jobs.rowcount) + int(tasks.rowcount)  # type: ignore[attr-defined]
+    return int(result.rowcount)  # type: ignore[attr-defined]
 
 
 def _next_job(

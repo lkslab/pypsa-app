@@ -18,7 +18,7 @@ from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.agent import turn_actions
-from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
+from pypsa_app.backend.services.agent.monitors import WORKFLOW_CLONE_NAME
 from pypsa_app.backend.settings import settings
 from recordstats import ComponentNotFoundError
 from tests.helpers.agent import deps_for
@@ -284,9 +284,9 @@ def _status(monkeypatch: pytest.MonkeyPatch, **fields: Any) -> None:
 def _with_clone_monitor(engine_db: Session) -> tuple[Any, ArmedMonitor]:
     monitor = ArmedMonitor(
         id="m1",
-        kind="task",
+        kind="clone",
         subject_id="t1",
-        name=WORKFLOW_CLONE_TASK_NAME,
+        name=WORKFLOW_CLONE_NAME,
         started_at="2026-01-01T00:00:00+00:00",
     )
     return deps_for(engine_db, monitors=MonitorContext(armed=[monitor])), monitor
@@ -300,7 +300,7 @@ async def test_workflow_not_ready_halts_on_the_clone_monitor(
 
     out = await calls.workflow_not_ready(deps)
 
-    assert deps.halt == f"monitor {monitor.id} armed on task workflow clone"
+    assert deps.halt == f"monitor {monitor.id} armed on the workflow clone"
     assert "monitor m1" in out["error"]
 
 

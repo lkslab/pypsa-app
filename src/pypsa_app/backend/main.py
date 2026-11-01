@@ -24,7 +24,6 @@ from pypsa_app.backend.api.routes import (
     projects,
     reports,
     runs,
-    tasks,
     version,
 )
 from pypsa_app.backend.api.routes import settings as settings_routes
@@ -95,7 +94,6 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     api.include_router(
         version.router, prefix=f"{API_V1_PREFIX}/version", tags=["version"]
     )
-    api.include_router(tasks.router, prefix=f"{API_V1_PREFIX}/tasks", tags=["tasks"])
     # Instance-wide, admin-gated (SYSTEM_MANAGE). Local mode reaches it through
     # its synthetic admin, so it always mounts rather than gating on mode.
     api.include_router(

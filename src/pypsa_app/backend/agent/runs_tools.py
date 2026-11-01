@@ -13,7 +13,7 @@ from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.errors import ErrorCode
 from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
 from pypsa_app.backend.services.agent import turn_actions
-from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
+from pypsa_app.backend.services.agent.monitors import WORKFLOW_CLONE_NAME
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="runs")
@@ -119,9 +119,9 @@ async def clone_workflow(
     ctx.deps.monitors.armed.append(
         ArmedMonitor(
             id=str(body["monitor_id"]),
-            kind="task",
-            subject_id=str(body["task_id"]),
-            name=WORKFLOW_CLONE_TASK_NAME,
+            kind="clone",
+            subject_id=str(ctx.deps.project_id),
+            name=WORKFLOW_CLONE_NAME,
             started_at=datetime.now(tz=UTC).isoformat(),
         )
     )
@@ -189,14 +189,12 @@ async def monitor(
     subject_id: str,
     timeout: int | None = None,  # noqa: ASYNC109 seconds, wire field, not asyncio
 ) -> dict[str, Any]:
-    """Arm a watch over a run or task this session did not itself start.
+    """Arm a watch over a run, or this project's workflow clone (pass the project id).
 
-    Use it for a run or task id learned some other way, e.g. one the user
-    names. A run or task this session dispatched itself already carries its
-    own monitor, and the context above already lists every monitor currently
-    armed, never call this for one of those. timeout is in seconds, and left
-    out a task gets its default deadline and a run none. Ends the turn, the
-    session resumes automatically once the watch fires.
+    Use it for a run id learned some other way, e.g. one the user names. A run or
+    clone this session dispatched already carries its own monitor, never call this
+    for one of those. timeout is in seconds, left out a clone gets its default
+    deadline and a run none. Ends the turn, the session resumes once the watch fires.
     """
     try:
         subject = calls.uuid_arg(subject_id, "subject_id")

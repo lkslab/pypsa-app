@@ -1,11 +1,11 @@
-"""Error sanitization for user-facing task responses."""
+"""Error sanitization for client-facing job failures."""
 
 from pypsa_app.backend.errors import DomainError
 from recordstats import RecordStatsError
 
 
-def sanitize_task_error(exc: Exception) -> str:
-    """Return a safe error message for the frontend.
+def sanitize_error(exc: Exception) -> str:
+    """The client-facing text of a job failure.
 
     Only a refusal carries text written for the client, so anything else,
     a database, filesystem or library error included, reads generically.

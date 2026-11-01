@@ -15,9 +15,9 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
-import pypsa_app.backend.services.projects.workflow as workflow_module
 from pypsa_app.backend.api.routes.project_networks import (
     router as project_networks_router,
 )
@@ -28,6 +28,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ErrorCode, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import (
     AgentSession,
+    Job,
     Project,
     ProjectRole,
     Report,
@@ -37,13 +38,11 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.schemas.charts import StatisticsChart
-from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
-from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import (
     project_dir,
@@ -53,7 +52,7 @@ from pypsa_app.backend.workdir.paths import (
 from pypsa_app.backend.workflows.profile import PROFILES
 from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.helpers.git import git, mark_checkout
-from tests.helpers.jobs import drain_jobs
+from tests.helpers.jobs import drain_jobs, run_clone
 from tests.helpers.networks import add_network
 from tests.helpers.users import (
     add_member,
@@ -943,56 +942,39 @@ def test_upload_over_the_limit_is_a_413(
     assert not (project_dir(project) / "big.bin").exists()
 
 
+def _clone_jobs(db: Session, project: Project) -> list[Job]:
+    db.expire_all()
+    return list(
+        db.scalars(select(Job).where(Job.kind == "clone", Job.ref_id == project.id))
+    )
+
+
 def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
     owner = add_user(db)
     project = add_project(db, owner)
     authenticate_as(app, owner)
 
-    calls: list[dict] = []
-
-    async def fake_queue_task(db, *, kind, owner, project, **kwargs):
-        calls.append({"kind": kind, **kwargs})
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
-
-    monkeypatch.setattr(workflow_module, "queue_task", fake_queue_task)
-
     res = TestClient(app).post(f"/projects/{project.id}/workflow", json={})
 
     assert res.status_code == 202, res.text
-    assert calls == [
-        {
-            "kind": "clone",
-            "label": "Workflow clone",
-            "payload": {
-                "project_id": str(project.id),
-                "url": default_workflow_url(),
-                "ref": PROFILES["pypsa-eur"].pinned_ref,
-            },
-            "group_key": f"project:{project.id}",
-        }
-    ]
-    # The stub above never queues a task, so nothing lands on the row.
+    assert res.json()["status"] == "cloning"
+    [job] = _clone_jobs(db, project)
+    assert job.done_at is None
+    assert job.group_key == f"project:{project.id}"
     db.refresh(project)
-    assert project.workflow_url is None
+    assert project.workflow_url == default_workflow_url()
+    assert project.workflow_ref == PROFILES["pypsa-eur"].pinned_ref
 
 
 def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
     """default_workflow_ref only fills in for the fallback-to-default-repo case."""
     owner = add_user(db)
     project = add_project(db, owner)
     authenticate_as(app, owner)
-
-    calls: list[dict] = []
-
-    async def fake_queue_task(db, *, kind, owner, project, **kwargs):
-        calls.append({"kind": kind, **kwargs})
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
-
-    monkeypatch.setattr(workflow_module, "queue_task", fake_queue_task)
 
     res = TestClient(app).post(
         f"/projects/{project.id}/workflow",
@@ -1000,18 +982,11 @@ def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
     )
 
     assert res.status_code == 202, res.text
-    assert calls == [
-        {
-            "kind": "clone",
-            "label": "Workflow clone",
-            "payload": {
-                "project_id": str(project.id),
-                "url": "https://example.com/study.git",
-                "ref": None,
-            },
-            "group_key": f"project:{project.id}",
-        }
-    ]
+    [job] = _clone_jobs(db, project)
+    assert job.group_key == f"project:{project.id}"
+    db.refresh(project)
+    assert project.workflow_url == "https://example.com/study.git"
+    assert project.workflow_ref is None
 
 
 def test_clone_workflow_on_a_registered_project_is_409(
@@ -1047,7 +1022,7 @@ def test_clone_workflow_second_post_once_ready_is_409(
     monkeypatch.setattr(workdir_git, "clone_repo", fake_clone_repo)
     project_id = project.id
 
-    clone_workflow(project_id=project_id, url="https://example.com/study.git", ref=None)
+    run_clone(project_id, "https://example.com/study.git", None)
     client = TestClient(app)
 
     res = client.post(
@@ -1090,7 +1065,7 @@ def _init_git_repo(dest: Path) -> None:
     (dest / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
 
 
-def test_clone_workflow_failure_reports_failed_with_nothing_persisted(
+def test_clone_workflow_failure_reports_failed_keeping_the_requested_url(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -1116,11 +1091,10 @@ def test_clone_workflow_failure_reports_failed_with_nothing_persisted(
     assert body["status"] == "failed"
     assert body["error"] == "repository not found"
 
-    # Nothing ever wrote to the row: clone_workflow raises before its own
-    # write step, so a failed attempt leaves the project exactly as it was.
     db.refresh(project)
-    assert project.workflow_url is None
+    assert project.workflow_url == "https://example.invalid/study.git"
     assert project.workflow_sha is None
+    assert project.workflow_error == "repository not found"
 
 
 def test_clone_workflow_retry_after_a_failure_lands_ready(
@@ -1161,33 +1135,6 @@ def test_clone_workflow_retry_after_a_failure_lands_ready(
     final = client.get(f"/projects/{project.id}/workflow")
     assert final.json()["status"] == "ready"
     assert final.json()["error"] is None
-
-
-def test_clone_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = add_user(db)
-    project = add_project(db, owner)
-    authenticate_as(app, owner)
-
-    async def boom_queue_task(db, *, kind, owner, project, **kwargs):
-        msg = "submission failed"
-        raise RuntimeError(msg)
-
-    monkeypatch.setattr(workflow_module, "queue_task", boom_queue_task)
-    client = TestClient(app, raise_server_exceptions=False)
-
-    res = client.post(
-        f"/projects/{project.id}/workflow",
-        json={"workflow": "https://example.invalid/study.git"},
-    )
-    assert res.status_code == 500, res.text
-
-    db.refresh(project)
-    assert project.workflow_url is None
-
-    status = client.get(f"/projects/{project.id}/workflow")
-    assert status.json()["status"] == "absent"
 
 
 def test_browse_of_a_non_absolute_path_is_a_422(app: FastAPI) -> None:

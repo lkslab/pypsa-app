@@ -83,7 +83,7 @@ stay typed. Each current family stands on at least one leg:
 | Family | Tools | Gate | Criterion leg |
 | --- | --- | --- | --- |
 | `exec` | `run_python`, `run_shell`, `read_file`, `write_file`, `edit_file`, `dry_run` | exec active | Skill-plus-exec: the assistant composes analysis from the project's records. `read_file`, `write_file` and `edit_file` stay for the host-side verified read and the write refusals while a run is live. `dry_run` is the local validation; dispatch is `run_config` in `runs`. |
-| `runs` | `run_config`, `cancel_run`, `clone_workflow`, `get_run_status`, `monitor` | always | Auth boundary and reliability: dispatch goes through the services, never a script. `monitor` arms a watch over a run or task the session did not start and ends the turn; the session resumes when it fires. |
+| `runs` | `run_config`, `cancel_run`, `clone_workflow`, `get_run_status`, `monitor` | always | Auth boundary and reliability: dispatch goes through the services, never a script. `monitor` arms a watch over a run or the project's workflow clone the session did not start and ends the turn; the session resumes when it fires. |
 | `reports` | `read_report`, `edit_report`, `save_report` | always | Reliability-critical structured ops, with an `updated_at` token guarding concurrent edits, and a ref the UI renders. |
 | `charts` | `create_chart` | always | UI part: the result adds a chart part the UI renders. The prose lists the presets from `services/charts/presets.py`. |
 | `networks` | `list_networks` | always | Auth boundary and ref strings the UI renders. |

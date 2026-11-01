@@ -1,13 +1,15 @@
-/** MonitorCard's outer shell is the shared `EmbedCard`. A single task monitor
+/** MonitorCard's outer shell is the shared `EmbedCard`. A single clone monitor
  * keeps the row header-less and needs no router or query provider. */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, screen } from "@testing-library/react"
+import { MemoryRouter } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { MonitorResponse } from "@/lib/api/client"
 import { MonitorCard } from "./MonitorCard"
 
 const MONITOR: MonitorResponse = {
   id: "m1",
-  kind: "task",
+  kind: "clone",
   name: "solve-network",
   started_at: new Date().toISOString(),
   state: "armed",
@@ -24,17 +26,17 @@ describe("MonitorCard", () => {
     expect(container.querySelector("div")).toHaveClass("rounded-lg", "border", "border-border", "bg-card")
   })
 
-  it("shows a fired task monitor as done rather than still waiting", () => {
+  it("shows a fired clone monitor as done rather than still waiting", () => {
     render(<MonitorCard monitors={[{ ...MONITOR, state: "fired", settled_at: MONITOR.started_at }]} sessionId="sess-1" />)
     expect(screen.getByText("Done")).toBeInTheDocument()
   })
 
-  it("shows an expired task monitor as timed out", () => {
+  it("shows an expired clone monitor as timed out", () => {
     render(<MonitorCard monitors={[{ ...MONITOR, state: "expired", settled_at: MONITOR.started_at }]} sessionId="sess-1" />)
     expect(screen.getByText("Timed out")).toBeInTheDocument()
   })
 
-  it("gives a fired task a success check and an expired one a warning triangle, not the same glyph", () => {
+  it("gives a fired clone a success check and an expired one a warning triangle, not the same glyph", () => {
     const { container: fired } = render(
       <MonitorCard monitors={[{ ...MONITOR, state: "fired", settled_at: MONITOR.started_at }]} sessionId="sess-2" />,
     )
@@ -77,7 +79,7 @@ describe("MonitorCard", () => {
       <MonitorCard
         monitors={[
           { ...MONITOR, id: "m1", state: "fired", settled_at: MONITOR.started_at },
-          { ...MONITOR, id: "m2", kind: "task", state: "expired", settled_at: MONITOR.started_at },
+          { ...MONITOR, id: "m2", kind: "clone", state: "expired", settled_at: MONITOR.started_at },
         ]}
         sessionId="sess-5"
       />,
@@ -94,11 +96,22 @@ describe("MonitorCard", () => {
       <MonitorCard
         monitors={[
           { ...MONITOR, id: "m1", state: "fired", settled_at: MONITOR.started_at },
-          { ...MONITOR, id: "m2", kind: "task", state: "armed" },
+          { ...MONITOR, id: "m2", kind: "clone", state: "armed" },
         ]}
         sessionId="sess-6"
       />,
     )
     expect(container.querySelector("svg.animate-spin")).toBeInTheDocument()
+  })
+
+  it("counts monitors by kind in the summary", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <MonitorCard monitors={[{ ...MONITOR, id: "m1", kind: "run" }, { ...MONITOR, id: "m2" }]} sessionId="sess-7" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(screen.getByText("Waiting on 1 run and 1 clone")).toBeInTheDocument()
   })
 })

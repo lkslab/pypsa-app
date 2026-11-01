@@ -23,15 +23,12 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
     StudyRun,
-    Task,
-    TaskStatus,
 )
 from pypsa_app.backend.services.runs.status import REASON_WORKER_LOST
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker import child
 from pypsa_app.worker.jobs import run as run_job
 from pypsa_app.worker.jobs import settle as settle_job
-from pypsa_app.worker.jobs import task as task_job
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import mark_checkout
@@ -358,71 +355,17 @@ async def test_request_stop_ignores_a_finished_task() -> None:
     assert not run_job._gate.stopping
 
 
-def _task(db: Session, status: TaskStatus) -> Task:
-    task = Task(
-        id=uuid.uuid4(), kind="upload", status=status, label="t", payload={"k": 1}
-    )
-    db.add(task)
-    jobs.enqueue(db, "task", task.id, group_key=None)
-    db.commit()
-    return task
+def test_a_removed_job_kind_is_a_usage_error() -> None:
+    assert child.main(["task", str(uuid.uuid4())]) == 2
 
 
-def test_a_task_past_the_attempts_cap_is_settled_failed(db: Session) -> None:
-    task = _task(db, TaskStatus.QUEUED)
-    _set_attempts(db, "task", task.id, TASK_ATTEMPTS_CAP + 1)
-
-    assert child.main(["task", str(task.id)]) == 0
-
-    db.expire_all()
-    row = db.get(Task, task.id)
-    assert row is not None
-    assert row.status is TaskStatus.FAILED
-    assert row.error == f"gave up after {TASK_ATTEMPTS_CAP + 1} attempts"
-    assert row.finished_at is not None
-    assert jobs.open_job(db, "task", task.id) is None
-
-
-def test_a_settled_task_only_closes_its_job(db: Session) -> None:
-    task = _task(db, TaskStatus.SUCCEEDED)
-
-    assert child.main(["task", str(task.id)]) == 0
-
-    db.expire_all()
-    assert jobs.open_job(db, "task", task.id) is None
-
-
-def test_a_task_runs_its_body(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    task = _task(db, TaskStatus.QUEUED)
-    seen: list[dict[str, object]] = []
-
-    def body(payload: dict[str, object]) -> dict[str, object]:
-        seen.append(payload)
-        return {"ok": True}
-
-    monkeypatch.setitem(task_job.TASK_BODIES, "upload", body)
-
-    assert child.main(["task", str(task.id)]) == 0
-
-    db.expire_all()
-    row = db.get(Task, task.id)
-    assert row is not None
-    assert row.status is TaskStatus.SUCCEEDED
-    assert seen == [{"k": 1}]
-    assert jobs.open_job(db, "task", task.id) is None
-
-
-def test_a_crashing_body_other_than_the_task_exits_one(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    task = _task(db, TaskStatus.QUEUED)
-
-    def boom(*_args: object) -> object:
+def test_a_crashing_clone_entry_exits_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(_ref_id: uuid.UUID) -> int:
         raise RuntimeError
 
-    monkeypatch.setattr(task_job, "execute_task", boom)
+    monkeypatch.setattr(child, "child_entry", lambda _kind: boom)
 
-    assert child.main(["task", str(task.id)]) == 1
+    assert child.main(["clone", str(uuid.uuid4())]) == 1
 
 
 def _bundle_run(db: Session, status: RunStatus = RunStatus.FAILED) -> Run:

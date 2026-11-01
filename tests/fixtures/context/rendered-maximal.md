@@ -26,7 +26,7 @@ earlier turns. Validate a workflow with `dry_run`, then dispatch it with `run_co
 or running, edits and uploads are refused with
 a conflict naming the blocking run_id, and the refusal says whether you can cancel it.
 
-A pending, running or not-ready result on a run or task means a monitor
+A pending, running or not-ready result on a run or workflow clone means a monitor
 is already armed: tell the user what is in flight and end the turn, the
 session resumes automatically once it settles. A pending workflow clone is
 the exception: it runs in the background, so carry on with the

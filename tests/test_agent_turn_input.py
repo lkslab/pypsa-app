@@ -58,6 +58,15 @@ def _build(db: Session, message: AgentMessage) -> TurnInput:
     return build_turn_input(db, message, networks_payload(db, message.session.project))
 
 
+def _land_checkout(db: Session, project: Project) -> None:
+    """Give a provisioned project the checkout and sha a landed clone leaves."""
+    git_dir = project_dir(project) / ".git"
+    git_dir.mkdir(parents=True)
+    (git_dir / "HEAD").write_text("ref: refs/heads/main\n")
+    project.workflow_sha = "0" * 40
+    db.commit()
+
+
 def _ready_model(db: Session, *ids: str) -> None:
     """Resolve a connection and curate `ids` (one placeholder model by default) as the
     allowlist, so the model block resolves instead of raising 503.
@@ -165,6 +174,7 @@ def test_build_turn_input_project_maps_fields(db: Session) -> None:
     _ready_model(db)
     message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
     session = db.get(AgentSession, message.session_id)
+    _land_checkout(db, session.project)
     turn = _build(db, message)
     assert turn.project.model_dump() == {
         "project_id": str(session.project_id),
@@ -176,6 +186,38 @@ def test_build_turn_input_project_maps_fields(db: Session) -> None:
         "stage": "scoping",
         "specs_block": None,
     }
+
+
+def test_build_turn_input_project_has_no_workflow_before_the_checkout_lands(
+    db: Session,
+) -> None:
+    """A clone enqueued or failed leaves `workflow_url` set with no checkout."""
+    _ready_model(db)
+    message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
+
+    turn = _build(db, message)
+
+    assert turn.project.workflow_url is None
+    assert turn.project.workflow_model is None
+    assert turn.project.profiled is False
+
+
+def test_build_turn_input_specs_block_follows_the_requested_workflow_mid_clone(
+    db: Session,
+) -> None:
+    """The profile resolves from the requested url, as `effective_profile` does."""
+    settings_override(default_workflow="https://example.com/org/unprofiled.git")
+    _ready_model(db)
+    message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
+    session = db.get(AgentSession, message.session_id)
+    settle_all(db, study_for(db, session), GOOD_SPECS)
+
+    turn = _build(db, message)
+
+    assert turn.project.workflow_url is None
+    assert turn.project.profiled is False
+    assert turn.project.specs_block is not None
+    assert "[config: " in turn.project.specs_block
 
 
 def test_build_turn_input_carries_the_stage_and_specs_block_of_the_open_study(
@@ -362,6 +404,8 @@ def test_build_turn_input_passes_the_session_project(db: Session) -> None:
     project.members.append(ProjectMember(user_id=test_user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
+
+    _land_checkout(db, project)
 
     turn = _build(db, seed_turn(db, user=test_user, project=project))
 

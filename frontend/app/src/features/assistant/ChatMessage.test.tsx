@@ -255,16 +255,16 @@ describe("event text line with no ref part", () => {
   })
 })
 
-describe("task-ref chip", () => {
-  const TASK_ID = "55555555-5555-5555-5555-555555555555"
+describe("clone-ref chip", () => {
+  const PROJECT_ID = "55555555-5555-5555-5555-555555555555"
 
-  it("renders Failed, the duration and the error detail for a failed task", () => {
+  it("renders Failed, the duration and the error detail for a failed clone", () => {
     stubFetch()
     renderTurn(
       eventTurn([
         {
-          type: "task-ref",
-          task_id: TASK_ID,
+          type: "clone-ref",
+          project_id: PROJECT_ID,
           name: "Sync catalog",
           status: "failed",
           error: "boom",
@@ -278,6 +278,7 @@ describe("task-ref chip", () => {
     expect(screen.getByText("Failed", { selector: "span" })).toBeInTheDocument()
     expect(screen.getByText("5m")).toBeInTheDocument()
     expect(screen.getByText("boom")).toBeInTheDocument()
+    expect(screen.getByRole("link")).toHaveAttribute("href", `/projects/${PROJECT_ID}`)
   })
 })
 

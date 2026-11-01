@@ -385,10 +385,10 @@ def test_get_session_attaches_monitors(agent_client, db: Session) -> None:
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
-        kind=MonitorKind.TASK,
+        kind=MonitorKind.CLONE,
         subject_id=uuid.uuid4(),
         name="workflow clone",
-        message="watching the task",
+        message="watching the clone",
     )
 
     body = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
@@ -465,22 +465,22 @@ def test_session_monitors_lists_run_and_task_ordered_by_arming_time(
         name="cfg.yaml",
         message="watching the run",
     )
-    task_monitor = monitors_module.arm_monitor(
+    clone_monitor = monitors_module.arm_monitor(
         db,
         session=session,
-        kind=MonitorKind.TASK,
+        kind=MonitorKind.CLONE,
         subject_id=uuid.uuid4(),
         name="workflow clone",
-        message="watching the task",
+        message="watching the clone",
     )
 
     monitors = _session_row(agent_client, session_id)["monitors"]
 
-    assert [m["id"] for m in monitors] == [str(run_monitor.id), str(task_monitor.id)]
+    assert [m["id"] for m in monitors] == [str(run_monitor.id), str(clone_monitor.id)]
     assert monitors[0]["kind"] == "run"
     assert monitors[0]["subject_id"] == str(run.id)
     assert monitors[0]["run_status"] == "RUNNING"
-    assert monitors[1]["kind"] == "task"
+    assert monitors[1]["kind"] == "clone"
     assert monitors[1]["run_status"] is None
 
 

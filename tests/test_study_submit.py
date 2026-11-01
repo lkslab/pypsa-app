@@ -516,3 +516,21 @@ async def test_session_submit_naming_a_cluster_is_the_local_only_refusal(
         await submit_session_bundle(
             db, editor_access(project, user), session, backend="zecm"
         )
+
+
+@pytest.mark.parametrize("workflow_error", [None, "clone failed"])
+async def test_a_project_mid_clone_or_with_a_failed_clone_is_workflow_not_ready(
+    app: FastAPI, db: Session, tmp_path: Path, workflow_error: str | None
+) -> None:
+    """The enqueue records `workflow_url` before any checkout (mid-clone or failed),
+    so it can't gate."""
+    user = db.scalar(select(User).where(User.username == "system"))
+    project = Project(name="p", workflow_url=FIXTURE_URL, workflow_error=workflow_error)
+    db.add(project)
+    db.commit()
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+
+    with pytest.raises(WorkflowNotReadyError):
+        await submit_bundle(db, editor_access(project, user), session, add_backend(db))

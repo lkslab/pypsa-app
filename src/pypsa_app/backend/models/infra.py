@@ -1,15 +1,11 @@
-"""The job queue, upload tasks, worker instances and runtime settings."""
+"""The job queue, worker instances and runtime settings."""
 
-import enum
 import uuid
 from datetime import datetime
-from typing import Any, Literal
 
 from sqlalchemy import (
-    JSON,
     TIMESTAMP,
     Boolean,
-    ForeignKey,
     Index,
     Integer,
     String,
@@ -21,7 +17,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy.sql import false, func, text
 
-from pypsa_app.backend.models.base import Base, str_enum, utcnow
+from pypsa_app.backend.models.base import Base, utcnow
 
 
 class Job(Base):
@@ -70,49 +66,6 @@ class Job(Base):
     done_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
-TaskKind = Literal["clone"]
-
-
-class TaskStatus(enum.StrEnum):
-    """A short task's lifecycle, stored as a string."""
-
-    QUEUED = "queued"
-    RUNNING = "running"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
-
-
-class Task(Base):
-    """A short background task (clone, upload, convert) and its outcome."""
-
-    __tablename__ = "tasks"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    status: Mapped[TaskStatus] = mapped_column(
-        str_enum(TaskStatus),
-        default=TaskStatus.QUEUED,
-        nullable=False,
-    )
-    user_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), index=True
-    )
-    project_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), index=True
-    )
-    label: Mapped[str] = mapped_column(String(255), nullable=False, default="")
-    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
-    result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
-    error: Mapped[str | None] = mapped_column(Text)
-    idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True)
-    created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
-    )
-    started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-
-
 class Instance(Base):
     """One running api or worker process, alive while its heartbeat is fresh.
 
@@ -127,7 +80,7 @@ class Instance(Base):
     heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
     hostname: Mapped[str] = mapped_column(String(255))
     pid: Mapped[int] = mapped_column(Integer)
-    # Job kinds served, comma-padded (",run,task,") so LIKE ',<kind>,' is exact.
+    # Capacities served, comma-padded (",run,task,") so LIKE ',<kind>,' is exact.
     kinds: Mapped[str] = mapped_column(
         String(64), default=",", server_default=",", nullable=False
     )

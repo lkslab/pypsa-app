@@ -238,10 +238,10 @@ class AgentRun(Base):
 
 
 class MonitorKind(enum.StrEnum):
-    """What an ``AgentMonitor`` watches, a run or a background task."""
+    """What an ``AgentMonitor`` watches, a run or a project's workflow clone."""
 
     RUN = "run"
-    TASK = "task"
+    CLONE = "clone"
 
 
 class MonitorState(enum.StrEnum):
@@ -258,7 +258,7 @@ class MonitorState(enum.StrEnum):
 
 
 class AgentMonitor(Base):
-    """One armed watch over a run or task, owned by a chat session.
+    """One armed watch over a run or workflow clone, owned by a chat session.
 
     A monitor wakes the model twice at most. The early wake goes out for the
     run's first failed job and stamps ``early_fired_at`` and

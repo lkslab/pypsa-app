@@ -364,14 +364,14 @@ describe("ProjectAssistantPanel", () => {
     expect(await screen.findByRole("img", { name: "Waiting" })).toBeInTheDocument()
   })
 
-  it("shows the waiting spinner for a session with only a task monitor armed", async () => {
+  it("shows the waiting spinner for a session with only a clone monitor armed", async () => {
     const waiting = {
       ...session("s1", "Grid capacity", ALPHA),
       monitors: [
         {
           id: "mon-2",
-          kind: "task",
-          subject_id: "task-1",
+          kind: "clone",
+          subject_id: "proj-1",
           name: "Import network",
           state: "armed",
           started_at: "2025-01-01T00:00:00Z",

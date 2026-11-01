@@ -7,7 +7,6 @@ the session's monitor over what they started.
 from __future__ import annotations
 
 import logging
-import uuid
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -15,6 +14,7 @@ from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import MonitorKind, ProjectRole
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.monitors import (
+    WORKFLOW_CLONE_NAME,
     arm_by_subject,
     arm_monitor,
     monitor_run_status,
@@ -50,6 +50,7 @@ from pypsa_app.backend.services.runs.live import live_run, run_label
 from pypsa_app.backend.services.study.submit import submit_bundle
 
 if TYPE_CHECKING:
+    import uuid
     from datetime import datetime
 
     from sqlalchemy.orm import Session
@@ -62,8 +63,6 @@ logger = logging.getLogger(__name__)
 
 CONFIGFILE_MAX = 512
 MONITOR_TIMEOUT_MAX = 7200
-# Names the clone's task monitor so a not-ready site can find it in `deps.monitors`.
-WORKFLOW_CLONE_TASK_NAME = "workflow clone"
 
 
 def _check_text(name: str, value: str, *, longest: int, shortest: int = 0) -> None:
@@ -224,16 +223,16 @@ async def clone_session_workflow(
 ) -> AgentWorkflowClonedResponse:
     """Clone the session project's workflow into its workdir in the background."""
     require(access, ProjectRole.EDITOR)
-    queued = await clone_project_workflow(db, access, workflow, ref)
+    await clone_project_workflow(db, access, workflow, ref)
     monitor = arm_monitor(
         db,
         session=session,
-        kind=MonitorKind.TASK,
-        subject_id=uuid.UUID(queued.task_id),
-        name=WORKFLOW_CLONE_TASK_NAME,
+        kind=MonitorKind.CLONE,
+        subject_id=access.project.id,
+        name=WORKFLOW_CLONE_NAME,
         message="Started workflow clone.",
     )
-    return AgentWorkflowClonedResponse(task_id=queued.task_id, monitor_id=monitor.id)
+    return AgentWorkflowClonedResponse(monitor_id=monitor.id)
 
 
 async def submit_session_bundle(

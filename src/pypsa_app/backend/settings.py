@@ -25,18 +25,19 @@ DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
 # The job kinds a worker can claim, one per business row type.
-JobKind = Literal["run", "task", "turn", "cell_run", "settle", "delivery", "reconcile"]
+JobKind = Literal["run", "clone", "turn", "cell_run", "settle", "delivery", "reconcile"]
 JOB_KINDS: tuple[JobKind, ...] = (
     "run",
-    "task",
+    "clone",
     "turn",
     "cell_run",
     "settle",
     "delivery",
     "reconcile",
 )
-# The kinds an operator names in WORKER_KINDS and caps.
-WORKER_KIND_NAMES: tuple[JobKind, ...] = ("run", "task", "turn", "cell_run")
+# The lanes an operator names in WORKER_KINDS and caps, each job kind counts under one.
+Capacity = Literal["run", "task", "turn", "cell_run"]
+WORKER_KIND_NAMES: tuple[Capacity, ...] = ("run", "task", "turn", "cell_run")
 
 # Database pool settings (PostgreSQL only)
 DB_POOL_SIZE = 20
@@ -365,7 +366,7 @@ class Settings(BaseSettings):
     worker_kinds: str = Field(
         default="run,task,turn,cell_run",
         description=(
-            "Comma-separated job kinds this worker claims, a subset of "
+            "Comma-separated capacities this worker claims, a subset of "
             "'run', 'task', 'turn' and 'cell_run'."
         ),
         json_schema_extra={"category": "Worker"},
@@ -718,13 +719,13 @@ class Settings(BaseSettings):
         return [k.strip() for k in self.worker_kinds.split(",") if k.strip()]
 
     @property
-    def worker_kind_set(self) -> frozenset[JobKind]:
-        """The job kinds this worker may claim."""
-        return frozenset(cast("JobKind", k) for k in self._parse_worker_kinds())
+    def worker_kind_set(self) -> frozenset[Capacity]:
+        """The capacities this worker serves."""
+        return frozenset(cast("Capacity", k) for k in self._parse_worker_kinds())
 
     @property
-    def worker_caps(self) -> dict[JobKind, int]:
-        """Concurrent jobs per kind; a kind capped at 0 is never claimed."""
+    def worker_caps(self) -> dict[Capacity, int]:
+        """Concurrent jobs per capacity, one capped at 0 is never claimed."""
         return {
             "run": self.worker_runs,
             "task": self.worker_tasks,

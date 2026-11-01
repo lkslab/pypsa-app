@@ -1664,77 +1664,6 @@ export interface paths {
         patch: operations["patch_agent_model_api_v1_settings_agent_models_patch"];
         trace?: never;
     };
-    "/api/v1/tasks/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Tasks
-         * @description List the caller's own background tasks.
-         */
-        get: operations["list_tasks_api_v1_tasks__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/tasks/status/{task_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Task Status
-         * @description Get status of a background task the caller queued.
-         *
-         *     Someone else's task, or one past its retention, is a 404.
-         *
-         *     States:
-         *     - PENDING: Task is waiting to be processed
-         *     - PROGRESS: Task is running (includes progress metadata)
-         *     - SUCCESS: Task completed successfully
-         *     - FAILURE: Task failed with error
-         *     - REVOKED: Task was cancelled
-         */
-        get: operations["get_task_status_api_v1_tasks_status__task_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/tasks/{task_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Cancel Task
-         * @description Cancel a background task the caller queued, clearing any monitor armed on it.
-         *
-         *     Idempotent, a terminal or pruned task still answers 200.
-         */
-        post: operations["cancel_task_api_v1_tasks__task_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/version/": {
         parameters: {
             query?: never;
@@ -1903,7 +1832,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"])[];
             /**
              * Version
              * @default 1
@@ -2410,6 +2339,39 @@ export interface components {
             deleted_keys: number;
             /** Message */
             message: string;
+        };
+        /**
+         * CloneRefPart
+         * @description A watched workflow clone's settled outcome, as the parent session
+         *     sees it, replayed as a chip instead of the model's own text.
+         */
+        CloneRefPart: {
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "finished" | "failed" | "timed_out" | "cancelled";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "clone-ref";
         };
         /**
          * CompactionPart
@@ -2997,7 +2959,7 @@ export interface components {
         MessageStatus: "complete" | "queued" | "streaming" | "error" | "cancelled" | "interrupted";
         /**
          * MonitorResponse
-         * @description One armed or settled watch over a run or task.
+         * @description One armed or settled watch over a run or workflow clone.
          */
         MonitorResponse: {
             /**
@@ -3009,7 +2971,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "run" | "task";
+            kind: "run" | "clone";
             /** Name */
             name: string;
             run_status?: components["schemas"]["RunStatus"] | null;
@@ -3136,7 +3098,7 @@ export interface components {
             /** Index */
             index: number;
             /** Part */
-            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"];
+            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"];
         };
         /**
          * PasswordChangeRequest
@@ -4127,7 +4089,7 @@ export interface components {
              */
             event: "snapshot";
             /** Parts */
-            parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"])[];
+            parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"])[];
         };
         /**
          * SnapshotWindow
@@ -4311,110 +4273,6 @@ export interface components {
             kind: "table";
             /** Rows */
             rows: (string | number | null)[][];
-        };
-        /**
-         * TaskListItem
-         * @description One owned task row in the listing, with its public state.
-         */
-        TaskListItem: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Error */
-            error?: string | null;
-            /** Label */
-            label: string;
-            /** Monitored */
-            monitored: boolean;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "PENDING" | "PROGRESS" | "SUCCESS" | "FAILURE" | "REVOKED";
-            /** Task Id */
-            task_id: string;
-        };
-        /**
-         * TaskListResponse
-         * @description The caller's owned background tasks.
-         */
-        TaskListResponse: {
-            /** Data */
-            data: components["schemas"]["TaskListItem"][];
-            meta: components["schemas"]["ListMeta"];
-        };
-        /**
-         * TaskQueuedResponse
-         * @description Response when a task is queued
-         */
-        TaskQueuedResponse: {
-            /**
-             * Message
-             * @default Task queued. Poll status_url for results.
-             */
-            message: string;
-            /** Status Url */
-            status_url: string;
-            /** Task Id */
-            task_id: string;
-        };
-        /**
-         * TaskRefPart
-         * @description A watched background task's settled outcome, as the parent session
-         *     sees it, replayed as a chip instead of the model's own text.
-         */
-        TaskRefPart: {
-            /** Error */
-            error: string | null;
-            /** Finished At */
-            finished_at: string | null;
-            /** Name */
-            name: string;
-            /**
-             * Started At
-             * Format: date-time
-             */
-            started_at: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "finished" | "failed" | "timed_out" | "cancelled";
-            /**
-             * Task Id
-             * Format: uuid
-             */
-            task_id: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "task-ref";
-        };
-        /**
-         * TaskStatusResponse
-         * @description Response when polling task status
-         */
-        TaskStatusResponse: {
-            /** Current */
-            current?: number | null;
-            /** Error */
-            error?: string | null;
-            /** Message */
-            message?: string | null;
-            /** Result */
-            result?: unknown | null;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "PENDING" | "PROGRESS" | "SUCCESS" | "FAILURE" | "REVOKED";
-            /** Task Id */
-            task_id: string;
-            /** Total */
-            total?: number | null;
         };
         /** TextDeltaEvent */
         TextDeltaEvent: {
@@ -4716,10 +4574,9 @@ export interface components {
         };
         /**
          * WorkflowStatusResponse
-         * @description A project's workflow clone status, derived from disk and the latest clone task.
+         * @description A project's workflow clone status.
          *
-         *     `failed` carries the last clone attempt's error, and `branch` is null once the
-         *     checkout is detached and always before `ready`.
+         *     `failed` carries the last clone's error, `branch` is null before `ready`.
          */
         WorkflowStatusResponse: {
             /** Branch */
@@ -7150,7 +7007,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
+                    "application/json": components["schemas"]["WorkflowStatusResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7951,88 +7808,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentModelsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_tasks_api_v1_tasks__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskListResponse"];
-                };
-            };
-        };
-    };
-    get_task_status_api_v1_tasks_status__task_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                task_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskStatusResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_task_api_v1_tasks__task_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                task_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */

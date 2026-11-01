@@ -34,7 +34,7 @@ from pypsa_app.backend.schemas.report import ReportResponse
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from pypsa_app.backend.services.reports.document import ReportConflictError
 from pypsa_app.backend.services.runs.live import RunInProgressError
-from pypsa_app.backend.utils.errors import sanitize_task_error
+from pypsa_app.backend.utils.errors import sanitize_error
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
 from recordstats import (
     AttributeNotFoundError,
@@ -112,24 +112,24 @@ def test_str_of_a_domain_error_is_its_detail() -> None:
     assert str(exc) == exc.detail == "nope"
 
 
-def test_sanitize_task_error_returns_the_unavailable_detail() -> None:
-    assert sanitize_task_error(UnavailableError("x")) == "x"
+def test_sanitize_error_returns_the_unavailable_detail() -> None:
+    assert sanitize_error(UnavailableError("x")) == "x"
 
 
-def test_sanitize_task_error_returns_the_invalid_path_detail() -> None:
-    assert sanitize_task_error(NotFoundError("y")) == "y"
+def test_sanitize_error_returns_the_invalid_path_detail() -> None:
+    assert sanitize_error(NotFoundError("y")) == "y"
 
 
-def test_sanitize_task_error_hides_the_os_error_path() -> None:
-    assert sanitize_task_error(OSError("/secret")) == "An unexpected error occurred"
+def test_sanitize_error_hides_the_os_error_path() -> None:
+    assert sanitize_error(OSError("/secret")) == "An unexpected error occurred"
 
 
-def test_sanitize_task_error_hides_a_value_error() -> None:
-    assert sanitize_task_error(ValueError("x")) == "An unexpected error occurred"
+def test_sanitize_error_hides_a_value_error() -> None:
+    assert sanitize_error(ValueError("x")) == "An unexpected error occurred"
 
 
-def test_sanitize_task_error_returns_the_statistics_query_error_detail() -> None:
-    assert sanitize_task_error(StatisticsQueryError("bad grouper")) == "bad grouper"
+def test_sanitize_error_returns_the_statistics_query_error_detail() -> None:
+    assert sanitize_error(StatisticsQueryError("bad grouper")) == "bad grouper"
 
 
 def test_a_stale_record_maps_to_409() -> None:
