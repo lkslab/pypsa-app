@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
-from tests.helpers.db import enable_sqlite_fk_cascades
 
 
 @pytest.fixture
@@ -76,17 +75,7 @@ def test_same_subject_different_issuer_is_allowed(db: Session) -> None:
 
 
 def test_user_delete_cascades_the_identity_row(db: Session) -> None:
-    """No relationship carries this, it exercises the schema's ON DELETE CASCADE.
-
-    SQLite ignores FK actions on a connection unless that connection opts in
-    with ``PRAGMA foreign_keys=ON`` *before* any transaction starts on it (the
-    pragma is a no-op once a transaction is open, and SQLAlchemy's session
-    keeps one connection open across statements). So the session's connection
-    is released and the engine disposed, the pragma is wired onto the
-    engine's `connect` event, and the delete runs on the fresh connection that
-    picks it up. Postgres, the constraint's real target in server mode,
-    enforces ON DELETE CASCADE unconditionally.
-    """
+    """No relationship carries this, it exercises the schema's ON DELETE CASCADE."""
     user = _seed_user(db, "dave")
     identity = FederatedIdentity(
         user_id=user.id,
@@ -96,8 +85,6 @@ def test_user_delete_cascades_the_identity_row(db: Session) -> None:
     db.add(identity)
     db.commit()
     identity_id, user_id = identity.id, user.id
-
-    enable_sqlite_fk_cascades(db)
 
     db.delete(db.get(User, user_id))
     db.commit()

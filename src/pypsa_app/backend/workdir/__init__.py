@@ -2,5 +2,5 @@
 
 Callers may use a path it returned but never join into the layout or restate its
 names, which `tests/test_layering.py` enforces. The agent layer may not import it
-(#297).
+(#297). `workdir.git` is the one module that shells out to git.
 """

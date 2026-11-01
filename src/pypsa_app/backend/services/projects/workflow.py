@@ -21,11 +21,10 @@ from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.networks.reconcile import reconcile
-from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir import paths as workdir_paths
-from pypsa_app.backend.workflows.profile import profile_for_url
 from pypsa_app.backend.workflows.selection import (
-    default_workflow_url,
+    profile_for_project_url,
     resolve_workflow_selection,
 )
 
@@ -167,27 +166,7 @@ def effective_profile(project: Project) -> WorkflowProfile | None:
     `workflow_url` is set when the clone is enqueued, so before a checkout lands the
     profile is the requested url's.
     """
-    return profile_for_url(project.workflow_url or default_workflow_url())
-
-
-async def prepare_workflow_clone(
-    db: Session, project: Project, workflow: str | None, ref: str | None
-) -> tuple[str, str | None]:
-    """Validate a workflow-clone request, resolving it to a (url, ref) pair.
-
-    A registered project, a ready workflow and a clone in progress all refuse, with
-    a code the agent branches on (`WORKFLOW_READY`, `WORKFLOW_NOT_READY`).
-    """
-    if project.path is not None:
-        msg = "registered projects use their own checkout"
-        raise ConflictError(msg)
-    info = await workflow_status(db, project)
-    if info.status == "ready":
-        raise WorkflowReadyError
-    if info.status == "cloning":
-        msg = "workflow clone already running"
-        raise workdir_paths.WorkflowNotReadyError(msg)
-    return resolve_workflow_selection(workflow, ref)
+    return profile_for_project_url(project.workflow_url)
 
 
 async def clone_project_workflow(
@@ -199,7 +178,17 @@ async def clone_project_workflow(
     """
     require(access, ProjectRole.EDITOR)
     project = access.project
-    url, ref = await prepare_workflow_clone(db, project, workflow, ref)
+    # The agent branches on the refusal codes (WORKFLOW_READY, WORKFLOW_NOT_READY).
+    if project.path is not None:
+        msg = "registered projects use their own checkout"
+        raise ConflictError(msg)
+    info = await workflow_status(db, project)
+    if info.status == "ready":
+        raise WorkflowReadyError
+    if info.status == "cloning":
+        msg = "workflow clone already running"
+        raise workdir_paths.WorkflowNotReadyError(msg)
+    url, ref = resolve_workflow_selection(workflow, ref)
 
     def _enqueue() -> None:
         project.workflow_url = url

@@ -178,12 +178,7 @@ def _register(target: Path) -> None:
         verify_schema,
     )
     from pypsa_app.backend.observability.bootstrap import bootstrap  # noqa: PLC0415
-    from pypsa_app.backend.services.projects import (  # noqa: PLC0415
-        open_file,
-    )
-    from pypsa_app.backend.services.projects import (  # noqa: PLC0415
-        registry as project_registry,
-    )
+    from pypsa_app.backend.services.projects import local  # noqa: PLC0415
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
     from pypsa_app.backend.workdir.record import (  # noqa: PLC0415
         ACCEPTED_SOURCE_SUFFIXES,
@@ -207,10 +202,10 @@ def _register(target: Path) -> None:
         user = ensure_system_user(db)
         try:
             if target.is_dir():
-                project = project_registry.register_project_dir(db, target, user)
+                project = local.register_project_dir(db, target, user)
                 click.echo(f"   Project: {project.name} ({target})")
             else:
-                project = open_file.open_network_file(db, target, user)
+                project = local.open_network_file(db, target, user)
                 click.echo(f"   Project: {project.name} ({target})")
         except (ForbiddenError, NotFoundError, UnprocessableError) as exc:
             raise click.ClickException(str(exc)) from exc

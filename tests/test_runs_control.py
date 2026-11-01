@@ -217,6 +217,21 @@ async def test_delete_run_settles_an_active_run_cancelled_and_closes_its_job(
     assert jobs.open_job(db, "run", run_id) is None
 
 
+async def test_release_run_settles_an_active_run_and_leaves_the_row(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db)
+    run_id = run.id
+
+    await control.release_run(db, run)
+
+    assert fake.deleted == [str(run_id)]
+    row = db.get(Run, run_id)
+    assert row is not None
+    assert row.status == RunStatus.CANCELLED
+
+
 async def test_stop_job_asks_the_backend_in_server_mode(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

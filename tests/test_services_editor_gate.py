@@ -59,7 +59,7 @@ from pypsa_app.backend.services.agent.session_report import (
 )
 from pypsa_app.backend.services.agent.skills import close_study_for_run
 from pypsa_app.backend.services.networks import ingest, records
-from pypsa_app.backend.services.projects import members, workdir
+from pypsa_app.backend.services.projects import delete, members, workdir
 from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.workflow import clone_project_workflow
 from pypsa_app.backend.services.reports import document as report_service
@@ -186,8 +186,8 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         ),
         OWNER,
     ),
-    "project.delete_project_cascade": (
-        lambda s, a: project_service.delete_project_cascade(s.db, a),
+    "delete.delete_project": (
+        lambda s, a: delete.delete_project(s.db, a),
         OWNER,
     ),
     "ingest.stage_upload_file": (

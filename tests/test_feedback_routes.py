@@ -25,7 +25,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.accounts import users as users_service
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.db import enable_sqlite_fk_cascades
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -260,8 +259,6 @@ def test_deleting_the_session_keeps_the_row_with_message_id_null(
     feedback_id = uuid.UUID(put_res.json()["id"])
     session_id = session.id
 
-    enable_sqlite_fk_cascades(db)
-
     res = client.delete(f"{AGENT_PREFIX}/sessions/{session_id}")
 
     assert res.status_code == 204
@@ -284,8 +281,6 @@ def test_deleting_the_user_removes_the_feedback_rows(
     authenticate_as(client.app, rater)
     client.put(feedback_url(session.id, assistant.id), json={"rating": 1})
     rater_id = rater.id
-
-    enable_sqlite_fk_cascades(db)
 
     admin = admin_user(db)
     users_service.delete_user(db, db.get(User, rater_id), actor=admin)

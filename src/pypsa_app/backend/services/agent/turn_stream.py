@@ -12,10 +12,9 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, MessageStatus
+from pypsa_app.backend.models import OPEN_STATUSES, AgentMessage, MessageStatus
 from pypsa_app.backend.schemas.agent import AgentMessageParts
 from pypsa_app.backend.schemas.turn_events import DoneEvent, Outcome, SnapshotEvent
-from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.agent.turn_log import (
     LogEntry,
     LogFrame,

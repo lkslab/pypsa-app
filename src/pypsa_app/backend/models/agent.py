@@ -106,12 +106,14 @@ class AgentSession(Base):
     messages: Mapped[list["AgentMessage"]] = relationship(
         back_populates="session",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         order_by="AgentMessage.created_at",
     )
     # Not `monitors`, the API shape's name, which ``from_attributes`` would lazy-load.
     monitor_rows: Mapped[list["AgentMonitor"]] = relationship(
         back_populates="session",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         order_by="AgentMonitor.created_at",
     )
 
@@ -119,7 +121,7 @@ class AgentSession(Base):
 class MessageStatus(enum.StrEnum):
     """An ``AgentMessage``'s status, stored as a string.
 
-    QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every
+    QUEUED and STREAMING are the open statuses (``OPEN_STATUSES``). Every
     move off an open status goes through ``services/agent/status.py``.
     """
 
@@ -129,6 +131,10 @@ class MessageStatus(enum.StrEnum):
     ERROR = "error"
     CANCELLED = "cancelled"
     INTERRUPTED = "interrupted"
+
+
+OPEN_STATUSES = frozenset({MessageStatus.QUEUED, MessageStatus.STREAMING})
+"""A row in one of these is not settled: queued waits for the worker, streaming runs."""
 
 
 class AgentMessage(Base):
