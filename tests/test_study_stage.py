@@ -28,6 +28,7 @@ from pypsa_app.backend.services.agent import turn_input
 from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study.edit import check_study
 from pypsa_app.backend.services.study.stage import session_stage, study_stage
+from pypsa_app.backend.workdir.paths import project_dir
 from tests.helpers.agent import (
     bare_deps,
     instructions_text,
@@ -280,7 +281,14 @@ def turn_input_specs(db: Session, session: AgentSession) -> str:
 def _turn_for(db: Session, workflow_url: str | None) -> TurnInput:
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     seed_agent_models(db, "default-model")
-    _, _, session = _session(db, workflow_url)
+    _, project, session = _session(db, workflow_url)
+    if workflow_url is not None:
+        # The landed clone's checkout and sha, so the turn carries the workflow.
+        git_dir = project_dir(project) / ".git"
+        git_dir.mkdir(parents=True)
+        (git_dir / "HEAD").write_text("ref: refs/heads/main\n")
+        project.workflow_sha = "0" * 40
+        db.commit()
     return turn_input_for(db, session)
 
 

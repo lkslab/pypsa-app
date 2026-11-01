@@ -22,7 +22,6 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
 from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
-from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.errors import (
     DomainError,
     PayloadTooLargeError,
@@ -35,7 +34,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.networks import ingest
 from pypsa_app.backend.services.networks.tables import component_page
-from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from pypsa_app.backend.workdir import uploads as workdir_uploads
@@ -49,7 +47,7 @@ from pypsa_app.backend.workdir.uploads import (
 )
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import git
-from tests.helpers.jobs import drain_jobs
+from tests.helpers.jobs import drain_jobs, run_clone
 from tests.helpers.networks import dtype_clash_network, listing, settled, upload
 from tests.helpers.users import (
     add_member,
@@ -77,7 +75,6 @@ def app(app_factory) -> FastAPI:
         (local_router, "/projects"),
         (projects_router, "/projects"),
         (networks_router, "/projects"),
-        (tasks_router, "/tasks"),
     )
 
 
@@ -666,7 +663,7 @@ def test_an_upload_before_the_clone_leaves_an_empty_git_dir_empty(
 
     assert not any((root / ".git").iterdir())
     assert dir_holds_only_app_dir(root)
-    clone_workflow(project.id, str(origin), "main")
+    run_clone(project.id, str(origin), "main")
 
     assert (root / ".git" / "HEAD").is_file()
     assert (root / "networks" / "grid.record").is_dir()
@@ -716,7 +713,7 @@ def test_a_clone_after_an_upload_keeps_the_upload_and_converts_the_checkout(
     git("add", "-A", cwd=origin)
     git("commit", "-q", "-m", "network", cwd=origin)
 
-    clone_workflow(project.id, str(origin), "main")
+    run_clone(project.id, str(origin), "main")
 
     root = workdir_of(project.id)
     assert (root / "networks" / "grid.record").is_dir()

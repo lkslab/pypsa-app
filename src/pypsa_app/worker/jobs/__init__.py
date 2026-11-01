@@ -1,6 +1,6 @@
 """The job kinds a worker runs, as one table.
 
-A rider kind is claimed with its carrier and counts under the carrier's cap.
+A job kind counts under the cap of its carrier, the capacity it rides on.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import importlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from pypsa_app.backend.settings import JobKind  # noqa: TC001 Kind is a dataclass
+from pypsa_app.backend.settings import Capacity, JobKind  # noqa: TC001 dataclass
 
 if TYPE_CHECKING:
     import uuid
@@ -32,8 +32,8 @@ class Runtime:
 class Kind:
     """How one job kind runs."""
 
-    carrier: JobKind
-    """The cap it counts under, itself unless a rider."""
+    carrier: Capacity
+    """The capacity whose cap it counts under."""
     child: str | None = None
     """The module under ``worker.jobs`` whose ``entry`` is the subprocess entry of a
     child kind. A name, not an import, so a child loads only its own job's stack."""
@@ -57,19 +57,16 @@ def child_entry(kind: JobKind) -> Callable[[uuid.UUID], int]:
 
 KINDS: dict[JobKind, Kind] = {
     "run": Kind(carrier="run", child="run"),
-    "task": Kind(carrier="task", child="task"),
     "settle": Kind(carrier="task", child="settle"),
     "reconcile": Kind(carrier="task", child="reconcile"),
+    "clone": Kind(carrier="task", child="clone"),
     "turn": Kind(carrier="turn", inloop="turn"),
     "cell_run": Kind(carrier="cell_run", inloop="cell_run"),
     "delivery": Kind(carrier="turn", inloop="delivery"),
 }
 CHILD_KINDS: frozenset[JobKind] = frozenset(k for k, v in KINDS.items() if v.child)
 INLOOP_KINDS: frozenset[JobKind] = frozenset(k for k, v in KINDS.items() if v.inloop)
-# Kinds whose carrier is another kind.
-RIDERS: dict[JobKind, JobKind] = {
-    k: v.carrier for k, v in KINDS.items() if v.carrier != k
-}
+CARRIER: dict[JobKind, Capacity] = {k: v.carrier for k, v in KINDS.items()}
 
 
 def runners(runtime: Runtime) -> dict[JobKind, InLoopRunner]:

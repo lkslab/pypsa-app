@@ -103,7 +103,7 @@ export default function ProjectAssistantPanel({
   const activeMonitors = activeSession?.monitors ?? []
   const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")
   const activeRunStatus = activeRunMonitor?.run_status
-  const hasTaskMonitor = activeMonitors.some((m) => m.kind === "task")
+  const hasCloneMonitor = activeMonitors.some((m) => m.kind === "clone")
 
   const startNewChat = useCallback(() => {
     setStartingNew(true)
@@ -219,7 +219,7 @@ export default function ProjectAssistantPanel({
           {activeRunStatus ? (
             <RunStatusDot status={activeRunStatus} />
           ) : (
-            (activeRunMonitor || hasTaskMonitor) && (
+            (activeRunMonitor || hasCloneMonitor) && (
               <Loader2
                 role="img"
                 aria-label="Waiting"

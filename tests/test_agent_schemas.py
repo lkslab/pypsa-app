@@ -144,13 +144,13 @@ def test_chart_part_roundtrip() -> None:
     assert part.title == "Capacity"
 
 
-def test_task_ref_part_roundtrip() -> None:
+def test_clone_ref_part_roundtrip() -> None:
     raw = {
         "version": 1,
         "parts": [
             {
-                "type": "task-ref",
-                "task_id": "8a3a2e6e-0000-0000-0000-000000000000",
+                "type": "clone-ref",
+                "project_id": "8a3a2e6e-0000-0000-0000-000000000000",
                 "name": "workflow clone",
                 "status": "failed",
                 "error": "boom",
@@ -161,8 +161,8 @@ def test_task_ref_part_roundtrip() -> None:
     }
     parsed = AgentMessageParts.model_validate(raw)
     part = parsed.parts[0]
-    assert part.type == "task-ref"
-    assert str(part.task_id) == "8a3a2e6e-0000-0000-0000-000000000000"
+    assert part.type == "clone-ref"
+    assert str(part.project_id) == "8a3a2e6e-0000-0000-0000-000000000000"
     assert part.name == "workflow clone"
     assert part.status == "failed"
     assert part.error == "boom"

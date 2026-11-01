@@ -2,20 +2,20 @@
 
 `resolve_workflow_selection` is the choke point every clone path routes
 through, built on the workflow catalog and the default_workflow setting.
-`workflow_status` reads the project's latest clone task when there is no
-checkout on disk yet.
+`workflow_status` reads the open clone job and the project's clone error when there
+is no checkout on disk yet.
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
 
+from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError, UnprocessableError
-from pypsa_app.backend.models import Project, Task, TaskStatus
+from pypsa_app.backend.models import Project
 from pypsa_app.backend.services.projects.workflow import (
     clone_workflow,
     workflow_status,
@@ -28,6 +28,7 @@ from pypsa_app.backend.workflows.selection import (
     resolve_workflow_selection,
 )
 from tests.helpers.git import git, mark_checkout
+from tests.helpers.jobs import run_clone
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -133,7 +134,7 @@ def test_clone_workflow_clones_and_sets_url_and_sha(
     db.commit()
     project_id = project.id
 
-    sha = clone_workflow(project_id, str(repo), "master")
+    sha = run_clone(project_id, str(repo), "master")
 
     assert git("rev-parse", "--verify", sha, cwd=repo)
     assert (project_dir(project) / ".git").is_dir()
@@ -155,7 +156,7 @@ def test_clone_workflow_fills_an_empty_vm_mountpoint_git_dir(
     (project_dir(project) / ".git").mkdir(parents=True)
     assert not has_workflow(project)
 
-    sha = clone_workflow(project.id, str(repo), "master")
+    sha = run_clone(project.id, str(repo), "master")
 
     assert git("rev-parse", "HEAD", cwd=project_dir(project)) == sha
     db.refresh(project)
@@ -171,9 +172,9 @@ def test_clone_workflow_on_a_populated_dir_is_a_no_op_returning_the_sha(
     db.commit()
     project_id = project.id
 
-    first = clone_workflow(project_id, str(repo), "master")
-    # A second attempt, even with a divergent url, reads the existing clone.
-    again = clone_workflow(project_id, "https://example.com/other", None)
+    first = run_clone(project_id, str(repo), "master")
+    # A second attempt reads the existing clone.
+    again = clone_workflow(project_id)
 
     assert again == first
     with new_session() as fresh:
@@ -196,7 +197,7 @@ def test_clone_workflow_refuses_a_dir_with_a_stray_file(
     (dest / "leftover.txt").write_text("not a clone")
 
     with pytest.raises(ConflictError) as exc_info:
-        clone_workflow(project_id, str(repo), "master")
+        run_clone(project_id, str(repo), "master")
     assert exc_info.value.status_code == 409
 
 
@@ -219,7 +220,7 @@ def test_clone_workflow_repairs_a_landed_checkout_with_no_recorded_sha(
     assert project.workflow_url is None
     assert project.workflow_sha is None
 
-    sha = clone_workflow(project_id, str(repo), "master")
+    sha = run_clone(project_id, str(repo), "master")
 
     assert sha == expected_sha
     with new_session() as fresh:
@@ -283,7 +284,7 @@ async def test_workflow_status_branch_is_none_for_a_detached_checkout(
     db.add(project)
     db.commit()
     project_id = project.id
-    sha = clone_workflow(project_id, str(repo), "master")
+    sha = run_clone(project_id, str(repo), "master")
     git("checkout", "--detach", sha, cwd=project_dir(project))
     # clone_workflow wrote the sha through its own session; this test's
     # object needs a refresh to see it before the `ready` gate reads it.
@@ -295,22 +296,17 @@ async def test_workflow_status_branch_is_none_for_a_detached_checkout(
     assert info.branch is None
 
 
-def _clone_task(
-    db: Session, project: Project, status: TaskStatus, error: str | None = None
-) -> Task:
-    task = Task(
-        kind="clone",
-        status=status,
-        project_id=project.id,
-        payload={"project_id": str(project.id)},
-        error=error,
-    )
-    db.add(task)
+def _open_clone(db: Session, project: Project) -> None:
+    jobs.enqueue(db, "clone", project.id, group_key=f"project:{project.id}")
     db.commit()
-    return task
 
 
-async def test_workflow_status_is_absent_with_no_clone_task(db: Session) -> None:
+def _failed_clone(db: Session, project: Project, error: str) -> None:
+    project.workflow_error = error
+    db.commit()
+
+
+async def test_workflow_status_is_absent_with_nothing(db: Session) -> None:
     project = Project(name="p")
     db.add(project)
     db.commit()
@@ -320,25 +316,24 @@ async def test_workflow_status_is_absent_with_no_clone_task(db: Session) -> None
     assert info.status == "absent"
 
 
-@pytest.mark.parametrize("status", [TaskStatus.QUEUED, TaskStatus.RUNNING])
-async def test_workflow_status_is_cloning_while_the_clone_task_is_open(
-    db: Session, status: TaskStatus
+async def test_workflow_status_is_cloning_while_the_clone_job_is_open(
+    db: Session,
 ) -> None:
     project = Project(name="p")
     db.add(project)
     db.commit()
-    _clone_task(db, project, status)
+    _open_clone(db, project)
 
     info = await workflow_status(db, project)
 
     assert info.status == "cloning"
 
 
-async def test_workflow_status_with_a_git_dir_but_no_sha_reads_the_clone_task(
-    db: Session, tmp_path: Path
+async def test_workflow_status_with_a_git_dir_but_no_sha_and_an_open_job_is_cloning(
+    db: Session,
 ) -> None:
     """A `.git` dir lands before the clone's sha is written, so a project caught in that
-    window falls through to the clone task rather than reading `ready`.
+    window falls through to the open job rather than reading `ready`.
     """
     project = Project(name="p")
     db.add(project)
@@ -347,7 +342,7 @@ async def test_workflow_status_with_a_git_dir_but_no_sha_reads_the_clone_task(
     dest.mkdir(parents=True)
     git("init", "-b", "main", cwd=dest)
     assert project.workflow_sha is None
-    _clone_task(db, project, TaskStatus.RUNNING)
+    _open_clone(db, project)
 
     info = await workflow_status(db, project)
 
@@ -381,49 +376,25 @@ def test_a_registered_checkout_without_a_sha_is_ready(
     assert has_workflow(project)
 
 
-@pytest.mark.parametrize(
-    ("status", "error"),
-    [
-        (TaskStatus.FAILED, "repository not found"),
-        (TaskStatus.CANCELLED, "Task was cancelled"),
-    ],
-)
-async def test_workflow_status_is_failed_for_a_failed_or_cancelled_clone(
-    db: Session, status: TaskStatus, error: str
-) -> None:
+async def test_workflow_status_is_failed_from_the_column(db: Session) -> None:
     project = Project(name="p")
     db.add(project)
     db.commit()
-    _clone_task(db, project, status, error="repository not found")
+    _failed_clone(db, project, "repository not found")
 
     info = await workflow_status(db, project)
 
     assert info.status == "failed"
-    assert info.error == error
+    assert info.error == "repository not found"
 
 
-async def test_workflow_status_is_absent_for_a_succeeded_clone_missing_on_disk(
-    db: Session,
-) -> None:
-    project = Project(name="p")
+async def test_workflow_status_ready_wins_over_an_open_job(db: Session) -> None:
+    project = Project(name="p", workflow_sha="a" * 40)
     db.add(project)
     db.commit()
-    _clone_task(db, project, TaskStatus.SUCCEEDED)
+    mark_checkout(project_dir(project))
+    _open_clone(db, project)
 
     info = await workflow_status(db, project)
 
-    assert info.status == "absent"
-
-
-async def test_workflow_status_reads_the_newest_clone_task(db: Session) -> None:
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-    old = _clone_task(db, project, TaskStatus.FAILED, error="boom")
-    old.created_at = old.created_at - timedelta(minutes=5)
-    db.commit()
-    _clone_task(db, project, TaskStatus.RUNNING)
-
-    info = await workflow_status(db, project)
-
-    assert info.status == "cloning"
+    assert info.status == "ready"

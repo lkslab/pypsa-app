@@ -21,8 +21,6 @@ from pypsa_app.backend.models import (
     Report,
     ReportCellRun,
     ReportRunStatus,
-    Task,
-    TaskStatus,
 )
 from pypsa_app.backend.services.agent.turn_begin import begin_turn
 from pypsa_app.backend.settings import JOB_KINDS, JobKind
@@ -63,7 +61,7 @@ def _expire(db: Session, job_id: uuid.UUID) -> None:
 
 
 def test_claim_takes_oldest_due_row_of_listed_kind(engine_db) -> None:
-    _enqueue(engine_db, "task", age=500)
+    _enqueue(engine_db, "clone", age=500)
     newer = _enqueue(engine_db, age=10)
     oldest = _enqueue(engine_db, age=100)
     first = _claim(engine_db)
@@ -76,7 +74,7 @@ def test_claim_takes_oldest_due_row_of_listed_kind(engine_db) -> None:
     assert second is not None
     assert second.id == newer.id
     assert _claim(engine_db) is None
-    assert _claim(engine_db, kinds=("task",)) is not None
+    assert _claim(engine_db, kinds=("clone",)) is not None
 
 
 def test_the_lease_table_covers_every_job_kind() -> None:
@@ -90,6 +88,7 @@ def test_the_lease_table_covers_every_job_kind() -> None:
         ("run", 55, 65),
         ("delivery", 25, 35),
         ("settle", 55, 65),
+        ("clone", 55, 65),
     ],
 )
 def test_a_claim_leases_for_its_kinds_duration(engine_db, kind, low, high) -> None:
@@ -252,14 +251,14 @@ def test_one_open_row_per_kind_and_ref(engine_db) -> None:
     with pytest.raises(IntegrityError):
         engine_db.commit()
     engine_db.rollback()
-    jobs.enqueue(engine_db, "task", job.ref_id, group_key=None)
+    jobs.enqueue(engine_db, "clone", job.ref_id, group_key=None)
     engine_db.commit()
     jobs.mark_done(engine_db, "run", job.ref_id)
     jobs.enqueue(engine_db, "run", job.ref_id, group_key=None)
     engine_db.commit()
 
 
-def test_prune_drops_old_done_jobs_and_finished_tasks(engine_db) -> None:
+def test_prune_drops_old_done_jobs(engine_db) -> None:
     old_done = _enqueue(engine_db)
     fresh_done = _enqueue(engine_db)
     open_job = _enqueue(engine_db)
@@ -270,23 +269,9 @@ def test_prune_drops_old_done_jobs_and_finished_tasks(engine_db) -> None:
         .where(Job.id == old_done.id)
         .values(done_at=db_now(-timedelta(days=2)))
     )
-    old_task = Task(kind="clone", status=TaskStatus.SUCCEEDED, label="a", payload={})
-    fresh_task = Task(kind="clone", status=TaskStatus.SUCCEEDED, label="b", payload={})
-    running_task = Task(kind="clone", status=TaskStatus.RUNNING, label="c", payload={})
-    engine_db.add_all([old_task, fresh_task, running_task])
-    engine_db.flush()
-    engine_db.execute(
-        update(Task)
-        .where(Task.id == old_task.id)
-        .values(finished_at=db_now(-timedelta(days=2)))
-    )
-    engine_db.execute(
-        update(Task).where(Task.id == fresh_task.id).values(finished_at=db_now())
-    )
-    assert jobs.prune(engine_db) == 2
+    assert jobs.prune(engine_db) == 1
     engine_db.commit()
     assert set(engine_db.scalars(select(Job.id))) == {fresh_done.id, open_job.id}
-    assert set(engine_db.scalars(select(Task.id))) == {fresh_task.id, running_task.id}
 
 
 def test_concurrent_claimers_never_both_hold_one_group(engine_db) -> None:
@@ -325,7 +310,7 @@ def test_concurrent_claimers_never_both_hold_one_group(engine_db) -> None:
 
 
 def test_claim_takes_all_four_kinds(engine_db) -> None:
-    kinds: tuple[JobKind, ...] = ("run", "task", "turn", "cell_run")
+    kinds: tuple[JobKind, ...] = ("run", "clone", "turn", "cell_run")
     for kind in kinds:
         _enqueue(engine_db, kind)
     claimed = {_claim(engine_db, kinds=kinds).kind for _ in kinds}  # type: ignore[union-attr]

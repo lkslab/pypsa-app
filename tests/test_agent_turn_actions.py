@@ -25,10 +25,9 @@ from pypsa_app.backend.models import (
     Report,
     Run,
     RunStatus,
-    Task,
     User,
 )
-from pypsa_app.backend.schemas.task import TaskQueuedResponse
+from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.reports import document
 from pypsa_app.backend.services.study.submit import Submitted
@@ -266,20 +265,20 @@ def test_arm_monitor_watches_a_project_run(engine_db: Session, turn: _Turn) -> N
     assert monitor.deadline is None
 
 
-def test_arm_monitor_gives_a_task_its_deadline_and_honours_a_timeout(
+def test_arm_monitor_gives_a_clone_its_deadline_and_honours_a_timeout(
     engine_db: Session, turn: _Turn
 ) -> None:
-    task_id = uuid.uuid4()
-    engine_db.add(Task(id=task_id, kind="clone", user_id=turn.user.id, label="t"))
-    engine_db.commit()
-
     response = turn_actions.arm_session_monitor(
-        engine_db, turn.access, turn.session, subject_id=task_id, timeout=60
+        engine_db,
+        turn.access,
+        turn.session,
+        subject_id=turn.project.id,
+        timeout=60,
     )
 
-    assert response.kind == "task"
+    assert response.kind == "clone"
     (monitor,) = _monitors(engine_db, turn)
-    assert monitor.kind == MonitorKind.TASK
+    assert monitor.kind == MonitorKind.CLONE
     assert monitor.state == MonitorState.ARMED
     assert monitor.deadline is not None
     assert (monitor.deadline - monitor.created_at).total_seconds() == pytest.approx(
@@ -301,15 +300,14 @@ def test_arm_monitor_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
 # clone_session_workflow
 
 
-async def test_clone_queues_the_task_and_arms_its_monitor(
+async def test_clone_queues_the_clone_and_arms_its_monitor(
     engine_db: Session, turn: _Turn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    task_id = uuid.uuid4()
     seen: list[tuple[Any, ...]] = []
 
     async def fake_clone(db, access, workflow, ref):
         seen.append((access, workflow, ref))
-        return TaskQueuedResponse(task_id=str(task_id), status_url="/fake")
+        return WorkflowStatusResponse(status="cloning")
 
     monkeypatch.setattr(turn_actions, "clone_project_workflow", fake_clone)
 
@@ -318,12 +316,11 @@ async def test_clone_queues_the_task_and_arms_its_monitor(
     )
 
     assert seen == [(turn.access, "https://x/y", "main")]
-    assert response.task_id == str(task_id)
     (monitor,) = _monitors(engine_db, turn)
     assert response.monitor_id == monitor.id
     assert (monitor.kind, monitor.subject_id, monitor.name) == (
-        MonitorKind.TASK,
-        task_id,
+        MonitorKind.CLONE,
+        turn.project.id,
         "workflow clone",
     )
 

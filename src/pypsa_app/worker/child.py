@@ -37,13 +37,10 @@ def _on_sigterm(signum: int, frame: FrameType | None) -> None:
 
 def _dispatch(kind: JobKind, ref_id: uuid.UUID) -> int:
     child = child_entry(kind)
-    if kind == "task":
-        with job_scope(task_id=ref_id):
+    if kind in ("run", "settle"):
+        with job_scope(run_id=ref_id):
             return child(ref_id)
-    if kind == "reconcile":
-        with job_scope():
-            return child(ref_id)
-    with job_scope(run_id=ref_id):
+    with job_scope():
         return child(ref_id)
 
 

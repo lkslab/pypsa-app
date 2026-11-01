@@ -36,7 +36,7 @@ from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import create_project, create_project_full, local_git_origin
 from tests.helpers.git import mark_checkout
-from tests.helpers.jobs import drain_jobs
+from tests.helpers.jobs import drain_jobs, run_clone
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -170,7 +170,7 @@ def test_clone_workflow_sets_url_and_sha(app: FastAPI, db, tmp_path) -> None:
     db.commit()
     project_id = project.id
 
-    sha = clone_workflow(project_id, repo, "master")
+    sha = run_clone(project_id, repo, "master")
 
     assert re.fullmatch(r"[0-9a-f]{40}", sha)
     assert sha != "master"
@@ -188,9 +188,9 @@ def test_clone_workflow_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
     db.commit()
     project_id = project.id
 
-    first = clone_workflow(project_id, repo, "master")
-    # A second attempt, even with a divergent url, reads the existing clone.
-    again = clone_workflow(project_id, "https://example.com/other", None)
+    first = run_clone(project_id, repo, "master")
+    # A second attempt reads the existing clone.
+    again = clone_workflow(project_id)
 
     assert again == first
     with new_session() as fresh:
@@ -231,7 +231,7 @@ def test_clone_workflow_treats_an_existing_clone_as_already_in_progress(
         text=True,
     ).stdout.strip()
 
-    sha = clone_workflow(project_id, repo, "master")
+    sha = run_clone(project_id, repo, "master")
 
     assert sha == head_sha
     with new_session() as fresh:
@@ -255,7 +255,7 @@ def test_clone_workflow_non_git_non_empty_target_error_has_no_path(
     (dest / "leftover.txt").write_text("not a clone")
 
     with pytest.raises(ConflictError) as exc_info:
-        clone_workflow(project_id, repo, "master")
+        run_clone(project_id, repo, "master")
 
     assert str(dest) not in str(exc_info.value)
     assert str(dest.parent) not in str(exc_info.value)
@@ -325,7 +325,7 @@ def test_clone_workflow_clones_and_reports_ready(
         json={"workflow": WORKFLOW, "ref": "main"},
     )
     assert res.status_code == 202, res.text
-    assert "task_id" in res.json()
+    assert res.json()["status"] == "cloning"
 
     status = _wait_ready(client, project_id)
     assert status["workflow_url"] == WORKFLOW
@@ -436,7 +436,7 @@ def _cloned_project(db, tmp_path) -> uuid.UUID:
     db.commit()
     project_id = project.id
     repo = _make_local_repo(tmp_path)
-    clone_workflow(project_id, repo, "master")
+    run_clone(project_id, repo, "master")
     return project_id
 
 
@@ -522,7 +522,7 @@ def _cloned_config_project(
     repo = _make_config_repo(
         tmp_path, with_default=with_default, default_path=default_path
     )
-    clone_workflow(project_id, repo, "master")
+    run_clone(project_id, repo, "master")
     return project_id
 
 

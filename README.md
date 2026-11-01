@@ -160,16 +160,14 @@ Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because 
   `stores/auth-provider.tsx` (the `AuthProvider` component) live here rather than under
   `features/auth/` because shell chrome reads session state the same way it reads tabs and panels.
 - `src/lib/` — leaf utilities; nothing under `lib/` imports from `features/`, and only
-  `lib/api/queries/`, `lib/api/tasks.ts`, and `lib/open.ts` import from `stores/` — deliberately,
+  `lib/api/queries/` and `lib/open.ts` import from `stores/` — deliberately,
   since a write's consequences reach past the cache (deleting a network closes the tab pointing at
   it; a background task reports its own progress).
   - `lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary; `queries/` is the cached
     reads/writes — one file per domain plus `keys.ts` for cache-key factories — re-exported
     through the `queries/index.ts` barrel, which is what everything outside `lib/api/` imports
     (`@/lib/api/queries`). One call site is sanctioned to bypass it with the raw `api` client:
-    `stores/auth.ts` (session bootstrap, decided before the query cache exists). `lib/api/tasks.ts`,
-    the polling transport the task-backed mutations are built on, is not among the exceptions — it
-    lives inside `lib/api/`.
+    `stores/auth.ts` (session bootstrap, decided before the query cache exists).
   - `lib/storage.ts` is the one sanctioned direct-`localStorage` path (`readString`/`writeString`/
     `readJson`/`writeJson`): raw `localStorage` throws in a private window or on a full quota, so
     these helpers catch that and degrade to `null` / a no-op. zustand's `persist` middleware is the

@@ -1,7 +1,7 @@
 """The read other service domains use to mark monitored subjects, by subject id.
 
-Imports only ``models`` and ``sqlalchemy``, never ``monitors``, so ``runs`` and
-``tasks`` can mark monitored rows without reaching the monitor state machine.
+Imports only ``models`` and ``sqlalchemy``, never ``monitors``, so ``runs`` can mark
+monitored rows without reaching the monitor state machine.
 """
 
 from __future__ import annotations

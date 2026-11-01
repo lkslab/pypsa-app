@@ -1531,10 +1531,10 @@ const runMonitor = (over: Partial<Monitor> = {}): Monitor => ({
   ...over,
 })
 
-const taskMonitor = (over: Partial<Monitor> = {}): Monitor => ({
+const cloneMonitor = (over: Partial<Monitor> = {}): Monitor => ({
   id: "mon-2",
-  kind: "task",
-  subject_id: "task-1",
+  kind: "clone",
+  subject_id: "proj-1",
   name: "Import network",
   state: "armed",
   started_at: "2026-08-17T09:00:00Z",
@@ -1549,7 +1549,7 @@ describe("ChatPane waiting on monitors", () => {
   }
 
   const withRunAndTask = {
-    sessions: [session({ monitors: [runMonitor(), taskMonitor()] })],
+    sessions: [session({ monitors: [runMonitor(), cloneMonitor()] })],
     runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
   }
 
@@ -1585,13 +1585,13 @@ describe("ChatPane waiting on monitors", () => {
     setup({
       sessions: [
         session({
-          monitors: [runMonitor(), runMonitor({ id: "mon-3", subject_id: "run-2", name: "cfg2.yaml" }), taskMonitor()],
+          monitors: [runMonitor(), runMonitor({ id: "mon-3", subject_id: "run-2", name: "cfg2.yaml" }), cloneMonitor()],
         }),
       ],
       runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
     })
 
-    expect(await screen.findByText("Waiting on 2 runs and 1 task")).toBeInTheDocument()
+    expect(await screen.findByText("Waiting on 2 runs and 1 clone")).toBeInTheDocument()
     expect(screen.getByText("cfg.yaml")).toBeInTheDocument()
     expect(screen.getByText("cfg2.yaml")).toBeInTheDocument()
     expect(screen.getByText("Import network")).toBeInTheDocument()
@@ -1641,9 +1641,9 @@ describe("ChatPane waiting on monitors", () => {
     expect(await screen.findByText("Completed")).toBeInTheDocument()
   })
 
-  it("shows a fired task monitor as done on the pending card", async () => {
+  it("shows a fired clone monitor as done on the pending card", async () => {
     setup({
-      sessions: [session({ monitors: [taskMonitor({ state: "fired", settled_at: "2026-08-17T09:05:00Z" })] })],
+      sessions: [session({ monitors: [cloneMonitor({ state: "fired", settled_at: "2026-08-17T09:05:00Z" })] })],
     })
 
     expect(await screen.findByText("Done")).toBeInTheDocument()
@@ -1786,7 +1786,7 @@ describe("ChatPane waiting on monitors", () => {
     async () => {
       vi.useFakeTimers()
       setup({
-        sessions: [session({ monitors: [runMonitor(), taskMonitor()] })],
+        sessions: [session({ monitors: [runMonitor(), cloneMonitor()] })],
         runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
       })
       // Let the mount fetch (and its effects) settle before counting requests.
@@ -1797,7 +1797,7 @@ describe("ChatPane waiting on monitors", () => {
 
       // The run monitor drops; the task monitor stays armed, so the session
       // keeps polling afterward instead of going idle.
-      http.route(SESSION_PATH, session({ monitors: [taskMonitor()] }), 200)
+      http.route(SESSION_PATH, session({ monitors: [cloneMonitor()] }), 200)
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2200)
       })
@@ -1816,7 +1816,7 @@ describe("ChatPane waiting on monitors", () => {
   )
 
   it("picks up a task monitor's settle through the same session poll", async () => {
-    setup({ sessions: [session({ monitors: [taskMonitor()] })] })
+    setup({ sessions: [session({ monitors: [cloneMonitor()] })] })
     await screen.findByText("Import network")
 
     http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-2" }), 200)

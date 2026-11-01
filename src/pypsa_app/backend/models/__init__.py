@@ -24,9 +24,6 @@ from pypsa_app.backend.models.infra import (
     Instance,
     Job,
     RuntimeSetting,
-    Task,
-    TaskKind,
-    TaskStatus,
 )
 from pypsa_app.backend.models.networks import (
     NetworkSourceVerdict,
@@ -90,9 +87,6 @@ __all__ = [
     "SourceOrigin",
     "Study",
     "StudyRun",
-    "Task",
-    "TaskKind",
-    "TaskStatus",
     "TitleSource",
     "User",
     "UserRole",

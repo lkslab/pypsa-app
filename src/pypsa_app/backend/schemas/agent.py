@@ -58,12 +58,12 @@ class RunRefPart(BaseModel):
 MonitorOutcomeStatus = Literal["finished", "failed", "timed_out", "cancelled"]
 
 
-class TaskRefPart(BaseModel):
-    """A watched background task's settled outcome, as the parent session
+class CloneRefPart(BaseModel):
+    """A watched workflow clone's settled outcome, as the parent session
     sees it, replayed as a chip instead of the model's own text."""
 
-    type: Literal["task-ref"]
-    task_id: UUID
+    type: Literal["clone-ref"]
+    project_id: UUID
     name: str
     status: MonitorOutcomeStatus
     error: str | None
@@ -118,7 +118,7 @@ MessagePart = Annotated[
     | SkillPart
     | ToolCallPart
     | RunRefPart
-    | TaskRefPart
+    | CloneRefPart
     | ChangeCardPart
     | ChartPart
     | ReportRefPart
@@ -139,10 +139,10 @@ MessageRole = Literal["user", "assistant", "event"]
 
 
 class MonitorResponse(BaseModel):
-    """One armed or settled watch over a run or task."""
+    """One armed or settled watch over a run or workflow clone."""
 
     id: UUID
-    kind: Literal["run", "task"]
+    kind: Literal["run", "clone"]
     subject_id: UUID
     name: str
     state: Literal["armed", "fired", "expired", "cleared"]

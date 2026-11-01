@@ -25,7 +25,7 @@ from pypsa_app.backend.services.agent.access import (
     load_turn_session,
     turn_scope,
 )
-from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
+from pypsa_app.backend.services.agent.monitors import WORKFLOW_CLONE_NAME
 from pypsa_app.backend.services.projects.workflow import workflow_status
 from recordstats import RecordStatsError
 
@@ -172,7 +172,7 @@ async def error_result(deps: TurnDeps, error: CallError) -> dict[str, Any]:
 async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
     """The shared not-ready result, read live off the project's workflow status.
 
-    `cloning` with an armed clone-task monitor halts the turn until it fires.
+    `cloning` with an armed clone monitor halts the turn until it fires.
     """
     try:
         status = await acall(
@@ -184,8 +184,8 @@ async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
     except CallError as e:
         return {"error": f"Could not read the workflow status: {e}"}
     armed = deps.monitors.armed if deps.monitors is not None else []
-    task_monitor = next(
-        (m for m in armed if m.kind == "task" and m.name == WORKFLOW_CLONE_TASK_NAME),
+    clone_monitor = next(
+        (m for m in armed if m.kind == "clone" and m.name == WORKFLOW_CLONE_NAME),
         None,
     )
     if status.status == "failed":
@@ -195,10 +195,10 @@ async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
     elif status.status == "ready":
         # The clone can land between the caller's refusal and this read.
         message = "workflow clone just landed, retry the call"
-    elif status.status == "cloning" and task_monitor is not None:
-        halt_turn(deps, f"monitor {task_monitor.id} armed on task {task_monitor.name}")
+    elif status.status == "cloning" and clone_monitor is not None:
+        halt_turn(deps, f"monitor {clone_monitor.id} armed on the {clone_monitor.name}")
         message = (
-            f"workflow not ready: monitor {task_monitor.id} on the clone task is "
+            f"workflow not ready: monitor {clone_monitor.id} on the workflow clone is "
             "armed, the session resumes when it lands"
         )
     elif status.status == "cloning":

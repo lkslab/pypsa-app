@@ -39,7 +39,7 @@ from pypsa_app.backend.services.study.lifecycle import open_study_of
 from pypsa_app.backend.services.study.specs import specs_block
 from pypsa_app.backend.services.study.stage import session_stage
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.backend.workdir.paths import has_workflow, project_dir
 from pypsa_app.backend.workflows.profile import resolve_workflow
 from pypsa_app.backend.workflows.selection import default_workflow_url
 
@@ -109,8 +109,13 @@ def build_turn_input(
     project = db.get(Project, session.project_id)
     assert message.prompt_id is not None, "a queued turn always has a prompt"  # noqa: S101
     prompt_row = db.get(AgentMessage, message.prompt_id)
-    workflow_url = project.workflow_url if project is not None else None
-    workflow = resolve_workflow(workflow_url or default_workflow_url())
+    # Workflow and profile follow the requested url, like `effective_profile`; only
+    # the checkout-facing fields below wait for the landed clone.
+    requested_url = project.workflow_url if project is not None else None
+    workflow = resolve_workflow(requested_url or default_workflow_url())
+    workflow_url = (
+        requested_url if project is not None and has_workflow(project) else None
+    )
     profile = workflow.profile
     knowledge_model = profile.knowledge_model if profile is not None else None
     exec_config = exec_payload()

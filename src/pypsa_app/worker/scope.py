@@ -10,14 +10,10 @@ from pypsa_app.backend.settings import settings
 
 
 @contextmanager
-def job_scope(
-    *,
-    run_id: uuid.UUID | str | None = None,
-    task_id: uuid.UUID | str | None = None,
-) -> Iterator[None]:
+def job_scope(*, run_id: uuid.UUID | str | None = None) -> Iterator[None]:
     """Bind the correlation ids and bootstrap the process for one job, each job running
     in a fresh subprocess.
     """
-    with bound(run_id=run_id, task_id=task_id):
+    with bound(run_id=run_id):
         bootstrap(settings)
         yield

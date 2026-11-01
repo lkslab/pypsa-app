@@ -1,7 +1,7 @@
-"""Correlation ids threaded through a request, a worker job, or a task.
+"""Correlation ids threaded through a request or a worker job.
 
-Three independent contextvars, since a worker job binds ``run_id`` with no request in
-flight and ``_execute`` layers ``task_id`` on top of either.
+Two independent contextvars, since a worker job binds ``run_id`` with no request in
+flight.
 """
 
 import logging
@@ -23,7 +23,6 @@ _ACCESS_LOG_EXCLUDED_PATHS = frozenset({"/health"})
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 run_id_var: ContextVar[str | None] = ContextVar("run_id", default=None)
-task_id_var: ContextVar[str | None] = ContextVar("task_id", default=None)
 
 # 1-128 printable ASCII, permissive enough for a caller's own trace id
 # format, tight enough to keep the header out of log injection.
@@ -44,27 +43,19 @@ def current_context() -> dict[str, str]:
     values = {
         "request_id": request_id_var.get(),
         "run_id": run_id_var.get(),
-        "task_id": task_id_var.get(),
     }
     return {key: value for key, value in values.items() if value is not None}
 
 
 @contextmanager
-def bound(
-    *,
-    run_id: uuid.UUID | str | None = None,
-    task_id: uuid.UUID | str | None = None,
-) -> Iterator[None]:
+def bound(*, run_id: uuid.UUID | str | None = None) -> Iterator[None]:
     """Bind the given correlation ids for the duration of the block."""
     run_token = run_id_var.set(str(run_id)) if run_id is not None else None
-    task_token = task_id_var.set(str(task_id)) if task_id is not None else None
     try:
         yield
     finally:
         if run_token is not None:
             run_id_var.reset(run_token)
-        if task_token is not None:
-            task_id_var.reset(task_token)
 
 
 class RequestIdMiddleware:

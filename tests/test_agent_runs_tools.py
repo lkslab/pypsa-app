@@ -62,7 +62,7 @@ def _monitor(
 
 
 def _cloned() -> AgentWorkflowClonedResponse:
-    return AgentWorkflowClonedResponse(task_id="t1", monitor_id=MONITOR_ID)
+    return AgentWorkflowClonedResponse(monitor_id=MONITOR_ID)
 
 
 def _view(monkeypatch: pytest.MonkeyPatch, **fields: object) -> Stub:
@@ -421,7 +421,7 @@ async def test_monitor_omits_timeout_by_default(
         monkeypatch,
         turn_actions,
         "arm_session_monitor",
-        returns=_monitor("task", "some task", subject),
+        returns=_monitor("clone", "workflow clone", subject),
     )
 
     await runs_tools.monitor(run_context(deps), str(subject))
@@ -466,8 +466,7 @@ async def test_clone_workflow_dispatches_and_returns_pending(
 
     assert clone.kwargs == {"workflow": "http://repo", "ref": "main"}
     assert result == {
-        "status": "pending",
-        "task_id": "t1",
+        "status": "cloning",
         "monitor_id": str(MONITOR_ID),
     }
     assert deps.halt is None
@@ -475,7 +474,7 @@ async def test_clone_workflow_dispatches_and_returns_pending(
     assert deps.monitors is not None
     armed = deps.monitors.armed
     assert [(m.id, m.kind, m.name) for m in armed] == [
-        (str(MONITOR_ID), "task", "workflow clone")
+        (str(MONITOR_ID), "clone", "workflow clone")
     ]
 
 
@@ -490,12 +489,12 @@ async def test_clone_dispatch_arms_the_checkout_gate_same_turn(
     result = await workflow_not_ready(deps)
 
     assert "error" in result
-    assert deps.halt == f"monitor {MONITOR_ID} armed on task workflow clone"
+    assert deps.halt == f"monitor {MONITOR_ID} armed on the workflow clone"
 
 
 async def test_clone_workflow_pending_hides_every_tool(deps: TurnDeps) -> None:
     """After a halt on the pending clone the next model request carries no tools."""
-    deps.halt = f"monitor {MONITOR_ID} armed on task workflow clone"
+    deps.halt = f"monitor {MONITOR_ID} armed on the workflow clone"
 
     names = await tool_names(deps)
 
@@ -528,8 +527,8 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
         armed=[
             ArmedMonitor(
                 id="mon-1",
-                kind="task",
-                subject_id="task-1",
+                kind="clone",
+                subject_id="project-1",
                 name="workflow clone",
                 started_at=STARTED,
             )
@@ -547,7 +546,7 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
 
     assert "error" in result
     assert result.get("status") != "ready"
-    assert deps.halt == "monitor mon-1 armed on task workflow clone"
+    assert deps.halt == "monitor mon-1 armed on the workflow clone"
 
 
 async def test_clone_workflow_already_in_progress_then_landed_says_retry(
@@ -609,8 +608,7 @@ async def test_clone_workflow_model_is_the_workflow(
 
     assert clone.kwargs == {"workflow": "pypsa-eur", "ref": None}
     assert result == {
-        "status": "pending",
-        "task_id": "t1",
+        "status": "cloning",
         "monitor_id": str(MONITOR_ID),
     }
 
@@ -628,8 +626,7 @@ async def test_clone_workflow_url_is_the_workflow(
 
     assert clone.kwargs == {"workflow": "http://repo", "ref": "main"}
     assert result == {
-        "status": "pending",
-        "task_id": "t1",
+        "status": "cloning",
         "monitor_id": str(MONITOR_ID),
     }
 
@@ -658,8 +655,7 @@ async def test_clone_workflow_neither_set_clones_the_default_workflow(
 
     assert clone.kwargs == {"workflow": None, "ref": None}
     assert result == {
-        "status": "pending",
-        "task_id": "t1",
+        "status": "cloning",
         "monitor_id": str(MONITOR_ID),
     }
 

@@ -53,6 +53,11 @@ class Project(Base):
     # Read from origin/HEAD at checkout or registration.
     workflow_url: Mapped[str | None] = mapped_column(Text)
 
+    # The ref the clone was asked for, null for the remote's default branch.
+    workflow_ref: Mapped[str | None] = mapped_column(Text)
+
+    workflow_error: Mapped[str | None] = mapped_column(Text)
+
     # Immutable commit the diff story measures against, read from origin/HEAD.
     workflow_sha: Mapped[str | None] = mapped_column(String(40))
 

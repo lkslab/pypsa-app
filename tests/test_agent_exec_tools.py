@@ -107,7 +107,7 @@ async def test_exec_tools_refuse_and_halt_when_the_clone_is_armed(
         armed=[
             ArmedMonitor(
                 id="mon-1",
-                kind="task",
+                kind="clone",
                 subject_id="task-1",
                 name="workflow clone",
                 started_at=STARTED,
@@ -118,12 +118,12 @@ async def test_exec_tools_refuse_and_halt_when_the_clone_is_armed(
     with pytest.raises(
         ModelRetry,
         match=(
-            "workflow not ready: monitor mon-1 on the clone task is armed, "
+            "workflow not ready: monitor mon-1 on the workflow clone is armed, "
             "the session resumes when it lands"
         ),
     ):
         await exec_tools.run_shell(run_context(deps), "ls")
-    assert deps.halt == "monitor mon-1 armed on task workflow clone"
+    assert deps.halt == "monitor mon-1 armed on the workflow clone"
 
 
 async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
@@ -136,7 +136,7 @@ async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
         armed=[
             ArmedMonitor(
                 id="mon-2",
-                kind="task",
+                kind="clone",
                 subject_id="task-2",
                 name="some other task",
                 started_at=STARTED,

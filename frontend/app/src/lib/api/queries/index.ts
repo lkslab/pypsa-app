@@ -4,16 +4,14 @@
  * invalidation key or catches an ApiError itself. Mutations declare their own
  * invalidations, their success toast and `onError: showApiError`.
  *
- * Two kinds of call deliberately stay outside, because react-query's cache is
- * not what they need:
+ * One call deliberately stays outside, because react-query's cache is
+ * not what it needs:
  *   - session bootstrap (stores/auth.ts) branches on auth_enabled, and 401 for
  *     an anonymous session in server mode, to decide the app's mode before any of
- *     this exists;
- *   - lib/api/tasks.ts is the polling transport the task-backed mutations above
- *     are built on.
+ *     this exists.
  * Anything else that talks to the backend belongs under this directory.
  *
- * This directory, ../tasks.ts, and ../../open.ts import from stores/, the only
+ * This directory and ../../open.ts import from stores/, the only
  * places under lib/ that do. This is deliberate, because a write's
  * consequences reach past the cache, so deleting a network closes the tab
  * pointing at it and a background task reports its progress. The rest of

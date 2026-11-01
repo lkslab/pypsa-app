@@ -1,4 +1,4 @@
-A pending, running or not-ready result on a run or task means a monitor
+A pending, running or not-ready result on a run or workflow clone means a monitor
 is already armed: tell the user what is in flight and end the turn, the
 session resumes automatically once it settles. A pending workflow clone is
 the exception: it runs in the background, so carry on with the

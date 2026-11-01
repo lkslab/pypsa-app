@@ -334,11 +334,11 @@
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
          "chart": "#/components/schemas/ChartPart",
+         "clone-ref": "#/components/schemas/CloneRefPart",
          "compaction": "#/components/schemas/CompactionPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "skill": "#/components/schemas/SkillPart",
-         "task-ref": "#/components/schemas/TaskRefPart",
          "text": "#/components/schemas/TextPart",
          "tool-call": "#/components/schemas/ToolCallPart"
         },
@@ -358,7 +358,7 @@
          "$ref": "#/components/schemas/RunRefPart"
         },
         {
-         "$ref": "#/components/schemas/TaskRefPart"
+         "$ref": "#/components/schemas/CloneRefPart"
         },
         {
          "$ref": "#/components/schemas/ChangeCardPart"
@@ -1664,6 +1664,74 @@
      "deleted_keys"
     ],
     "title": "ClearCacheResponse",
+    "type": "object"
+   },
+   "CloneRefPart": {
+    "description": "A watched workflow clone's settled outcome, as the parent session\nsees it, replayed as a chip instead of the model's own text.",
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "finished",
+       "failed",
+       "timed_out",
+       "cancelled"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "type": {
+      "const": "clone-ref",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "project_id",
+     "name",
+     "status",
+     "error",
+     "started_at",
+     "finished_at"
+    ],
+    "title": "CloneRefPart",
     "type": "object"
    },
    "CompactionPart": {
@@ -3139,7 +3207,7 @@
     "type": "string"
    },
    "MonitorResponse": {
-    "description": "One armed or settled watch over a run or task.",
+    "description": "One armed or settled watch over a run or workflow clone.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -3149,7 +3217,7 @@
      "kind": {
       "enum": [
        "run",
-       "task"
+       "clone"
       ],
       "title": "Kind",
       "type": "string"
@@ -3509,11 +3577,11 @@
        "mapping": {
         "change-card": "#/components/schemas/ChangeCardPart",
         "chart": "#/components/schemas/ChartPart",
+        "clone-ref": "#/components/schemas/CloneRefPart",
         "compaction": "#/components/schemas/CompactionPart",
         "report-ref": "#/components/schemas/ReportRefPart",
         "run-ref": "#/components/schemas/RunRefPart",
         "skill": "#/components/schemas/SkillPart",
-        "task-ref": "#/components/schemas/TaskRefPart",
         "text": "#/components/schemas/TextPart",
         "tool-call": "#/components/schemas/ToolCallPart"
        },
@@ -3533,7 +3601,7 @@
         "$ref": "#/components/schemas/RunRefPart"
        },
        {
-        "$ref": "#/components/schemas/TaskRefPart"
+        "$ref": "#/components/schemas/CloneRefPart"
        },
        {
         "$ref": "#/components/schemas/ChangeCardPart"
@@ -5994,11 +6062,11 @@
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
          "chart": "#/components/schemas/ChartPart",
+         "clone-ref": "#/components/schemas/CloneRefPart",
          "compaction": "#/components/schemas/CompactionPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "skill": "#/components/schemas/SkillPart",
-         "task-ref": "#/components/schemas/TaskRefPart",
          "text": "#/components/schemas/TextPart",
          "tool-call": "#/components/schemas/ToolCallPart"
         },
@@ -6018,7 +6086,7 @@
          "$ref": "#/components/schemas/RunRefPart"
         },
         {
-         "$ref": "#/components/schemas/TaskRefPart"
+         "$ref": "#/components/schemas/CloneRefPart"
         },
         {
          "$ref": "#/components/schemas/ChangeCardPart"
@@ -6613,251 +6681,6 @@
      "encoding"
     ],
     "title": "TableData",
-    "type": "object"
-   },
-   "TaskListItem": {
-    "description": "One owned task row in the listing, with its public state.",
-    "properties": {
-     "created_at": {
-      "format": "date-time",
-      "title": "Created At",
-      "type": "string"
-     },
-     "error": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Error"
-     },
-     "label": {
-      "title": "Label",
-      "type": "string"
-     },
-     "monitored": {
-      "title": "Monitored",
-      "type": "boolean"
-     },
-     "state": {
-      "enum": [
-       "PENDING",
-       "PROGRESS",
-       "SUCCESS",
-       "FAILURE",
-       "REVOKED"
-      ],
-      "title": "State",
-      "type": "string"
-     },
-     "task_id": {
-      "title": "Task Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "task_id",
-     "label",
-     "state",
-     "created_at",
-     "monitored"
-    ],
-    "title": "TaskListItem",
-    "type": "object"
-   },
-   "TaskListResponse": {
-    "description": "The caller's owned background tasks.",
-    "properties": {
-     "data": {
-      "items": {
-       "$ref": "#/components/schemas/TaskListItem"
-      },
-      "title": "Data",
-      "type": "array"
-     },
-     "meta": {
-      "$ref": "#/components/schemas/ListMeta"
-     }
-    },
-    "required": [
-     "data",
-     "meta"
-    ],
-    "title": "TaskListResponse",
-    "type": "object"
-   },
-   "TaskQueuedResponse": {
-    "description": "Response when a task is queued",
-    "properties": {
-     "message": {
-      "default": "Task queued. Poll status_url for results.",
-      "title": "Message",
-      "type": "string"
-     },
-     "status_url": {
-      "title": "Status Url",
-      "type": "string"
-     },
-     "task_id": {
-      "title": "Task Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "task_id",
-     "status_url"
-    ],
-    "title": "TaskQueuedResponse",
-    "type": "object"
-   },
-   "TaskRefPart": {
-    "description": "A watched background task's settled outcome, as the parent session\nsees it, replayed as a chip instead of the model's own text.",
-    "properties": {
-     "error": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Error"
-     },
-     "finished_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Finished At"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "started_at": {
-      "format": "date-time",
-      "title": "Started At",
-      "type": "string"
-     },
-     "status": {
-      "enum": [
-       "finished",
-       "failed",
-       "timed_out",
-       "cancelled"
-      ],
-      "title": "Status",
-      "type": "string"
-     },
-     "task_id": {
-      "format": "uuid",
-      "title": "Task Id",
-      "type": "string"
-     },
-     "type": {
-      "const": "task-ref",
-      "title": "Type",
-      "type": "string"
-     }
-    },
-    "required": [
-     "type",
-     "task_id",
-     "name",
-     "status",
-     "error",
-     "started_at",
-     "finished_at"
-    ],
-    "title": "TaskRefPart",
-    "type": "object"
-   },
-   "TaskStatusResponse": {
-    "description": "Response when polling task status",
-    "properties": {
-     "current": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Current"
-     },
-     "error": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Error"
-     },
-     "message": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Message"
-     },
-     "result": {
-      "anyOf": [
-       {},
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Result"
-     },
-     "state": {
-      "enum": [
-       "PENDING",
-       "PROGRESS",
-       "SUCCESS",
-       "FAILURE",
-       "REVOKED"
-      ],
-      "title": "State",
-      "type": "string"
-     },
-     "task_id": {
-      "title": "Task Id",
-      "type": "string"
-     },
-     "total": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Total"
-     }
-    },
-    "required": [
-     "task_id",
-     "state"
-    ],
-    "title": "TaskStatusResponse",
     "type": "object"
    },
    "TextDeltaEvent": {
@@ -7578,7 +7401,7 @@
     "type": "object"
    },
    "WorkflowStatusResponse": {
-    "description": "A project's workflow clone status, derived from disk and the latest clone task.\n\n`failed` carries the last clone attempt's error, and `branch` is null once the\ncheckout is detached and always before `ready`.",
+    "description": "A project's workflow clone status.\n\n`failed` carries the last clone's error, `branch` is null before `ready`.",
     "properties": {
      "branch": {
       "anyOf": [
@@ -11778,7 +11601,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
+         "$ref": "#/components/schemas/WorkflowStatusResponse"
         }
        }
       },
@@ -13000,116 +12823,6 @@
     "summary": "Patch Agent Model",
     "tags": [
      "settings"
-    ]
-   }
-  },
-  "/api/v1/tasks/": {
-   "get": {
-    "description": "List the caller's own background tasks.",
-    "operationId": "list_tasks_api_v1_tasks__get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskListResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "List Tasks",
-    "tags": [
-     "tasks"
-    ]
-   }
-  },
-  "/api/v1/tasks/status/{task_id}": {
-   "get": {
-    "description": "Get status of a background task the caller queued.\n\nSomeone else's task, or one past its retention, is a 404.\n\nStates:\n- PENDING: Task is waiting to be processed\n- PROGRESS: Task is running (includes progress metadata)\n- SUCCESS: Task completed successfully\n- FAILURE: Task failed with error\n- REVOKED: Task was cancelled",
-    "operationId": "get_task_status_api_v1_tasks_status__task_id__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "task_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Task Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskStatusResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Task Status",
-    "tags": [
-     "tasks"
-    ]
-   }
-  },
-  "/api/v1/tasks/{task_id}/cancel": {
-   "post": {
-    "description": "Cancel a background task the caller queued, clearing any monitor armed on it.\n\nIdempotent, a terminal or pruned task still answers 200.",
-    "operationId": "cancel_task_api_v1_tasks__task_id__cancel_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "task_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Task Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MessageResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Cancel Task",
-    "tags": [
-     "tasks"
     ]
    }
   },

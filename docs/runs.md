@@ -77,13 +77,13 @@ and then answers 503; the job surface answers 503 at once, which surfaces as `Ba
 and the run job's `launch` retries `create` every `BUSY_POLL_SECONDS` (10 s), so the run stays
 QUEUED.
 
-Every run and every workflow clone is a row in the `jobs` table (`kind` `run` or `task`), inserted
+Every run and every workflow clone is a row in the `jobs` table (`kind` `run` or `clone`), inserted
 in the same transaction as the business row. Its `group_key` is `project:<id>`, so one project
 has at most one live job: a second run, or a clone, on the same project waits QUEUED instead of
 hitting a workdir-busy refusal. A partial unique index on held `group_key`s backs that. A worker
 takes a job with `jobs.claim_job`, one query on both databases (`FOR UPDATE SKIP LOCKED` on
 Postgres, `BEGIN IMMEDIATE` on SQLite) that skips groups already held. The claim sets the kind's
-lease (30 s for a turn and a cell run, 60 s for a run and a task), and the worker renews held
+lease (30 s for a turn and a cell run, 60 s for a run and a clone), and the worker renews held
 leases every 10 s (every 2 s for in-loop turns and cell runs); a worker that stops renewing loses
 its jobs to the next claim. Lease writes belong to `backend/jobs.py`. A worker polls for work
 every second. The commit that enqueues a job also nudges the workers, over the Redis pub/sub
@@ -91,14 +91,15 @@ channel `jobs` in server mode and an in-process event in local mode, so the next
 at once. The poll is the source of truth and the nudge a hint: a lost nudge costs at most one
 interval.
 
-The `jobs` table has six kinds, each with a lease and a carrier (a worker child process, or an
+The `jobs` table has seven kinds, each with a lease and a carrier (a worker child process, or an
 in-loop task in the worker itself):
 
 | Kind | Lease | Carrier | Cap |
 |---|---|---|---|
 | `run` | 60 s | child | `WORKER_RUNS` |
-| `task` | 60 s | child | `WORKER_TASKS` |
+| `clone` | 60 s | child | rides under `task` |
 | `settle` | 60 s | child | rides under `task` |
+| `reconcile` | 60 s | child | rides under `task` |
 | `turn` | 30 s | in-loop | `WORKER_TURNS` |
 | `cell_run` | 30 s | in-loop | `WORKER_CELL_RUNS` |
 | `delivery` | 30 s | in-loop | rides under `turn` |
@@ -106,15 +107,15 @@ in-loop task in the worker itself):
 `settle` is a worker child that a terminal `transition()` on a bundle run enqueues; it writes the
 verdict columns of the run's `StudyRun` row. `delivery` is an in-loop job beside `turn`, one per session with an
 undelivered monitor wake; its body opens one `event` message and queues the reply turn. Only
-`WORKER_KINDS` names (`run`, `task`, `turn`, `cell_run`) are configurable; a rider is claimed
-whenever its host kind is.
+`WORKER_KINDS` capacities (`run`, `task`, `turn`, `cell_run`) are configurable; `task` is a
+capacity, not a job kind, and the kinds riding under a capacity are claimed whenever it is.
 
 The periodic tick (`worker/tick.py`) runs three phases in order, each isolated so one failure never
 skips the next: reap (stale owners, finished jobs), reconcile (stuck runs) and evaluate (settle the
 monitors and enqueue a `delivery` job for each session with a pending wake).
 
-A worker claims only the kinds in `WORKER_KINDS` (default `run,task`), at most `WORKER_RUNS` runs
-and `WORKER_TASKS` short tasks at once (default 2 each; 0 never claims that kind). A claimed run
+A worker claims only the capacities in `WORKER_KINDS` (default `run,task`), at most `WORKER_RUNS` runs
+and `WORKER_TASKS` short `task` jobs at once (default 2 each; 0 never claims that kind). A claimed run
 is alive: the reconcile sweep (`services/runs/reconcile.py`) reads it as such, and only the run
 job's own `launch` promotes it to RUNNING.
 

@@ -384,10 +384,15 @@ def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(
         task = app.state.worker_task
         assert task is not None
         assert not task.done()
-        assert app.state.worker.kinds == settings_module.settings.worker_kind_set | {
+        assert app.state.worker.capped == settings_module.settings.worker_kind_set
+        assert app.state.worker.kinds == {
+            "run",
+            "clone",
             "settle",
-            "delivery",
             "reconcile",
+            "turn",
+            "delivery",
+            "cell_run",
         }
         checks = client.get("/health").json()["checks"]
         assert checks["worker"]["status"] == "healthy"
@@ -470,27 +475,11 @@ def test_local_lifespan_registers_the_worker_kinds(
         with new_session() as db:
             row = db.get(Instance, liveness.current_instance_id())
             assert row is not None
-            kinds = sorted(app.state.worker.kinds)
+            kinds = sorted(app.state.worker.capped)
             assert row.kinds == "," + "".join(f"{k}," for k in kinds)
-            for kind in (
-                "run",
-                "task",
-                "turn",
-                "cell_run",
-                "settle",
-                "delivery",
-                "reconcile",
-            ):
+            for kind in ("run", "task", "turn", "cell_run"):
                 assert liveness.live_worker_exists(db, kind)
-            assert kinds == [
-                "cell_run",
-                "delivery",
-                "reconcile",
-                "run",
-                "settle",
-                "task",
-                "turn",
-            ]
+            assert kinds == ["cell_run", "run", "task", "turn"]
 
 
 def test_local_lifespan_builds_a_fresh_worker_per_entry(app_factory) -> None:

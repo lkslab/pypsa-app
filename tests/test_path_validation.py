@@ -13,7 +13,7 @@ from fastapi import FastAPI  # noqa: TC002
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.errors import DomainError, ForbiddenError, NotFoundError
-from pypsa_app.backend.utils.errors import sanitize_task_error
+from pypsa_app.backend.utils.errors import sanitize_error
 from pypsa_app.backend.utils.validation import validate_path
 
 
@@ -96,7 +96,7 @@ def test_server_mode_still_contains_the_default_to_the_data_dir(
 )
 def test_the_worker_reports_the_reason(kind: type[DomainError], detail: str) -> None:
     """Not "A file system error occurred", which is what an OSError would give."""
-    assert sanitize_task_error(kind(detail)) == detail
+    assert sanitize_error(kind(detail)) == detail
 
 
 def test_the_real_app_translates_it_to_the_carried_status() -> None:

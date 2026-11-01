@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0063
+Revision ID: 0065
 Revises:
-Create Date: 2026-10-29 22:17:07.199006
+Create Date: 2026-11-01 10:04:46.097523
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0063"
+revision: str = "0065"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -125,6 +125,8 @@ def upgrade() -> None:
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("path", sa.Text(), nullable=True),
         sa.Column("workflow_url", sa.Text(), nullable=True),
+        sa.Column("workflow_ref", sa.Text(), nullable=True),
+        sa.Column("workflow_error", sa.Text(), nullable=True),
         sa.Column("workflow_sha", sa.String(length=40), nullable=True),
         sa.Column(
             "instance_visible", sa.Boolean(), server_default=sa.false(), nullable=False
@@ -318,46 +320,6 @@ def upgrade() -> None:
         op.f("ix_reports_project_id"), "reports", ["project_id"], unique=False
     )
     op.create_table(
-        "tasks",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("kind", sa.String(length=16), nullable=False),
-        sa.Column(
-            "status",
-            sa.Enum(
-                "queued",
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                name="taskstatus",
-                native_enum=False,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("user_id", sa.Uuid(), nullable=True),
-        sa.Column("project_id", sa.Uuid(), nullable=True),
-        sa.Column("label", sa.String(length=255), nullable=False),
-        sa.Column("payload", sa.JSON(), nullable=False),
-        sa.Column("result", sa.JSON(), nullable=True),
-        sa.Column("error", sa.Text(), nullable=True),
-        sa.Column("idempotency_key", sa.String(length=255), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.Column("started_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("finished_at", sa.TIMESTAMP(), nullable=True),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="SET NULL"),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("idempotency_key"),
-    )
-    op.create_index(op.f("ix_tasks_project_id"), "tasks", ["project_id"], unique=False)
-    op.create_index(op.f("ix_tasks_user_id"), "tasks", ["user_id"], unique=False)
-    op.create_table(
         "agent_sessions",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
@@ -539,7 +501,7 @@ def upgrade() -> None:
         sa.Column("subject_id", sa.Uuid(), nullable=False),
         sa.Column(
             "kind",
-            sa.Enum("run", "task", name="monitorkind", native_enum=False, length=32),
+            sa.Enum("run", "clone", name="monitorkind", native_enum=False, length=32),
             nullable=False,
         ),
         sa.Column("name", sa.String(length=255), nullable=False),

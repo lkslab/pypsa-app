@@ -419,7 +419,7 @@ ignore_imports = [
 name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
-layers = ["agent", "study", "projects", "reports | tasks", "charts | execution", "map | networks", "runs", "monitor_subjects | llm"]
+layers = ["agent", "study", "projects", "reports", "charts | execution", "map | networks", "runs", "monitor_subjects | llm"]
 
 [tool.ruff]
 # submodules: the fork and the knowledge base lint themselves

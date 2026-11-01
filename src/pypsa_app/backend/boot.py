@@ -31,7 +31,7 @@ from pypsa_app.backend.services.runs.exec_host import (
     ExecHostHealthProbe,
     verify_exec_host_runtime,
 )
-from pypsa_app.backend.settings import JobKind, settings
+from pypsa_app.backend.settings import Capacity, settings
 from pypsa_app.backend.workdir.paths import pixi_store_dir
 from pypsa_app.worker.tick import ReconcileProbe
 from runner.calls.runtime import CallSurface, ProcessRuntime
@@ -104,7 +104,7 @@ async def _sync_agent_models() -> None:
     await asyncio.to_thread(sync)
 
 
-def _start_liveness(kinds: Sequence[JobKind]) -> asyncio.Task[None]:
+def _start_liveness(kinds: Sequence[Capacity]) -> asyncio.Task[None]:
     """Register this process as an instance serving ``kinds``, and start its heartbeat.
 
     An api serves none, local mode passes its in-process worker's kinds.
@@ -145,13 +145,13 @@ class WorkerProbe:
         self,
         *,
         local_task: Callable[[], asyncio.Task[None] | None],
-        kinds: Sequence[JobKind],
+        kinds: Sequence[Capacity],
     ) -> None:
         self._local_task = local_task
         self._kinds = kinds
 
     @staticmethod
-    def _missing_kind(kinds: Sequence[JobKind]) -> JobKind | None:
+    def _missing_kind(kinds: Sequence[Capacity]) -> Capacity | None:
         with new_session() as db:
             return next(
                 (k for k in kinds if not liveness.live_worker_exists(db, k)), None
@@ -210,14 +210,14 @@ def install_health_probes(app: FastAPI) -> None:
     A dependency the shape does not use is a `SkippedProbe`, so the report keeps every
     key.
     """
-    available: dict[JobKind, bool] = {
+    available: dict[Capacity, bool] = {
         "run": settings.runs_enabled,
         "task": True,
         "turn": True,
         "cell_run": settings.exec_active,
     }
     caps = settings.worker_caps
-    kinds: tuple[JobKind, ...] = tuple(
+    kinds: tuple[Capacity, ...] = tuple(
         kind
         for kind, usable in available.items()
         if usable and kind in settings.worker_kind_set and caps[kind] > 0
@@ -286,7 +286,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
         # Built per entry, so a second lifespan never inherits a stopped worker.
         worker = build_worker(app)
         app.state.worker = worker
-        heartbeat_task = _start_liveness(sorted(worker.kinds) if worker else ())
+        heartbeat_task = _start_liveness(sorted(worker.capped) if worker else ())
         try:
             await _sync_backends()
             await _sync_agent_models()

@@ -23,7 +23,7 @@ function settledLabel(monitor: MonitorResponse): string | null {
 /**
  * The chat pane's waiting affordance while monitors are armed or pending: a
  * compact card above the composer counting the watched runs and
- * tasks by kind, one row each. A single monitor renders as one
+ * clones by kind, one row each. A single monitor renders as one
  * header-less row; two or more get a collapsible header. The card ticks every
  * second so each still-armed row's elapsed clock counts up live; a settled
  * one freezes its clock at `settled_at` instead. A pending (fired/expired,
@@ -85,7 +85,7 @@ export function MonitorCard({
       {!(showHeader && collapsed) &&
         monitors.map((m) => {
           if (m.kind === "run") return <MonitorRunRow key={m.id} monitor={m} />
-          return <MonitorTaskRow key={m.id} monitor={m} />
+          return <MonitorCloneRow key={m.id} monitor={m} />
         })}
     </EmbedCard>
   )
@@ -131,10 +131,10 @@ function MonitorRunRow({ monitor }: { monitor: MonitorResponse }) {
   )
 }
 
-/** A watched task: name and elapsed only, inert, plus a settled indicator once
+/** A watched clone: name and elapsed only, inert, plus a settled indicator once
  * the workflow clone it watches has fired or expired. The trailing spacer
  * keeps the elapsed column aligned with the run rows' link chevron. */
-function MonitorTaskRow({ monitor }: { monitor: MonitorResponse }) {
+function MonitorCloneRow({ monitor }: { monitor: MonitorResponse }) {
   const settled = settledLabel(monitor)
   return (
     <div className={ROW_CLASS}>
@@ -155,12 +155,12 @@ function MonitorTaskRow({ monitor }: { monitor: MonitorResponse }) {
   )
 }
 
-/** Renders counts like `1 run and 1 task`, or `2 runs`, one clause per monitor kind, in order. */
+/** Renders counts like `1 run and 1 clone`, or `2 runs`, one clause per monitor kind, in order. */
 function monitorSummary(monitors: MonitorResponse[]): string {
   const runs = monitors.filter((m) => m.kind === "run").length
-  const tasks = monitors.filter((m) => m.kind === "task").length
+  const clones = monitors.filter((m) => m.kind === "clone").length
   const parts: string[] = []
   if (runs > 0) parts.push(`${runs} run${runs === 1 ? "" : "s"}`)
-  if (tasks > 0) parts.push(`${tasks} task${tasks === 1 ? "" : "s"}`)
+  if (clones > 0) parts.push(`${clones} clone${clones === 1 ? "" : "s"}`)
   return parts.join(" and ")
 }

@@ -41,7 +41,6 @@ from pypsa_app.backend.schemas.project import (
     WorkflowCloneRequest,
     WorkflowStatusResponse,
 )
-from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.projects.open_file import open_network_file
 from pypsa_app.backend.services.projects.project import (
     create_project,
@@ -180,7 +179,7 @@ async def clone_project_workflow(
     body: WorkflowCloneRequest,
     auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
-) -> TaskQueuedResponse:
+) -> WorkflowStatusResponse:
     """Clone the project's workflow into its workdir in the background.
 
     Needs the EDITOR role, a viewer is refused.

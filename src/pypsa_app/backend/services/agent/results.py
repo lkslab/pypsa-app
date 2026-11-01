@@ -122,8 +122,7 @@ class AgentRunStatusResponse(BaseModel):
 
 
 class AgentWorkflowClonedResponse(BaseModel):
-    status: Literal["pending"] = "pending"
-    task_id: str
+    status: Literal["cloning"] = "cloning"
     monitor_id: UUID
 
 

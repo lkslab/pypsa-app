@@ -128,7 +128,7 @@ in `api/error_handlers.py`: ruff's `TID251` bans it everywhere except the per-fi
 `pyproject.toml` (`error_handlers.py`, `src/runner/**`, `src/recordstats/**`,
 `workdir/record.py` and `tests/**`).
 `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never
-`try/except` a domain error to re-raise it as HTTP. Background jobs and `sanitize_task_error`
+`try/except` a domain error to re-raise it as HTTP. Background jobs and `sanitize_error`
 render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the
 rule, never a filesystem path.
 
@@ -140,8 +140,8 @@ rule, never a filesystem path.
 3. fault isolation so the rest of a batch, loop, job wrapper, or study check proceeds;
 4. a liveness probe whose `False` return is the whole report.
 
-Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or
-records the failure in the result the caller reads (a study `Verdict`, a task row's error field).
+Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, project, key), or
+records the failure in the result the caller reads (a study `Verdict`, a project's `workflow_error`).
 Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with
 `exc_info`, and every such noqa carries a trailing reason.
 
@@ -157,7 +157,7 @@ ranks below what the action demands. Instance administration is the `admin` role
 events are audited through `services/access/audit.py`, and which compute backends a user may run against
 is decided by `runs.access.get_user_backends`. See [authorization.md](authorization.md).
 
-**Logging.** Request, run and task ids come from the `observability/correlation.py` contextvars and
+**Logging.** Request and run ids come from the `observability/correlation.py` contextvars and
 are never passed in `extra`; a log line names its subject via `extra` only when that subject is not
 the bound context.
 

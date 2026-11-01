@@ -57,14 +57,14 @@ async def serve() -> None:
     client, surface = await _exec_surface()
     await asyncio.to_thread(_sync_backends)
     worker = build_worker(Runtime(log, surface), nudge=nudge)
-    liveness.register(sorted(worker.kinds))
+    liveness.register(sorted(worker.capped))
     heartbeat = asyncio.create_task(liveness.run_heartbeat_loop())
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, worker.request_stop)
     logger.info(
         "Worker serving %s, caps %s",
-        ",".join(sorted(worker.kinds)),
+        ",".join(sorted(worker.capped)),
         settings.worker_caps,
     )
     try:

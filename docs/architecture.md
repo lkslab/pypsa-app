@@ -131,7 +131,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   1. `agent`
   2. `study`
   3. `projects`
-  4. `reports | tasks`
+  4. `reports`
   5. `charts | execution`
   6. `map | networks`
   7. `runs`
@@ -213,7 +213,6 @@ The assistant loop for pypsa-app.
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
 - `settings.py`: The instance-wide assistant connection and its curated model catalogue.
-- `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
 
 ### src/pypsa_app/backend/api/routes/admin
@@ -259,7 +258,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 - `accounts.py`: Users, roles and federated identities.
 - `agent.py`: Agent sessions, messages, runs, monitors, feedback and the model catalogue.
 - `base.py`: The declarative base and the column helpers every table module shares.
-- `infra.py`: The job queue, upload tasks, worker instances and runtime settings.
+- `infra.py`: The job queue, worker instances and runtime settings.
 - `networks.py`: Conversion verdicts on a project's network source files.
 - `projects.py`: Projects and their members.
 - `reports.py`: Reports and their cell runs.
@@ -269,7 +268,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 ### src/pypsa_app/backend/observability
 
 - `bootstrap.py`: Process setup: logging and error tracking, once per process.
-- `correlation.py`: Correlation ids threaded through a request, a worker job, or a task.
+- `correlation.py`: Correlation ids threaded through a request or a worker job.
 - `health.py`: Deep health checks, one verdict per dependency, computed at request time.
 - `logging.py`: Log formatting for the `extra={...}` context, in text or one-JSON-line form.
 - `tracking.py`: Sentry init, opt-in and off unless a DSN is configured.
@@ -296,7 +295,6 @@ Pydantic schemas for API request/response models.
 - `run.py`: Run response schemas
 - `settings.py`: Instance-wide assistant connection and curated-model schemas.
 - `study.py`: The study's wire shapes: the verdict family, specs entries and the bundle contract.
-- `task.py`: Task response schemas
 - `turn.py`: Turn shapes the turn input carries in process, not a wire request.
 - `turn_events.py`: The turn stream's wire vocabulary, one model per SSE event keyed by ``event``.
 - `version.py`: Version response schemas
@@ -499,15 +497,9 @@ The bundle checks: config-static, citations and cross-field, pure functions.
 - `config_static.py`: The config-static check: does a bundle's config surface exist, type-check, and get read by the model?
 - `cross_field.py`: Bundle checks a type system cannot express: rungs and the trigger chain.
 
-### src/pypsa_app/backend/services/tasks
-
-Short background tasks (clone) as `tasks` rows.
-
-- `queue.py`: Short tasks as rows: queueing, ownership, status mapping, listing, cancel.
-
 ### src/pypsa_app/backend/utils
 
-- `errors.py`: Error sanitization for user-facing task responses.
+- `errors.py`: Error sanitization for client-facing job failures.
 - `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::chart{...}` directive, plus the parser that finds them in a document.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
@@ -551,11 +543,11 @@ The job kinds a worker runs, as one table.
 
 - `attempts.py`: The attempts count of a kind's open job row, shared by the child entries.
 - `cell_run.py`: The `cell_run` job: the in-loop runner of one report's cell run.
+- `clone.py`: The `clone` job entry: one project's workflow clone, settled on the project row.
 - `delivery.py`: The `delivery` job: the in-loop runner that wakes a session on its monitors.
 - `reconcile.py`: The `reconcile` job entry: one project's network lifecycle pass.
 - `run.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `settle.py`: The body of a claimed ``settle`` job, writing a study run's verdict.
-- `task.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
 - `turn.py`: The `turn` job: the in-loop runner that drives one assistant turn.
 
 ## src/knowledge

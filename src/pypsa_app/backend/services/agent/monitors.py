@@ -1,11 +1,11 @@
 """The monitor state machine (arm, evaluate, fire, expire, clear, early wake).
 
-An ``AgentMonitor`` watches one run or task id on behalf of a chat session. The tick's
-evaluate phase is the only evaluator, calling ``evaluate_monitors`` once per
-pass, deciding run-kind monitors from the ``runs`` table (a study run also waits for
-its settled verdict) and task-kind monitors from ``tasks``. The same pass enqueues one
-``delivery`` job per session with a pending wake, which ``services/agent/resume.py``
-carries into the session as a turn.
+An ``AgentMonitor`` watches one run id or one project's workflow clone on behalf of
+a chat session. The tick's evaluate phase is the only evaluator, calling
+``evaluate_monitors`` once per pass, deciding run-kind monitors from the ``runs``
+table (a study run also waits for its settled verdict) and clone-kind monitors from
+``clone_state``. The same pass enqueues one ``delivery`` job per session with a
+pending wake, which ``services/agent/resume.py`` carries into the session as a turn.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import asyncio
 import json
 import logging
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from sqlalchemy import and_, distinct, exists, or_, select, update
 
@@ -38,34 +38,32 @@ from pypsa_app.backend.models import (
     Job,
     MonitorKind,
     MonitorState,
+    Project,
     ProjectRole,
     Run,
     RunJob,
     RunJobStatus,
     RunStatus,
     StudyRun,
-    Task,
-    TaskStatus,
     utcnow,
 )
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.tasks.queue import task_status, tasks_by_ids
+from pypsa_app.backend.services.projects.workflow import clone_state
 
 if TYPE_CHECKING:
     from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
 
-TASK_DEFAULT_TIMEOUT = timedelta(minutes=30)
+CLONE_DEFAULT_TIMEOUT = timedelta(minutes=30)
+# Names the clone monitor so a not-ready site can find it in `deps.monitors`.
+WORKFLOW_CLONE_NAME = "workflow clone"
 MONITOR_MAX_TIMEOUT = timedelta(hours=2)
 
 RUN_FIRE_STATUSES = frozenset(
     {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
 )
-
-# A task-kind monitor's decision, `armed` meaning no transition this pass.
-_TaskDecision = tuple[Literal["fire", "clear", "armed"], dict[str, Any]]
 
 
 class PendingWakes(NamedTuple):
@@ -78,8 +76,8 @@ class PendingWakes(NamedTuple):
 def _resolve_deadline(kind: MonitorKind, timeout: timedelta | None) -> datetime | None:
     if timeout is not None:
         return utcnow() + min(timeout, MONITOR_MAX_TIMEOUT)
-    if kind == MonitorKind.TASK:
-        return utcnow() + TASK_DEFAULT_TIMEOUT
+    if kind == MonitorKind.CLONE:
+        return utcnow() + CLONE_DEFAULT_TIMEOUT
     return None
 
 
@@ -97,9 +95,9 @@ def arm_monitor(
 
     Returns the existing row when one is already armed for this
     (session, subject_id) pair rather than arming a redundant second watch,
-    so a tool the model calls twice on the same run or task never doubles up
+    so a tool the model calls twice on the same run or clone never doubles up
     its delivery. ``timeout`` is capped at ``MONITOR_MAX_TIMEOUT``, and left
-    unset a task gets ``TASK_DEFAULT_TIMEOUT`` while a run gets
+    unset a clone gets ``CLONE_DEFAULT_TIMEOUT`` while a run gets
     no deadline, since a run's own terminal states are the only signal it
     needs.
     """
@@ -134,14 +132,12 @@ def arm_by_subject(
     subject_id: uuid.UUID,
     timeout: timedelta | None,
 ) -> AgentMonitor:
-    """Arm a watch over ``subject_id`` for a run or task the session did not itself
-    start.
+    """Arm a watch over a run in the turn's project, or its clone by project id.
 
-    The kind is resolved from the id alone, a run in the turn's project or a task the
-    turn's user queued, otherwise a 404.
+    Anything else is a 404.
     """
     require(access, ProjectRole.EDITOR)
-    user, project = access.user, access.project
+    project = access.project
     run = db.scalar(
         select(Run).where(Run.id == subject_id, Run.project_id == project.id)
     )
@@ -156,23 +152,22 @@ def arm_by_subject(
             message=f"Watching run {subject_id} ({name}).",
             timeout=timeout,
         )
-    owner_id = db.scalar(select(Task.user_id).where(Task.id == subject_id))
-    if owner_id == user.id:
+    if subject_id == project.id:
         return arm_monitor(
             db,
             session=session,
-            kind=MonitorKind.TASK,
+            kind=MonitorKind.CLONE,
             subject_id=subject_id,
-            name="task",
-            message=f"Watching task {subject_id}.",
+            name=WORKFLOW_CLONE_NAME,
+            message=f"Watching the workflow clone of project {subject_id}.",
             timeout=timeout,
         )
-    msg = f"No run or task {subject_id} to monitor"
+    msg = f"No run or workflow clone {subject_id} to monitor"
     raise NotFoundError(msg)
 
 
 def monitor_run_status(db: Session, monitor: AgentMonitor) -> RunStatus | None:
-    """The watched run's current status, None for a task monitor or a run
+    """The watched run's current status, None for a clone monitor or a run
     row that is gone."""
     if monitor.kind != MonitorKind.RUN:
         return None
@@ -284,24 +279,6 @@ def _maybe_expire(
         monitor.settled_at = now
 
 
-def _decide_task_monitor(task: Task | None) -> _TaskDecision:
-    """What a task-kind monitor's subject reports this pass, through the ``task_status``
-    mapping the task-status route uses.
-
-    A gone row (pruned, or deleted with its project) clears the monitor.
-    """
-    if task is None:
-        return "clear", {"state": "missing"}
-    status = task_status(task)
-    if task.status is TaskStatus.SUCCEEDED:
-        return "fire", {"state": task.status.value, "result": status.result}
-    if task.status is TaskStatus.FAILED:
-        return "fire", {"state": task.status.value, "error": status.error}
-    if task.status is TaskStatus.CANCELLED:
-        return "clear", {"state": task.status.value}
-    return "armed", {"state": task.status.value}
-
-
 def _stamp_early(db: Session, monitor: AgentMonitor, now: datetime) -> None:
     """Stamp the one early wake of a live run's first failed job.
 
@@ -357,16 +334,20 @@ def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> No
     _maybe_expire(monitor, {"status": run.status.value}, now)
 
 
-def _apply_task_decision(
-    monitor: AgentMonitor, decision: _TaskDecision, now: datetime
-) -> None:
-    action, payload = decision
-    if action == "fire":
-        _fire(monitor, payload, now)
-    elif action == "clear":
-        clear_monitor(monitor, payload, now)
+def _apply_clone_decision(db: Session, monitor: AgentMonitor, now: datetime) -> None:
+    project = db.get(Project, monitor.subject_id)
+    if project is None:
+        clear_monitor(monitor, {"state": "missing"}, now)
+        return
+    state, error = clone_state(db, project)
+    if state == "ready":
+        _fire(monitor, {"state": "ready", "sha": project.workflow_sha}, now)
+    elif state == "failed":
+        _fire(monitor, {"state": "failed", "error": error}, now)
+    elif state == "cloning":
+        _maybe_expire(monitor, {"state": "cloning"}, now)
     else:
-        _maybe_expire(monitor, payload, now)
+        clear_monitor(monitor, {"state": "absent"}, now)
 
 
 def _enqueue_deliveries(db: Session) -> None:
@@ -406,19 +387,12 @@ def _evaluate_armed() -> None:
                 select(AgentMonitor).where(AgentMonitor.state == MonitorState.ARMED)
             )
         ).all()
-        tasks = tasks_by_ids(
-            db, [m.subject_id for m in monitors if m.kind == MonitorKind.TASK]
-        )
         for monitor in monitors:
             try:
                 if monitor.kind == MonitorKind.RUN:
                     _apply_run_decision(db, monitor, now)
                     continue
-                _apply_task_decision(
-                    monitor,
-                    _decide_task_monitor(tasks.get(monitor.subject_id)),
-                    now,
-                )
+                _apply_clone_decision(db, monitor, now)
             except Exception:
                 logger.warning(
                     "Monitor evaluation failed",
@@ -436,9 +410,10 @@ async def evaluate_monitors() -> None:
 
 
 __all__ = [
+    "CLONE_DEFAULT_TIMEOUT",
     "MONITOR_MAX_TIMEOUT",
     "RUN_FIRE_STATUSES",
-    "TASK_DEFAULT_TIMEOUT",
+    "WORKFLOW_CLONE_NAME",
     "PendingWakes",
     "active_monitors",
     "arm_by_subject",

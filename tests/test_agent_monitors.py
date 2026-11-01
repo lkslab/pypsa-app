@@ -37,8 +37,6 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
     StudyRun,
-    Task,
-    TaskStatus,
     utcnow,
 )
 from pypsa_app.backend.services import runtime_settings
@@ -160,7 +158,7 @@ def test_arm_monitor_timeout_above_cap_is_capped(app: FastAPI, db: Session) -> N
     assert delta > monitors_module.MONITOR_MAX_TIMEOUT - timedelta(minutes=1)
 
 
-def test_arm_monitor_task_default_timeout_is_thirty_minutes(
+def test_arm_monitor_clone_default_timeout_is_thirty_minutes(
     app: FastAPI, db: Session
 ) -> None:
     user = add_user(db)
@@ -170,7 +168,7 @@ def test_arm_monitor_task_default_timeout_is_thirty_minutes(
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
-        kind=MonitorKind.TASK,
+        kind=MonitorKind.CLONE,
         subject_id=uuid.uuid4(),
         name="workflow clone",
         message="watching",
@@ -178,8 +176,8 @@ def test_arm_monitor_task_default_timeout_is_thirty_minutes(
 
     assert monitor.deadline is not None
     delta = monitor.deadline - monitors_module.utcnow()
-    assert delta <= monitors_module.TASK_DEFAULT_TIMEOUT
-    assert delta > monitors_module.TASK_DEFAULT_TIMEOUT - timedelta(minutes=1)
+    assert delta <= monitors_module.CLONE_DEFAULT_TIMEOUT
+    assert delta > monitors_module.CLONE_DEFAULT_TIMEOUT - timedelta(minutes=1)
 
 
 def test_arm_monitor_run_without_timeout_has_no_deadline(
@@ -299,87 +297,68 @@ async def test_evaluate_monitors_run_without_deadline_never_expires(
     assert monitor.state == MonitorState.ARMED
 
 
-# --- evaluate_monitors: task kind ---------------------------------------------
+# --- evaluate_monitors: clone kind --------------------------------------------
 
 
-def _task_monitor(
+def _clone_monitor(
     db: Session,
-    status: TaskStatus | None,
     *,
-    result: dict[str, Any] | None = None,
+    state: str | None,
     error: str | None = None,
-) -> tuple[AgentMonitor, uuid.UUID]:
-    """A task monitor armed on a fresh task row of ``status``, or on no row at all."""
+    sha: str | None = None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AgentMonitor:
+    """A clone monitor armed on a project whose ``clone_state`` is patched to ``state``.
+
+    A ``None`` state arms on an id that is no project row.
+    """
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
-    subject_id = uuid.uuid4()
-    if status is not None:
-        db.add(
-            Task(
-                id=subject_id,
-                kind="clone",
-                status=status,
-                user_id=user.id,
-                project_id=project.id,
-                payload={},
-                result=result,
-                error=error,
-            )
-        )
+    if sha is not None:
+        project.workflow_sha = sha
         db.commit()
-    monitor = monitors_module.arm_monitor(
+    monkeypatch.setattr(monitors_module, "clone_state", lambda _db, _p: (state, error))
+    return monitors_module.arm_monitor(
         db,
         session=session,
-        kind=MonitorKind.TASK,
-        subject_id=subject_id,
+        kind=MonitorKind.CLONE,
+        subject_id=uuid.uuid4() if state is None else project.id,
         name="workflow clone",
         message="watching",
     )
-    return monitor, subject_id
 
 
-async def test_evaluate_monitors_task_fires_success(app: FastAPI, db: Session) -> None:
-    envelope = {"status": "success", "data": {"count": 3}}
-    monitor, _ = _task_monitor(db, TaskStatus.SUCCEEDED, result=envelope)
+async def test_evaluate_monitors_clone_fires_ready_with_the_sha(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monitor = _clone_monitor(db, state="ready", sha="abc1234", monkeypatch=monkeypatch)
 
     await monitors_module.evaluate_monitors()
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
-    assert monitor.outcome["state"] == "succeeded"
-    assert monitor.outcome["result"]["data"] == {"count": 3}
+    assert monitor.outcome == {"state": "ready", "sha": "abc1234"}
 
 
-async def test_evaluate_monitors_task_fires_on_failure(
-    app: FastAPI, db: Session
+async def test_evaluate_monitors_clone_fires_failed_with_the_error(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monitor, _ = _task_monitor(db, TaskStatus.FAILED, error="task blew up")
+    monitor = _clone_monitor(
+        db, state="failed", error="clone blew up", monkeypatch=monkeypatch
+    )
 
     await monitors_module.evaluate_monitors()
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
-    assert monitor.outcome["state"] == "failed"
-    assert monitor.outcome["error"] == "task blew up"
+    assert monitor.outcome == {"state": "failed", "error": "clone blew up"}
 
 
-async def test_evaluate_monitors_task_clears_on_cancelled(
-    app: FastAPI, db: Session
+async def test_evaluate_monitors_clone_clears_on_a_missing_project(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monitor, _ = _task_monitor(db, TaskStatus.CANCELLED)
-
-    await monitors_module.evaluate_monitors()
-
-    db.refresh(monitor)
-    assert monitor.state == MonitorState.CLEARED
-    assert monitor.outcome == {"state": "cancelled"}
-
-
-async def test_evaluate_monitors_task_clears_on_a_missing_row(
-    app: FastAPI, db: Session
-) -> None:
-    monitor, _ = _task_monitor(db, None)
+    monitor = _clone_monitor(db, state=None, monkeypatch=monkeypatch)
 
     await monitors_module.evaluate_monitors()
 
@@ -388,11 +367,22 @@ async def test_evaluate_monitors_task_clears_on_a_missing_row(
     assert monitor.outcome == {"state": "missing"}
 
 
-@pytest.mark.parametrize("status", [TaskStatus.QUEUED, TaskStatus.RUNNING])
-async def test_evaluate_monitors_task_stays_armed_while_open(
-    app: FastAPI, db: Session, status: TaskStatus
+async def test_evaluate_monitors_clone_clears_on_absent(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monitor, _ = _task_monitor(db, status)
+    monitor = _clone_monitor(db, state="absent", monkeypatch=monkeypatch)
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+    assert monitor.outcome == {"state": "absent"}
+
+
+async def test_evaluate_monitors_clone_stays_armed_while_cloning(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monitor = _clone_monitor(db, state="cloning", monkeypatch=monkeypatch)
 
     await monitors_module.evaluate_monitors()
 
@@ -400,10 +390,10 @@ async def test_evaluate_monitors_task_stays_armed_while_open(
     assert monitor.state == MonitorState.ARMED
 
 
-async def test_evaluate_monitors_task_past_deadline_expires(
-    app: FastAPI, db: Session
+async def test_evaluate_monitors_clone_past_deadline_expires(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monitor, _ = _task_monitor(db, TaskStatus.RUNNING)
+    monitor = _clone_monitor(db, state="cloning", monkeypatch=monkeypatch)
     monitor.deadline = monitors_module.utcnow() - timedelta(seconds=1)
     db.commit()
 
@@ -411,39 +401,35 @@ async def test_evaluate_monitors_task_past_deadline_expires(
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.EXPIRED
-    assert monitor.outcome["expired"] is True
-    assert monitor.outcome["state"] == "running"
+    assert monitor.outcome == {"expired": True, "state": "cloning"}
     assert monitor.settled_at is not None
 
 
-def test_arm_by_subject_arms_a_task_of_the_turns_user_only(
+def test_arm_by_subject_arms_the_projects_own_clone_only(
     app: FastAPI, db: Session
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
+    other = add_project(db, user)
     session = add_session(db, user, project)
-    mine = Task(kind="clone", user_id=user.id, project_id=project.id, payload={})
-    theirs = Task(
-        kind="clone", user_id=add_user(db).id, project_id=project.id, payload={}
-    )
-    db.add_all([mine, theirs])
-    db.commit()
 
     monitor = monitors_module.arm_by_subject(
         db,
         access=editor_access(project, user),
         session=session,
-        subject_id=mine.id,
+        subject_id=project.id,
         timeout=None,
     )
 
-    assert monitor.kind == MonitorKind.TASK
+    assert monitor.kind == MonitorKind.CLONE
+    assert monitor.name == monitors_module.WORKFLOW_CLONE_NAME
+    assert monitor.message == f"Watching the workflow clone of project {project.id}."
     with pytest.raises(NotFoundError):
         monitors_module.arm_by_subject(
             db,
             access=editor_access(project, user),
             session=session,
-            subject_id=theirs.id,
+            subject_id=other.id,
             timeout=None,
         )
 
@@ -598,13 +584,13 @@ def _monitor(
     )
 
 
-def test_ref_part_fired_task_success_yields_finished_status() -> None:
+def test_ref_part_fired_clone_success_yields_finished_status() -> None:
     created = datetime(2026, 1, 1, tzinfo=UTC)
     settled = datetime(2026, 1, 1, 0, 5, tzinfo=UTC)
     monitor = _monitor(
-        kind=MonitorKind.TASK,
+        kind=MonitorKind.CLONE,
         state=MonitorState.FIRED,
-        outcome={"state": "succeeded", "result": {"data": "ok"}},
+        outcome={"state": "ready", "sha": "abc1234"},
         created_at=created,
         settled_at=settled,
     )
@@ -612,8 +598,8 @@ def test_ref_part_fired_task_success_yields_finished_status() -> None:
     part = resume_module._ref_part(monitor)
 
     assert part == {
-        "type": "task-ref",
-        "task_id": str(monitor.subject_id),
+        "type": "clone-ref",
+        "project_id": str(monitor.subject_id),
         "name": "widget",
         "status": "finished",
         "error": None,
@@ -622,9 +608,9 @@ def test_ref_part_fired_task_success_yields_finished_status() -> None:
     }
 
 
-def test_ref_part_fired_task_failure_yields_failed_status_and_error() -> None:
+def test_ref_part_fired_clone_failure_yields_failed_status_and_error() -> None:
     monitor = _monitor(
-        kind=MonitorKind.TASK,
+        kind=MonitorKind.CLONE,
         state=MonitorState.FIRED,
         outcome={"state": "failed", "error": "boom"},
         settled_at=datetime(2026, 1, 1, tzinfo=UTC),
@@ -636,12 +622,12 @@ def test_ref_part_fired_task_failure_yields_failed_status_and_error() -> None:
     assert part["error"] == "boom"
 
 
-def test_ref_part_expired_task_yields_timed_out_status_and_finished_at() -> None:
+def test_ref_part_expired_clone_yields_timed_out_status_and_finished_at() -> None:
     settled = datetime(2026, 1, 1, tzinfo=UTC)
     monitor = _monitor(
-        kind=MonitorKind.TASK,
+        kind=MonitorKind.CLONE,
         state=MonitorState.EXPIRED,
-        outcome={"expired": True, "state": "RUNNING"},
+        outcome={"expired": True, "state": "cloning"},
         settled_at=settled,
     )
 
@@ -1233,24 +1219,42 @@ async def test_a_cleared_row_alone_enqueues_no_delivery(
     assert db.scalar(select(func.count()).select_from(Job)) == 0
 
 
-# --- task success text ----------------------------------------------------
+# --- clone outcome text ---------------------------------------------------
 
 
-def test_task_success_text_string_result_names_the_commit() -> None:
+def _clone_text(
+    state: MonitorState, outcome: dict[str, Any]
+) -> tuple[AgentMonitor, str]:
     monitor = _monitor(
-        kind=MonitorKind.TASK,
-        state=MonitorState.FIRED,
-        outcome=None,
-        name="workflow clone",
+        kind=MonitorKind.CLONE, state=state, outcome=outcome, name="workflow clone"
+    )
+    return monitor, outcomes_module._clone_outcome_text(monitor)
+
+
+def test_clone_outcome_text_renders_the_four_sentences() -> None:
+    monitor, text = _clone_text(
+        MonitorState.FIRED, {"state": "ready", "sha": "abc1234"}
+    )
+    pid = monitor.subject_id
+    assert text == f"Workflow clone of project {pid} finished at commit abc1234."
+
+    _, text = _clone_text(MonitorState.FIRED, {"state": "failed", "error": "boom"})
+    assert text.endswith("failed: boom")
+
+    monitor, text = _clone_text(
+        MonitorState.EXPIRED, {"expired": True, "state": "cloning"}
+    )
+    pid = monitor.subject_id
+    assert text == (
+        f"Monitor {monitor.id} on the workflow clone of project {pid} timed out; "
+        f"it is still cloning. Call monitor({pid}) to keep waiting."
     )
 
-    text = outcomes_module._task_success_text(monitor, {"data": "abc1234"})
-
-    assert (
-        text
-        == f"Task workflow clone ({monitor.subject_id}) finished at commit abc1234."
+    monitor, text = _clone_text(MonitorState.CLEARED, {"state": "absent"})
+    pid = monitor.subject_id
+    assert text == (
+        f"Monitor {monitor.id} on the workflow clone of project {pid} cleared: absent."
     )
-    assert "finished. at" not in text
 
 
 def test_open_interactive_turn_queues_the_reply_and_its_job(
@@ -1387,25 +1391,12 @@ def test_verdict_block_without_a_row_is_an_infra_error() -> None:
     ]
 
 
-def test_task_failure_keys_off_the_failed_state() -> None:
-    assert outcomes_module.task_failure({"state": "failed", "error": "x"}) == (
+def test_clone_failure_keys_off_the_failed_state() -> None:
+    assert outcomes_module.clone_failure({"state": "failed", "error": "x"}) == (
         True,
         "x",
     )
-    assert outcomes_module.task_failure(
+    assert outcomes_module.clone_failure(
         {"state": "succeeded", "result": {"status": "error", "error": "n"}}
     ) == (False, None)
-    assert outcomes_module.task_failure({"state": "FAILURE"}) == (False, None)
-
-
-def test_task_failure_text_keys_off_failed() -> None:
-    monitor = _monitor(
-        kind=MonitorKind.TASK,
-        state=MonitorState.FIRED,
-        outcome={"state": "failed", "error": "boom"},
-        name="workflow clone",
-    )
-
-    text = outcomes_module._task_outcome_text(monitor)
-
-    assert text == f"Task workflow clone ({monitor.subject_id}) failed: boom"
+    assert outcomes_module.clone_failure({"state": "FAILURE"}) == (False, None)

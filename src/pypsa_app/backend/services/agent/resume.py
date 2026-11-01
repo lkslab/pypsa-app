@@ -1,10 +1,11 @@
 """Deliver settled monitors into their session: the ``delivery`` job and the fold.
 
-``services/agent/monitors.py`` decides when a watched run or task fires, expires,
-clears or wakes early and enqueues one ``delivery`` job per session with a pending
-wake. ``deliver`` is that job's body: one ``event`` message carrying every pending
-note, a fresh ``queued`` assistant row and its ``turn`` job. ``monitor_context`` is the
-fold a turn the user opens first calls, carrying the same notes in its own prompt.
+``services/agent/monitors.py`` decides when a watched run or workflow clone fires,
+expires, clears or wakes early and enqueues one ``delivery`` job per session with a
+pending wake. ``deliver`` is that job's body: one ``event`` message carrying every
+pending note, a fresh ``queued`` assistant row and its ``turn`` job.
+``monitor_context`` is the fold a turn the user opens first calls, carrying the same
+notes in its own prompt.
 
 The monitor columns the delivery stamps (``delivered_message_id`` and
 ``early_delivered_message_id``) are written here and in ``monitors.py`` only.
@@ -35,9 +36,9 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.monitors import pending_wakes
 from pypsa_app.backend.services.agent.outcomes import (
+    clone_failure,
     early_wake_text,
     outcome_text,
-    task_failure,
 )
 from pypsa_app.backend.services.agent.turn_open import open_spec
 
@@ -56,7 +57,7 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
     """One ref part for a settled monitor, dispatched on its kind.
 
     A run monitor keeps its unchanged ``run-ref`` shape since the client
-    resolves the run itself. A task monitor carries its outcome so a
+    resolves the run itself. A clone monitor carries its outcome so a
     chip can render in every settled state.
     """
     if monitor.kind == MonitorKind.RUN:
@@ -68,10 +69,10 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
     outcome = cast("dict[str, Any]", monitor.outcome or {})
     started_at = monitor.created_at.isoformat()
     finished_at = monitor.settled_at.isoformat() if monitor.settled_at else None
-    failed, error = task_failure(outcome)
+    failed, error = clone_failure(outcome)
     return {
-        "type": "task-ref",
-        "task_id": str(monitor.subject_id),
+        "type": "clone-ref",
+        "project_id": str(monitor.subject_id),
         "name": monitor.name,
         "status": _ref_status(monitor, failed=failed),
         "error": error,

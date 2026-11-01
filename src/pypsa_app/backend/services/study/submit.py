@@ -70,7 +70,7 @@ async def submit_bundle(
             msg = "registered project directory is unavailable"
             raise UnprocessableError(msg)
         workflow = project.path
-    elif project.workflow_url:
+    elif has_workflow(project) and project.workflow_url:
         workflow = project.workflow_url
     else:
         raise WorkflowNotReadyError

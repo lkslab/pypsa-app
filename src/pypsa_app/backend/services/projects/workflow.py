@@ -2,17 +2,19 @@
 
 The git checkout inside the project workdir is the source of truth, the project row only
 caches what was observed from it (`workflow_url` from `origin`, `workflow_sha` from
-`HEAD`). A second clone on a populated dir is a no-op, and status is derived from disk
-plus the project's latest clone task.
+`HEAD`). A second clone on a populated dir is a no-op. Status is derived from disk, the
+open `clone` job and the project's last clone error.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
+from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
+from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError, ErrorCode, UnprocessableError
 from pypsa_app.backend.models import Project, ProjectRole
@@ -20,7 +22,6 @@ from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.networks.reconcile import reconcile
 from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.tasks.queue import latest_task, queue_task, task_status
 from pypsa_app.backend.workdir import paths as workdir_paths
 from pypsa_app.backend.workflows.profile import profile_for_url
 from pypsa_app.backend.workflows.selection import (
@@ -33,7 +34,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.schemas.task import TaskQueuedResponse, TaskStatusResponse
     from pypsa_app.backend.services.access.policy import Access
     from pypsa_app.backend.workflows.profile import WorkflowProfile
 
@@ -49,10 +49,11 @@ class WorkflowReadyError(ConflictError):
         super().__init__("project already has a workflow")
 
 
-def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
+def clone_workflow(project_id: uuid.UUID) -> str:
     """Clone a project's workflow into its workdir, returning HEAD's sha.
 
-    Runs in a worker, its job sharing the project's group key with the project's runs.
+    The request is read off the project row (`workflow_url`, `workflow_ref`). Runs in a
+    worker, its job sharing the project's group key with the project's runs.
     Idempotent, an existing `.git` dir is read and never recloned into. Raises
     `UnprocessableError` on a clone failure.
     """
@@ -61,6 +62,11 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
         if project is None:
             msg = f"project {project_id} not found"
             raise ValueError(msg)
+        if project.workflow_url is None:
+            msg = f"project {project_id} has no workflow url to clone"
+            raise ValueError(msg)
+        url = project.workflow_url
+        ref = project.workflow_ref
         dest = workdir_paths.project_dir(project)
 
     if workdir_paths.is_checkout(dest):
@@ -118,14 +124,27 @@ def _convert_checkout(project: Project) -> None:
         )
 
 
-async def workflow_status(db: Session, project: Project) -> WorkflowStatusResponse:
-    """The project's workflow status, from disk first, else the latest clone task.
+CloneState = Literal["absent", "cloning", "ready", "failed"]
 
-    `ready` once `has_workflow` holds, so a mid-clone checkout reads `cloning`.
-    Otherwise a queued or running clone task maps to `cloning`, a failed or cancelled
-    one to `failed` with its error, and a succeeded one or none to `absent`.
+
+def clone_state(db: Session, project: Project) -> tuple[CloneState, str | None]:
+    """The project's workflow-clone state and error: `ready` on disk, else `cloning`
+    for an open `clone` job, `failed` for a recorded error, else `absent`.
     """
     if workdir_paths.has_workflow(project):
+        return "ready", None
+    if jobs.open_job(db, "clone", project.id) is not None:
+        return "cloning", None
+    if project.workflow_error is not None:
+        return "failed", project.workflow_error
+    return "absent", None
+
+
+async def workflow_status(db: Session, project: Project) -> WorkflowStatusResponse:
+    """The project's workflow status, `clone_state` plus the branch when ready."""
+    state, error = await run_in_threadpool(clone_state, db, project)
+    branch = None
+    if state == "ready":
         # An unborn HEAD (a registered project's bare `git init` dir) or a
         # checkout damaged on disk after the row was written both raise
         # here; either way there's no branch to report.
@@ -133,60 +152,20 @@ async def workflow_status(db: Session, project: Project) -> WorkflowStatusRespon
             branch = await run_in_threadpool(workdir_git.current_branch, project)
         except UnprocessableError:
             branch = None
-        return WorkflowStatusResponse(
-            status="ready",
-            error=None,
-            workflow_url=project.workflow_url,
-            workflow_sha=project.workflow_sha,
-            branch=branch,
-        )
-
-    task = await run_in_threadpool(latest_task, db, kind="clone", project_id=project.id)
-    if task is None:
-        return _absent(project)
-    return _from_task_status(project, task_status(task))
-
-
-def _from_task_status(
-    project: Project, task_status: TaskStatusResponse
-) -> WorkflowStatusResponse:
-    """Map one task-status poll's result onto a workflow status."""
-    if task_status.state in ("PENDING", "PROGRESS"):
-        return WorkflowStatusResponse(
-            status="cloning",
-            error=None,
-            workflow_url=project.workflow_url,
-            workflow_sha=None,
-            branch=None,
-        )
-    if task_status.state in ("FAILURE", "REVOKED"):
-        return WorkflowStatusResponse(
-            status="failed",
-            error=task_status.error,
-            workflow_url=project.workflow_url,
-            workflow_sha=None,
-            branch=None,
-        )
-    # SUCCESS while the disk shows no workflow: a later clone re-populates.
-    return _absent(project)
-
-
-def _absent(project: Project) -> WorkflowStatusResponse:
     return WorkflowStatusResponse(
-        status="absent",
-        error=None,
+        status=state,
+        error=error,
         workflow_url=project.workflow_url,
-        workflow_sha=None,
-        branch=None,
+        workflow_sha=project.workflow_sha if state == "ready" else None,
+        branch=branch,
     )
 
 
 def effective_profile(project: Project) -> WorkflowProfile | None:
     """The profile governing `project`: its clone's, else the default workflow's.
 
-    A provisioned project has no `workflow_url` before `clone_workflow`, so
-    the default workflow's profile stands in, the same fallback the turn
-    request applies.
+    `workflow_url` is set when the clone is enqueued, so before a checkout lands the
+    profile is the requested url's.
     """
     return profile_for_url(project.workflow_url or default_workflow_url())
 
@@ -213,18 +192,32 @@ async def prepare_workflow_clone(
 
 async def clone_project_workflow(
     db: Session, access: Access, workflow: str | None, ref: str | None
-) -> TaskQueuedResponse:
-    """Validate a workflow-clone request and queue the clone task, the project's
-    runs and clones sharing one group key."""
+) -> WorkflowStatusResponse:
+    """Record a workflow-clone request on the project and open its `clone` job.
+
+    `uq_jobs_ref_open` refuses a second open clone, as `WORKFLOW_NOT_READY`.
+    """
     require(access, ProjectRole.EDITOR)
     project = access.project
     url, ref = await prepare_workflow_clone(db, project, workflow, ref)
-    return await queue_task(
-        db,
-        kind="clone",
-        owner=access.user,
-        project=project,
-        label="Workflow clone",
-        payload={"project_id": str(project.id), "url": url, "ref": ref},
-        group_key=f"project:{project.id}",
+
+    def _enqueue() -> None:
+        project.workflow_url = url
+        project.workflow_ref = ref
+        project.workflow_error = None
+        jobs.enqueue(db, "clone", project.id, group_key=f"project:{project.id}")
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            msg = "workflow clone already running"
+            raise workdir_paths.WorkflowNotReadyError(msg) from None
+
+    await run_in_threadpool(_enqueue)
+    return WorkflowStatusResponse(
+        status="cloning",
+        error=None,
+        workflow_url=url,
+        workflow_sha=None,
+        branch=None,
     )
