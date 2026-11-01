@@ -1,10 +1,15 @@
-"""Report cell runs: the fence extractor, the run rows, and the sidecar."""
+"""Report cell runs: the run rows and the entry points that start, stop and reap them.
+
+Lock order: `document.lock_report` first, then run rows. `start_run`,
+`clear_outputs`, `document.delete_report` and the project cascade take both in
+that order. `stop_run`, the reaper and the worker's `CellRunSink` touch run
+rows alone and take no report lock, so no writer holds the two the other way
+round.
+"""
 
 from __future__ import annotations
 
-import hashlib
 import logging
-import re
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -31,10 +36,11 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.exec import ExecConfig, ExecProject, ProjectNetworkInfo
-from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
+from pypsa_app.backend.schemas.report import ReportOutputs, ReportRun
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.execution.view import exec_payload
 from pypsa_app.backend.services.networks.scan import ready_networks
+from pypsa_app.backend.services.reports import cells, document
 from pypsa_app.backend.services.reports.cell_run import CellRunRequest, CellSpec
 from pypsa_app.backend.services.reports.run_sink import REASON_MAX
 from pypsa_app.backend.services.runs.live import live_run
@@ -43,8 +49,6 @@ from pypsa_app.backend.workdir.paths import (
     delete_report_outputs,
     project_dir,
     read_report_file,
-    read_report_outputs,
-    write_report_outputs,
 )
 
 if TYPE_CHECKING:
@@ -63,131 +67,6 @@ _STALE_REASON = "The execution host stopped reporting this run"
 
 
 _EXEC_DISABLED_REASON = "Report cell execution is disabled on this deployment"
-
-
-# ── fence extraction ─────────────────────────────────────────────────────────
-# The opener accepts column 0 only. A run always
-# flushes the editor's own markdown serialization first, so both sides read
-# the same normalized bytes; the editor (`@tiptap/markdown`) only ever
-# serializes a `{python}` fence at column 0 when it's a top-level (direct
-# child of `doc`) code block, and at 2+ spaces when it's nested in a list
-# (the default `indentSize`). Column-0-only openers therefore make this
-# file's cell set identical to the editor's own top-level-only rule
-# (`collectCellCodes`, the node-view factory's depth guard) for anything the
-# editor itself wrote. The one edge this doesn't cover: a fence hand-written
-# with 1-3 leading spaces at the top level, never round-tripped through the
-# editor, still renders as a cell in the doc but isn't runnable until saved
-# from the editor once -- accepted rather than worth tracking indent context
-# for. The closer stays tolerant of 0-3 leading spaces (editor-serialized
-# closers are at column 0 anyway): a backtick fence's info string cannot
-# itself contain a backtick (the trailing lookahead), a tilde fence has no
-# such restriction, and a closer is any run of the opener's own character, at
-# least as long as the opener; one never closed runs to the end of the
-# document.
-_FENCE_RE = re.compile(r"^(`{3,}(?=[^`]*$)|~{3,})")
-_PYTHON_CELL_RE = re.compile(r"^\{python\}")
-
-
-def _cell_hash(code: str) -> str:
-    """SHA-256 hex of `code` with one trailing newline stripped, the hash rule
-    shared with the cell driver (`cell_run`/`cell_driver`)."""
-    return hashlib.sha256(code.removesuffix("\n").encode()).hexdigest()
-
-
-def extract_cells(markdown: str) -> list[dict[str, Any]]:
-    """Every `{python}` fenced cell in `markdown`, in document order, as
-    `{"index", "hash", "code"}` dicts (`cell_run.CellSpec`'s shape).
-
-    A fence whose info string does not start with `{python}` (a plain
-    `python` fence, a bash fence, an info-string tail after it, ...) is not a
-    cell -- its body is skipped, not extracted. Nor is a fence whose opener
-    isn't flush at column 0 (see `_FENCE_RE`'s comment) -- a list-nested
-    fence, for instance. `code` is the fenced body's lines joined with
-    `\\n`, with no trailing newline appended.
-    """
-    cells: list[dict[str, Any]] = []
-    fence: str | None = None
-    body: list[str] | None = None
-    index = 0
-
-    def _close() -> None:
-        nonlocal index
-        if body is not None:
-            code = "\n".join(body)
-            cells.append({"index": index, "hash": _cell_hash(code), "code": code})
-            index += 1
-
-    for line in markdown.split("\n"):
-        if fence is None:
-            opener = _FENCE_RE.match(line)
-            if not opener:
-                continue
-            fence = opener.group(1)
-            info = line[opener.end() :].strip()
-            body = [] if _PYTHON_CELL_RE.match(info) else None
-            continue
-        closer = re.fullmatch(
-            rf" {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}\s*", line
-        )
-        if closer:
-            _close()
-            fence = None
-            body = None
-            continue
-        if body is not None:
-            body.append(line)
-
-    if fence is not None:  # an unclosed fence runs to the end of the document
-        _close()
-    return cells
-
-
-# ── stale-carry-over ─────────────────────────────────────────────────────────
-def _carry_over(
-    previous: dict[str, Any] | None, cells: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """The sidecar's fresh `cells` list, positionally rebuilt over `cells`.
-
-    Two-pass: a hash match (nth match among equals, each previous entry
-    consumed once) wins first; a cell left unmatched then falls back to the
-    previous entry at its own document position, if that slot was not already
-    claimed by someone else's hash match -- shown stale, keeping its old hash.
-    Anything still unmatched starts fresh, with no outputs yet.
-    """
-    prev_cells: list[dict[str, Any]] = list((previous or {}).get("cells") or [])
-    matched: list[dict[str, Any] | None] = [None] * len(cells)
-    consumed = [False] * len(prev_cells)
-
-    by_hash: dict[str, list[int]] = {}
-    for i, entry in enumerate(prev_cells):
-        by_hash.setdefault(entry["hash"], []).append(i)
-    cursor: dict[str, int] = {}
-
-    for position, cell in enumerate(cells):
-        indices = by_hash.get(cell["hash"])
-        if not indices:
-            continue
-        seen = cursor.get(cell["hash"], 0)
-        if seen >= len(indices):
-            continue
-        cursor[cell["hash"]] = seen + 1
-        idx = indices[seen]
-        consumed[idx] = True
-        matched[position] = {
-            "hash": cell["hash"],
-            "outputs": prev_cells[idx]["outputs"],
-        }
-
-    for position, cell in enumerate(cells):
-        if matched[position] is not None:
-            continue
-        if position < len(prev_cells) and not consumed[position]:
-            consumed[position] = True
-            matched[position] = dict(prev_cells[position])
-        else:
-            matched[position] = {"hash": cell["hash"], "outputs": []}
-
-    return [entry for entry in matched if entry is not None]
 
 
 def _run_of(row: ReportCellRun) -> ReportRun:
@@ -214,9 +93,10 @@ def load_outputs(db: Session, report: Report) -> ReportOutputs:
         )
         .limit(1)
     ).first()
-    data = read_report_outputs(report.project, report.id)
-    cells = [ReportCellEntry.model_validate(c) for c in (data or {}).get("cells") or []]
-    return ReportOutputs(run=_run_of(row) if row is not None else None, cells=cells)
+    return ReportOutputs(
+        run=_run_of(row) if row is not None else None,
+        cells=cells.read_cells(report.project, report.id),
+    )
 
 
 def _stop_running(
@@ -252,25 +132,6 @@ def _stop_running(
         )
         if not target.held:
             jobs.mark_done(db, "cell_run", run_id)
-
-
-def fence_report(db: Session, report_id: uuid.UUID) -> bool:
-    """Take the report row's write lock, False when the report is gone.
-
-    Every writer of a report's run rows takes this first, so their lock order
-    (report, then run rows) is one and the same. `updated_at` is pinned: it is
-    the editor's save token, not run state.
-    """
-    return bool(
-        cast(
-            "CursorResult[Any]",
-            db.execute(
-                update(Report)
-                .where(Report.id == report_id)
-                .values(updated_at=Report.updated_at)
-            ),
-        ).rowcount
-    )
 
 
 def _cell_request(
@@ -358,20 +219,20 @@ def start_run(
     if exec_payload() is None:
         raise UnavailableError(_EXEC_DISABLED_REASON)
     report_id = report.id
-    if not fence_report(db, report_id):
+    if not document.lock_report(db, report_id):
         db.rollback()
         msg = "Report not found"
         raise NotFoundError(msg)
     project = report.project
 
-    cells = extract_cells(read_report_file(project, report_id))
-    if not cells:
+    specs = cells.extract_cells(read_report_file(project, report_id))
+    if not specs:
         msg = "This report has no python cells to run"
         raise UnprocessableError(msg)
-    if upto is not None and not (0 <= upto < len(cells)):
-        msg = f"upto={upto} is out of range for {len(cells)} cell(s)"
+    if upto is not None and not (0 <= upto < len(specs)):
+        msg = f"upto={upto} is out of range for {len(specs)} cell(s)"
         raise UnprocessableError(msg)
-    total = (upto + 1) if upto is not None else len(cells)
+    total = (upto + 1) if upto is not None else len(specs)
 
     db.execute(
         delete(ReportCellRun).where(
@@ -387,7 +248,7 @@ def start_run(
         report_id=report_id,
         status=ReportRunStatus.RUNNING,
         total=total,
-        cells=cells[:total],
+        cells=specs[:total],
         # The db clock, like the reaper's comparisons.
         created_at=db_now(),
     )
@@ -401,12 +262,7 @@ def start_run(
         raise ConflictError(msg) from None
     db.refresh(row)
 
-    entries = _carry_over(read_report_outputs(project, report_id), cells)
-    write_report_outputs(
-        project,
-        report_id,
-        {"cells": [ReportCellEntry.model_validate(e).model_dump() for e in entries]},
-    )
+    cells.seed_cells(project, report_id, specs)
     run = _run_of(row)
     db.commit()
     return run
@@ -428,7 +284,7 @@ def clear_outputs(db: Session, access: Access, report: Report) -> MessageRespons
     require(access, ProjectRole.EDITOR)
     project = report.project
     report_id = report.id
-    fence_report(db, report_id)
+    document.lock_report(db, report_id)
     _stop_running(db, report_id, status=ReportRunStatus.STOPPED)
     db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
     db.commit()
@@ -480,8 +336,6 @@ __all__ = [
     "BegunCellRun",
     "begin_cell_run",
     "clear_outputs",
-    "extract_cells",
-    "fence_report",
     "load_outputs",
     "reap_stale_report_runs",
     "start_run",

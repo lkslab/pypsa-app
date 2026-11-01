@@ -18,15 +18,16 @@ from pypsa_app.backend.models import (
     ReportRunStatus,
     RunStatus,
 )
-from pypsa_app.backend.services.reports import cell_runs
+from pypsa_app.backend.services.reports import runs
 from pypsa_app.backend.services.reports.cell_events import (
     CellResult,
     CellRunEnd,
     CellStarted,
 )
-from pypsa_app.backend.services.reports.cell_runs import begin_cell_run
 from pypsa_app.backend.services.reports.run_sink import CellRunSink
+from pypsa_app.backend.services.reports.runs import begin_cell_run
 from pypsa_app.backend.workdir.paths import read_report_outputs, write_report_outputs
+from tests.helpers.reports import EXEC
 from tests.helpers.users import add_project, add_user
 from tests.helpers.workdir import add_live_run
 
@@ -34,14 +35,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 TOTAL = 3
-EXEC = {
-    "python": "python3",
-    "timeout": 30,
-    "output_cap": 4096,
-    "default_repo_url": "http://repo",
-    "dryrun_timeout": 300,
-    "report_run_timeout": 600,
-}
 CELLS = [{"index": i, "hash": f"h{i}", "code": f"x = {i}"} for i in range(TOTAL)]
 
 
@@ -108,7 +101,7 @@ def run(engine_db: Session) -> _Run:
 
 @pytest.fixture(autouse=True)
 def _exec_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cell_runs, "exec_payload", lambda: dict(EXEC))
+    monkeypatch.setattr(runs, "exec_payload", lambda: dict(EXEC))
 
 
 def _cell(index: int, hash_: str = "h", out: str = "x") -> CellResult:
@@ -364,7 +357,7 @@ def test_begin_on_a_deleted_row_closes_the_job(engine_db: Session, run: _Run) ->
 def test_begin_with_exec_off_settles_error(
     run: _Run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cell_runs, "exec_payload", lambda: None)
+    monkeypatch.setattr(runs, "exec_payload", lambda: None)
 
     assert begin_cell_run(run.id) is None
 

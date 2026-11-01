@@ -5,7 +5,6 @@ workdir file the caller only pays for when it's actually asked for
 (`GET /{id}`, the 409 conflict body, and a save that touches the body).
 """
 
-import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -29,11 +28,9 @@ from pypsa_app.backend.schemas.report import (
     ReportRunStart,
     ReportUpdate,
 )
-from pypsa_app.backend.services.reports import cell_runs as report_runs
-from pypsa_app.backend.services.reports import report as report_service
+from pypsa_app.backend.services.reports import document, runs
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
 
 
 @router.get("/")
@@ -45,7 +42,7 @@ def list_reports(
     """Reports visible to the caller, newest first. No file reads: a list
     never carries the markdown body.
     """
-    return report_service.list_visible_reports(db, user, filter_q)
+    return document.list_visible_reports(db, user, filter_q)
 
 
 @router.post("/", status_code=201)
@@ -57,20 +54,14 @@ def create_report(
 ) -> ReportResponse:
     """Create a report in a project the caller can edit."""
     access = resolve_body_project(db, user, body.project_id, request=request)
-    report = report_service.create_report(db, access, body.name, body.markdown)
-
-    logger.info(
-        "Report created",
-        extra={"report_id": str(report.id), "created_by": user.username},
-    )
-    return report_service.report_response(report, access)
+    return document.create_report(db, access, body.name, body.markdown)
 
 
 @router.get("/{report_id}")
 def get_report(
     auth: Annotated[Authorized[Report], Depends(require_report)],
 ) -> ReportResponse:
-    return report_service.report_response(auth.model, auth.access)
+    return document.report_response(auth.model, auth.access)
 
 
 @router.put("/{report_id}")
@@ -85,10 +76,10 @@ def save_report(
     rather than only that it lost.
     """
 
-    return report_service.save_report_checked(
+    return document.save_report(
         db,
-        auth.model,
         auth.access,
+        auth.model,
         expected=body.updated_at,
         name=body.name,
         markdown=body.markdown,
@@ -100,7 +91,7 @@ def delete_report(
     auth: Annotated[Authorized[Report], Depends(require_report)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    return report_service.delete_report(db, auth.access, auth.model)
+    return document.delete_report(db, auth.access, auth.model)
 
 
 # ---------------------------------------------------------------------------
@@ -114,7 +105,7 @@ def start_report_run(
     auth: Annotated[Authorized[Report], Depends(require_report)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ReportRun:
-    return report_runs.start_run(db, auth.access, auth.model, body.upto)
+    return runs.start_run(db, auth.access, auth.model, body.upto)
 
 
 @router.post("/{report_id}/run/stop")
@@ -122,7 +113,7 @@ def stop_report_run(
     auth: Annotated[Authorized[Report], Depends(require_report)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ReportOutputs:
-    return report_runs.stop_run(db, auth.access, auth.model)
+    return runs.stop_run(db, auth.access, auth.model)
 
 
 @router.get("/{report_id}/outputs")
@@ -130,7 +121,7 @@ def get_report_outputs(
     auth: Annotated[Authorized[Report], Depends(require_report)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ReportOutputs:
-    return report_runs.load_outputs(db, auth.model)
+    return runs.load_outputs(db, auth.model)
 
 
 @router.delete("/{report_id}/outputs")
@@ -138,4 +129,4 @@ def delete_report_outputs(
     auth: Annotated[Authorized[Report], Depends(require_report)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    return report_runs.clear_outputs(db, auth.access, auth.model)
+    return runs.clear_outputs(db, auth.access, auth.model)

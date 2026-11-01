@@ -11,12 +11,14 @@ from datetime import UTC, timedelta
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.services.reports.report as report_service
+import pypsa_app.backend.services.reports.document as report_service
 from pypsa_app.backend.api.routes.reports import router as reports_router
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
+from pypsa_app.backend.schemas.report import REPORT_TEXT_MAX
 from pypsa_app.backend.workdir.paths import read_report_file, report_file_path
 from tests.helpers.users import (
     add_member,
@@ -327,17 +329,61 @@ def test_a_save_carrying_an_aware_current_token_wins(
     assert res.json()["name"] == "Renamed"
 
 
+def _row(db: Session, project: Project) -> Report:
+    created = report_service.create_report(db, editor_access(project), "R", "")
+    row = report_service.load_report(db, created.id)
+    assert row is not None
+    return row
+
+
+def test_lock_report_is_false_for_an_unknown_id_and_true_for_a_report(
+    db: Session, project: Project
+) -> None:
+    report = _row(db, project)
+
+    assert report_service.lock_report(db, report.id)
+    assert not report_service.lock_report(db, uuid.uuid4())
+
+
+def _delete_row_under(db: Session, report: Report) -> None:
+    db.execute(delete(Report).where(Report.id == report.id))
+    db.commit()
+
+
+def test_a_save_on_a_report_deleted_under_it_is_not_found(
+    db: Session, project: Project
+) -> None:
+    report = _row(db, project)
+    token = report.updated_at
+    _delete_row_under(db, report)
+
+    with pytest.raises(NotFoundError):
+        report_service.save_report(
+            db, editor_access(project), report, expected=token, name="X", markdown=None
+        )
+
+
+def test_an_edit_on_a_report_deleted_under_it_is_not_found(
+    db: Session, project: Project
+) -> None:
+    report = _row(db, project)
+    _delete_row_under(db, report)
+
+    with pytest.raises(NotFoundError):
+        report_service.edit_report(db, editor_access(project), report, "", "text")
+
+
 def test_is_current_treats_an_aware_token_as_the_naive_stored_value(
     db: Session, project: Project
 ) -> None:
-    report = report_service.create_report(db, editor_access(project), "R", "")
+    report = _row(db, project)
     aware = report.updated_at.replace(tzinfo=UTC)
 
     assert report_service.is_current(report, aware)
 
 
 def test_is_current_rejects_a_mismatched_token(db: Session, project: Project) -> None:
-    report = report_service.create_report(db, editor_access(project), "R", "")
+    report = _row(db, project)
     stale = report.updated_at - timedelta(seconds=1)
 
     assert not report_service.is_current(report, stale)
@@ -380,6 +426,24 @@ def test_a_save_on_a_stale_token_is_refused_and_hands_back_the_current_report(
     assert current["name"] == "First"
     assert current["markdown"] == "v1"
     assert current["updated_at"] == first.json()["updated_at"]
+    assert second.json()["code"] == "report_conflict"
+
+
+def test_save_and_edit_past_the_text_limit_are_unprocessable(
+    db: Session, project: Project
+) -> None:
+    report = _row(db, project)
+    access = editor_access(project)
+    long = "x" * (REPORT_TEXT_MAX + 1)
+
+    with pytest.raises(UnprocessableError, match="markdown must be 0 to 200000"):
+        report_service.save_report(
+            db, access, report, expected=report.updated_at, name=None, markdown=long
+        )
+    with pytest.raises(UnprocessableError, match="new_string"):
+        report_service.edit_report(db, access, report, "", long)
+    with pytest.raises(UnprocessableError, match="old_string"):
+        report_service.edit_report(db, access, report, long, "x")
 
 
 def test_two_saves_in_the_same_second_get_distinct_tokens(

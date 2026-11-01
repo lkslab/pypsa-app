@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 
 from pypsa_app.backend.models import ProjectRole
 
+REPORT_TEXT_MAX = 200_000
+
 
 class ReportListItem(BaseModel):
     id: UUID
@@ -31,7 +33,7 @@ class ReportCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     # Required. A report is an artifact of a project, never loose.
     project_id: UUID
-    markdown: str = Field(default="", max_length=200_000)
+    markdown: str = Field(default="", max_length=REPORT_TEXT_MAX)
 
 
 class ReportUpdate(BaseModel):
@@ -43,7 +45,7 @@ class ReportUpdate(BaseModel):
 
     updated_at: datetime
     name: str | None = None
-    markdown: str | None = Field(default=None, max_length=200_000)
+    markdown: str | None = Field(default=None, max_length=REPORT_TEXT_MAX)
 
 
 class ReportRun(BaseModel):

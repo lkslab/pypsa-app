@@ -39,6 +39,7 @@ from pypsa_app.backend.schemas.charts import (
 from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
+from pypsa_app.backend.schemas.report import ReportResponse
 from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
     ModelConfig,
@@ -63,9 +64,9 @@ from pypsa_app.backend.services.agent.results import (
     AgentRunCreatedResponse,
     AgentWorkflowClonedResponse,
 )
-from pypsa_app.backend.services.agent.session_report import ReportConflictError
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import History, NewPart
+from pypsa_app.backend.services.reports.document import ReportConflictError
 from runner.calls.call import Call, ExecResult
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
@@ -821,12 +822,15 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_ref(
         turn_actions,
         "save_report_action",
         raises=ReportConflictError(
-            {
-                "report_id": str(RID),
-                "name": "R",
-                "markdown": "server copy",
-                "updated_at": "2024-01-01T00:00:00",
-            }
+            ReportResponse(
+                id=RID,
+                name="R",
+                project_id=RID,
+                markdown="server copy",
+                effective_role=ProjectRole.EDITOR,
+                created_at=datetime(2024, 1, 1, tzinfo=UTC),
+                updated_at=datetime(2024, 1, 1, tzinfo=UTC),
+            )
         ),
     )
 
@@ -843,7 +847,7 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_ref(
     assert not _ref_parts(events)
     summary = of(events, ToolResultEvent)[0].summary
     assert "current" in summary
-    assert "server copy" in summary
+    assert "The report changed since you opened it." in summary
 
 
 async def test_run_config_yields_a_tool_result(

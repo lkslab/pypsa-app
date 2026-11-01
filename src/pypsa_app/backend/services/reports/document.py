@@ -1,19 +1,31 @@
-"""Reports: owns the row+file invariant, plus response assembly."""
+"""The report document: its row + file invariant, its lock and its responses.
+
+Imports nothing from the run side.
+"""
 
 from __future__ import annotations
 
 import logging
 from datetime import UTC
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import joinedload
 
-from pypsa_app.backend.errors import ConflictError, UnprocessableError
+from pypsa_app.backend.errors import (
+    ConflictError,
+    ErrorCode,
+    NotFoundError,
+    UnprocessableError,
+)
 from pypsa_app.backend.listing import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import Project, ProjectRole, Report, ReportCellRun, utcnow
 from pypsa_app.backend.schemas.common import MessageResponse
-from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
+from pypsa_app.backend.schemas.report import (
+    REPORT_TEXT_MAX,
+    ReportListItem,
+    ReportResponse,
+)
 from pypsa_app.backend.services.access.policy import (
     effective_role,
     require,
@@ -24,7 +36,6 @@ from pypsa_app.backend.services.charts.directive import (
     directive_networks,
     parse_chart_directives,
 )
-from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.refs import parse_entity_ref_offsets
 from pypsa_app.backend.workdir.paths import (
@@ -36,9 +47,10 @@ from pypsa_app.backend.workdir.paths import (
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
     from datetime import datetime
 
+    from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import User
@@ -47,11 +59,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class ReportSaveConflictError(ConflictError):
-    """The report changed since the caller opened it."""
+class ReportConflictError(ConflictError):
+    """The report changed since the caller opened it; carries the current report."""
+
+    code = ErrorCode.REPORT_CONFLICT
 
     def __init__(self, current: ReportResponse) -> None:
-        super().__init__("This report changed since you opened it.")
+        super().__init__("The report changed since you opened it.")
         self.current = current
 
     def extras(self) -> dict[str, Any]:
@@ -161,12 +175,11 @@ def load_report(db: Session, report_id: uuid.UUID) -> Report | None:
     )
 
 
-def create_report(db: Session, access: Access, name: str, markdown: str) -> Report:
-    """Create a report row and its markdown file as one unit.
+def add_report(db: Session, access: Access, name: str, markdown: str) -> Report:
+    """Add a report row and write its markdown file, without committing.
 
-    Flushes first to assign the id inside the still-open transaction, writes
-    the file, then commits — a file-write failure rolls the row back with it
-    instead of leaving a committed row with no file behind it.
+    The one place a report's row and file come into being. The flush assigns
+    the id, so the caller's commit lands both and a rollback drops the row.
     """
     require(access, ProjectRole.EDITOR)
     project = access.project
@@ -174,24 +187,49 @@ def create_report(db: Session, access: Access, name: str, markdown: str) -> Repo
     db.add(report)
     db.flush()
     write_report_file(project, report.id, markdown)
-    db.commit()
-    db.refresh(report)
     return report
 
 
-def lock_report(db: Session, report_id: uuid.UUID) -> Report:
-    """Re-read the report row under ``SELECT ... FOR UPDATE``.
+def create_report(
+    db: Session, access: Access, name: str, markdown: str
+) -> ReportResponse:
+    """Create a report and its file as one unit, returning its response."""
+    report = add_report(db, access, name, markdown)
+    db.commit()
+    db.refresh(report)
+    logger.info(
+        "Report created",
+        extra={"report_id": str(report.id), "created_by": access.user.username},
+    )
+    return report_response(report, access)
 
-    ``populate_existing`` refreshes an instance the session already holds, so
-    the caller sees the committed state, not a stale copy. SQLite ignores the
-    clause and its single writer serialises the same way.
+
+def lock_report(db: Session, report_id: uuid.UUID) -> bool:
+    """Take the report row's write lock, False when the report is gone.
+
+    A no-op ``UPDATE`` holding the row lock (Postgres) or write lock (SQLite)
+    until the transaction ends. ``updated_at`` stays pinned, it is the save token.
+    Writers that also touch run rows take this first; `runs` states the order.
     """
-    return db.execute(
-        select(Report)
-        .where(Report.id == report_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).scalar_one()
+    return bool(
+        cast(
+            "CursorResult[Any]",
+            db.execute(
+                update(Report)
+                .where(Report.id == report_id)
+                .values(updated_at=Report.updated_at)
+            ),
+        ).rowcount
+    )
+
+
+def _lock_and_refresh(db: Session, report: Report) -> Report:
+    if not lock_report(db, report.id):
+        db.rollback()
+        msg = "Report not found"
+        raise NotFoundError(msg)
+    db.refresh(report)
+    return report
 
 
 def _write_locked(
@@ -201,71 +239,61 @@ def _write_locked(
         report.name = name
     if markdown is not None:
         write_report_file(report.project, report.id, markdown)
-    # Stamped by hand rather than relying on the ORM's onupdate: a
-    # markdown-only save touches no mapped column, so no UPDATE (and no
-    # onupdate) would fire.
+    # A markdown-only save fires no onupdate, so stamp by hand.
     report.updated_at = utcnow()
     db.commit()
     db.refresh(report)
     return report
 
 
+def check_length(name: str, value: str) -> None:
+    """Raise `UnprocessableError` when ``value`` is past the report text limit."""
+    if len(value) > REPORT_TEXT_MAX:
+        msg = f"{name} must be 0 to {REPORT_TEXT_MAX} characters, got {len(value)}"
+        raise UnprocessableError(msg)
+
+
 def save_report(
     db: Session,
-    report: Report,
-    *,
-    expected: datetime | None,
-    name: str | None,
-    markdown: str | None,
-    conflict: Callable[[Report], Exception],
-) -> Report:
-    """Whole-document save behind the ``updated_at`` token, checked under the row lock.
-
-    A missing or stale ``expected`` raises ``conflict(current_report)`` with
-    nothing written. The check and the write share one lock, so a concurrent
-    edit cannot slip between them.
-    """
-    locked = lock_report(db, report.id)
-    if expected is None or not is_current(locked, expected):
-        # End the transaction so the lock does not outlive the refusal.
-        current = conflict(locked)
-        db.rollback()
-        raise current
-    return _write_locked(db, locked, name=name, markdown=markdown)
-
-
-def save_report_checked(
-    db: Session,
-    report: Report,
     access: Access,
+    report: Report,
     *,
     expected: datetime | None,
     name: str | None,
     markdown: str | None,
 ) -> ReportResponse:
-    """`save_report` for the HTTP route, returning the saved report's response."""
+    """Whole-document save behind the ``updated_at`` token, checked under the row lock.
+
+    A missing or stale ``expected`` raises `ReportConflictError` with the
+    current report and nothing written. The check and the write share one
+    lock, so a concurrent edit cannot slip between them.
+    """
     require(access, ProjectRole.EDITOR)
-    saved = save_report(
-        db,
-        report,
-        expected=expected,
-        name=name,
-        markdown=markdown,
-        conflict=lambda current: ReportSaveConflictError(
-            report_response(current, access)
-        ),
-    )
-    return report_response(saved, access)
+    if markdown is not None:
+        check_length("markdown", markdown)
+    locked = _lock_and_refresh(db, report)
+    if expected is None or not is_current(locked, expected):
+        current = ReportConflictError(report_response(locked, access))
+        # End the transaction so the lock does not outlive the refusal.
+        db.rollback()
+        raise current
+    _write_locked(db, locked, name=name, markdown=markdown)
+    return report_response(locked, access)
 
 
-def edit_report(db: Session, report: Report, old: str, new: str) -> Report:
+def edit_report(
+    db: Session, access: Access, report: Report, old: str, new: str
+) -> ReportResponse:
     """Replace the one occurrence of ``old`` in the current text, under the row lock.
 
     No token: the text is re-read after the lock, so an edit composes with
     whatever was saved in between. An empty ``old`` matches only an empty
     document (the first write of a fresh report).
     """
-    locked = lock_report(db, report.id)
+    require(access, ProjectRole.EDITOR)
+    check_length("old_string", old)
+    check_length("new_string", new)
+    locked = _lock_and_refresh(db, report)
     text = read_report_file(locked.project, locked.id)
     count = int(text == "") if old == "" else text.count(old)
     if count == 0:
@@ -279,7 +307,8 @@ def edit_report(db: Session, report: Report, old: str, new: str) -> Report:
             "add more context"
         )
         raise UnprocessableError(msg)
-    return _write_locked(db, locked, name=None, markdown=text.replace(old, new, 1))
+    _write_locked(db, locked, name=None, markdown=text.replace(old, new, 1))
+    return report_response(locked, access)
 
 
 def delete_report(db: Session, access: Access, report: Report) -> MessageResponse:
@@ -290,7 +319,7 @@ def delete_report(db: Session, access: Access, report: Report) -> MessageRespons
     require(access, ProjectRole.EDITOR)
     project = report.project
     report_id = report.id
-    fence_report(db, report_id)
+    lock_report(db, report_id)
     # Explicitly: SQLite does not enforce the FK cascade.
     db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
     db.delete(report)

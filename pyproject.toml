@@ -337,6 +337,12 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "report-document-seam"
+type = "layers"
+containers = ["pypsa_app.backend.services.reports"]
+layers = ["runs", "cells", "document"]
+
+[[tool.importlinter.contracts]]
 name = "only-runner-vm-imports-microsandbox"
 type = "forbidden"
 source_modules = ["pypsa_app", "runner", "recordstats"]

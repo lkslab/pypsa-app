@@ -62,8 +62,8 @@ from pypsa_app.backend.services.networks import ingest, records
 from pypsa_app.backend.services.projects import members, workdir
 from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.workflow import clone_project_workflow
-from pypsa_app.backend.services.reports import cell_runs
-from pypsa_app.backend.services.reports import report as report_service
+from pypsa_app.backend.services.reports import document as report_service
+from pypsa_app.backend.services.reports import runs
 from pypsa_app.backend.services.runs import control, dispatch
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams
 from pypsa_app.backend.services.runs.queries import load_run, run_response, run_summary
@@ -123,7 +123,11 @@ class Setup:
         self.editor = _access(db, self.project, editor)
         self.owner = _access(db, self.project, owner)
         self.session = mint_turn(db, owner, self.project)
-        self.report = report_service.create_report(db, self.owner, "R", "")
+        report = report_service.load_report(
+            db, report_service.create_report(db, self.owner, "R", "").id
+        )
+        assert report is not None
+        self.report = report
         backend = ComputeBackendRow(name="stored", type=BackendType.SLURM_SSH)
         db.add(backend)
         db.flush()
@@ -206,27 +210,35 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: workdir.write_workdir_file(s.db, a, "a.txt", "x"),
         EDITOR,
     ),
-    "report.create_report": (
+    "document.create_report": (
         lambda s, a: report_service.create_report(s.db, a, "R2", ""),
         EDITOR,
     ),
-    "report.save_report_checked": (
-        lambda s, a: report_service.save_report_checked(
-            s.db, s.report, a, expected=None, name="x", markdown=None
+    "document.add_report": (
+        lambda s, a: report_service.add_report(s.db, a, "R3", ""),
+        EDITOR,
+    ),
+    "document.save_report": (
+        lambda s, a: report_service.save_report(
+            s.db, a, s.report, expected=None, name="x", markdown=None
         ),
         EDITOR,
     ),
-    "report.delete_report": (
+    "document.edit_report": (
+        lambda s, a: report_service.edit_report(s.db, a, s.report, "", "x"),
+        EDITOR,
+    ),
+    "document.delete_report": (
         lambda s, a: report_service.delete_report(s.db, a, s.report),
         EDITOR,
     ),
-    "cell_runs.start_run": (
-        lambda s, a: cell_runs.start_run(s.db, a, s.report, None),
+    "runs.start_run": (
+        lambda s, a: runs.start_run(s.db, a, s.report, None),
         EDITOR,
     ),
-    "cell_runs.stop_run": (lambda s, a: cell_runs.stop_run(s.db, a, s.report), EDITOR),
-    "cell_runs.clear_outputs": (
-        lambda s, a: cell_runs.clear_outputs(s.db, a, s.report),
+    "runs.stop_run": (lambda s, a: runs.stop_run(s.db, a, s.report), EDITOR),
+    "runs.clear_outputs": (
+        lambda s, a: runs.clear_outputs(s.db, a, s.report),
         EDITOR,
     ),
     "control.cancel_run": (lambda s, a: control.cancel_run(s.db, a, s.run()), EDITOR),
@@ -323,10 +335,6 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: submit_bundle(s.db, a, s.session, _remote_backend()),
         EDITOR,
     ),
-    "turn_actions.read_report_action": (
-        lambda s, a: turn_actions.read_report_action(s.db, a, s.session),
-        EDITOR,
-    ),
     "turn_actions.save_report_action": (
         lambda s, a: turn_actions.save_report_action(
             s.db, a, s.session, expected=None, markdown="x"
@@ -378,13 +386,18 @@ READS: dict[str, Call] = {
     "project.project_response": lambda s, a: project_service.project_response(
         s.project, a
     ),
-    "report.report_response": lambda s, a: report_service.report_response(s.report, a),
-    "report.report_list_item": lambda s, a: report_service.report_list_item(
+    "document.report_response": lambda s, a: report_service.report_response(
+        s.report, a
+    ),
+    "document.report_list_item": lambda s, a: report_service.report_list_item(
         s.report, a
     ),
     "queries.run_response": lambda s, a: run_response(s.stored_run(), a),
     "queries.run_summary": lambda s, a: run_summary(s.stored_run(), a),
     "records.network_detail": lambda s, a: records.network_detail(s.db, a, "n.record"),
+    "turn_actions.read_report_action": lambda s, a: turn_actions.read_report_action(
+        s.db, a, s.session
+    ),
     "turn_actions.session_run_view": lambda s, a: turn_actions.session_run_view(
         s.db, a, s.session, _id(), log_lines=1
     ),
@@ -545,7 +558,7 @@ def test_the_tracer_sees_a_write_and_the_snapshot_a_file(db: Session) -> None:
     setup = Setup(db)
 
     with WriteTrace(setup.project) as trace:
-        setup.report = report_service.create_report(db, setup.editor, "T", "x")
+        report_service.create_report(db, setup.editor, "T", "x")
 
     assert any(s.lstrip().upper().startswith("INSERT") for s in trace.statements)
     assert trace.files_changed

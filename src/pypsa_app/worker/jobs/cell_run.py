@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.inloop import JobRef, JobSignals, Outcomes, drive
 from pypsa_app.backend.services.reports.cell_job import run_cells_job
-from pypsa_app.backend.services.reports.cell_runs import BegunCellRun, begin_cell_run
 from pypsa_app.backend.services.reports.run_sink import CellOutcome, CellRunSink
+from pypsa_app.backend.services.reports.runs import BegunCellRun, begin_cell_run
 
 if TYPE_CHECKING:
     from pypsa_app.backend.inloop import InLoopRunner
