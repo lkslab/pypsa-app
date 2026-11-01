@@ -48,19 +48,26 @@ test("capture design reference screenshots", async ({ page }) => {
       description: "deploy has no run, so runs-runId was not captured",
     })
   }
-  routes.push({ route: "/settings", stem: "settings" })
 
   for (const { route, stem } of routes) {
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme })
       await page.goto(route)
       await page.waitForLoadState("networkidle")
-      // /settings lands on home with the Settings dialog over it.
-      if (stem === "settings") await page.getByRole("dialog", { name: "Settings" }).waitFor()
       await page.screenshot({
         path: path.join(OUTPUT_DIR, `${stem}-${colorScheme}.png`),
         fullPage: false,
       })
+      // The Settings dialog opens from the sidebar over the projects list.
+      if (stem === "projects") {
+        await page.getByRole("button", { name: "Settings" }).click()
+        await page.getByRole("dialog", { name: "Settings" }).waitFor()
+        await page.screenshot({
+          path: path.join(OUTPUT_DIR, `settings-${colorScheme}.png`),
+          fullPage: false,
+        })
+        await page.keyboard.press("Escape")
+      }
     }
   }
 })

@@ -1,7 +1,7 @@
 /**
  * Reports: the document itself, its save/conflict handling, and creation.
  */
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { clearStash } from "@/stores/report-drafts"
 import { queryClient } from "../query-client"
@@ -18,20 +18,6 @@ export class ReportConflictError extends Error {
     this.name = "ReportConflictError"
     this.current = current
   }
-}
-
-/**
- * Every report the caller may read, detached ones included. The list endpoint
- * neither pages nor sorts, but it does filter, so the facets go to the server
- * the same way the other lists send theirs.
- */
-export function useAllReports(filter_q?: string) {
-  return useQuery({
-    queryKey: keys.allReports(filter_q),
-    queryFn: async () => unwrap(await api.GET("/api/v1/reports/", { params: { query: { filter_q } } })),
-    placeholderData: keepPreviousData,
-    staleTime: 60_000,
-  })
 }
 
 export function useReport(reportId: string | undefined) {

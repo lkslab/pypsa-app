@@ -3,7 +3,7 @@
  * Global concerns like run completion notices and dialogs live here so pages
  * stay pure content.
  */
-import { Fragment, Suspense, useEffect, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { Link, Outlet, useLocation } from "react-router"
 import { ExternalLink, X } from "lucide-react"
 import {
@@ -23,14 +23,14 @@ import { useBaselineTitle } from "@/lib/document-title"
 import { KEYS } from "@/lib/keys"
 import { GITHUB_ISSUES_URL } from "@/lib/links"
 import { readString, writeString } from "@/lib/storage"
+import { useProject } from "@/lib/api/queries"
 import { useRunCompletionNotices } from "@/features/runs"
 import { ChatToggle, useProjectId } from "@/workspace"
 import { useAuth } from "@/stores/auth"
-import { useBreadcrumbSegments } from "@/stores/breadcrumb"
 import { useDialogStore } from "@/stores/dialogs"
-import { usePaletteStore } from "@/stores/palette"
-import { useSidebarState } from "./sidebar-state"
+import { useShellStore } from "./store"
 import { AppDialogs } from "./AppDialogs"
+import { CommandPalette } from "./CommandPalette"
 import { Sidebar } from "./Sidebar"
 
 const BANNER_KEY = "pypsa-dev-banner-dismissed"
@@ -89,17 +89,21 @@ const sectionOf = (pathname: string): string => pathname.split("/").filter(Boole
 function CloseMobileSidebarOnDialog() {
   const { isMobile, openMobile, setOpenMobile } = useSidebar()
   const dialog = useDialogStore((s) => s.open)
-  const palette = usePaletteStore((s) => s.open)
+  const palette = useShellStore((s) => s.paletteOpen)
   useEffect(() => {
     if ((dialog || palette) && isMobile && openMobile) setOpenMobile(false)
   }, [dialog, palette, isMobile, openMobile, setOpenMobile])
   return null
 }
 
-/** Header breadcrumbs, a pathname-derived root plus store-published tail. */
+/**
+ * Header breadcrumbs, a pathname-derived root plus the active project's name.
+ * The name crumb alone shrinks and truncates, plain min-w-0 keeps the item's
+ * default flex so it never grows and stays contiguous with the root crumb.
+ */
 export function ShellBreadcrumbs() {
   const { pathname } = useLocation()
-  const trailing = useBreadcrumbSegments()
+  const name = useProject(useProjectId()).data?.name
   const first = sectionOf(pathname)
   const rootLabel = SECTIONS[first] ?? "Home"
   const rootHref = first in SECTIONS ? `/${first}` : "/"
@@ -110,32 +114,14 @@ export function ShellBreadcrumbs() {
         <BreadcrumbItem className="shrink-0">
           <BreadcrumbLink render={<Link to={rootHref} />}>{rootLabel}</BreadcrumbLink>
         </BreadcrumbItem>
-        {trailing.map((segment, i) => {
-          // The first trailing crumb (the project name on a run route) is the
-          // one that gives way first: it alone shrinks, everything else keeps
-          // its natural width. Plain min-w-0 keeps the item's default flex
-          // (grow 0, shrink 1, basis auto) so it shrinks but never grows, or
-          // crumbs would split apart with a gap once there is slack instead
-          // of sitting contiguous.
-          const shrinks = i === 0
-          return (
-            <Fragment key={`${segment.label}-${i}`}>
-              <BreadcrumbSeparator className="shrink-0" />
-              <BreadcrumbItem className={shrinks ? "min-w-0" : "min-w-0 shrink-0"}>
-                {segment.href ? (
-                  <BreadcrumbLink
-                    className="block min-w-0 truncate"
-                    render={<Link to={segment.href} />}
-                  >
-                    {segment.label}
-                  </BreadcrumbLink>
-                ) : (
-                  <BreadcrumbPage className="block min-w-0 truncate">{segment.label}</BreadcrumbPage>
-                )}
-              </BreadcrumbItem>
-            </Fragment>
-          )
-        })}
+        {name && (
+          <>
+            <BreadcrumbSeparator className="shrink-0" />
+            <BreadcrumbItem className="min-w-0">
+              <BreadcrumbPage className="block min-w-0 truncate">{name}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </>
+        )}
       </BreadcrumbList>
     </Breadcrumb>
   )
@@ -148,15 +134,15 @@ export function AppShell() {
   useBaselineTitle(SECTIONS[sectionOf(pathname)])
   // A run outlives the user's attention, so finishing has to announce itself.
   useRunCompletionNotices(runsEnabled)
-  // The sidebar state stays the source of truth. The provider mirrors it.
-  const expanded = useSidebarState((s) => s.sidebar)
+  const desktopExpanded = useShellStore((s) => s.desktopExpanded)
+  const setDesktopExpanded = useShellStore((s) => s.setDesktopExpanded)
   // The chat toggle sits here, not in the panel, so it outlives the panel
   // unmounting and can bring it back. Only a project workspace has a chat.
   // The project on screen is the freshest recent.
   const projectId = useProjectId()
   const inWorkspace = projectId !== undefined
   useEffect(() => {
-    if (projectId) useSidebarState.getState().visitProject(projectId)
+    if (projectId) useShellStore.getState().visitProject(projectId)
   }, [projectId])
 
   return (
@@ -165,12 +151,13 @@ export function AppShell() {
         {/* Above the provider so the banner spans the full viewport width. */}
         <DevBanner />
         <SidebarProvider
-          open={expanded}
-          onOpenChange={(v) => useSidebarState.getState().setSidebar(v)}
+          open={desktopExpanded}
+          onOpenChange={setDesktopExpanded}
           className="min-h-0 flex-1"
         >
           <Sidebar />
           <CloseMobileSidebarOnDialog />
+          <CommandPalette />
           <SidebarInset className="min-w-0 bg-editor">
             <div className="flex h-11 shrink-0 items-center gap-2 border-b border-chrome-border px-2">
               <Tooltip>

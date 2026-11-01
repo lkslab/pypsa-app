@@ -12,7 +12,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { TabProvider } from "@/workspace"
 import { useTabStore, type TabEntry } from "@/workspace"
-import { commands } from "@/components/palette/commands"
+import { commands } from "@/shell/commands"
 import { NETWORK_ENTRY, stubFetch, testQueryClient } from "@/test/query-harness"
 import NetworkTab from "./NetworkTab"
 

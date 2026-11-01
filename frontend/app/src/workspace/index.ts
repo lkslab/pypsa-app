@@ -20,7 +20,17 @@ export {
   type TabDescriptor,
   type TabKindId,
 } from "./kinds"
-export type { FieldDef, SectionDef, TabKind } from "./types"
+export type {
+  ExplorerCtx,
+  ExplorerKind,
+  ExplorerList,
+  ExplorerRowSpec,
+  FieldDef,
+  LinkRef,
+  RowMenuItem,
+  SectionDef,
+  TabKind,
+} from "./types"
 export {
   normalizeField,
   pushFields,
