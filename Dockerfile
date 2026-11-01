@@ -18,7 +18,7 @@ COPY frontend/app/ ./
 RUN npx vite build
 
 # Stage 2: Builder stage
-FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS builder
+FROM python:3.15-slim@sha256:94d3426f1def7db4a106a232ac121bfd975393e5dfd40a619b955fae45fe7913 AS builder
 
 WORKDIR /app
 
@@ -54,7 +54,7 @@ RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
     && uv sync --frozen --extra server --no-dev
 
 # Stage 3: Runtime stage (pypsa-app backend)
-FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS backend
+FROM python:3.15-slim@sha256:94d3426f1def7db4a106a232ac121bfd975393e5dfd40a619b955fae45fe7913 AS backend
 
 ARG PIXI_VERSION
 
