@@ -68,7 +68,7 @@ function useChannelValues(args: MapTablesArgs, channel: Channel) {
     path,
     carrier,
     channelTarget(channel),
-    res.state === "active" ? formatSourceRef(res.ref) : undefined,
+    res.state === "active" ? res.entry : undefined,
     timeVarying ? time.request.step : undefined,
     timeVarying ? time.request.window : null,
     res.state === "active",

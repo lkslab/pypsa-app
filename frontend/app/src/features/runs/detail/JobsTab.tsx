@@ -41,7 +41,7 @@ export function JobsTab({
 }) {
   const terminal = isTerminalRun(run.status)
   const { data, isPending, dataUpdatedAt } = useRunJobs(run.id, !terminal)
-  const [{ query, dimCached }, setJobsState] = useScratch("jobs", { query: "", dimCached: false })
+  const [{ query, dimCached }, setJobsState] = useScratch("jobs")
   const setQuery = (v: string) => setJobsState({ query: v })
   const setDimCached = (v: boolean) => setJobsState({ dimCached: v })
   // The timestamp of the last successful fetch, not the wall clock: it only

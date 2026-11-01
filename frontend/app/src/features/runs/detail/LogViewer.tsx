@@ -16,7 +16,7 @@ export function LogViewer({ runId, cancelling = false }: { runId: string; cancel
   // Autoscroll resets to on every time the section mounts, unlike query and
   // wrap, which persist in the tab so a viewer's filter survives a section switch.
   const [autoscroll, setAutoscroll] = useState(true)
-  const [{ query, wrap }, setLogsState] = useScratch("logs", { query: "", wrap: true })
+  const [{ query, wrap }, setLogsState] = useScratch("logs")
   const setQuery = (v: string) => setLogsState({ query: v })
   const setWrap = (v: boolean) => setLogsState({ wrap: v })
   const scrollRef = useRef<HTMLDivElement>(null)

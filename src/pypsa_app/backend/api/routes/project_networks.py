@@ -164,8 +164,8 @@ def get_network_map_values(
 ) -> SourceValuesResponse:
     """One source's per-member (and, if time-varying, per-step) numbers.
 
-    `source` is `s:<statistic>` or `a:<Component>.<attribute>`. `start`/`end` window
-    the snapshots, inclusive/exclusive.
+    `source` is a catalog entry's `ref`. `start`/`end` window the snapshots,
+    inclusive/exclusive.
     """
     return network_source_values(
         record,

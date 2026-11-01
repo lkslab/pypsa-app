@@ -18,7 +18,7 @@ import { persisted } from "@/lib/persisted"
 import { isMobileViewport } from "@/hooks/use-mobile"
 import { normalizeField, pushFields, tabHref, tabKey, type FieldPatch, type ResolvedTab } from "./codec"
 import { DEFAULT_FRAME, type FrameState } from "./frame"
-import { kindOf, type FieldName, type TabDescriptor } from "./kinds"
+import { kindOf, type FieldName, type ScratchSection, type TabDescriptor } from "./kinds"
 import { emptyTabs, parseWorkspace } from "./persistence"
 import type { ScratchPatch, TabEntry, TabState } from "./types"
 
@@ -111,7 +111,7 @@ interface TabStore {
   /** Patch a tab's URL-carried fields; null, empty and default values clear the field. */
   setFields: (groupId: string, key: string, patch: FieldPatch) => void
   /** Merge a patch (object or updater) into one scratch slot of a tab, against the slot as it is at call time. */
-  setScratch: (groupId: string, key: string, section: string, patch: ScratchPatch) => void
+  setScratch: (groupId: string, key: string, section: ScratchSection, patch: ScratchPatch) => void
   /** Chat, panel sizes and the mobile view. Only chat and sizes persist. */
   frame: FrameState
   /** Flip the chat on the surface the viewport uses: `mobileView` below md, `chat` above. */

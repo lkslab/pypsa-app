@@ -1,7 +1,7 @@
 import { isRecord } from "@/lib/persisted"
 import { normalizeField, tabKey } from "./codec"
 import { parseFrame, type FrameState } from "./frame"
-import { KINDS, allFields, kindOf, type FieldName, type TabDescriptor } from "./kinds"
+import { KINDS, allFields, kindOf, type FieldName, type ScratchSection, type TabDescriptor } from "./kinds"
 import type { ProjectTabs, TabGroup } from "./store"
 import type { TabEntry } from "./types"
 
@@ -30,8 +30,10 @@ function parseFields(desc: TabDescriptor, raw: unknown): TabEntry["state"]["fiel
 function parseScratch(desc: TabDescriptor, raw: unknown): TabEntry["state"]["scratch"] {
   const scratch: TabEntry["state"]["scratch"] = {}
   if (!isRecord(raw)) return scratch
-  for (const { id } of kindOf(desc).sections) {
-    if (isRecord(raw[id])) scratch[id] = raw[id]
+  for (const { id, scratch: def } of kindOf(desc).sections) {
+    if (!def || !Object.hasOwn(raw, id)) continue
+    const parsed = def.parse(raw[id])
+    if (parsed !== null) scratch[id as ScratchSection] = parsed
   }
   return scratch
 }

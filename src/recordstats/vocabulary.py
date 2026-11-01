@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+type Step = Literal["all", "M", "W", "D", "snapshot"]
+
 Metric = Literal[
     "system_cost",
     "capex",

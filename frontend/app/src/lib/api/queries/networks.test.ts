@@ -6,8 +6,9 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NETWORK_ENTRY, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import type { SourceEntry } from "@/lib/api/client"
 import { keys } from "./keys"
-import { useDeleteNetwork, useProjectNetworks, useUploadNetwork } from "./networks"
+import { useDeleteNetwork, useMapValues, useProjectNetworks, useUploadNetwork } from "./networks"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -136,5 +137,30 @@ describe("upload toast", () => {
     expect(title).toBe("Upload received")
     expect(options?.description).toBe("net is converting; it appears in the sidebar when ready.")
     expect(options).not.toHaveProperty("action")
+  })
+})
+
+describe("useMapValues", () => {
+  const VALUES = "/api/v1/projects/p1/networks/map/values"
+  const run = async (source: Pick<SourceEntry, "ref" | "kind">) => {
+    const http = stubFetch()
+    http.route(VALUES, () => ({}))
+    renderHook(() => useMapValues("p1", "n.record", "AC", "bus", source, "all", null, true), {
+      wrapper: wrapper(testQueryClient()),
+    })
+    await waitFor(() => expect(http.requests.some((r) => r.path === VALUES)).toBe(true))
+    return new URL(http.requests.find((r) => r.path === VALUES)!.url).searchParams
+  }
+
+  it("sends the carrier for a statistic source", async () => {
+    const query = await run({ ref: "s:energy_balance", kind: "statistic" })
+    expect(query.get("carrier")).toBe("AC")
+    expect(query.get("source")).toBe("s:energy_balance")
+  })
+
+  it("omits the carrier for an attribute source", async () => {
+    const query = await run({ ref: "a:Bus.v_nom", kind: "attribute" })
+    expect(query.has("carrier")).toBe(false)
+    expect(query.get("source")).toBe("a:Bus.v_nom")
   })
 })

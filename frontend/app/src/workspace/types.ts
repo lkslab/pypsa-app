@@ -1,19 +1,29 @@
 import type { ComponentType } from "react"
-import type { FieldName, TabDescriptor } from "./kinds"
+import type { FieldCodec } from "./field-codecs"
+import type { FieldName, ScratchSection, TabDescriptor } from "./kinds"
 
-/** One URL-carried per-tab value. A value equal to `default` (or empty) is never stored or emitted. */
-export interface FieldDef {
+/** One URL-carried per-tab value. */
+export interface FieldDef<T = unknown> {
   name: string
-  default: string
+  default: T
   /** `push` changes are history entries, `replace` refine the current one. */
   history: "push" | "replace"
+  codec: FieldCodec<T>
+}
+
+/** A section's store-only state: its starting value and how a persisted value is rebuilt, null dropping the slot. */
+export interface ScratchDef<T extends Record<string, unknown>> {
+  initial: T
+  parse(raw: unknown): T | null
 }
 
 /** One section a tab kind offers, with the fields it owns and the component filling the pane while it's active. */
-export interface SectionDef<E = unknown> {
+export interface SectionDef<E = unknown, S extends Record<string, unknown> = Record<string, unknown>> {
   id: string
   label: string
   fields: readonly FieldDef[]
+  /** Absent for a section with no store-only state, which then gets no slot. */
+  scratch?: ScratchDef<S>
   component: ComponentType<{ entity: E }>
 }
 
@@ -53,7 +63,7 @@ export type ScratchPatch<T = Record<string, unknown>> = Partial<T> | ((current: 
 /** Per-tab state: `fields` mirror the URL (absent means the default), `scratch` lives only in the store, one slot per section id. */
 export interface TabState {
   fields: Partial<Record<FieldName, string>>
-  scratch: Partial<Record<string, unknown>>
+  scratch: Partial<Record<ScratchSection, unknown>>
 }
 
 export interface TabEntry {

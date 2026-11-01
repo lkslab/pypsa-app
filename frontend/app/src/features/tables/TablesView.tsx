@@ -26,18 +26,9 @@ import { useOffsetGuard } from "@/components/use-list-state"
 import { cn } from "@/lib/utils"
 import { useScratch, useTabEntry } from "@/workspace"
 import { useSelectRow, useRowSelection } from "./row-selection"
+import { TABLE_DEFAULTS, type TableState } from "./scratch"
 
 const PAGE_SIZE = 100
-
-interface TableState {
-  search: string
-  offset: number
-  sortBy: string
-  sortDir: "asc" | "desc"
-  hiddenCols: string[]
-}
-
-const TABLE_DEFAULTS: TableState = { search: "", offset: 0, sortBy: "", sortDir: "asc", hiddenCols: [] }
 
 export default function TablesView({ projectId, path }: { projectId: string; path: string }) {
   const { entry } = useTabEntry()
@@ -51,7 +42,7 @@ export default function TablesView({ projectId, path }: { projectId: string; pat
   const component = entry.state.fields.component || available[0]
 
   // Sort, search and hidden columns are kept per component, so switching component never sends the previous one's sort column to the API.
-  const [slot, patchSlot] = useScratch("tables", {} as Record<string, Partial<TableState>>)
+  const [slot, patchSlot] = useScratch("tables")
   // A template string, not `component ?? ""`: the compiler lint cannot prove the latter stable for the callback below.
   const key = `${component ?? ""}`
   const table: TableState = { ...TABLE_DEFAULTS, ...slot[key] }

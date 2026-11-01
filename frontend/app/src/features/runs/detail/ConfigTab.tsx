@@ -19,14 +19,13 @@ import { diffOptions } from "@/lib/diff-theme"
 import { useAuth } from "@/stores/auth"
 import { useIsDark } from "@/stores/theme"
 import { useScratch } from "@/workspace"
+import type { ConfigLens } from "../scratch"
 import { ApiError } from "@/lib/api/client"
 import { DetailSkeleton } from "@/components/skeletons"
 import { useProjectRuns, useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
 import { ConfigDeviations } from "@/features/changes"
 
 const runLabel = (r: { workflow: string; id: string }) => `${r.workflow} · ${r.id.slice(0, 8)}`
-
-type ConfigLens = "deviations" | "raw"
 
 /**
  * The config file captured when the run was created. Two lenses. The knobs that
@@ -38,10 +37,7 @@ type ConfigLens = "deviations" | "raw"
 export function ConfigTab({ runId, projectId }: { runId: string; projectId: string }) {
   const { runsEnabled } = useAuth()
   const isDark = useIsDark()
-  const [{ lens, compareId }, setConfigState] = useScratch("config", {
-    lens: "deviations" as ConfigLens,
-    compareId: "",
-  })
+  const [{ lens, compareId }, setConfigState] = useScratch("config")
 
   const current = useRunConfig(runId)
   const deviations = useRunConfigDeviations(runId)

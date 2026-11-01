@@ -9,14 +9,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
+
+from recordstats.vocabulary import Step
 
 if TYPE_CHECKING:
     from datetime import datetime
 
 __all__ = ["Step", "Window", "step_expr", "to_naive_utc", "window_conditions"]
-
-Step = Literal["all", "M", "W", "D", "snapshot"]
 
 # DuckDB `date_trunc` unit per timestamp step. `snapshot` and `all` truncate
 # to nothing (`all` is instead the constant `0` `step_expr` returns).

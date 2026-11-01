@@ -3041,7 +3041,7 @@
     "type": "object"
    },
    "MapSnapshotsResponse": {
-    "description": "The whole snapshot axis, raw values ascending, plus its horizon.",
+    "description": "The snapshot axis with its horizon, per-step bucket starts and offered steps.",
     "properties": {
      "datetime": {
       "title": "Datetime",
@@ -3057,18 +3057,44 @@
        }
       ]
      },
+     "offered": {
+      "items": {
+       "$ref": "#/components/schemas/Step"
+      },
+      "title": "Offered",
+      "type": "array"
+     },
      "snapshots": {
       "items": {
        "type": "string"
       },
       "title": "Snapshots",
       "type": "array"
+     },
+     "steps": {
+      "additionalProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "propertyNames": {
+       "enum": [
+        "M",
+        "W",
+        "D"
+       ]
+      },
+      "title": "Steps",
+      "type": "object"
      }
     },
     "required": [
      "datetime",
      "horizon",
-     "snapshots"
+     "snapshots",
+     "steps",
+     "offered"
     ],
     "title": "MapSnapshotsResponse",
     "type": "object"
@@ -3127,6 +3153,13 @@
     ],
     "title": "MapSteps",
     "type": "object"
+   },
+   "MapTarget": {
+    "enum": [
+     "bus",
+     "branch"
+    ],
+    "type": "string"
    },
    "MapUnitGroup": {
     "properties": {
@@ -6187,6 +6220,14 @@
       "title": "Dtype",
       "type": "string"
      },
+     "kind": {
+      "enum": [
+       "statistic",
+       "attribute"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
      "location": {
       "enum": [
        "statistic",
@@ -6199,6 +6240,10 @@
      },
      "name": {
       "title": "Name",
+      "type": "string"
+     },
+     "ref": {
+      "title": "Ref",
       "type": "string"
      },
      "signed": {
@@ -6223,6 +6268,8 @@
     },
     "required": [
      "name",
+     "ref",
+     "kind",
      "location",
      "unit",
      "default",
@@ -6634,6 +6681,16 @@
     ],
     "title": "StatisticsParams",
     "type": "object"
+   },
+   "Step": {
+    "enum": [
+     "all",
+     "M",
+     "W",
+     "D",
+     "snapshot"
+    ],
+    "type": "string"
    },
    "TableData": {
     "description": "A tidy table in frame order: columns, row-major cells and the encoding.\n\nTimestamps are ISO strings, missing and non-finite numbers `null`. Nothing\nis sorted or pivoted: the duration curve sorts and the heatmap pivots on\nthe client.",
@@ -11074,7 +11131,7 @@
   },
   "/api/v1/projects/{project_id}/networks/map/values": {
    "get": {
-    "description": "One source's per-member (and, if time-varying, per-step) numbers.\n\n`source` is `s:<statistic>` or `a:<Component>.<attribute>`. `start`/`end` window\nthe snapshots, inclusive/exclusive.",
+    "description": "One source's per-member (and, if time-varying, per-step) numbers.\n\n`source` is a catalog entry's `ref`. `start`/`end` window the snapshots,\ninclusive/exclusive.",
     "operationId": "get_network_map_values_api_v1_projects__project_id__networks_map_values_get",
     "parameters": [
      {
@@ -11094,12 +11151,7 @@
       "name": "target",
       "required": true,
       "schema": {
-       "enum": [
-        "bus",
-        "branch"
-       ],
-       "title": "Target",
-       "type": "string"
+       "$ref": "#/components/schemas/MapTarget"
       }
      },
      {
@@ -11134,14 +11186,7 @@
       "schema": {
        "anyOf": [
         {
-         "enum": [
-          "all",
-          "M",
-          "W",
-          "D",
-          "snapshot"
-         ],
-         "type": "string"
+         "$ref": "#/components/schemas/Step"
         },
         {
          "type": "null"

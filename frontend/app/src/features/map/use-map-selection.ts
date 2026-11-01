@@ -7,14 +7,13 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { MapGeoResponse } from "@/lib/api/client"
-import type { TabContextValue } from "@/workspace"
+import type { ScratchOf, TabContextValue } from "@/workspace"
 import { lassoHits, type LngLat } from "./geometry"
 import type { HoverTarget } from "./hover"
 import type { InspectorTarget } from "./inspector"
 import type { BranchKey } from "./layers"
 import type { BusGlyph } from "./model"
-import type { Basemap } from "./palette"
-import { branchKeyOf, clear, click, lasso, parseBranch, type MapMode, type Selection, type SelectedBranch } from "./selection"
+import { branchKeyOf, clear, click, lasso, parseBranch, type Selection, type SelectedBranch } from "./selection"
 import type { ClickHandler, HoverHandler, Maplibre } from "./use-maplibre"
 
 /** A row deck.gl hands back from a pick, a glyph index for the pies/dots layers or an edge index for edges. */
@@ -36,17 +35,7 @@ function isEdgeLayer(id: string | undefined): boolean {
   return id === "edges" || id === "flows"
 }
 
-export interface MapTabState {
-  selection: string[]
-  mode: MapMode
-  hidden: BranchKey[]
-  // "" means unset, the default tracks the app theme until the user picks
-  // one explicitly, at which point the real choice is persisted here.
-  basemap: Basemap | ""
-  branch: string
-  hiddenCarriers: string[]
-  geometry: boolean
-}
+export type MapTabState = ScratchOf<"map">
 
 export interface MapSelection {
   selection: Selection

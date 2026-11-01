@@ -1,6 +1,8 @@
 import { lazy } from "react"
 import { PypsaIcon } from "@/components/PypsaIcon"
-import { MAP_FIELDS } from "@/features/map"
+import { MAP_FIELDS, MAP_SCRATCH } from "@/features/map"
+import { TABLES_SCRATCH } from "@/features/tables"
+import { NETWORK_FIELDS } from "./fields"
 import { isNotFound } from "@/lib/api/client"
 import { useNetworkDetail, useProjectNetwork } from "@/lib/api/queries"
 import { networkFileName } from "@/lib/network-path"
@@ -34,22 +36,20 @@ export const NETWORK_KIND = {
     const path = safeDecode(raw)
     return path ? { kind: "network", path, projectId } : null
   },
-  fields: [
-    { name: "component", default: "", history: "replace" },
-    { name: "row", default: "", history: "replace" },
-    { name: "section", default: "map", history: "replace" },
-  ],
+  fields: NETWORK_FIELDS,
   sections: [
     {
       id: "map",
       label: "Map",
       fields: MAP_FIELDS,
+      scratch: MAP_SCRATCH,
       component: lazy(() => import("./sections").then((m) => ({ default: m.MapSection }))),
     },
     {
       id: "tables",
       label: "Tables",
       fields: [],
+      scratch: TABLES_SCRATCH,
       component: lazy(() => import("./sections").then((m) => ({ default: m.TablesSection }))),
     },
   ],

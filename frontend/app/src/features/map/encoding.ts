@@ -5,7 +5,7 @@
  * here without touching the catalog payload directly.
  */
 
-import type { MapSourcesResponse, SourceEntry } from "@/lib/api/client"
+import type { MapSourcesResponse, MapTarget, SourceEntry } from "@/lib/api/client"
 import { humanize } from "@/lib/format"
 
 export type SourceRef =
@@ -76,7 +76,7 @@ export function formatSourceRef(ref: SourceRef): string {
 }
 
 /** The target (`sources.statistics[...]` group and `map/values` target) a channel reads. */
-export function channelTarget(channel: Channel): "bus" | "branch" {
+export function channelTarget(channel: Channel): MapTarget {
   return isBusChannel(channel) ? "bus" : "branch"
 }
 

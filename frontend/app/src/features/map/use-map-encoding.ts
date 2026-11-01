@@ -53,17 +53,15 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEnco
   const [branchcolorField] = useTabField("branchcolor")
   const [buscmapField, setBuscmapField] = useTabField("buscmap")
   const [branchcmapField, setBranchcmapField] = useTabField("branchcmap")
-  const [flowField] = useTabField("flow")
-  const [pieField] = useTabField("pie")
-  const [splitField] = useTabField("split")
+  const [flowField, onFlow] = useTabField("flow")
+  const [pie, onPie] = useTabField("pie")
+  const [split, onSplit] = useTabField("split")
   const [scaleField, setScaleField] = useTabField("scale")
   const setFields = useSetFields()
 
   const scale = Number(scaleField) || 1
-  const pie = pieField === "1"
-  const split = splitField === "1"
   const flowAvailable = flowEntry(sources) !== undefined
-  const flowOn = flowAvailable && flowField === "1"
+  const flowOn = flowAvailable && flowField
 
   const resolutions = useMemo<Record<Channel, ChannelResolution>>(
     () => ({
@@ -80,9 +78,6 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEnco
     (channel: PickerChannel, ref: SourceRef | null) => setFields({ [channel]: ref ? formatSourceRef(ref) : NONE }),
     [setFields],
   )
-  const onFlow = useCallback((v: boolean) => setFields({ flow: v ? "1" : "0" }), [setFields])
-  const onPie = useCallback((v: boolean) => setFields({ pie: v ? "1" : "0" }), [setFields])
-  const onSplit = useCallback((v: boolean) => setFields({ split: v ? "1" : "0" }), [setFields])
   const onScale = useCallback((s: number) => setScaleField(String(s)), [setScaleField])
 
   const busColormap = parseColormap(buscmapField)

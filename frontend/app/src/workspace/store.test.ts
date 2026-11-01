@@ -4,6 +4,7 @@ import { allFields, KINDS, type TabDescriptor, type TabKindId } from "./kinds"
 import { tabKey } from "./codec"
 import { focusedGroup, groupsOf, historyKey, projectLocation, useTabStore } from "./store"
 import { parseProjectTabs } from "./persistence"
+import { nonDefault } from "./field-probe"
 import type { TabEntry, TabKind } from "./types"
 
 const entry = (desc: TabEntry["desc"], fields: TabEntry["state"]["fields"] = {}): TabEntry => ({
@@ -35,7 +36,7 @@ describe("history semantics", () => {
     it("every push field moves the history key", () => {
       for (const name of pushFields(kind)) {
         const before = historyKey(store())
-        store().setFields("g1", key, { [name]: "changed" })
+        store().setFields("g1", key, { [name]: nonDefault(allFields(kind).find((f) => f.name === name)!) })
         expect(historyKey(store()), name).not.toBe(before)
       }
     })
@@ -44,7 +45,7 @@ describe("history semantics", () => {
       const replace = allFields(kind).filter((f) => f.history === "replace")
       for (const f of replace) {
         const before = historyKey(store())
-        store().setFields("g1", key, { [f.name]: "changed" })
+        store().setFields("g1", key, { [f.name]: nonDefault(f) })
         expect(historyKey(store()), f.name).toBe(before)
       }
     })
@@ -89,6 +90,20 @@ describe("parseProjectTabs", () => {
     ])
     useTabStore.setState({ projects: { p1: { groups, focusedGroupId: "g1" } }, activeProjectId: "p1" })
     expect(projectLocation(useTabStore.getState())).toBe("/projects/p1/networks/a")
+  })
+
+  it("drops a persisted field value its codec rejects", () => {
+    const { groups } = parseProjectTabs({
+      groups: [
+        {
+          id: "g1",
+          entries: [{ key: "network:a", desc: { kind: "network", path: "a", projectId: "p1" }, state: { fields: { pie: "maybe", section: "tables" }, scratch: {} } }],
+          activeKey: "network:a",
+        },
+      ],
+      focusedGroupId: "g1",
+    }, "p1")
+    expect(groups[0].entries[0].state.fields).toEqual({ section: "tables" })
   })
 
   it("drops entries of kinds that left the workspace", () => {
