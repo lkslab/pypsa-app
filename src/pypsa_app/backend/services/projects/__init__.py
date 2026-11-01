@@ -1,1 +1,2 @@
-"""Project lifecycle: creation, membership, registry, git and workflow."""
+"""Project lifecycle: listing, creation, deletion, membership, workflow and the
+local-mode doors."""

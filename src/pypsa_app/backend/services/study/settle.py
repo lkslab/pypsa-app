@@ -87,20 +87,14 @@ def _completed(project: Project, study_run: StudyRun) -> _Settled:
     return ("fail" if verdict.failed else "pass"), verdict, None
 
 
-def _compute(db: Session, run: Run, study_run: StudyRun | None) -> _Settled:
+def _compute(run: Run, study_run: StudyRun | None) -> _Settled:
     if study_run is None:
         return (
             "infra-error",
             _one_fail("study-run-unlinked", "the run has no study submission row"),
             None,
         )
-    project = db.get(Project, run.project_id)
-    if project is None:
-        return (
-            "infra-error",
-            _one_fail("project-missing", "run's project no longer exists"),
-            None,
-        )
+    project = run.project
     if run.status is RunStatus.COMPLETED:
         return _completed(project, study_run)
     if run.status is RunStatus.FAILED:
@@ -150,7 +144,7 @@ def settle_study_run(db: Session, run: Run) -> StudyRun:
     """
     study_run = db.get(StudyRun, run.id)
     try:
-        verdict, checks, cause = _compute(db, run, study_run)
+        verdict, checks, cause = _compute(run, study_run)
     except Exception:  # a checker bug must not break the settlement
         logger.warning("Study settlement crashed for run %s", run.id, exc_info=True)
         verdict, cause = "infra-error", None

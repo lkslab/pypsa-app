@@ -5,7 +5,6 @@ asserted through HTTP like the other resources. Anonymous gets 401, pending gets
 403, and someone else's private project 404 rather than 403.
 """
 
-import asyncio
 import json
 import logging
 import uuid
@@ -16,7 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.project_networks import (
     router as project_networks_router,
@@ -40,10 +39,9 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.charts import StatisticsChart
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.charts.directive import chart_directive
-from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import (
     project_dir,
     report_file_path,
@@ -61,7 +59,6 @@ from tests.helpers.users import (
     admin_user,
     anonymous,
     authenticate_as,
-    editor_access,
 )
 
 
@@ -744,54 +741,6 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
     assert not project_workdir.exists()
 
 
-def _explode_after_delete(monkeypatch: pytest.MonkeyPatch) -> None:
-    def explode(doomed: Project) -> None:
-        session = object_session(doomed)
-        assert session is not None
-        session.delete(doomed)
-        msg = "disk gone"
-        raise RuntimeError(msg)
-
-    monkeypatch.setattr(project_service, "delete_project_dir", explode)
-
-
-def test_delete_failing_mid_cascade_answers_500_with_request_id(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = add_project(db, admin_user(db))
-    project_id = project.id
-    _explode_after_delete(monkeypatch)
-
-    res = TestClient(app, raise_server_exceptions=False).delete(
-        f"/projects/{project_id}"
-    )
-
-    assert res.status_code == 500
-    body = res.json()
-    assert body["detail"] == "An internal server error occurred"
-    assert "request_id" in body
-    with new_session() as fresh:
-        assert fresh.get(Project, project_id) is not None
-
-
-def test_delete_cascade_rolls_back_pending_state_on_failure(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = add_project(db, admin_user(db))
-    _explode_after_delete(monkeypatch)
-
-    with pytest.raises(RuntimeError, match="disk gone"):
-        asyncio.run(
-            project_service.delete_project_cascade(
-                db, editor_access(project, role=ProjectRole.OWNER)
-            )
-        )
-
-    assert not db.deleted
-    assert not db.new
-    assert not db.dirty
-
-
 def test_a_registered_project_reports_a_vanished_directory(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
@@ -811,9 +760,7 @@ def test_a_registered_project_reports_a_vanished_directory(
 def test_delete_of_a_registered_project_still_removes_its_report_files(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    """A registered directory's own tree is never touched by delete (it
-    belongs to the user), but a report's file lives in the app-owned
-    `.pypsa-app/` inside it regardless, and would otherwise outlive its row."""
+    """Delete removes a registered directory's `.pypsa-app/` but not the directory."""
     owner = admin_user(db)
     project = add_project(db, owner)
     project.path = str(tmp_path)
@@ -827,7 +774,8 @@ def test_delete_of_a_registered_project_still_removes_its_report_files(
 
     assert res.status_code == 200
     assert not path.exists()
-    assert tmp_path.exists()  # the registered directory itself is untouched
+    assert not (tmp_path / ".pypsa-app").exists()
+    assert tmp_path.exists()
 
 
 def test_delete_leaves_everything_outside_the_project_alone(

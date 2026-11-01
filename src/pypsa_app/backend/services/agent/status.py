@@ -21,7 +21,13 @@ from sqlalchemy import select, update
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import db_now
-from pypsa_app.backend.models import AgentMessage, Job, MessageStatus, utcnow
+from pypsa_app.backend.models import (
+    OPEN_STATUSES,
+    AgentMessage,
+    Job,
+    MessageStatus,
+    utcnow,
+)
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -30,8 +36,6 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
-OPEN_STATUSES = frozenset({MessageStatus.QUEUED, MessageStatus.STREAMING})
-"""A row in one of these is not settled: queued waits for the worker, streaming runs."""
 TURN_BACKSTOP_SLACK = timedelta(seconds=120)
 """Past the turn timeout by this much, a turn is interrupted whatever its lease."""
 

@@ -5,7 +5,12 @@ from __future__ import annotations
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
-from pypsa_app.backend.workflows.profile import get_profile, supported_ids
+from pypsa_app.backend.workflows.profile import (
+    WorkflowProfile,
+    get_profile,
+    profile_for_url,
+    supported_ids,
+)
 
 
 def resolve_workflow_selection(
@@ -42,3 +47,8 @@ def resolve_workflow_selection(
 def default_workflow_url() -> str:
     """The url `settings.default_workflow` resolves to."""
     return resolve_workflow_selection(None, None)[0]
+
+
+def profile_for_project_url(url: str | None) -> WorkflowProfile | None:
+    """The profile for a project's `workflow_url`, else the default workflow's."""
+    return profile_for_url(url or default_workflow_url())

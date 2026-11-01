@@ -20,6 +20,7 @@ from pypsa_app.backend.listing import (
 )
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
+    OPEN_STATUSES,
     AgentMessage,
     AgentSession,
     MessageStatus,
@@ -35,7 +36,7 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.access.resolve import resolve_access
-from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
+from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.llm import validated_model
 from pypsa_app.backend.workdir.paths import create_session_dir
 

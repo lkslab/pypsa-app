@@ -281,20 +281,6 @@ def test_a_run_without_its_study_run_row_gets_one_marked_unlinked(
     assert _codes(row) == [("fail", "study-run-unlinked")]
 
 
-def test_a_run_whose_project_is_gone_settles_infra_error(
-    db: Session, tmp_path: Path
-) -> None:
-    _project, study = _study(db, tmp_path)
-    run = study_run(db, study=study)
-    run.project_id = uuid.uuid4()
-    db.commit()
-
-    row = settle_study_run(db, run)
-
-    assert row.verdict == "infra-error"
-    assert _codes(row) == [("fail", "project-missing")]
-
-
 def test_an_internal_error_settles_infra_error_and_never_raises(
     db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

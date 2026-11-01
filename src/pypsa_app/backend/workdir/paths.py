@@ -291,11 +291,8 @@ def delete_report_outputs(project: Project, report_id: uuid.UUID) -> None:
     report_outputs_path(project, report_id).unlink(missing_ok=True)
 
 
-def delete_project_dir(project: Project) -> None:
-    """Remove the workdir tree, tolerating one that never existed.
-
-    A registered directory is the user's own, so deleting the project only forgets it.
-    """
-    if project.path is not None:
-        return
-    shutil.rmtree(project_dir(project), ignore_errors=True)
+def delete_project_files(root: Path, *, registered: bool) -> None:
+    """Remove the app's files for a deleted project, sparing a registered dir."""
+    shutil.rmtree(root / APP_DIR, ignore_errors=True)
+    if not registered:
+        shutil.rmtree(root, ignore_errors=True)

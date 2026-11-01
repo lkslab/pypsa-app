@@ -9,8 +9,7 @@ from fastapi import FastAPI
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import MessageStatus
-from pypsa_app.backend.services.agent.status import OPEN_STATUSES
+from pypsa_app.backend.models import OPEN_STATUSES, MessageStatus
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from tests.helpers.fakellm_server import make_fakellm_ready
 from tests.helpers.turn_api import (

@@ -81,7 +81,9 @@ class Project(Base):
         nullable=False,
     )
 
-    members: Mapped[list["ProjectMember"]] = relationship(cascade="all, delete-orphan")
+    members: Mapped[list["ProjectMember"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class ProjectMember(Base):

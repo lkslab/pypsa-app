@@ -28,8 +28,9 @@ are:
 - after a run on a remote backend, the files that run produced, pulled newer-local-wins and never
   deleting anything local.
 
-Delete only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory
-reattaches to the same project row on re-registration.
+Delete removes the rows and the `.pypsa-app/` dir inside a registered directory, nothing else.
+Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to the same project
+row on re-registration.
 
 ## App-owned state
 

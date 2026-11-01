@@ -24,7 +24,7 @@ from pypsa_app.backend.services.runs.access import (
 )
 from pypsa_app.backend.services.runs.callback import check_callback_domain
 from pypsa_app.backend.services.runs.compute import compute_backend_for
-from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
+from pypsa_app.backend.services.runs.config_snapshot import capture_config_snapshot
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, has_workflow
 from pypsa_app.backend.workdir.tree import read_workflow_layout
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args
@@ -152,7 +152,7 @@ async def dispatch_run(
 
     # Captured at dispatch so the job executes against what the user submitted.
     config_snapshot = await run_in_threadpool(
-        run_config_snapshot,
+        capture_config_snapshot,
         project,
         params.workflow,
         params.configfile,

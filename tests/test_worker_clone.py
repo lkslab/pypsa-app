@@ -20,12 +20,12 @@ from pypsa_app.backend.models import (
     Project,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import workflow as workflow_module
 from pypsa_app.backend.services.projects.workflow import (
     clone_project_workflow,
     workflow_status,
 )
+from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, project_dir
 from pypsa_app.worker.jobs.clone import entry
 from tests.helpers.agent_monitors import add_session

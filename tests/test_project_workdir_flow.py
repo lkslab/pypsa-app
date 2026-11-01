@@ -31,13 +31,13 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
-from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import (
     read_workdir_file,
     write_workdir_file,
 )
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.live import RunInProgressError
+from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker.jobs import run as run_job
 from runner.models import JobStatusResponse

@@ -1,45 +1,25 @@
-"""Project listing, creation and the cascade that empties one on delete."""
+"""Project creation, update and the response shapes a route returns."""
 
 from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.orm import joinedload, selectinload
-from starlette.concurrency import run_in_threadpool
+from sqlalchemy import select, update
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.listing import (
-    FieldMap,
-    apply_filter_to_query,
-    apply_pagination,
-    list_meta,
-)
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
     ProjectMember,
     ProjectRole,
     Report,
-    ReportCellRun,
     Run,
     User,
 )
-from pypsa_app.backend.schemas.auth import UserPublicResponse
-from pypsa_app.backend.schemas.common import (
-    FilteredListParams,
-    ListMeta,
-    MessageResponse,
-)
 from pypsa_app.backend.schemas.project import (
-    AdminProjectListResponse,
-    AdminProjectResponse,
     ProjectContentsResponse,
-    ProjectListMeta,
-    ProjectListResponse,
     ProjectReportRef,
     ProjectResponse,
     ProjectRunRef,
@@ -49,82 +29,45 @@ from pypsa_app.backend.schemas.project import (
 from pypsa_app.backend.services.access.audit import audit_event
 from pypsa_app.backend.services.access.policy import (
     Access,
-    effective_role,
     require,
     resolved_role,
-    visible_projects_clause,
 )
-from pypsa_app.backend.services.networks.verdicts import prune_verdicts
-from pypsa_app.backend.services.reports.document import (
-    lock_report,
-    report_network_paths,
-)
-from pypsa_app.backend.services.runs import control
+from pypsa_app.backend.services.projects.members import ensure_owner
+from pypsa_app.backend.services.reports.document import report_network_paths
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import (
-    delete_project_dir,
-    delete_report_file,
-    delete_report_outputs,
     ensure_app_dir,
     project_dir,
+    write_project_identity,
 )
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from pathlib import Path
 
-    from sqlalchemy import CursorResult, ScalarSelect, Select
-    from sqlalchemy.orm import InstrumentedAttribute, Session
+    from sqlalchemy import CursorResult
+    from sqlalchemy.orm import Session
 
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
-class ProjectContents:
-    """The rows a project holds, in delete order except that runs go last."""
-
-    runs: list[Run]
-    reports: list[Report]
-    sessions: list[AgentSession]
-
-
-def project_contents(db: Session, project: Project) -> ProjectContents:
-    """Everything attached to a project, in one place.
-
-    The contents endpoint reports it and the cascade deletes it, so both read
-    the same definition of what belongs to a project. Runs and reports come
-    back newest first, so the caller's newest-N caps need no re-sorting.
-    """
-    return ProjectContents(
-        runs=list(
-            db.scalars(
-                select(Run)
-                .where(Run.project_id == project.id)
-                .order_by(Run.created_at.desc())
-            ).all()
-        ),
-        reports=list(
-            db.scalars(
-                select(Report)
-                .where(Report.project_id == project.id)
-                .order_by(Report.created_at.desc())
-            ).all()
-        ),
-        sessions=list(
-            db.scalars(
-                select(AgentSession).where(AgentSession.project_id == project.id)
-            ).all()
-        ),
-    )
-
-
 def project_contents_response(db: Session, project: Project) -> ProjectContentsResponse:
-    """`project_contents` as the API reports it, with report network links."""
-    contents = project_contents(db, project)
-    linked = report_network_paths(project, contents.reports)
+    """Everything attached to a project, with report network links, newest first."""
+    runs = db.scalars(
+        select(Run).where(Run.project_id == project.id).order_by(Run.created_at.desc())
+    ).all()
+    reports = db.scalars(
+        select(Report)
+        .where(Report.project_id == project.id)
+        .order_by(Report.created_at.desc())
+    ).all()
+    sessions = db.scalars(
+        select(AgentSession).where(AgentSession.project_id == project.id)
+    ).all()
+    linked = report_network_paths(project, list(reports))
     return ProjectContentsResponse(
-        runs=[ProjectRunRef.model_validate(r) for r in contents.runs],
+        runs=[ProjectRunRef.model_validate(r) for r in runs],
         reports=[
             ProjectReportRef(
                 id=r.id,
@@ -133,224 +76,9 @@ def project_contents_response(db: Session, project: Project) -> ProjectContentsR
                 updated_at=r.updated_at,
                 network_paths=linked[r.id],
             )
-            for r in contents.reports
+            for r in reports
         ],
-        sessions=[ProjectSessionRef.model_validate(s) for s in contents.sessions],
-    )
-
-
-def _delete_reports_and_sessions_sync(
-    project: Project, db: Session, contents: ProjectContents
-) -> None:
-    """First blocking half of the project cascade, reports then sessions."""
-    for report in contents.reports:
-        lock_report(db, report.id)
-        # Explicitly: SQLite does not enforce the FK cascade.
-        db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report.id))
-        db.delete(report)
-    # Rows first: a push in flight then finds no row and cannot re-create the
-    # sidecar after the unlink below.
-    db.commit()
-    for report in contents.reports:
-        # Even for a registered directory, whose own tree `delete_project_dir`
-        # never touches: a report's file (and its run sidecar) live in the
-        # app-owned `.pypsa-app/` regardless, and would otherwise outlive its
-        # row.
-        delete_report_file(project, report.id)
-        delete_report_outputs(project, report.id)
-    for session in contents.sessions:
-        db.delete(session)
-    db.commit()
-
-
-def _delete_verdicts_and_project_sync(project: Project, db: Session) -> None:
-    """Second blocking half of the project cascade, verdicts, workdir and row."""
-    # Explicitly: SQLite does not enforce the FK cascade.
-    prune_verdicts(db, project, set())
-    # Before the row goes, since resolving the workdir reads the project.
-    delete_project_dir(project)
-    db.delete(project)
-    db.commit()
-
-
-async def delete_project_cascade(db: Session, access: Access) -> MessageResponse:
-    """Delete a project and everything attached to it.
-
-    The blocking halves run in `run_in_threadpool` around the per-run
-    `control.delete_run` awaits, which go last because deleting a run settles a live
-    one CANCELLED and talks to the backend.
-
-    Deletes commit per object, so a failure leaves the project partly emptied and
-    propagates to the catch-all handler's 500.
-    """
-    require(access, ProjectRole.OWNER)
-    project = access.project
-    registered = project.path is not None
-    try:
-        contents = project_contents(db, project)
-        await run_in_threadpool(
-            _delete_reports_and_sessions_sync, project, db, contents
-        )
-        for run in contents.runs:
-            await control.delete_run(db, access, run)
-        await run_in_threadpool(_delete_verdicts_and_project_sync, project, db)
-    except Exception:
-        db.rollback()
-        raise
-    return MessageResponse(
-        message="Project unregistered" if registered else "Project deleted"
-    )
-
-
-def _build_project_field_map() -> FieldMap:
-    """No facets yet, filtering happens through the text search in
-    ``list_projects_page``."""
-    return {}
-
-
-def list_projects_page(
-    db: Session, user: User, filters: FilteredListParams
-) -> ProjectListResponse:
-    """List the projects visible to ``user``, memberships plus instance-visible ones.
-
-    An admin isn't exempted from this filter, admin access to other projects
-    is still resolved through ``require_project``.
-    """
-    visible_enabled = settings.sharing_instance_visible_enabled
-    query = (
-        select(Project)
-        .options(selectinload(Project.members))
-        .where(visible_projects_clause(user, instance_visible_enabled=visible_enabled))
-    )
-
-    query = apply_filter_to_query(
-        query,
-        filters.filter_q,
-        _build_project_field_map(),
-        text_fields=(Project.name,),
-    )
-
-    projects_query, total = apply_pagination(
-        query,
-        Project,
-        filters,
-        session=db,
-        allowed_sort_fields={"created_at", "updated_at", "name"},
-    )
-    projects = db.scalars(projects_query).all()
-
-    return ProjectListResponse(
-        data=[
-            project_response(
-                p,
-                effective_role(user, p, instance_visible_enabled=visible_enabled),
-            )
-            for p in projects
-        ],
-        meta=ProjectListMeta.model_validate(list_meta(total, filters, len(projects))),
-    )
-
-
-def _count_subquery(
-    model: type[Run | Report | AgentSession | ProjectMember],
-    project_id_col: InstrumentedAttribute[uuid.UUID],
-) -> ScalarSelect[int]:
-    """A correlated ``COUNT(*)`` of ``model`` rows belonging to the outer project.
-
-    Selected alongside the project row itself, so a page of ``N`` projects
-    costs one query for the counts rather than ``N`` extra ones.
-    """
-    return (
-        select(func.count())
-        .select_from(model)
-        .where(project_id_col == Project.id)
-        .correlate(Project)
-        .scalar_subquery()
-    )
-
-
-def _project_owners(
-    db: Session, project_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, list[User]]:
-    """The OWNER membership rows for ``project_ids``, users eager-loaded.
-
-    One query for the whole page, keyed by project id, rather than one query
-    per listed project.
-    """
-    owners: dict[uuid.UUID, list[User]] = {}
-    if not project_ids:
-        return owners
-    members = db.scalars(
-        select(ProjectMember)
-        .options(joinedload(ProjectMember.user))
-        .where(
-            ProjectMember.project_id.in_(project_ids),
-            ProjectMember.role == ProjectRole.OWNER,
-        )
-    ).all()
-    for member in members:
-        owners.setdefault(member.project_id, []).append(member.user)
-    return owners
-
-
-def list_all_projects_page(
-    db: Session, filters: FilteredListParams
-) -> AdminProjectListResponse:
-    """List every project (admin only), owners and content counts included.
-
-    Unlike ``list_projects_page``, reach here isn't bounded by
-    ``visible_projects_clause`` — the route gates this on
-    ``require_admin`` instead — and ``instance_visible`` is
-    reported raw, the stored value rather than the sharing-aware one a member
-    would see.
-    """
-    query: Select[tuple[Project, int, int, int, int]] = select(
-        Project,
-        _count_subquery(ProjectMember, ProjectMember.project_id).label("member_count"),
-        _count_subquery(Run, Run.project_id).label("run_count"),
-        _count_subquery(Report, Report.project_id).label("report_count"),
-        _count_subquery(AgentSession, AgentSession.project_id).label("session_count"),
-    )
-
-    query = apply_filter_to_query(
-        query,
-        filters.filter_q,
-        _build_project_field_map(),
-        text_fields=(Project.name,),
-    )
-
-    paged_query, total = apply_pagination(
-        query,
-        Project,
-        filters,
-        session=db,
-        allowed_sort_fields={"created_at", "updated_at", "name"},
-    )
-    rows = db.execute(paged_query).all()
-
-    owners_by_project = _project_owners(db, [project.id for project, *_ in rows])
-
-    data = [
-        AdminProjectResponse(
-            id=project.id,
-            name=project.name,
-            instance_visible=project.instance_visible,
-            owners=[
-                UserPublicResponse.model_validate(u)
-                for u in owners_by_project.get(project.id, [])
-            ],
-            member_count=members,
-            run_count=runs,
-            report_count=reports,
-            session_count=sessions,
-            created_at=project.created_at,
-            updated_at=project.updated_at,
-        )
-        for project, members, runs, reports, sessions in rows
-    ]
-
-    return AdminProjectListResponse(
-        data=data, meta=ListMeta.model_validate(list_meta(total, filters, len(rows)))
+        sessions=[ProjectSessionRef.model_validate(s) for s in sessions],
     )
 
 
@@ -382,27 +110,33 @@ def _next_untitled_project_name(db: Session, owner: User) -> str:
     return f"Untitled project {n}"
 
 
+class WorkflowPin(NamedTuple):
+    """The workflow a registered checkout is on, read off its git state."""
+
+    url: str | None
+    sha: str | None
+
+
 def create_project(
     db: Session,
-    *,
     owner: User,
     name: str | None,
-    description: str | None,
+    *,
+    description: str | None = None,
+    path: Path | None = None,
+    workflow: WorkflowPin | None = None,
 ) -> Project:
     """Create a project and its owner membership row in one commit.
 
     ``name=None`` assigns the next free "Untitled project N" and marks
     ``name_is_default`` so a later turn-stream step can rename it; any name
-    given (including by ``project_registry.register_project_dir``) leaves the
-    flag clear.
+    given leaves the flag clear.
 
-    Takes no ``path``, a registered project needs its workflow_url/sha set
-    atomically with the row, so ``project_registry.register_project_dir``
-    builds its own ``Project`` instead of calling this.
-
-    A provisioned project (``path`` unset) gets its app-owned `.pypsa-app/`
-    container the moment the row exists, before any workflow clone, so the
-    assistant's session artifacts work with no clone.
+    ``path`` registers an existing checkout, with ``workflow`` landing on the row
+    in the same commit, and the checkout is stamped with the project identity. A
+    provisioned project (no ``path``) gets its app-owned `.pypsa-app/` container
+    the moment the row exists, before any workflow clone, so the assistant's
+    session artifacts work with no clone.
     """
     name_is_default = name is None
     resolved_name = name if name is not None else _next_untitled_project_name(db, owner)
@@ -410,13 +144,18 @@ def create_project(
         name=resolved_name,
         description=description,
         name_is_default=name_is_default,
+        path=str(path) if path is not None else None,
+        workflow_url=workflow.url if workflow else None,
+        workflow_sha=workflow.sha if workflow else None,
     )
-    project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
+    ensure_owner(project, owner.id)
     db.add(project)
     db.commit()
     db.refresh(project)
-    if project.path is None:
+    if path is None:
         ensure_app_dir(project)
+    else:
+        write_project_identity(project)
     return project
 
 

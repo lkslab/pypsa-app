@@ -543,7 +543,7 @@ def test_an_unreadable_file_refuses_the_open(
         raise PermissionError
 
     monkeypatch.setattr(
-        "pypsa_app.backend.services.projects.open_file.shutil.copy2", refuse
+        "pypsa_app.backend.services.projects.local.shutil.copy2", refuse
     )
 
     res = TestClient(app).post("/projects/open-file", json={"path": str(unreadable)})

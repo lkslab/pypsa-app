@@ -16,7 +16,7 @@ from pypsa_app.backend.errors import ForbiddenError, NotFoundError
 from pypsa_app.backend.workdir.tree import resolve_workdir_file
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.models import Project
+    from pypsa_app.backend.models import Project, Run
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +57,7 @@ def fetch_config_snapshot(
     return response.text
 
 
-def run_config_snapshot(
+def capture_config_snapshot(
     project: Project,
     workflow_url: str,
     configfile: str | None,
@@ -76,3 +76,11 @@ def run_config_snapshot(
         except (NotFoundError, ForbiddenError, OSError):
             pass
     return fetch_config_snapshot(workflow_url, configfile, ref)
+
+
+def read_config_snapshot(run: Run) -> str:
+    """The config file snapshot captured when the run was created, or a 404."""
+    if run.config_snapshot is None:
+        msg = "No config snapshot for this run"
+        raise NotFoundError(msg)
+    return run.config_snapshot

@@ -47,13 +47,6 @@ class ChangedFile(NamedTuple):
     old_path: str | None
 
 
-def head_sha(project: Project) -> str | None:
-    """HEAD commit SHA of the clone, or None when there is no clone."""
-    if not has_workflow(project):
-        return None
-    return _git(project, "rev-parse", "HEAD").stdout.strip()
-
-
 def current_branch(project: Project) -> str | None:
     """The clone's current branch name, or None when detached or absent.
 
@@ -158,6 +151,14 @@ def origin_url(path: Path) -> str | None:
     if result.returncode != 0:
         return None
     return result.stdout.strip() or None
+
+
+def ls_files(path: Path, *args: str) -> list[str] | None:
+    """Entries of `git ls-files -z *args` at a path, or None when git fails."""
+    result = run_git(["ls-files", "-z", *args], cwd=path, check=False)
+    if result.returncode != 0:
+        return None
+    return [entry for entry in result.stdout.split("\0") if entry]
 
 
 def _default_branch(dest: Path, url: str) -> str:

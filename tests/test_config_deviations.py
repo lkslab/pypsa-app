@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.services.projects.config_deviations import compute_deviations
+from pypsa_app.backend.services.runs.config_deviations import compute_deviations
 
 
 def _by_path(deviations: list) -> dict:

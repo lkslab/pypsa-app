@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import database
@@ -20,7 +20,7 @@ from pypsa_app.backend.database import (
     new_session,
     try_advisory_xact_lock,
 )
-from pypsa_app.backend.models import Instance
+from pypsa_app.backend.models import Instance, ProjectMember, ProjectRole
 
 
 @pytest.fixture
@@ -49,6 +49,27 @@ async def test_database_probe_reports_the_error_text(
     assert DatabaseProbe.name == "database"
     assert check["status"] == "unhealthy"
     assert "connection refused" in check["detail"]
+
+
+@pytest.mark.usefixtures("_isolated_database")
+def test_sqlite_connections_enforce_foreign_keys() -> None:
+    with database.get_engine().connect() as conn:
+        assert conn.execute(text("PRAGMA foreign_keys")).scalar() == 1
+
+
+@pytest.mark.usefixtures("_isolated_database")
+def test_a_member_of_a_missing_project_is_rejected() -> None:
+    from pypsa_app.backend.models import Base
+
+    Base.metadata.create_all(database.get_engine())
+    with new_session() as db:
+        db.add(
+            ProjectMember(
+                project_id=uuid.uuid4(), user_id=uuid.uuid4(), role=ProjectRole.OWNER
+            )
+        )
+        with pytest.raises(IntegrityError):
+            db.commit()
 
 
 N = 6

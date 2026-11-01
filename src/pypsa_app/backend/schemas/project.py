@@ -182,6 +182,8 @@ class ProjectMemberResponse(BaseModel):
     role: ProjectRole
     created_at: datetime
 
+    model_config = ConfigDict(from_attributes=True)
+
 
 class ProjectMemberAdd(BaseModel):
     """Add an existing, already-known user to a project by id."""

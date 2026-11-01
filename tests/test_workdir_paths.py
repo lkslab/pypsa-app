@@ -12,7 +12,7 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.services.networks.reconcile import reconcile
-from pypsa_app.backend.services.projects.project import delete_project_cascade
+from pypsa_app.backend.services.projects.delete import delete_project
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.networks import upload_listing_rel
 from pypsa_app.backend.workdir.paths import (
@@ -20,7 +20,7 @@ from pypsa_app.backend.workdir.paths import (
     WorkflowNotReadyError,
     app_dir,
     create_session_dir,
-    delete_project_dir,
+    delete_project_files,
     ensure_app_dir,
     exclude_app_dir,
     project_dir,
@@ -275,22 +275,22 @@ async def test_cascade_delete_removes_the_workdir(nc_workdir_env) -> None:
     db.commit()
     workdir = project_dir(project)
 
-    await delete_project_cascade(db, editor_access(project, role=ProjectRole.OWNER))
+    await delete_project(db, editor_access(project, role=ProjectRole.OWNER))
 
     assert not workdir.exists()
 
 
-def test_delete_project_dir_leaves_a_registered_directory_in_place(
+def test_delete_project_files_leaves_a_registered_directory_in_place(
     registered_env,
 ) -> None:
     _db, _user, project = registered_env
     ensure_app_dir(project)
     put_file(project, "Snakefile")
 
-    delete_project_dir(project)
+    delete_project_files(Path(project.path), registered=True)
 
     assert (Path(project.path) / "Snakefile").exists()
-    assert (Path(project.path) / ".pypsa-app" / "project.json").exists()
+    assert not (Path(project.path) / ".pypsa-app").exists()
 
 
 async def test_cascade_delete_keeps_a_registered_directory(
@@ -306,11 +306,11 @@ async def test_cascade_delete_keeps_a_registered_directory(
     db.commit()
     owned = Path(project.path)
 
-    await delete_project_cascade(db, editor_access(project, role=ProjectRole.OWNER))
+    await delete_project(db, editor_access(project, role=ProjectRole.OWNER))
 
     assert owned.is_dir()  # noqa: ASYNC240 single cheap local-FS stat
     assert source.exists()
-    assert (owned / ".pypsa-app" / "project.json").exists()
+    assert not (owned / ".pypsa-app" / "project.json").exists()
     # A file inside the user's directory is never unlinked, only forgotten.
     assert promoted.exists()
 

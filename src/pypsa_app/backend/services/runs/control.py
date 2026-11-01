@@ -160,17 +160,18 @@ def _remove_row(db: Session, run: Run) -> None:
     db.commit()
 
 
-async def _delete_run(db: Session, run: Run) -> MessageResponse:
-    """Delete a run, settling it CANCELLED first if still active, then removing its
-    backend job and log directory.
-
-    Never touches the workdir.
-    """
+async def release_run(db: Session, run: Run) -> None:
+    """Settle a run CANCELLED if active, then remove its backend job and logs."""
     target = await run_in_threadpool(_settle_for_delete, db, run)
     run_id = run.id
 
     await _best_effort_backend_delete(run_id, target)
     await run_in_threadpool(delete_run_storage, run_id)
+
+
+async def _delete_run(db: Session, run: Run) -> MessageResponse:
+    """`release_run`, then remove the row."""
+    await release_run(db, run)
     await run_in_threadpool(_remove_row, db, run)
     return MessageResponse(message="Run removed")
 
@@ -196,5 +197,6 @@ __all__ = [
     "cancel_run",
     "cancel_session_run",
     "delete_run",
+    "release_run",
     "stop_job",
 ]

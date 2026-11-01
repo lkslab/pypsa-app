@@ -15,8 +15,13 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, AgentSession, Job, MessageStatus
-from pypsa_app.backend.services.agent.status import OPEN_STATUSES
+from pypsa_app.backend.models import (
+    OPEN_STATUSES,
+    AgentMessage,
+    AgentSession,
+    Job,
+    MessageStatus,
+)
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from tests.helpers.fakellm_server import make_fakellm_ready
 from tests.helpers.turn_api import (

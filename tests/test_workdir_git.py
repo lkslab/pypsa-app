@@ -13,20 +13,20 @@ import pytest
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import run_git
-from pypsa_app.backend.services.projects.git import (
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.git import (
     ChangedFile,
     anchor_ref,
     clone_repo,
     commit_tree_of,
     current_branch,
     diff_summary,
-    head_sha,
     head_sha_at,
+    ls_files,
     origin_url,
     show_file,
     snapshot_tree,
 )
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import app_dir, has_workflow, project_dir
 from runner.control import APP_DIR
 from tests.helpers.git import git
@@ -58,14 +58,15 @@ def test_clone_detection_and_head(project: tuple[Project, Path]) -> None:
     proj, wd = project
 
     assert has_workflow(proj) is True
-    assert head_sha(proj) == git("rev-parse", "HEAD", cwd=wd)
+    assert current_branch(proj) == "main"
+    assert head_sha_at(wd) == git("rev-parse", "HEAD", cwd=wd)
 
 
 def test_no_clone_project() -> None:
     proj = Project(id=uuid.uuid4(), name="p")
 
     assert has_workflow(proj) is False
-    assert head_sha(proj) is None
+    assert current_branch(proj) is None
 
 
 def test_snapshot_of_clean_clone_equals_head_tree(
@@ -242,7 +243,7 @@ def test_a_registered_project_reads_its_own_directory(
     registered = Project(id=uuid.uuid4(), name="r", path=str(wd))
 
     assert has_workflow(registered) is True
-    assert head_sha(registered) == git("rev-parse", "HEAD", cwd=wd)
+    assert current_branch(registered) == "main"
     assert project_dir(registered) == wd
 
 
@@ -444,3 +445,21 @@ def test_host_git_hardening_keeps_caller_config_entries(
     assert header.stdout.strip() == "Authorization: Basic abc"
     assert fsmonitor.stdout.strip() == "false"
     assert hooks_path.stdout.strip() == "/dev/null"
+
+
+def test_ls_files_lists_an_ignored_untracked_file_under_a_root(
+    project: tuple[Project, Path],
+) -> None:
+    _proj, wd = project
+    (wd / "resources").mkdir()
+    (wd / "resources" / "big.nc").write_text("x")
+
+    listed = ls_files(
+        wd, "--others", "--ignored", "--exclude-standard", "--", "resources"
+    )
+
+    assert listed == ["resources/big.nc"]
+
+
+def test_ls_files_is_none_outside_a_repository(tmp_path: Path) -> None:
+    assert ls_files(tmp_path) is None

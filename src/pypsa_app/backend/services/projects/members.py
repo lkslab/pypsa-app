@@ -67,13 +67,11 @@ def _owner_count(db: Session, project: Project) -> int:
     )
 
 
-def member_response(member: ProjectMember) -> ProjectMemberResponse:
-    """``member`` as the membership list shows it."""
-    return ProjectMemberResponse(
-        user=UserPublicResponse.model_validate(member.user),
-        role=member.role,
-        created_at=member.created_at,
-    )
+def ensure_owner(project: Project, user_id: UUID) -> None:
+    """Add ``user_id`` as owner unless already one, the caller commits."""
+    if any(member.user_id == user_id for member in project.members):
+        return
+    project.members.append(ProjectMember(user_id=user_id, role=ProjectRole.OWNER))
 
 
 def list_members(db: Session, project: Project) -> ProjectMemberListResponse:
@@ -84,7 +82,9 @@ def list_members(db: Session, project: Project) -> ProjectMemberListResponse:
         .where(ProjectMember.project_id == project.id)
     ).all()
     ordered = sorted(members, key=lambda m: (-ROLE_RANK[m.role], m.created_at))
-    return ProjectMemberListResponse(data=[member_response(m) for m in ordered])
+    return ProjectMemberListResponse(
+        data=[ProjectMemberResponse.model_validate(m) for m in ordered]
+    )
 
 
 def add_member(
@@ -118,7 +118,7 @@ def add_member(
         subject_id=str(user_id),
         role=role.value,
     )
-    return member_response(member)
+    return ProjectMemberResponse.model_validate(member)
 
 
 def change_role(
@@ -157,7 +157,7 @@ def change_role(
         role=role.value,
         old_role=old_role.value,
     )
-    return member_response(member)
+    return ProjectMemberResponse.model_validate(member)
 
 
 def remove_member(db: Session, access: Access, *, user_id: UUID) -> None:
@@ -221,6 +221,5 @@ __all__ = [
     "change_role",
     "list_members",
     "lookup_users",
-    "member_response",
     "remove_member",
 ]
