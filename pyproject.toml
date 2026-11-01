@@ -41,10 +41,10 @@ dependencies = [
     # Already installed transitively via datarecord; declared directly since
     # recordstats.views builds its SQL views on it, which needs
     # >=1.2.
-    "duckdb>=1.2,<2",
+    "duckdb>=1.2,<3",
     # datarecord collects non-DuckDB frames through narwhals' pyarrow backend
     # but does not declare pyarrow; only pypsa happens to pull it in today.
-    "pyarrow>=21,<26",
+    "pyarrow>=21,<27",
     # Already installed transitively via pypsa, declared directly since
     # services/map/geo.py imports it to parse branch WKT geometry.
     "shapely>=2.1,<3",
