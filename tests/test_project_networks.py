@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-import uuid
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -20,18 +19,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
 from pypsa_app.backend.api.routes.project_networks import router
-from pypsa_app.backend.errors import UnavailableError, UnprocessableError
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import (
     NetworkSourceVerdict,
     ProjectRole,
     Run,
     RunStatus,
     SourceOrigin,
-    TaskStatus,
     User,
     VerdictKind,
 )
-from pypsa_app.backend.services.networks import export, store
+from pypsa_app.backend.services.networks import export, reconcile, scan
+from pypsa_app.backend.services.networks.records import require_network
 from pypsa_app.backend.services.networks.verdicts import (
     db_clock,
     prune_verdicts,
@@ -39,7 +38,6 @@ from pypsa_app.backend.services.networks.verdicts import (
     set_verdict,
 )
 from pypsa_app.backend.services.projects.workdir import workdir_listing
-from pypsa_app.backend.tasks import conversions, short_tasks
 from pypsa_app.backend.workdir.networks import discard_orphan_record, scan_networks
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.record import (
@@ -57,6 +55,8 @@ from tests.helpers.networks import (
     corrupt_stamp,
     cutout_stub_nc,
     dtype_clash_network,
+    listing,
+    settled,
     sited_network,
 )
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
@@ -74,7 +74,7 @@ def wait_for(check, **kwargs):
     """``wait_for`` that runs the queued conversions before each check."""
 
     def drained():
-        drain_jobs()
+        drain_jobs(kinds=("reconcile", "task"))
         return check()
 
     return _wait_for(drained, **kwargs)
@@ -90,7 +90,7 @@ def env(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[FastAPI, Project, Path]:
     # Records here are written a moment before the sweep looks at them.
-    monkeypatch.setattr(store, "ORPHAN_GRACE_SECONDS", 0.0)
+    monkeypatch.setattr(scan, "ORPHAN_GRACE_SECONDS", 0.0)
     system = db.scalar(select(User).where(User.username == "system"))
     project = add_project(db, system)
     root = project_dir(project)
@@ -113,22 +113,6 @@ def write_nc(network: pypsa.Network, path: Path) -> Path:
     return path
 
 
-def listing(client: TestClient, project: Project) -> dict[str, dict]:
-    res = client.get(f"/projects/{project.id}/networks")
-    assert res.status_code == 200, res.text
-    return {e["path"]: e for e in res.json()["data"]}
-
-
-def settled(client: TestClient, project: Project, path: str, state: str) -> dict:
-    def check() -> dict | None:
-        entry = listing(client, project).get(path)
-        return entry if entry and entry["state"] == state else None
-
-    return wait_for(
-        check, timeout=60, interval=0.3, message=f"{path} never reached {state}"
-    )
-
-
 def bump_mtime(path: Path) -> None:
     stat = path.stat()
     os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
@@ -139,16 +123,16 @@ def test_dropped_in_file_converts_in_place(env) -> None:
     write_nc(tiny("study"), root / "results" / "study.nc")
     client = TestClient(app)
 
-    first = listing(client, project)
+    first = listing(client, project.id)
     assert first["results/study.nc"]["state"] == "converting"
 
-    entry = settled(client, project, "results/study.record", "ready")
+    entry = settled(client, project.id, "results/study.record", "ready")
     assert entry["name"] == "study"
     assert entry["origin"] == "converted"
     assert entry["source_path"] == "results/study.nc"
     assert entry["version"]
     assert (root / "results" / "study.record").is_dir()
-    assert "results/study.nc" not in listing(client, project)
+    assert "results/study.nc" not in listing(client, project.id)
 
 
 def test_a_rewritten_source_reconverts(env) -> None:
@@ -156,18 +140,36 @@ def test_a_rewritten_source_reconverts(env) -> None:
     source = root / "study.nc"
     write_nc(tiny(), source)
     client = TestClient(app)
-    before = settled(client, project, "study.record", "ready")
+    before = settled(client, project.id, "study.record", "ready")
 
     write_nc(tiny(buses=3), source)
     bump_mtime(source)
-    assert listing(client, project)["study.record"]["state"] == "converting"
+    assert listing(client, project.id)["study.record"]["state"] == "converting"
 
     def newer() -> dict | None:
-        entry = listing(client, project).get("study.record")
+        entry = listing(client, project.id).get("study.record")
         ok = entry and entry["state"] == "ready"
         return entry if ok and entry["version"] != before["version"] else None
 
     wait_for(newer, timeout=60, interval=0.3, message="record never followed source")
+
+
+def test_a_listing_that_finds_a_source_returns_it_converting_and_writes_nothing(
+    env, db
+) -> None:
+    app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    client = TestClient(app)
+
+    first = listing(client, project.id)
+
+    assert first["study.nc"]["state"] == "converting"
+    assert _verdict_count(db, project) == 0
+    assert not (root / "study.record").exists()
+
+    drain_jobs(kinds=("reconcile",))
+
+    assert listing(client, project.id)["study.record"]["state"] == "ready"
 
 
 def test_a_cutout_is_never_listed(env) -> None:
@@ -176,9 +178,10 @@ def test_a_cutout_is_never_listed(env) -> None:
     write_nc(tiny(), root / "net.nc")
     client = TestClient(app)
 
-    settled(client, project, "net.record", "ready")
+    settled(client, project.id, "net.record", "ready")
+    drain_jobs(kinds=("reconcile",))
 
-    assert all("europe" not in path for path in listing(client, project))
+    assert all("europe" not in path for path in listing(client, project.id))
 
 
 def test_a_failed_conversion_is_not_retried_until_the_file_changes(
@@ -186,26 +189,28 @@ def test_a_failed_conversion_is_not_retried_until_the_file_changes(
 ) -> None:
     app, project, root = env
     queued: list[str] = []
-    real = conversions.enqueue_task
+    real = reconcile.convert_to_record
 
-    def spy(db, **kwargs):
-        queued.append(kwargs["payload"]["source_path"])
-        return real(db, **kwargs)
+    def spy(source, *args, **kwargs):
+        queued.append(kwargs["source_path"])
+        return real(source, *args, **kwargs)
 
-    monkeypatch.setattr(conversions, "enqueue_task", spy)
+    monkeypatch.setattr(reconcile, "convert_to_record", spy)
     source = root / "bad.nc"
     write_nc(dtype_clash_network(), source)
     client = TestClient(app)
 
-    failed = settled(client, project, "bad.nc", "failed")
+    failed = settled(client, project.id, "bad.nc", "failed")
     assert "voltage" in failed["error"]
     settled_count = len(queued)
     for _ in range(3):
-        assert listing(client, project)["bad.nc"]["state"] == "failed"
+        assert listing(client, project.id)["bad.nc"]["state"] == "failed"
     assert len(queued) == settled_count
 
     bump_mtime(source)
-    assert listing(client, project)["bad.nc"]["state"] == "converting"
+    assert listing(client, project.id)["bad.nc"]["state"] == "converting"
+    assert len(queued) == settled_count
+    drain_jobs(kinds=("reconcile",))
     assert len(queued) == settled_count + 1
 
 
@@ -214,7 +219,7 @@ def test_conversion_excludes_records_from_git(env) -> None:
     write_nc(tiny(), root / "net.nc")
     client = TestClient(app)
 
-    settled(client, project, "net.record", "ready")
+    settled(client, project.id, "net.record", "ready")
 
     exclude = (root / ".git" / "info" / "exclude").read_text().splitlines()
     assert "*.record/" in exclude
@@ -227,9 +232,9 @@ def test_two_sources_for_one_record_list_one_as_failed(env) -> None:
     n.export_to_hdf5(root / "net.h5")
     client = TestClient(app)
 
-    settled(client, project, "net.record", "ready")
+    settled(client, project.id, "net.record", "ready")
 
-    conflict = listing(client, project)["net.h5"]
+    conflict = listing(client, project.id)["net.h5"]
     assert conflict["state"] == "failed"
     assert conflict["error"] == "another network file already converts to net.record"
 
@@ -238,7 +243,7 @@ def test_a_workflow_record_lists_as_ready_with_origin_workflow(env) -> None:
     app, project, _root = env
     add_record_network(project, "results/base.record", tiny("base"))
 
-    entry = listing(TestClient(app), project)["results/base.record"]
+    entry = listing(TestClient(app), project.id)["results/base.record"]
 
     assert entry["state"] == "ready"
     assert entry["origin"] == "workflow"
@@ -249,12 +254,12 @@ def test_a_deleted_record_converts_again(env) -> None:
     app, project, root = env
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
-    settled(client, project, "study.record", "ready")
+    settled(client, project.id, "study.record", "ready")
 
     shutil.rmtree(root / "study.record")
 
-    assert listing(client, project)["study.nc"]["state"] == "converting"
-    settled(client, project, "study.record", "ready")
+    assert listing(client, project.id)["study.nc"]["state"] == "converting"
+    settled(client, project.id, "study.record", "ready")
 
 
 def test_a_cutout_does_not_reserve_the_record_path(env) -> None:
@@ -264,21 +269,21 @@ def test_a_cutout_does_not_reserve_the_record_path(env) -> None:
     n.export_to_hdf5(root / "foo.h5")
     client = TestClient(app)
 
-    settled(client, project, "foo.record", "ready")
+    settled(client, project.id, "foo.record", "ready")
 
-    assert "foo.nc" not in listing(client, project)
+    assert "foo.nc" not in listing(client, project.id)
 
 
 def test_an_invalid_stamp_reconverts_instead_of_listing_as_workflow(env) -> None:
     app, project, root = env
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
-    before = settled(client, project, "study.record", "ready")
+    before = settled(client, project.id, "study.record", "ready")
 
     corrupt_stamp(root / "study.record", {"unexpected": True})
 
     def reconverted() -> dict | None:
-        entry = listing(client, project).get("study.record")
+        entry = listing(client, project.id).get("study.record")
         ok = entry and entry["state"] == "ready" and entry["origin"] == "converted"
         return entry if ok and entry["version"] != before["version"] else None
 
@@ -313,39 +318,6 @@ def test_losing_a_publish_race_keeps_the_winners_record(
     assert (dest / "winner").read_text() == "won"
 
 
-def test_a_conversion_that_dies_without_a_verdict_is_retried_then_fails(
-    env, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app, project, root = env
-
-    def boom(*_args, **_kwargs) -> None:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(short_tasks, "convert_project_source", boom)
-    monkeypatch.setattr(store, "CONVERSION_RETRY_DELAYS", (0.0, 0.0))
-    keys: list[str] = []
-    real = conversions.enqueue_task
-
-    def spy(db, **kwargs):
-        keys.append(kwargs["idempotency_key"])
-        return real(db, **kwargs)
-
-    monkeypatch.setattr(conversions, "enqueue_task", spy)
-    write_nc(tiny(), root / "study.nc")
-    client = TestClient(app)
-
-    def final() -> dict | None:
-        entry = listing(client, project).get("study.nc")
-        return entry if entry and entry["state"] == "failed" else None
-
-    failed = wait_for(final, timeout=120, interval=0.3, message="never failed")
-    assert failed["error"] == "conversion did not complete"
-    assert len(set(keys)) == store.MAX_CONVERSION_ATTEMPTS
-    settled_count = len(keys)
-    assert listing(client, project)["study.nc"]["state"] == "failed"
-    assert len(keys) == settled_count
-
-
 def _stat_of(root: Path, rel: str) -> tuple[int, int]:
     stat = (root / rel).stat()
     return stat.st_size, stat.st_mtime_ns
@@ -354,7 +326,7 @@ def _stat_of(root: Path, rel: str) -> tuple[int, int]:
 def _convert_raising(
     monkeypatch: pytest.MonkeyPatch, exc: Exception | None, clock: list[float]
 ) -> None:
-    real = store.convert_to_record
+    real = reconcile.convert_to_record
     calls = {"n": 0}
 
     def convert(*args, **kwargs):
@@ -363,7 +335,7 @@ def _convert_raising(
             raise exc
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(store, "convert_to_record", convert)
+    monkeypatch.setattr(reconcile, "convert_to_record", convert)
 
 
 def test_a_disk_full_write_is_retried_after_the_delay_and_succeeds(
@@ -373,23 +345,23 @@ def test_a_disk_full_write_is_retried_after_the_delay_and_succeeds(
     write_nc(tiny(), root / "study.nc")
     _convert_raising(monkeypatch, OSError(28, "No space left on device"), [1.0])
 
-    store.convert_project_source(project, "study.nc")
+    reconcile.reconcile(project, quiet=True)
 
     verdict = read_verdicts(db, project)["study.nc"]
     assert verdict.transient
     assert verdict.attempts == 1
     assert verdict.retry_at is not None
     assert verdict.retry_at > db_clock(db)
-    early = store.scan_project_networks(db, project, live=False)
+    early = scan.scan(db, project, live=False)
     assert [e.state for e in early.entries] == ["converting"]
-    assert early.to_queue == []
+    assert early.due_sources == []
 
     age_verdict(db, project, "study.nc")
-    due = store.scan_project_networks(db, project, live=False)
+    due = scan.scan(db, project, live=False)
     assert [e.state for e in due.entries] == ["converting"]
-    assert [s.path for s in due.to_queue] == ["study.nc"]
+    assert [s.path for s in due.due_sources] == ["study.nc"]
 
-    store.convert_project_source(project, "study.nc")
+    reconcile.reconcile(project, quiet=True)
     assert "study.nc" not in read_verdicts(db, project)
     assert (root / "study.record").is_dir()
 
@@ -402,113 +374,34 @@ def test_the_third_transient_failure_sticks_as_failed(
     _convert_raising(monkeypatch, OSError("disk full"), [-1.0])
 
     for expected in (1, 2):
-        store.convert_project_source(project, "study.nc")
+        reconcile.reconcile(project, quiet=True)
         verdict = read_verdicts(db, project)["study.nc"]
         assert (verdict.transient, verdict.attempts) == (True, expected)
-    store.convert_project_source(project, "study.nc")
+        age_verdict(db, project, "study.nc")
+    reconcile.reconcile(project, quiet=True)
 
     verdict = read_verdicts(db, project)["study.nc"]
     assert not verdict.transient
-    assert verdict.attempts == store.MAX_CONVERSION_ATTEMPTS
+    assert verdict.attempts == reconcile.MAX_CONVERSION_ATTEMPTS
     assert verdict.retry_at is None
     assert verdict.detail == "the network file could not be read"
-    listed = store.scan_project_networks(db, project, live=False)
+    listed = scan.scan(db, project, live=False)
     assert [e.state for e in listed.entries] == ["failed"]
-    assert listed.to_queue == []
+    assert listed.due_sources == []
 
 
 def test_a_source_load_failure_is_permanent_and_waits_for_the_file(env, db) -> None:
     _app, project, root = env
     write_nc(dtype_clash_network(), root / "bad.nc")
 
-    store.convert_project_source(project, "bad.nc")
+    reconcile.reconcile(project, quiet=True)
 
     verdict = read_verdicts(db, project)["bad.nc"]
     assert not verdict.transient
     assert verdict.retry_at is None
-    listed = store.scan_project_networks(db, project, live=False)
+    listed = scan.scan(db, project, live=False)
     assert [e.state for e in listed.entries] == ["failed"]
-    assert listed.to_queue == []
-
-
-def test_an_interrupted_conversion_is_retried(
-    env, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _app, project, root = env
-    write_nc(tiny(), root / "study.nc")
-    source = store.scan_project_networks(db, project, live=False).to_queue[0]
-
-    store.mark_interrupted(project, source)
-
-    verdict = read_verdicts(db, project)["study.nc"]
-    assert verdict.transient
-    assert verdict.detail == f"{store.INTERRUPTED_DETAIL}; it will be retried"
-    assert verdict.retry_at is not None
-    age_verdict(db, project, "study.nc")
-    due = store.scan_project_networks(db, project, live=False)
-    assert [s.path for s in due.to_queue] == ["study.nc"]
-
-
-def test_the_queue_key_changes_per_attempt(
-    env, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import asyncio
-
-    _app, project, root = env
-    write_nc(tiny(), root / "study.nc")
-    source = store.scan_project_networks(db, project, live=False).to_queue[0]
-    keys: list[str] = []
-
-    def fake(_project, _source, key):
-        keys.append(key)
-        return uuid.uuid4(), TaskStatus.QUEUED
-
-    monkeypatch.setattr(conversions, "_enqueue_convert", fake)
-    asyncio.run(conversions._queue(project, [source]))
-    set_verdict(
-        db,
-        project,
-        "study.nc",
-        NetworkSourceVerdict(
-            size=source.size,
-            mtime_ns=source.mtime_ns,
-            kind=VerdictKind.FAILED,
-            transient=True,
-            attempts=1,
-        ),
-    )
-    asyncio.run(conversions._queue(project, [source]))
-
-    assert keys[0] != keys[1]
-
-
-def test_the_queue_key_of_a_long_path_fits_the_column(
-    env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import asyncio
-
-    from pypsa_app.backend.workdir.networks import ScannedSource
-
-    _app, project, _root = env
-    source = ScannedSource(
-        path="d/" * 200 + "study.nc",
-        size=1,
-        mtime_ns=2**62,
-        record="d/" * 200 + "study.record",
-    )
-    keys: list[str] = []
-    statuses = iter([TaskStatus.SUCCEEDED, TaskStatus.SUCCEEDED, TaskStatus.QUEUED])
-
-    def fake(_project, _source, key):
-        keys.append(key)
-        return uuid.uuid4(), next(statuses)
-
-    monkeypatch.setattr(conversions, "_enqueue_convert", fake)
-    asyncio.run(conversions._queue(project, [source]))
-
-    assert len(keys) == 3
-    assert len(set(keys)) == 3
-    assert all(k.startswith("network-convert:") and len(k) <= 255 for k in keys)
+    assert listed.due_sources == []
 
 
 def test_losing_the_aside_step_of_a_publish_race_keeps_the_winners_record(
@@ -549,7 +442,7 @@ def test_an_invalid_stamp_keeps_its_parsed_fields_and_lists_with_a_name(
     app, project, root = env
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
-    settled(client, project, "study.record", "ready")
+    settled(client, project.id, "study.record", "ready")
     (root / "study.nc").unlink()
     write_nc(tiny(), root / "kept.nc")
 
@@ -558,7 +451,7 @@ def test_an_invalid_stamp_keeps_its_parsed_fields_and_lists_with_a_name(
         {"origin": "upload", "source_size": "bad", "source_path": "kept.nc"},
     )
 
-    entry = listing(client, project)["study.record"]
+    entry = listing(client, project.id)["study.record"]
     assert entry["name"] == "study"
     assert entry["origin"] == "upload"
 
@@ -618,7 +511,7 @@ def test_detail_carries_the_conversions_rename_note(env) -> None:
     app, project, root = env
     clashing_network_file(root / "clash.nc")
     client = TestClient(app)
-    settled(client, project, "clash.record", "ready")
+    settled(client, project.id, "clash.record", "ready")
 
     res = client.get(url(project, "detail"), params={"path": "clash.record"})
 
@@ -681,7 +574,7 @@ def test_deleting_an_uploaded_record_removes_it(env) -> None:
 
     assert res.status_code == 200, res.text
     assert not (root / rel).exists()
-    assert rel not in listing(client, project)
+    assert rel not in listing(client, project.id)
 
 
 def test_deleting_an_upload_removes_its_source_too(env) -> None:
@@ -700,14 +593,14 @@ def test_touching_an_uploaded_source_reconverts_it_and_keeps_it_deletable(env) -
     app, project, root = env
     rel = add_upload(project, "networks/up.record", tiny("up"))
     client = TestClient(app)
-    before = settled(client, project, rel, "ready")
+    before = settled(client, project.id, rel, "ready")
     assert before["origin"] == "upload"
 
     bump_mtime(root / "networks" / "up.nc")
-    assert listing(client, project)[rel]["state"] == "converting"
+    assert listing(client, project.id)[rel]["state"] == "converting"
 
     def newer() -> dict | None:
-        entry = listing(client, project).get(rel)
+        entry = listing(client, project.id).get(rel)
         ok = entry and entry["state"] == "ready"
         return entry if ok and entry["version"] != before["version"] else None
 
@@ -723,7 +616,7 @@ def test_a_stamp_of_an_older_format_reconverts(env) -> None:
     app, project, root = env
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
-    before = settled(client, project, "study.record", "ready")
+    before = settled(client, project.id, "study.record", "ready")
 
     current = read_stamp(root / "study.record")
     assert current is not None
@@ -732,7 +625,7 @@ def test_a_stamp_of_an_older_format_reconverts(env) -> None:
     )
 
     def reconverted() -> dict | None:
-        entry = listing(client, project).get("study.record")
+        entry = listing(client, project.id).get("study.record")
         ok = entry and entry["state"] == "ready"
         return entry if ok and entry["version"] != before["version"] else None
 
@@ -752,7 +645,7 @@ def test_a_placed_upload_source_is_invisible_until_published(env) -> None:
     assert placed.is_file()
     assert scan_networks(project).sources == []
     # Only the staged file's own "converting" entry shows, not the placed copy.
-    entries = listing(client, project)
+    entries = listing(client, project.id)
     assert {path: e["state"] for path, e in entries.items()} == {
         "networks/up.nc": "converting"
     }
@@ -768,13 +661,13 @@ def test_a_non_dict_stamp_with_an_existing_source_is_not_swept(env) -> None:
     app, project, root = env
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
-    settled(client, project, "study.record", "ready")
+    settled(client, project.id, "study.record", "ready")
     corrupt_stamp(root / "study.record", ["not", "a", "stamp"])
 
-    listing(client, project)
+    listing(client, project.id)
 
     assert (root / "study.record").is_dir()
-    settled(client, project, "study.record", "ready")
+    settled(client, project.id, "study.record", "ready")
     stamp = read_stamp(root / "study.record")
     assert stamp is not None
     assert stamp.format == RECORD_FORMAT
@@ -785,7 +678,7 @@ def test_deleting_a_converted_source_drops_its_record_and_verdict(env, db) -> No
     app, project, root = env
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
-    settled(client, project, "study.record", "ready")
+    settled(client, project.id, "study.record", "ready")
     (root / "bad.nc").write_bytes(b"not a network")
     set_verdict(
         db,
@@ -796,7 +689,8 @@ def test_deleting_a_converted_source_drops_its_record_and_verdict(env, db) -> No
     (root / "bad.nc").unlink()
     (root / "study.nc").unlink()
 
-    assert "study.record" not in listing(client, project)
+    assert "study.record" not in listing(client, project.id)
+    drain_jobs(kinds=("reconcile",))
 
     assert not (root / "study.record").exists()
     assert read_verdicts(db, project) == {}
@@ -807,8 +701,8 @@ def test_a_workflow_record_survives_the_orphan_cleanup(env) -> None:
     add_record_network(project, "results/base.record", tiny("base"))
     client = TestClient(app)
 
-    assert "results/base.record" in listing(client, project)
-    assert "results/base.record" in listing(client, project)
+    assert "results/base.record" in listing(client, project.id)
+    assert "results/base.record" in listing(client, project.id)
 
     assert (root / "results" / "base.record").is_dir()
 
@@ -817,16 +711,18 @@ def test_orphan_cleanup_drops_nothing_while_a_run_is_live(env, db: Session) -> N
     app, project, root = env
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
-    settled(client, project, "study.record", "ready")
+    settled(client, project.id, "study.record", "ready")
     (root / "study.nc").unlink()
     add_live_run(db, project, RunStatus.RUNNING)
 
-    assert "study.record" not in listing(client, project)
+    assert "study.record" not in listing(client, project.id)
+    drain_jobs(kinds=("reconcile",))
     assert (root / "study.record").is_dir()
 
     db.execute(delete(Run))
     db.commit()
-    assert "study.record" not in listing(client, project)
+    assert "study.record" not in listing(client, project.id)
+    drain_jobs(kinds=("reconcile",))
     assert not (root / "study.record").exists()
 
 
@@ -834,7 +730,7 @@ def test_deleting_a_converted_record_is_409(env) -> None:
     app, project, root = env
     write_nc(tiny("study"), root / "study.nc")
     client = TestClient(app)
-    settled(client, project, "study.record", "ready")
+    settled(client, project.id, "study.record", "ready")
 
     res = client.delete(url(project), params={"path": "study.record"})
 
@@ -884,11 +780,12 @@ def test_a_transient_failure_keeps_an_upload_an_upload_across_the_retry(
     bump_mtime(root / source_rel)
     _convert_raising(monkeypatch, OSError(28, "No space left on device"), [1.0])
 
-    store.convert_project_source(project, source_rel)
+    reconcile.reconcile(project, quiet=True)
 
     assert not (root / "networks" / "up.record").exists()
     assert read_verdicts(db, project)[source_rel].origin is SourceOrigin.UPLOAD
-    store.convert_project_source(project, source_rel)
+    age_verdict(db, project, source_rel)
+    reconcile.reconcile(project, quiet=True)
     stamp = read_stamp(root / "networks" / "up.record")
     assert stamp is not None
     assert stamp.origin == "upload"
@@ -901,10 +798,11 @@ def test_the_retry_note_shows_only_while_a_failure_is_transient(
     write_nc(tiny(), root / "study.nc")
     _convert_raising(monkeypatch, OSError("disk full"), [-1.0])
 
-    store.convert_project_source(project, "study.nc")
+    reconcile.reconcile(project, quiet=True)
     assert read_verdicts(db, project)["study.nc"].detail.endswith("will be retried")
-    for _ in range(store.MAX_CONVERSION_ATTEMPTS - 1):
-        store.convert_project_source(project, "study.nc")
+    for _ in range(reconcile.MAX_CONVERSION_ATTEMPTS - 1):
+        age_verdict(db, project, "study.nc")
+        reconcile.reconcile(project, quiet=True)
 
     assert "retried" not in read_verdicts(db, project)["study.nc"].detail
 
@@ -913,16 +811,14 @@ def test_a_fresh_record_is_not_swept_as_an_orphan(
     env, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _app, project, root = env
-    monkeypatch.setattr(store, "ORPHAN_GRACE_SECONDS", 60.0)
+    monkeypatch.setattr(scan, "ORPHAN_GRACE_SECONDS", 60.0)
     source_rel = _upload_record(project, root)
     (root / source_rel).unlink()
 
-    assert store.scan_project_networks(db, project, live=False).orphans == []
+    assert scan.scan(db, project, live=False).orphans == []
 
-    monkeypatch.setattr(store, "ORPHAN_GRACE_SECONDS", 0.0)
-    assert store.scan_project_networks(db, project, live=False).orphans == [
-        "networks/up.record"
-    ]
+    monkeypatch.setattr(scan, "ORPHAN_GRACE_SECONDS", 0.0)
+    assert scan.scan(db, project, live=False).orphans == ["networks/up.record"]
 
 
 def test_discarding_an_orphan_keeps_a_record_whose_source_reappeared(env) -> None:
@@ -1058,9 +954,9 @@ def test_a_record_is_current_right_after_an_upload_publishes(env, db) -> None:
     _app, project, root = env
     _upload_record(project, root)
 
-    listed = store.scan_project_networks(db, project, live=False)
+    listed = scan.scan(db, project, live=False)
 
-    assert listed.to_queue == []
+    assert listed.due_sources == []
     assert [e.state for e in listed.entries] == ["ready"]
 
 
@@ -1080,7 +976,9 @@ def test_export_response_leaves_no_temp_file_when_the_write_fails(
     monkeypatch.setattr(pypsa.Network, "export_to_netcdf", boom)
 
     with pytest.raises(RuntimeError, match="disk full"):
-        export.export_response(project, "results/grid.record")
+        export.export_response(
+            require_network(project, "results/grid.record"), "results/grid.record"
+        )
 
     assert not list(scratch.iterdir())
 
@@ -1101,7 +999,9 @@ def test_export_response_leaves_no_temp_file_when_the_response_fails(
     monkeypatch.setattr(export, "FileResponse", boom)
 
     with pytest.raises(RuntimeError, match="no response"):
-        export.export_response(project, "results/grid.record")
+        export.export_response(
+            require_network(project, "results/grid.record"), "results/grid.record"
+        )
 
     assert not list(scratch.iterdir())
 
@@ -1126,10 +1026,10 @@ def test_a_failed_conversions_attempts_and_retry_survive_a_second_listing(
     _app, project, root = env
     write_nc(tiny(), root / "study.nc")
     _convert_raising(monkeypatch, OSError("disk full"), [1.0])
-    store.convert_project_source(project, "study.nc")
+    reconcile.reconcile(project, quiet=True)
     before = read_verdicts(db, project)["study.nc"]
 
-    store.scan_project_networks(db, project, live=False)
+    scan.scan(db, project, live=False)
 
     after = read_verdicts(db, project)["study.nc"]
     assert (after.attempts, after.retry_at) == (before.attempts, before.retry_at)
@@ -1140,33 +1040,17 @@ def test_a_failed_conversions_attempts_and_retry_survive_a_second_listing(
 def test_a_changed_stat_is_judged_again(env, db) -> None:
     _app, project, root = env
     cutout_stub_nc(root / "cutout.nc")
-    store.scan_project_networks(db, project, live=False)
+    reconcile.reconcile(project)
     old = read_verdicts(db, project)["cutout.nc"]
     assert old.kind is VerdictKind.NOT_NETWORK
 
     bump_mtime(root / "cutout.nc")
-    store.scan_project_networks(db, project, live=False)
+    reconcile.reconcile(project)
 
     new = read_verdicts(db, project)["cutout.nc"]
     assert new.kind is VerdictKind.NOT_NETWORK
     assert new.mtime_ns != old.mtime_ns
     assert _verdict_count(db, project) == 1
-
-
-def test_the_listing_and_the_convert_task_share_one_verdict_row(
-    env, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app, project, root = env
-    _convert_raising(monkeypatch, UnprocessableError("unreadable"), [1.0])
-    cutout_stub_nc(root / "cutout.nc")
-    client = TestClient(app)
-    listing(client, project)
-    assert _verdict_count(db, project) == 1
-
-    short_tasks._convert({"project_id": str(project.id), "source_path": "cutout.nc"})
-
-    assert _verdict_count(db, project) == 1
-    assert read_verdicts(db, project)["cutout.nc"].kind is VerdictKind.FAILED
 
 
 def test_pruning_keeps_only_the_named_sources(engine_db: Session) -> None:

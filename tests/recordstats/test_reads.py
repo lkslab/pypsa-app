@@ -24,6 +24,7 @@ from recordstats.errors import (
     FlatRecordRequired,
     RecordReadError,
 )
+from recordstats.reader import sliced
 from recordstats.time import Window
 from tests.recordstats.fixtures import multi_period_cost_network
 from tests.recordstats.networks import (
@@ -685,6 +686,40 @@ def test_relation_pages_with_duckdb_limit(reader_of: Any) -> None:
     assert page.shape[0] == 2
     with pytest.raises(ComponentNotFoundError):
         reader.relation("NoSuchType")
+
+
+def _bus_names() -> list[str]:
+    return ["b1", "b2", "b3", "b4"]
+
+
+def test_sliced_returns_the_offset_limit_window(reader_of: Any) -> None:
+    n = _network()
+    for name in _bus_names():
+        n.add("Bus", name)
+    relation = reader_of(n).relation("Bus")
+
+    page = sliced(relation, offset=1, limit=2).collect()
+
+    assert list(page["name"]) == ["b2", "b3"]
+
+
+def test_sliced_past_the_end_is_empty(reader_of: Any) -> None:
+    n = _network()
+    for name in _bus_names():
+        n.add("Bus", name)
+    relation = reader_of(n).relation("Bus")
+
+    assert sliced(relation, offset=10, limit=2).collect().shape[0] == 0
+
+
+def test_sliced_stays_lazy_with_the_same_columns(reader_of: Any) -> None:
+    n = _network()
+    n.add("Bus", "b1")
+    relation = reader_of(n).relation("Bus")
+
+    window = sliced(relation, offset=0, limit=1)
+
+    assert window.collect_schema().names() == relation.collect_schema().names()
 
 
 # --- flatness ---------------------------------------------------------------

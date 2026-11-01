@@ -17,12 +17,6 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
-// Pass the queue call straight through: the POST stays observable without the
-// dialog waiting on a poll loop that has no backend to poll.
-vi.mock("@/lib/api/tasks", () => ({
-  runTask: vi.fn(async (queue: () => Promise<unknown>) => queue()),
-}))
-
 let http: FetchStub
 
 beforeEach(() => {

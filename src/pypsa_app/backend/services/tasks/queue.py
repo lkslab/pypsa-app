@@ -1,7 +1,7 @@
 """Short tasks as rows: queueing, ownership, status mapping, listing, cancel.
 
 A task is a ``tasks`` row plus an open ``jobs`` row inserted in one commit, and
-``tasks/task_job.execute_task`` writes the terminal status. The public task id is the
+``worker/jobs/task.execute_task`` writes the terminal status. The public task id is the
 row's UUID.
 """
 
@@ -274,20 +274,3 @@ def latest_task(db: Session, *, kind: TaskKind, project_id: uuid.UUID) -> Task |
         .order_by(Task.created_at.desc())
         .limit(1)
     )
-
-
-def upload_tasks(db: Session, project_id: uuid.UUID) -> dict[str, TaskStatus]:
-    """The status of each upload task of the project, keyed by its upload id.
-
-    A staged upload converts under an `upload` or `upload_url` task whose payload
-    names it; the newest task of an id wins.
-    """
-    rows = db.execute(
-        select(Task.payload, Task.status)
-        .where(
-            Task.project_id == project_id,
-            Task.kind.in_(["upload", "upload_url"]),
-        )
-        .order_by(Task.created_at)
-    ).all()
-    return {str(payload["upload_id"]): status for payload, status in rows}

@@ -17,7 +17,9 @@ worker, which resumes at ``monitor`` from the app-side console offset.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import signal
 import time
 import uuid  # noqa: TC003 RunSpec is a dataclass, its hints resolve at runtime
 from contextlib import contextmanager
@@ -30,8 +32,9 @@ from sqlalchemy import select
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError, NotFoundError, UnavailableError
+from pypsa_app.backend.jobs import RUN_ATTEMPTS_CAP
 from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
-from pypsa_app.backend.services.networks.store import convert_due
+from pypsa_app.backend.services.networks.reconcile import reconcile
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import (
@@ -48,13 +51,15 @@ from pypsa_app.backend.services.runs.status import (
     REASON_PREPARATION_FAILED,
     REASON_PROCESS_DIED,
     REASON_SUBMIT_FAILED,
+    REASON_WORKER_LOST,
     TERMINAL_STATUSES,
     apply_backend_status,
     transition,
 )
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks.scope import job_scope
 from pypsa_app.backend.workdir.paths import exclude_app_dir, is_checkout, project_dir
+from pypsa_app.worker.jobs.attempts import open_attempts
+from pypsa_app.worker.scope import job_scope
 from runner.events import SCHEMA_VERSION, parse_events
 from runner.models import JobCreate
 
@@ -631,7 +636,7 @@ def _convert_outputs(spec: RunSpec) -> None:
                 return
             project = run.project
             db.expunge_all()
-        convert_due(project, run=run)
+        reconcile(project, run=run)
     except Exception:
         logger.warning(
             "Converting networks for run %s failed",
@@ -815,6 +820,41 @@ async def execute_run(run_id: uuid.UUID, *, adoption: bool) -> RunStatus | None:
                 raise converted from cancelled
 
 
+async def _execute(run_id: uuid.UUID, *, adoption: bool) -> None:
+    task = asyncio.current_task()
+    assert task is not None  # noqa: S101 running inside asyncio.run
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, request_stop, task)
+    await execute_run(run_id, adoption=adoption)
+
+
+def entry(run_id: uuid.UUID) -> int:
+    """The `run` child: close a settled run, give up past the cap, else run it."""
+    with new_session() as db:
+        run = db.get(Run, run_id)
+        status = None if run is None else run.status
+        if status is None or status in TERMINAL_STATUSES:
+            jobs.mark_done(db, "run", run_id)
+            db.commit()
+            return 0
+    attempts = open_attempts("run", run_id)
+    if attempts > RUN_ATTEMPTS_CAP:
+        logger.warning("Run gave up after %d attempts", attempts)
+        with stop_deferred():
+            with new_session() as db:
+                won = transition(
+                    db, run_id, RunStatus.CRASHED, reason=REASON_WORKER_LOST
+                )
+                jobs.mark_done(db, "run", run_id)
+                db.commit()
+                pending = won.callback if won else None
+            send_pending(pending)
+        return 0
+    # A FAILED or CRASHED row is settled, which is this job's outcome.
+    with contextlib.suppress(WorkflowFailedError):
+        asyncio.run(_execute(run_id, adoption=status is RunStatus.RUNNING))
+    return 0
+
+
 __all__ = [
     "BUSY_POLL_SECONDS",
     "LAUNCH_ATTEMPTS",
@@ -828,6 +868,7 @@ __all__ = [
     "WorkerStopping",
     "WorkflowFailedError",
     "deliver_stop",
+    "entry",
     "execute_run",
     "finalize",
     "launch",

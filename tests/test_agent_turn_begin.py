@@ -25,6 +25,7 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import project_dir
 from tests.helpers.agent import seed_turn
 from tests.helpers.agent_llm import seed_agent_models
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_member, add_project, add_user
 
 
@@ -156,10 +157,10 @@ def test_an_input_that_cannot_be_built_is_refused(engine_db: Session) -> None:
     assert _job_done(engine_db, message)
 
 
-def test_a_turn_over_an_unjudged_non_network_file_begins_and_records_the_verdict(
+def test_a_turn_over_an_unjudged_non_network_file_begins_and_queues_the_verdict(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The scan's verdict write must not wait on the claim's write lock."""
+    """The listing's reconcile enqueue must not wait on the claim's write lock."""
     if engine_db.get_bind().dialect.name == "sqlite":
         # A deadlock fails in half a second, not after the 30 s default.
         event.listen(
@@ -179,5 +180,7 @@ def test_a_turn_over_an_unjudged_non_network_file_begins_and_records_the_verdict
     turn = begin_turn(message.id)
 
     assert isinstance(turn, TurnInput)
+    assert jobs.open_job(engine_db, "reconcile", project.id) is not None
+    assert drain_jobs(kinds=("reconcile",)) == 1
     verdicts = read_verdicts(engine_db, project)
     assert verdicts["notes.nc"].kind == "not_network"

@@ -47,8 +47,10 @@ from pypsa_app.backend.services.agent import outcomes as outcomes_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent import session as session_module
 from pypsa_app.backend.services.agent.monitors import clear_monitor
+from pypsa_app.backend.services.networks import scan as scan_module
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.record import apply_events
+from pypsa_app.backend.workdir.paths import project_dir
 from runner.events import parse_events
 from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandler,
@@ -710,6 +712,40 @@ def test_run_outcome_text_includes_networks_bundle_and_log_tail(
     assert f':network{{id="{net}"}} (base)' in text
     assert "Bundle verdict: pass" in text
     assert "boom: it failed" in text
+
+
+def test_run_outcome_text_does_not_enqueue_or_commit_reconcile_work(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED, exit_code=0)
+    add_network(project=project, run=run, name="base")
+    # A source no verdict covers is due, which the listing used to enqueue.
+    source = project_dir(project) / "networks" / "new.nc"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_bytes(b"x")
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.outcome = {"status": "COMPLETED", "exit_code": 0, "status_reason": None}
+    db.commit()
+
+    def boom(*args: object, **kwargs: object) -> bool:
+        raise AssertionError("the claim's transaction must not enqueue or commit")
+
+    monkeypatch.setattr(scan_module, "enqueue_reconcile", boom)
+
+    text = outcomes_module.outcome_text(db, monitor)
+
+    assert "Networks from this run:" in text
 
 
 @pytest.mark.parametrize(

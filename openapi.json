@@ -10135,7 +10135,7 @@
   },
   "/api/v1/projects/open-file": {
    "post": {
-    "description": "Open one network file from disk as a new project holding it, converted\ninto its `networks/` folder. Synchronous, and the file is never written to.",
+    "description": "Open one network file from disk as a new project holding a copy of it.",
     "operationId": "open_project_file_api_v1_projects_open_file_post",
     "requestBody": {
      "content": {
@@ -10177,7 +10177,7 @@
   },
   "/api/v1/projects/register": {
    "post": {
-    "description": "Adopt a local directory as a project. Synchronous, the directory must\nalready be a checkout. The caller ends up an owner, so the response's\naccess can be a plain OWNER role. The directory's network files are\nconverted in the background once the response is sent.",
+    "description": "Adopt a local directory that is already a checkout as a project.",
     "operationId": "register_project_api_v1_projects_register_post",
     "requestBody": {
      "content": {
@@ -10804,17 +10804,6 @@
       }
      },
      {
-      "description": "The network record's path inside the project's workdir",
-      "in": "query",
-      "name": "path",
-      "required": true,
-      "schema": {
-       "description": "The network record's path inside the project's workdir",
-       "title": "Path",
-       "type": "string"
-      }
-     },
-     {
       "in": "query",
       "name": "search",
       "required": false,
@@ -10844,6 +10833,17 @@
         }
        ],
        "title": "Name Eq"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
       }
      },
      {
@@ -11064,17 +11064,6 @@
       }
      },
      {
-      "description": "The network record's path inside the project's workdir",
-      "in": "query",
-      "name": "path",
-      "required": true,
-      "schema": {
-       "description": "The network record's path inside the project's workdir",
-       "title": "Path",
-       "type": "string"
-      }
-     },
-     {
       "in": "query",
       "name": "carrier",
       "required": false,
@@ -11088,6 +11077,17 @@
         }
        ],
        "title": "Carrier"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
       }
      }
     ],
@@ -11194,17 +11194,6 @@
       }
      },
      {
-      "description": "The network record's path inside the project's workdir",
-      "in": "query",
-      "name": "path",
-      "required": true,
-      "schema": {
-       "description": "The network record's path inside the project's workdir",
-       "title": "Path",
-       "type": "string"
-      }
-     },
-     {
       "in": "query",
       "name": "carrier",
       "required": false,
@@ -11218,6 +11207,17 @@
         }
        ],
        "title": "Carrier"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
       }
      }
     ],
@@ -11263,17 +11263,6 @@
        "description": "Project UUID",
        "format": "uuid",
        "title": "Project Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "The network record's path inside the project's workdir",
-      "in": "query",
-      "name": "path",
-      "required": true,
-      "schema": {
-       "description": "The network record's path inside the project's workdir",
-       "title": "Path",
        "type": "string"
       }
      },
@@ -11371,6 +11360,17 @@
        ],
        "title": "End"
       }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
      }
     ],
     "responses": {
@@ -11403,7 +11403,7 @@
   },
   "/api/v1/projects/{project_id}/networks/upload": {
    "post": {
-    "description": "Accept a network file (`.nc`, `.h5`, `.xlsx`) and convert it into a record\nin the project's `networks/` folder in the background.",
+    "description": "Accept a network file (`.nc`, `.h5`, `.xlsx`) and stage it for conversion.",
     "operationId": "upload_network_api_v1_projects__project_id__networks_upload_post",
     "parameters": [
      {
@@ -11434,7 +11434,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
+         "$ref": "#/components/schemas/NetworkEntry"
         }
        }
       },
@@ -11459,7 +11459,7 @@
   },
   "/api/v1/projects/{project_id}/networks/upload-url": {
    "post": {
-    "description": "Download a network file from a URL and convert it into a record in the\nproject's `networks/` folder in the background.",
+    "description": "Stage a network file URL for download and conversion.",
     "operationId": "upload_network_from_url_api_v1_projects__project_id__networks_upload_url_post",
     "parameters": [
      {
@@ -11490,7 +11490,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
+         "$ref": "#/components/schemas/NetworkEntry"
         }
        }
       },

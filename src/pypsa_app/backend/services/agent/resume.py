@@ -12,7 +12,6 @@ The monitor columns the delivery stamps (``delivered_message_id`` and
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 from typing import TYPE_CHECKING, Any, cast
@@ -22,7 +21,6 @@ from sqlalchemy import select, update
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.inloop import JobRef, JobSignals
     from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
 
 from pypsa_app.backend import jobs
@@ -169,12 +167,6 @@ def deliver(session_id: uuid.UUID) -> None:
         db.commit()
 
 
-async def run_delivery(job: JobRef, signals: JobSignals) -> None:
-    """The in-loop runner of a claimed ``delivery`` job."""
-    del signals
-    await asyncio.to_thread(deliver, job.ref_id)
-
-
 def monitor_context(
     db: Session, session: AgentSession, *, delivered_message_id: uuid.UUID
 ) -> dict[str, Any]:
@@ -227,4 +219,4 @@ def monitor_context(
     return {"armed": armed, "notes": notes}
 
 
-__all__ = ["deliver", "monitor_context", "run_delivery"]
+__all__ = ["deliver", "monitor_context"]

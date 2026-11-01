@@ -8,8 +8,6 @@ project HTTP API and read back from the listing and the disk.
 
 from __future__ import annotations
 
-import os
-import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -34,23 +32,25 @@ from pypsa_app.backend.models import (
     Project,
     ProjectRole,
     RunStatus,
-    Task,
-    TaskStatus,
 )
-from pypsa_app.backend.services.networks import store
+from pypsa_app.backend.services.networks import ingest
 from pypsa_app.backend.services.networks.tables import component_page
 from pypsa_app.backend.services.projects.workflow import clone_workflow
-from pypsa_app.backend.services.runs.live import RunInProgressError
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks import conversions
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from pypsa_app.backend.workdir import uploads as workdir_uploads
 from pypsa_app.backend.workdir.paths import dir_holds_only_app_dir, project_dir
 from pypsa_app.backend.workdir.record import read_stamp
-from pypsa_app.backend.workdir.uploads import list_staged_uploads, stage_upload
+from pypsa_app.backend.workdir.uploads import (
+    finish_staged_upload,
+    list_staged_uploads,
+    partial_upload_path,
+    stage_upload,
+)
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import git
-from tests.helpers.networks import await_task, dtype_clash_network, upload
+from tests.helpers.jobs import drain_jobs
+from tests.helpers.networks import dtype_clash_network, listing, settled, upload
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -104,32 +104,15 @@ def workdir_of(project_id: str | uuid.UUID) -> Path:
     return project_dir(Project(id=uuid.UUID(str(project_id)), name="p"))
 
 
-def listing(client: TestClient, project_id: str | uuid.UUID) -> dict[str, dict]:
-    res = client.get(f"/projects/{project_id}/networks")
-    assert res.status_code == 200, res.text
-    return {entry["path"]: entry for entry in res.json()["data"]}
-
-
-def staged_upload(project: Project, filename: str) -> tuple[str, Path]:
-    """Stage `filename` through `stage_upload` and give it some bytes."""
-    upload_id, staged = stage_upload(project, filename)
-    staged.write_bytes(b"x")
-    return upload_id, staged
-
-
-def add_upload_task(
-    db: Session, project: Project, upload_id: str, status: TaskStatus
-) -> None:
-    db.add(
-        Task(
-            kind="upload",
-            project_id=project.id,
-            label="Upload network",
-            status=status,
-            payload={"project_id": str(project.id), "upload_id": upload_id},
-        )
-    )
-    db.commit()
+def uploaded(
+    client: TestClient,
+    source: Path,
+    project_id: str | uuid.UUID,
+    record: str = "networks/grid.record",
+) -> dict:
+    """Upload `source`, run the reconcile job, and return the settled ready entry."""
+    upload(client, source, str(project_id))
+    return settled(client, project_id, record, "ready")
 
 
 def upload_url(client: TestClient, project_id: str, url: str) -> httpx.Response:
@@ -155,13 +138,10 @@ def test_a_file_upload_keeps_its_record_and_source_side_by_side(
     client = TestClient(app)
     project = add_project(db, admin_user(db))
 
-    result = await_task(client, upload(client, sources[suffix], str(project.id)))
+    entry = uploaded(client, sources[suffix], project.id)
 
-    assert result["status"] == "success", result
-    assert result["data"]["path"] == "networks/grid.record"
     root = workdir_of(project.id)
     assert_networks_dir(root, "grid.record", f"grid{suffix}")
-    entry = listing(client, project.id)["networks/grid.record"]
     assert entry["state"] == "ready"
     assert entry["origin"] == "upload"
     assert entry["name"]
@@ -181,10 +161,9 @@ def test_a_second_upload_of_the_same_name_lands_beside_the_first(
     client = TestClient(app)
     project = add_project(db, admin_user(db))
 
-    await_task(client, upload(client, sources[".nc"], str(project.id)))
-    second = await_task(client, upload(client, sources[".nc"], str(project.id)))
+    uploaded(client, sources[".nc"], project.id)
+    uploaded(client, sources[".nc"], project.id, "networks/grid-2.record")
 
-    assert second["data"]["path"] == "networks/grid-2.record"
     assert_networks_dir(
         workdir_of(project.id),
         "grid.record",
@@ -197,30 +176,20 @@ def test_a_second_upload_of_the_same_name_lands_beside_the_first(
     )
 
 
-def test_a_staged_upload_with_an_open_task_lists_as_converting(
-    app: FastAPI, db: Session
+def test_a_staged_upload_lists_converting_then_ready_after_a_drain(
+    app: FastAPI, sources: dict[str, Path], db: Session
 ) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
-    upload_id, _staged = staged_upload(project, "pending.nc")
-    add_upload_task(db, project, upload_id, TaskStatus.RUNNING)
-    old = time.time() - conversions.STAGED_GRACE - 60
-    os.utime(_staged, (old, old))
 
-    assert listing(client, project.id)["networks/pending.nc"]["state"] == "converting"
-    assert list_staged_uploads(project)
+    path = upload(client, sources[".nc"], str(project.id))
 
-
-def test_a_staged_upload_with_a_terminal_task_is_dropped(
-    app: FastAPI, db: Session
-) -> None:
-    client = TestClient(app)
-    project = add_project(db, admin_user(db))
-    upload_id, _staged = staged_upload(project, "pending.nc")
-    add_upload_task(db, project, upload_id, TaskStatus.SUCCEEDED)
-
-    assert "networks/pending.nc" not in listing(client, project.id)
-    assert not list_staged_uploads(project)
+    assert path == "networks/grid.nc"
+    assert listing(client, project.id)[path]["state"] == "converting"
+    assert drain_jobs(kinds=("reconcile",)) == 1
+    entries = listing(client, project.id)
+    assert entries["networks/grid.record"]["state"] == "ready"
+    assert path not in entries
 
 
 def test_an_upload_while_a_run_is_live_is_409(
@@ -238,7 +207,7 @@ def test_an_upload_while_a_run_is_live_is_409(
     assert not list_staged_uploads(project)
 
 
-def test_an_unsupported_extension_is_refused_before_a_task_is_queued(
+def test_an_unsupported_extension_is_refused_before_anything_is_staged(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
@@ -268,7 +237,7 @@ def test_an_upload_over_the_limit_is_a_413_and_leaves_nothing_staged(
     assert not list_staged_uploads(project)
 
 
-def test_a_corrupt_upload_fails_the_task_and_leaves_no_record(
+def test_a_corrupt_upload_lists_failed_and_leaves_no_record(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
     corrupt = tmp_path / "broken.nc"
@@ -276,30 +245,46 @@ def test_a_corrupt_upload_fails_the_task_and_leaves_no_record(
     client = TestClient(app)
     project = add_project(db, admin_user(db))
 
-    result = await_task(client, upload(client, corrupt, str(project.id)))
+    path = upload(client, corrupt, str(project.id))
+    entry = settled(client, project.id, path, "failed")
 
-    assert result["status"] == "error", result
-    assert "broken.nc" in result["error"]
-    assert "/" not in result["error"]
+    assert path == "networks/broken.nc"
+    assert entry["error"]
+    assert "/" not in entry["error"]
     root = workdir_of(project.id)
     assert not (root / "networks").exists() or not any((root / "networks").iterdir())
     assert not list_staged_uploads(project)
-    assert listing(client, project.id) == {}
 
 
-def test_an_unconvertible_network_fails_the_task_without_naming_a_path(
+def test_an_unconvertible_network_lists_failed_without_naming_a_path(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
     dtype_clash_network().export_to_netcdf(tmp_path / "toy.nc")
     client = TestClient(app)
     project = add_project(db, admin_user(db))
 
-    result = await_task(client, upload(client, tmp_path / "toy.nc", str(project.id)))
+    path = upload(client, tmp_path / "toy.nc", str(project.id))
+    entry = settled(client, project.id, path, "failed")
 
-    assert result["status"] == "error", result
-    assert "custom attribute 'voltage'" in result["error"]
-    assert "/" not in result["error"]
+    assert "custom attribute 'voltage'" in entry["error"]
+    assert "/" not in entry["error"]
     assert not list_staged_uploads(project)
+
+
+def test_deleting_a_failed_upload_entry_clears_it(
+    app: FastAPI, tmp_path: Path, db: Session
+) -> None:
+    corrupt = tmp_path / "broken.nc"
+    corrupt.write_bytes(b"not netCDF at all")
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+    path = upload(client, corrupt, str(project.id))
+    settled(client, project.id, path, "failed")
+
+    res = client.delete(f"/projects/{project.id}/networks", params={"path": path})
+
+    assert res.status_code == 200, res.text
+    assert path not in listing(client, project.id)
 
 
 def test_a_viewer_cannot_upload(
@@ -335,7 +320,7 @@ def test_an_upload_into_an_unknown_project_is_404(
 @pytest.fixture
 def public_urls(monkeypatch: pytest.MonkeyPatch) -> None:
     """Skip the DNS-resolving SSRF probe, so the mocked hosts need no network."""
-    monkeypatch.setattr(store, "validate_external_url", lambda _url: None)
+    monkeypatch.setattr(ingest, "validate_external_url", lambda _url: None)
 
 
 @pytest.mark.usefixtures("public_urls")
@@ -353,10 +338,9 @@ def test_a_url_upload_keeps_its_record_and_source_side_by_side(
         )
         res = upload_url(client, str(project.id), url)
         assert res.status_code == 202, res.text
-        result = await_task(client, res.json()["task_id"])
+        assert res.json()["state"] == "converting"
+        settled(client, project.id, "networks/grid.record", "ready")
 
-    assert result["status"] == "success", result
-    assert result["data"]["path"] == "networks/grid.record"
     assert_networks_dir(workdir_of(project.id), "grid.record", f"grid{suffix}")
     assert listing(client, project.id)["networks/grid.record"]["origin"] == "upload"
 
@@ -372,7 +356,7 @@ def test_a_url_of_an_unsupported_type_is_refused(app: FastAPI, db: Session) -> N
 
 
 @pytest.mark.usefixtures("public_urls")
-def test_a_remote_file_over_the_size_cap_fails_the_task(
+def test_a_remote_file_over_the_size_cap_lists_failed(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "max_upload_size_mb", 1)
@@ -387,15 +371,14 @@ def test_a_remote_file_over_the_size_cap_fails_the_task(
             )
         )
         res = upload_url(client, str(project.id), url)
-        result = await_task(client, res.json()["task_id"])
+        entry = settled(client, project.id, res.json()["path"], "failed")
 
-    assert result["status"] == "error"
-    assert result["error"] == "Remote file too large. Maximum: 1 MB"
+    assert entry["error"] == "Remote file too large. Maximum: 1 MB"
     assert not list_staged_uploads(project)
 
 
 @pytest.mark.usefixtures("public_urls")
-def test_a_redirecting_url_fails_the_task(app: FastAPI, db: Session) -> None:
+def test_a_redirecting_url_lists_failed(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
     url = "https://example.com/grid.nc"
@@ -405,15 +388,14 @@ def test_a_redirecting_url_fails_the_task(app: FastAPI, db: Session) -> None:
             return_value=httpx.Response(302, headers={"location": "http://10.0.0.1/x"})
         )
         res = upload_url(client, str(project.id), url)
-        result = await_task(client, res.json()["task_id"])
+        entry = settled(client, project.id, res.json()["path"], "failed")
 
-    assert result["status"] == "error"
-    assert "redirect" in result["error"]
+    assert "redirect" in entry["error"]
     assert not list_staged_uploads(project)
 
 
 @pytest.mark.usefixtures("public_urls")
-def test_a_failing_remote_server_names_its_status(app: FastAPI, db: Session) -> None:
+def test_a_failing_remote_server_lists_its_status(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
     url = "https://example.com/grid.nc"
@@ -421,10 +403,9 @@ def test_a_failing_remote_server_names_its_status(app: FastAPI, db: Session) -> 
     with mocked_http() as mock:
         mock.get(url).mock(return_value=httpx.Response(404))
         res = upload_url(client, str(project.id), url)
-        result = await_task(client, res.json()["task_id"])
+        entry = settled(client, project.id, res.json()["path"], "failed")
 
-    assert result["status"] == "error"
-    assert result["error"] == "The remote server answered 404"
+    assert entry["error"] == "The remote server answered 404"
     assert not list_staged_uploads(project)
 
 
@@ -445,13 +426,13 @@ def test_a_url_to_a_private_address_is_refused(app: FastAPI, db: Session) -> Non
     [("net.nc", ".nc"), ("net.h5", ".h5"), ("net.xlsx", ".xlsx"), ("NET.NC", ".nc")],
 )
 def test_accepted_extensions_are_normalized(filename: str, expected: str) -> None:
-    assert store.check_source_suffix(filename) == expected
+    assert ingest.check_source_suffix(filename) == expected
 
 
 @pytest.mark.parametrize("filename", ["net.zip", "net", "net.csv"])
 def test_other_extensions_are_refused_naming_the_accepted_ones(filename: str) -> None:
     with pytest.raises(UnprocessableError, match=r"\.h5, \.nc, \.xlsx"):
-        store.check_source_suffix(filename)
+        ingest.check_source_suffix(filename)
 
 
 def test_stream_writes_all_chunks(tmp_path: Path) -> None:
@@ -490,9 +471,8 @@ def test_opening_a_file_makes_a_project_and_leaves_the_source_directory_alone(
     project_id = res.json()["id"]
     assert res.json()["name"] == "grid"
     assert snapshot(sources[suffix].parent) == before
+    entry = settled(client, project_id, "networks/grid.record", "ready")
     assert_networks_dir(workdir_of(project_id), "grid.record", f"grid{suffix}")
-    entry = listing(client, project_id)["networks/grid.record"]
-    assert entry["state"] == "ready"
     assert entry["origin"] == "upload"
 
 
@@ -505,11 +485,11 @@ def test_open_file_keeps_a_copy_of_the_source(
     res = client.post("/projects/open-file", json={"path": str(original)})
 
     assert res.status_code == 201, res.text
+    settled(client, res.json()["id"], "networks/grid.record", "ready")
     kept = workdir_of(res.json()["id"]) / "networks" / "grid.nc"
     assert kept.read_bytes() == original.read_bytes()
     original.unlink()
     assert kept.is_file()
-    assert listing(client, res.json()["id"])["networks/grid.record"]["state"] == "ready"
 
 
 def test_writing_the_opened_copy_leaves_the_original_alone(
@@ -522,6 +502,7 @@ def test_writing_the_opened_copy_leaves_the_original_alone(
     res = client.post("/projects/open-file", json={"path": str(original)})
 
     assert res.status_code == 201, res.text
+    settled(client, res.json()["id"], "networks/grid.record", "ready")
     kept = workdir_of(res.json()["id"]) / "networks" / "grid.nc"
     assert kept.stat().st_ino != original.stat().st_ino
     with kept.open("wb") as handle:
@@ -546,28 +527,52 @@ def test_an_uppercase_suffix_opens(
     sample_network.export_to_netcdf(tmp_path / "study.nc")
     (tmp_path / "study.nc").rename(source)
 
-    res = TestClient(app).post("/projects/open-file", json={"path": str(source)})
+    client = TestClient(app)
+    res = client.post("/projects/open-file", json={"path": str(source)})
 
     assert res.status_code == 201, res.text
+    settled(client, res.json()["id"], "networks/STUDY.record", "ready")
     assert_networks_dir(workdir_of(res.json()["id"]), "STUDY.record", "STUDY.NC")
 
 
-def test_a_failed_open_deletes_the_project_again(
-    app: FastAPI, tmp_path: Path, db: Session
+def test_an_unreadable_file_refuses_the_open(
+    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    corrupt = tmp_path / "broken.nc"
-    corrupt.write_bytes(b"not netCDF at all")
+    unreadable = tmp_path / "locked.nc"
+    unreadable.write_bytes(b"x")
     before = set(db.scalars(select(Project.id)))
 
-    res = TestClient(app).post("/projects/open-file", json={"path": str(corrupt)})
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.projects.open_file.shutil.copy2", refuse
+    )
+
+    res = TestClient(app).post("/projects/open-file", json={"path": str(unreadable)})
 
     assert res.status_code == 422
-    assert "broken.nc" in res.json()["detail"]
+    assert "locked.nc" in res.json()["detail"]
     db.expire_all()
     assert set(db.scalars(select(Project.id))) == before
     assert not any(settings.projects_path.glob("*")) or all(
         child.name.startswith(".") for child in settings.projects_path.iterdir()
     )
+    assert unreadable.read_bytes() == b"x"
+
+
+def test_a_corrupt_network_opens_as_a_project_with_a_failed_entry(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    corrupt = tmp_path / "broken.nc"
+    corrupt.write_bytes(b"not netCDF at all")
+    client = TestClient(app)
+
+    res = client.post("/projects/open-file", json={"path": str(corrupt)})
+
+    assert res.status_code == 201, res.text
+    entry = settled(client, res.json()["id"], "networks/broken.nc", "failed")
+    assert entry["error"]
     assert corrupt.read_bytes() == b"not netCDF at all"
 
 
@@ -617,7 +622,7 @@ def test_a_nul_in_a_file_name_is_a_domain_error(db: Session) -> None:
     project = add_project(db, admin_user(db))
 
     with pytest.raises(DomainError, match="NUL"):
-        store.stage_upload_file(db, editor_access(project), "a\x00b.nc", iter([b"x"]))
+        ingest.stage_upload_file(db, editor_access(project), "a\x00b.nc", iter([b"x"]))
 
     assert not list_staged_uploads(project)
 
@@ -643,7 +648,7 @@ def test_an_upload_skips_a_name_a_source_file_would_convert_to(
     (root / "networks").mkdir(parents=True)
     (root / "networks" / "grid.nc").write_bytes(b"unconverted")
 
-    await_task(client, upload(client, sources[".nc"], str(project.id)))
+    uploaded(client, sources[".nc"], project.id, "networks/grid-2.record")
 
     assert (root / "networks" / "grid-2.record").is_dir()
     assert not (root / "networks" / "grid.record").exists()
@@ -656,7 +661,7 @@ def test_an_upload_before_the_clone_leaves_an_empty_git_dir_empty(
     project = add_project(db, admin_user(db))
     root = workdir_of(project.id)
     (root / ".git").mkdir(parents=True)
-    await_task(client, upload(client, sources[".nc"], str(project.id)))
+    uploaded(client, sources[".nc"], project.id)
     origin = Path(local_git_origin())
 
     assert not any((root / ".git").iterdir())
@@ -667,55 +672,30 @@ def test_an_upload_before_the_clone_leaves_an_empty_git_dir_empty(
     assert (root / "networks" / "grid.record").is_dir()
 
 
-def test_a_run_that_went_live_after_staging_fails_the_conversion(
+def test_a_staged_upload_under_a_live_run_converts_after_the_run_ends(
     app: FastAPI, sources: dict[str, Path], db: Session
 ) -> None:
-    project = add_project(db, admin_user(db))
-    upload_id, staged = stage_upload(project, "grid.nc")
-    staged.write_bytes(sources[".nc"].read_bytes())
-    add_live_run(db, project, RunStatus.RUNNING)
-
-    with pytest.raises(RunInProgressError):
-        store.convert_upload(project, upload_id)
-
-    root = workdir_of(project.id)
-    assert not (root / "networks").exists()
-    assert not list_staged_uploads(project)
-
-
-def test_a_task_row_that_is_gone_counts_as_no_task(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
-    upload_id, staged = staged_upload(project, "pending.nc")
-    add_upload_task(db, project, upload_id, TaskStatus.RUNNING)
-    db.query(Task).delete()
+    _upload_id, staged = stage_upload(project, "grid.nc")
+    partial_upload_path(staged).write_bytes(sources[".nc"].read_bytes())
+    finish_staged_upload(staged)
+    run = add_live_run(db, project, RunStatus.RUNNING)
+
+    held = listing(client, project.id)
+    drain_jobs(kinds=("reconcile",))
+
+    assert held["networks/grid.nc"]["state"] == "converting"
+    assert listing(client, project.id)["networks/grid.nc"]["state"] == "converting"
+    assert not (workdir_of(project.id) / "networks" / "grid.record").exists()
+    run.status = RunStatus.COMPLETED
     db.commit()
-    old = time.time() - conversions.STAGED_GRACE - 60
-    os.utime(staged, (old, old))
-
-    assert "networks/pending.nc" not in listing(client, project.id)
-    assert not list_staged_uploads(project)
-
-
-def test_a_staging_dir_with_no_task_is_dropped_after_the_grace_period(
-    app: FastAPI, db: Session
-) -> None:
-    client = TestClient(app)
-    project = add_project(db, admin_user(db))
-    _upload_id, staged = staged_upload(project, "pending.nc")
-
-    assert "networks/pending.nc" in listing(client, project.id)
-    old = time.time() - conversions.STAGED_GRACE - 60
-    os.utime(staged, (old, old))
-
-    assert "networks/pending.nc" not in listing(client, project.id)
-    assert not list_staged_uploads(project)
+    settled(client, project.id, "networks/grid.record", "ready")
 
 
 def test_a_staging_dir_without_a_file_is_not_listed(db: Session) -> None:
     project = add_project(db, admin_user(db))
-    upload_id, staged = stage_upload(project, "pending.nc")
-    staged.unlink()
+    upload_id, _staged = stage_upload(project, "pending.nc")
 
     assert not list_staged_uploads(project)
     with pytest.raises(DomainError):
@@ -730,7 +710,7 @@ def test_a_clone_after_an_upload_keeps_the_upload_and_converts_the_checkout(
 ) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
-    await_task(client, upload(client, sources[".nc"], str(project.id)))
+    uploaded(client, sources[".nc"], project.id)
     origin = Path(local_git_origin())
     sample_network.export_to_netcdf(origin / "base.nc")
     git("add", "-A", cwd=origin)
@@ -751,7 +731,7 @@ def test_a_directory_holding_only_records_still_counts_as_empty(
 ) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
-    await_task(client, upload(client, sources[".nc"], str(project.id)))
+    uploaded(client, sources[".nc"], project.id)
     root = workdir_of(project.id)
 
     assert dir_holds_only_app_dir(root)
@@ -768,7 +748,7 @@ def test_deleting_a_project_removes_its_records(
 ) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
-    await_task(client, upload(client, sources[".nc"], str(project.id)))
+    uploaded(client, sources[".nc"], project.id)
     root = workdir_of(project.id)
     assert (root / "networks" / "grid.record").is_dir()
 

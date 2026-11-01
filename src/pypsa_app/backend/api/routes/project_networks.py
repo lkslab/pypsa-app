@@ -12,7 +12,13 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from pypsa_app.backend.api.deps import Authorized, get_db, require_project
+from pypsa_app.backend.api.deps import (
+    Authorized,
+    NetworkPath,
+    RecordDir,
+    get_db,
+    require_project,
+)
 from pypsa_app.backend.api.ratelimit import rate_limit_expensive
 from pypsa_app.backend.api.streaming import iter_upload_file
 from pypsa_app.backend.models import Project
@@ -24,41 +30,38 @@ from pypsa_app.backend.schemas.network import (
     MapSourcesResponse,
     MapTarget,
     NetworkDetail,
+    NetworkEntry,
     NetworkUploadUrlRequest,
     ProjectNetworkListResponse,
     SourceValuesResponse,
 )
-from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.map.catalog import network_map_sources
 from pypsa_app.backend.services.map.geo import network_map
 from pypsa_app.backend.services.map.snapshots import network_map_snapshots
 from pypsa_app.backend.services.map.values import network_source_values
 from pypsa_app.backend.services.networks.export import export_response
-from pypsa_app.backend.services.networks.store import (
-    delete_network,
-    network_detail,
-    require_network,
+from pypsa_app.backend.services.networks.ingest import (
     stage_upload_file,
     stage_upload_url,
 )
+from pypsa_app.backend.services.networks.records import (
+    delete_network,
+    network_detail,
+)
+from pypsa_app.backend.services.networks.scan import list_networks
 from pypsa_app.backend.services.networks.tables import component_page
-from pypsa_app.backend.tasks.conversions import list_networks, queue_upload
 from recordstats import Step
 
 router = APIRouter()
 
-NetworkPath = Annotated[
-    str, Query(description="The network record's path inside the project's workdir")
-]
-
 
 @router.get("/{project_id}/networks")
-async def list_project_networks(
+def list_project_networks(
     auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectNetworkListResponse:
     """List the project's networks, converting any new or changed network file."""
-    return await list_networks(db, auth.model)
+    return list_networks(db, auth.model)
 
 
 @router.post("/{project_id}/networks/upload", status_code=202)
@@ -66,18 +69,15 @@ async def upload_network(
     auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
     file: UploadFile,
-) -> TaskQueuedResponse:
-    """Accept a network file (`.nc`, `.h5`, `.xlsx`) and convert it into a record
-    in the project's `networks/` folder in the background.
-    """
-    upload_id = await run_in_threadpool(
+) -> NetworkEntry:
+    """Accept a network file (`.nc`, `.h5`, `.xlsx`) and stage it for conversion."""
+    return await run_in_threadpool(
         stage_upload_file,
         db,
         auth.access,
         file.filename or "",
         iter_upload_file(file),
     )
-    return await queue_upload(db, auth.user, auth.model, upload_id)
 
 
 @router.post("/{project_id}/networks/upload-url", status_code=202)
@@ -85,13 +85,9 @@ async def upload_network_from_url(
     auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
     body: NetworkUploadUrlRequest,
-) -> TaskQueuedResponse:
-    """Download a network file from a URL and convert it into a record in the
-    project's `networks/` folder in the background.
-    """
-    url = str(body.url)
-    upload_id = await run_in_threadpool(stage_upload_url, db, auth.access, url)
-    return await queue_upload(db, auth.user, auth.model, upload_id, url=url)
+) -> NetworkEntry:
+    """Stage a network file URL for download and conversion."""
+    return await run_in_threadpool(stage_upload_url, db, auth.access, str(body.url))
 
 
 @router.get("/{project_id}/networks/detail")
@@ -101,14 +97,13 @@ def get_project_network(
     db: Annotated[Session, Depends(get_db)],
 ) -> NetworkDetail:
     """One network's entry with the headline facts its record carries."""
-    return network_detail(db, auth.model, path, auth.access)
+    return network_detail(db, auth.access, path)
 
 
 @router.get("/{project_id}/networks/components/{component_name}")
 def get_component_data(
     component_name: str,
-    auth: Annotated[Authorized[Project], Depends(require_project)],
-    path: NetworkPath,
+    record: RecordDir,
     pagination: Annotated[PaginationParams, Depends()],
     search: Annotated[str | None, Query()] = None,
     name_eq: Annotated[str | None, Query()] = None,
@@ -118,7 +113,7 @@ def get_component_data(
     No network is built for this. The record answers the page out of parquet.
     """
     return component_page(
-        require_network(auth.model, path),
+        record,
         component_name,
         offset=pagination.offset,
         limit=pagination.limit,
@@ -130,41 +125,36 @@ def get_component_data(
     )
 
 
-@router.get("/{project_id}/networks/map")
+@router.get("/{project_id}/networks/map")  # noqa: FAST003
 def get_network_map(
-    auth: Annotated[Authorized[Project], Depends(require_project)],
-    path: NetworkPath,
+    record: RecordDir,
     carrier: Annotated[str | None, Query()] = None,
 ) -> MapGeoResponse:
     """One bus carrier's locations and branches, read straight from the record.
 
     No network is built for this either, and nothing here is cached server-side.
     """
-    return network_map(require_network(auth.model, path), carrier)
+    return network_map(record, carrier)
 
 
-@router.get("/{project_id}/networks/map/snapshots")
-def get_network_map_snapshots(
-    auth: Annotated[Authorized[Project], Depends(require_project)], path: NetworkPath
-) -> MapSnapshotsResponse:
+@router.get("/{project_id}/networks/map/snapshots")  # noqa: FAST003
+def get_network_map_snapshots(record: RecordDir) -> MapSnapshotsResponse:
     """The whole snapshot axis, raw values ascending, plus its horizon."""
-    return network_map_snapshots(require_network(auth.model, path))
+    return network_map_snapshots(record)
 
 
-@router.get("/{project_id}/networks/map/sources")
+@router.get("/{project_id}/networks/map/sources")  # noqa: FAST003
 def get_network_map_sources(
-    auth: Annotated[Authorized[Project], Depends(require_project)],
-    path: NetworkPath,
+    record: RecordDir,
     carrier: Annotated[str | None, Query()] = None,
 ) -> MapSourcesResponse:
     """The map source catalog for one bus carrier, read straight from the record."""
-    return network_map_sources(require_network(auth.model, path), carrier)
+    return network_map_sources(record, carrier)
 
 
-@router.get("/{project_id}/networks/map/values")
-def get_network_map_values(  # noqa: PLR0913, PLR0917
-    auth: Annotated[Authorized[Project], Depends(require_project)],
-    path: NetworkPath,
+@router.get("/{project_id}/networks/map/values")  # noqa: FAST003
+def get_network_map_values(
+    record: RecordDir,
     target: Annotated[MapTarget, Query()],
     source: Annotated[str, Query()],
     carrier: Annotated[str | None, Query()] = None,
@@ -178,7 +168,7 @@ def get_network_map_values(  # noqa: PLR0913, PLR0917
     the snapshots, inclusive/exclusive.
     """
     return network_source_values(
-        require_network(auth.model, path),
+        record,
         carrier,
         target,
         source,
@@ -189,11 +179,10 @@ def get_network_map_values(  # noqa: PLR0913, PLR0917
 
 
 @router.get(
-    "/{project_id}/networks/export", dependencies=[Depends(rate_limit_expensive)]
+    "/{project_id}/networks/export",  # noqa: FAST003
+    dependencies=[Depends(rate_limit_expensive)],
 )
-def export_network(
-    auth: Annotated[Authorized[Project], Depends(require_project)], path: NetworkPath
-) -> FileResponse:
+def export_network(record: RecordDir, path: NetworkPath) -> FileResponse:
     """Build the network on demand and hand it back as netCDF.
 
     Nothing is cached, so a reconverted record is never served stale, and the
@@ -201,7 +190,7 @@ def export_network(
     request and unlinked once the response has streamed; nothing netcdf is
     stored.
     """
-    return export_response(auth.model, path)
+    return export_response(record, path)
 
 
 @router.delete("/{project_id}/networks")

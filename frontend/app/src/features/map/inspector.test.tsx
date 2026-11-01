@@ -266,7 +266,7 @@ describe("MapInspector show-in-tables tab store patch", () => {
   function ShowInTablesHarness({ target }: { target: InspectorTarget }) {
     const setState = useSetTabState()
     const onShowInTables = (component: string, row: string) =>
-      setState({ view: "tables", component, row, [`tables:${component}`]: { search: row, offset: 0 } })
+      setState({ section: "tables", component, row, [`tables:${component}`]: { search: row, offset: 0 } })
     return <MapInspector {...baseProps} target={target} onShowInTables={onShowInTables} />
   }
 
@@ -286,7 +286,7 @@ describe("MapInspector show-in-tables tab store patch", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show in tables" }))
 
     const state = useTabStore.getState().projects.p1?.groups[0].entries[0].state
-    expect(state?.view).toBe("tables")
+    expect(state?.section).toBe("tables")
     expect(state?.component).toBe("Bus")
     expect(state?.row).toBe("A")
     expect(state?.["tables:Bus"]).toEqual({ search: "A", offset: 0 })

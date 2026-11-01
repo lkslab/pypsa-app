@@ -1,10 +1,9 @@
-"""The worker's `cell_run` runner: claim the run row, run its cells, persist them."""
+"""The domain of the worker's `cell_run` job: run a begun report run's cells."""
 
 import asyncio
 import contextlib
 from typing import assert_never
 
-from pypsa_app.backend.inloop import JobRef, JobSignals, Outcomes, drive
 from pypsa_app.backend.services.reports.cell_events import (
     CellResult,
     CellRunEnd,
@@ -12,13 +11,13 @@ from pypsa_app.backend.services.reports.cell_events import (
 )
 from pypsa_app.backend.services.reports.cell_run import run_cells
 from pypsa_app.backend.services.reports.run_sink import CellOutcome, CellRunSink
-from pypsa_app.backend.services.reports.runs import BegunCellRun, begin_cell_run
+from pypsa_app.backend.services.reports.runs import BegunCellRun
 from pypsa_app.backend.settings import settings
 from runner.calls.runtime import CallSurface
 from runner.errors import ExecutorError
 
 
-async def _run(
+async def run_cells_job(
     begun: BegunCellRun,
     sink: CellRunSink,
     *,
@@ -63,27 +62,3 @@ async def _run(
     except ExecutorError as e:
         await sink.put_end(CellRunEnd(outcome="error", detail=e.detail))
     return "error"
-
-
-async def run_cell_run(
-    job: JobRef,
-    signals: JobSignals,
-    *,
-    exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
-) -> None:
-    """Claim and run the cell run of ``job.ref_id``, the `cell_run` kind's runner."""
-
-    async def run(
-        begun: BegunCellRun, sink: CellRunSink, _signals: JobSignals
-    ) -> CellOutcome:
-        return await _run(begun, sink, surface=exec)
-
-    await drive(
-        job,
-        signals,
-        kind="cell_run",
-        begin=lambda ref_id: asyncio.to_thread(begin_cell_run, ref_id),
-        sink=lambda begun: CellRunSink(job.ref_id, begun.report_id),
-        run=run,
-        outcomes=Outcomes(error="error", drain="error", cancel=lambda: "cancelled"),
-    )

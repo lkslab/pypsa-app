@@ -45,8 +45,8 @@ from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs import control, dispatch, logs, storage
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.worker.jobs import run as run_job
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import git, mark_checkout
@@ -474,9 +474,7 @@ def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
 def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_client(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Status is the wrapper flow's/poller's job, and progress now comes off
-    that same flow's own monitor tick (``tasks/run_flow.py``), not a live read
-    here. GET must never touch the backend for an HPC run."""
+    """GET must never touch the backend for an HPC run."""
     owner = admin_user(db)
     hpc_backend = _add_hpc_backend(db)
     project = add_pinned_project(db, owner, "https://example.invalid/wf.git")

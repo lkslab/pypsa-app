@@ -38,10 +38,8 @@ from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.exec import ExecConfig, ExecProject, ProjectNetworkInfo
 from pypsa_app.backend.schemas.report import ReportOutputs, ReportRun
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.execution.view import (
-    exec_payload,
-    project_networks_payload,
-)
+from pypsa_app.backend.services.execution.view import exec_payload
+from pypsa_app.backend.services.networks.scan import ready_networks
 from pypsa_app.backend.services.reports import cells, document
 from pypsa_app.backend.services.reports.cell_run import CellRunRequest, CellSpec
 from pypsa_app.backend.services.reports.run_sink import REASON_MAX
@@ -142,7 +140,10 @@ def _cell_request(
     cells: list[dict[str, Any]],
     payload_exec: dict[str, Any],
 ) -> CellRunRequest:
-    networks = project_networks_payload(project)
+    with new_session() as scan_db:
+        networks = [
+            {"path": e.path, "name": e.name} for e in ready_networks(scan_db, project)
+        ]
     return CellRunRequest(
         cells=[CellSpec.model_validate(c) for c in cells],
         exec=ExecConfig.model_validate(payload_exec),

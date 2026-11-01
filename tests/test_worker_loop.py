@@ -893,7 +893,7 @@ async def test_a_worker_without_a_runner_never_claims_the_kind(engine_db) -> Non
     ref = _enqueue("turn")
     spawner = FakeSpawner()
     worker = _worker(spawner, kinds=ALL_KINDS, caps=ALL_CAPS)
-    assert worker.kinds == {"run", "task", "settle"}
+    assert worker.kinds == {"run", "task", "settle", "reconcile"}
 
     async with _running(worker):
         await asyncio.sleep(INTERVAL * 6)

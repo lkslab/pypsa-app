@@ -9,7 +9,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `layers`
 - Layers, highest first:
   1. `pypsa_app.backend.api : pypsa_app.backend.agent`
-  2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
+  2. `pypsa_app.backend.services`
   3. `pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth : pypsa_app.backend.workflows`
   4. `pypsa_app.backend.jobs : pypsa_app.backend.liveness : pypsa_app.backend.inloop`
   5. `pypsa_app.backend.database | pypsa_app.backend.models`
@@ -21,7 +21,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 ### lower-layers-never-see-fastapi
 
 - Type: `forbidden`
-- Source: `pypsa_app.backend.services`, `pypsa_app.backend.auth`, `pypsa_app.backend.tasks`, `pypsa_app.backend.listing`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.process`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.auth`, `pypsa_app.backend.listing`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.process`
 - Forbidden: `fastapi`, `pypsa_app.backend.api`
 
 ### settings-is-a-leaf
@@ -29,7 +29,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
 - Forbidden: `pypsa_app.backend.*`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.process`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workdir`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.process`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.utils`, `pypsa_app.backend.workdir`, `pypsa_app.backend.workflows`
 - Ignored imports:
   - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
@@ -37,7 +37,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.schemas`
-- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.workdir`, `pypsa_app.backend.auth`, `pypsa_app.backend.settings`, `pypsa_app.backend.database`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `fastapi`
+- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.api`, `pypsa_app.backend.workdir`, `pypsa_app.backend.auth`, `pypsa_app.backend.settings`, `pypsa_app.backend.database`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `fastapi`
 
 ### routes-stay-thin
 
@@ -106,7 +106,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.agent`
 - Forbidden: `pypsa_app.backend.database`, `pypsa_app.backend.models`, `pypsa_app.backend.auth`, `pypsa_app.backend.workdir`, `pypsa_app.backend.process`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 
 ### worker-above-backend
 
@@ -121,7 +121,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Forbidden: `pypsa_app.worker`
 - Open surface: `pypsa_app.backend`, `pypsa_app.cli`
 - Ignored imports:
-  - `pypsa_app.backend.boot -> pypsa_app.worker.loop`
+  - `pypsa_app.backend.boot -> pypsa_app.worker.*`
 
 ### service-domains
 
@@ -136,8 +136,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   6. `map | networks`
   7. `runs`
   8. `monitor_subjects | llm`
-- Ignored imports:
-  - `pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store`
 
 ## src/pypsa_app
 
@@ -192,7 +190,7 @@ The assistant loop for pypsa-app.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
 - `tree.py`: Loader for the instruction tree, the markdown source of every instruction.
-- `turn_job.py`: The worker's `turn` runner: claim the message row, run the turn, persist it.
+- `turn_job.py`: The domain of the worker's `turn` job: claim the message row, run the turn.
 
 ### src/pypsa_app/backend/api
 
@@ -416,7 +414,10 @@ Network import, loading, and promotion.
 
 - `export.py`: Exporting a network record back to a netCDF file on demand.
 - `info.py`: A network record's headline facts: axes, component counts, `n.meta` and facets.
-- `store.py`: A project's networks, as the records its workdir holds.
+- `ingest.py`: Staging a network upload for the `reconcile` job.
+- `reconcile.py`: The reconcile job body, every network file write the lifecycle makes.
+- `records.py`: One network record: its detail, its path lookup and its deletion.
+- `scan.py`: The network listing, a pure scan of the workdir, the verdict rows and the staging.
 - `tables.py`: Paged reads of a component's static table, for the network component route.
 - `verdicts.py`: The verdict rows: why a source file is not listed as converting.
 
@@ -427,7 +428,7 @@ Project lifecycle: creation, membership, registry, git and workflow.
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
 - `git.py`: Read-only git access to a project's workflow clone.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
-- `open_file.py`: Opening one network file from the user's own disk as a new project.
+- `open_file.py`: Opening one network file from the user's disk as a new project.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
 - `workdir.py`: A project's workdir over HTTP: the listing, one file, and an upload.
@@ -439,7 +440,7 @@ Reports: the report document, its cells, and the runs that execute them.
 
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_events.py`: The events a report cell run yields, per-cell start and result then an end.
-- `cell_job.py`: The worker's `cell_run` runner: claim the run row, run its cells, persist them.
+- `cell_job.py`: The domain of the worker's `cell_run` job: run a begun report run's cells.
 - `cell_run.py`: Drives `cell_driver.py` through the generic `stream_script` seam.
 - `cells.py`: The `{python}` cells of a report and their outputs sidecar.
 - `document.py`: The report document: its row + file invariant, its lock and its responses.
@@ -500,22 +501,9 @@ The bundle checks: config-static, citations and cross-field, pure functions.
 
 ### src/pypsa_app/backend/services/tasks
 
-Short background tasks (clone, upload, convert) as `tasks` rows.
+Short background tasks (clone) as `tasks` rows.
 
 - `queue.py`: Short tasks as rows: queueing, ownership, status mapping, listing, cancel.
-
-### src/pypsa_app/backend/tasks
-
-Background work: the short task bodies and the job bodies of tasks and runs.
-
-- `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
-- `reaper.py`: The reaper: settle rows whose owner stopped renewing, prune finished jobs.
-- `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
-- `scope.py`: The scope every job entry point runs inside.
-- `settle_job.py`: The body of a claimed ``settle`` job, writing a study run's verdict.
-- `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.
-- `task_job.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
-- `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors.
 
 ### src/pypsa_app/backend/utils
 
@@ -550,8 +538,25 @@ Workflow profiles (per-model data: repo, pin, config layout, run templates) and 
 The worker: claims jobs from the ``jobs`` table and runs each in a child process.
 
 - `__main__.py`: The server-mode worker service: ``python -m pypsa_app.worker``.
-- `child.py`: The per-job child process: ``python -m pypsa_app.worker.child <kind> <ref_id>``.
+- `child.py`: The per-job child process, ``python -m pypsa_app.worker.child <kind> <ref_id>``.
+- `host.py`: The one place a `Worker` is built from settings, for the api and the service.
 - `loop.py`: The worker loop that claims jobs, runs each in a child process or in-loop task and keeps the leases alive.
+- `reaper.py`: The reaper: settle rows whose owner stopped renewing, prune finished jobs.
+- `scope.py`: The scope every job entry point runs inside.
+- `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors.
+
+### src/pypsa_app/worker/jobs
+
+The job kinds a worker runs, as one table.
+
+- `attempts.py`: The attempts count of a kind's open job row, shared by the child entries.
+- `cell_run.py`: The `cell_run` job: the in-loop runner of one report's cell run.
+- `delivery.py`: The `delivery` job: the in-loop runner that wakes a session on its monitors.
+- `reconcile.py`: The `reconcile` job entry: one project's network lifecycle pass.
+- `run.py`: The body of a claimed ``run`` job, local or HPC alike.
+- `settle.py`: The body of a claimed ``settle`` job, writing a study run's verdict.
+- `task.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
+- `turn.py`: The `turn` job: the in-loop runner that drives one assistant turn.
 
 ## src/knowledge
 

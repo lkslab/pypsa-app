@@ -25,6 +25,7 @@ LEASE: dict[JobKind, timedelta] = {
     "task": timedelta(seconds=60),
     "settle": timedelta(seconds=60),
     "delivery": timedelta(seconds=30),
+    "reconcile": timedelta(seconds=60),
 }
 """How long a claim or renewal holds a job; a lapsed lease is what marks it stale."""
 JOB_RETENTION = timedelta(days=1)

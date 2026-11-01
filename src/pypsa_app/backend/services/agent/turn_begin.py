@@ -24,7 +24,7 @@ from pypsa_app.backend.services.access.resolve import (
 from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
 from pypsa_app.backend.services.agent.turn_input import TurnInput, build_turn_input
 from pypsa_app.backend.services.agent.turn_sink import interrupt_turn
-from pypsa_app.backend.services.execution.view import project_networks_payload
+from pypsa_app.backend.services.networks.scan import ready_networks
 
 if TYPE_CHECKING:
     import uuid
@@ -82,7 +82,11 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
 
         # The scan commits on its own connection, which would wait on the claim's SQLite
         # write lock.
-        networks = project_networks_payload(session.project)
+        with new_session() as scan_db:
+            networks = [
+                {"path": e.path, "name": e.name}
+                for e in ready_networks(scan_db, session.project)
+            ]
         moved = cast(
             "CursorResult[Any]",
             db.execute(

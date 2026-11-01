@@ -109,7 +109,7 @@ undelivered monitor wake; its body opens one `event` message and queues the repl
 `WORKER_KINDS` names (`run`, `task`, `turn`, `cell_run`) are configurable; a rider is claimed
 whenever its host kind is.
 
-The periodic tick (`tasks/tick.py`) runs three phases in order, each isolated so one failure never
+The periodic tick (`worker/tick.py`) runs three phases in order, each isolated so one failure never
 skips the next: reap (stale owners, finished jobs), reconcile (stuck runs) and evaluate (settle the
 monitors and enqueue a `delivery` job for each session with a pending wake).
 
@@ -120,7 +120,7 @@ job's own `launch` promotes it to RUNNING.
 
 ## Execution flow
 
-Client → FastAPI → the run job (`tasks/run_job.py`) → `ComputeBackend`. Every run, local or HPC,
+Client → FastAPI → the run job (`worker/jobs/run.py`) → `ComputeBackend`. Every run, local or HPC,
 is one claimed `run` job. The worker spawns a child process (`python -m pypsa_app.worker.child`)
 for it, which loads the run row by id and executes four steps (prepare, launch, monitor,
 finalize) over an async `ComputeBackend` protocol (`services/runs/compute/`) whose vocabulary is

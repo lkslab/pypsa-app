@@ -27,7 +27,7 @@ from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.titles import default_title
-from pypsa_app.backend.services.networks.store import network_name, optional_network
+from pypsa_app.backend.services.networks.records import network_name, optional_network
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

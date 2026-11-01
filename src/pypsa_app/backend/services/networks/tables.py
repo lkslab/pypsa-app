@@ -4,18 +4,16 @@ from __future__ import annotations
 
 import operator
 from functools import reduce
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 import narwhals as nw
 
 from pypsa_app.backend.schemas.network import ComponentDataResponse
 from pypsa_app.backend.utils.serializers import is_nonfinite_float
-from recordstats import open_record
+from recordstats import open_record, sliced
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from duckdb import DuckDBPyRelation
 
     from recordstats import RecordReader
 
@@ -89,7 +87,7 @@ def _component_page(  # noqa: PLR0913
     if sort_by and (sort_by == "name" or sort_by in columns):
         frame = frame.sort(sort_by, descending=sort_dir == "desc")
 
-    rows = _sliced(frame, offset, limit).collect().rows()
+    rows = sliced(frame, offset=offset, limit=limit).collect().rows()
     return ComponentDataResponse(
         component=component,
         columns=columns,
@@ -121,18 +119,6 @@ def _search_expr(columns: list[str], search: str) -> nw.Expr:
             .fill_null(value=False)
             for name in columns
         ),
-    )
-
-
-def _sliced(frame: nw.LazyFrame[Any], offset: int, limit: int) -> nw.LazyFrame[Any]:
-    """`frame` narrowed to the `offset`/`limit` window, still unexecuted.
-
-    narwhals has no lazy offset, and `head(offset + limit)` reads the whole
-    table on a deep page. Record frames are DuckDB-backed, so its LIMIT is used.
-    """
-    relation = cast("DuckDBPyRelation", frame.to_native())
-    return cast(
-        "nw.LazyFrame[Any]", nw.from_native(relation.limit(limit, offset=offset))
     )
 
 

@@ -90,7 +90,7 @@ def test_register_surfaces_the_directorys_networks(
     project_id = res.json()["id"]
 
     def converted() -> dict | None:
-        drain_jobs()
+        drain_jobs(kinds=("reconcile",))
         entry = networks_of(client, project_id).get("results/net.record")
         return entry if entry and entry["state"] == "ready" else None
 
@@ -114,7 +114,7 @@ def test_unregistering_leaves_the_records_on_disk(
     ]
 
     def _converted() -> bool | None:
-        drain_jobs()
+        drain_jobs(kinds=("reconcile",))
         entry = networks_of(client, project_id).get("net.record", {})
         return (entry.get("state") == "ready") or None
 

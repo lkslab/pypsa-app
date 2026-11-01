@@ -4,10 +4,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { useNavigate } from "react-router"
 import { tabKey, useTabStore } from "@/stores/tabs"
-import { encodeUrlPath } from "@/lib/url-path"
-import { runTask } from "../tasks"
 import { api, unwrap, type NetworkEntry, type ProjectNetworkListResponse } from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
@@ -92,71 +89,42 @@ export function useDeleteNetwork() {
   })
 }
 
-/** What an upload task reports back: the new record's path, and the rename note when pypsa suffixed clashing names. */
-type UploadResult = { data?: { path?: string; rename_note?: string | null } } | null
-
 /** The source of an upload, a file or a URL, both scoped to a project. */
 export type UploadSource = { file: File; projectId: string } | { url: string; projectId: string }
 
 /**
- * A file and a URL are two sources for one operation: both run as background
- * tasks and both end in a listing refresh. The record shows up in the listing
- * as converting meanwhile, so no bookkeeping beyond the invalidation is needed.
+ * A file and a URL are two sources for one operation: the POST answers 202 with
+ * the converting entry, and the listing's converting poll carries it from there.
  */
 export function useUploadNetwork() {
   const qc = useQueryClient()
-  const navigate = useNavigate()
   return useMutation({
-    mutationFn: async (source: UploadSource) => {
-      // The record lists as converting once the POST returns, so refresh the
-      // listing then, not only when the task ends.
-      const queued = async <R,>(post: () => Promise<R>): Promise<R> => {
-        const response = await post()
-        qc.invalidateQueries({ queryKey: keys.projectNetworks(source.projectId) })
-        return response
-      }
+    mutationFn: async (source: UploadSource): Promise<NetworkEntry> => {
       if ("file" in source) {
         const form = new FormData()
         form.append("file", source.file)
-        return runTask<UploadResult>(() =>
-          queued(async () =>
-            unwrap(
-              // The generated type describes the multipart field, not the FormData
-              // carrying it; openapi-fetch passes a FormData body through untouched.
-              await api.POST("/api/v1/projects/{project_id}/networks/upload", {
-                params: { path: { project_id: source.projectId } },
-                body: form as unknown as { file: string },
-              }),
-            ),
-          ),
+        return unwrap(
+          // The generated type describes the multipart field, not the FormData
+          // carrying it; openapi-fetch passes a FormData body through untouched.
+          await api.POST("/api/v1/projects/{project_id}/networks/upload", {
+            params: { path: { project_id: source.projectId } },
+            body: form as unknown as { file: string },
+          }),
         )
       }
-      return runTask<UploadResult>(() =>
-        queued(async () =>
-          unwrap(
-            await api.POST("/api/v1/projects/{project_id}/networks/upload-url", {
-              params: { path: { project_id: source.projectId } },
-              body: { url: source.url },
-            }),
-          ),
-        ),
+      return unwrap(
+        await api.POST("/api/v1/projects/{project_id}/networks/upload-url", {
+          params: { path: { project_id: source.projectId } },
+          body: { url: source.url },
+        }),
       )
     },
-    onSuccess: (result, source) => {
+    onSuccess: (entry, source) => {
       qc.invalidateQueries({ queryKey: keys.projectNetworks(source.projectId) })
-      const path = result?.data?.path
-      // Offered, not forced: the upload finishes long after the user moved on.
-      // Address built inline: lib/open is built on this module, so importing it
-      // back would cycle.
-      toast.success("Network added", {
-        description: result?.data?.rename_note ?? undefined,
-        ...(path && {
-          action: {
-            label: "Open network",
-            onClick: () =>
-              navigate(`/projects/${source.projectId}/networks/${encodeUrlPath(path)}`),
-          },
-        }),
+      // No "Open network" action: the record path is unknown until the
+      // reconcile publishes it.
+      toast.success("Upload received", {
+        description: `${entry.name} is converting; it appears in the sidebar when ready.`,
       })
     },
     onError: showApiError,

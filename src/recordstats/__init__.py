@@ -45,7 +45,7 @@ if TYPE_CHECKING:
         StatisticsQuery,
         parse_query,
     )
-    from recordstats.reader import RecordReader
+    from recordstats.reader import RecordReader, sliced
     from recordstats.record import load_network
     from recordstats.time import Step, Window
     from recordstats.views import (
@@ -102,6 +102,7 @@ _EXPORTS: dict[str, str] = {
     "parse_query": "recordstats.query",
     "record_cache_misses": "recordstats.cache",
     "set_cache_capacity": "recordstats.cache",
+    "sliced": "recordstats.reader",
 }
 
 __all__ = [
@@ -144,6 +145,7 @@ __all__ = [
     "parse_query",
     "record_cache_misses",
     "set_cache_capacity",
+    "sliced",
 ]
 
 

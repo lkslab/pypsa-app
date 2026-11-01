@@ -508,7 +508,7 @@ def test_worker_import_contracts_are_declared() -> None:
     assert below["source_modules"] == ["pypsa_app.backend"]
     assert below["forbidden_modules"] == ["pypsa_app.worker"]
     assert below["ignore_imports"] == [
-        "pypsa_app.backend.boot -> pypsa_app.worker.loop",
+        "pypsa_app.backend.boot -> pypsa_app.worker.*",
     ]
 
 
@@ -517,7 +517,7 @@ def test_backend_layer_contracts_are_declared() -> None:
 
     assert contracts["backend-layers"]["layers"] == [
         "pypsa_app.backend.api : pypsa_app.backend.agent",
-        "pypsa_app.backend.services : pypsa_app.backend.tasks",
+        "pypsa_app.backend.services",
         (
             "pypsa_app.backend.workdir : pypsa_app.backend.schemas"
             " : pypsa_app.backend.auth : pypsa_app.backend.workflows"
@@ -548,7 +548,6 @@ def test_backend_layer_contracts_are_declared() -> None:
     ]
     assert set(contracts["schemas-are-pure"]["forbidden_modules"]) == {
         "pypsa_app.backend.services",
-        "pypsa_app.backend.tasks",
         "pypsa_app.backend.api",
         "pypsa_app.backend.workdir",
         "pypsa_app.backend.auth",

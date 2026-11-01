@@ -28,13 +28,6 @@ const FIXTURE = path.join(__dirname, "..", "fixtures", "network.nc")
 const IMPORT_TIMEOUT_MS = 120_000
 const POLL_INTERVAL_MS = 1_000
 
-/** The subset of `TaskStatusResponse` this journey reads (schemas/task.py). */
-interface TaskStatus {
-  state: string
-  error?: string | null
-  result?: { status: string; error?: string | null } | null
-}
-
 /** The subset of a network listing entry this journey reads. */
 interface NetworkEntry {
   path: string
@@ -66,36 +59,9 @@ async function importFixtureNetwork(
     },
   })
   expect(upload.status(), await upload.text()).toBe(202)
-  const { task_id: taskId } = (await upload.json()) as { task_id: string }
-
-  let status: TaskStatus | undefined
-  await expect
-    .poll(
-      async () => {
-        const response = await request.get(`/api/v1/tasks/status/${taskId}`)
-        if (response.status() !== 200) {
-          throw new Error(
-            `GET /api/v1/tasks/status/${taskId} answered ${response.status()}: ` +
-              `${(await response.text()).slice(0, 500)}`,
-          )
-        }
-        status = (await response.json()) as TaskStatus
-        // FAILURE/REVOKED are terminal, so polling to timeout would only waste
-        // the budget. Thrown with the payload for whoever reads the failure.
-        if (status.state === "FAILURE" || status.state === "REVOKED") {
-          throw new Error(`network import ended ${status.state}: ${JSON.stringify(status)}`)
-        }
-        return status.state
-      },
-      { timeout: IMPORT_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
-    )
-    .toBe("SUCCESS")
-  if (status?.result && status.result.status !== "success") {
-    throw new Error(`network import failed: ${status.result.error ?? "no reason given"}`)
-  }
-
   // Filtered on this run's own record path, never counted or tested for emptiness.
   const recordPath = `networks/${stem}.record`
+  const uploadPath = `networks/${stem}.nc`
   let entry: NetworkEntry | undefined
   await expect
     .poll(
@@ -104,8 +70,11 @@ async function importFixtureNetwork(
         expect(response.status(), await response.text()).toBe(200)
         const { data } = (await response.json()) as { data: NetworkEntry[] }
         entry = data.find((e) => e.path === recordPath)
-        if (entry?.state === "failed") {
-          throw new Error(`network conversion failed: ${entry.error ?? "no reason given"}`)
+        // A failed conversion stays listed at the upload path, so polling to
+        // timeout would only waste the budget.
+        const failed = data.find((e) => e.path === uploadPath && e.state === "failed")
+        if (failed) {
+          throw new Error(`network conversion failed: ${failed.error ?? "no reason given"}`)
         }
         return entry?.state
       },

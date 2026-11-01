@@ -38,8 +38,8 @@ from pypsa_app.backend.services.projects.workdir import (
 )
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.live import RunInProgressError
-from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.worker.jobs import run as run_job
 from runner.models import JobStatusResponse
 from tests.helpers.compute import (
     FakeComputeBackend,
@@ -316,7 +316,7 @@ def test_a_failing_conversion_never_fails_the_run(
         msg = "conversion exploded"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(run_job, "convert_due", boom)
+    monkeypatch.setattr(run_job, "reconcile", boom)
     project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
 

@@ -1,7 +1,7 @@
 """A scripted `ComputeBackend` double for the run body's lifecycle tests.
 
 `FakeComputeBackend` walks a fixed sequence of backend responses, shared
-because one run body (`tasks/run_job.py`) drives local and HPC runs alike.
+because one run body (`worker/jobs/run.py`) drives local and HPC runs alike.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs import control, dispatch
 from pypsa_app.backend.services.runs.compute import CollectResult, contained_path
-from pypsa_app.backend.tasks import run_job
+from pypsa_app.worker.jobs import run as run_job
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:

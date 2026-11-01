@@ -11,8 +11,8 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Task, TaskStatus
 from pypsa_app.backend.services.tasks import queue
-from pypsa_app.backend.tasks import short_tasks
-from pypsa_app.backend.tasks.task_job import execute_task
+from pypsa_app.worker.jobs import task as task_mod
+from pypsa_app.worker.jobs.task import execute_task
 from tests.helpers.git import git
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import admin_user
@@ -97,7 +97,7 @@ def test_an_os_error_is_sanitized_before_it_is_stored(
     def boom(*_args: Any) -> str:
         raise OSError("/etc/shadow")
 
-    monkeypatch.setattr(short_tasks, "clone_workflow", boom)
+    monkeypatch.setattr(task_mod, "clone_workflow", boom)
     task = _queue_clone(db, "https://example.com/wf.git")
 
     execute_task(task.id)
@@ -108,7 +108,7 @@ def test_an_os_error_is_sanitized_before_it_is_stored(
 def test_a_result_that_cannot_be_serialised_settles_failed(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(short_tasks, "clone_workflow", lambda *_a: object())
+    monkeypatch.setattr(task_mod, "clone_workflow", lambda *_a: object())
     task = _queue_clone(db, "https://example.com/wf.git")
 
     assert execute_task(task.id) is TaskStatus.FAILED
@@ -129,7 +129,7 @@ def test_the_clone_body_hands_the_service_a_uuid(
         seen.append(args)
         return "abc1234"
 
-    monkeypatch.setattr(short_tasks, "clone_workflow", fake_clone)
+    monkeypatch.setattr(task_mod, "clone_workflow", fake_clone)
     task = _queue_clone(db, "https://example.com/wf.git")
 
     execute_task(task.id)
@@ -142,7 +142,7 @@ def test_the_clone_body_hands_the_service_a_uuid(
 
 def test_a_running_row_is_run_again(db: Session, monkeypatch: pytest.MonkeyPatch):
     """A re-claimed job finds its row RUNNING and runs it, bodies being idempotent."""
-    monkeypatch.setattr(short_tasks, "clone_workflow", lambda *_a: "sha")
+    monkeypatch.setattr(task_mod, "clone_workflow", lambda *_a: "sha")
     task = _queue_clone(db, "u")
     task.status = TaskStatus.RUNNING
     db.commit()
@@ -156,7 +156,7 @@ def test_a_settled_task_is_not_run_again(
     def boom(*_args: Any) -> str:
         raise AssertionError("body must not run")
 
-    monkeypatch.setattr(short_tasks, "clone_workflow", boom)
+    monkeypatch.setattr(task_mod, "clone_workflow", boom)
     task = _queue_clone(db, "u")
     queue.settle_cancelled(db, task.id)
     db.commit()
@@ -180,7 +180,7 @@ def test_a_cancel_that_lands_while_the_body_runs_is_kept(
             other.commit()
         return "sha"
 
-    monkeypatch.setattr(short_tasks, "clone_workflow", body)
+    monkeypatch.setattr(task_mod, "clone_workflow", body)
 
     assert execute_task(task.id) is TaskStatus.CANCELLED
     assert _fresh(db, task).status is TaskStatus.CANCELLED
@@ -199,7 +199,7 @@ def test_a_job_whose_task_is_gone_is_closed(db: Session) -> None:
 def test_drain_jobs_executes_every_queued_task(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(short_tasks, "clone_workflow", lambda *_a: "sha")
+    monkeypatch.setattr(task_mod, "clone_workflow", lambda *_a: "sha")
     tasks = [_queue_clone(db, "u"), _queue_clone(db, "u")]
 
     assert drain_jobs() == 2
@@ -209,4 +209,4 @@ def test_drain_jobs_executes_every_queued_task(
 
 
 def test_every_task_kind_has_a_body() -> None:
-    assert set(short_tasks.TASK_BODIES) == {"clone", "upload", "upload_url", "convert"}
+    assert set(task_mod.TASK_BODIES) == {"clone"}

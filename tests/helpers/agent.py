@@ -45,7 +45,7 @@ from pypsa_app.backend.services.agent.turn_open import (
 )
 from pypsa_app.backend.services.agent.turn_sink import NewPart
 from pypsa_app.backend.services.agent.versions import prompt_text
-from pypsa_app.backend.services.execution.view import project_networks_payload
+from pypsa_app.backend.services.networks.scan import ready_networks
 from pypsa_app.backend.workdir.paths import create_session_dir
 from runner.calls.executor import Executor, LocalExecutor
 from runner.calls.locks import WorkdirLocks
@@ -307,7 +307,12 @@ def turn_input_for(
         session.skills = skills
         db.commit()
     message = queue_turn(db, session, status=MessageStatus.ERROR)
-    return build_turn_input(db, message, project_networks_payload(session.project))
+    return build_turn_input(db, message, networks_payload(db, session.project))
+
+
+def networks_payload(db: Session, project: Project) -> list[dict[str, str]]:
+    """The ready networks as the turn start lists them."""
+    return [{"path": e.path, "name": e.name} for e in ready_networks(db, project)]
 
 
 def seed_turn(

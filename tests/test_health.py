@@ -28,7 +28,7 @@ from pypsa_app.backend.observability.health import (
     unhealthy,
 )
 from pypsa_app.backend.services.runs.exec_host import ExecHostHealthProbe
-from pypsa_app.backend.tasks.tick import ReconcileProbe
+from pypsa_app.worker.tick import ReconcileProbe
 from tests.test_app_wiring import build
 from tests.test_app_wiring import build_authenticated as _build_authenticated
 

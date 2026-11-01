@@ -19,7 +19,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
 from pypsa_app.backend.services.access.policy import Access, require
-from pypsa_app.backend.services.networks.store import optional_network
+from pypsa_app.backend.services.networks.records import optional_network
 from pypsa_app.backend.services.study.lifecycle import (
     latest_study_of,
     mark_closed,

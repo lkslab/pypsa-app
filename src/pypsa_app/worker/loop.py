@@ -50,8 +50,8 @@ from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import Job
 from pypsa_app.backend.process.command import spawn_service
 from pypsa_app.backend.services.tasks.queue import settle_cancelled
-from pypsa_app.backend.settings import RIDERS
-from pypsa_app.backend.tasks.tick import TickHealth, tick_once
+from pypsa_app.worker.jobs import INLOOP_KINDS, RIDERS
+from pypsa_app.worker.tick import TickHealth, tick_once
 
 if TYPE_CHECKING:
     import uuid
@@ -66,8 +66,6 @@ CLAIM_INTERVAL = 1.0
 HEARTBEAT_INTERVAL = 10.0
 # In-loop tasks renew faster, so a cancel reaches a turn within seconds.
 INLOOP_HEARTBEAT_INTERVAL = 2.0
-# Job kinds that run as a task in the worker loop instead of a child process.
-INLOOP_KINDS: frozenset[JobKind] = frozenset({"turn", "cell_run", "delivery"})
 # How long a stop waits for terminated children to exit before killing them. With
 # KILL_AFTER and BACKGROUND_GRACE the whole stop stays under the supervisor's 25 s
 # sigint timeout and the compose 30 s stop_grace_period.

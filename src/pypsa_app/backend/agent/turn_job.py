@@ -1,9 +1,8 @@
-"""The worker's `turn` runner: claim the message row, run the turn, persist it.
+"""The domain of the worker's `turn` job: claim the message row, run the turn.
 
-`run_turn` is an in-loop runner (`inloop.InLoopRunner`) that makes one
-`inloop.drive` call. The turn ends as `complete`, `error`, `cancelled` on the job's
-cancel flag, or with no write once the row is gone. A task cancelled past the drain
-grace settles `interrupted`.
+`worker/jobs/turn.py` makes the `inloop.drive` call over `begin` and `run`. The turn
+ends as `complete`, `error`, `cancelled` on the job's cancel flag, or with no write
+once the row is gone. A task cancelled past the drain grace settles `interrupted`.
 """
 
 import asyncio
@@ -22,7 +21,7 @@ from pypsa_app.backend.agent.compaction import (
 )
 from pypsa_app.backend.agent.loop import to_history, turn_deps, turn_events
 from pypsa_app.backend.agent.title import title_turn
-from pypsa_app.backend.inloop import JobRef, JobSignals, Outcomes, drive
+from pypsa_app.backend.inloop import JobSignals
 from pypsa_app.backend.schemas.turn import SummaryEntry
 from pypsa_app.backend.schemas.turn_events import FailureEvent, Outcome, TextDeltaEvent
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
@@ -44,7 +43,7 @@ TITLE_TIMEOUT = 15.0
 COMPACTION_TIMEOUT = 60.0
 
 
-class _Run:
+class TurnState:
     """What the forward task learned while running the turn."""
 
     def __init__(self) -> None:
@@ -60,7 +59,7 @@ async def _forward(
     turn: TurnInput,
     surface: CallSurface | None,
     sink: TurnSink,
-    run: _Run,
+    run: TurnState,
 ) -> None:
     """Put the run's events on the sink, under the turn timeout."""
     deps = turn_deps(turn, surface)
@@ -83,7 +82,7 @@ async def _forward(
         sink.put(FailureEvent(kind="timeout", message="Turn timed out"))
 
 
-async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
+async def _title(turn: TurnInput, run: TurnState, sink: TurnSink) -> None:
     """Put the `title` event for a completed turn, bounded by `TITLE_TIMEOUT`."""
     text = "".join(run.text).strip()
     if turn.title is None or not text:
@@ -100,7 +99,7 @@ async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
         sink.put(proposed)
 
 
-async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
+async def _compact(turn: TurnInput, run: TurnState, sink: TurnSink) -> None:
     """Put the `compaction` event when the turn ended over `COMPACT_AT_TOKENS`.
 
     A timeout puts nothing and the next turn retries.
@@ -136,12 +135,12 @@ async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
         sink.put(Compacted(text))
 
 
-async def _extras(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
+async def _extras(turn: TurnInput, run: TurnState, sink: TurnSink) -> None:
     await asyncio.gather(_title(turn, run, sink), _compact(turn, run, sink))
 
 
 async def _extras_until_stop(
-    turn: TurnInput, run: _Run, sink: TurnSink, stop: asyncio.Event
+    turn: TurnInput, run: TurnState, sink: TurnSink, stop: asyncio.Event
 ) -> None:
     """Run the extras, dropped once the worker drains."""
     extras = asyncio.create_task(_extras(turn, run, sink))
@@ -160,7 +159,7 @@ async def _extras_until_stop(
         )
 
 
-async def _begin(ref_id: uuid.UUID, *, log: TurnLog, exec_on: bool) -> TurnInput | None:
+async def begin(ref_id: uuid.UUID, *, log: TurnLog, exec_on: bool) -> TurnInput | None:
     """Claim the turn, or fail it as refused, and drop exec the worker cannot run."""
     begun = await asyncio.to_thread(begin_turn, ref_id)
     if begun is None:
@@ -171,13 +170,13 @@ async def _begin(ref_id: uuid.UUID, *, log: TurnLog, exec_on: bool) -> TurnInput
     return begun if exec_on else replace(begun, exec=None)
 
 
-async def _run(
+async def run(
     turn: TurnInput,
     sink: TurnSink,
     signals: JobSignals,
     *,
     surface: CallSurface | None,
-    state: _Run,
+    state: TurnState,
 ) -> Outcome:
     """Run the turn, then its title and compaction, and return its outcome."""
     try:
@@ -191,34 +190,3 @@ async def _run(
     if state.outcome == "complete" and not signals.stop.is_set():
         await _extras_until_stop(turn, state, sink, signals.stop)
     return state.outcome
-
-
-async def run_turn(
-    job: JobRef,
-    signals: JobSignals,
-    *,
-    log: TurnLog,
-    exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
-) -> None:
-    """Claim and run the turn of ``job.ref_id``, the `turn` kind's in-loop runner."""
-    state = _Run()
-
-    async def run(turn: TurnInput, sink: TurnSink, signals: JobSignals) -> Outcome:
-        return await _run(turn, sink, signals, surface=exec, state=state)
-
-    async def begin(ref_id: uuid.UUID) -> TurnInput | None:
-        return await _begin(ref_id, log=log, exec_on=exec is not None)
-
-    await drive(
-        job,
-        signals,
-        kind="turn",
-        begin=begin,
-        sink=lambda turn: TurnSink(log, turn.message_id, parts=turn.parts),
-        run=run,
-        outcomes=Outcomes(
-            error="error",
-            drain="interrupted",
-            cancel=lambda: state.outcome if state.answered else "cancelled",
-        ),
-    )
