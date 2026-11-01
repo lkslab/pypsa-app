@@ -27,13 +27,11 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
 )
 from pypsa_app.backend.services.monitor_subjects import armed_subject_ids
-from pypsa_app.backend.services.projects.config_deviations import (
-    run_config_deviations,
-    run_config_snapshot,
-)
 from pypsa_app.backend.services.projects.workdir import workdir_file
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.access import user_backends
+from pypsa_app.backend.services.runs.config_deviations import run_config_deviations
+from pypsa_app.backend.services.runs.config_snapshot import read_config_snapshot
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -136,7 +134,7 @@ def get_run_config(
     auth: Annotated[Authorized[Run], Depends(require_run)],
 ) -> PlainTextResponse:
     """Return the config file snapshot captured when the run was created."""
-    return PlainTextResponse(run_config_snapshot(auth.model))
+    return PlainTextResponse(read_config_snapshot(auth.model))
 
 
 @router.get("/{run_id}/config/deviations")

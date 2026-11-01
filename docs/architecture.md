@@ -421,14 +421,13 @@ Network import, loading, and promotion.
 
 ### src/pypsa_app/backend/services/projects
 
-Project lifecycle: creation, membership, registry, git and workflow.
+Project lifecycle: listing, creation, deletion, membership, workflow and the local-mode doors.
 
-- `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
-- `git.py`: Read-only git access to a project's workflow clone.
+- `delete.py`: Project deletion: flag live work, release runs, one row delete, then files.
+- `listing.py`: Project listing: the member page and the admin page.
+- `local.py`: The local-mode doors: adopt a directory or open one network file as a project.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
-- `open_file.py`: Opening one network file from the user's disk as a new project.
-- `project.py`: Project listing, creation and the cascade that empties one on delete.
-- `registry.py`: Adopting a directory on this machine as a project.
+- `project.py`: Project creation, update and the response shapes a route returns.
 - `workdir.py`: A project's workdir over HTTP: the listing, one file, and an upload.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
 
@@ -454,6 +453,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
 - `cause.py`: Cause extraction and classification for a failed job.
+- `config_deviations.py`: Which knobs a config changes against the workflow default, as a semantic diff.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `control.py`: Cancel and delete for a run.
 - `dispatch.py`: Dispatching a new run: a QUEUED row and its job, local or HPC alike.
@@ -509,6 +509,7 @@ The bundle checks: config-static, citations and cross-field, pure functions.
 
 The one package that names the project root, the containment guard and the layout.
 
+- `git.py`: Read-only git access to a project's workflow clone.
 - `guest_stat.py`: Decode guest-written pseudo-symlinks, regular files carrying the `user.msb.override_stat` xattr.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 - `networks.py`: Records and the sources they convert from, as the workdir holds them.

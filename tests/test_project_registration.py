@@ -22,7 +22,7 @@ from pypsa_app.backend.api.routes.project_networks import (
 from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.models import Project, User
-from pypsa_app.backend.services.projects.registry import register_project_dir
+from pypsa_app.backend.services.projects.local import register_project_dir
 from tests.helpers.git import git
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.waiting import wait_for
@@ -313,7 +313,7 @@ def test_deleting_a_registered_project_leaves_the_directory_alone(
     assert res.json()["message"] == "Project unregistered"
     assert db.get(Project, uuid.UUID(project_id)) is None
     assert (repo / "Snakefile").is_file()
-    assert identity_of(repo) == {"project_id": project_id}
+    assert not (repo / ".pypsa-app").exists()
 
 
 def test_deleting_a_provisioned_project_still_reports_a_delete(app: FastAPI) -> None:
@@ -424,3 +424,24 @@ def test_register_project_dir_returns_the_row_for_a_repo_without_a_remote(
 
     assert project.workflow_url is None
     assert project.workflow_sha == head_of(repo)
+
+
+def test_first_registration_stamps_the_identity_through_create_project(
+    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.services.projects import project as project_service
+
+    stamped: list[uuid.UUID] = []
+    real = project_service.write_project_identity
+
+    def spy(project: Project) -> None:
+        stamped.append(project.id)
+        real(project)
+
+    monkeypatch.setattr(project_service, "write_project_identity", spy)
+    repo = make_repo(tmp_path / "study")
+
+    project = register_project_dir(db, repo, system_user(db))
+
+    assert stamped == [project.id]
+    assert identity_of(repo) == {"project_id": str(project.id)}

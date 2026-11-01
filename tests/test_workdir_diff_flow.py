@@ -29,8 +29,8 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError, ErrorCode
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import BackendType, ComputeBackendRow, Project
-from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workflow import clone_workflow
+from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import project_dir
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
@@ -705,3 +705,27 @@ def test_second_run_never_moves_the_pin(local_app: TestClient) -> None:
 
     project = local_app.get(f"{API}/projects/{project_id}", headers=JSON)
     assert project.json()["workflow_sha"] == "pinned-first"
+
+
+def test_run_deviations_without_a_remote_use_the_default_workflow_profile(
+    app: FastAPI, db, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.workflows import selection
+    from pypsa_app.backend.workflows.selection import default_workflow_url
+
+    project_id = _cloned_config_project(db, tmp_path)
+    with new_session() as session:
+        session.get(Project, project_id).workflow_url = None
+        session.commit()
+    run_id = _add_run(project_id, config_snapshot=_GLPK_SNAPSHOT)
+    seen: list[str | None] = []
+
+    def spy(url: str | None):
+        seen.append(url)
+        return
+
+    monkeypatch.setattr(selection, "profile_for_url", spy)
+    res = TestClient(app).get(f"/runs/{run_id}/config/deviations")
+
+    assert res.status_code == 200, res.text
+    assert seen == [default_workflow_url()]

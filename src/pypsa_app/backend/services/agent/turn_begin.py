@@ -15,13 +15,19 @@ from sqlalchemy import update
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import AgentMessage, MessageStatus, ProjectRole, User
+from pypsa_app.backend.models import (
+    OPEN_STATUSES,
+    AgentMessage,
+    MessageStatus,
+    ProjectRole,
+    User,
+)
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.access.resolve import (
     load_project_for_access,
     resolve_access,
 )
-from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
+from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_input import TurnInput, build_turn_input
 from pypsa_app.backend.services.agent.turn_sink import interrupt_turn
 from pypsa_app.backend.services.networks.scan import ready_networks

@@ -30,14 +30,21 @@ from pypsa_app.backend.settings import (
 )
 
 
+def _enable_sqlite_foreign_keys(dbapi_connection: Any, _record: Any) -> None:
+    """SQLite skips foreign keys and ON DELETE actions unless a connection opts in."""
+    dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
     """The process's engine. SQLite gets no pool; Postgres gets the tuned one."""
     if settings.database_url.startswith("sqlite"):
-        return create_engine(
+        engine = create_engine(
             settings.database_url,
             connect_args={"check_same_thread": False, "timeout": 30},
         )
+        event.listen(engine, "connect", _enable_sqlite_foreign_keys)
+        return engine
     return create_engine(
         settings.database_url,
         pool_pre_ping=True,

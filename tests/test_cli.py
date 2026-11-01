@@ -20,7 +20,7 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.projects.open_file import (
+from pypsa_app.backend.services.projects.local import (
     open_network_file as real_open_network_file,
 )
 from pypsa_app.backend.settings import (
@@ -61,10 +61,10 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         patch("pypsa_app.backend.database.new_session", MagicMock()),
         patch("pypsa_app.backend.auth.authenticate.ensure_system_user"),
         patch(
-            "pypsa_app.backend.services.projects.registry.register_project_dir"
+            "pypsa_app.backend.services.projects.local.register_project_dir"
         ) as register_dir,
         patch(
-            "pypsa_app.backend.services.projects.open_file.open_network_file"
+            "pypsa_app.backend.services.projects.local.open_network_file"
         ) as register_nc,
     ):
         register_dir.return_value = SimpleNamespace(name="proj")
@@ -246,7 +246,7 @@ def test_nonexistent_nc_target_reports_the_services_refusal(cli, tmp_path: Path)
     touches the session, so the stubbed session stays untouched.
     """
     with patch(
-        "pypsa_app.backend.services.projects.open_file.open_network_file",
+        "pypsa_app.backend.services.projects.local.open_network_file",
         real_open_network_file,
     ):
         calls = cli(tmp_path / "gone.nc", exit_code=1)
@@ -271,9 +271,7 @@ def test_project_registration_error_reports_and_does_not_serve(cli, tmp_path: Pa
     def boom(*_args, **_kwargs):
         raise UnprocessableError(f"not a git repository: {workdir}")
 
-    with patch(
-        "pypsa_app.backend.services.projects.registry.register_project_dir", boom
-    ):
+    with patch("pypsa_app.backend.services.projects.local.register_project_dir", boom):
         calls = cli(workdir, exit_code=1)
     assert "not a git repository" in calls.result.output
     assert not calls.uvicorn.called

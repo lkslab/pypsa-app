@@ -4,12 +4,13 @@ import pytest
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import (
+    OPEN_STATUSES,
     AgentMessage,
     AgentSession,
     MessageStatus,
     Project,
 )
-from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
+from pypsa_app.backend.services.agent.status import settle_message
 from tests.helpers.users import add_project, add_user
 
 

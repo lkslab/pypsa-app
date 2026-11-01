@@ -13,6 +13,7 @@ from sqlalchemy import select
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    OPEN_STATUSES,
     AgentMessage,
     AgentRun,
     AgentSession,
@@ -43,10 +44,10 @@ from pypsa_app.backend.schemas.turn_events import (
     WireEvent,
 )
 from pypsa_app.backend.services.agent.skills import record_loads
-from pypsa_app.backend.services.agent.status import OPEN_STATUSES, settle_message
+from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.titles import apply_title
 from pypsa_app.backend.services.agent.turn_log import LogEntry, TurnLog
-from pypsa_app.backend.services.projects.git import (
+from pypsa_app.backend.workdir.git import (
     anchor_ref,
     commit_tree_of,
     diff_summary,

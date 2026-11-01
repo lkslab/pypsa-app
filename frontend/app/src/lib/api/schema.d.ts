@@ -880,8 +880,8 @@ export interface paths {
          * Delete Project
          * @description Delete a project and everything in it.
          *
-         *     A registered project's directory is the user's, so deleting one only
-         *     forgets it, the rows go and nothing inside the directory is touched.
+         *     A registered project's directory is the user's, so deleting one removes
+         *     the rows and the app-owned `.pypsa-app/` inside it, nothing else.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
@@ -2952,7 +2952,7 @@ export interface components {
          * MessageStatus
          * @description An ``AgentMessage``'s status, stored as a string.
          *
-         *     QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every
+         *     QUEUED and STREAMING are the open statuses (``OPEN_STATUSES``). Every
          *     move off an open status goes through ``services/agent/status.py``.
          * @enum {string}
          */

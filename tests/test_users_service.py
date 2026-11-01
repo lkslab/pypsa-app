@@ -27,7 +27,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.auth import UserCreate
 from pypsa_app.backend.schemas.common import FilteredListParams
 from pypsa_app.backend.services.accounts import users as users_service
-from tests.helpers.db import enable_sqlite_fk_cascades
 from tests.helpers.users import add_member, add_project
 
 GOOD_PASSWORD = "correct-horse"
@@ -380,20 +379,13 @@ def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
     is all it takes to keep the project out of the refusal count.
 
     The deleted user's own membership row disappears too, but only the DB's
-    ON DELETE CASCADE carries that (no ORM relationship does), and SQLite
-    ignores FK actions unless a connection opts in with
-    ``PRAGMA foreign_keys=ON`` before any transaction starts on it -- see
-    ``test_federated_identity.py::test_user_delete_cascades_the_identity_row``
-    for the same trick. Postgres, the constraint's real target in server
-    mode, enforces it unconditionally.
+    ON DELETE CASCADE carries that (no ORM relationship does).
     """
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     project = add_project(db, user, name="shared")
     add_member(db, project, admin, ProjectRole.OWNER)
     user_id, admin_id, project_id = user.id, admin.id, project.id
-
-    enable_sqlite_fk_cascades(db)
 
     result = users_service.delete_user(
         db,

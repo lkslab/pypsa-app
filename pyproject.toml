@@ -507,6 +507,7 @@ ignore = [
 "src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = ['TID252']
 "src/recordstats/**" = ['TID251']
 "src/pypsa_app/backend/workdir/record.py" = ['TID251']
+"src/pypsa_app/backend/workdir/git.py" = ['TID251']
 "tests/**" = ['TID251']
 
 [tool.ruff.lint.pylint]
@@ -517,4 +518,5 @@ ban-relative-imports = "all"
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "pypsa.network.io.datarecord".msg = "Only workdir/record.py and recordstats touch the datarecord format."
+"pypsa_app.backend.process.command.run_git".msg = "Only workdir/git.py shells out to git; go through it."
 "fastapi.HTTPException".msg = "Raise a DomainError subclass (backend/errors.py); only the API layer speaks HTTP."

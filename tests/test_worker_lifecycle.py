@@ -17,8 +17,8 @@ from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.liveness import as_instance
-from pypsa_app.backend.models import AgentMessage, Job, MessageStatus
-from pypsa_app.backend.services.agent.status import OPEN_STATUSES, reap_stale_turns
+from pypsa_app.backend.models import OPEN_STATUSES, AgentMessage, Job, MessageStatus
+from pypsa_app.backend.services.agent.status import reap_stale_turns
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_sink import TurnSink
 from pypsa_app.worker import loop

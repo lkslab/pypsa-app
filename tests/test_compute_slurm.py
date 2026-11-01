@@ -12,7 +12,6 @@ import pytest
 
 from pypsa_app.backend.errors import UnavailableError, UnprocessableError
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
-from pypsa_app.backend.process.command import CommandResult
 from pypsa_app.backend.services.runs import compute
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 from pypsa_app.backend.services.runs.compute import (
@@ -274,14 +273,7 @@ def test_mirror_rules_raise_503_when_git_cannot_list_ignored_inputs(
     workdir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _pypsa_eur_like(workdir)
-    real_run_git = compute.run_git
-
-    def _failing_ls_files(args: list[str], **kwargs: object) -> CommandResult:
-        if args[0] == "ls-files":
-            return CommandResult(argv=("git",), returncode=128, stdout="", stderr="")
-        return real_run_git(args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(compute, "run_git", _failing_ls_files)
+    monkeypatch.setattr(compute, "ls_files", lambda *_a, **_k: None)
 
     with pytest.raises(UnavailableError) as exc:
         mirror_rules(str(workdir))

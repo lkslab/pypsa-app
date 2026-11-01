@@ -1,9 +1,4 @@
-"""Semantic config diff. Which knobs a config changes vs the workflow default.
-
-Deep-merge the chosen config over the workflow's stock default, matching
-snakemake's update_config (non-dict values, lists included, replaced wholesale),
-then emit only the leaves where the merged tree deviates from the default.
-"""
+"""Which knobs a config changes against the workflow default, as a semantic diff."""
 
 from __future__ import annotations
 
@@ -13,10 +8,12 @@ import yaml
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.schemas.run import ConfigDeviation, ConfigDeviationsResponse
-from pypsa_app.backend.services.projects.git import show_file
+from pypsa_app.backend.services.runs.config_snapshot import read_config_snapshot
+from pypsa_app.backend.workdir.git import show_file
 from pypsa_app.backend.workdir.paths import has_workflow, project_dir
 from pypsa_app.backend.workflows.config import deep_merge, first_present
-from pypsa_app.backend.workflows.profile import GENERIC_CONFIG, resolve_workflow
+from pypsa_app.backend.workflows.profile import GENERIC_CONFIG
+from pypsa_app.backend.workflows.selection import profile_for_project_url
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Run
@@ -26,13 +23,7 @@ _ABSENT = object()
 
 
 def compute_deviations(default_yaml: str, user_yaml: str) -> list[ConfigDeviation]:
-    """Leaves where user-over-default deviates from the stock default.
-
-    Both sides are parsed, deep-merged, then walked in parallel. Every leaf
-    whose merged value differs from the default emits one dotted-path deviation,
-    with default=None when the key is absent from the stock config. Raises
-    UnprocessableError on unparsable or non-mapping YAML.
-    """
+    """Leaves where user-over-default deviates from the stock default."""
     default = _parse_mapping(default_yaml)
     user = _parse_mapping(user_yaml)
     merged = deep_merge(default, user)
@@ -78,25 +69,14 @@ def _walk(
             )
 
 
-def run_config_snapshot(run: Run) -> str:
-    """The config file snapshot captured when the run was created, or a 404."""
-    if run.config_snapshot is None:
-        msg = "No config snapshot for this run"
-        raise NotFoundError(msg)
-    return run.config_snapshot
-
-
 def run_config_deviations(run: Run) -> ConfigDeviationsResponse:
-    """How the run's frozen config deviates from the workflow's stock default.
-
-    The default side is read from the project's pinned commit.
-    """
-    snapshot = run_config_snapshot(run)
+    """How the run's frozen config deviates from the workflow's stock default."""
+    snapshot = read_config_snapshot(run)
     pin = run.project.workflow_sha
     if pin is None or not has_workflow(run.project):
         msg = "Project has no workflow"
         raise NotFoundError(msg)
-    profile = resolve_workflow(run.project.workflow_url).profile
+    profile = profile_for_project_url(run.project.workflow_url)
     candidates = (profile.config if profile else GENERIC_CONFIG).defaults
     default_path = first_present(project_dir(run.project), candidates)
     default_yaml = (

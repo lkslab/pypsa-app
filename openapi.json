@@ -3194,7 +3194,7 @@
     "type": "object"
    },
    "MessageStatus": {
-    "description": "An ``AgentMessage``'s status, stored as a string.\n\nQUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every\nmove off an open status goes through ``services/agent/status.py``.",
+    "description": "An ``AgentMessage``'s status, stored as a string.\n\nQUEUED and STREAMING are the open statuses (``OPEN_STATUSES``). Every\nmove off an open status goes through ``services/agent/status.py``.",
     "enum": [
      "complete",
      "queued",
@@ -10042,7 +10042,7 @@
   },
   "/api/v1/projects/{project_id}": {
    "delete": {
-    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one only\nforgets it, the rows go and nothing inside the directory is touched.",
+    "description": "Delete a project and everything in it.\n\nA registered project's directory is the user's, so deleting one removes\nthe rows and the app-owned `.pypsa-app/` inside it, nothing else.",
     "operationId": "delete_project_api_v1_projects__project_id__delete",
     "parameters": [
      {

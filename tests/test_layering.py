@@ -614,6 +614,36 @@ def test_record_reads_write_no_sql() -> None:
     assert not offenders
 
 
+def test_run_git_is_called_only_by_workdir_git() -> None:
+    """`workdir/git.py` is the one module that shells out to git; ruff TID251
+    bans every other import of `run_git`.
+    """
+    assert "run_git(" in (BACKEND_ROOT / "workdir" / "git.py").read_text()
+
+
+def test_project_rows_are_built_only_by_their_one_writer() -> None:
+    """`Project(` is built in `project.py` and `ProjectMember(` in `members.py`."""
+    writers = {
+        "Project": "backend/services/projects/project.py",
+        "ProjectMember": "backend/services/projects/members.py",
+    }
+    offenders: set[tuple[str, str]] = set()
+    built: dict[str, set[str]] = {name: set() for name in writers}
+    for path in sorted(PYPSA_APP_ROOT.rglob("*.py")):
+        rel = str(path.relative_to(PYPSA_APP_ROOT))
+        for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in writers
+            ):
+                built[node.func.id].add(rel)
+                if rel != writers[node.func.id]:
+                    offenders.add((node.func.id, rel))
+    assert not offenders, offenders
+    assert built == {name: {rel} for name, rel in writers.items()}
+
+
 def test_no_task_rows_remain() -> None:
     """The Task row dissolved into project state and the `clone` job."""
     from pypsa_app.backend.models import Base

@@ -23,8 +23,8 @@ from pypsa_app.backend.errors import (
     UnprocessableError,
 )
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
-from pypsa_app.backend.process.command import run_git
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.git import ls_files, origin_url
 from pypsa_app.backend.workdir.layout import escape_pattern
 from pypsa_app.backend.workdir.record import RECORD_SUFFIX
 from pypsa_app.backend.workflows.profile import profile_for_url
@@ -148,8 +148,8 @@ def retrieved_roots(workdir: str) -> tuple[str, ...]:
 
     Needs no git listing, so the pull works whatever the hub's git state.
     """
-    result = run_git(["remote", "get-url", "origin"], cwd=Path(workdir), check=False)
-    profile = profile_for_url(result.stdout.strip()) if result.ok else None
+    url = origin_url(Path(workdir))
+    profile = profile_for_url(url) if url else None
     if profile is None:
         return ()
     return tuple(f"/{root}" for root in profile.retrieved_inputs)
@@ -163,28 +163,21 @@ def mirror_rules(workdir: str) -> MirrorRules:
     roots = retrieved_roots(workdir)
     if not roots:
         return MirrorRules()
-    listing = run_git(
-        [
-            "ls-files",
-            "-z",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-            "--directory",
-            "--",
-            *[root.lstrip("/") for root in roots],
-        ],
-        cwd=Path(workdir),
-        check=False,
+    listing = ls_files(
+        Path(workdir),
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--directory",
+        "--",
+        *[root.lstrip("/") for root in roots],
     )
-    if not listing.ok:
+    if listing is None:
         # Pushing without these would overwrite the cluster's downloads.
         msg = "could not list the workdir's ignored inputs"
         raise UnavailableError(msg)
     ignored = []
-    for path in listing.stdout.split("\0"):
-        if not path:
-            continue
+    for path in listing:
         if "\n" in path:
             logger.warning("Pushing an ignored input whose name holds a newline")
             continue

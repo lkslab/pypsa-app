@@ -277,5 +277,7 @@ class Run(Base):
     # True when a job-reported terminal run parsed no events, null until decided.
     telemetry_missing: Mapped[bool | None] = mapped_column(Boolean)
     jobs: Mapped[list["RunJob"]] = relationship(
-        cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="RunJob.snakemake_job_id",
     )

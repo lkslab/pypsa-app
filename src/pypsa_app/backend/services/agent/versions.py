@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from pypsa_app.backend.errors import ConflictError, UnprocessableError
 from pypsa_app.backend.models import (
+    OPEN_STATUSES,
     AgentMessage,
     AgentSession,
     MessageStatus,
@@ -15,7 +16,6 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 
 if TYPE_CHECKING:
     import uuid

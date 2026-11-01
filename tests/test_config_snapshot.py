@@ -152,3 +152,12 @@ def test_has_config_snapshot_flag_in_responses(app: FastAPI, db: Session) -> Non
     assert listed[str(without_snap.id)]["has_config_snapshot"] is False
     # List payloads never carry the snapshot content.
     assert "config_snapshot" not in listed[str(with_snap.id)]
+
+
+def test_read_config_snapshot_404_without_a_snapshot() -> None:
+    from pypsa_app.backend.errors import NotFoundError
+    from pypsa_app.backend.services.runs.config_snapshot import read_config_snapshot
+
+    with pytest.raises(NotFoundError, match="No config snapshot"):
+        read_config_snapshot(Run(config_snapshot=None))
+    assert read_config_snapshot(Run(config_snapshot="a: 1\n")) == "a: 1\n"

@@ -34,7 +34,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.exec import ExecProject, ProjectNetworkInfo
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from pypsa_app.backend.services.projects.project import delete_project_cascade
+from pypsa_app.backend.services.projects.delete import delete_project
 from pypsa_app.backend.services.reports import cells, runs
 from pypsa_app.backend.services.reports import document as report_service
 from pypsa_app.backend.settings import API_V1_PREFIX
@@ -527,7 +527,7 @@ async def test_deleting_the_project_mid_run_ends_the_job_and_recreates_no_workdi
     await _running_cell(report_id)
     (run,) = _rows(report_id)
 
-    await delete_project_cascade(db, editor_access(project, role=ProjectRole.OWNER))
+    await delete_project(db, editor_access(project, role=ProjectRole.OWNER))
 
     await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert not workdir.exists()

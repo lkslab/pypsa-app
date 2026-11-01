@@ -41,19 +41,19 @@ from pypsa_app.backend.schemas.project import (
     WorkflowCloneRequest,
     WorkflowStatusResponse,
 )
-from pypsa_app.backend.services.projects.open_file import open_network_file
+from pypsa_app.backend.services.projects import delete
+from pypsa_app.backend.services.projects.listing import list_projects_page
+from pypsa_app.backend.services.projects.local import (
+    browse_directory,
+    open_network_file,
+    register_project_dir,
+)
 from pypsa_app.backend.services.projects.project import (
     create_project,
-    delete_project_cascade,
-    list_projects_page,
     owner_project_response,
     project_contents_response,
     project_response,
     update_project,
-)
-from pypsa_app.backend.services.projects.registry import (
-    browse_directory,
-    register_project_dir,
 )
 from pypsa_app.backend.services.projects.workdir import (
     upload_workdir_file,
@@ -91,9 +91,7 @@ def create_project_endpoint(
 
     An absent or null ``name`` assigns the next free "Untitled project N".
     """
-    project = create_project(
-        db, owner=user, name=body.name, description=body.description
-    )
+    project = create_project(db, user, body.name, description=body.description)
     return owner_project_response(project, user)
 
 
@@ -132,10 +130,10 @@ async def delete_project(
 ) -> MessageResponse:
     """Delete a project and everything in it.
 
-    A registered project's directory is the user's, so deleting one only
-    forgets it, the rows go and nothing inside the directory is touched.
+    A registered project's directory is the user's, so deleting one removes
+    the rows and the app-owned `.pypsa-app/` inside it, nothing else.
     """
-    return await delete_project_cascade(db, auth.access)
+    return await delete.delete_project(db, auth.access)
 
 
 @local_router.post("/register", status_code=201)
