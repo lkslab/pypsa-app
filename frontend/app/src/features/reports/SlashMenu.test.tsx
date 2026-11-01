@@ -14,8 +14,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { queryClient } from "@/lib/api/query-client"
 import { useDialogStore } from "@/stores/dialogs"
-import { useTabStore } from "@/workspace"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { DEFAULT_FRAME, useTabStore } from "@/workspace"
 import { requestNewChat } from "@/features/assistant"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 
@@ -62,7 +61,7 @@ const openMenu = () => {
 }
 
 beforeEach(() => {
-  useWorkspaceLayout.setState({ chat: false })
+  useTabStore.setState({ frame: { ...DEFAULT_FRAME, chat: false } })
 })
 
 afterEach(() => {

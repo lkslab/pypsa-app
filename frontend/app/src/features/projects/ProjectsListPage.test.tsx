@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AppDialogs } from "@/components/shell/AppDialogs"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useActiveSessions } from "@/features/assistant"
 import { ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import ProjectsListPage from "./ProjectsListPage"
 
@@ -55,7 +55,7 @@ let http: FetchStub
 
 beforeEach(() => {
   useDialogStore.getState().close()
-  useWorkspaceLayout.setState({ activeSessions: {} })
+  useActiveSessions.setState({ activeSessions: {} })
   http = stubFetch()
 })
 
@@ -281,7 +281,7 @@ describe("ProjectsListPage new project launcher", () => {
     await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
-    expect(useWorkspaceLayout.getState().activeSessions[NEW_ID]).toBeUndefined()
+    expect(useActiveSessions.getState().activeSessions[NEW_ID]).toBeUndefined()
     expect(
       http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
     ).toHaveLength(0)

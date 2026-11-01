@@ -23,11 +23,11 @@ import { Spinner } from "@/components/ui/spinner"
 import { IconButton } from "@/components/icon-button"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { isMac, KEYS } from "@/lib/keys"
-import { useMobileView } from "@/stores/mobile-view"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { toggleChat } from "./actions"
+import { useTabStore } from "./store"
 import { useChatFill } from "./use-chat-fill"
 
-/** The split's key in the layout store's per-surface sizes. */
+/** The split's key in the frame's per-surface sizes. */
 const SURFACE = "workspace-split"
 
 /**
@@ -38,11 +38,10 @@ const SURFACE = "workspace-split"
  * and the full-frame chat via the non-persisted mobile view instead.
  */
 export function ChatToggle() {
-  const desktopOpen = useWorkspaceLayout((s) => s.chat)
-  const toggle = useWorkspaceLayout((s) => s.toggle)
+  const desktopOpen = useTabStore((s) => s.frame.chat)
   const isMobile = useIsMobile()
   const chatFill = useChatFill()
-  const mobileChat = useMobileView((s) => s.view === "chat")
+  const mobileChat = useTabStore((s) => s.frame.mobileView === "chat")
 
   if (chatFill) {
     return (
@@ -68,7 +67,7 @@ export function ChatToggle() {
       shortcut={KEYS.chat}
       side="bottom"
       aria-pressed={showing}
-      onClick={() => (isMobile ? useMobileView.getState().toggle() : toggle("chat"))}
+      onClick={toggleChat}
       variant={showing ? "ghost" : "muted"}
       className="self-center"
     >
@@ -86,11 +85,11 @@ export function WorkspaceFrame({
   children: ReactNode
 }) {
   const chatFill = useChatFill()
-  const chatOpen = useWorkspaceLayout((s) => s.chat)
+  const chatOpen = useTabStore((s) => s.frame.chat)
   const isMobile = useIsMobile()
-  const mobileChat = useMobileView((s) => s.view === "chat")
+  const mobileChat = useTabStore((s) => s.frame.mobileView === "chat")
   // Read once at mount, the group keeps its own layout afterwards.
-  const [layout] = useState(() => useWorkspaceLayout.getState().sizes[SURFACE] as Layout | undefined)
+  const [layout] = useState(() => useTabStore.getState().frame.sizes[SURFACE] as Layout | undefined)
 
   // mod+alt+B toggles the chat, mirroring VS Code. The sidebar owns mod+B. A
   // no-op in the chat-fill state - the chat already fills the frame there. On
@@ -101,12 +100,11 @@ export function WorkspaceFrame({
       if (e.key.toLowerCase() !== "b") return
       e.preventDefault()
       if (chatFill) return
-      if (isMobile) useMobileView.getState().toggle()
-      else useWorkspaceLayout.getState().toggle("chat")
+      toggleChat()
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [chatFill, isMobile])
+  }, [chatFill])
 
   // One tree for every layout so a layout change never remounts the chat or editor.
   // A hidden pane is an Activity, which closes its effects (the live stream) but keeps state and DOM.
@@ -121,7 +119,7 @@ export function WorkspaceFrame({
       defaultLayout={layout}
       onLayoutChanged={(l) => {
         // A lone panel's 100% layout must not overwrite the saved split.
-        if ("editor-area" in l && "chat" in l) useWorkspaceLayout.getState().setSizes(SURFACE, l)
+        if ("editor-area" in l && "chat" in l) useTabStore.getState().setSizes(SURFACE, l)
       }}
     >
       <Activity key="editor" mode={editorVisible ? "visible" : "hidden"}>

@@ -22,10 +22,10 @@ import { useNetworkDetail, useComponentData } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { componentCounts, getComponentSpec, groupFields, orderComponents } from "@/lib/registry/components"
 import { useDebounced } from "@/lib/use-debounced"
-import { useOffsetGuard } from "@/lib/use-list-state"
+import { useOffsetGuard } from "@/components/use-list-state"
 import { cn } from "@/lib/utils"
 import { useScratch, useTabEntry } from "@/workspace"
-import { useSelect, useSelection } from "@/features/networks"
+import { useSelectRow, useRowSelection } from "./row-selection"
 
 const PAGE_SIZE = 100
 
@@ -43,8 +43,8 @@ export default function TablesView({ projectId, path }: { projectId: string; pat
   const { entry } = useTabEntry()
   const { data: network } = useNetworkDetail(projectId, path)
   const { colorFor } = useCarrierColors(projectId, path)
-  const selection = useSelection()
-  const select = useSelect()
+  const selection = useRowSelection()
+  const select = useSelectRow()
 
   const counts = componentCounts(network?.components_count) ?? {}
   const available = orderComponents(Object.keys(counts).filter((k) => counts[k] > 0))

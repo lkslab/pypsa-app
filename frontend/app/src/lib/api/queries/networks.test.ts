@@ -6,7 +6,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NETWORK_ENTRY, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
-import { useTabStore } from "@/workspace"
 import { keys } from "./keys"
 import { useDeleteNetwork, useProjectNetworks, useUploadNetwork } from "./networks"
 
@@ -96,17 +95,14 @@ describe("useDeleteNetwork", () => {
     expect(request?.url).toContain("path=networks%2Fup.record")
   })
 
-  it("closes the deleted network's tab in its own project only", async () => {
+  it("resets the artifact's detail query so an active read refetches", async () => {
     const http = stubFetch()
     http.route(LIST, { message: "Network deleted" }, 200)
-    const entry = { key: "network:networks/up.record", desc: { kind: "network", path: "networks/up.record" }, state: {} }
-    const slice = () => ({ groups: [{ id: "g", entries: [entry], activeKey: entry.key }], focusedGroupId: "g" })
-    useTabStore.setState({ activeProjectId: "p1", projects: { p1: slice(), p2: slice() } } as never)
-    const { result } = renderHook(() => useDeleteNetwork(), { wrapper: wrapper(testQueryClient()) })
+    const client = testQueryClient()
+    const reset = vi.spyOn(client, "resetQueries")
+    const { result } = renderHook(() => useDeleteNetwork(), { wrapper: wrapper(client) })
     await act(() => result.current.mutateAsync({ projectId: "p1", path: "networks/up.record" }))
-    const { projects } = useTabStore.getState()
-    expect(projects.p1.groups.flatMap((g) => g.entries)).toHaveLength(0)
-    expect(projects.p2.groups.flatMap((g) => g.entries)).toHaveLength(1)
+    expect(reset).toHaveBeenCalledWith({ queryKey: keys.networkData("p1", "networks/up.record") })
   })
 })
 

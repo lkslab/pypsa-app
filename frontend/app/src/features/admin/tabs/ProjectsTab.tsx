@@ -4,7 +4,7 @@ import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { ListTable, type ListColumn } from "@/components/list-controls"
 import { ListBody, PAGE_SIZE } from "@/components/list-page"
 import { DateTime } from "@/components/date-time"
-import { useListState, useOffsetGuard } from "@/lib/use-list-state"
+import { useListState, useOffsetGuard } from "@/components/use-list-state"
 import type { AdminProjectResponse } from "@/lib/api/client"
 import { useAdminProjects } from "@/lib/api/queries"
 

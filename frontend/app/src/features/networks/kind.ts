@@ -1,18 +1,13 @@
 import { lazy } from "react"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { MAP_FIELDS } from "@/features/map"
-import { useProjectNetwork } from "@/lib/api/queries"
+import { isNotFound } from "@/lib/api/client"
+import { useNetworkDetail, useProjectNetwork } from "@/lib/api/queries"
 import { networkFileName } from "@/lib/network-path"
 import { encodeUrlPath } from "@/lib/url-path"
 import type { TabKind } from "@/workspace"
 
-/** The network tab's entity: the project and the record path inside it. */
-export interface NetworkRef {
-  projectId: string
-  path: string
-}
-
-export type NetworkDescriptor = { kind: "network"; path: string }
+export type NetworkDescriptor = { kind: "network"; path: string; projectId: string }
 
 /** Percent-decoding that leaves a malformed escape as typed rather than throwing on a hand-edited URL. */
 function safeDecode(value: string): string {
@@ -31,12 +26,13 @@ export const NETWORK_KIND = {
     !!v &&
     typeof v === "object" &&
     (v as { kind?: unknown }).kind === "network" &&
-    typeof (v as { path?: unknown }).path === "string",
+    typeof (v as { path?: unknown }).path === "string" &&
+    typeof (v as { projectId?: unknown }).projectId === "string",
   key: (desc) => desc.path,
   encodeId: (desc) => encodeUrlPath(desc.path),
-  decodeId: (raw) => {
+  decodeId: (raw, projectId) => {
     const path = safeDecode(raw)
-    return path ? { kind: "network", path } : null
+    return path ? { kind: "network", path, projectId } : null
   },
   fields: [
     { name: "component", default: "", history: "replace" },
@@ -61,7 +57,11 @@ export const NETWORK_KIND = {
   content: lazy(() => import("./NetworkTab")),
   Icon: PypsaIcon,
   // The path names the tab until the listing says better, so a restored tab never flashes a placeholder.
-  useName: (desc, projectId) => useProjectNetwork(projectId, desc.path)?.name || networkFileName(desc.path),
+  useName: (desc) => useProjectNetwork(desc.projectId, desc.path)?.name || networkFileName(desc.path),
+  useOwner: (desc) => {
+    const { data, error } = useNetworkDetail(desc.projectId, desc.path)
+    return { projectId: data ? desc.projectId : undefined, missing: isNotFound(error) }
+  },
   pins: true,
   references: true,
-} as const satisfies TabKind<NetworkDescriptor, NetworkRef>
+} as const satisfies TabKind<NetworkDescriptor, NetworkDescriptor>

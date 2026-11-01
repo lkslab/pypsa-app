@@ -1,5 +1,6 @@
 import { create } from "zustand"
 import type { SettingsSectionId } from "@/lib/settings-sections"
+import type { TabDescriptor } from "@/workspace"
 
 /**
  * App-level dialogs, so every surface (palette, list page, tool, admin) opens the
@@ -19,8 +20,8 @@ export type DialogRequest =
   | { kind: "deleteReport"; id: string; label: string }
   /** The Chart slash item's picker; `insert` replaces the block the item was invoked on, bound to the caller's editor. */
   | { kind: "insertChart"; projectId: string; insert: (directive: string) => void }
-  /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
-  | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }
+  /** Closing tabs whose edits exist nowhere but memory. `discard` is the close the workspace deferred. */
+  | { kind: "discardTab"; tabs: { key: string; desc: TabDescriptor }[]; mode: "close" | "closeOthers"; discard: () => void }
   | { kind: "deleteUser"; id: string; label: string }
   /** `admin` picks the /admin endpoint and cache, for the same dialog. */
   | { kind: "deleteSession"; id: string; label: string; admin?: boolean }

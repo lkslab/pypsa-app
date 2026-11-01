@@ -16,9 +16,9 @@ let fetchStub: FetchStub
 
 const entry = (key: string, desc: TabEntry["desc"]): TabEntry => ({ key, desc, state: { fields: {}, scratch: {} } })
 
-const NETWORK_TAB = entry("network:n1", { kind: "network", path: "n1" })
-const REPORT_TAB = entry("report:r1", { kind: "report", reportId: "r1" })
-const RUN_TAB = entry("run:run1", { kind: "run", runId: "run1" })
+const NETWORK_TAB = entry("network:n1", { kind: "network", path: "n1", projectId: "A" })
+const REPORT_TAB = entry("report:r1", { kind: "report", reportId: "r1", projectId: "A" })
+const RUN_TAB = entry("run:run1", { kind: "run", runId: "run1", projectId: "A" })
 
 const AUTH: AuthState = {
   mode: "authenticated",

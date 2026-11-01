@@ -9,8 +9,6 @@
  *
  * Kind cycle rule: `kinds.ts` imports each `features/<kind>/kind.ts` deep; a
  * `kind.ts` imports `@/workspace` as types only and lazy-loads its renderers.
- * `./kinds` is exported first because `stores/workspace-layout` reads `KINDS`
- * while hydrating.
  */
 export {
   KINDS,
@@ -35,31 +33,31 @@ export {
 } from "./codec"
 export {
   activeEntry,
-  closeDeletedTab,
   focusedGroup,
   focusedGroupIdOf,
   groupsOf,
   isEditorEmpty,
-  removeProjectTabs,
   useTabStore,
 } from "./store"
-export { openTab } from "./open"
+export { openTab, showChat, toggleChat } from "./actions"
+export { DEFAULT_FRAME, type FrameState } from "./frame"
 export type { ScratchPatch, TabEntry, TabState } from "./types"
 export {
   type TabContextValue,
   setFocusedFields,
   useDescriptor,
   useFocusedDescriptor,
+  useProjectId,
   useScratch,
   useSetFields,
   useTabEntry,
   useTabField,
 } from "./hooks"
 export { TabProvider } from "./TabProvider"
-export { clearDirty, isDirtyKey, markDirty, useDirtyStore } from "./dirty"
-export { requestCloseTab } from "./close-guard"
+export { clearDirty, closeOthers, closeTab, isDirtyKey, markDirty, removeProject } from "./close"
 export { UrlSync } from "./UrlSync"
 export { EditorArea } from "./EditorArea"
+export { OwnerGuard } from "./OwnerGuard"
 export { TabPage } from "./TabPage"
 export { InsideTabPage } from "./section-context"
 export { SectionBar } from "./SectionBar"

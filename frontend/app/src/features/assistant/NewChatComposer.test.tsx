@@ -49,7 +49,7 @@ const session = { id: "s9", name: "New session", model: null, project_id: PROJEC
 
 /** Seeds a focused report tab, the same shape `ReportTab.test.tsx` seeds. */
 function focusReportTab(reportId: string) {
-  const entry: TabEntry = { key: `report:${reportId}`, desc: { kind: "report", reportId }, state: { fields: {}, scratch: {} } }
+  const entry: TabEntry = { key: `report:${reportId}`, desc: { kind: "report", reportId, projectId: PROJECT }, state: { fields: {}, scratch: {} } }
   useTabStore.setState({
     activeProjectId: PROJECT,
     projects: {

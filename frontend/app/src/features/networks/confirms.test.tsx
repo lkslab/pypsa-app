@@ -8,7 +8,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { groupsOf, useTabStore } from "@/workspace"
+import { EditorArea, groupsOf, useTabStore } from "@/workspace"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { DeleteNetworkConfirm } from "./confirms"
 
@@ -25,7 +25,9 @@ beforeEach(() => {
   useTabStore.getState().setActiveProject("p1")
 })
 
-const setup = () => {
+const DETAIL = "/api/v1/projects/p1/networks/detail"
+
+const setup = ({ withEditor = false } = {}) => {
   const onOpenChange = vi.fn()
   const Wrapper = wrapper(testQueryClient())
   render(
@@ -34,6 +36,7 @@ const setup = () => {
         request={{ kind: "deleteNetwork", projectId: "p1", path: "n1", label: "grid.nc" }}
         onOpenChange={onOpenChange}
       />
+      {withEditor && <EditorArea />}
     </Wrapper>,
   )
   return { onOpenChange }
@@ -82,8 +85,12 @@ describe("DeleteNetworkConfirm", () => {
   })
 
   it("closes the deleted network's tab", async () => {
-    useTabStore.getState().open({ kind: "network", path: "n1" })
-    setup()
+    useTabStore.getState().open({ kind: "network", path: "n1", projectId: "p1" })
+    http.route(DETAIL, () => ({ path: "n1" }))
+    setup({ withEditor: true })
+    // The open pane has read the network before the delete lands.
+    await waitFor(() => expect(http.requests.some((r) => r.path === DETAIL)).toBe(true))
+    http.route(DETAIL, { detail: "Network not found" }, 404)
     await confirmDelete()
 
     await waitFor(() => {

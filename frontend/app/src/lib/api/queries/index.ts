@@ -11,10 +11,9 @@
  *     this exists.
  * Anything else that talks to the backend belongs under this directory.
  *
- * This directory and ../../open.ts reach up into @/workspace, and reports.ts
- * into stores/report-drafts (listed debt in src/test/layers.test.ts). This is
- * deliberate, because a write's consequences reach past the cache, so deleting
- * a network closes the tab pointing at it. The rest of lib/ is a leaf.
+ * reports.ts reaches into stores/report-drafts (listed debt in
+ * src/test/layers.test.ts). Deletes reset the detail query and never touch the
+ * workspace. The rest of lib/ is a leaf.
  *
  * One file per domain (auth, networks, projects, reports, runs, admin, agent,
  * feedback, settings, charts), keys.ts for the cache-key factories every hook and mutation draws

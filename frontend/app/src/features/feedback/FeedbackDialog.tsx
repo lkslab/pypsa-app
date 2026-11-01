@@ -26,8 +26,8 @@ import { copyToClipboard } from "@/lib/clipboard"
 import { buildIssueLink, type IssueContext, type ReportKind } from "@/lib/links"
 import { useSendFeedback } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
-import { useTabStore } from "@/workspace"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useProjectId } from "@/workspace"
+import { useActiveSessions } from "@/features/assistant"
 
 const COMMENT_MAX = 4000
 
@@ -70,16 +70,8 @@ export function FeedbackDialog({
 }) {
   const { pathname: route } = useLocation()
   const { deploymentMode: mode, version } = useAuth()
-  const activeProjectId = useTabStore((s) => s.activeProjectId)
-  // Only attach the active chat session when the current route is actually
-  // inside that project (`/projects/<id>` or `/projects/<id>/...`); otherwise
-  // a report from e.g. /settings or /admin would carry a stale session_id.
-  const sessionId = useWorkspaceLayout((s) =>
-    activeProjectId != null &&
-    (route === `/projects/${activeProjectId}` || route.startsWith(`/projects/${activeProjectId}/`))
-      ? s.activeSessions[activeProjectId]
-      : undefined,
-  )
+  const activeProjectId = useProjectId()
+  const sessionId = useActiveSessions((s) => (activeProjectId ? s.activeSessions[activeProjectId] : undefined))
   const [kind, setKind] = useState<ReportKind>("bug")
   const [comment, setComment] = useState("")
   // Version and mode go along even with details off, the report is unreadable without them.

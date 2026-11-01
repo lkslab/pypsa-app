@@ -4,8 +4,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { tabKey, useTabStore } from "@/workspace"
-import { api, unwrap, type NetworkEntry, type ProjectNetworkListResponse } from "../client"
+import { api, isNotFound, unwrap, type NetworkEntry, type ProjectNetworkListResponse } from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
@@ -63,6 +62,7 @@ export function useNetworkDetail(projectId: string | undefined, path: string | u
       ),
     enabled: !!projectId && !!path,
     staleTime: 60_000,
+    retry: (count, error) => !isNotFound(error) && count < 1,
   })
 }
 
@@ -82,8 +82,7 @@ export function useDeleteNetwork() {
     onSuccess: (_data, { projectId, path }) => {
       toast.success("Network deleted")
       qc.invalidateQueries({ queryKey: keys.projectNetworks(projectId) })
-      qc.removeQueries({ queryKey: keys.networkData(projectId, path) })
-      useTabStore.getState().closeTabInProject(projectId, tabKey({ kind: "network", path }))
+      qc.resetQueries({ queryKey: keys.networkData(projectId, path) })
     },
     onError: showApiError,
   })

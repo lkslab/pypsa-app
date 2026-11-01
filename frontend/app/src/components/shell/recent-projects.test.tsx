@@ -7,7 +7,8 @@
  */
 import { renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useTabStore } from "@/workspace"
+import { useSidebarState } from "./sidebar-state"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { useRecentProjects } from "./recent-projects"
 
@@ -33,14 +34,15 @@ const routeProjects = (ids: string[]) =>
 
 beforeEach(() => {
   http = stubFetch()
-  useWorkspaceLayout.setState({ currentProjectId: "", recentProjects: [] })
+  useSidebarState.setState({ recentProjects: [] })
+  useTabStore.setState({ activeProjectId: null })
 })
 
 describe("useRecentProjects", () => {
   it("caps the resolved list at five, even with more recents recorded", async () => {
     const ids = ["P1", "P2", "P3", "P4", "P5", "P6", "P7"]
     routeProjects(ids)
-    useWorkspaceLayout.setState({ currentProjectId: "P1", recentProjects: ids.slice(1) })
+    useSidebarState.setState({ recentProjects: ids })
 
     const { result } = renderHook(() => useRecentProjects(), { wrapper: wrapper(testQueryClient()) })
 
@@ -51,9 +53,10 @@ describe("useRecentProjects", () => {
   it("still pins the URL project first when recents alone already fill the cap", async () => {
     const ids = ["P1", "P2", "P3", "P4", "P5", "P9"]
     routeProjects(ids)
-    useWorkspaceLayout.setState({ currentProjectId: "P1", recentProjects: ["P2", "P3", "P4", "P5"] })
+    useSidebarState.setState({ recentProjects: ["P1", "P2", "P3", "P4", "P5"] })
+    useTabStore.setState({ activeProjectId: "P9" })
 
-    const { result } = renderHook(() => useRecentProjects("P9"), { wrapper: wrapper(testQueryClient()) })
+    const { result } = renderHook(() => useRecentProjects(), { wrapper: wrapper(testQueryClient()) })
 
     await waitFor(() => expect(result.current.isPending).toBe(false))
     // P9 (the URL project, not yet in recents) leads, still capped at five.
@@ -62,7 +65,7 @@ describe("useRecentProjects", () => {
 
   it("drops ids the project lookup no longer returns", async () => {
     routeProjects(["P1"])
-    useWorkspaceLayout.setState({ currentProjectId: "P1", recentProjects: ["Deleted"] })
+    useSidebarState.setState({ recentProjects: ["P1", "Deleted"] })
 
     const { result } = renderHook(() => useRecentProjects(), { wrapper: wrapper(testQueryClient()) })
 

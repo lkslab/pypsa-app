@@ -1,5 +1,6 @@
 import { isRecord } from "@/lib/persisted"
 import { normalizeField, tabKey } from "./codec"
+import { parseFrame, type FrameState } from "./frame"
 import { KINDS, allFields, kindOf, type FieldName, type TabDescriptor } from "./kinds"
 import type { ProjectTabs, TabGroup } from "./store"
 import type { TabEntry } from "./types"
@@ -35,12 +36,13 @@ function parseScratch(desc: TabDescriptor, raw: unknown): TabEntry["state"]["scr
   return scratch
 }
 
-function parseEntry(raw: unknown): TabEntry | null {
+function parseEntry(raw: unknown, projectId: string): TabEntry | null {
   if (!isRecord(raw) || !isRecord(raw.desc)) return null
   const kind = raw.desc.kind
   if (typeof kind !== "string" || !Object.hasOwn(KINDS, kind)) return null
   if (!kindOf(raw.desc as TabDescriptor).isDescriptor(raw.desc)) return null
   const desc = raw.desc as TabDescriptor
+  if (desc.projectId !== projectId) return null
   const state = isRecord(raw.state) ? raw.state : {}
   return {
     key: tabKey(desc),
@@ -52,10 +54,10 @@ function parseEntry(raw: unknown): TabEntry | null {
   }
 }
 
-function parseGroup(raw: Record<string, unknown> & { id: string }): TabGroup {
+function parseGroup(raw: Record<string, unknown> & { id: string }, projectId: string): TabGroup {
   const keys = new Set<string>()
   const entries = (Array.isArray(raw.entries) ? raw.entries : [])
-    .map(parseEntry)
+    .map((e) => parseEntry(e, projectId))
     .filter((e): e is TabEntry => e !== null && !keys.has(e.key) && keys.add(e.key) !== undefined)
   const activeKey = entries.some((e) => e.key === raw.activeKey) ? (raw.activeKey as string) : (entries[0]?.key ?? null)
   return { id: raw.id, entries, activeKey }
@@ -63,18 +65,18 @@ function parseGroup(raw: Record<string, unknown> & { id: string }): TabGroup {
 
 /**
  * Rebuild one project's stored workspace into the current shape. Anything a
- * build no longer understands is dropped and the group invariants restored: at
- * most two groups, valid active and focused ids, emptied groups gone unless
- * one sole empty group remains.
+ * build no longer understands, and any entry owned by another project, is
+ * dropped and the group invariants restored: at most two groups, valid active
+ * and focused ids, emptied groups gone unless one sole empty group remains.
  */
-export function parseProjectTabs(raw: unknown): ProjectTabs {
+export function parseProjectTabs(raw: unknown, projectId: string): ProjectTabs {
   const p = isRecord(raw) ? raw : {}
   const ids = new Set<string>()
   const parsed = (Array.isArray(p.groups) ? p.groups : [])
     .filter((g): g is Record<string, unknown> & { id: string } => isRecord(g) && typeof g.id === "string")
     .filter((g) => !ids.has(g.id) && ids.add(g.id) !== undefined)
     .slice(0, MAX_GROUPS)
-    .map(parseGroup)
+    .map((g) => parseGroup(g, projectId))
   const nonEmpty = parsed.filter((g) => g.entries.length > 0)
   const groups = nonEmpty.length > 0 ? nonEmpty : parsed.slice(0, 1)
   if (groups.length === 0) return emptyTabs()
@@ -85,9 +87,10 @@ export function parseProjectTabs(raw: unknown): ProjectTabs {
 /** The stored map of projects, slice by slice. The active project is never restored: UrlSync names it from the route. */
 export function parseWorkspace(raw: unknown): {
   projects: Record<string, ProjectTabs>
+  frame: Pick<FrameState, "chat" | "sizes">
 } {
   const source = isRecord(raw) && isRecord(raw.projects) ? raw.projects : {}
   const projects: Record<string, ProjectTabs> = {}
-  for (const [id, slice] of Object.entries(source)) projects[id] = parseProjectTabs(slice)
-  return { projects }
+  for (const [id, slice] of Object.entries(source)) projects[id] = parseProjectTabs(slice, id)
+  return { projects, frame: parseFrame(isRecord(raw) ? raw.frame : undefined) }
 }

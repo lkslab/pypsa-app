@@ -43,7 +43,7 @@ rule "text-3xl and up" '\btext-[3-9]xl\b'
 rule "rounded-xl and up in feature code" '\brounded-(xl|[2-9]xl)\b'
 rule "bare rounded" "[\"' ]rounded[\"' ]"
 rule "sm/xl/2xl breakpoint" '\b(sm|xl|2xl):[a-z-]'
-# react-hooks/exhaustive-deps is enforced repo-wide, so these seven pragmas
+# react-hooks/exhaustive-deps is enforced repo-wide, so these six pragmas
 # across five files are load-bearing, npm run lint fails without them,
 # and are excluded here rather than deleted.
 PRAGMA_FILES=(
@@ -51,7 +51,7 @@ PRAGMA_FILES=(
   "features/assistant/ChatPane.tsx"
   "features/reports/use-report-doc.ts"
   "lib/api/queries/runs.ts"
-  "lib/use-list-state.ts"
+  "components/use-list-state.ts"
 )
 PRAGMA_SITES=$(IFS='|'; echo "${PRAGMA_FILES[*]//./\\.}")
 rule "eslint-disable outside the pinned files" '\beslint-disable\b' "$PRAGMA_SITES"
@@ -63,9 +63,9 @@ pragma_count=0
 for f in "${PRAGMA_FILES[@]}"; do
   pragma_count=$((pragma_count + $(grep -cE '\beslint-disable\b' "$f" || true)))
 done
-if [[ "$pragma_count" -ne 7 ]]; then
+if [[ "$pragma_count" -ne 6 ]]; then
   echo "eslint-disable pin count"
-  echo "expected 7 eslint-disable pragmas across the five pinned files, found $pragma_count"
+  echo "expected 6 eslint-disable pragmas across the five pinned files, found $pragma_count"
   fail=1
 fi
 

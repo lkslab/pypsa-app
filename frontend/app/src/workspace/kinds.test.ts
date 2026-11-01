@@ -32,14 +32,14 @@ interface Sample {
 
 const SAMPLES: Record<keyof typeof KINDS, Sample> = {
   network: {
-    desc: { kind: "network", path: "results/base.nc" },
+    desc: { kind: "network", path: "results/base.nc", projectId: "p1" },
     id: "results/base.nc",
     entities: [{ projectId: "p1", path: "results/base.nc" }],
     idKind: false,
   },
-  report: { desc: { kind: "report", reportId: "rep1" }, id: "rep1", entities: ["rep1"], idKind: true },
+  report: { desc: { kind: "report", reportId: "rep1", projectId: "p1" }, id: "rep1", entities: ["rep1"], idKind: true },
   run: {
-    desc: { kind: "run", runId: "r1" },
+    desc: { kind: "run", runId: "r1", projectId: "p1" },
     id: "r1",
     entities: [run("COMPLETED"), run("RUNNING")],
     idKind: true,
@@ -79,8 +79,8 @@ describe.each(kinds)("kind %s", (id, kind) => {
 
   it("encodes its id into the href", () => {
     expect(kind.encodeId(sample.desc)).toBe(sample.id)
-    expect(tabHref("p1", sample.desc)).toBe(`/projects/p1/${kind.segment}/${sample.id}`)
-    expect(kind.decodeId(sample.id)).toEqual(sample.desc)
+    expect(tabHref(sample.desc)).toBe(`/projects/p1/${kind.segment}/${sample.id}`)
+    expect(kind.decodeId(sample.id, "p1")).toEqual(sample.desc)
   })
 
   it("round-trips every field at a non-default value", () => {
@@ -88,13 +88,13 @@ describe.each(kinds)("kind %s", (id, kind) => {
       FieldName,
       string
     >
-    const href = tabHref("p1", sample.desc, fields)
+    const href = tabHref(sample.desc, fields)
     const [pathname, search] = href.split("?")
     const resolved = resolveTab(pathname, search)
-    expect(resolved).toMatchObject({ projectId: "p1", desc: sample.desc, fields })
+    expect(resolved).toMatchObject({ desc: sample.desc, fields })
     for (const f of allFields(kind)) {
       const one = { [f.name]: nonDefault(f) } as Partial<Record<FieldName, string>>
-      const [p, q] = tabHref("p1", sample.desc, one).split("?")
+      const [p, q] = tabHref(sample.desc, one).split("?")
       expect(resolveTab(p, q)?.fields[f.name as FieldName]).toBe(nonDefault(f))
     }
   })
@@ -103,14 +103,29 @@ describe.each(kinds)("kind %s", (id, kind) => {
     const fields = Object.fromEntries(
       allFields(kind).flatMap((f, i) => [[f.name, i % 2 ? f.default : ""]]),
     ) as Record<FieldName, string>
-    const href = tabHref("p1", sample.desc, fields)
+    const href = tabHref(sample.desc, fields)
     expect(href).toBe(`/projects/p1/${kind.segment}/${sample.id}`)
     const resolved = resolveTab(href)
     for (const f of allFields(kind)) expect(resolved?.fields[f.name as FieldName]).toBeNull()
   })
 
+  it("decodes a url under project A to a descriptor owned by A", () => {
+    expect(kind.decodeId(sample.id, "A")).toEqual({ ...sample.desc, projectId: "A" })
+    expect(resolveTab(`/projects/A/${kind.segment}/${sample.id}`)?.desc.projectId).toBe("A")
+  })
+
+  it("emits the descriptor's own project in its href", () => {
+    expect(tabHref({ ...sample.desc, projectId: "B" })).toBe(`/projects/B/${kind.segment}/${sample.id}`)
+  })
+
+  it("rejects a descriptor without a string projectId", () => {
+    const { projectId: _gone, ...bare } = sample.desc
+    expect(kind.isDescriptor(bare)).toBe(false)
+    expect(kind.isDescriptor({ ...sample.desc, projectId: 3 })).toBe(false)
+  })
+
   it("rejects an empty id", () => {
-    expect(kind.decodeId("")).toBeNull()
+    expect(kind.decodeId("", "p1")).toBeNull()
   })
 
   describe("persistence", () => {
@@ -127,10 +142,10 @@ describe.each(kinds)("kind %s", (id, kind) => {
       desc: sample.desc,
       state: { fields, scratch },
     }
-    const parsedEntries = (entries: unknown[]) => parseProjectTabs(slice(entries)).groups[0].entries
+    const parsedEntries = (entries: unknown[]) => parseProjectTabs(slice(entries), "p1").groups[0].entries
 
     it("accepts a slice built from a round-tripped entry unchanged", () => {
-      expect(parseProjectTabs(slice([good]))).toEqual(slice([good]))
+      expect(parseProjectTabs(slice([good]), "p1")).toEqual(slice([good]))
     })
 
     it("drops an unknown kind", () => {
@@ -139,6 +154,12 @@ describe.each(kinds)("kind %s", (id, kind) => {
 
     it("drops a malformed descriptor", () => {
       expect(parsedEntries([{ ...good, desc: { kind: id } }])).toEqual([])
+    })
+
+    it("drops an entry whose projectId is missing or foreign", () => {
+      const { projectId: _gone, ...bare } = sample.desc
+      expect(parsedEntries([{ ...good, desc: bare }])).toEqual([])
+      expect(parsedEntries([{ ...good, desc: { ...sample.desc, projectId: "other" } }])).toEqual([])
     })
 
     it("drops an undeclared field", () => {
@@ -177,22 +198,22 @@ describe.each(kinds)("kind %s", (id, kind) => {
 
   if (sample.idKind) {
     it("rejects an id with a slash", () => {
-      expect(kind.decodeId("a/b")).toBeNull()
-      expect(kind.decodeId("a/b/")).toBeNull()
-      expect(kind.decodeId("/")).toBeNull()
+      expect(kind.decodeId("a/b", "p1")).toBeNull()
+      expect(kind.decodeId("a/b/", "p1")).toBeNull()
+      expect(kind.decodeId("/", "p1")).toBeNull()
     })
 
     it("accepts one trailing slash", () => {
-      expect(resolveTab(`/projects/p/${kind.segment}/${sample.id}/`)?.desc).toEqual(sample.desc)
+      expect(resolveTab(`/projects/p1/${kind.segment}/${sample.id}/`)?.desc).toEqual(sample.desc)
     })
   }
 })
 
 describe("registry", () => {
   it("keys tabs as kind:identity", () => {
-    expect(tabKey({ kind: "network", path: "results/base.nc" })).toBe("network:results/base.nc")
-    expect(tabKey({ kind: "report", reportId: "rep1" })).toBe("report:rep1")
-    expect(tabKey({ kind: "run", runId: "r1" })).toBe("run:r1")
+    expect(tabKey({ kind: "network", path: "results/base.nc", projectId: "p1" })).toBe("network:results/base.nc")
+    expect(tabKey({ kind: "report", reportId: "rep1", projectId: "p1" })).toBe("report:rep1")
+    expect(tabKey({ kind: "run", runId: "r1", projectId: "p1" })).toBe("run:r1")
   })
 
   it("picks the run section from its status", () => {
@@ -219,7 +240,7 @@ describe("registry", () => {
   })
 
   it("serializes a network href with several fields in a fixed order", () => {
-    const href = tabHref("p1", { kind: "network", path: "results/base.nc" }, {
+    const href = tabHref({ kind: "network", path: "results/base.nc", projectId: "p1" }, {
       t: "2024-01-01T00:00:00Z",
       scale: "2",
       split: "1",
@@ -242,8 +263,8 @@ describe("registry", () => {
   })
 
   it("round-trips a network path with slashes and a percent sign", () => {
-    const desc: TabDescriptor = { kind: "network", path: "a b/100%/c#d.nc" }
-    const href = tabHref("p1", desc)
+    const desc: TabDescriptor = { kind: "network", path: "a b/100%/c#d.nc", projectId: "p1" }
+    const href = tabHref(desc)
     expect(href).toBe("/projects/p1/networks/a%20b/100%25/c%23d.nc")
     expect(resolveTab(href)?.desc).toEqual(desc)
   })
@@ -252,6 +273,7 @@ describe("registry", () => {
     expect(resolveTab("/projects/p1/networks/bad%E0%A4%A.nc")?.desc).toEqual({
       kind: "network",
       path: "bad%E0%A4%A.nc",
+      projectId: "p1",
     })
   })
 
@@ -271,7 +293,7 @@ describe("registry", () => {
     expect(resolveLocation("/projects/p/", "", "p")).toEqual({ status: "root" })
     expect(resolveLocation("/projects/p/runs/r1", "section=logs", "p")).toMatchObject({
       status: "tab",
-      tab: { projectId: "p", desc: { kind: "run", runId: "r1" } },
+      tab: { desc: { kind: "run", runId: "r1", projectId: "p" } },
     })
     expect(resolveLocation("/projects/p/overview", "", "p")).toEqual({ status: "unknown" })
   })

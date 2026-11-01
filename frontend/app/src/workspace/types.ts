@@ -17,6 +17,12 @@ export interface SectionDef<E = unknown> {
   component: ComponentType<{ entity: E }>
 }
 
+/** Which project an artifact belongs to, as its own endpoint says. `missing` is a 404. */
+export interface Owner {
+  projectId: string | undefined
+  missing: boolean
+}
+
 /** Everything the workspace engine needs to know about one kind of tab. */
 export interface TabKind<D extends { kind: string } = { kind: string }, E = unknown> {
   id: D["kind"]
@@ -26,14 +32,16 @@ export interface TabKind<D extends { kind: string } = { kind: string }, E = unkn
   key(desc: D): string
   /** The URL after the segment. */
   encodeId(desc: D): string
-  decodeId(raw: string): D | null
+  decodeId(raw: string, projectId: string): D | null
   fields: readonly FieldDef[]
   /** Each section owns its fields. */
   sections: readonly SectionDef<E>[]
   defaultSection(entity: E): string
   content: ComponentType
   Icon: ComponentType<{ className?: string }>
-  useName(desc: D, projectId: string): string | undefined
+  useName(desc: D): string | undefined
+  /** The artifact's owning project. Unknown (undefined, not missing) while loading or on a non-404 error. */
+  useOwner(desc: D): Owner
   Glyph?: ComponentType<{ desc: D }>
   pins: boolean
   references: boolean

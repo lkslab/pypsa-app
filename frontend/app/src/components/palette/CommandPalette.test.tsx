@@ -11,15 +11,17 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
 import { usePaletteStore } from "@/stores/palette"
-import { useTabStore } from "@/workspace"
+import { groupsOf, useTabStore } from "@/workspace"
 import { useThemeStore } from "@/stores/theme"
 import { EMPTY_CONTENTS, LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { CommandPalette } from "./CommandPalette"
 
+const HOST = { toggleSidebar: () => {}, selectSession: () => {} }
+
 const setup = () => {
   const http = stubFetch()
   const Wrapper = wrapper(testQueryClient())
-  render(<CommandPalette />, { wrapper: Wrapper })
+  render(<CommandPalette host={HOST} />, { wrapper: Wrapper })
   return http
 }
 
@@ -190,7 +192,7 @@ const setupScoped = () => {
     <AuthContext.Provider value={AUTH}>
       <MemoryRouter initialEntries={["/"]}>
         <QueryClientProvider client={testQueryClient()}>
-          <CommandPalette />
+          <CommandPalette host={HOST} />
           <Path />
         </QueryClientProvider>
       </MemoryRouter>
@@ -276,12 +278,15 @@ describe("Project-scoped palette", () => {
     expect(screen.getByTestId("path")).toHaveTextContent(/^\/$/)
   })
 
-  it("opens a picked report at its project report path", async () => {
+  it("opens a picked report as a tab in the active project", async () => {
     setupScoped()
     useTabStore.setState({ activeProjectId: "A" })
 
     const user = await search("Alpha summary")
     await user.click(await screen.findByRole("option", { name: "Alpha summary" }))
-    await waitFor(() => expect(screen.getByTestId("path")).toHaveTextContent("/projects/A/reports/ra"))
+    await waitFor(() =>
+      expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:ra"]),
+    )
+    expect(screen.getByTestId("path")).toHaveTextContent(/^\/$/)
   })
 })

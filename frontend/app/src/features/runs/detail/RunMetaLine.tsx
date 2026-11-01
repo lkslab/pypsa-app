@@ -6,7 +6,8 @@ import { isTerminalRun } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
 import { ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
-import { showChat, useWorkspaceLayout } from "@/stores/workspace-layout"
+import { showChat } from "@/workspace"
+import { useActiveSessions } from "@/features/assistant"
 import { DurationChip } from "./chips"
 
 /**
@@ -22,7 +23,7 @@ export function RunMetaLine({
   projectName: string | undefined
 }) {
   const { deploymentMode } = useAuth()
-  const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
+  const setActiveSession = useActiveSessions((s) => s.setActiveSession)
   const terminal = isTerminalRun(run.status)
 
   // Reopen the chat that dispatched this run on the session that owns it. The

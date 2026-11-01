@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useLocation, useNavigate } from "react-router"
+import { useNavigate } from "react-router"
 import {
   Command,
   CommandDialog,
@@ -15,7 +15,7 @@ import { useProjectContents, useProjectNetworks, useProjectRuns, useProjects } f
 import { isMac, isTypingTarget } from "@/lib/keys"
 import { canEdit } from "@/lib/roles"
 import { usePaletteStore } from "@/stores/palette"
-import { useFocusedDescriptor, useTabStore } from "@/workspace"
+import { useFocusedDescriptor, useProjectId } from "@/workspace"
 import {
   groupedCommands,
   networkCommands,
@@ -27,16 +27,21 @@ import {
 } from "./commands"
 import { searchCommandGroups } from "./search"
 
-function PaletteBody({ onDone }: { onDone: () => void }) {
+/** What only the shell can do, passed in because the palette cannot import it. */
+export interface PaletteHost {
+  toggleSidebar: () => void
+  selectSession: (projectId: string, sessionId: string) => void
+}
+
+function PaletteBody({ onDone, host }: { onDone: () => void; host: PaletteHost }) {
   const focused = useFocusedDescriptor()
   const networkPath = focused?.kind === "network" ? focused.path : undefined
   const navigate = useNavigate()
-  const pathname = useLocation().pathname
-  const inWorkspace = pathname.startsWith("/projects/")
   const { runsEnabled, canAdminister, deploymentMode } = useAuth()
   // Same params as the sidebar and the project facet, so this shares their cache entry.
   const { data: projects } = useProjects()
-  const activeProjectId = useTabStore((s) => s.activeProjectId)
+  const activeProjectId = useProjectId()
+  const inWorkspace = activeProjectId !== undefined
   const activeProjectRole = projects?.data?.find((p) => p.id === activeProjectId)?.effective_role
   // Same params as the sidebar, so this shares its cache entry rather than adding one.
   const { data: contents } = useProjectContents(activeProjectId || undefined)
@@ -53,7 +58,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
     isLocal: deploymentMode === "local",
     canEditActiveProject: activeProjectRole !== undefined && canEdit(activeProjectRole),
     navigate,
-    pathname,
+    ...host,
   }
 
   // Not memoized: Editor predicates read live store state, so a cached list would
@@ -101,7 +106,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   )
 }
 
-export function CommandPalette() {
+export function CommandPalette({ host }: { host: PaletteHost }) {
   const { open, setOpen } = usePaletteStore()
 
   useEffect(() => {
@@ -118,7 +123,7 @@ export function CommandPalette() {
 
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
-      <PaletteBody onDone={() => setOpen(false)} />
+      <PaletteBody onDone={() => setOpen(false)} host={host} />
     </CommandDialog>
   )
 }

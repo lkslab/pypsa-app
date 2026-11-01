@@ -3,10 +3,13 @@
  * the trailing segments come from the breadcrumb store.
  */
 import { render, screen } from "@testing-library/react"
-import { MemoryRouter } from "react-router"
+import { MemoryRouter, Route, Routes } from "react-router"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { testQueryClient, stubFetch } from "@/test/query-harness"
 import { beforeEach, describe, expect, it } from "vitest"
 import { useBreadcrumbStore } from "@/stores/breadcrumb"
-import { ShellBreadcrumbs } from "./AppShell"
+import { useTabStore } from "@/workspace/store"
+import { AppShell, ShellBreadcrumbs } from "./AppShell"
 
 beforeEach(() => {
   useBreadcrumbStore.setState({ segments: [] })
@@ -94,5 +97,34 @@ describe("ShellBreadcrumbs", () => {
 
     const currentItem = screen.getByText("config.validator.yaml").closest("li")
     expect(currentItem?.className).toContain("shrink-0")
+  })
+})
+
+describe("AppShell chat toggle", () => {
+  const renderShell = () => {
+    stubFetch()
+    return render(
+      <QueryClientProvider client={testQueryClient()}>
+        <MemoryRouter initialEntries={["/projects/p1"]}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="/projects/:projectId/*" element={null} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+
+  it("shows no chat toggle on a project route whose workspace never mounted (404)", () => {
+    useTabStore.setState({ activeProjectId: null })
+    renderShell()
+    expect(screen.queryByRole("button", { name: /chat/i })).not.toBeInTheDocument()
+  })
+
+  it("shows the chat toggle while a project workspace is active", () => {
+    useTabStore.setState({ activeProjectId: "p1" })
+    renderShell()
+    expect(screen.getByRole("button", { name: /chat/i })).toBeInTheDocument()
   })
 })

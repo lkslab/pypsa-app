@@ -10,12 +10,12 @@ import { Route, Routes } from "react-router"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { AppDialogs } from "@/components/shell/AppDialogs"
 import { AppShell } from "@/components/shell/AppShell"
-import { WorkspaceFrame } from "@/workspace"
+import { UrlSync, WorkspaceFrame } from "@/workspace"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
-import { useTabStore } from "@/workspace"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { DEFAULT_FRAME, useTabStore } from "@/workspace"
+import { useActiveSessions } from "./sessions"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import { requestNewChat, useNewChatIntent } from "./new-chat"
@@ -57,8 +57,8 @@ let http: FetchStub
 
 beforeEach(() => {
   vi.clearAllMocks()
-  useWorkspaceLayout.setState({ activeSessions: {}, chat: true, sidebar: true, sizes: {} })
-  useTabStore.setState({ projects: {}, activeProjectId: null })
+  useActiveSessions.setState({ activeSessions: {} })
+  useTabStore.setState({ projects: {}, activeProjectId: null, frame: { ...DEFAULT_FRAME } })
   useNewChatIntent.setState({ projectId: null })
   useFirstChatHandoff.setState({ handoff: null })
   useDialogStore.setState({ open: null })
@@ -264,7 +264,7 @@ describe("ProjectAssistantPanel", () => {
 
   it("remembers a session per project rather than one for all of them, across a remount", async () => {
     routes({ sessions: TWO })
-    useWorkspaceLayout.setState({ activeSessions: { [ALPHA]: "s2" } })
+    useActiveSessions.setState({ activeSessions: { [ALPHA]: "s2" } })
     const alpha = renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
     await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
     alpha.unmount()
@@ -296,7 +296,7 @@ describe("ProjectAssistantPanel", () => {
   })
 
   it("falls back to the first session when the remembered one is gone", async () => {
-    useWorkspaceLayout.setState({ activeSessions: { [ALPHA]: "deleted-elsewhere" } })
+    useActiveSessions.setState({ activeSessions: { [ALPHA]: "deleted-elsewhere" } })
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
@@ -308,7 +308,7 @@ describe("ProjectAssistantPanel", () => {
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-    await waitFor(() => expect(useWorkspaceLayout.getState().activeSessions[ALPHA]).toBe("s1"))
+    await waitFor(() => expect(useActiveSessions.getState().activeSessions[ALPHA]).toBe("s1"))
   })
 
   it("badges a session with a run monitor by its status", async () => {
@@ -783,7 +783,7 @@ describe("shell header chat toggle", () => {
     // A tab open so the split state applies and the four cases below keep
     // their clickable toggle rather than the chat filling the empty frame.
     useTabStore.getState().setActiveProject(ALPHA)
-    useTabStore.getState().open({ kind: "network", path: "n1" })
+    useTabStore.getState().open({ kind: "network", path: "n1", projectId: ALPHA })
   })
 
   const renderShell = (path: string) => {
@@ -796,9 +796,12 @@ describe("shell header chat toggle", () => {
               <Route
                 path="projects/:projectId/*"
                 element={
-                  <WorkspaceFrame chat={() => <ProjectAssistantPanel projectId={ALPHA} />}>
-                    <div>editor area</div>
-                  </WorkspaceFrame>
+                  <>
+                    <UrlSync />
+                    <WorkspaceFrame chat={() => <ProjectAssistantPanel projectId={ALPHA} />}>
+                      <div>editor area</div>
+                    </WorkspaceFrame>
+                  </>
                 }
               />
               <Route path="networks" element={<div>networks page</div>} />
@@ -828,7 +831,7 @@ describe("shell header chat toggle", () => {
   })
 
   it("survives the closed panel and reopens it", async () => {
-    useWorkspaceLayout.setState({ chat: false })
+    useTabStore.setState({ frame: { ...DEFAULT_FRAME, chat: false } })
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderShell(`/projects/${ALPHA}`)
 
@@ -879,6 +882,8 @@ describe("shell header chat toggle", () => {
   })
 
   it("stays off non-workspace routes", async () => {
+    // No UrlSync mounts on /networks, so no project is active there.
+    useTabStore.getState().setActiveProject(null)
     routes()
     renderShell("/networks")
 

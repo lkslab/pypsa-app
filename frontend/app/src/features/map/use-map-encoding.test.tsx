@@ -6,7 +6,7 @@ import type { TabEntry } from "@/workspace"
 import { useMapEncoding } from "./use-map-encoding"
 
 const KEY = "network:n1"
-const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1" }, state: { fields: {}, scratch: {} } }
+const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
 
 function Live({ children }: { children: ReactNode }) {
   const live = useTabStore((s) => s.projects.p1.groups[0].entries[0])

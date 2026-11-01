@@ -3,26 +3,17 @@
  * split view on the left, the chat on the right. The project tree lives in the
  * app sidebar. Everything else in the app is an ordinary routed page.
  */
-import type { ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
 import { useParams } from "react-router"
 import { EditorArea } from "./EditorArea"
 import { UrlSync } from "./UrlSync"
-import { useProjectMembership } from "@/lib/open"
 import { WorkspaceFrame } from "./WorkspaceFrame"
 import { WorkspaceTitle } from "./WorkspaceTitle"
+import { NotFound } from "@/components/NotFound"
+import { isNotFound } from "@/lib/api/client"
 import { useProject } from "@/lib/api/queries"
+import { removeProject } from "./close"
 import { useBreadcrumb, type BreadcrumbSegment } from "@/stores/breadcrumb"
-
-/**
- * The router bridge for this project's workspace. It names the active project
- * and carries the project's membership test into the sync, so only the
- * project's own artifacts ever become tabs.
- */
-export function ProjectUrlSync() {
-  const { projectId } = useParams()
-  const member = useProjectMembership(projectId)
-  return <UrlSync member={member} />
-}
 
 export default function WorkspaceShell({
   chat,
@@ -30,7 +21,13 @@ export default function WorkspaceShell({
   chat: (projectId: string, opts: { fill: boolean }) => ReactNode
 }) {
   const { projectId } = useParams()
-  const { data: project } = useProject(projectId)
+  const { data: project, error } = useProject(projectId)
+  const gone = isNotFound(error)
+
+  // A project that 404s has no workspace left to keep.
+  useEffect(() => {
+    if (gone && projectId) removeProject(projectId)
+  }, [gone, projectId])
 
   // A child's useBreadcrumb would be overwritten by this effect, so the
   // workspace's crumbs are published from here, the one place that owns the
@@ -38,9 +35,11 @@ export default function WorkspaceShell({
   const crumbs: BreadcrumbSegment[] = project ? [{ label: project.name }] : []
   useBreadcrumb(crumbs)
 
+  if (gone) return <NotFound variant="link" />
+
   return (
     <div className="flex h-full flex-col">
-      <ProjectUrlSync />
+      <UrlSync />
       <WorkspaceTitle />
       {projectId && (
         <WorkspaceFrame

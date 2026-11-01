@@ -38,7 +38,7 @@ import { readJson, writeJson } from "@/lib/storage"
 import { logout, useAuth } from "@/stores/auth"
 import { openSettings, showDialog } from "@/stores/dialogs"
 import { usePaletteStore } from "@/stores/palette"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useSidebarState } from "./sidebar-state"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 import { SidebarExplorer } from "./SidebarExplorer"
 
@@ -175,7 +175,7 @@ function AccountMenu() {
 export function Sidebar() {
   const openPalette = usePaletteStore((s) => s.setOpen)
   const { canAdminister } = useAuth()
-  const expanded = useWorkspaceLayout((s) => s.sidebar)
+  const expanded = useSidebarState((s) => s.sidebar)
 
   // App-wide mod+B toggles the sidebar, mirroring the frame's mac/ctrl guard.
   // The block's built-in shortcut is left off so this stays the only handler and
@@ -185,7 +185,7 @@ export function Sidebar() {
       if (!(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return
       if (e.key.toLowerCase() !== "b") return
       e.preventDefault()
-      useWorkspaceLayout.getState().toggle("sidebar")
+      useSidebarState.getState().toggleSidebar()
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)

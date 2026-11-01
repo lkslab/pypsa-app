@@ -6,10 +6,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient } from "@/test/query-harness"
+import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { useDialogStore } from "@/stores/dialogs"
 import { EditorGroup } from "./EditorGroup"
-import { markDirty, useDirtyStore } from "./dirty"
+import { markDirty } from "./close"
 import { groupsOf, useTabStore } from "./store"
 import type { TabEntry } from "./types"
 
@@ -19,7 +19,7 @@ vi.mock("@/features/runs/RunPage", () => ({ default: () => <p>run pane</p> }))
 
 const entry = (reportId: string): TabEntry => ({
   key: `report:${reportId}`,
-  desc: { kind: "report", reportId },
+  desc: { kind: "report", reportId, projectId: "A" },
   state: { fields: {}, scratch: {} },
 })
 const [R1, R2, R3] = [entry("r1"), entry("r2"), entry("r3")]
@@ -46,10 +46,11 @@ async function pick(tabIndex: number, item: string) {
   fireEvent.click(await screen.findByRole("menuitem", { name: item }))
 }
 
+let http: FetchStub
+
 beforeEach(() => {
-  stubFetch()
+  http = stubFetch()
   useTabStore.setState(useTabStore.getInitialState())
-  useDirtyStore.setState({ keys: {} })
   useDialogStore.setState({ open: null })
 })
 
@@ -73,7 +74,7 @@ describe("EditorGroup", () => {
     renderGroup()
     await pick(1, "Close")
     await waitFor(() =>
-      expect(useDialogStore.getState().open).toMatchObject({ kind: "discardTab", groupId: "g1", key: R2.key, mode: "close" }),
+      expect(useDialogStore.getState().open).toMatchObject({ kind: "discardTab", mode: "close", tabs: [{ key: R2.key }] }),
     )
     expect(keysOf("g1")).toEqual([R1.key, R2.key])
   })
@@ -117,5 +118,32 @@ describe("EditorGroup", () => {
     expect(useTabStore.getState().projects.A.focusedGroupId).toBe("g2")
     fireEvent.pointerDown(await screen.findByText("report pane"))
     expect(useTabStore.getState().projects.A.focusedGroupId).toBe("g1")
+  })
+
+  describe("owner guard", () => {
+    it("closes the tab of an artifact that 404s and renders no pane for it", async () => {
+      http.route("/api/v1/reports/r1", { detail: "Report not found" }, 404)
+      seed([{ id: "g1", entries: [R1, R2], activeKey: R1.key }])
+      renderGroup()
+
+      await waitFor(() => expect(keysOf("g1")).toEqual([R2.key]))
+      expect(screen.queryByText("report pane")).toBeNull()
+    })
+
+    it("relocates the tab of an artifact owned by another project", async () => {
+      http.route("/api/v1/reports/r1", () => ({ id: "r1", name: "R", project_id: "B" }))
+      seed([{ id: "g1", entries: [R1, R2], activeKey: R1.key }])
+      renderGroup()
+
+      await waitFor(() => expect(keysOf("g1")).toEqual([R2.key]))
+      expect(useTabStore.getState().redirect).toEqual({ href: "/projects/B/reports/r1", replace: true })
+    })
+
+    it("shows the pane while the owner is still unknown", async () => {
+      seed([{ id: "g1", entries: [R1], activeKey: R1.key }])
+      renderGroup()
+      expect(await screen.findByText("report pane")).toBeTruthy()
+      expect(keysOf("g1")).toEqual([R1.key])
+    })
   })
 })

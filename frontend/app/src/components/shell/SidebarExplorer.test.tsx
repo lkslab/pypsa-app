@@ -15,8 +15,9 @@ import { queryClient } from "@/lib/api/query-client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
 import { groupsOf, useTabStore } from "@/workspace"
-import { ProjectUrlSync } from "@/workspace/WorkspaceShell"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { UrlSync } from "@/workspace"
+import { useSidebarState } from "./sidebar-state"
+import { useActiveSessions } from "@/features/assistant"
 import { EMPTY_CONTENTS, LIST_META, NETWORK_ENTRY, RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { SidebarExplorer } from "./SidebarExplorer"
 
@@ -101,7 +102,8 @@ beforeEach(() => {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }))
   fetchStub = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: "A" })
-  useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {} })
+  useSidebarState.setState({ foldedCategories: [] })
+  useActiveSessions.setState({ activeSessions: {} })
   useDialogStore.setState({ open: null })
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
@@ -120,6 +122,7 @@ function Probe() {
 const path = () => screen.getByTestId("path").textContent
 
 function renderExplorer(initialPath = "/projects/A", expanded = true, runsEnabled = false) {
+  useTabStore.setState({ activeProjectId: initialPath.match(/^\/projects\/([^/]+)/)?.[1] ?? null })
   return render(
     <AuthContext.Provider value={{ ...AUTH, runsEnabled }}>
       <MemoryRouter initialEntries={[initialPath]}>
@@ -190,7 +193,7 @@ describe("SidebarExplorer categories", () => {
 
     await screen.findByText("Base case")
     await userEvent.click(screen.getByRole("button", { name: "Networks" }))
-    expect(useWorkspaceLayout.getState().foldedCategories).toEqual(["Networks"])
+    expect(useSidebarState.getState().foldedCategories).toEqual(["Networks"])
     expect(screen.queryByText("Base case")).not.toBeInTheDocument()
     expect(path()).toBe("/projects/A")
 
@@ -291,26 +294,10 @@ describe("SidebarExplorer category actions", () => {
     expect(screen.queryByRole("button", { name: "New report" })).not.toBeInTheDocument()
   })
 
-  // createProjectReport invalidates through the app's own singleton query
-  // client (lib/api/query-client.ts), not a hook-scoped one, so only this test
-  // mounts against that same client rather than the isolated testQueryClient()
-  // renderExplorer otherwise uses. `open(desc)`'s membership check reads
-  // whatever contents the click's own render closed over, so a brand-new
-  // report is a "stranger" at click time and `open` navigates to its URL
-  // instead of opening a tab directly; ProjectUrlSync (mounted the same way
-  // WorkspaceShell mounts it in the real app) is what settles that URL into a
-  // tab once the invalidated contents refetch confirms membership, so it has
-  // to be mounted here too for the click to end in a tab.
+  // createProjectReport invalidates through the singleton query client, so this test mounts against it.
   it("creates a report on click and opens it as a tab", async () => {
     queryClient.clear()
-    // The file's own beforeEach preselects "A" as the active project via a raw
-    // setState, which never runs the setActiveProject reducer that seeds its
-    // tab slice. ProjectUrlSync's own mount effect calls that reducer too, but
-    // its early-return-when-unchanged guard then no-ops since "A" already
-    // looks active, leaving projectLocation computing "/" for a sliceless
-    // project and redirecting there. Starting from no active project lets
-    // ProjectUrlSync's own mount create the slice, the way landing on a
-    // project fresh does in the real app.
+    // Starting with no active project lets UrlSync create the slice, as landing on a project does.
     useTabStore.setState({ projects: {}, activeProjectId: null })
     fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
     fetchStub.route(
@@ -340,7 +327,7 @@ describe("SidebarExplorer category actions", () => {
               element={
                 <>
                   <SidebarExplorer expanded />
-                  <ProjectUrlSync />
+                  <UrlSync />
                 </>
               }
             />
@@ -356,6 +343,7 @@ describe("SidebarExplorer category actions", () => {
       expect(req?.body).toEqual({ name: "New report", project_id: "A", markdown: "" })
     })
     await waitFor(() => expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:r1"]))
+    expect(groupsOf(useTabStore.getState())[0].entries[0].desc.projectId).toBe("A")
     queryClient.clear()
   })
 })
@@ -377,8 +365,8 @@ describe("SidebarExplorer rows", () => {
       projects: {
         A: {
           groups: [
-            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n1" },
-            { id: "g2", entries: [{ key: "network:n2", desc: { kind: "network", path: "n2" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n2" },
+            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n1" },
+            { id: "g2", entries: [{ key: "network:n2", desc: { kind: "network", path: "n2", projectId: "p1" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n2" },
           ],
           focusedGroupId: "g2",
         },
@@ -541,6 +529,7 @@ describe("SidebarExplorer runs", () => {
     await userEvent.click(await screen.findByText("a.yaml"))
 
     expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["run:r1"])
+    expect(groupsOf(useTabStore.getState())[0].entries[0].desc.projectId).toBe("A")
     expect(screen.getByRole("button", { name: /a\.yaml/ })).toHaveAttribute("aria-current", "true")
   })
 
@@ -663,7 +652,10 @@ describe("SidebarExplorer row menus", () => {
 describe("SidebarExplorer runs across a project switch", () => {
   function NavigateTo({ to }: { to: string }) {
     const navigate = useNavigate()
-    return <button type="button" onClick={() => navigate(to)}>go</button>
+    return <button type="button" onClick={() => {
+      useTabStore.setState({ activeProjectId: to.split("/")[2] })
+      navigate(to)
+    }}>go</button>
   }
 
   it("never shows the previous project's runs while the next project's load", async () => {
@@ -709,7 +701,7 @@ describe("SidebarExplorer links", () => {
       useTabStore.setState({
         projects: {
           A: {
-            groups: [{ id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n1" }],
+            groups: [{ id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n1" }],
             focusedGroupId: "g1",
           },
         },
@@ -886,7 +878,7 @@ describe("SidebarExplorer links", () => {
       projects: {
         A: {
           groups: [
-            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n1" },
+            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }], activeKey: "network:n1" },
             { id: "g2", entries: [], activeKey: null },
           ],
           focusedGroupId: "g2",
@@ -926,7 +918,7 @@ describe("SidebarExplorer pins", () => {
   const pinNetworks = [network("n1", "Net one"), network("n2", "Net two"), network("n3", "Net three")]
 
   beforeEach(() => {
-    useWorkspaceLayout.setState({ pins: {} })
+    useSidebarState.setState({ pins: {} })
     routeNetworks(pinNetworks)
   })
 
@@ -971,10 +963,10 @@ describe("SidebarExplorer pins", () => {
     await screen.findByText("Net one")
     await userEvent.click(pinOf("Net two"))
 
-    const persisted = localStorage.getItem("pypsa-workspace-layout")!
-    useWorkspaceLayout.setState({ pins: {} })
-    localStorage.setItem("pypsa-workspace-layout", persisted)
-    await act(() => useWorkspaceLayout.persist.rehydrate())
+    const persisted = localStorage.getItem("pypsa-sidebar")!
+    useSidebarState.setState({ pins: {} })
+    localStorage.setItem("pypsa-sidebar", persisted)
+    await act(() => useSidebarState.persist.rehydrate())
     expect(netTitles()[0]).toBe("Net two")
 
     fetchStub.route("/api/v1/projects/B/networks", { data: pinNetworks })
@@ -986,13 +978,13 @@ describe("SidebarExplorer pins", () => {
   })
 
   it("does not render a pinned id missing from contents and prunes it from storage", async () => {
-    useWorkspaceLayout.setState({ pins: { A: { network: ["gone", "n2"] } } })
+    useSidebarState.setState({ pins: { A: { network: ["gone", "n2"] } } })
     renderExplorer()
     await screen.findByText("Net one")
 
     expect(netTitles()).toEqual(["Net two", "Net one", "Net three"])
     await waitFor(() =>
-      expect(JSON.parse(localStorage.getItem("pypsa-workspace-layout")!).state.pins).toEqual({ A: { network: ["n2"] } }),
+      expect(JSON.parse(localStorage.getItem("pypsa-sidebar")!).state.pins).toEqual({ A: { network: ["n2"] } }),
     )
   })
 
@@ -1009,7 +1001,7 @@ describe("SidebarExplorer pins", () => {
 
   it("keeps a pinned run in links: hovering it fills its networks", async () => {
     routeNetworks([network("n1", "Net one", { run_id: "r1" }), network("n2", "Net two")])
-    useWorkspaceLayout.setState({ pins: { A: { run: ["r2"] } } })
+    useSidebarState.setState({ pins: { A: { run: ["r2"] } } })
     renderWithRuns([runRow("r1", "config/one.yaml"), runRow("r2", "config/two.yaml")])
     await screen.findByText("Net one")
     await screen.findByTitle(/two.yaml/)
@@ -1022,7 +1014,7 @@ describe("SidebarExplorer pins", () => {
   })
 
   it("does not prune a pinned run when the runs list is truncated", async () => {
-    useWorkspaceLayout.setState({ pins: { A: { run: ["old"] } } })
+    useSidebarState.setState({ pins: { A: { run: ["old"] } } })
     fetchStub.route("/api/v1/runs/", {
       data: [runRow("r1", "config/one.yaml")],
       meta: { ...LIST_META, total: 600, count: 1 },
@@ -1030,11 +1022,11 @@ describe("SidebarExplorer pins", () => {
     renderExplorer("/projects/A", true, true)
     await screen.findByTitle(/one.yaml/)
     await new Promise((r) => setTimeout(r, 50))
-    expect(useWorkspaceLayout.getState().pins).toEqual({ A: { run: ["old"] } })
+    expect(useSidebarState.getState().pins).toEqual({ A: { run: ["old"] } })
   })
 
   it("keeps a folder's heading on its first unpinned row when the first entry is pinned", async () => {
-    useWorkspaceLayout.setState({ pins: { A: { network: ["results/networks/a.record"] } } })
+    useSidebarState.setState({ pins: { A: { network: ["results/networks/a.record"] } } })
     routeNetworks([
       network("results/networks/a.record", "a"),
       network("results/networks/b.record", "b"),
@@ -1049,16 +1041,16 @@ describe("SidebarExplorer pins", () => {
   })
 
   it("keeps a pin on a network that goes converting", async () => {
-    useWorkspaceLayout.setState({ pins: { A: { network: ["n2"] } } })
+    useSidebarState.setState({ pins: { A: { network: ["n2"] } } })
     routeNetworks([network("n1", "Net one"), network("n2", "Net two", { state: "converting", version: null })])
     renderExplorer()
     await screen.findByText("Net one")
     await new Promise((r) => setTimeout(r, 50))
-    expect(useWorkspaceLayout.getState().pins).toEqual({ A: { network: ["n2"] } })
+    expect(useSidebarState.getState().pins).toEqual({ A: { network: ["n2"] } })
   })
 
   it("separates an all-pinned network list from a converting row", async () => {
-    useWorkspaceLayout.setState({ pins: { A: { network: ["n1", "n2", "n3"] } } })
+    useSidebarState.setState({ pins: { A: { network: ["n1", "n2", "n3"] } } })
     routeNetworks([...pinNetworks, network("networks/importing.nc", "importing", { state: "converting", version: null })])
     renderExplorer()
     await screen.findByText("Net one")
@@ -1067,30 +1059,30 @@ describe("SidebarExplorer pins", () => {
   })
 
   it("keeps network and report pins while contents and listing are loading", async () => {
-    useWorkspaceLayout.setState({ pins: { A: { network: ["n2"], report: ["p1"] } } })
+    useSidebarState.setState({ pins: { A: { network: ["n2"], report: ["p1"] } } })
     fetchStub.route("/api/v1/projects/A/contents", () => new Promise<never>(() => {}))
     fetchStub.route(NETWORKS, () => new Promise<never>(() => {}))
     renderExplorer()
     await screen.findByText("Networks")
     await new Promise((r) => setTimeout(r, 50))
-    expect(useWorkspaceLayout.getState().pins).toEqual({ A: { network: ["n2"], report: ["p1"] } })
+    expect(useSidebarState.getState().pins).toEqual({ A: { network: ["n2"], report: ["p1"] } })
   })
 
   it("keeps network and report pins when contents and listing fail to load", async () => {
-    useWorkspaceLayout.setState({ pins: { A: { network: ["n2"], report: ["p1"] } } })
+    useSidebarState.setState({ pins: { A: { network: ["n2"], report: ["p1"] } } })
     fetchStub.route("/api/v1/projects/A/contents", { detail: "boom" }, 500)
     fetchStub.route(NETWORKS, { detail: "boom" }, 500)
     renderExplorer()
     await screen.findByText("Networks")
     await new Promise((r) => setTimeout(r, 50))
-    expect(useWorkspaceLayout.getState().pins).toEqual({ A: { network: ["n2"], report: ["p1"] } })
+    expect(useSidebarState.getState().pins).toEqual({ A: { network: ["n2"], report: ["p1"] } })
   })
 
   it("prunes a dead run pin from a complete runs list", async () => {
-    useWorkspaceLayout.setState({ pins: { A: { run: ["dead", "r1"] } } })
+    useSidebarState.setState({ pins: { A: { run: ["dead", "r1"] } } })
     renderWithRuns([runRow("r1", "config/one.yaml")])
     await screen.findByTitle(/one.yaml/)
-    await waitFor(() => expect(useWorkspaceLayout.getState().pins).toEqual({ A: { run: ["r1"] } }))
+    await waitFor(() => expect(useSidebarState.getState().pins).toEqual({ A: { run: ["r1"] } }))
   })
 
   it("keeps the row's link source when focus moves to its pin button", async () => {

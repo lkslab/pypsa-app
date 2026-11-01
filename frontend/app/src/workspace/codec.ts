@@ -5,8 +5,7 @@ import type { TabKind } from "./types"
 export type FieldPatch = Partial<Record<FieldName, string | null>>
 
 export interface ResolvedTab {
-  /** The project the location addresses, which need not be the active one. */
-  projectId: string
+  /** The descriptor carries the project the location addresses, which need not be the active one. */
   desc: TabDescriptor
   /** Every declared field of the kind, `null` when the URL does not carry it. */
   fields: FieldPatch
@@ -32,11 +31,7 @@ export function pushFields(kind: TabKind): readonly FieldName[] {
 }
 
 /** Serialize a tab into its URL: declared fields in order, none empty or at default. */
-export function tabHref(
-  projectId: string,
-  desc: TabDescriptor,
-  fields: Readonly<FieldPatch> = {},
-): string {
+export function tabHref(desc: TabDescriptor, fields: Readonly<FieldPatch> = {}): string {
   const kind = kindOf(desc)
   const params = new URLSearchParams()
   for (const f of allFields(kind)) {
@@ -44,7 +39,7 @@ export function tabHref(
     if (value !== undefined) params.set(f.name, value)
   }
   const query = params.toString()
-  const address = `/projects/${projectId}/${kind.segment}/${kind.encodeId(desc)}`
+  const address = `/projects/${desc.projectId}/${kind.segment}/${kind.encodeId(desc)}`
   return query ? `${address}?${query}` : address
 }
 
@@ -55,12 +50,12 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   if (!projectId || !segment) return null
   const kind = Object.values(KINDS).find((k) => k.segment === segment) as TabKind | undefined
   if (!kind) return null
-  const desc = kind.decodeId(match?.params["*"] ?? "")
+  const desc = kind.decodeId(match?.params["*"] ?? "", projectId)
   if (!desc) return null
   const q = new URLSearchParams(search)
   const fields: FieldPatch = {}
   for (const f of allFields(kind)) fields[f.name as FieldName] = q.get(f.name)
-  return { projectId, desc: desc as TabDescriptor, fields }
+  return { desc: desc as TabDescriptor, fields }
 }
 
 export type LocationResolution =

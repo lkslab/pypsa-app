@@ -22,7 +22,7 @@ import {
 import type { ComponentType } from "react"
 import { createProjectReport } from "@/lib/api/queries"
 import { KEYS } from "@/lib/keys"
-import { requestCloseTab } from "@/workspace"
+import { closeTab } from "@/workspace"
 import { openSettings, showDialog } from "@/stores/dialogs"
 import {
   activeEntry,
@@ -33,11 +33,11 @@ import {
   KINDS,
   openTab,
   setFocusedFields,
-  tabHref,
+  showChat,
+  toggleChat,
   useTabStore,
 } from "@/workspace"
 import { useThemeStore } from "@/stores/theme"
-import { showChat, toggleChat, useWorkspaceLayout } from "@/stores/workspace-layout"
 import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
@@ -55,8 +55,10 @@ export interface CommandCtx {
   canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
-  /** Current URL path, gates whether picking a chat session needs to navigate. */
-  pathname?: string
+  /** Expand or collapse the sidebar, supplied by the shell through the palette's host. */
+  toggleSidebar: () => void
+  /** Make a chat session the project's active one, supplied by the shell through the palette's host. */
+  selectSession: (projectId: string, sessionId: string) => void
 }
 
 /** The focused group and its active tab — what the Editor commands act on. */
@@ -128,7 +130,7 @@ export const commands: Command[] = [
       const projectId = useTabStore.getState().activeProjectId
       if (!projectId) return
       void createProjectReport(projectId).then((report) => {
-        if (report) openTab({ kind: "report", reportId: report.id })
+        if (report) openTab({ kind: "report", reportId: report.id, projectId })
       })
     },
   },
@@ -175,7 +177,7 @@ export const commands: Command[] = [
     enabled: (c) => inWorkspace(c) && !!focusedTab().entry,
     run: () => {
       const { group, entry } = focusedTab()
-      if (entry) requestCloseTab(group.id, entry.key)
+      if (entry) closeTab(group.id, entry.key)
     },
   },
   {
@@ -247,7 +249,7 @@ export const commands: Command[] = [
     icon: PanelLeft,
     shortcut: KEYS.sidebar,
     enabled: inWorkspace,
-    run: () => useWorkspaceLayout.getState().toggle("sidebar"),
+    run: (c) => c.toggleSidebar(),
   },
   {
     id: "panel.chat",
@@ -303,7 +305,7 @@ export function networkCommands(
       label: n.name,
       group: "Open network",
       icon: KINDS.network.Icon,
-      run: (c) => c.navigate(tabHref(projectId, { kind: "network", path: n.path })),
+      run: () => openTab({ kind: "network", path: n.path, projectId }),
     }))
 }
 
@@ -313,7 +315,7 @@ export function reportCommands(reports: { id: string; name: string }[], projectI
     label: r.name,
     group: "Open report",
     icon: KINDS.report.Icon,
-    run: (c) => c.navigate(tabHref(projectId, { kind: "report", reportId: r.id })),
+    run: () => openTab({ kind: "report", reportId: r.id, projectId }),
   }))
 }
 
@@ -336,7 +338,7 @@ export function runCommands(
     label: runLabel(r.configfile, r.workflow),
     group: "Open run",
     icon: KINDS.run.Icon,
-    run: (c) => c.navigate(tabHref(projectId, { kind: "run", runId: r.id })),
+    run: () => openTab({ kind: "run", runId: r.id, projectId }),
   }))
 }
 
@@ -347,9 +349,8 @@ export function sessionCommands(sessions: { id: string; name: string }[], projec
     group: "Open chat",
     icon: MessageSquare,
     run: (c) => {
-      useWorkspaceLayout.getState().setActiveSession(projectId, s.id)
+      c.selectSession(projectId, s.id)
       showChat()
-      if (!c.pathname?.startsWith(`/projects/${projectId}`)) c.navigate(`/projects/${projectId}`)
     },
   }))
 }

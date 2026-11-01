@@ -31,7 +31,7 @@ export function OutputsTab({
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    render={<Link to={tabHref(projectId, { kind: "network", path: n.path })} />}
+                    render={<Link to={tabHref({ kind: "network", path: n.path, projectId })} />}
                   >
                     <ExternalLink className="size-3.5" />
                     Open

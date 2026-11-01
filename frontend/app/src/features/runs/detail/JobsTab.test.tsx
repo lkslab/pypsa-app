@@ -25,7 +25,7 @@ beforeEach(() => {
     activeProjectId: "p1",
     projects: {
       p1: {
-        groups: [{ id: "g1", entries: [{ key: TAB_KEY, desc: { kind: "run", runId: RUN_ID }, state: { fields: {}, scratch: {} } }], activeKey: TAB_KEY }],
+        groups: [{ id: "g1", entries: [{ key: TAB_KEY, desc: { kind: "run", runId: RUN_ID, projectId: "p1" }, state: { fields: {}, scratch: {} } }], activeKey: TAB_KEY }],
         focusedGroupId: "g1",
       },
     },

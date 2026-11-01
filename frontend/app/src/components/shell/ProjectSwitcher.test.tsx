@@ -13,7 +13,8 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useDialogStore } from "@/stores/dialogs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useTabStore } from "@/workspace"
+import { useSidebarState } from "./sidebar-state"
 import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 
@@ -38,7 +39,7 @@ let fetchStub: FetchStub
 
 beforeEach(() => {
   fetchStub = stubFetch()
-  useWorkspaceLayout.setState({ currentProjectId: "", recentProjects: [] })
+  useSidebarState.setState({ recentProjects: [] })
   useDialogStore.setState({ open: null })
   fetchStub.route(PROJECTS, projectList(["A", "Alpha"], ["B", "Beta"], ["C", "Gamma"]))
 })
@@ -49,6 +50,7 @@ function Probe() {
 }
 
 function renderSwitcher(expanded = true, initialPath = "/projects/A") {
+  useTabStore.setState({ activeProjectId: initialPath.match(/^\/projects\/([^/]+)/)?.[1] ?? null })
   return render(
     <MemoryRouter initialEntries={[initialPath]}>
       <QueryClientProvider client={testQueryClient()}>
@@ -67,7 +69,7 @@ const path = () => screen.getByTestId("path").textContent
 
 describe("ProjectSwitcher on a project route", () => {
   it("renders nothing, including no separator, while the project lookup is pending", async () => {
-    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    useSidebarState.setState({ recentProjects: ["A", "B"] })
     renderSwitcher()
 
     expect(screen.queryByText("/")).not.toBeInTheDocument()
@@ -77,14 +79,14 @@ describe("ProjectSwitcher on a project route", () => {
   })
 
   it("reads the project's name on the trigger", async () => {
-    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    useSidebarState.setState({ recentProjects: ["A", "B"] })
     renderSwitcher()
 
     expect(await screen.findByRole("button", { name: "Switch project" })).toHaveTextContent("Alpha")
   })
 
   it("opens the menu when the project name is clicked, without navigating", async () => {
-    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    useSidebarState.setState({ recentProjects: ["A", "B"] })
     renderSwitcher()
 
     await userEvent.click(await screen.findByText("Alpha"))
@@ -93,7 +95,7 @@ describe("ProjectSwitcher on a project route", () => {
   })
 
   it("opens the menu from the Switch project trigger, marking the URL project", async () => {
-    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    useSidebarState.setState({ recentProjects: ["A", "B"] })
     renderSwitcher()
 
     await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
@@ -104,7 +106,7 @@ describe("ProjectSwitcher on a project route", () => {
   })
 
   it("navigates when a recent row is clicked", async () => {
-    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    useSidebarState.setState({ recentProjects: ["A", "B"] })
     renderSwitcher()
 
     await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
@@ -113,7 +115,7 @@ describe("ProjectSwitcher on a project route", () => {
   })
 
   it("drops ids the lookup no longer returns from the menu", async () => {
-    useWorkspaceLayout.setState({ currentProjectId: "Z", recentProjects: ["A", "Y"] })
+    useSidebarState.setState({ recentProjects: ["Z", "A", "Y"] })
     renderSwitcher()
 
     await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
@@ -127,7 +129,7 @@ describe("ProjectSwitcher on a project route", () => {
   })
 
   it("offers Project settings for the URL project, opening the edit dialog on its own default tab", async () => {
-    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    useSidebarState.setState({ recentProjects: ["A", "B"] })
     renderSwitcher()
 
     await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
@@ -139,7 +141,7 @@ describe("ProjectSwitcher on a project route", () => {
   })
 
   it("navigates to all projects", async () => {
-    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    useSidebarState.setState({ recentProjects: ["A", "B"] })
     renderSwitcher()
 
     await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
@@ -163,7 +165,7 @@ describe("ProjectSwitcher new project", () => {
   const NEW_ID = "44444444-4444-4444-4444-444444444444"
 
   it("creates a nameless project, navigates to it and opens no dialog", async () => {
-    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: [] })
+    useSidebarState.setState({ recentProjects: ["A"] })
     renderSwitcher()
 
     await userEvent.click(await screen.findByRole("button", { name: "Switch project" }))
@@ -189,7 +191,7 @@ describe("ProjectSwitcher new project", () => {
 
 describe("ProjectSwitcher collapsed", () => {
   it("shows exactly one tile with the project's initials, and clicking opens the menu", async () => {
-    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    useSidebarState.setState({ recentProjects: ["A", "B"] })
     renderSwitcher(false)
 
     await screen.findByText("AL")

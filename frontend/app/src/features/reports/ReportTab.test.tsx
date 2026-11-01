@@ -16,9 +16,8 @@ import type { Editor } from "@tiptap/core"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
-import { useDirtyStore } from "@/workspace"
 import { clearStash, peekStash } from "@/stores/report-drafts"
-import { TabProvider } from "@/workspace"
+import { OwnerGuard, TabProvider } from "@/workspace"
 import { useTabStore, type TabEntry } from "@/workspace"
 import type { ReportResponse } from "@/lib/api/client"
 import { ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
@@ -77,7 +76,9 @@ function Harness() {
   if (!entry) return null
   return (
     <TabProvider groupId="g1" entry={entry} isFocused>
-      <ReportTab />
+      <OwnerGuard groupId="g1" entry={entry}>
+        <ReportTab />
+      </OwnerGuard>
       {open?.kind === "deleteReport" && (
         <DeleteReportConfirm request={open} onOpenChange={(o) => !o && close()} />
       )}
@@ -86,7 +87,7 @@ function Harness() {
 }
 
 const seedTab = () => {
-  const entry: TabEntry = { key: TAB_KEY, desc: { kind: "report", reportId: REPORT_ID }, state: { fields: {}, scratch: {} } }
+  const entry: TabEntry = { key: TAB_KEY, desc: { kind: "report", reportId: REPORT_ID, projectId: PROJECT_ID }, state: { fields: {}, scratch: {} } }
   useTabStore.setState({
     activeProjectId: PROJECT_ID,
     projects: {
@@ -119,9 +120,8 @@ beforeEach(() => {
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/projects/p1", project)
   clearStash(REPORT_ID)
-  useDirtyStore.setState({ keys: {} })
   useDialogStore.setState({ open: null })
-  useTabStore.setState({ projects: {}, activeProjectId: null })
+  useTabStore.setState({ projects: {}, activeProjectId: null, dirty: {} })
 })
 
 describe("ReportTab", () => {
@@ -273,6 +273,8 @@ describe("ReportTab", () => {
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument()
 
     http.reply({ message: "Report deleted" })
+    // The refetch the delete triggers meets the 404 the guard closes on.
+    http.route("/api/v1/reports/r1", { detail: "Report not found" }, 404)
     await userEvent.click(screen.getByRole("button", { name: "Delete report" }))
 
     await waitFor(() =>

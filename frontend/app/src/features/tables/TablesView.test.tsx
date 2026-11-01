@@ -59,7 +59,7 @@ function Harness() {
 }
 
 const setup = (fields: TabEntry["state"]["fields"] = {}, scratch: TabEntry["state"]["scratch"] = {}) => {
-  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: NETWORK_ID }, state: { fields, scratch } }
+  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: NETWORK_ID, projectId: "p1" }, state: { fields, scratch } }
   useTabStore.setState({
     activeProjectId: "p1",
     projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },

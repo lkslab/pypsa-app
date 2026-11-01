@@ -1,12 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { useLocation, useNavigate, useParams } from "react-router"
-import { useArtifactHome, type MemberCheck } from "@/lib/open"
-import { resolveLocation, tabHref, tabKey } from "./codec"
+import { resolveLocation } from "./codec"
 import { historyKey, projectLocation, useTabStore } from "./store"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
-
-/** Without a project's contents to check against, every location is let through. */
-const ALWAYS: MemberCheck = () => "member"
 
 /**
  * The single bridge between the router and the tab store, in two one-directional
@@ -22,36 +17,26 @@ const ALWAYS: MemberCheck = () => "member"
  * bar. A change of history identity (tab, report mode, see historyKey) pushes.
  * A refinement of the same place (selection, run section) replaces. A location
  * the store just absorbed is only canonicalized (replace), never pushed on top of.
+ * A store `redirect` (an open on another project, a tab relocated by the
+ * OwnerGuard) is navigated to first. It is not marked as our own echo, so the
+ * arrival is absorbed and synced like any location.
+ *
+ * Whose artifact a tab is, is not decided here: the OwnerGuard closes or
+ * relocates it once its pane has asked the server.
  *
  * An unresolvable URL is left alone. The store keeps its groups, the editor area
  * shows "not found", and the bad URL stays visible until the user acts. The
  * focused group is deactivated so no stale tab reads as current.
- *
- * `member` is the project's membership test, and `home` is what the artifact's
- * own endpoint names as its project regardless of what this project's contents
- * say. The two combine into one verdict, a contents miss that home confirms
- * belongs here still counts as `member`, so a project whose contents cannot be
- * read never costs the user a tab the artifact itself says is theirs. A
- * lingering non-member is a mis-filed URL. Known elsewhere, it is redirected to
- * its own project, unreadable at all, it renders "not found" in place.
  */
-export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
+export function UrlSync() {
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
   const { projectId } = useParams()
   const location = pathname + search
-  // The verdict on the location's own artifact. A dep of the url -> store pass,
-  // so a late answer is acted on.
-  const here = resolveLocation(pathname, search, projectId ?? "")
-  const resolvedHere = here.status === "tab" ? here.tab : null
-  const contentsVerdict = resolvedHere ? member(resolvedHere.desc) : "member"
-  const home = useArtifactHome(resolvedHere?.desc ?? null)
-  // Unreadable contents never cost the user a tab the artifact itself claims.
-  const verdict =
-    contentsVerdict !== "member" && home.projectId === projectId ? "member" : contentsVerdict
   // Render-time subscriptions only re-run the effect, decisions read fresh state.
   const projected = useTabStore(projectLocation)
   const hk = useTabStore(historyKey)
+  const redirect = useTabStore((s) => s.redirect)
   /** The one location our own navigate() will echo back, consumed on arrival. */
   const lastNavigated = useRef<string | null>(null)
   /** The location the store last absorbed, so its projection replaces instead of pushing. */
@@ -64,8 +49,8 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
   // actions stay inert outside a project workspace.
   useLayoutEffect(() => {
     useTabStore.getState().setActiveProject(projectId ?? null)
-    // Mark this the current project in the sidebar as soon as it is on screen.
-    if (projectId) useWorkspaceLayout.getState().visitProject(projectId)
+    // A redirect left over from before this workspace mounted points nowhere useful.
+    useTabStore.getState().clearRedirect()
     return () => useTabStore.getState().setActiveProject(null)
   }, [projectId])
 
@@ -84,9 +69,6 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
       return
     }
     if (resolution.status === "tab") {
-      // Membership gates the tab. Anything short of a yes leaves the location
-      // alone. Unknown while the contents load, and the redirect below for a no.
-      if (verdict !== "member") return
       absorbed.current = location
       useTabStore.getState().syncFromLocation(resolution.tab)
     } else {
@@ -96,41 +78,20 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
       useTabStore.getState().deactivate()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location, verdict])
-
-  // A location this project does not hold. Sent to the artifact's own project,
-  // where it is still viewable, or shown as "not found" in place when the
-  // artifact cannot be read at all. A passive effect, because router
-  // navigation on the mounting layout pass is dropped.
-  useEffect(() => {
-    if (!resolvedHere || verdict === "member" || verdict === "pending") return
-    // A confirmed non-member is a verdict on the project's own tab list too. A
-    // tab for something the project no longer holds would project this location
-    // again on the next visit and bounce the user straight back out, so it goes
-    // with the redirect. Contents we could not read say nothing about the tab
-    // list, so an unreachable verdict only redirects and the tab survives.
-    if (projectId && verdict === "stranger")
-      useTabStore.getState().closeTabInProject(projectId, tabKey(resolvedHere.desc))
-    if (home.projectId && home.projectId !== projectId) {
-      // The redirect target is a location the store must ABSORB, not an echo
-      // of our own navigate(), so it is NOT marked through lastNavigated. The
-      // URL -> store pass above runs again on arrival (WorkspaceShell stays
-      // mounted across the project change) and syncs the tab normally.
-      navigate(tabHref(home.projectId, resolvedHere.desc, resolvedHere.fields), {
-        replace: true,
-      })
-    } else if (home.missing) {
-      // Unreadable anywhere, keep the bad URL visible, editor shows "not found".
-      swallowAt.current = location
-      useTabStore.getState().deactivate()
-    }
-    // Otherwise home is still loading, wait for it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location, verdict, home.projectId, home.missing])
+  }, [location])
 
   // Store -> URL.
   useEffect(() => {
     const s = useTabStore.getState()
+    if (s.redirect) {
+      const { href, replace } = s.redirect
+      s.clearRedirect()
+      // The old location's projection must not navigate back.
+      absorbed.current = null
+      prev.current = { projected: projectLocation(s), hk: historyKey(s) }
+      navigate(href, { replace })
+      return
+    }
     const now = { projected: projectLocation(s), hk: historyKey(s) }
     const before = prev.current
     prev.current = now
@@ -156,7 +117,7 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
     // Otherwise this is a location the store doesn't speak for (unresolvable URL,
     // or the pre-sync first run): leave it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projected, hk, location])
+  }, [projected, hk, location, redirect])
 
   return null
 }

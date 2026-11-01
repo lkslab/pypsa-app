@@ -36,6 +36,11 @@ export function useDescriptor<K extends TabKindId>(kind: K): DescriptorOf<K> {
   return desc as DescriptorOf<K>
 }
 
+/** The project whose workspace is on screen, undefined outside one. */
+export function useProjectId(): string | undefined {
+  return useTabStore((s) => s.activeProjectId ?? undefined)
+}
+
 /** The focused group's active tab descriptor, or undefined when nothing is open. */
 export function useFocusedDescriptor(): TabDescriptor | undefined {
   return useTabStore((s) => activeEntry(focusedGroup(s))?.desc)

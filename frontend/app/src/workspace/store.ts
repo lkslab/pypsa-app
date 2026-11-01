@@ -15,7 +15,9 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { persisted } from "@/lib/persisted"
+import { isMobileViewport } from "@/hooks/use-mobile"
 import { normalizeField, pushFields, tabHref, tabKey, type FieldPatch, type ResolvedTab } from "./codec"
+import { DEFAULT_FRAME, type FrameState } from "./frame"
 import { kindOf, type FieldName, type TabDescriptor } from "./kinds"
 import { emptyTabs, parseWorkspace } from "./persistence"
 import type { ScratchPatch, TabEntry, TabState } from "./types"
@@ -60,6 +62,17 @@ interface TabStore {
   /** Switch the workspace to a project, minting an empty one on first visit. */
   setActiveProject: (projectId: string | null) => void
   /**
+   * Where the router must go next, set by `open` on a foreign project and by
+   * `relocate`. UrlSync consumes it, so it stays the only writer of the router.
+   */
+  redirect: { href: string; replace: boolean } | null
+  clearRedirect: () => void
+  /**
+   * Move a tab whose artifact belongs to another project: drop it from the
+   * active slice and send the router to the artifact's own project, fields kept.
+   */
+  relocate: (groupId: string, key: string, projectId: string) => void
+  /**
    * Focus an existing tab in the target group (focused by default) or create one
    * there — even if the artifact is already open in the other group; that is how
    * a duplicate is made deliberately (VS Code semantics).
@@ -73,13 +86,12 @@ interface TabStore {
   /** Close every other tab in the group; the kept tab becomes active. */
   closeOthers: (groupId: string, key: string) => void
   /**
-   * Close an artifact's tabs in every group of every project — for entities that
-   * no longer exist. Deletes are fired from the global lists, where no project is
-   * active, so this one deliberately ignores the active project.
+   * Tabs holding work that exists only in memory, by tab key and shared across
+   * groups. Not persisted. Every close-like reducer prunes it to the open keys.
    */
-  closeEverywhere: (desc: TabDescriptor) => void
-  /** Close one project's tab, whichever project is active. For a tab the project no longer holds. */
-  closeTabInProject: (projectId: string, key: string) => void
+  dirty: Record<string, true>
+  markDirty: (key: string) => void
+  clearDirty: (key: string) => void
   /** Forget a project's workspace, for a project that is gone. */
   removeProject: (projectId: string) => void
   /** Activate a tab; also focuses its group. */
@@ -100,6 +112,13 @@ interface TabStore {
   setFields: (groupId: string, key: string, patch: FieldPatch) => void
   /** Merge a patch (object or updater) into one scratch slot of a tab, against the slot as it is at call time. */
   setScratch: (groupId: string, key: string, section: string, patch: ScratchPatch) => void
+  /** Chat, panel sizes and the mobile view. Only chat and sizes persist. */
+  frame: FrameState
+  /** Flip the chat on the surface the viewport uses: `mobileView` below md, `chat` above. */
+  toggleChat: () => void
+  /** Show the chat likewise. */
+  showChat: () => void
+  setSizes: (surface: string, layout: unknown) => void
   /**
    * The only url -> store path. Idempotent, never navigates. Resolution order:
    * focused group, then the other group (focus follows — back/forward reveals
@@ -146,7 +165,7 @@ export function projectLocation(s: TabsRoot): string {
   const slice = activeSlice(s)
   if (!slice || !s.activeProjectId) return "/"
   const entry = activeEntry(focusedIn(slice))
-  return entry ? tabHref(s.activeProjectId, entry.desc, entry.state.fields) : `/projects/${s.activeProjectId}`
+  return entry ? tabHref(entry.desc, entry.state.fields) : `/projects/${s.activeProjectId}`
 }
 
 /** Identity of the projected location for history purposes: change = push, same = replace. */
@@ -244,6 +263,23 @@ function sendToOtherGroup(s: ProjectTabs, groupId: string, key: string, copy: bo
   return landInGroup(s, source, other, sent, afterActiveIndex(other))
 }
 
+/** `dirty` without the keys that are open in no project's groups. */
+function openDirty(projects: TabStore["projects"], dirty: TabStore["dirty"]): TabStore["dirty"] {
+  const keys = Object.keys(dirty)
+  if (keys.length === 0) return dirty
+  const open = new Set(Object.values(projects).flatMap((p) => p.groups.flatMap((g) => g.entries.map((e) => e.key))))
+  const kept = keys.filter((k) => open.has(k))
+  return kept.length === keys.length ? dirty : Object.fromEntries(kept.map((k) => [k, true as const]))
+}
+
+/** Add the pruned `dirty` to a close-like reducer's result. */
+function settle(s: TabStore, result: Partial<TabStore> | TabStore): Partial<TabStore> | TabStore {
+  if (result === s) return s
+  const next = { ...s, ...result }
+  const dirty = openDirty(next.projects, next.dirty)
+  return dirty === s.dirty ? result : { ...result, dirty }
+}
+
 /**
  * Run a reducer over the active project's slice. Every tab action goes through
  * here, which is what makes them all no-ops while no project is active.
@@ -259,46 +295,74 @@ const onActive =
     return { projects: { ...s.projects, [id]: next } }
   }
 
-/** Run a reducer over one named project's slice, active or not. */
-const oneSlice =
-  (projectId: string, fn: (slice: ProjectTabs) => ProjectTabs) =>
-  (s: TabStore): Partial<TabStore> | TabStore => {
-    const slice = s.projects[projectId]
-    if (!slice) return s
-    const next = fn(slice)
-    return next === slice ? s : { projects: { ...s.projects, [projectId]: next } }
-  }
+/** Bring the editor forward, so a tab just opened is never hidden behind the mobile chat. */
+const editorFirst = (s: TabStore): Partial<TabStore> | TabStore =>
+  s.frame.mobileView === "editor" ? s : { frame: { ...s.frame, mobileView: "editor" } }
 
-/**
- * Run a reducer over every project's slice. A deleted artifact is gone from all
- * of them, and the delete comes from a list page where none is active.
- */
-const everySlice =
-  (fn: (slice: ProjectTabs) => ProjectTabs) =>
-  (s: TabStore): Partial<TabStore> | TabStore => {
-    let changed = false
-    const projects: Record<string, ProjectTabs> = {}
-    for (const [id, slice] of Object.entries(s.projects)) {
-      const next = fn(slice)
-      changed ||= next !== slice
-      projects[id] = next
-    }
-    return changed ? { projects } : s
-  }
+type Stored = Pick<TabStore, "projects"> & { frame: Pick<FrameState, "chat" | "sizes"> }
 
-/** Remove one key from a slice, keeping the group invariants of that slice. */
-const closeKeyIn =
-  (key: string) =>
-  (s: ProjectTabs): ProjectTabs => {
-    if (!s.groups.some((g) => g.entries.some((e) => e.key === key))) return s
-    return prune({ ...s, groups: s.groups.map((g) => closeInGroup(g, key)) })
-  }
+const persistOptions = persisted<TabStore, Stored>(
+  "pypsa-workspace",
+  (raw) => {
+    const parsed = parseWorkspace(raw)
+    // Hydration runs at store creation, so the default mobileView is the live one and is never written.
+    return { projects: parsed.projects, frame: { ...DEFAULT_FRAME, ...parsed.frame } }
+  },
+  (s) => ({ projects: s.projects, frame: { chat: s.frame.chat, sizes: s.frame.sizes } }),
+)
 
 export const useTabStore = create<TabStore>()(
   persist(
     (set) => ({
       projects: {},
       activeProjectId: null,
+      redirect: null,
+      dirty: {},
+      frame: DEFAULT_FRAME,
+
+      toggleChat: () =>
+        set((s) => ({
+          frame: isMobileViewport()
+            ? { ...s.frame, mobileView: s.frame.mobileView === "chat" ? "editor" : "chat" }
+            : { ...s.frame, chat: !s.frame.chat },
+        })),
+      showChat: () =>
+        set((s) => ({
+          frame: isMobileViewport() ? { ...s.frame, mobileView: "chat" } : { ...s.frame, chat: true },
+        })),
+      setSizes: (surface, layout) =>
+        set((s) => ({ frame: { ...s.frame, sizes: { ...s.frame.sizes, [surface]: layout } } })),
+
+      markDirty: (key) =>
+        set((s) => {
+          if (s.dirty[key]) return s
+          const open = Object.values(s.projects).some((p) => p.groups.some((g) => g.entries.some((e) => e.key === key)))
+          return open ? { dirty: { ...s.dirty, [key]: true } } : s
+        }),
+      clearDirty: (key) =>
+        set((s) => {
+          if (!s.dirty[key]) return s
+          const { [key]: _, ...dirty } = s.dirty
+          return { dirty }
+        }),
+
+      clearRedirect: () => set((s) => (s.redirect ? { redirect: null } : s)),
+
+      relocate: (groupId, key, projectId) =>
+        set((s) => {
+          // One redirect at a time: the guard's effect retries once it is consumed.
+          if (s.redirect) return s
+          const id = s.activeProjectId
+          const slice = id ? s.projects[id] : undefined
+          const group = slice?.groups.find((g) => g.id === groupId)
+          const entry = group?.entries.find((e) => e.key === key)
+          if (!id || !slice || !group || !entry) return s
+          const next = prune({ ...slice, groups: withGroup(slice.groups, groupId, closeInGroup(group, key)) })
+          return settle(s, {
+            projects: { ...s.projects, [id]: next },
+            redirect: { href: tabHref({ ...entry.desc, projectId }, entry.state.fields), replace: true },
+          })
+        }),
 
       setActiveProject: (projectId) =>
         set((s) => {
@@ -309,6 +373,11 @@ export const useTabStore = create<TabStore>()(
         }),
 
       open: (desc, opts) => {
+        set(editorFirst)
+        if (desc.projectId !== useTabStore.getState().activeProjectId) {
+          set({ redirect: { href: tabHref(desc), replace: false } })
+          return
+        }
         set(
           onActive((s) => {
             const key = tabKey(desc)
@@ -328,33 +397,35 @@ export const useTabStore = create<TabStore>()(
       },
 
       close: (groupId, key) =>
-        set(
-          onActive((s) => {
-            const group = s.groups.find((g) => g.id === groupId)
-            if (!group?.entries.some((e) => e.key === key)) return s
-            return prune({ ...s, groups: withGroup(s.groups, groupId, closeInGroup(group, key)) })
-          }),
+        set((root) =>
+          settle(
+            root,
+            onActive((s) => {
+              const group = s.groups.find((g) => g.id === groupId)
+              if (!group?.entries.some((e) => e.key === key)) return s
+              return prune({ ...s, groups: withGroup(s.groups, groupId, closeInGroup(group, key)) })
+            })(root),
+          ),
         ),
 
       closeOthers: (groupId, key) =>
-        set(
-          onActive((s) => {
-            const group = s.groups.find((g) => g.id === groupId)
-            const entry = group?.entries.find((e) => e.key === key)
-            if (!group || !entry || group.entries.length === 1) return s
-            return { ...s, groups: withGroup(s.groups, groupId, { entries: [entry], activeKey: key }) }
-          }),
+        set((root) =>
+          settle(
+            root,
+            onActive((s) => {
+              const group = s.groups.find((g) => g.id === groupId)
+              const entry = group?.entries.find((e) => e.key === key)
+              if (!group || !entry || group.entries.length === 1) return s
+              return { ...s, groups: withGroup(s.groups, groupId, { entries: [entry], activeKey: key }) }
+            })(root),
+          ),
         ),
-
-      closeEverywhere: (desc) => set(everySlice(closeKeyIn(tabKey(desc)))),
-
-      closeTabInProject: (projectId, key) => set(oneSlice(projectId, closeKeyIn(key))),
 
       removeProject: (projectId) =>
         set((s) => {
           if (!(projectId in s.projects)) return s
           const { [projectId]: _gone, ...projects } = s.projects
-          return { projects }
+          return settle(s, { projects })
         }),
 
       activate: (groupId, key) =>
@@ -431,9 +502,10 @@ export const useTabStore = create<TabStore>()(
 
       syncFromLocation: (resolved) =>
         set((root) => {
+          if (root.frame.mobileView !== "editor") root = { ...root, ...editorFirst(root) }
           // A location belongs to the project it names. Anything else is a stale
           // sync from a workspace that is on its way out.
-          if (resolved.projectId !== root.activeProjectId) return root
+          if (resolved.desc.projectId !== root.activeProjectId) return root
           return onActive((s) => {
             const key = tabKey(resolved.desc)
             const focused = focusedIn(s)
@@ -463,14 +535,6 @@ export const useTabStore = create<TabStore>()(
           })(root)
         }),
     }),
-    persisted<TabStore, { projects: Record<string, ProjectTabs> }>("pypsa-workspace", parseWorkspace, (s) => ({
-      projects: s.projects,
-    })),
+    persistOptions,
   ),
 )
-
-/** Close an artifact everywhere — for entities that no longer exist. The URL follows. */
-export const closeDeletedTab = (desc: TabDescriptor) => useTabStore.getState().closeEverywhere(desc)
-
-/** Forget a deleted project's workspace, tabs and all. */
-export const removeProjectTabs = (projectId: string) => useTabStore.getState().removeProject(projectId)

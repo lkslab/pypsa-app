@@ -122,7 +122,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
         // the adopted content stay exactly as the conflict left them, and the
         // dropped edit is not a clean save, so the beat must not claim it is.
         setSaveError("This report changed elsewhere. A later edit was not saved.")
-        markDirty(tabKey({ kind: "report", reportId: meta.id }))
+        markDirty(tabKey({ kind: "report", reportId: meta.id, projectId: meta.project_id }))
         return false
       }
       try {
@@ -142,7 +142,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
         if (latest && latest.id === saved.id) apply({ ...latest, updated_at: saved.updated_at, markdown })
         setSaveError(null)
         clearStash(meta.id)
-        clearDirty(tabKey({ kind: "report", reportId: meta.id }))
+        clearDirty(tabKey({ kind: "report", reportId: meta.id, projectId: meta.project_id }))
         return true
       } catch (thrown) {
         if (thrown instanceof ReportConflictError && thrown.current) {
@@ -183,7 +183,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
             liveEditor.commands.setContent(server.markdown, { contentType: "markdown", emitUpdate: false })
           }
           setSaveError(null)
-          markDirty(tabKey({ kind: "report", reportId: server.id }))
+          markDirty(tabKey({ kind: "report", reportId: server.id, projectId: server.project_id }))
           toast.warning("This report was changed elsewhere — reloaded the newer version.")
           return false
         }
@@ -193,18 +193,16 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
         setSaveError(message)
         const latest = current.current
         if (latest) stashDraft(meta.id, { report: { ...latest, markdown }, error: message })
-        markDirty(tabKey({ kind: "report", reportId: meta.id }))
+        markDirty(tabKey({ kind: "report", reportId: meta.id, projectId: meta.project_id }))
         // The report's place in its project workspace, so the recovery works from
-        // anywhere in the app. A report filed nowhere has no address to offer.
-        const target = meta.project_id
-          ? tabHref(meta.project_id, { kind: "report", reportId: meta.id })
-          : undefined
+        // anywhere in the app.
+        const target = tabHref({ kind: "report", reportId: meta.id, projectId: meta.project_id })
         // One id, so a burst of failing debounced saves updates a single toast. The
         // action is what makes a failure the user has already navigated away from
         // recoverable at all.
         toast.error(`Could not save report — ${message}`, {
           id: `report-save-${meta.id}`,
-          action: target ? { label: "Open report", onClick: () => navigate(target) } : undefined,
+          action: { label: "Open report", onClick: () => navigate(target) },
         })
         return false
       }

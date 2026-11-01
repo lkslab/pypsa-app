@@ -8,7 +8,7 @@
  */
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useDirtyStore } from "@/workspace"
+import { clearDirty, isDirtyKey, useTabStore } from "@/workspace"
 import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { ReportResponse } from "@/lib/api/client"
@@ -57,10 +57,14 @@ beforeEach(() => {
   vi.mocked(toast.error).mockClear()
   // Both outlive a single hook by design, so they have to be reset between tests.
   clearStash("r1")
-  useDirtyStore.setState({ keys: {} })
+  clearDirty("report:r1")
+  // Dirty state only exists for an open tab.
+  useTabStore.setState(useTabStore.getInitialState())
+  useTabStore.getState().setActiveProject("p1")
+  useTabStore.getState().open({ kind: "report", reportId: "r1", projectId: "p1" })
 })
 
-const isDirty = () => !!useDirtyStore.getState().keys["report:r1"]
+const isDirty = () => isDirtyKey("report:r1")
 
 describe("useReportDoc", () => {
   it("stays idle with no edits — an open tab issues no save", async () => {

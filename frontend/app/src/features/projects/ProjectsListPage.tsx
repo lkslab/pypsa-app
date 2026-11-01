@@ -24,7 +24,7 @@ import { useNavigate } from "react-router"
 import { canOwn, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
-import { useListState, useOffsetGuard } from "@/lib/use-list-state"
+import { useListState, useOffsetGuard } from "@/components/use-list-state"
 import { useNewProject } from "./new-project"
 
 const COLUMNS: ListColumn<ProjectResponse>[] = [

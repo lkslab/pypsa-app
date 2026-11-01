@@ -10,8 +10,7 @@ import { AuthProvider } from "@/stores/auth-provider"
 import { useLastSettingsSection } from "@/features/settings/sections"
 import { useDialogStore } from "@/stores/dialogs"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
-import { useTabStore } from "@/workspace"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { DEFAULT_FRAME, useTabStore } from "@/workspace"
 import {
   editorTabStrip,
   EMPTY_CONTENTS,
@@ -545,9 +544,8 @@ describe("AppRoutes bare project route", () => {
   // non-empty here and split the frame these tests want filled. Reset before
   // and after.
   const resetStores = () => {
-    useTabStore.setState({ projects: {}, activeProjectId: null })
+    useTabStore.setState({ projects: {}, activeProjectId: null, frame: { ...DEFAULT_FRAME, chat: false } })
     useDialogStore.setState({ open: null })
-    useWorkspaceLayout.setState({ chat: false })
     useNewChatIntent.setState({ projectId: null })
   }
   beforeEach(resetStores)
@@ -680,17 +678,15 @@ describe("AppRoutes mis-filed artifacts", () => {
     expect(await screen.findByRole("tab", { name: /overview/i })).toBeInTheDocument()
   })
 
-  it("keeps the URL and shows the error for a network path that answers 404", async () => {
-    // An already-open tab, so the workspace has something to show and the
-    // missing network's error appears in the editor rather than being
-    // hidden behind the chat panel's own empty-workspace placeholder.
+  it("closes the tab silently for a network path that answers 404 and falls back to the remaining tab", async () => {
+    // A report tab is already open, so it is the tab the URL falls back to.
     useTabStore.setState({
       projects: {
         p1: {
           groups: [
             {
               id: "g1",
-              entries: [{ key: "report:r1", desc: { kind: "report", reportId: "r1" }, state: { fields: {}, scratch: {} } }],
+              entries: [{ key: "report:r1", desc: { kind: "report", reportId: "r1", projectId: "p1" }, state: { fields: {}, scratch: {} } }],
               activeKey: "report:r1",
             },
           ],
@@ -700,9 +696,21 @@ describe("AppRoutes mis-filed artifacts", () => {
     })
     setup("/projects/p1/networks/networks/n404.record", (h) => {
       h.route("/api/v1/projects/p1/networks/detail", { detail: "Network not found" }, 404)
+      h.route("/api/v1/reports/r1", {
+        id: "r1",
+        name: "Findings",
+        project_id: "p1",
+        markdown: "",
+        effective_role: "editor",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      })
     })
-    expect(await screen.findByText(/network not found/i, undefined, { timeout: 5000 })).toBeInTheDocument()
-    expect(location()).toBe("/projects/p1/networks/networks/n404.record")
+    await waitFor(() => expect(location()).toBe("/projects/p1/reports/r1"), { timeout: 5000 })
+    expect(screen.queryByText(/network not found/i)).not.toBeInTheDocument()
+    const tabs = within(editorTabStrip()).getAllByRole("tab")
+    expect(tabs).toHaveLength(1)
+    expect(tabs[0]).toHaveTextContent(/Findings/)
   })
 
   it("opens a network tab even when contents cannot be read", async () => {
@@ -720,7 +728,7 @@ describe("AppRoutes mis-filed artifacts", () => {
 // template built from RUN.id would widen to `string` and lose that.
 const RUN_ID = "j1"
 
-/** A project's contents entry for RUN, the membership check a run tab gates on. */
+/** A project's contents entry for RUN. */
 const runRef = (over: Partial<{ status: typeof RUN.status; configfile: string | null }> = {}) => ({
   id: RUN_ID,
   workflow: RUN.workflow,

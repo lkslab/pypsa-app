@@ -14,7 +14,7 @@ import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element"
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
-import { requestCloseOthers, requestCloseTab } from "./close-guard"
+import { closeOthers, closeTab } from "./close"
 import {
   focusedGroupIdOf,
   groupsOf,
@@ -27,8 +27,7 @@ import type { TabEntry } from "./types"
 /** A tab's icon, name and trailing status, all from its kind, which never changes, so the name hook is stable. */
 function TabLabel({ desc }: { desc: TabDescriptor }) {
   const kind = kindOf(desc)
-  const projectId = useTabStore((s) => s.activeProjectId) ?? ""
-  const name = kind.useName(desc, projectId)
+  const name = kind.useName(desc)
   return (
     <>
       <kind.Icon className="size-3.5 shrink-0 opacity-60" />
@@ -72,7 +71,7 @@ function Tab({
     isSelf: (source) => source.key === entry.key && source.groupId === groupId,
   })
 
-  const closeTab = () => requestCloseTab(groupId, entry.key)
+  const close = () => closeTab(groupId, entry.key)
 
   return (
     <ContextMenu>
@@ -89,11 +88,11 @@ function Tab({
                 e.preventDefault()
                 activate(groupId, entry.key)
               } else if (e.key === "Delete") {
-                closeTab()
+                close()
               }
             }}
             onAuxClick={(e) => {
-              if (e.button === 1) closeTab()
+              if (e.button === 1) close()
             }}
             className={cn(
               "group relative flex h-full max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-chrome-border px-3 text-panel",
@@ -122,7 +121,7 @@ function Tab({
               size="icon-xs"
               onClick={(e) => {
                 e.stopPropagation()
-                closeTab()
+                close()
               }}
             >
               <X className="size-3.5" />
@@ -130,8 +129,8 @@ function Tab({
           </span>
       </ContextMenuTrigger>
       <ContextMenuContent>
-        <ContextMenuItem onClick={closeTab}>Close</ContextMenuItem>
-        <ContextMenuItem onClick={() => requestCloseOthers(groupId, entry.key)} disabled={onlyTab}>
+        <ContextMenuItem onClick={close}>Close</ContextMenuItem>
+        <ContextMenuItem onClick={() => closeOthers(groupId, entry.key)} disabled={onlyTab}>
           Close Others
         </ContextMenuItem>
         <ContextMenuSeparator />

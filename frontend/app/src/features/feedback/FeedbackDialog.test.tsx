@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/workspace"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useActiveSessions } from "@/features/assistant"
 import { stubClipboard, stubFetch, testQueryClient, VERSION, wrapper } from "@/test/query-harness"
 import { FeedbackDialog } from "./FeedbackDialog"
 
@@ -44,7 +44,7 @@ function renderDialog(deploymentMode: AuthState["deploymentMode"] = "server", pa
 afterEach(() => {
   vi.unstubAllGlobals()
   useTabStore.setState({ activeProjectId: null })
-  useWorkspaceLayout.setState({ activeSessions: {} })
+  useActiveSessions.setState({ activeSessions: {} })
 })
 
 describe("FeedbackDialog", () => {
@@ -90,9 +90,9 @@ describe("FeedbackDialog", () => {
     })
   })
 
-  it("with an active session and the route inside that project, the POST context carries session_id", async () => {
+  it("with an active project and a remembered session, the POST context carries session_id", async () => {
     useTabStore.setState({ activeProjectId: "p1" })
-    useWorkspaceLayout.setState({ activeSessions: { p1: "session-1234-5678" } })
+    useActiveSessions.setState({ activeSessions: { p1: "session-1234-5678" } })
     const fetch = stubFetch()
     const user = userEvent.setup()
     renderDialog("server", "/projects/p1/networks/n1")
@@ -105,9 +105,9 @@ describe("FeedbackDialog", () => {
     expect(post?.body).toMatchObject({ context: { session_id: "session-1234-5678" } })
   })
 
-  it("with an active session but the route outside that project (e.g. /settings), the POST context omits session_id", async () => {
-    useTabStore.setState({ activeProjectId: "p1" })
-    useWorkspaceLayout.setState({ activeSessions: { p1: "session-1234-5678" } })
+  it("with a remembered session but no active project, the POST context omits session_id", async () => {
+    useTabStore.setState({ activeProjectId: null })
+    useActiveSessions.setState({ activeSessions: { p1: "session-1234-5678" } })
     const fetch = stubFetch()
     const user = userEvent.setup()
     renderDialog("server", "/settings")
@@ -123,7 +123,7 @@ describe("FeedbackDialog", () => {
 
   it("unticking the details box sends only version and mode", async () => {
     useTabStore.setState({ activeProjectId: "p1" })
-    useWorkspaceLayout.setState({ activeSessions: { p1: "session-1234-5678" } })
+    useActiveSessions.setState({ activeSessions: { p1: "session-1234-5678" } })
     const fetch = stubFetch()
     const user = userEvent.setup()
     renderDialog("server", "/projects/p1/networks/n1")

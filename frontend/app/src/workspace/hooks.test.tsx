@@ -1,13 +1,13 @@
 import { act, renderHook } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { setFocusedFields, useDescriptor, useScratch, useSetFields, useTabField } from "./hooks"
+import { setFocusedFields, useDescriptor, useProjectId, useScratch, useSetFields, useTabField } from "./hooks"
 import { useTabStore } from "./store"
 import { TabProvider } from "./TabProvider"
 import type { TabEntry } from "./types"
 
-const NET: TabEntry = { key: "network:n1", desc: { kind: "network", path: "n1" }, state: { fields: {}, scratch: {} } }
-const RUN: TabEntry = { key: "run:r1", desc: { kind: "run", runId: "r1" }, state: { fields: {}, scratch: {} } }
+const NET: TabEntry = { key: "network:n1", desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
+const RUN: TabEntry = { key: "run:r1", desc: { kind: "run", runId: "r1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
 
 const seed = (entries: TabEntry[], activeKey: string) =>
   useTabStore.setState({
@@ -114,6 +114,16 @@ describe("useDescriptor", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {})
     expect(() => renderHook(() => useDescriptor("report"), { wrapper: inTab(NET.key) })).toThrow(/Expected a report/)
     spy.mockRestore()
+  })
+})
+
+describe("useProjectId", () => {
+  it("reads the active project and is undefined with none", () => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+    const { result } = renderHook(() => useProjectId())
+    expect(result.current).toBeUndefined()
+    act(() => useTabStore.getState().setActiveProject("p1"))
+    expect(result.current).toBe("p1")
   })
 })
 

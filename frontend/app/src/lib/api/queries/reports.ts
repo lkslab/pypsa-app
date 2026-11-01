@@ -4,10 +4,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { clearStash } from "@/stores/report-drafts"
-import { clearDirty } from "@/workspace"
-import { closeDeletedTab, tabKey } from "@/workspace"
 import { queryClient } from "../query-client"
-import { api, unwrap, type ReportResponse, type ReportUpdate } from "../client"
+import { api, isNotFound, unwrap, type ReportResponse, type ReportUpdate } from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
@@ -45,6 +43,7 @@ export function useReport(reportId: string | undefined) {
       ),
     enabled: !!reportId,
     staleTime: 60_000,
+    retry: (count, error) => !isNotFound(error) && count < 1,
   })
 }
 
@@ -160,13 +159,11 @@ export function useDeleteReport() {
       unwrap(await api.DELETE("/api/v1/reports/{report_id}", { params: { path: { report_id: id } } })),
     onSuccess: (_data, id) => {
       toast.success("Report deleted")
-      qc.removeQueries({ queryKey: keys.report(id) })
+      // Reset, not remove: a mounted pane refetches and meets the 404.
+      qc.resetQueries({ queryKey: keys.report(id) })
       qc.invalidateQueries({ queryKey: keys.reports() })
-      // A deleted report has nowhere to save to, so held edits must not leave a
-      // close guard behind on a tab that is about to disappear anyway.
+      // A deleted report has nowhere to save to, so held edits must not linger.
       clearStash(id)
-      clearDirty(tabKey({ kind: "report", reportId: id }))
-      closeDeletedTab({ kind: "report", reportId: id })
     },
     onError: showApiError,
   })

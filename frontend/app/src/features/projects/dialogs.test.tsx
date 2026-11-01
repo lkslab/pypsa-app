@@ -14,6 +14,7 @@ import type { components } from "@/lib/api/schema"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useFileChooserStore } from "@/stores/file-chooser"
 import { VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { useTabStore } from "@/workspace"
 import { DeleteProjectDialog, EditProjectDialog, OpenLocalDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
@@ -290,8 +291,10 @@ it("keeps the height constraint chain from the dialog down to the file list", as
 describe("DeleteProjectDialog on a registered project", () => {
   let onDeleteOpenChange: ReturnType<typeof vi.fn<(open: boolean) => void>>
 
+  let lastHttp: FetchStub
   const renderDelete = async (path: string | null) => {
     const http = stubFetch()
+    lastHttp = http
     http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, path, path_missing: false })
     http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
@@ -328,6 +331,38 @@ describe("DeleteProjectDialog on a registered project", () => {
     // The DELETE never answers here, so the dialog has nothing to close on yet.
     await waitFor(() => expect(confirm).toBeDisabled())
     expect(dialog.getByRole("button", { name: "Keep project" })).toBeDisabled()
+    expect(onDeleteOpenChange).not.toHaveBeenCalled()
+  })
+
+  const seedSlice = () => {
+    const entry = { key: "network:n1", desc: { kind: "network", path: "n1" }, state: {} }
+    useTabStore.setState({
+      activeProjectId: null,
+      projects: { [PROJECT_ID]: { groups: [{ id: "g", entries: [entry], activeKey: entry.key }], focusedGroupId: "g" } },
+    } as never)
+  }
+
+  const confirmDelete = async (reply: () => void) => {
+    const dialog = await renderDelete(null)
+    await dialog.findByText(/delete project\?/i)
+    await userEvent.type(dialog.getByRole("textbox"), PROJECT.name)
+    const confirm = dialog.getByRole("button", { name: "Delete project" })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    reply()
+    await userEvent.click(confirm)
+  }
+
+  it("drops the project's workspace slice once the delete lands", async () => {
+    seedSlice()
+    await confirmDelete(() => lastHttp.reply({ message: "Project deleted" }, 200))
+    await waitFor(() => expect(useTabStore.getState().projects[PROJECT_ID]).toBeUndefined())
+  })
+
+  it("leaves the slice when the delete fails", async () => {
+    seedSlice()
+    await confirmDelete(() => lastHttp.reply({ detail: "nope" }, 500))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete project" })).toBeEnabled())
+    expect(useTabStore.getState().projects[PROJECT_ID]).toBeDefined()
     expect(onDeleteOpenChange).not.toHaveBeenCalled()
   })
 

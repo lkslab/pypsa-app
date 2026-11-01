@@ -1,12 +1,13 @@
 import { lazy } from "react"
 import { Play } from "lucide-react"
-import type { RunResponse } from "@/lib/api/client"
+import { isNotFound, type RunResponse } from "@/lib/api/client"
 import { isTerminalRun, useRun } from "@/lib/api/queries"
+import { useAuth } from "@/stores/auth"
 import { runLabel } from "@/lib/run-label"
 import type { TabKind } from "@/workspace"
 import { RunStatusGlyph } from "./RunStatusGlyph"
 
-export type RunDescriptor = { kind: "run"; runId: string }
+export type RunDescriptor = { kind: "run"; runId: string; projectId: string }
 
 export const RUN_KIND = {
   id: "run",
@@ -15,12 +16,13 @@ export const RUN_KIND = {
     !!v &&
     typeof v === "object" &&
     (v as { kind?: unknown }).kind === "run" &&
-    typeof (v as { runId?: unknown }).runId === "string",
+    typeof (v as { runId?: unknown }).runId === "string" &&
+    typeof (v as { projectId?: unknown }).projectId === "string",
   key: (desc) => desc.runId,
   encodeId: (desc) => desc.runId,
-  decodeId: (raw) => {
+  decodeId: (raw, projectId) => {
     const id = raw.endsWith("/") ? raw.slice(0, -1) : raw
-    return id && !id.includes("/") ? { kind: "run", runId: id } : null
+    return id && !id.includes("/") ? { kind: "run", runId: id, projectId } : null
   },
   fields: [{ name: "section", default: "", history: "replace" }],
   sections: [
@@ -61,6 +63,12 @@ export const RUN_KIND = {
   useName: (desc) => {
     const { data: run } = useRun(desc.runId)
     return run && runLabel(run.configfile, run.workflow)
+  },
+  useOwner: (desc) => {
+    // A server with runs off has nothing to answer with, so the pane shows its own notice.
+    const { runsEnabled } = useAuth()
+    const { data, error } = useRun(runsEnabled ? desc.runId : undefined)
+    return { projectId: data?.project_id, missing: isNotFound(error) }
   },
   Glyph: RunStatusGlyph,
   pins: true,
