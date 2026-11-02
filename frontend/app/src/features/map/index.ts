@@ -1,2 +1,2 @@
-/** The map domain's public surface is its URL field table; MapView is reached only through its lazy import. */
-export { MAP_FIELDS } from "./fields"
+/** The map domain's public surface is its URL field table and scratch shape. */
+export { MAP_FIELDS, MAP_SCRATCH } from "./fields"

@@ -4,7 +4,17 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { api, isNotFound, unwrap, type NetworkEntry, type ProjectNetworkListResponse } from "../client"
+import type { paths } from "../schema"
+import {
+  api,
+  isNotFound,
+  unwrap,
+  type MapTarget,
+  type NetworkEntry,
+  type ProjectNetworkListResponse,
+  type SourceEntry,
+  type Step,
+} from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
@@ -206,10 +216,11 @@ export function useMapSnapshots(projectId: string | undefined, path: string | un
   })
 }
 
+type ValuesQuery = NonNullable<paths["/api/v1/projects/{project_id}/networks/map/values"]["get"]["parameters"]["query"]>
 /** Inclusive start, exclusive end, in the record's own timestamp or position string form. */
 export interface TimeWindow {
-  start: string
-  end: string
+  start: NonNullable<ValuesQuery["start"]>
+  end: NonNullable<ValuesQuery["end"]>
 }
 
 /** The map source catalog for one network and bus carrier, cached forever like `useMapGeo`. */
@@ -232,15 +243,16 @@ export function useMapValues(
   projectId: string | undefined,
   path: string | undefined,
   carrier: string | undefined,
-  target: "bus" | "branch",
-  source: string | undefined,
-  step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
+  target: MapTarget,
+  source: Pick<SourceEntry, "ref" | "kind"> | undefined,
+  step: Step | undefined,
   window: TimeWindow | null,
   enabled: boolean,
 ) {
-  const statisticCarrier = source?.startsWith("s:") ? carrier || undefined : undefined
+  const statisticCarrier = source?.kind === "statistic" ? carrier || undefined : undefined
+  const ref = source?.ref
   return useQuery({
-    queryKey: keys.mapValues(projectId, path, statisticCarrier, target, source, step, window),
+    queryKey: keys.mapValues(projectId, path, statisticCarrier, target, ref, step, window),
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/map/values", {
@@ -250,7 +262,7 @@ export function useMapValues(
               path: path!,
               carrier: statisticCarrier,
               target,
-              source: source!,
+              source: ref!,
               step,
               start: window?.start,
               end: window?.end,
@@ -258,14 +270,14 @@ export function useMapValues(
           },
         }),
       ),
-    enabled: !!projectId && !!path && !!source && enabled,
+    enabled: !!projectId && !!path && !!ref && enabled,
     staleTime: Infinity,
     placeholderData: (previousData, previousQuery) =>
       previousQuery &&
       previousQuery.queryKey[1] === projectId &&
       previousQuery.queryKey[2] === path &&
       previousQuery.queryKey[5] === target &&
-      previousQuery.queryKey[6] === (source ?? "")
+      previousQuery.queryKey[6] === (ref ?? "")
         ? previousData
         : undefined,
   })

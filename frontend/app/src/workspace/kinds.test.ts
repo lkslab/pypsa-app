@@ -5,7 +5,8 @@ import { useDialogStore } from "@/stores/dialogs"
 import { pushFields, resolveLocation, resolveTab, tabHref, tabKey } from "./codec"
 import { parseProjectTabs } from "./persistence"
 import { allFields, KINDS, kindOf, type FieldName, type TabDescriptor } from "./kinds"
-import type { ExplorerCtx, ExplorerKind, TabEntry, TabKind } from "./types"
+import { nonDefault } from "./field-probe"
+import type { ExplorerCtx, ExplorerKind, SectionDef, TabEntry, TabKind } from "./types"
 
 vi.mock("@/lib/api/queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/queries")>()),
@@ -55,9 +56,6 @@ const SAMPLES: Record<keyof typeof KINDS, Sample> = {
 
 const kinds = Object.entries(KINDS) as [keyof typeof KINDS, TabKind][]
 
-/** A value that differs from the field's default and is not empty. */
-const nonDefault = (f: { default: string }) => (f.default === "1" ? "0" : "1x")
-
 describe.each(kinds)("kind %s", (id, kind) => {
   const sample = SAMPLES[id]
 
@@ -73,6 +71,12 @@ describe.each(kinds)("kind %s", (id, kind) => {
     expect(new Set(names).size).toBe(names.length)
     const ids = kind.sections.map((s) => s.id)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it("accepts every declared section id in its section field", () => {
+    const field = allFields(kind).find((f) => f.name === "section")
+    if (!field) return
+    for (const s of kind.sections) expect(field.codec.parse(s.id)).toBe(s.id)
   })
 
   it("defaults to a declared section", () => {
@@ -108,7 +112,7 @@ describe.each(kinds)("kind %s", (id, kind) => {
 
   it("omits defaults and empties and reads absent fields as null", () => {
     const fields = Object.fromEntries(
-      allFields(kind).flatMap((f, i) => [[f.name, i % 2 ? f.default : ""]]),
+      allFields(kind).flatMap((f, i) => [[f.name, i % 2 ? f.codec.format(f.default) : ""]]),
     ) as Record<FieldName, string>
     const href = tabHref(sample.desc, fields)
     expect(href).toBe(`/projects/p1/${kind.segment}/${sample.id}`)
@@ -139,7 +143,8 @@ describe.each(kinds)("kind %s", (id, kind) => {
     const fields = Object.fromEntries(
       allFields(kind).map((f) => [f.name, nonDefault(f)]),
     ) as TabEntry["state"]["fields"]
-    const scratch = { [kind.sections[0].id]: { open: true } }
+    const scratchSection = kind.sections.find((s) => s.scratch)
+    const scratch = scratchSection?.scratch ? { [scratchSection.id]: scratchSection.scratch.initial } : {}
     const slice = (entries: unknown[]) => ({
       groups: [{ id: "g1", entries, activeKey: tabKey(sample.desc) }],
       focusedGroupId: "g1",
@@ -174,17 +179,22 @@ describe.each(kinds)("kind %s", (id, kind) => {
       expect(e.state.fields).toEqual(fields)
     })
 
-    it("drops a scratch slot that is not a record and keeps one that is", () => {
-      const id = kind.sections[0].id
+    it.skipIf(!scratchSection)("drops a scratch slot that is not a record and keeps a parsed one", () => {
+      const id = scratchSection!.id
       const [dropped] = parsedEntries([{ ...good, state: { fields, scratch: { [id]: "x" } } }])
       expect(dropped.state.scratch).toEqual({})
-      const [kept] = parsedEntries([{ ...good, state: { fields, scratch: { [id]: { open: true } } } }])
-      expect(kept.state.scratch).toEqual({ [id]: { open: true } })
+      const [kept] = parsedEntries([{ ...good, state: { fields, scratch } }])
+      expect(kept.state.scratch).toEqual(scratch)
     })
 
     it("drops an undeclared scratch slot", () => {
       const [e] = parsedEntries([{ ...good, state: { fields, scratch: { ...scratch, bogus: {} } } }])
       expect(e.state.scratch).toEqual(scratch)
+    })
+
+    it.each(kind.sections.filter((s) => !s.scratch).map((s) => s.id))("drops a slot for %s, which has no scratch", (id) => {
+      const [e] = parsedEntries([{ ...good, state: { fields, scratch: { [id]: {} } } }])
+      expect(e.state.scratch).toEqual({})
     })
 
     it.skipIf(allFields(kind).length === 0)("removes a default-valued field and keeps the entry", () => {
@@ -214,6 +224,54 @@ describe.each(kinds)("kind %s", (id, kind) => {
       expect(resolveTab(`/projects/p1/${kind.segment}/${sample.id}/`)?.desc).toEqual(sample.desc)
     })
   }
+})
+
+describe.each(
+  Object.values(KINDS).flatMap((k) => (k.sections as readonly SectionDef[]).filter((s) => s.scratch).map((s) => [`${k.id}.${s.id}`, s] as const)),
+)("%s scratch section", (_label, section) => {
+  it("parses its own initial unchanged", () => {
+    expect(section.scratch!.parse(section.scratch!.initial)).toEqual(section.scratch!.initial)
+  })
+
+  it("fills a partial record from initial", () => {
+    expect(section.scratch!.parse({})).toEqual(section.scratch!.initial)
+  })
+
+  it("rejects a non-record", () => {
+    expect(section.scratch!.parse("x")).toBeNull()
+    expect(section.scratch!.parse(null)).toBeNull()
+  })
+})
+
+describe("scratch persistence", () => {
+  const desc = { kind: "network", path: "n.nc", projectId: "p1" }
+  const load = (scratch: unknown) =>
+    parseProjectTabs(
+      { groups: [{ id: "g1", entries: [{ key: "network:n.nc", desc, state: { fields: {}, scratch } }], activeKey: "network:n.nc" }], focusedGroupId: "g1" },
+      "p1",
+    ).groups[0].entries[0].state.scratch
+
+  it("drops a map slot with a bad mode and keeps a sibling tables slot", () => {
+    expect(load({ map: { mode: "fly" }, tables: { buses: { search: "x" } } })).toEqual({ tables: { buses: { search: "x" } } })
+  })
+
+  it("fills a map slot missing geometry", () => {
+    const { geometry: _g, ...rest } = KINDS.network.sections[0].scratch.initial
+    expect(load({ map: rest })).toEqual({ map: { ...rest, geometry: false } })
+  })
+
+  it("drops a tables slot with a wrongly typed key", () => {
+    expect(load({ tables: { buses: { offset: "3" } } })).toEqual({})
+  })
+
+  it("drops a logs slot with a non-boolean wrap", () => {
+    const runDesc = { kind: "run", runId: "r1", projectId: "p1" }
+    const slice = {
+      groups: [{ id: "g1", entries: [{ key: "run:r1", desc: runDesc, state: { fields: {}, scratch: { logs: { wrap: "yes" } } } }], activeKey: "run:r1" }],
+      focusedGroupId: "g1",
+    }
+    expect(parseProjectTabs(slice, "p1").groups[0].entries[0].state.scratch).toEqual({})
+  })
 })
 
 describe("registry", () => {

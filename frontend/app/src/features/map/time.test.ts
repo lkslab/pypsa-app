@@ -28,6 +28,8 @@ function snapshotsResponse(startIso: string, count: number, stepHours: number): 
     datetime: true,
     horizon: { start: startIso, end: new Date(endMs).toISOString(), count },
     snapshots,
+    steps: {},
+    offered: [],
   }
 }
 
@@ -37,6 +39,8 @@ function rankResponse(count: number): MapSnapshotsResponse {
     datetime: false,
     horizon: { start: "0", end: String(count), count },
     snapshots: Array.from({ length: count }, (_, i) => String(i)),
+    steps: {},
+    offered: ["all", "snapshot"],
   }
 }
 
@@ -50,7 +54,7 @@ function rankAxis(count: number): Axis {
 
 describe("axisOf", () => {
   it("is null when the horizon is null", () => {
-    expect(axisOf({ datetime: true, horizon: null, snapshots: [] })).toBeNull()
+    expect(axisOf({ datetime: true, horizon: null, snapshots: [], steps: {}, offered: [] })).toBeNull()
   })
 
   it("parses a timestamp axis via epoch ms", () => {

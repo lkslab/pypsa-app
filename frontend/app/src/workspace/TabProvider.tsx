@@ -1,6 +1,7 @@
 import { useCallback, useMemo, type ReactNode } from "react"
 import type { FieldPatch } from "./codec"
 import { TabContext, type TabContextValue } from "./hooks"
+import type { ScratchSection } from "./kinds"
 import type { ScratchPatch } from "./types"
 import { useTabStore } from "./store"
 
@@ -16,7 +17,7 @@ export function TabProvider({
     [groupId, key],
   )
   const setScratch = useCallback(
-    (section: string, patch: ScratchPatch) => useTabStore.getState().setScratch(groupId, key, section, patch),
+    (section: ScratchSection, patch: ScratchPatch) => useTabStore.getState().setScratch(groupId, key, section, patch),
     [groupId, key],
   )
   const value = useMemo(

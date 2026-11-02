@@ -13,17 +13,21 @@ import { resolveChannel, type Channel, type ChannelResolution } from "./encoding
 import { EncodingChips, MoreEditor, type EncodingProps } from "./editor"
 import { useMapEncoding } from "./use-map-encoding"
 
-function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry {
-  return {
+/** A catalog entry; pass `component` for an attribute entry, omit it for a statistic. */
+function entry(overrides: Partial<SourceEntry> & { name: string }, component?: string): SourceEntry {
+  const merged = {
     unit: null,
-    dtype: "numeric",
+    dtype: "numeric" as const,
     signed: false,
     time_varying: false,
-    location: "statistic",
+    location: "statistic" as const,
     aggregation: null,
     default: null,
     ...overrides,
   }
+  return component === undefined
+    ? { kind: "statistic", ref: `s:${merged.name}`, ...merged }
+    : { kind: "attribute", ref: `a:${component}.${merged.name}`, ...merged }
 }
 
 const SOURCES: MapSourcesResponse = {
@@ -32,8 +36,8 @@ const SOURCES: MapSourcesResponse = {
     branch: [entry({ name: "transmission", time_varying: true })],
   },
   attributes: {
-    Bus: [entry({ name: "v_nom" })],
-    Line: [entry({ name: "s_nom" })],
+    Bus: [entry({ name: "v_nom" }, "Bus")],
+    Line: [entry({ name: "s_nom" }, "Line")],
   },
 }
 

@@ -8,7 +8,7 @@
  * write to both, and `invalidateRunLists` lives here instead of at each call site.
  */
 import type { QueryClient } from "@tanstack/react-query"
-import type { ChartDefinition } from "@/lib/api/client"
+import type { ChartDefinition, MapTarget, Step } from "@/lib/api/client"
 import type { AdminSessionListParams } from "./admin"
 import type { AdminFeedbackListParams } from "./feedback"
 import type { ComponentParams, TimeWindow } from "./networks"
@@ -52,9 +52,9 @@ export const keys = {
     projectId: string | undefined,
     path: string | undefined,
     carrier: string | undefined,
-    target: "bus" | "branch",
+    target: MapTarget,
     source: string | undefined,
-    step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
+    step: Step | undefined,
     window: TimeWindow | null,
   ) => [
     ...keys.networkData(projectId, path),

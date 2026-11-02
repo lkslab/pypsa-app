@@ -528,3 +528,15 @@ def test_the_agent_api_carries_only_the_session_routes() -> None:
 
     assert agent_paths
     assert all(p.startswith(f"{API_V1_PREFIX}/agent/sessions") for p in agent_paths)
+
+
+def test_the_map_values_route_references_step_and_target_components() -> None:
+    spec = json.loads((Path(__file__).parents[1] / "openapi.json").read_text())
+
+    assert {"Step", "MapTarget"} <= set(spec["components"]["schemas"])
+    params = spec["paths"][
+        f"{API_V1_PREFIX}/projects/{{project_id}}/networks/map/values"
+    ]["get"]["parameters"]
+    by_name = {p["name"]: p["schema"] for p in params}
+    assert by_name["target"] == {"$ref": "#/components/schemas/MapTarget"}
+    assert {"$ref": "#/components/schemas/Step"} in by_name["step"]["anyOf"]

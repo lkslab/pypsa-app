@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     )
     from recordstats.reader import RecordReader, sliced
     from recordstats.record import load_network
-    from recordstats.time import Step, Window
+    from recordstats.time import Window
     from recordstats.views import (
         PeriodWeighting,
         RecordMeta,
@@ -60,6 +60,7 @@ if TYPE_CHECKING:
         SnapshotWindow,
         StatisticsFilters,
         StatisticsParams,
+        Step,
     )
 
 _EXPORTS: dict[str, str] = {
@@ -91,7 +92,7 @@ _EXPORTS: dict[str, str] = {
     "StatisticsParams": "recordstats.vocabulary",
     "StatisticsQuery": "recordstats.query",
     "StatisticsQueryError": "recordstats.errors",
-    "Step": "recordstats.time",
+    "Step": "recordstats.vocabulary",
     "StepAxis": "recordstats.axis",
     "Window": "recordstats.time",
     "clear_record_cache": "recordstats.cache",

@@ -16,17 +16,21 @@ import {
   type SourceRef,
 } from "./encoding"
 
-function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry {
-  return {
+/** A catalog entry; pass `component` for an attribute entry, omit it for a statistic. */
+function entry(overrides: Partial<SourceEntry> & { name: string }, component?: string): SourceEntry {
+  const merged = {
     unit: null,
-    dtype: "numeric",
+    dtype: "numeric" as const,
     signed: false,
     time_varying: false,
-    location: "statistic",
+    location: "statistic" as const,
     aggregation: null,
     default: null,
     ...overrides,
   }
+  return component === undefined
+    ? { kind: "statistic", ref: `s:${merged.name}`, ...merged }
+    : { kind: "attribute", ref: `a:${component}.${merged.name}`, ...merged }
 }
 
 /** A solved catalog, one statistic per group, a Bus attribute, and Line/Link attributes (no Transformer). */
@@ -36,9 +40,9 @@ const sources: MapSourcesResponse = {
     branch: [entry({ name: "transmission", time_varying: true })],
   },
   attributes: {
-    Bus: [entry({ name: "v_nom" })],
-    Line: [entry({ name: "s_nom" }), entry({ name: "carrier", dtype: "categorical" })],
-    Link: [entry({ name: "p_nom" })],
+    Bus: [entry({ name: "v_nom" }, "Bus")],
+    Line: [entry({ name: "s_nom" }, "Line"), entry({ name: "carrier", dtype: "categorical" }, "Line")],
+    Link: [entry({ name: "p_nom" }, "Link")],
   },
 }
 
@@ -107,7 +111,7 @@ describe("resolveChannel defaults", () => {
       bus: [capacity("installed_capacity"), capacity("optimal_capacity")],
       branch: [capacity("installed_capacity"), capacity("optimal_capacity"), entry({ name: "transmission", time_varying: true })],
     },
-    attributes: { Bus: [entry({ name: "v_nom" })], Line: [entry({ name: "s_nom" })] },
+    attributes: { Bus: [entry({ name: "v_nom" }, "Bus")], Line: [entry({ name: "s_nom" }, "Line")] },
   }
   const unsolved: MapSourcesResponse = {
     statistics: { bus: [capacity("installed_capacity")], branch: [capacity("installed_capacity")] },
@@ -207,7 +211,7 @@ describe("channelLabel / channelUnit", () => {
 
   it("falls back to an empty string unit off, and the entry's unit when set", () => {
     const withUnit = resolveChannel(
-      { ...sources, attributes: { ...sources.attributes, Bus: [entry({ name: "v_nom", unit: "kV" })] } },
+      { ...sources, attributes: { ...sources.attributes, Bus: [entry({ name: "v_nom", unit: "kV" }, "Bus")] } },
       "size",
       "a:Bus.v_nom",
     )
@@ -227,7 +231,7 @@ describe("pieApplicable / splitApplicable", () => {
   it("is split-applicable only when active and signed", () => {
     const signedSources: MapSourcesResponse = {
       ...sources,
-      attributes: { ...sources.attributes, Bus: [entry({ name: "p", signed: true })] },
+      attributes: { ...sources.attributes, Bus: [entry({ name: "p", signed: true }, "Bus")] },
     }
     const signedActive = resolveChannel(signedSources, "size", "a:Bus.p")
     expect(splitApplicable(signedActive)).toBe(true)

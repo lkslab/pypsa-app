@@ -2,7 +2,8 @@ import { createElement, lazy, useMemo } from "react";
 import { CircleAlert, Trash2, Upload } from "lucide-react";
 import { PypsaIcon } from "@/components/PypsaIcon";
 import { Spinner } from "@/components/ui/spinner";
-import { MAP_FIELDS } from "@/features/map";
+import { MAP_FIELDS, MAP_SCRATCH } from "@/features/map";
+import { TABLES_SCRATCH } from "@/features/tables";
 import { isNotFound } from "@/lib/api/client";
 import type { NetworkEntry } from "@/lib/api/client";
 import {
@@ -14,6 +15,7 @@ import { networkFileName, networkFolder } from "@/lib/network-path";
 import { encodeUrlPath } from "@/lib/url-path";
 import { showDialog } from "@/stores/dialogs";
 import type { RowMenuItem, TabKind } from "@/workspace";
+import { NETWORK_FIELDS } from "./fields";
 
 export type NetworkDescriptor = {
   kind: "network";
@@ -62,16 +64,13 @@ export const NETWORK_KIND = {
     const path = safeDecode(raw);
     return path ? { kind: "network", path, projectId } : null;
   },
-  fields: [
-    { name: "component", default: "", history: "replace" },
-    { name: "row", default: "", history: "replace" },
-    { name: "section", default: "map", history: "replace" },
-  ],
+  fields: NETWORK_FIELDS,
   sections: [
     {
       id: "map",
       label: "Map",
       fields: MAP_FIELDS,
+      scratch: MAP_SCRATCH,
       component: lazy(() =>
         import("./sections").then((m) => ({ default: m.MapSection })),
       ),
@@ -80,6 +79,7 @@ export const NETWORK_KIND = {
       id: "tables",
       label: "Tables",
       fields: [],
+      scratch: TABLES_SCRATCH,
       component: lazy(() =>
         import("./sections").then((m) => ({ default: m.TablesSection })),
       ),

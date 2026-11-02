@@ -58,6 +58,8 @@ const entry: SourceEntry = {
   dtype: "numeric",
   location: "statistic",
   name: "p_nom",
+  ref: "s:p_nom",
+  kind: "statistic",
   signed: false,
   time_varying: false,
   unit: "MW",
@@ -65,7 +67,7 @@ const entry: SourceEntry = {
 const active = (name: string): ChannelResolution => ({
   state: "active",
   ref: { kind: "statistic", name },
-  entry: { ...entry, name },
+  entry: { ...entry, name, ref: `s:${name}` },
 })
 const OFF: ChannelResolution = { state: "off" }
 

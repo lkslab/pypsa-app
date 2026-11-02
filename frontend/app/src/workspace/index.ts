@@ -17,9 +17,13 @@ export {
   kindOf,
   type DescriptorOf,
   type FieldName,
+  type FieldValue,
+  type ScratchOf,
+  type ScratchSection,
   type TabDescriptor,
   type TabKindId,
 } from "./kinds"
+export type { FieldCodec } from "./field-codecs"
 export type {
   ExplorerCtx,
   ExplorerKind,
@@ -28,6 +32,7 @@ export type {
   FieldDef,
   LinkRef,
   RowMenuItem,
+  ScratchDef,
   SectionDef,
   TabKind,
 } from "./types"

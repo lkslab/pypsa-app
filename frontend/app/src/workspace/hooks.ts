@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext } from "react"
 import { useStoredDefaults } from "@/lib/use-stored-defaults"
 import type { FieldPatch } from "./codec"
-import { fieldOf, kindOf, type DescriptorOf, type FieldName, type TabDescriptor, type TabKindId } from "./kinds"
+import { fieldOf, kindOf, type DescriptorOf, type FieldName, type FieldValue, type ScratchOf, type ScratchSection, type TabDescriptor, type TabKindId } from "./kinds"
 import { activeEntry, focusedGroup, useTabStore } from "./store"
 import type { ScratchPatch, TabEntry } from "./types"
 
@@ -18,7 +18,7 @@ export interface TabContextValue {
   /** Patch this tab's URL-carried fields, store-backed through TabProvider. */
   setFields: (patch: FieldPatch) => void
   /** Merge a patch (an object, or an updater of the current slot) into one scratch slot of this tab. */
-  setScratch: (section: string, patch: ScratchPatch) => void
+  setScratch: (section: ScratchSection, patch: ScratchPatch) => void
 }
 
 export const TabContext = createContext<TabContextValue | null>(null)
@@ -63,22 +63,31 @@ export function useSetFields(): (patch: FieldPatch) => void {
 }
 
 /** One URL-carried field of this tab: the stored value or the kind's default, and its setter. */
-export function useTabField(name: FieldName): readonly [string, (v: string) => void] {
+export function useTabField<N extends FieldName>(name: N): readonly [FieldValue<N>, (v: FieldValue<N>) => void] {
   const { entry, setFields } = useTabEntry()
   const def = fieldOf(kindOf(entry.desc), name)
   if (!def) throw new Error(`A ${entry.desc.kind} tab declares no field "${name}"`)
-  const value = entry.state.fields[name] ?? def.default
-  const set = useCallback((v: string) => setFields({ [name]: v }), [setFields, name])
+  const raw = entry.state.fields[name]
+  const value = ((raw === undefined ? null : def.codec.parse(raw)) ?? def.default) as FieldValue<N>
+  const set = useCallback(
+    (v: FieldValue<N>) => setFields({ [name]: def.codec.format(v) }),
+    [setFields, name, def],
+  )
   return [value, set]
 }
 
-/** A section's own non-addressable state, kept in the slot named after the section. */
-export function useScratch<T extends Record<string, unknown>>(
-  section: string,
-  initial: T,
-): readonly [T, (patch: ScratchPatch<T>) => void] {
+/** A section's own non-addressable state, typed and initialised from the tab kind's table. */
+export function useScratch<S extends ScratchSection>(
+  section: S,
+): readonly [ScratchOf<S>, (patch: ScratchPatch<ScratchOf<S>>) => void] {
   const { entry, setScratch } = useTabEntry()
-  const value = useStoredDefaults(entry.state.scratch[section] as Partial<T> | undefined, initial)
-  const patch = useCallback((next: ScratchPatch<T>) => setScratch(section, next as ScratchPatch), [setScratch, section])
+  const def = kindOf(entry.desc).sections.find((s) => s.id === section)
+  if (!def?.scratch) throw new Error(`A ${entry.desc.kind} tab declares no scratch for section "${section}"`)
+  const stored = entry.state.scratch[section] as Partial<Record<string, unknown>> | undefined
+  const value = useStoredDefaults(stored, def.scratch.initial as Record<string, unknown>) as ScratchOf<S>
+  const patch = useCallback(
+    (next: ScratchPatch<ScratchOf<S>>) => setScratch(section, next as ScratchPatch),
+    [setScratch, section],
+  )
   return [value, patch]
 }

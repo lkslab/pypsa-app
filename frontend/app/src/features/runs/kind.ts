@@ -8,7 +8,9 @@ import { useAuth } from "@/stores/auth"
 import { runLabel } from "@/lib/run-label"
 import { showDialog } from "@/stores/dialogs"
 import type { RowMenuItem, TabKind } from "@/workspace"
+import { JOB_FIELDS, RUN_FIELDS } from "./fields"
 import { RunStatusGlyph } from "./RunStatusGlyph"
+import { CONFIG_SCRATCH, JOBS_SCRATCH, LOGS_SCRATCH } from "./scratch"
 
 type RunListItem = RunListResponse["data"][number]
 
@@ -29,7 +31,7 @@ export const RUN_KIND = {
     const id = raw.endsWith("/") ? raw.slice(0, -1) : raw
     return id && !id.includes("/") ? { kind: "run", runId: id, projectId } : null
   },
-  fields: [{ name: "section", default: "", history: "replace" }],
+  fields: RUN_FIELDS,
   sections: [
     {
       id: "overview",
@@ -40,13 +42,15 @@ export const RUN_KIND = {
     {
       id: "jobs",
       label: "Jobs",
-      fields: [{ name: "job", default: "", history: "replace" }],
+      fields: JOB_FIELDS,
+      scratch: JOBS_SCRATCH,
       component: lazy(() => import("./sections").then((m) => ({ default: m.JobsSection }))),
     },
     {
       id: "logs",
       label: "Logs",
       fields: [],
+      scratch: LOGS_SCRATCH,
       component: lazy(() => import("./sections").then((m) => ({ default: m.LogsSection }))),
     },
     {
@@ -59,6 +63,7 @@ export const RUN_KIND = {
       id: "config",
       label: "Config",
       fields: [],
+      scratch: CONFIG_SCRATCH,
       component: lazy(() => import("./sections").then((m) => ({ default: m.ConfigSection }))),
     },
   ],

@@ -5,10 +5,10 @@
  * otherwise. Pure module, no side effects.
  */
 
-import type { MapSteps, MapSnapshotsResponse, SourceValuesResponse } from "@/lib/api/client"
+import type { MapSteps, MapSnapshotsResponse, SourceValuesResponse, Step } from "@/lib/api/client"
 import type { TimeWindow } from "@/lib/api/queries/networks"
 
-export type Step = "all" | "M" | "W" | "D" | "snapshot"
+export type { Step }
 
 export const STEPS: readonly Step[] = ["all", "M", "W", "D", "snapshot"]
 
@@ -43,7 +43,7 @@ export const WINDOW_BUCKETS = 48
 export const BAND_PX = 3
 
 /** Calendar step widths in hours, for comparing against the axis' median snapshot spacing. */
-const CALENDAR_HOURS: Record<"M" | "W" | "D", number> = { M: 720, W: 168, D: 24 }
+const CALENDAR_HOURS: Record<Exclude<Step, "all" | "snapshot">, number> = { M: 720, W: 168, D: 24 }
 
 const MONTH_FORMAT = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric", timeZone: "UTC" })
 const DAY_FORMAT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })

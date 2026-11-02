@@ -1169,8 +1169,8 @@ export interface paths {
          * Get Network Map Values
          * @description One source's per-member (and, if time-varying, per-step) numbers.
          *
-         *     `source` is `s:<statistic>` or `a:<Component>.<attribute>`. `start`/`end` window
-         *     the snapshots, inclusive/exclusive.
+         *     `source` is a catalog entry's `ref`. `start`/`end` window the snapshots,
+         *     inclusive/exclusive.
          */
         get: operations["get_network_map_values_api_v1_projects__project_id__networks_map_values_get"];
         put?: never;
@@ -2928,14 +2928,20 @@ export interface components {
         };
         /**
          * MapSnapshotsResponse
-         * @description The whole snapshot axis, raw values ascending, plus its horizon.
+         * @description The snapshot axis with its horizon, per-step bucket starts and offered steps.
          */
         MapSnapshotsResponse: {
             /** Datetime */
             datetime: boolean;
             horizon: components["schemas"]["MapHorizon"] | null;
+            /** Offered */
+            offered: components["schemas"]["Step"][];
             /** Snapshots */
             snapshots: string[];
+            /** Steps */
+            steps: {
+                [key: string]: string[];
+            };
         };
         /**
          * MapSourcesResponse
@@ -2960,6 +2966,8 @@ export interface components {
             /** Weight */
             weight: number[];
         };
+        /** @enum {string} */
+        MapTarget: "bus" | "branch";
         /** MapUnitGroup */
         MapUnitGroup: {
             /** Capacity */
@@ -4209,12 +4217,19 @@ export interface components {
              */
             dtype: "numeric" | "categorical";
             /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "statistic" | "attribute";
+            /**
              * Location
              * @enum {string}
              */
             location: "statistic" | "static" | "input" | "output";
             /** Name */
             name: string;
+            /** Ref */
+            ref: string;
             /** Signed */
             signed: boolean;
             /** Time Varying */
@@ -4345,6 +4360,8 @@ export interface components {
             /** @description Restrict a time metric to a snapshot range. */
             window?: components["schemas"]["SnapshotWindow"] | null;
         };
+        /** @enum {string} */
+        Step: "all" | "M" | "W" | "D" | "snapshot";
         /**
          * TableData
          * @description A tidy table in frame order: columns, row-major cells and the encoding.
@@ -6832,10 +6849,10 @@ export interface operations {
     get_network_map_values_api_v1_projects__project_id__networks_map_values_get: {
         parameters: {
             query: {
-                target: "bus" | "branch";
+                target: components["schemas"]["MapTarget"];
                 source: string;
                 carrier?: string | null;
-                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
+                step?: components["schemas"]["Step"] | null;
                 start?: string | null;
                 end?: string | null;
                 /** @description The network record's path inside the project's workdir */

@@ -18,14 +18,13 @@ import { useMapGeo, useMapSources, useVersion } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/lib/theme"
 import { useScratch, useTabEntry, useTabField } from "@/workspace"
-import { branchKeys, type BranchKey } from "./layers"
+import { branchKeys } from "./layers"
 import { MapHoverCard } from "./hover"
 import { MapInspector } from "./inspector"
 import { MapLegend } from "./legend"
 import { MAX_RADIUS_PX } from "./glyphs"
 import type { BusGlyph } from "./model"
 import { MapPalette, type Basemap } from "./palette"
-import type { MapMode } from "./selection"
 import { TimeStrip } from "./time-strip"
 import { MapToolbar } from "./toolbar"
 import { useBasemapStyle } from "./use-basemap"
@@ -38,18 +37,7 @@ import { useMapTime } from "./use-map-time"
 
 export default function MapView({ projectId, path }: { projectId: string; path: string }) {
   const [carrier, setCarrier] = useTabField("carrier")
-  // Shape matches MapTabState (declared once in use-map-selection.ts).
-  const [mapState, setMapState] = useScratch("map", {
-    selection: [] as string[],
-    mode: "pan" as MapMode,
-    hidden: [] as BranchKey[],
-    // "" means unset, the default tracks the app theme until the user picks
-    // one explicitly, at which point the real choice is persisted here.
-    basemap: "" as Basemap | "",
-    branch: "",
-    hiddenCarriers: [] as string[],
-    geometry: false,
-  })
+  const [mapState, setMapState] = useScratch("map")
   const { setFields, setScratch } = useTabEntry()
   const { data: version } = useVersion()
   const { data: geo, isLoading, error } = useMapGeo(projectId, path, carrier)

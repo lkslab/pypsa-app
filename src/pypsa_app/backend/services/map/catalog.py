@@ -50,6 +50,16 @@ _ENGINE_BRANCH_TYPES = frozenset({*BRANCH_COMPONENTS, "Process"})
 _NETWORK = "record"
 
 
+def statistic_ref(metric: str) -> str:
+    """The `map/values` source string of statistic `metric`."""
+    return f"s:{metric}"
+
+
+def attribute_ref(component: str, name: str) -> str:
+    """The `map/values` source string of attribute `name` of `component`."""
+    return f"a:{component}.{name}"
+
+
 def _is_negative(value: Any) -> bool:
     """Whether `value` reads as a negative number, `False` for anything else."""
     try:
@@ -140,6 +150,8 @@ def statistic_entries(
         entries.append(
             SourceEntry(
                 name=metric,
+                ref=statistic_ref(metric),
+                kind="statistic",
                 location="statistic",
                 unit=reader.statistics_unit(query),
                 default=None,
@@ -169,6 +181,8 @@ def _attribute_entry(reader: RecordReader, component: str, name: str) -> SourceE
     default = resolved.default
     return SourceEntry(
         name=name,
+        ref=attribute_ref(component, name),
+        kind="attribute",
         location=resolved.location,
         unit=resolved.unit,
         default=(

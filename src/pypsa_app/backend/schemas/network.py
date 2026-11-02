@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, HttpUrl
 
 from pypsa_app.backend.models import ProjectRole
+from recordstats import Step
 
 
 class DimensionInfo(BaseModel):
@@ -96,21 +97,28 @@ class MapSteps(BaseModel):
     weight: list[float]
 
 
+CalendarStep = Literal["M", "W", "D"]
+
+
 class MapSnapshotsResponse(BaseModel):
-    """The whole snapshot axis, raw values ascending, plus its horizon."""
+    """The snapshot axis with its horizon, per-step bucket starts and offered steps."""
 
     datetime: bool
     horizon: MapHorizon | None
     snapshots: list[str]
+    steps: dict[CalendarStep, list[str]]
+    offered: list[Step]
 
 
-MapTarget = Literal["bus", "branch"]
+type MapTarget = Literal["bus", "branch"]
 
 
 class SourceEntry(BaseModel):
     """One selectable map source, catalog metadata only, no values."""
 
     name: str
+    ref: str
+    kind: Literal["statistic", "attribute"]
     location: Literal["statistic", "static", "input", "output"]
     unit: str | None
     default: float | str | bool | None

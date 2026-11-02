@@ -13,14 +13,22 @@ export interface ResolvedTab {
 
 export const tabKey = (desc: TabDescriptor): string => `${desc.kind}:${kindOf(desc).key(desc)}`
 
-/** The value as stored: undefined for null, empty or the field's default. */
+/**
+ * The canonical stored form: undefined for null, empty, a value the codec
+ * rejects, or one whose formatted form equals the default's.
+ */
 export function normalizeField(
   kind: TabKind,
   name: FieldName,
   value: string | null | undefined,
 ): string | undefined {
   if (!value) return undefined
-  return value === fieldOf(kind, name)?.default ? undefined : value
+  const def = fieldOf(kind, name)
+  if (!def) return value
+  const parsed = def.codec.parse(value)
+  if (parsed === null) return undefined
+  const formatted = def.codec.format(parsed)
+  return formatted === def.codec.format(def.default) ? undefined : formatted
 }
 
 /** The kind's push-history field names. */

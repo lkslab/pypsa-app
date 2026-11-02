@@ -31,7 +31,10 @@ from pypsa_app.backend.services.map.catalog import (
     network_map_sources,
     statistic_query,
 )
-from pypsa_app.backend.services.map.values import network_source_values
+from pypsa_app.backend.services.map.values import (
+    network_source_values,
+    parse_source,
+)
 from pypsa_app.backend.workdir.record import write_network_record
 from recordstats import (
     METRICS,
@@ -1207,3 +1210,34 @@ def test_a_categorical_source_is_a_422_through_http(http_client: SourcesClient) 
     res = http_client.values(target="bus", source="a:Bus.control")
 
     assert res.status_code == 422, res.text
+
+
+def test_every_catalog_entry_carries_its_kind_and_values_ref(
+    dispatch_record_path: Path,
+) -> None:
+    sources = network_map_sources(dispatch_record_path, None)
+
+    for entries in sources.statistics.values():
+        assert entries
+        for entry in entries:
+            assert entry.kind == "statistic"
+            assert entry.ref == f"s:{entry.name}"
+            assert parse_source(entry.ref) == ("statistic", entry.name)
+    for component, entries in sources.attributes.items():
+        assert entries
+        for entry in entries:
+            assert entry.kind == "attribute"
+            assert entry.ref == f"a:{component}.{entry.name}"
+            assert parse_source(entry.ref) == ("attribute", component, entry.name)
+
+
+def test_the_values_endpoint_accepts_a_catalog_ref(http_client: SourcesClient) -> None:
+    sources = http_client.sources().json()
+    statistic = sources["statistics"]["bus"][0]
+    attribute = next(
+        e for e in sources["attributes"]["Bus"] if e["name"] == "marginal_price"
+    )
+
+    for entry in (statistic, attribute):
+        res = http_client.values(target="bus", source=entry["ref"])
+        assert res.status_code == 200, res.text
