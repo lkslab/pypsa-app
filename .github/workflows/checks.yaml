@@ -20,7 +20,7 @@ env:
 jobs:
   frontend:
     name: Frontend
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # Cap the job so a wedged run can't burn the full 6h default.
     timeout-minutes: 20
     defaults:
@@ -86,7 +86,7 @@ jobs:
 
   compose:
     name: Compose config
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
     - name: Checkout repository
@@ -97,7 +97,7 @@ jobs:
 
   lint:
     name: Pre-commit + Mypy
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
     - name: Checkout repository
@@ -134,8 +134,7 @@ jobs:
 
   pytest:
     name: Pytest (${{ matrix.backend }})
-    # 4 vCPU so the xdist workers below run in parallel.
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # The cap leaves room for runner variance, not a hang.
     timeout-minutes: 45
 
@@ -240,12 +239,12 @@ jobs:
 
   statistics-scale:
     name: Statistics scale
-    # main only: 16 vCPU / 64 GB for up to 270 min per PR is too much;
-    # the merged tree is what the scale suite guards.
+    # main only: up to 270 min per PR is too much; the merged tree is what the
+    # scale suite guards.
     if: github.event_name == 'push'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # Building the scale network for the export benchmark peaks at ~46 GB
-    # (OOM-killed on the first build at 16 and 32 GB), so this job takes 64 GB.
+    # (OOM-killed on the first build at 16 and 32 GB), above this runner's memory.
     # Worst case is every budget spent: sum of budget x (warmup + repeats) is ~243 min,
     # plus ~15 min record write and ~10 min scale suite.
     timeout-minutes: 270
@@ -297,9 +296,7 @@ jobs:
 
   kvm:
     name: Sandbox (KVM)
-    # Blacksmith x64 runners of any size expose /dev/kvm, and this job boots no
-    # stack, so 2 vCPU suffices.
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
     - name: Checkout repository
@@ -334,7 +331,7 @@ jobs:
     # job cannot pass by silently running zero microvm tests.
     # PYPSA_APP_TEST_NO_NESTED_EGRESS=1 relaxes only the positive "public
     # reachable" controls in the two egress tests: Blacksmith's user-mode
-    # gvproxy gateway can't carry a nested guest's public TLS flow, a runner
+    # gvproxy gateway couldn't carry a nested guest's public TLS flow, a runner
     # limitation we can't touch from the job (lkslab/pypsa-app#250). The
     # security assertions (private/link-local refused, tool job has no network)
     # still run fail-closed.
@@ -348,7 +345,7 @@ jobs:
   integration:
     name: Integration
     # Boots the stack once for both black-box suites, Playwright first.
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # Budgets a cold image build, both suites and one Playwright retry.
     timeout-minutes: 60
     steps:
@@ -453,7 +450,7 @@ jobs:
     # KVM-capable like the `kvm` job above. This is the
     # confined shape of the integration suite; the `integration` job above is
     # the unsafe-process shape, where the microvm-only tests skip.
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # `make test-stack-up` also builds the guest image tarball here, on
     # top of the cold-image-build and pixi-lock-install cost the plain
     # `integration` job already budgets for.
@@ -549,7 +546,7 @@ jobs:
     name: Integration (Slurm)
     # This job boots the compose stack plus the slurm fixture container, so it
     # needs a runner with a Docker daemon, same as the `integration` job above.
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
     - name: Checkout repository

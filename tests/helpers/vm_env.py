@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import os
 
-# Blacksmith's CI runners reach the internet through a user-mode gvproxy
-# gateway (192.168.127.1) that cannot carry a nested microsandbox guest's
+# Blacksmith's CI runners reached the internet through a user-mode gvproxy
+# gateway (192.168.127.1) that could not carry a nested microsandbox guest's
 # public TLS egress: DNS and TCP open, the handshake resets. The guest's NAT
 # runs in its own namespace, off the host firewall, so no host-side fix
 # applies. Set on the Sandbox (KVM) job to relax only the positive "network

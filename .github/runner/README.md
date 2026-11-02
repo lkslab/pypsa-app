@@ -1,7 +1,7 @@
 # Self-hosted CI runner
 
 `lkslab/pypsa-app` has one self-hosted runner, on the `pypsa-app` VPS. No workflow
-targets it today: checks and release run on Blacksmith runners. A job opts in with
+targets it today: checks and release run on GitHub-hosted runners. A job opts in with
 `runs-on: self-hosted`.
 
 ## Install

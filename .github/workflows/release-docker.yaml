@@ -28,7 +28,7 @@ env:
 jobs:
   push-image:
     name: Build and push image
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
