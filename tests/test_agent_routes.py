@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, object_session
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.api.routes.agent.sessions import stream_session
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import (
@@ -23,6 +24,7 @@ from pypsa_app.backend.models import (
     AgentSession,
     BackendType,
     ComputeBackendRow,
+    MessageStatus,
     MonitorKind,
     MonitorState,
     Project,
@@ -36,12 +38,25 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorResponse
-from pypsa_app.backend.schemas.turn_events import DoneEvent, TextDeltaEvent
+from pypsa_app.backend.schemas.agent import (
+    AgentSessionSummary,
+    AgentSessionView,
+    MonitorResponse,
+)
+from pypsa_app.backend.schemas.session_events import TextDeltaFrame
 from pypsa_app.backend.services.agent import monitors as monitors_module
+from pypsa_app.backend.services.agent import session_view as session_view_module
+from pypsa_app.backend.services.agent.announce import announce_session
+from pypsa_app.backend.services.agent.session_log import (
+    MemorySessionLog,
+    publish,
+)
 from pypsa_app.backend.services.agent.session_report import save_session_report
-from pypsa_app.backend.services.agent.session_view import session_responses
-from pypsa_app.backend.services.agent.turn_log import LogEntry
+from pypsa_app.backend.services.agent.session_view import (
+    message_frame,
+    session_summaries,
+    session_view,
+)
 from pypsa_app.backend.services.reports.document import create_report
 from pypsa_app.backend.services.runs import dispatch as dispatch_module
 from pypsa_app.backend.settings import API_V1_PREFIX
@@ -124,8 +139,8 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
     install_exception_handlers(other_app)
     other_app.include_router(agent_router, prefix=AGENT_PREFIX)
     other_app.dependency_overrides[get_current_user_optional] = _override
-    # Shares the primary app's turn log, as two replicas on one Redis would.
-    other_app.state.turn_log = app.state.turn_log
+    # Shares the primary app's session log, as two replicas on one Redis would.
+    other_app.state.session_log = app.state.session_log
     return TestClient(other_app)
 
 
@@ -438,8 +453,7 @@ def _link_run(
 
 
 def _session_row(agent_client, session_id: str) -> dict:
-    rows = agent_client.get(f"{AGENT_PREFIX}/sessions/").json()
-    return next(s for s in rows if s["id"] == session_id)
+    return agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
 
 
 def test_session_monitors_empty_without_armed_monitors(
@@ -592,7 +606,7 @@ def test_session_monitors_drops_a_cleared_monitor(agent_client, db: Session) -> 
     assert _session_row(agent_client, session_id)["monitors"] == []
 
 
-def test_agent_session_response_model_validate_does_not_select_monitor_rows(
+def test_agent_session_summary_model_validate_does_not_select_monitor_rows(
     agent_client, db: Session
 ) -> None:
     """``model_validate(session)`` must never touch (and so never lazy-load)
@@ -623,14 +637,14 @@ def test_agent_session_response_model_validate_does_not_select_monitor_rows(
     engine = get_engine()
     event.listen(engine, "before_cursor_execute", _capture)
     try:
-        AgentSessionResponse.model_validate(fresh)
+        AgentSessionSummary.model_validate(fresh)
     finally:
         event.remove(engine, "before_cursor_execute", _capture)
 
     assert not any("agent_monitors" in s for s in statements)
 
 
-def test_agent_session_response_explicit_monitors_kwarg_survives_validation() -> None:
+def test_agent_session_view_explicit_monitors_kwarg_survives_validation() -> None:
     """A direct construction with ``monitors=[...]`` must keep the value, the
     field name carries no alias or before-validator that could silently
     empty it, unlike the earlier (buggy) fix for the ORM name collision.
@@ -644,7 +658,8 @@ def test_agent_session_response_explicit_monitors_kwarg_survives_validation() ->
         started_at=datetime.now(UTC),
     )
 
-    response = AgentSessionResponse(
+    response = AgentSessionView(
+        seq="0-0",
         id=uuid.uuid4(),
         name="s",
         model=None,
@@ -1234,7 +1249,7 @@ def test_demoted_viewer_gets_403_from_every_editor_session_route(
     assert r.status_code == 403
 
 
-def test_session_responses_batch_issues_one_query_per_lookup(
+def test_session_summaries_read_no_relation_and_carry_no_monitors(
     db: Session,
 ) -> None:
     user = _caller(db)
@@ -1251,13 +1266,137 @@ def test_session_responses_batch_issues_one_query_per_lookup(
     engine = get_engine()
     event.listen(engine, "before_cursor_execute", _capture)
     try:
-        responses = session_responses(db, sessions)
+        summaries = session_summaries(sessions)
     finally:
         event.remove(engine, "before_cursor_execute", _capture)
 
-    assert len(responses) == 10
+    assert len(summaries) == 10
+    assert not any("agent_monitors" in s or "agent_messages" in s for s in statements)
+    assert "monitors" not in summaries[0].model_dump()
+
+
+def test_session_view_issues_one_monitor_query(db: Session) -> None:
+    user = _caller(db)
+    project = _add_project(db, user)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+
+    statements: list[str] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        view = asyncio.run(session_view(MemorySessionLog(), db, user, session))
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert view.seq == "0-0"
     assert sum("agent_monitors" in s for s in statements) == 1
-    assert sum("FROM agent_messages" in s for s in statements) == 1
+
+
+def test_session_view_reads_the_log_head_before_the_rows(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = _caller(db)
+    session = AgentSession(user_id=user.id, project_id=_add_project(db, user).id)
+    db.add(session)
+    db.commit()
+    order: list[str] = []
+
+    class RecordingLog(MemorySessionLog):
+        async def head(self, session_id: uuid.UUID) -> str:
+            order.append("head")
+            return await super().head(session_id)
+
+    real = session_view_module._view_fields
+
+    def recording_fields(*args, **kwargs):
+        order.append("rows")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(session_view_module, "_view_fields", recording_fields)
+
+    asyncio.run(session_view(RecordingLog(), db, user, session))
+
+    assert order == ["head", "rows"]
+
+
+async def test_session_view_shows_a_rename_published_before_the_head(
+    db: Session,
+) -> None:
+    user = _caller(db)
+    session = AgentSession(
+        user_id=user.id, project_id=_add_project(db, user).id, name="old"
+    )
+    db.add(session)
+    db.commit()
+    assert session.name == "old"
+    with new_session() as other:
+        row = other.get(AgentSession, session.id)
+        row.name = "new"
+        other.commit()
+    log = MemorySessionLog()
+    await announce_session(log, session.id)
+
+    view = await session_view(log, db, user, session)
+
+    assert view.name == "new"
+
+
+async def test_stream_session_fixes_its_cursor_before_the_body_iterates(
+    db: Session,
+) -> None:
+    user = _caller(db)
+    session = AgentSession(user_id=user.id, project_id=_add_project(db, user).id)
+    db.add(session)
+    db.commit()
+    log = MemorySessionLog()
+    await publish(log, session.id, [TextDeltaFrame(message_id=uuid.uuid4(), delta="a")])
+
+    response = await stream_session(session.id, db, user, log)
+    [late] = await publish(
+        log, session.id, [TextDeltaFrame(message_id=uuid.uuid4(), delta="b")]
+    )
+
+    first = await asyncio.wait_for(anext(response.body_iterator), 5)
+    assert str(first).startswith(f"id: {late}\n")
+
+
+def test_get_session_returns_the_view_with_a_fresh_seq_and_the_open_row(
+    agent_client, db: Session, monkeypatch
+) -> None:
+    capture_opened_turns(monkeypatch)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    fresh = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
+    assert (fresh["seq"], fresh["messages"], fresh["monitors"]) == ("0-0", [], [])
+    assert fresh["live_message_id"] is None
+
+    started = _post(agent_client, session_id, "hello").json()["message_id"]
+    view = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
+    assert view["live_message_id"] == started
+    assert view["seq"] != "0-0"
+    reply = next(m for m in view["messages"] if m["id"] == started)
+    assert reply["status"] == "queued"
+    assert reply["failure"] is None
+    assert reply["parts_seq"] == "0-0"
+
+
+def test_the_session_lists_return_summaries_without_monitors(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    listed = agent_client.get(f"{AGENT_PREFIX}/sessions/").json()
+
+    row = next(s for s in listed if s["id"] == session_id)
+    assert set(row) == {"id", "name", "project_id", "model", "updated_at"}
 
 
 def _name(agent_client, session_id: str) -> str:
@@ -1356,7 +1495,12 @@ def test_second_message_while_a_turn_is_open_conflicts(
     assert r.status_code == 409
 
 
-def test_events_for_finished_turn_replays_done(agent_client, db: Session) -> None:
+def test_events_for_a_settled_row_with_an_empty_log_synthesises_its_settled_frame(
+    agent_client, db: Session, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.agent.session_stream.SSE_WAIT", 0.05
+    )
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     finished = AgentMessage(
@@ -1369,14 +1513,15 @@ def test_events_for_finished_turn_replays_done(agent_client, db: Session) -> Non
         "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={finished.id}"
     ) as resp:
         body = "".join(chunk for chunk in resp.iter_text())
-    assert body == 'event: done\ndata: {"event":"done","outcome":"complete"}\n\n'
+    assert body.startswith("event: message\ndata: ")
+    assert '"status":"complete"' in body
 
 
-def test_events_for_streaming_row_resume_from_the_log_and_leave_the_row(
+def test_events_for_a_streaming_row_read_the_log_and_leave_the_row(
     agent_client, app: FastAPI, db: Session
 ) -> None:
-    """A reconnect reads the log after its Last-Event-ID, ends at done, and
-    never touches the row."""
+    """The filter replays the message's frames from the log start, ends at its
+    settled frame and never touches the row."""
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     live = AgentMessage(
@@ -1384,25 +1529,22 @@ def test_events_for_streaming_row_resume_from_the_log_and_leave_the_row(
     )
     db.add(live)
     db.commit()
+    settled = message_frame(live)
+    settled.message.status = MessageStatus.COMPLETE
     asyncio.run(
-        app.state.turn_log.append(
-            live.id,
-            [
-                LogEntry(1, TextDeltaEvent(delta="a")),
-                LogEntry(2, DoneEvent(outcome="complete")),
-            ],
+        publish(
+            app.state.session_log,
+            uuid.UUID(session_id),
+            [TextDeltaFrame(message_id=live.id, delta="a"), settled],
         )
     )
 
     with agent_client.stream(
-        "GET",
-        f"{AGENT_PREFIX}/sessions/{session_id}/events?message={live.id}",
-        headers={"Last-Event-ID": "1"},
+        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={live.id}"
     ) as resp:
         body = "".join(chunk for chunk in resp.iter_text())
-    assert body == (
-        'id: 2\nevent: done\ndata: {"event":"done","outcome":"complete"}\n\n'
-    )
+    assert body.count("event: text-delta") == 1
+    assert body.rstrip().splitlines()[-2].startswith("event: message")
 
     db.refresh(live)
     assert live.status == "streaming"

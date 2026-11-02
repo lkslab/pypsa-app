@@ -165,7 +165,7 @@ describe("Chat sessions in the palette", () => {
   it("surfaces a session of the active project as an Open chat entry", async () => {
     const http = setup()
     http.route("/api/v1/projects/", projectList("p1", "editor"))
-    http.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, sessions: [{ id: "s1", name: "Grid tweaks" }] })
+    http.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, sessions: [{ id: "s1", name: "Grid tweaks", model: null, project_id: "p1", updated_at: "2026-01-01T00:00:00Z" }] })
     useTabStore.setState({ activeProjectId: "p1" })
 
     const user = userEvent.setup()
@@ -228,7 +228,7 @@ const setupScoped = () => {
   http.route("/api/v1/projects/A/contents", {
     ...EMPTY_CONTENTS,
     reports: [{ id: "ra", name: "Alpha summary", network_paths: [], updated_at: REF.created_at, ...REF }],
-    sessions: [{ id: "sa", name: "Alpha chat" }],
+    sessions: [{ id: "sa", name: "Alpha chat", model: null, project_id: "A", updated_at: "2026-01-01T00:00:00Z" }],
   })
   http.route("/api/v1/projects/B/networks", {
     data: [{ path: "networks/nb.record", name: "Beta grid", state: "ready", origin: "upload", version: "v1" }],

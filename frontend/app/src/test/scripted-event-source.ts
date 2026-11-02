@@ -4,11 +4,11 @@
  * microtask once the hook under test has subscribed, the same shape
  * useAgentTurn's real transport delivers a replay in.
  */
-import type { WireEvent } from "@/lib/api/client"
+import type { AgentMessageResponse, TurnOutcome, WireFrame } from "@/lib/api/client"
 
 export class ScriptedEventSource {
   static instances: ScriptedEventSource[] = []
-  static script: WireEvent[] = []
+  static script: WireFrame[] = []
   url: string
   closed = false
   private listeners = new Map<string, ((e: MessageEvent) => void)[]>()
@@ -37,7 +37,7 @@ export class ScriptedEventSource {
   }
 
   /** The SSE name comes from the event itself, as on the wire, and a closed source ignores it. */
-  emit(event: WireEvent) {
+  emit(event: WireFrame) {
     this.emitRaw(event.event, JSON.stringify(event))
   }
 
@@ -45,5 +45,26 @@ export class ScriptedEventSource {
   emitRaw(type: string, text: string) {
     if (this.closed) return
     for (const fn of this.listeners.get(type) ?? []) fn({ data: text } as MessageEvent)
+  }
+}
+
+/** The `message` frame that ends a turn: the settled row, with the failure and tokens it carries. */
+export function settledFrame(
+  id: string,
+  status: TurnOutcome,
+  extra: Partial<AgentMessageResponse> = {},
+): WireFrame {
+  return {
+    event: "message",
+    message: {
+      id,
+      role: "assistant",
+      parts: { version: 1, parts: [] },
+      parts_seq: "0",
+      active: true,
+      status,
+      created_at: "2026-08-17T09:30:00Z",
+      ...extra,
+    },
   }
 }

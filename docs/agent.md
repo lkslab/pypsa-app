@@ -123,22 +123,41 @@ tree against it through `anchors()`. Unit tests never need the real tree: they p
 ## Turns
 
 The api opens a turn by inserting the assistant row `queued` and a `turn` job in one commit; the
-worker claims the job, moves the row to `streaming` and runs it as a task, writing numbered events
-through `TurnSink`. Events land in the turn log (Redis Streams, or memory in local mode), and any api
-replica serves the SSE from it, resuming on `Last-Event-ID`. One open (queued or streaming) turn per
-session, enforced by a partial unique index. Cancel is a flag on the turn's job: the api settles an
-unclaimed job `cancelled` at once and leaves a held one to its worker, which sees the flag within
-seconds. The reaper interrupts a turn when its 30 s `turn` job lease lapsed, or when its open row is older
-than `agent_turn_timeout` plus 120 s, which covers a live worker whose turn is stuck in a thread
-past its `asyncio.timeout`.
+worker claims the job, moves the row to `streaming` and runs it as a task, publishing frames through
+`TurnSink`. Frames land in the session log (Redis Streams, or memory in local mode), one log per
+session, and any api replica serves it. One open (queued or streaming) turn per session, enforced by
+a partial unique index. Cancel is a flag on the turn's job: the api settles an unclaimed job
+`cancelled` at once and leaves a held one to its worker, which sees the flag within seconds. The
+reaper interrupts a turn when its 30 s `turn` job lease lapsed, or when its open row is older than
+`agent_turn_timeout` plus 120 s, which covers a live worker whose turn is stuck in a thread past its
+`asyncio.timeout`.
 
-The turn stream is typed. `schemas/turn_events.py` defines the eight wire events (`snapshot`,
-`text-delta`, `part`, `tool-result`, `usage`, `title`, `failure`, `done`) and `WireEvent`, their
-discriminated union. The agent yields wire events plus signals only the sink reads (`History`,
-`DelegationEnd`, `TitleProposed`, `Compacted`, `NewPart`, defined in `services/agent/turn_sink.py`);
-`TurnSink` is the one fold over the message's parts and the only writer of `title` and `done`. A
-failure's `message` is user-facing, built where the exception is caught (`loop.failure_message`),
-so the frontend shows it as sent.
+The session stream is typed. `schemas/session_events.py` defines the seven frames, keyed by `event`:
+`message` (a full row upsert on creation, on moving to streaming and at settle), `text-delta`,
+`part`, `tool-result`, `session`, `project` and `monitors`, and `WireFrame`, their discriminated
+union. Every frame is published to the session's log by `publish`, which assigns the id; there is no
+per-turn sequence and no `done` frame, a settled `message` frame ends a turn. A failed reply carries
+its `failure` (kind, user-facing message, status) in the row's `failure` column and so in its
+`message` frame; the message is built where the exception is caught (`loop.failure_message`), so the
+frontend shows it as sent. The agent yields signals only the sink reads (`History`, `DelegationEnd`,
+`TitleProposed`, `Compacted`, `NewPart`, defined in `services/agent/turn_sink.py`); `TurnSink` is
+the one fold over the message's parts and the only publisher of the turn's frames. Writers outside
+the sink (the session routes, claim, refusal) publish through `services/agent/announce.py` after
+their commit.
+
+A client reads a session in two steps. `GET /agent/sessions/{id}` returns the view: the session's
+fields, its monitors, the active messages (the open one included, with the parts folded so far),
+`live_message_id` and `seq`, the log head read before the rows, so every frame at or below `seq` is
+already in them. `GET /agent/sessions/{id}/stream` opens the SSE, which starts after the head read
+before the response headers go out and follows the log for good, with a keepalive comment on each
+idle wait. A client that wants nothing missed opens the stream, then reads the view, and drops the
+frames up to `seq`. Later frames may repeat what the rows already hold; applying them is idempotent
+(`message`, `session` and `monitors` frames are full-row upserts, live frames are guarded by
+`parts_seq`). `GET /agent/sessions/{id}/events?message=` is the
+per-message filter over the same log: the message's frames from the log start, ending on its settled
+`message` frame, synthesised from the row when the log has lost it. The session lists return
+summaries (`id`, `name`, `project_id`, `model`, `updated_at`) without monitors or messages. The log
+keeps one hour after its last append and about 10 000 frames.
 
 Report cell runs take the same shape: the api inserts a `report_runs` row (one running per
 report, partial unique index) and a `cell_run` job, the worker runs the cells and lands each event

@@ -13,6 +13,7 @@ from pypsa_app.backend.schemas.agent import STUDY_SKILL
 from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.skills import close_study_for_run
+from pypsa_app.backend.services.agent.turn_sink import MonitorsChanged
 from pypsa_app.backend.services.study import edit
 
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="study")
@@ -159,6 +160,7 @@ async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
         )
     except CallError as e:
         return await calls.error_result(ctx.deps, e)
+    await ctx.deps.events.put(MonitorsChanged())
     body = submitted.model_dump(mode="json")
     halt_turn(ctx.deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
     return body

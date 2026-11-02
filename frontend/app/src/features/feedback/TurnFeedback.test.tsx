@@ -52,6 +52,8 @@ function agentMessage(rating: 1 | -1 | null): AgentMessageResponse {
     id: "m1",
     role: "assistant",
     parts: { version: 1, parts: [] },
+    parts_seq: "0",
+    active: true,
     status: "complete",
     created_at: "2026-08-17T09:00:00Z",
     rating,

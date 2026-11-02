@@ -2,7 +2,7 @@
 
 An ``AgentMonitor`` watches one run id or one project's workflow clone on behalf of
 a chat session. The tick's evaluate phase is the only evaluator, calling
-``evaluate_monitors`` once per pass, deciding run-kind monitors from the ``runs``
+``evaluate_armed`` once per pass, deciding run-kind monitors from the ``runs``
 table (a study run also waits for its settled verdict) and clone-kind monitors from
 ``clone_state``. The same pass enqueues one ``delivery`` job per session with a
 pending wake, which ``services/agent/resume.py`` carries into the session as a turn.
@@ -10,7 +10,6 @@ pending wake, which ``services/agent/resume.py`` carries into the session as a t
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 from datetime import datetime, timedelta
@@ -48,6 +47,7 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.schemas.agent import MonitorResponse
+from pypsa_app.backend.schemas.session_events import MonitorsFrame
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.projects.workflow import clone_state
 
@@ -230,6 +230,11 @@ def active_monitors(
     return by_session
 
 
+def monitors_frame(db: Session, session_id: uuid.UUID) -> MonitorsFrame:
+    """The session's full monitor list as a ``monitors`` frame."""
+    return MonitorsFrame(monitors=active_monitors(db, [session_id]).get(session_id, []))
+
+
 def pending_wakes(db: Session, session_id: uuid.UUID) -> PendingWakes:
     """``session_id``'s settled undelivered rows and its armed rows with an
     undelivered early wake, each ordered by arming time."""
@@ -248,7 +253,7 @@ def pending_wakes(db: Session, session_id: uuid.UUID) -> PendingWakes:
 
 def json_safe(outcome: dict[str, Any]) -> dict[str, Any]:
     """Coerce ``outcome`` to plain JSON before the JSON column, so a stray non-JSON
-    value cannot crash the commit of a whole ``evaluate_monitors`` batch.
+    value cannot crash the commit of a whole ``evaluate_armed`` batch.
     """
     return cast("dict[str, Any]", json.loads(json.dumps(outcome, default=str)))
 
@@ -370,29 +375,32 @@ def _enqueue_deliveries(db: Session) -> None:
         jobs.enqueue(db, "delivery", session_id, group_key=f"session:{session_id}")
 
 
-def _evaluate_armed() -> None:
+def evaluate_armed() -> set[uuid.UUID]:
     """Write every armed monitor's transition and enqueue the deliveries, off the
-    event loop.
+    event loop, and return the sessions whose monitors changed state.
 
-    Returns at once while another instance holds the lock. Rows another writer
-    settled or another replica holds are skipped, and one monitor raising is logged
-    and isolated from the batch.
+    Returns an empty set at once while another instance holds the lock. Rows another
+    writer settled or another replica holds are skipped, and one monitor raising is
+    logged and isolated from the batch.
     """
     now = utcnow()
     with new_session() as db:
         if not try_advisory_xact_lock(db, SweepLock.MONITORS):
-            return
+            return set()
         monitors = db.scalars(
             for_update_skip_locked(
                 select(AgentMonitor).where(AgentMonitor.state == MonitorState.ARMED)
             )
         ).all()
+        changed: set[uuid.UUID] = set()
         for monitor in monitors:
             try:
                 if monitor.kind == MonitorKind.RUN:
                     _apply_run_decision(db, monitor, now)
-                    continue
-                _apply_clone_decision(db, monitor, now)
+                else:
+                    _apply_clone_decision(db, monitor, now)
+                if monitor.state != MonitorState.ARMED:
+                    changed.add(monitor.session_id)
             except Exception:
                 logger.warning(
                     "Monitor evaluation failed",
@@ -402,11 +410,7 @@ def _evaluate_armed() -> None:
         db.flush()
         _enqueue_deliveries(db)
         db.commit()
-
-
-async def evaluate_monitors() -> None:
-    """One evaluation pass over every armed monitor, in a worker thread."""
-    await asyncio.to_thread(_evaluate_armed)
+    return changed
 
 
 __all__ = [
@@ -418,7 +422,7 @@ __all__ = [
     "active_monitors",
     "arm_by_subject",
     "arm_monitor",
-    "evaluate_monitors",
+    "evaluate_armed",
     "monitor_run_status",
     "pending_wakes",
     "to_response",

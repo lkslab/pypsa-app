@@ -39,10 +39,11 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
 )
-from pypsa_app.backend.services.agent.monitors import evaluate_monitors
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.status import REASON_TIMED_OUT
 from pypsa_app.worker import tick
+from tests.helpers.agent import evaluate_monitors
 from tests.helpers.agent_monitors import add_run, add_session, arm_run
 from tests.helpers.users import add_project, add_user
 
@@ -77,7 +78,7 @@ class _Recorder:
 
         async def _pass(instance_id: uuid.UUID, health: tick.TickHealth) -> None:
             with as_instance(instance_id):
-                await tick.tick_once(health, self.tasks.append)
+                await tick.tick_once(health, self.tasks.append, log=MemorySessionLog())
 
         await asyncio.gather(
             *(_pass(i, h) for i, h in zip(instances, healths, strict=True))
@@ -318,11 +319,11 @@ def test_a_held_monitors_lock_makes_the_evaluate_pass_a_no_op(
     async def _passes() -> None:
         with new_session() as holder:
             assert try_advisory_xact_lock(holder, SweepLock.MONITORS)
-            await evaluate_monitors()
+            await evaluate_monitors(MemorySessionLog())
             engine_db.expire_all()
             assert engine_db.get(AgentMonitor, monitor_id).state == MonitorState.ARMED
             assert jobs.open_job(engine_db, "delivery", session_id) is None
-        await evaluate_monitors()
+        await evaluate_monitors(MemorySessionLog())
 
     asyncio.run(_passes())
 

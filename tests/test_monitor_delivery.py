@@ -8,6 +8,8 @@ through ``drain_jobs`` in place of the worker.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import uuid
 from datetime import timedelta
@@ -19,6 +21,7 @@ from sqlalchemy import func, select, update
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import jobs as jobs_module
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.inloop import JobSignals
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -39,10 +42,20 @@ from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import outcomes as outcomes_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent.monitors import arm_monitor
+from pypsa_app.backend.services.agent.session_log import (
+    MemorySessionLog,
+)
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import reconcile, storage
 from pypsa_app.backend.services.runs.status import transition
-from tests.helpers.agent import capture_opened_turns, open_interactive, opened_turn
+from pypsa_app.worker.jobs.delivery import run_delivery
+from tests.helpers.agent import (
+    capture_opened_turns,
+    evaluate_monitors,
+    open_interactive,
+    opened_turn,
+    session_frames,
+)
 from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.agent_monitors import add_run, add_session, arm_run, fail_job
 from tests.helpers.jobs import drain_jobs
@@ -120,7 +133,7 @@ async def test_two_fired_monitors_make_one_event_one_reply_and_one_turn_job(
     turns = capture_opened_turns(monkeypatch)
     session, run_a, run_b, monitor_a, monitor_b = _settled_pair(db)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert drain_jobs(kinds=("delivery",)) == 1
 
     event, reply = _session_rows(db, session)
@@ -157,7 +170,7 @@ async def test_an_early_wake_names_the_failed_job_and_leaves_the_row_armed(
     monitor = arm_run(db, session, run)
     fail_job(db, run)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert drain_jobs(kinds=("delivery",)) == 1
 
     event, _reply = _session_rows(db, session)
@@ -182,7 +195,7 @@ async def test_an_early_wake_names_the_failed_job_and_leaves_the_row_armed(
     run.status = RunStatus.FAILED
     run.exit_code = 1
     db.commit()
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert drain_jobs(kinds=("delivery",)) == 1
 
     first, _, second, _ = _session_rows(db, session)
@@ -204,7 +217,7 @@ async def test_an_early_wake_for_a_run_not_started_by_the_session_says_the_user_
     arm_run(db, session, run)
     fail_job(db, run)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     drain_jobs(kinds=("delivery",))
 
     text = _event_text(_session_rows(db, session)[0])
@@ -223,12 +236,12 @@ async def test_an_early_wake_and_the_terminal_row_in_one_event_drop_the_cancel_l
     db.commit()
     arm_run(db, session, run)
     fail_job(db, run)
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     # The run ends before the early wake went out.
     run.status = RunStatus.FAILED
     run.exit_code = 1
     db.commit()
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     drain_jobs(kinds=("delivery",))
 
     (event, _reply) = _session_rows(db, session)
@@ -260,7 +273,7 @@ async def test_the_early_wake_text_carries_the_stored_cause_class(
     )
     db.commit()
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     drain_jobs(kinds=("delivery",))
 
     text = _event_text(_session_rows(db, session)[0])
@@ -281,7 +294,7 @@ async def test_a_queued_reply_makes_deliver_close_the_job_and_the_fold_carry_the
     reply_id = uuid.uuid4()
     open_interactive_turn(db, session, "hi", reply_id)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert drain_jobs(kinds=("delivery",)) == 1
 
     rows = _session_rows(db, session)
@@ -310,7 +323,7 @@ async def test_a_streaming_session_defers_the_delivery_to_a_later_tick(
     db.commit()
     monitor = arm_run(db, session, add_run(db, project=project))
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     drain_jobs(kinds=("delivery",))
 
     assert [m.role for m in _session_rows(db, session)] == ["assistant"]
@@ -319,7 +332,7 @@ async def test_a_streaming_session_defers_the_delivery_to_a_later_tick(
 
     streaming.status = "complete"
     db.commit()
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert drain_jobs(kinds=("delivery",)) == 1
 
     assert [m.role for m in _session_rows(db, session)] == [
@@ -358,7 +371,7 @@ async def test_a_rendering_failure_degrades_one_line_and_still_delivers(
         return real(db_, monitor)
 
     monkeypatch.setattr(resume_module, "outcome_text", flaky)
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     with caplog.at_level(logging.WARNING):
         assert drain_jobs(kinds=("delivery",)) == 1
 
@@ -381,7 +394,7 @@ async def test_an_unexpected_failure_rolls_back_and_leaves_the_job_open(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session, _, _, monitor_a, _ = _settled_pair(db)
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     def boom(*_args: object, **_kwargs: object) -> None:
         msg = "boom"
@@ -401,7 +414,7 @@ async def test_a_delivered_monitor_leaves_the_active_list(
     app: FastAPI, db: Session
 ) -> None:
     session, _, _, _, _ = _settled_pair(db)
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert len(monitors_module.active_monitors(db, [session.id])[session.id]) == 2
 
     drain_jobs(kinds=("delivery",))
@@ -424,7 +437,7 @@ async def test_the_fold_leaves_armed_rows_armed_and_stamps_a_cleared_note(
     cleared = arm_run(
         db, session, add_run(db, project=project, status=RunStatus.CANCELLED)
     )
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     db.refresh(cleared)
     assert cleared.state == MonitorState.CLEARED
 
@@ -460,7 +473,7 @@ async def test_the_fold_says_deleted_for_a_run_that_is_gone(
         name="gone",
         message="watching",
     )
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     db.refresh(monitor)
     assert monitor.outcome == {"status": "deleted"}
 
@@ -478,7 +491,7 @@ async def test_a_fired_row_folded_first_is_not_delivered_again(
     project = add_project(db, user)
     session = add_session(db, user, project)
     monitor = arm_run(db, session, add_run(db, project=project))
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     opened = open_interactive(db, session, "hi")
 
@@ -500,7 +513,7 @@ async def test_the_fold_notes_an_early_wake_and_stamps_it(
     run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
     monitor = arm_run(db, session, run)
     fail_job(db, run)
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     opened = open_interactive(db, session, "hi")
 
@@ -572,7 +585,7 @@ async def test_a_settled_bundle_run_wakes_each_watching_session_exactly_once(
     db.commit()
 
     # Terminal but unsettled, so the monitors wait for the verdict row.
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert (
         db.scalar(select(func.count()).select_from(Job).where(Job.kind == "delivery"))
         == 0
@@ -582,7 +595,7 @@ async def test_a_settled_bundle_run_wakes_each_watching_session_exactly_once(
     db.expire_all()
     assert db.get(StudyRun, run.id).verdict is not None
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert drain_jobs(kinds=("delivery",)) == 2
 
     for session, monitor in zip(sessions, monitors, strict=True):
@@ -597,7 +610,7 @@ async def test_a_settled_bundle_run_wakes_each_watching_session_exactly_once(
         assert monitor.state == MonitorState.FIRED
         assert monitor.delivered_message_id == event.id
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert drain_jobs(kinds=("delivery",)) == 0
     assert drain_jobs(kinds=("settle",)) == 0
     for session in sessions:
@@ -612,12 +625,12 @@ async def test_a_bundle_monitor_past_its_deadline_waits_for_the_verdict_row(
     transition(db, run.id, RunStatus.COMPLETED, exit_code=0)
     db.commit()
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
 
     assert drain_jobs(kinds=("settle",)) == 1
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
 
@@ -634,7 +647,7 @@ async def test_a_bundle_monitor_settled_under_a_queued_prompt_is_folded(
     db.commit()
     drain_jobs(kinds=("settle",))
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     drain_jobs(kinds=("delivery",))
 
     assert [m.role for m in _session_rows(db, session)] == ["user", "assistant"]
@@ -666,11 +679,67 @@ async def test_a_bundle_run_swept_failed_gets_a_status_row_and_one_delivery(
     row = db.get(StudyRun, run.id)
     assert row is not None
     assert row.verdict == "fail"
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert drain_jobs(kinds=("delivery",)) == 1
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     assert drain_jobs(kinds=("delivery",)) == 0
 
     (event, _reply) = _session_rows(db, sessions[0])
     assert "finished with status FAILED" in _event_text(event)
     assert _event_text(event).startswith("Bundle verdict: fail")
+
+
+# --- run_delivery: the log ----------------------------------------------------
+
+
+class _Job:
+    def __init__(self, ref_id: uuid.UUID) -> None:
+        self.ref_id = ref_id
+
+
+async def test_run_delivery_publishes_the_event_the_reply_then_the_monitors(
+    app: FastAPI, db: Session
+) -> None:
+    session, _, _, _, _ = _settled_pair(db)
+    await evaluate_monitors(MemorySessionLog())
+    log = MemorySessionLog()
+
+    await run_delivery(
+        _Job(session.id), JobSignals(asyncio.Event(), asyncio.Event()), log=log
+    )
+
+    frames = await session_frames(log, session.id)
+    assert [f.event for f in frames] == ["message", "message", "monitors"]
+    event, reply = _session_rows(db, session)
+    assert json.loads(frames[0].data)["message"]["id"] == str(event.id)
+    assert json.loads(frames[1].data)["message"]["id"] == str(reply.id)
+    assert json.loads(frames[2].data)["monitors"] == []
+
+
+async def test_a_deferred_delivery_publishes_nothing(app: FastAPI, db: Session) -> None:
+    session, _, _, _, _ = _settled_pair(db)
+    await evaluate_monitors(MemorySessionLog())
+    db.add(
+        AgentMessage(
+            session_id=session.id, role="assistant", parts={}, status="streaming"
+        )
+    )
+    db.commit()
+    log = MemorySessionLog()
+
+    await run_delivery(
+        _Job(session.id), JobSignals(asyncio.Event(), asyncio.Event()), log=log
+    )
+
+    assert await session_frames(log, session.id) == []
+
+
+async def test_a_gone_session_publishes_nothing(app: FastAPI, db: Session) -> None:
+    gone = uuid.uuid4()
+    log = MemorySessionLog()
+
+    await run_delivery(
+        _Job(gone), JobSignals(asyncio.Event(), asyncio.Event()), log=log
+    )
+
+    assert await session_frames(log, gone) == []

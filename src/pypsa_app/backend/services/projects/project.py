@@ -18,12 +18,12 @@ from pypsa_app.backend.models import (
     Run,
     User,
 )
+from pypsa_app.backend.schemas.agent import AgentSessionSummary
 from pypsa_app.backend.schemas.project import (
     ProjectContentsResponse,
     ProjectReportRef,
     ProjectResponse,
     ProjectRunRef,
-    ProjectSessionRef,
     ProjectUpdate,
 )
 from pypsa_app.backend.services.access.audit import audit_event
@@ -78,7 +78,7 @@ def project_contents_response(db: Session, project: Project) -> ProjectContentsR
             )
             for r in reports
         ],
-        sessions=[ProjectSessionRef.model_validate(s) for s in sessions],
+        sessions=[AgentSessionSummary.model_validate(s) for s in sessions],
     )
 
 

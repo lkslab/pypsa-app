@@ -156,14 +156,28 @@ class MonitorResponse(BaseModel):
     run_status: RunStatus | None = None
 
 
-class AgentSessionResponse(BaseModel):
-    id: UUID
+type FailureKind = Literal["budget", "provider", "timeout", "refused"]
+
+
+class MessageFailure(BaseModel):
+    """Why a reply settled in error, as the row's ``failure`` column stores it."""
+
+    kind: FailureKind
+    message: str
+    status: int | None = None
+
+
+class SessionFields(BaseModel):
+    """What a session says about itself, the body of a ``session`` frame."""
+
     name: str
     # Null means the instance default model.
     model: str | None
-    project_id: UUID
     skills: list[SkillName] = Field(default_factory=list)
     invoked_skills: list[SkillName] = Field(default_factory=list)
+    # The report this session's saves land in: bound at creation, or set
+    # lazily on the session's first write. Null until either happens.
+    report_id: UUID | None = None
 
     @field_validator("skills", "invoked_skills", mode="before")
     @classmethod
@@ -173,21 +187,15 @@ class AgentSessionResponse(BaseModel):
             return names
         return [name for name in names if name in SKILL_NAMES]
 
-    # The report this session's saves land in: bound at creation, or set
-    # lazily on the session's first write. Null until either happens.
-    report_id: UUID | None = None
-    created_at: datetime
+
+class AgentSessionSummary(BaseModel):
+    """One session as a listing sees it."""
+
+    id: UUID
+    name: str
+    project_id: UUID
+    model: str | None
     updated_at: datetime
-    # Set by the route, not the ORM, every currently armed or pending monitor
-    # on this session. Kept separate from the ORM's own ``monitor_rows``
-    # relationship (see its docstring) to avoid a lazy-load collision under
-    # ``from_attributes``.
-    monitors: list[MonitorResponse] = Field(default_factory=list)
-    # Set by the route: the session's currently streaming assistant message,
-    # if any. The only way a client finds a live turn to attach to besides
-    # the immediate ``TurnStartedResponse.message_id`` from its own post --
-    # the messages list itself is history only.
-    live_message_id: UUID | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -216,17 +224,11 @@ class AgentSessionUpdate(BaseModel):
     model: str | None = Field(default=None, max_length=255)
 
 
-class AgentSessionAdminResponse(BaseModel):
+class AgentSessionAdminResponse(AgentSessionSummary):
     """One session as the admin listing sees it, identity and placement, no messages."""
 
-    id: UUID
-    name: str
-    project_id: UUID
     user_id: UUID
     created_at: datetime
-    updated_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class AgentSessionListResponse(BaseModel):
@@ -239,6 +241,12 @@ class AgentMessageResponse(BaseModel):
     role: MessageRole
     parts: AgentMessageParts
     status: MessageStatus
+    # Set at settle on a reply that failed, null on every other row.
+    failure: MessageFailure | None = None
+    # The session log id of the last live frame folded into ``parts``.
+    parts_seq: str
+    # False on a superseded regenerated reply.
+    active: bool
     created_at: datetime
     # Set when the row moved out of "streaming" into a terminal status. Null
     # for a row created already complete, where created_at suffices.
@@ -256,6 +264,24 @@ class AgentMessageResponse(BaseModel):
     # completed versions: this row's 1-based place among them, and their count.
     version_index: int | None = None
     version_count: int | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentSessionView(SessionFields):
+    """One session in full: its fields, monitors, messages and the log head."""
+
+    id: UUID
+    project_id: UUID
+    created_at: datetime
+    updated_at: datetime
+    # Set by the service, not the ORM, so it cannot collide with ``monitor_rows``.
+    monitors: list[MonitorResponse] = Field(default_factory=list)
+    # The active rows, the open one included.
+    messages: list[AgentMessageResponse] = Field(default_factory=list)
+    live_message_id: UUID | None = None
+    # The session log's head when the view was read: the stream starts after it.
+    seq: str
 
     model_config = ConfigDict(from_attributes=True)
 

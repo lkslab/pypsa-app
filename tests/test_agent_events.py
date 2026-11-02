@@ -15,12 +15,15 @@ from pypsa_app.backend.agent.events import (
     Tag,
     TreeBudget,
     TreeBudgetExceeded,
-    TurnEvent,
     stream_nodes,
 )
 from pypsa_app.backend.schemas.agent import ToolCallPart
-from pypsa_app.backend.schemas.turn_events import TextDeltaEvent, ToolResultEvent
-from pypsa_app.backend.services.agent.turn_sink import NewPart
+from pypsa_app.backend.services.agent.turn_sink import (
+    NewPart,
+    TextDelta,
+    ToolResult,
+    TurnSignal,
+)
 from tests.helpers.agent_llm import patch_build_model
 
 
@@ -49,20 +52,20 @@ def _agent() -> Agent[None, str]:
     return child
 
 
-async def _events(tag: Tag | None) -> list[TurnEvent]:
+async def _events(tag: Tag | None) -> list[TurnSignal]:
     async with _agent().iter("hi") as run:
         return [e async for e in stream_nodes(run, budget=TreeBudget(10), tag=tag)]
 
 
 async def test_untagged_stream_carries_text_and_tool_events() -> None:
     events = await _events(None)
-    assert any(isinstance(e, TextDeltaEvent) for e in events)
+    assert any(isinstance(e, TextDelta) for e in events)
     calls = [e.part for e in events if isinstance(e, NewPart)]
     assert len(calls) == 1
     assert isinstance(calls[0], ToolCallPart)
     assert (calls[0].id, calls[0].name, calls[0].args) == ("c1", "write_file", {"x": 1})
     assert (calls[0].agent, calls[0].parent_id) == (None, None)
-    results = [e for e in events if isinstance(e, ToolResultEvent)]
+    results = [e for e in events if isinstance(e, ToolResult)]
     assert len(results) == 1
     assert results[0].touched == ["workdir"]
     assert events.index(NewPart(calls[0])) < events.index(results[0])
@@ -74,19 +77,19 @@ async def test_an_unknown_tool_yields_a_result_with_no_effects() -> None:
     async with agent.iter("hi") as run:
         events = [e async for e in stream_nodes(run, budget=TreeBudget(10), tag=None)]
 
-    results = [e for e in events if isinstance(e, ToolResultEvent)]
+    results = [e for e in events if isinstance(e, ToolResult)]
     assert len(results) == 1
     assert results[0].touched == []
 
 
 async def test_tagged_stream_drops_text_and_tags_tool_call_parts() -> None:
     events = await _events(Tag(agent="s1", parent_id="p1"))
-    assert not any(isinstance(e, TextDeltaEvent) for e in events)
+    assert not any(isinstance(e, TextDelta) for e in events)
     calls = [e.part for e in events if isinstance(e, NewPart)]
     assert len(calls) == 1
     assert isinstance(calls[0], ToolCallPart)
     assert (calls[0].agent, calls[0].parent_id) == ("s1", "p1")
-    assert sum(isinstance(e, ToolResultEvent) for e in events) == 1
+    assert sum(isinstance(e, ToolResult) for e in events) == 1
 
 
 async def test_budget_spends_per_model_request() -> None:
@@ -96,7 +99,7 @@ async def test_budget_spends_per_model_request() -> None:
                 pass
 
 
-async def test_closing_the_turn_stream_cancels_a_running_tool(
+async def test_closing_the_event_stream_cancels_a_running_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from pypsa_app.backend.agent import loop

@@ -1,11 +1,12 @@
-/** `useAgentTurn` resumes by cursor and folds three generic moves, every fixture a complete `WireEvent` so a dropped payload key fails `tsc -b`. */
+/** `useAgentTurn` resumes by cursor and folds the seven frames, every fixture a complete `WireFrame` so a dropped payload key fails `tsc -b`. */
 import { act, renderHook } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { settledFrame } from "@/test/scripted-event-source"
 import { keys } from "./queries/keys"
 import { useAgentTurn } from "./agent-stream"
-import type { MessagePart, ToolCallPart, TurnOutcome, WireEvent } from "./client"
+import type { AgentMessageResponse, MessageFailure, MessagePart, ToolCallPart, TurnOutcome, WireFrame } from "./client"
 import type { ToolEffectContext } from "./tool-effects"
 
 /** A fresh client per test, since `useAgentTurn` reads it through context. */
@@ -37,7 +38,7 @@ class MockEventSource {
   }
 
   /** The SSE name comes from the event itself, as on the wire. */
-  emit(event: WireEvent) {
+  emit(event: WireFrame) {
     this.emitRaw(event.event, JSON.stringify(event))
   }
 
@@ -64,8 +65,13 @@ class MockEventSource {
   }
 }
 
-const delta = (d: string): WireEvent => ({ event: "text-delta", delta: d })
-const part = (index: number, p: MessagePart): WireEvent => ({ event: "part", index, part: p })
+const delta = (d: string, message_id = "m1"): WireFrame => ({ event: "text-delta", message_id, delta: d })
+const part = (index: number, p: MessagePart, message_id = "m1"): WireFrame => ({
+  event: "part",
+  message_id,
+  index,
+  part: p,
+})
 const call = (id: string, name = "list_networks", extra: Partial<ToolCallPart> = {}): ToolCallPart => ({
   type: "tool-call",
   id,
@@ -77,14 +83,34 @@ const call = (id: string, name = "list_networks", extra: Partial<ToolCallPart> =
 const result = (
   id: string,
   summary: string,
-  touched: Extract<WireEvent, { event: "tool-result" }>["touched"] = [],
-): WireEvent => ({ event: "tool-result", id, summary, touched })
-const done = (outcome: TurnOutcome = "complete"): WireEvent => ({ event: "done", outcome })
-const failure = (
-  kind: Extract<WireEvent, { event: "failure" }>["kind"],
-  message: string,
-  status?: number | null,
-): WireEvent => ({ event: "failure", kind, message, status })
+  touched: Extract<WireFrame, { event: "tool-result" }>["touched"] = [],
+  message_id = "m1",
+): WireFrame => ({ event: "tool-result", message_id, id, summary, touched })
+const row = (
+  status: AgentMessageResponse["status"],
+  extra: Partial<AgentMessageResponse> = {},
+): WireFrame => ({
+  event: "message",
+  message: {
+    id: "m1",
+    role: "assistant",
+    parts: { version: 1, parts: [] },
+    parts_seq: "0",
+    active: true,
+    status,
+    created_at: "2026-01-01T00:00:00Z",
+    ...extra,
+  },
+})
+/** A settled row, the frame that ends a turn. */
+const done = (outcome: TurnOutcome = "complete", extra: Partial<AgentMessageResponse> = {}): WireFrame =>
+  settledFrame("m1", outcome, extra)
+const failure = (kind: MessageFailure["kind"], message: string, status?: number | null): MessageFailure => ({
+  kind,
+  message,
+  status,
+})
+const failed = (f: MessageFailure): WireFrame => settledFrame("m1", "error", { failure: f })
 const chart = (title: string): MessagePart => ({
   type: "chart",
   project_id: "p1",
@@ -235,23 +261,29 @@ describe("useAgentTurn", () => {
       expect(invalidateSpy).not.toHaveBeenCalled()
     })
 
-    it("does not fire for a snapshot's finished calls", () => {
+    it("does not fire for an open message frame's finished calls", () => {
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
       const { source } = setup(ctx)
-      act(() => source.emit({ event: "snapshot", parts: [call("t1", "write_file", { summary: "ok" })] }))
+      act(() => source.emit(row("streaming", { parts: { version: 1, parts: [call("t1", "write_file", { summary: "ok" })] } })))
       expect(invalidateSpy).not.toHaveBeenCalled()
     })
   })
 
-  it("surfaces the usage event's token counts without the event key", () => {
+  it("settles with the usage from the row's four token fields", () => {
     const { hook, source } = setup()
     const counts = { input_tokens: 1200, output_tokens: 340, cache_read_tokens: 5, cache_write_tokens: 6 }
 
-    act(() => source.emit({ event: "usage", ...counts }))
+    act(() => {
+      source.emit(row("streaming"))
+      source.emit(delta("hi"))
+      source.emit(done("complete", counts))
+    })
+
     expect(hook.result.current.usage).toEqual(counts)
+    expect(hook.result.current.status).toBe("complete")
   })
 
-  it.each<TurnOutcome>(["complete", "cancelled", "interrupted"])("ends %s on done, publishing and closing", (outcome) => {
+  it.each<TurnOutcome>(["complete", "cancelled", "interrupted"])("ends %s on a settled message, publishing and closing", (outcome) => {
     const { hook, source } = setup()
 
     act(() => {
@@ -265,13 +297,12 @@ describe("useAgentTurn", () => {
     expect(source.closed).toBe(true)
   })
 
-  it("keeps a failure's message through the terminal done {error}", () => {
+  it("keeps a failure's message on the settled error row", () => {
     const { hook, source, flush } = setup()
 
     act(() => {
       source.emit(delta("Look"))
-      source.emit(failure("provider", "boom", 500))
-      source.emit(done("error"))
+      source.emit(failed(failure("provider", "boom", 500)))
     })
     flush()
 
@@ -284,10 +315,7 @@ describe("useAgentTurn", () => {
   it.each([400, 401, 403, 404, 422])("flags a provider status-%i failure as a model-settings problem", (status) => {
     const { hook, source } = setup()
 
-    act(() => {
-      source.emit(failure("provider", "no such model", status))
-      source.emit(done("error"))
-    })
+    act(() => source.emit(failed(failure("provider", "no such model", status))))
 
     expect(hook.result.current.error).toBe("no such model")
     expect(hook.result.current.configError).toBe(true)
@@ -302,13 +330,41 @@ describe("useAgentTurn", () => {
   ] as const)("does not flag a %s failure with status %s", (kind, status) => {
     const { hook, source } = setup()
 
-    act(() => {
-      source.emit(failure(kind, "nope", status))
-      source.emit(done("error"))
-    })
+    act(() => source.emit(failed(failure(kind, "nope", status))))
 
     expect(hook.result.current.configError).toBe(false)
     expect(hook.result.current.error).toBe("nope")
+  })
+
+  it("ignores every frame of a foreign message", () => {
+    const { hook, source, flush } = setup()
+    const foreign = failed(failure("provider", "boom", 400)) as Extract<WireFrame, { event: "message" }>
+    const foreignFailure: WireFrame = { ...foreign, message: { ...foreign.message, id: "other" } }
+
+    act(() => {
+      source.emit(delta("x", "other"))
+      source.emit(part(0, call("t1"), "other"))
+      source.emit(result("t1", "ok", [], "other"))
+      source.emit(foreignFailure)
+    })
+    flush()
+
+    expect(hook.result.current.parts).toEqual([])
+    expect(hook.result.current.status).toBe("streaming")
+    expect(hook.result.current.error).toBeNull()
+    expect(source.closed).toBe(false)
+  })
+
+  it("leaves usage null when the settled row recorded no token counts", () => {
+    const { hook, source } = setup()
+    act(() => source.emit(done("cancelled")))
+    expect(hook.result.current.usage).toBeNull()
+  })
+
+  it("ignores a monitors frame", () => {
+    const { hook, source } = setup()
+    act(() => source.emit({ event: "monitors", monitors: [] }))
+    expect(hook.result.current.status).toBe("streaming")
   })
 
   it("tolerates a single payload-less transport error", () => {
@@ -364,7 +420,7 @@ describe("useAgentTurn", () => {
     expect(source.closed).toBe(false)
   })
 
-  it.each(["text-delta", "usage", "done"])("errors and closes on a malformed %s frame", (name) => {
+  it.each(["text-delta", "message", "session"])("errors and closes on a malformed %s frame", (name) => {
     const { hook, source } = setup()
 
     act(() => source.emitRaw(name, "{not json"))
@@ -374,14 +430,10 @@ describe("useAgentTurn", () => {
     expect(source.closed).toBe(true)
   })
 
-  it("keeps parts and usage across a reconnect and appends only the resumed events", () => {
+  it("keeps parts across a reconnect and appends only the resumed events", () => {
     const { hook, source, flush } = setup()
-    const counts = { input_tokens: 1, output_tokens: 2, cache_read_tokens: 0, cache_write_tokens: 0 }
 
-    act(() => {
-      source.emit(delta("abc"))
-      source.emit({ event: "usage", ...counts })
-    })
+    act(() => source.emit(delta("abc")))
     flush()
     act(() => {
       source.emitOpen()
@@ -390,14 +442,15 @@ describe("useAgentTurn", () => {
     flush()
 
     expect(hook.result.current.parts).toEqual([{ type: "text", text: "abcdef" }])
-    expect(hook.result.current.usage).toEqual(counts)
   })
 
-  it("renders the snapshot on a fresh mid-turn join, then folds the tail", () => {
+  it("renders the open message frame on a fresh mid-turn join, then folds the tail", () => {
     const { hook, source, flush } = setup()
     const tool = call("t1", "promote_network", { summary: "ok" })
 
-    act(() => source.emit({ event: "snapshot", parts: [{ type: "text", text: "so far " }, tool] }))
+    act(() =>
+      source.emit(row("streaming", { parts: { version: 1, parts: [{ type: "text", text: "so far " }, tool] } })),
+    )
     expect(hook.result.current.parts).toHaveLength(2)
 
     act(() => {
@@ -413,13 +466,13 @@ describe("useAgentTurn", () => {
     ])
   })
 
-  it("applies titles on a title event before done, and done closes the source", () => {
-    queryClient.setQueryData(keys.agentSession("s1"), { id: "s1", name: null })
+  it("applies the session name on a session frame before the settle, which closes the source", () => {
+    queryClient.setQueryData(keys.agentSession("s1"), { id: "s1", name: "" })
     const { hook, source } = setup()
 
     act(() => {
       source.emit(delta("hi"))
-      source.emit({ event: "title", session_title: "A title", project_name: null, project_id: "p1" })
+      source.emit({ event: "session", name: "A title", model: null })
     })
     expect(source.closed).toBe(false)
     expect(queryClient.getQueryData<{ name: string }>(keys.agentSession("s1"))?.name).toBe("A title")
@@ -427,6 +480,15 @@ describe("useAgentTurn", () => {
     act(() => source.emit(done()))
     expect(source.closed).toBe(true)
     expect(hook.result.current.status).toBe("complete")
+  })
+
+  it("applies the project name on a project frame", () => {
+    queryClient.setQueryData(keys.project("p1"), { id: "p1", name: "New project", name_is_default: true })
+    const { source } = setup()
+
+    act(() => source.emit({ event: "project", project_id: "p1", name: "Grid study" }))
+
+    expect(queryClient.getQueryData<{ name: string }>(keys.project("p1"))?.name).toBe("Grid study")
   })
 
   it("stays idle and opens no connection without a session or message id", () => {

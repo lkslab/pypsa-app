@@ -37,11 +37,13 @@ import { partsText, type TurnView } from "./turn"
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
 function tokenTooltip(usage: TokenUsage): string {
-  const cached =
-    usage.cache_read_tokens > 0 ? ` / ${compactTokens(usage.cache_read_tokens)} cached` : ""
+  const input = usage.input_tokens ?? 0
+  const output = usage.output_tokens ?? 0
+  const cacheRead = usage.cache_read_tokens ?? 0
+  const cached = cacheRead > 0 ? ` / ${compactTokens(cacheRead)} cached` : ""
   return (
-    `${compactTokens(usage.input_tokens + usage.output_tokens)} tokens ` +
-    `(${compactTokens(usage.input_tokens)} in / ${compactTokens(usage.output_tokens)} out${cached})`
+    `${compactTokens(input + output)} tokens ` +
+    `(${compactTokens(input)} in / ${compactTokens(output)} out${cached})`
   )
 }
 

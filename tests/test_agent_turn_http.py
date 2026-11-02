@@ -22,7 +22,7 @@ from pypsa_app.backend.models import (
     Job,
     MessageStatus,
 )
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
+from pypsa_app.backend.services.agent.session_log import ZERO_ID, MemorySessionLog
 from tests.helpers.fakellm_server import make_fakellm_ready
 from tests.helpers.turn_api import (
     AGENT_PREFIX,
@@ -31,7 +31,7 @@ from tests.helpers.turn_api import (
     Tail,
     new_chat_session,
     post_message,
-    read_events,
+    read_message_events,
     status_of,
     viewer,
 )
@@ -46,14 +46,14 @@ def api(app_factory, fakellm_server: str) -> FastAPI:
     make_fakellm_ready(fakellm_server)
     with new_session() as db:
         authenticate_as(app, admin_user(db))
-    app.state.turn_log = MemoryTurnLog()
+    app.state.session_log = MemorySessionLog()
     return app
 
 
 def _worker(api: FastAPI) -> Any:
     return serving_worker(
         kinds=frozenset({"turn"}),
-        log=api.state.turn_log,
+        log=api.state.session_log,
         exec=None,
     )
 
@@ -85,11 +85,11 @@ async def _settled(message_id: uuid.UUID) -> MessageStatus:
     return status
 
 
-async def _streaming(api: FastAPI, message_id: uuid.UUID) -> None:
+async def _streaming(api: FastAPI, session_id: uuid.UUID) -> None:
     """Wait until the turn's first text reached the log, so it is mid-stream."""
     deadline = asyncio.get_running_loop().time() + WAIT
     while True:
-        entries = await api.state.turn_log.read_after(message_id, 0)
+        entries = await api.state.session_log.read_after(session_id, ZERO_ID)
         if any(e.event == "text-delta" for e in entries):
             return
         assert asyncio.get_running_loop().time() < deadline, "no text streamed"
@@ -116,7 +116,7 @@ async def test_a_posted_message_returns_its_id_before_the_turn_ends(
     session_id = new_chat_session()
     async with _worker(api), viewer(api) as client:
         message_id = await post_message(client, session_id, "!hold 1")
-        await _streaming(api, message_id)
+        await _streaming(api, session_id)
         assert status_of(message_id) == MessageStatus.STREAMING
 
         assert await _settled(message_id) == MessageStatus.COMPLETE
@@ -137,68 +137,60 @@ async def test_a_posted_message_is_queued_with_its_job_until_a_worker_claims_it(
     assert (job.done_at, job.group_key) == (None, f"session:{session_id}")
 
 
-async def test_sse_delivers_ids_and_ends_in_done_after_the_row_is_complete(
+def _message_statuses(frames: list[Frame]) -> list[tuple[str, str]]:
+    return [
+        (d["message"]["role"], d["message"]["status"])
+        for _s, e, d in frames
+        if e == "message"
+    ]
+
+
+async def test_stream_delivers_the_turn_as_frames_with_ids_and_a_settled_message_last(
     api: FastAPI,
 ) -> None:
     session_id = new_chat_session()
     async with _worker(api), viewer(api) as client:
-        message_id = await post_message(client, session_id, "!hold 1")
-        await _streaming(api, message_id)
-        tail = Tail(client, session_id, message_id)
+        tail = Tail(client, session_id)
         await tail.started()
-        frames = await tail.finished()
+        message_id = await post_message(client, session_id, "!hold 1")
+        frames = await tail.settled()
 
     names = _names(frames)
-    assert names[0] == "snapshot"
-    assert names[-1] == "done"
+    assert names[:3] == ["message", "message", "message"]
+    assert _message_statuses(frames)[:3] == [
+        ("user", "complete"),
+        ("assistant", "queued"),
+        ("assistant", "streaming"),
+    ]
     assert "text-delta" in names
-    assert all(seq is not None for seq, _e, _d in frames[:-1])
-    seqs = [seq for seq, _e, _d in frames[1:-1]]
-    assert seqs == sorted(seqs)
+    assert all(seq is not None for seq, _e, _d in frames)
+    last = frames[-1][2]["message"]
+    assert (last["id"], last["status"]) == (str(message_id), "complete")
+    assert last["completed_at"] is not None
+    assert last["output_tokens"] is not None
     assert status_of(message_id) == MessageStatus.COMPLETE
 
 
-async def test_a_reconnect_with_last_event_id_gets_only_later_events(
+def _subject_of(data: dict[str, Any]) -> str:
+    return data["message_id"] if "message_id" in data else data["message"]["id"]
+
+
+async def test_the_message_route_ends_on_the_settled_frame_of_its_message(
     api: FastAPI,
 ) -> None:
     session_id = new_chat_session()
     async with _worker(api), viewer(api) as client:
-        message_id = await post_message(client, session_id)
-        await _settled(message_id)
-        everything = await read_events(
-            client, session_id, message_id, last_event_id="0"
-        )
-        cursor = everything[1][0]
-        later = await read_events(
-            client, session_id, message_id, last_event_id=str(cursor)
-        )
-        malformed = await read_events(client, session_id, message_id, last_event_id="x")
+        first = await post_message(client, session_id)
+        await _settled(first)
+        second = await post_message(client, session_id, "again")
+        await _settled(second)
+        frames = await read_message_events(client, session_id, second)
 
-    assert _names(everything)[-1] == "done"
-    assert later == everything[2:]
-    # A header that is no integer is no cursor: a fresh join on a settled row
-    # replays the log past parts_seq.
-    assert _names(malformed)[-1] == "done"
-    assert len(malformed) <= len(everything)
-
-
-async def test_a_fresh_join_mid_turn_gets_the_snapshot_then_the_tail(
-    api: FastAPI,
-) -> None:
-    session_id = new_chat_session()
-    async with _worker(api), viewer(api) as client:
-        message_id = await post_message(client, session_id, "!hold 1")
-        await _streaming(api, message_id)
-        tail = Tail(client, session_id, message_id)
-        await tail.started()
-        frames = await tail.finished()
-
-    snapshot = frames[0]
-    assert snapshot[1] == "snapshot"
-    assert isinstance(snapshot[2]["parts"], list)
-    assert _names(frames)[-1] == "done"
-    assert frames[1][0] is not None
-    assert frames[1][0] > (snapshot[0] or 0)
+    assert frames
+    for _seq, event, data in frames:
+        assert _subject_of(data) == str(second), event
+    assert frames[-1][1] == "message"
+    assert frames[-1][2]["message"]["status"] == "complete"
 
 
 async def test_the_first_event_arrives_without_waiting_for_the_poll(
@@ -209,32 +201,27 @@ async def test_the_first_event_arrives_without_waiting_for_the_poll(
     poll = 60.0
     worker = serving_worker(
         kinds=frozenset({"turn"}),
-        log=api.state.turn_log,
+        log=api.state.session_log,
         exec=None,
         claim_interval=poll,
     )
     async with worker, viewer(api) as client:
         await asyncio.sleep(0.2)  # the worker's first pass is over, it waits
+        tail = Tail(client, session_id)
+        await tail.started()
         loop = asyncio.get_running_loop()
         posted = loop.time()
-        message_id = await post_message(client, session_id, "!hold 1")
-        tail = Tail(client, session_id, message_id)
-        await tail.started()
-
-        def streamed() -> bool:
-            # A snapshot with a seq means the turn streamed before the join.
-            frames = tail.frames
-            return len(frames) > 1 or bool(frames and frames[0][0])
+        await post_message(client, session_id, "!hold 1")
 
         await async_wait_for(
-            lambda: streamed() or None,
+            lambda: ("text-delta" in _names(tail.frames)) or None,
             timeout=WAIT,
             interval=0.01,
             message="the turn never streamed",
         )
         # A loaded CI runner takes seconds to stream, still far short of the poll.
         assert loop.time() - posted < poll / 6
-        await tail.finished()
+        await tail.settled()
 
 
 async def test_a_second_message_while_one_is_queued_answers_409(api: FastAPI) -> None:
@@ -257,7 +244,7 @@ async def test_a_second_message_while_one_streams_answers_409(api: FastAPI) -> N
     session_id = new_chat_session()
     async with _worker(api), viewer(api) as client:
         message_id = await post_message(client, session_id, "!hold 30")
-        await _streaming(api, message_id)
+        await _streaming(api, session_id)
 
         second = await client.post(
             f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "again"}
@@ -274,19 +261,19 @@ async def test_cancel_stops_a_streaming_turn_keeps_its_parts_and_ends_the_stream
     session_id = new_chat_session()
     async with _worker(api), viewer(api) as client:
         message_id = await post_message(client, session_id, "!hold 30")
-        await _streaming(api, message_id)
-        tail = Tail(client, session_id, message_id)
+        await _streaming(api, session_id)
+        tail = Tail(client, session_id)
         await tail.started()
 
         cancelled = await client.post(f"{AGENT_PREFIX}/sessions/{session_id}/cancel")
         assert cancelled.json() == {"cancelled": True}
-        frames = await tail.finished()
+        frames = await tail.settled()
         await _settled(message_id)
         again = await client.post(f"{AGENT_PREFIX}/sessions/{session_id}/cancel")
 
-    assert "failure" not in _names(frames)
-    assert _names(frames)[-1] == "done"
-    assert frames[-1][2]["outcome"] == "cancelled"
+    last = frames[-1][2]["message"]
+    assert (last["id"], last["status"]) == (str(message_id), "cancelled")
+    assert last["failure"] is None
     row = _row(message_id)
     assert row.status == MessageStatus.CANCELLED
     assert row.parts["parts"][0]["text"] == "he"
@@ -304,16 +291,18 @@ async def test_cancel_of_a_never_claimed_turn_settles_it_without_a_worker(
         message_id = await post_message(client, session_id)
 
         cancelled = await client.post(f"{AGENT_PREFIX}/sessions/{session_id}/cancel")
-        frames = await read_events(client, session_id, message_id)
+        frames = await read_message_events(client, session_id, message_id)
 
     assert cancelled.json() == {"cancelled": True}
     assert status_of(message_id) == MessageStatus.CANCELLED
     job = _job(message_id)
     assert job is not None
     assert job.done_at is not None
-    # The stream ends at once, not after the SSE wait.
-    assert _names(frames) == ["done"]
-    assert frames[0][2] == {"event": "done", "outcome": "cancelled"}
+    # The cancelled row is published, and the filter ends on it.
+    assert _message_statuses(frames) == [
+        ("assistant", "queued"),
+        ("assistant", "cancelled"),
+    ]
 
 
 async def test_dropping_the_sse_connection_leaves_the_turn_running(
@@ -322,11 +311,10 @@ async def test_dropping_the_sse_connection_leaves_the_turn_running(
     session_id = new_chat_session()
     async with _worker(api), viewer(api) as client:
         message_id = await post_message(client, session_id, "!hold 1")
-        await _streaming(api, message_id)
+        await _streaming(api, session_id)
         async with client.stream(
             "GET",
-            f"{AGENT_PREFIX}/sessions/{session_id}/events",
-            params={"message": str(message_id)},
+            f"{AGENT_PREFIX}/sessions/{session_id}/stream",
         ) as response:
             async for _chunk in response.aiter_text():
                 break
@@ -341,7 +329,7 @@ async def test_deleting_the_session_mid_turn_ends_the_turn_and_closes_its_job(
     session_id = new_chat_session()
     async with _worker(api), viewer(api) as client:
         message_id = await post_message(client, session_id, "!hold 2")
-        await _streaming(api, message_id)
+        await _streaming(api, session_id)
 
         deleted = await client.delete(f"{AGENT_PREFIX}/sessions/{session_id}")
         assert deleted.status_code == 204
@@ -355,17 +343,22 @@ async def test_deleting_the_session_mid_turn_ends_the_turn_and_closes_its_job(
     assert status_of(message_id) is None
 
 
-async def test_the_first_exchange_titles_the_session_and_the_title_precedes_done(
+async def test_the_first_exchange_publishes_session_and_project_before_settling(
     api: FastAPI,
 ) -> None:
-    session_id = new_chat_session()
+    session_id = new_chat_session(name_is_default=True)
     async with _worker(api), viewer(api) as client:
-        message_id = await post_message(client, session_id, "What is the peak load?")
-        await _settled(message_id)
-        frames = await read_events(client, session_id, message_id, last_event_id="0")
+        tail = Tail(client, session_id)
+        await tail.started()
+        await post_message(client, session_id, "What is the peak load?")
+        frames = await tail.settled()
 
     names = _names(frames)
-    assert names.index("title") < names.index("done")
+    assert names.index("session") < len(names) - 1
+    assert names.index("project") < len(names) - 1
+    assert next(d for _s, e, d in frames if e == "project")["name"] == "ok"
+    titled = next(d for _s, e, d in frames if e == "session")
+    assert titled["name"] == "ok"
     with new_session() as db:
         session = db.get(AgentSession, session_id)
         assert session is not None
@@ -383,9 +376,7 @@ async def test_a_long_history_is_compacted_into_a_summary_and_the_tail(
         for text in ("q-one-xyz", "q-two-xyz", "q-three-xyz"):
             message_id = await post_message(client, session_id, text)
             await _settled(message_id)
-            frames.append(
-                await read_events(client, session_id, message_id, last_event_id="0")
-            )
+            frames.append(await read_message_events(client, session_id, message_id))
             ids.append(message_id)
 
     assert all(status_of(i) == MessageStatus.COMPLETE for i in ids)

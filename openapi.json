@@ -389,6 +389,10 @@
    },
    "AgentMessageResponse": {
     "properties": {
+     "active": {
+      "title": "Active",
+      "type": "boolean"
+     },
      "cache_read_tokens": {
       "anyOf": [
        {
@@ -428,6 +432,16 @@
       "title": "Created At",
       "type": "string"
      },
+     "failure": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MessageFailure"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -457,6 +471,10 @@
      },
      "parts": {
       "$ref": "#/components/schemas/AgentMessageParts"
+     },
+     "parts_seq": {
+      "title": "Parts Seq",
+      "type": "string"
      },
      "rating": {
       "anyOf": [
@@ -513,6 +531,8 @@
      "role",
      "parts",
      "status",
+     "parts_seq",
+     "active",
      "created_at"
     ],
     "title": "AgentMessageResponse",
@@ -686,6 +706,17 @@
       "title": "Id",
       "type": "string"
      },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -710,9 +741,10 @@
      "id",
      "name",
      "project_id",
+     "model",
+     "updated_at",
      "user_id",
-     "created_at",
-     "updated_at"
+     "created_at"
     ],
     "title": "AgentSessionAdminResponse",
     "type": "object"
@@ -783,7 +815,83 @@
     "title": "AgentSessionListResponse",
     "type": "object"
    },
-   "AgentSessionResponse": {
+   "AgentSessionSummary": {
+    "description": "One session as a listing sees it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "project_id",
+     "model",
+     "updated_at"
+    ],
+    "title": "AgentSessionSummary",
+    "type": "object"
+   },
+   "AgentSessionUpdate": {
+    "description": "Null model resets the session to the instance default.\n\nA session's project is fixed at creation, so there is no ``project_id``\nhere. A null ``name`` is a no-op; only a real value renames.",
+    "properties": {
+     "model": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "title": "AgentSessionUpdate",
+    "type": "object"
+   },
+   "AgentSessionView": {
+    "description": "One session in full: its fields, monitors, messages and the log head.",
     "properties": {
      "created_at": {
       "format": "date-time",
@@ -814,6 +922,13 @@
        }
       ],
       "title": "Live Message Id"
+     },
+     "messages": {
+      "items": {
+       "$ref": "#/components/schemas/AgentMessageResponse"
+      },
+      "title": "Messages",
+      "type": "array"
      },
      "model": {
       "anyOf": [
@@ -854,6 +969,10 @@
       ],
       "title": "Report Id"
      },
+     "seq": {
+      "title": "Seq",
+      "type": "string"
+     },
      "skills": {
       "items": {
        "const": "study",
@@ -869,45 +988,15 @@
      }
     },
     "required": [
-     "id",
      "name",
      "model",
+     "id",
      "project_id",
      "created_at",
-     "updated_at"
+     "updated_at",
+     "seq"
     ],
-    "title": "AgentSessionResponse",
-    "type": "object"
-   },
-   "AgentSessionUpdate": {
-    "description": "Null model resets the session to the instance default.\n\nA session's project is fixed at creation, so there is no ``project_id``\nhere. A null ``name`` is a no-op; only a real value renames.",
-    "properties": {
-     "model": {
-      "anyOf": [
-       {
-        "maxLength": 255,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Model"
-     },
-     "name": {
-      "anyOf": [
-       {
-        "maxLength": 255,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Name"
-     }
-    },
-    "title": "AgentSessionUpdate",
+    "title": "AgentSessionView",
     "type": "object"
    },
    "AttributeChart": {
@@ -2094,24 +2183,6 @@
     "title": "DirectoryListingResponse",
     "type": "object"
    },
-   "DoneEvent": {
-    "properties": {
-     "event": {
-      "const": "done",
-      "default": "done",
-      "title": "Event",
-      "type": "string"
-     },
-     "outcome": {
-      "$ref": "#/components/schemas/Outcome"
-     }
-    },
-    "required": [
-     "outcome"
-    ],
-    "title": "DoneEvent",
-    "type": "object"
-   },
    "Encoding": {
     "description": "Which table column sits on x, which splits series, whether x is time, and\nwhich column splits the chart into panels.",
     "properties": {
@@ -2155,40 +2226,6 @@
      }
     },
     "title": "Encoding",
-    "type": "object"
-   },
-   "FailureEvent": {
-    "properties": {
-     "event": {
-      "const": "failure",
-      "default": "failure",
-      "title": "Event",
-      "type": "string"
-     },
-     "kind": {
-      "$ref": "#/components/schemas/FailureKind"
-     },
-     "message": {
-      "title": "Message",
-      "type": "string"
-     },
-     "status": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Status"
-     }
-    },
-    "required": [
-     "kind",
-     "message"
-    ],
-    "title": "FailureEvent",
     "type": "object"
    },
    "FailureKind": {
@@ -3180,6 +3217,54 @@
     "title": "MemberLookupResponse",
     "type": "object"
    },
+   "MessageFailure": {
+    "description": "Why a reply settled in error, as the row's ``failure`` column stores it.",
+    "properties": {
+     "kind": {
+      "$ref": "#/components/schemas/FailureKind"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     }
+    },
+    "required": [
+     "kind",
+     "message"
+    ],
+    "title": "MessageFailure",
+    "type": "object"
+   },
+   "MessageFrame": {
+    "description": "A full row upsert: on creation, on moving to streaming and at settle.",
+    "properties": {
+     "event": {
+      "const": "message",
+      "default": "message",
+      "title": "Event",
+      "type": "string"
+     },
+     "message": {
+      "$ref": "#/components/schemas/AgentMessageResponse"
+     }
+    },
+    "required": [
+     "message"
+    ],
+    "title": "MessageFrame",
+    "type": "object"
+   },
    "MessageResponse": {
     "properties": {
      "message": {
@@ -3278,6 +3363,29 @@
      "started_at"
     ],
     "title": "MonitorResponse",
+    "type": "object"
+   },
+   "MonitorsFrame": {
+    "description": "The full monitor list, sent on every monitor change.",
+    "properties": {
+     "event": {
+      "const": "monitors",
+      "default": "monitors",
+      "title": "Event",
+      "type": "string"
+     },
+     "monitors": {
+      "items": {
+       "$ref": "#/components/schemas/MonitorResponse"
+      },
+      "title": "Monitors",
+      "type": "array"
+     }
+    },
+    "required": [
+     "monitors"
+    ],
+    "title": "MonitorsFrame",
     "type": "object"
    },
    "NetworkDetail": {
@@ -3550,16 +3658,7 @@
     "title": "NetworkUploadUrlRequest",
     "type": "object"
    },
-   "Outcome": {
-    "enum": [
-     "complete",
-     "error",
-     "cancelled",
-     "interrupted"
-    ],
-    "type": "string"
-   },
-   "PartEvent": {
+   "PartFrame": {
     "description": "A part set at ``index``, appended when new and replaced when it exists.",
     "properties": {
      "event": {
@@ -3571,6 +3670,11 @@
      "index": {
       "title": "Index",
       "type": "integer"
+     },
+     "message_id": {
+      "format": "uuid",
+      "title": "Message Id",
+      "type": "string"
      },
      "part": {
       "discriminator": {
@@ -3620,10 +3724,11 @@
      }
     },
     "required": [
+     "message_id",
      "index",
      "part"
     ],
-    "title": "PartEvent",
+    "title": "PartFrame",
     "type": "object"
    },
    "PasswordChangeRequest": {
@@ -3703,7 +3808,7 @@
      },
      "sessions": {
       "items": {
-       "$ref": "#/components/schemas/ProjectSessionRef"
+       "$ref": "#/components/schemas/AgentSessionSummary"
       },
       "title": "Sessions",
       "type": "array"
@@ -3746,6 +3851,32 @@
      }
     },
     "title": "ProjectCreate",
+    "type": "object"
+   },
+   "ProjectFrame": {
+    "description": "The project's generated name.",
+    "properties": {
+     "event": {
+      "const": "project",
+      "default": "project",
+      "title": "Event",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "project_id",
+     "name"
+    ],
+    "title": "ProjectFrame",
     "type": "object"
    },
    "ProjectListMeta": {
@@ -4101,25 +4232,6 @@
      "created_at"
     ],
     "title": "ProjectRunRef",
-    "type": "object"
-   },
-   "ProjectSessionRef": {
-    "properties": {
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name"
-    ],
-    "title": "ProjectSessionRef",
     "type": "object"
    },
    "ProjectUpdate": {
@@ -5978,6 +6090,66 @@
     "title": "SankeyQuery",
     "type": "object"
    },
+   "SessionFrame": {
+    "description": "The session's own fields after a rename, model change or skill load.",
+    "properties": {
+     "event": {
+      "const": "session",
+      "default": "session",
+      "title": "Event",
+      "type": "string"
+     },
+     "invoked_skills": {
+      "items": {
+       "const": "study",
+       "type": "string"
+      },
+      "title": "Invoked Skills",
+      "type": "array"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "report_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Report Id"
+     },
+     "skills": {
+      "items": {
+       "const": "study",
+       "type": "string"
+      },
+      "title": "Skills",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "model"
+    ],
+    "title": "SessionFrame",
+    "type": "object"
+   },
    "SetupRequest": {
     "description": "Body for the first-run admin bootstrap.",
     "properties": {
@@ -6045,71 +6217,6 @@
      "name"
     ],
     "title": "SkillPart",
-    "type": "object"
-   },
-   "SnapshotEvent": {
-    "description": "The parts folded so far, sent first to a fresh joiner.",
-    "properties": {
-     "event": {
-      "const": "snapshot",
-      "default": "snapshot",
-      "title": "Event",
-      "type": "string"
-     },
-     "parts": {
-      "items": {
-       "discriminator": {
-        "mapping": {
-         "change-card": "#/components/schemas/ChangeCardPart",
-         "chart": "#/components/schemas/ChartPart",
-         "clone-ref": "#/components/schemas/CloneRefPart",
-         "compaction": "#/components/schemas/CompactionPart",
-         "report-ref": "#/components/schemas/ReportRefPart",
-         "run-ref": "#/components/schemas/RunRefPart",
-         "skill": "#/components/schemas/SkillPart",
-         "text": "#/components/schemas/TextPart",
-         "tool-call": "#/components/schemas/ToolCallPart"
-        },
-        "propertyName": "type"
-       },
-       "oneOf": [
-        {
-         "$ref": "#/components/schemas/TextPart"
-        },
-        {
-         "$ref": "#/components/schemas/SkillPart"
-        },
-        {
-         "$ref": "#/components/schemas/ToolCallPart"
-        },
-        {
-         "$ref": "#/components/schemas/RunRefPart"
-        },
-        {
-         "$ref": "#/components/schemas/CloneRefPart"
-        },
-        {
-         "$ref": "#/components/schemas/ChangeCardPart"
-        },
-        {
-         "$ref": "#/components/schemas/ChartPart"
-        },
-        {
-         "$ref": "#/components/schemas/ReportRefPart"
-        },
-        {
-         "$ref": "#/components/schemas/CompactionPart"
-        }
-       ]
-      },
-      "title": "Parts",
-      "type": "array"
-     }
-    },
-    "required": [
-     "parts"
-    ],
-    "title": "SnapshotEvent",
     "type": "object"
    },
    "SnapshotWindow": {
@@ -6683,7 +6790,7 @@
     "title": "TableData",
     "type": "object"
    },
-   "TextDeltaEvent": {
+   "TextDeltaFrame": {
     "properties": {
      "delta": {
       "title": "Delta",
@@ -6694,12 +6801,18 @@
       "default": "text-delta",
       "title": "Event",
       "type": "string"
+     },
+     "message_id": {
+      "format": "uuid",
+      "title": "Message Id",
+      "type": "string"
      }
     },
     "required": [
+     "message_id",
      "delta"
     ],
-    "title": "TextDeltaEvent",
+    "title": "TextDeltaFrame",
     "type": "object"
    },
    "TextPart": {
@@ -6719,50 +6832,6 @@
      "type"
     ],
     "title": "TextPart",
-    "type": "object"
-   },
-   "TitleEvent": {
-    "properties": {
-     "event": {
-      "const": "title",
-      "default": "title",
-      "title": "Event",
-      "type": "string"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     },
-     "project_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Project Name"
-     },
-     "session_title": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Session Title"
-     }
-    },
-    "required": [
-     "session_title",
-     "project_name",
-     "project_id"
-    ],
-    "title": "TitleEvent",
     "type": "object"
    },
    "ToolCallPart": {
@@ -6821,7 +6890,7 @@
     "title": "ToolCallPart",
     "type": "object"
    },
-   "ToolResultEvent": {
+   "ToolResultFrame": {
     "properties": {
      "event": {
       "const": "tool-result",
@@ -6831,6 +6900,11 @@
      },
      "id": {
       "title": "Id",
+      "type": "string"
+     },
+     "message_id": {
+      "format": "uuid",
+      "title": "Message Id",
       "type": "string"
      },
      "summary": {
@@ -6846,11 +6920,12 @@
      }
     },
     "required": [
+     "message_id",
      "id",
      "summary",
      "touched"
     ],
-    "title": "ToolResultEvent",
+    "title": "ToolResultFrame",
     "type": "object"
    },
    "TreeData": {
@@ -6921,40 +6996,6 @@
      "message_id"
     ],
     "title": "TurnStartedResponse",
-    "type": "object"
-   },
-   "UsageEvent": {
-    "properties": {
-     "cache_read_tokens": {
-      "title": "Cache Read Tokens",
-      "type": "integer"
-     },
-     "cache_write_tokens": {
-      "title": "Cache Write Tokens",
-      "type": "integer"
-     },
-     "event": {
-      "const": "usage",
-      "default": "usage",
-      "title": "Event",
-      "type": "string"
-     },
-     "input_tokens": {
-      "title": "Input Tokens",
-      "type": "integer"
-     },
-     "output_tokens": {
-      "title": "Output Tokens",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "input_tokens",
-     "output_tokens",
-     "cache_read_tokens",
-     "cache_write_tokens"
-    ],
-    "title": "UsageEvent",
     "type": "object"
    },
    "UserCreate": {
@@ -7269,44 +7310,40 @@
     "title": "VersionResponse",
     "type": "object"
    },
-   "WireEvent": {
+   "WireFrame": {
     "discriminator": {
      "mapping": {
-      "done": "#/components/schemas/DoneEvent",
-      "failure": "#/components/schemas/FailureEvent",
-      "part": "#/components/schemas/PartEvent",
-      "snapshot": "#/components/schemas/SnapshotEvent",
-      "text-delta": "#/components/schemas/TextDeltaEvent",
-      "title": "#/components/schemas/TitleEvent",
-      "tool-result": "#/components/schemas/ToolResultEvent",
-      "usage": "#/components/schemas/UsageEvent"
+      "message": "#/components/schemas/MessageFrame",
+      "monitors": "#/components/schemas/MonitorsFrame",
+      "part": "#/components/schemas/PartFrame",
+      "project": "#/components/schemas/ProjectFrame",
+      "session": "#/components/schemas/SessionFrame",
+      "text-delta": "#/components/schemas/TextDeltaFrame",
+      "tool-result": "#/components/schemas/ToolResultFrame"
      },
      "propertyName": "event"
     },
     "oneOf": [
      {
-      "$ref": "#/components/schemas/SnapshotEvent"
+      "$ref": "#/components/schemas/MessageFrame"
      },
      {
-      "$ref": "#/components/schemas/TextDeltaEvent"
+      "$ref": "#/components/schemas/TextDeltaFrame"
      },
      {
-      "$ref": "#/components/schemas/PartEvent"
+      "$ref": "#/components/schemas/PartFrame"
      },
      {
-      "$ref": "#/components/schemas/ToolResultEvent"
+      "$ref": "#/components/schemas/ToolResultFrame"
      },
      {
-      "$ref": "#/components/schemas/UsageEvent"
+      "$ref": "#/components/schemas/SessionFrame"
      },
      {
-      "$ref": "#/components/schemas/TitleEvent"
+      "$ref": "#/components/schemas/ProjectFrame"
      },
      {
-      "$ref": "#/components/schemas/FailureEvent"
-     },
-     {
-      "$ref": "#/components/schemas/DoneEvent"
+      "$ref": "#/components/schemas/MonitorsFrame"
      }
     ]
    },
@@ -8717,7 +8754,7 @@
        "application/json": {
         "schema": {
          "items": {
-          "$ref": "#/components/schemas/AgentSessionResponse"
+          "$ref": "#/components/schemas/AgentSessionSummary"
          },
          "title": "Response List Sessions Api V1 Agent Sessions  Get",
          "type": "array"
@@ -8760,7 +8797,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/AgentSessionResponse"
+         "$ref": "#/components/schemas/AgentSessionView"
         }
        }
       },
@@ -8837,7 +8874,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/AgentSessionResponse"
+         "$ref": "#/components/schemas/AgentSessionView"
         }
        }
       },
@@ -8888,7 +8925,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/AgentSessionResponse"
+         "$ref": "#/components/schemas/AgentSessionView"
         }
        }
       },
@@ -8957,7 +8994,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/events": {
    "get": {
-    "description": "SSE for one turn, served from the turn log by any replica.\n\nA fresh join opens with a snapshot of the parts folded so far, then the\ntail. A reconnect sends ``Last-Event-ID`` and gets only later events.",
+    "description": "SSE for one message: its frames from the log start, to its settled one.",
     "operationId": "stream_events_api_v1_agent_sessions__session_id__events_get",
     "parameters": [
      {
@@ -8979,22 +9016,6 @@
        "title": "Message",
        "type": "string"
       }
-     },
-     {
-      "in": "header",
-      "name": "Last-Event-ID",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Last-Event-Id"
-      }
      }
     ],
     "responses": {
@@ -9002,7 +9023,7 @@
       "content": {
        "text/event-stream": {
         "schema": {
-         "$ref": "#/components/schemas/WireEvent",
+         "$ref": "#/components/schemas/WireFrame",
          "type": "string"
         }
        }
@@ -9339,6 +9360,51 @@
      }
     },
     "summary": "Regenerate Message",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/stream": {
+   "get": {
+    "description": "SSE for the whole session, every frame after the log head at connect.\n\nOpen this stream before reading the view, then drop frames up to its ``seq``.",
+    "operationId": "stream_session_api_v1_agent_sessions__session_id__stream_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "text/event-stream": {
+        "schema": {
+         "$ref": "#/components/schemas/WireFrame",
+         "type": "string"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Stream Session",
     "tags": [
      "agent"
     ]

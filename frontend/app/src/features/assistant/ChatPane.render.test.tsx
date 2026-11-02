@@ -33,7 +33,7 @@ vi.mock("./ChatMessage", async () => {
 const { ChatPane } = await import("./ChatPane")
 
 type AgentMessage = components["schemas"]["AgentMessageResponse"]
-type AgentSession = components["schemas"]["AgentSessionResponse"]
+type AgentSession = components["schemas"]["AgentSessionView"]
 type TestMessage = AgentMessage
 
 let http: FetchStub
@@ -61,6 +61,7 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   project_id: "p1",
   created_at: "2026-08-17T09:00:00Z",
   updated_at: "2026-08-17T09:00:00Z",
+  seq: "0",
   monitors: [],
   live_message_id: "live-1",
   ...over,
@@ -70,6 +71,8 @@ const userMessage = (id: string, text: string): TestMessage => ({
   id,
   role: "user",
   parts: { version: 1, parts: [{ type: "text", text }] },
+  parts_seq: "0",
+  active: true,
   status: "complete",
   created_at: "2026-08-17T09:29:00Z",
 })
@@ -78,6 +81,8 @@ const assistantMessage = (id: string, text: string): TestMessage => ({
   id,
   role: "assistant",
   parts: { version: 1, parts: [{ type: "text", text }] },
+  parts_seq: "0",
+  active: true,
   status: "complete",
   created_at: "2026-08-17T09:30:00Z",
 })
@@ -115,7 +120,7 @@ describe("ChatPane render cost", () => {
 
     const source = ScriptedEventSource.instances[0]
     for (let i = 0; i < 5; i++) {
-      act(() => source.emit({ event: "text-delta", delta: `chunk${i} ` }))
+      act(() => source.emit({ event: "text-delta", message_id: "live-1", delta: `chunk${i} ` }))
       // One flush-timer tick (100ms) so the live turn actually re-renders.
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 120))

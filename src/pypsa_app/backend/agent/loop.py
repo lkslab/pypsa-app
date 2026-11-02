@@ -1,4 +1,4 @@
-"""Translate one PydanticAI run into typed wire events and sink signals."""
+"""Translate one PydanticAI run into sink signals."""
 
 import asyncio
 import dataclasses
@@ -24,20 +24,19 @@ from pypsa_app.backend.agent.deps import Exec, TurnDeps
 from pypsa_app.backend.agent.events import (
     StreamEnd,
     TreeBudgetExceeded,
-    TurnEvent,
     stream_nodes,
     usage_event,
 )
 from pypsa_app.backend.agent.primary import TOOL_CALL_BUDGET, agent
 from pypsa_app.backend.agent.tree import TREE
+from pypsa_app.backend.schemas.agent import MessageFailure
 from pypsa_app.backend.schemas.turn import (
     HistoryEntry,
     RecordedEntry,
     TextEntry,
 )
-from pypsa_app.backend.schemas.turn_events import FailureEvent
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from pypsa_app.backend.services.agent.turn_sink import History
+from pypsa_app.backend.services.agent.turn_sink import Failed, History, TurnSignal
 from runner.calls.runtime import CallSurface
 
 logger = logging.getLogger(__name__)
@@ -148,8 +147,8 @@ async def _pump(run: AgentRun[Any, Any], deps: TurnDeps) -> None:
         await deps.events.put(StreamEnd.END)
 
 
-async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEvent]:
-    """Run one turn, yielding wire events and sink signals."""
+async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnSignal]:
+    """Run one turn, yielding sink signals."""
     telemetry.configure()
     with telemetry.turn_span(str(turn.session_id), str(turn.message_id)) as span:
         try:
@@ -205,14 +204,16 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEve
             )
             yield usage_event(usage)
             if budget_message is not None:
-                yield FailureEvent(kind="budget", message=budget_message)
+                yield Failed(MessageFailure(kind="budget", message=budget_message))
         except _StreamClosed:
             return
         except Exception as e:  # noqa: BLE001 failure_message logs it, the turn reports it
             span.record_exception(e)
             span.set_status(StatusCode.ERROR)
-            yield FailureEvent(
-                kind="provider",
-                message=failure_message(e),
-                status=e.status_code if isinstance(e, ModelHTTPError) else None,
+            yield Failed(
+                MessageFailure(
+                    kind="provider",
+                    message=failure_message(e),
+                    status=e.status_code if isinstance(e, ModelHTTPError) else None,
+                )
             )

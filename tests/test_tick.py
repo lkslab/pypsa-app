@@ -35,7 +35,7 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.backend_sync import LOCAL_BACKEND_NAME
 from pypsa_app.worker import tick
@@ -80,7 +80,9 @@ async def _ticks(
         task.add_done_callback(tasks.discard)
 
     for _ in range(n):
-        await tick.tick_once(health, _track, reconcile=reconcile)
+        await tick.tick_once(
+            health, _track, log=MemorySessionLog(), reconcile=reconcile
+        )
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
@@ -96,12 +98,13 @@ async def test_tick_runs_phases_in_order(
         calls.append("sweep")
         return []
 
-    async def _evaluate() -> None:
+    def _evaluate() -> set[uuid.UUID]:
         calls.append("evaluate")
+        return set()
 
     monkeypatch.setattr(tick, "reap", lambda: calls.append("reap"))
     monkeypatch.setattr(tick, "sweep_stuck_runs", _sweep)
-    monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
+    monkeypatch.setattr(tick, "evaluate_armed", _evaluate)
 
     await _ticks()
 
@@ -140,11 +143,12 @@ async def test_tick_without_runs_still_evaluates_monitors(
         calls.append("sweep")
         return []
 
-    async def _evaluate() -> None:
+    def _evaluate() -> set[uuid.UUID]:
         calls.append("evaluate")
+        return set()
 
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
-    monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
+    monkeypatch.setattr(tick, "evaluate_armed", _evaluate)
 
     await _ticks(reconcile=False)
 
@@ -160,11 +164,12 @@ async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
         msg = "boom"
         raise RuntimeError(msg)
 
-    async def _evaluate() -> None:
+    def _evaluate() -> set[uuid.UUID]:
         calls.append("evaluate")
+        return set()
 
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
-    monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
+    monkeypatch.setattr(tick, "evaluate_armed", _evaluate)
 
     await _ticks()
 
@@ -174,20 +179,20 @@ async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
 async def test_tick_evaluate_failure_counts_once_after_the_earlier_phases_ran(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``evaluate_monitors`` raising is the last phase's failure, one count."""
+    """``evaluate_armed`` raising is the last phase's failure, one count."""
     calls: list[str] = []
 
     async def _reconcile() -> list[PendingCallback]:
         calls.append("sweep")
         return []
 
-    async def _evaluate() -> None:
+    def _evaluate() -> set[uuid.UUID]:
         msg = "boom"
         raise RuntimeError(msg)
 
     monkeypatch.setattr(tick, "reap", lambda: calls.append("reap"))
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
-    monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
+    monkeypatch.setattr(tick, "evaluate_armed", _evaluate)
     health = tick.TickHealth()
 
     await _ticks(health=health)
@@ -216,12 +221,12 @@ async def test_tick_multiple_failed_phases_increment_health_once(
         msg = "boom-reconcile"
         raise RuntimeError(msg)
 
-    async def _evaluate() -> None:
+    def _evaluate() -> set[uuid.UUID]:
         msg = "boom-evaluate"
         raise RuntimeError(msg)
 
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
-    monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
+    monkeypatch.setattr(tick, "evaluate_armed", _evaluate)
     health = tick.TickHealth()
 
     await _ticks(health=health)
@@ -375,7 +380,7 @@ def test_lifespan_runs_the_worker_and_exposes_its_state(app_factory) -> None:
     assert running.done()
     assert real_app.state.worker_task is None
     assert isinstance(real_app.state.worker.tick_health, tick.TickHealth)
-    assert isinstance(real_app.state.turn_log, MemoryTurnLog)
+    assert isinstance(real_app.state.session_log, MemorySessionLog)
     assert [probe.name for probe in real_app.state.health_probes] == [
         "database",
         "cache",
@@ -434,3 +439,23 @@ async def test_reconcile_probe_is_unhealthy_before_the_worker_exists() -> None:
         "status": "unhealthy",
         "detail": "worker not started",
     }
+
+
+async def test_the_tick_passes_the_log_to_the_evaluate_phase(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_id = uuid.uuid4()
+    seen: list[tuple[object, uuid.UUID]] = []
+
+    async def _announce(log: object, sid: uuid.UUID) -> None:
+        seen.append((log, sid))
+
+    monkeypatch.setattr(tick, "evaluate_armed", lambda: {session_id})
+    monkeypatch.setattr(tick, "announce_monitors", _announce)
+    log = MemorySessionLog()
+
+    await tick.tick_once(
+        tick.TickHealth(), lambda _task: None, log=log, reconcile=False
+    )
+
+    assert seen == [(log, session_id)]

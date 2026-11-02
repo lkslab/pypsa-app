@@ -7,8 +7,8 @@ from pypsa_app.backend.schemas.agent import (
     AgentMessageParts,
     AgentMessageResponse,
     AgentSessionCreate,
-    AgentSessionResponse,
     AgentSessionUpdate,
+    AgentSessionView,
 )
 from pypsa_app.backend.schemas.turn import (
     ModelConfig,
@@ -117,7 +117,7 @@ def test_agent_session_schemas_carry_no_instructions() -> None:
     assert not hasattr(body, "instructions")
     assert "instructions" not in AgentSessionCreate.model_fields
     assert "instructions" not in AgentSessionUpdate.model_fields
-    assert "instructions" not in AgentSessionResponse.model_fields
+    assert "instructions" not in AgentSessionView.model_fields
 
 
 def test_chart_part_roundtrip() -> None:
@@ -176,6 +176,8 @@ def test_agent_message_response_cache_tokens_default_to_null() -> None:
             "role": "assistant",
             "parts": {"version": 1, "parts": []},
             "status": "complete",
+            "parts_seq": "0-0",
+            "active": True,
             "created_at": "2026-01-01T00:00:00",
         }
     )

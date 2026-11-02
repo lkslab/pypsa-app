@@ -28,7 +28,7 @@ from pypsa_app.backend.services.access.resolve import (
 )
 from pypsa_app.backend.services.accounts.auth import require_active
 from pypsa_app.backend.services.agent.session import get_own_session
-from pypsa_app.backend.services.agent.turn_log import TurnLog
+from pypsa_app.backend.services.agent.session_log import SessionLog
 from pypsa_app.backend.services.networks.records import require_network
 from pypsa_app.backend.services.reports.document import load_report
 from pypsa_app.backend.services.runs.queries import load_run
@@ -43,9 +43,9 @@ def get_db() -> Generator[Session]:
         db.close()
 
 
-def get_turn_log(request: Request) -> TurnLog:
-    """The turn log, set on ``app.state`` by ``create_app``."""
-    log: TurnLog = request.app.state.turn_log
+def get_session_log(request: Request) -> SessionLog:
+    """The session log, set on ``app.state`` by ``create_app``."""
+    log: SessionLog = request.app.state.session_log
     return log
 
 
@@ -235,7 +235,6 @@ __all__ = [
     "get_active_user",
     "get_current_user_optional",
     "get_db",
-    "get_turn_log",
     "require_admin",
     "require_editable_session",
     "require_project",

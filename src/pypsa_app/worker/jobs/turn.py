@@ -13,9 +13,9 @@ if TYPE_CHECKING:
     import uuid
 
     from pypsa_app.backend.inloop import InLoopRunner
-    from pypsa_app.backend.schemas.turn_events import Outcome
+    from pypsa_app.backend.schemas.turn import Outcome
+    from pypsa_app.backend.services.agent.session_log import SessionLog
     from pypsa_app.backend.services.agent.turn_input import TurnInput
-    from pypsa_app.backend.services.agent.turn_log import TurnLog
     from pypsa_app.worker.jobs import Runtime
     from runner.calls.runtime import CallSurface
 
@@ -24,7 +24,7 @@ async def run_turn(
     job: JobRef,
     signals: JobSignals,
     *,
-    log: TurnLog,
+    log: SessionLog,
     exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> None:
     """Claim and run the turn of ``job.ref_id``."""
@@ -41,7 +41,9 @@ async def run_turn(
         signals,
         kind="turn",
         begin=begin_one,
-        sink=lambda turn: TurnSink(log, turn.message_id, parts=turn.parts),
+        sink=lambda turn: TurnSink(
+            log, turn.session_id, turn.message_id, parts=turn.parts
+        ),
         run=run_one,
         outcomes=Outcomes(
             error="error",

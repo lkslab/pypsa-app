@@ -847,10 +847,11 @@ describe("shell header chat toggle", () => {
   it("closes the live stream while hidden and reattaches to the same message on reveal", async () => {
     vi.stubGlobal("EventSource", ScriptedEventSource)
     ScriptedEventSource.instances = []
-    ScriptedEventSource.script = [{ event: "text-delta", delta: "Replayed answer." }]
+    ScriptedEventSource.script = [{ event: "text-delta", message_id: "m-live", delta: "Replayed answer." }]
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     http.route("/api/v1/agent/sessions/s1", {
       ...session("s1", "Grid capacity", ALPHA),
+      seq: "0",
       monitors: [],
       live_message_id: "m-live",
     })
@@ -859,6 +860,8 @@ describe("shell header chat toggle", () => {
         id: "m-live",
         role: "assistant",
         parts: { version: 1, parts: [] },
+        parts_seq: "0",
+        active: true,
         status: "streaming",
         created_at: "2025-01-01T00:00:00Z",
       },

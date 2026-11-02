@@ -15,7 +15,6 @@ from pydantic_ai.models.test import TestModel
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.agent.diagnostician import Diagnosis
-from pypsa_app.backend.agent.events import TurnEvent
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.agent.subagents import (
     REGISTRY,
@@ -38,14 +37,17 @@ from pypsa_app.backend.schemas.turn import (
     ModelConfig,
     ProjectDirInfo,
 )
-from pypsa_app.backend.schemas.turn_events import ToolResultEvent
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.results import (
     AgentLiveRunResponse,
     AgentRunStatusResponse,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
+from pypsa_app.backend.services.agent.turn_sink import (
+    DelegationEnd,
+    ToolResult,
+    TurnSignal,
+)
 from runner.calls.call import Call, ExecResult
 from runner.calls.runtime import CallSurface
 from tests.helpers.agent import (
@@ -278,7 +280,7 @@ def _serve_run(
     stub_service(monkeypatch, turn_actions, "session_live_run", returns=IDLE)
 
 
-async def _events(turn: TurnInput, executor: RecordingExecutor) -> list[TurnEvent]:
+async def _events(turn: TurnInput, executor: RecordingExecutor) -> list[TurnSignal]:
     deps = turn_deps(turn, CallSurface(executor, FakeEnvs()))
     return [e async for e in turn_events(turn, deps)]
 
@@ -291,19 +293,19 @@ def _reset() -> None:
 
 async def _run(
     workdir: Path, executor: RecordingExecutor, monkeypatch: pytest.MonkeyPatch
-) -> list[TurnEvent]:
+) -> list[TurnSignal]:
     _serve_run(monkeypatch)
     patch_build_model(monkeypatch, FunctionModel(stream_function=_model))
     return await _events(_request(workdir), executor)
 
 
-def _results(events: list[TurnEvent], name: str) -> list[ToolResultEvent]:
+def _results(events: list[TurnSignal], name: str) -> list[ToolResult]:
     """The results of every call to the tool `name`, matched by call id."""
     ids = {c.id for c in tool_calls(events) if c.name == name}
-    return [r for r in of(events, ToolResultEvent) if r.id in ids]
+    return [r for r in of(events, ToolResult) if r.id in ids]
 
 
-def _ends(events: list[TurnEvent]) -> list[DelegationEnd]:
+def _ends(events: list[TurnSignal]) -> list[DelegationEnd]:
     return of(events, DelegationEnd)
 
 

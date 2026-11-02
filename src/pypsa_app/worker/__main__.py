@@ -16,7 +16,7 @@ from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.migrations import verify_schema
 from pypsa_app.backend.observability.bootstrap import bootstrap
-from pypsa_app.backend.services.agent.turn_log import build_turn_log
+from pypsa_app.backend.services.agent.session_log import build_session_log
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.settings import settings
 from pypsa_app.worker.host import build_worker
@@ -51,7 +51,7 @@ async def _exec_surface() -> tuple[ExecHostClient | None, CallSurface | None]:
 
 async def serve() -> None:
     """Register, run the worker loop to a stop, then deregister."""
-    log = build_turn_log(settings)
+    log = build_session_log(settings)
     nudge = build_job_nudge(settings)
     jobs_nudge.install(nudge)
     client, surface = await _exec_surface()

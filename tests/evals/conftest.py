@@ -43,7 +43,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.settings import API_V1_PREFIX
 from runner.calls.runtime import ProcessRuntime
 from tests.evals.exec_cases import seed_exec_project
@@ -97,7 +97,7 @@ def app(app_factory) -> "FastAPI":
         knowledge_dir=str(FIXTURE_TREE),
         agent_exec_python=sys.executable,
     )
-    app.state.turn_log = MemoryTurnLog()
+    app.state.session_log = MemorySessionLog()
     return app
 
 
@@ -106,7 +106,7 @@ async def eval_worker(app: "FastAPI") -> AsyncIterator[None]:
     """A worker serving the app's turns for the length of one test."""
     async with serving_worker(
         kinds=frozenset({"turn"}),
-        log=app.state.turn_log,
+        log=app.state.session_log,
         exec=ProcessRuntime().surface(),
     ):
         yield

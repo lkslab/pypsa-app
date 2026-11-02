@@ -30,7 +30,7 @@ from pypsa_app.backend.api.routes import settings as settings_routes
 from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.observability.correlation import RequestIdMiddleware
 from pypsa_app.backend.observability.health import check_health
-from pypsa_app.backend.services.agent.turn_log import build_turn_log
+from pypsa_app.backend.services.agent.session_log import build_session_log
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings, current, install
 
 
@@ -142,7 +142,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.rate_limiter = (
         build_rate_limiter(settings) if settings.ratelimit_active else None
     )
-    app.state.turn_log = build_turn_log(settings)
+    app.state.session_log = build_session_log(settings)
     # The lifespan builds and starts the worker, local mode only.
     app.state.worker = None
     app.state.worker_task = None

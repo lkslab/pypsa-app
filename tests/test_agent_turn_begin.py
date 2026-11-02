@@ -126,8 +126,12 @@ def test_a_disabled_user_is_refused_and_the_turn_settles_in_error(
 
     refused = begin_turn(message.id)
 
-    assert refused == TurnRefused("Your account is disabled")
-    assert _row(engine_db, message).status == MessageStatus.ERROR
+    assert refused == TurnRefused("Your account is disabled", message.session_id)
+    row = _row(engine_db, message)
+    assert row.status == MessageStatus.ERROR
+    assert row.failure is not None
+    assert row.failure["kind"] == "refused"
+    assert row.failure["message"] == "Your account is disabled"
     assert _job_done(engine_db, message)
 
 
@@ -140,7 +144,9 @@ def test_a_viewer_is_refused(engine_db: Session) -> None:
 
     refused = begin_turn(message.id)
 
-    assert refused == TurnRefused("You need the editor role on this project.")
+    assert refused == TurnRefused(
+        "You need the editor role on this project.", message.session_id
+    )
     assert _row(engine_db, message).status == MessageStatus.ERROR
     assert _job_done(engine_db, message)
 

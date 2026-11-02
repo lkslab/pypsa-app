@@ -177,7 +177,7 @@ The assistant loop for pypsa-app.
 - `family.py`: The shared builder of a family's `instructions` callable.
 - `instructions.py`: The assistant's instruction composers; `primary.INSTRUCTIONS` fixes their order.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base, one card per call.
-- `loop.py`: Translate one PydanticAI run into typed wire events and sink signals.
+- `loop.py`: Translate one PydanticAI run into sink signals.
 - `model.py`: Build a PydanticAI model from the per-turn config, over the OpenAI chat completions protocol.
 - `networks_tools.py`: The networks family: listing the project's networks and their conversion state.
 - `policy_tools.py`: Policy registry tools, one table per call.
@@ -293,10 +293,10 @@ Pydantic schemas for API request/response models.
 - `project.py`: Project request and response schemas
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
+- `session_events.py`: The session stream's wire vocabulary, one frame per SSE event keyed by ``event``.
 - `settings.py`: Instance-wide assistant connection and curated-model schemas.
 - `study.py`: The study's wire shapes: the verdict family, specs entries and the bundle contract.
 - `turn.py`: Turn shapes the turn input carries in process, not a wire request.
-- `turn_events.py`: The turn stream's wire vocabulary, one model per SSE event keyed by ``event``.
 - `version.py`: Version response schemas
 
 ### src/pypsa_app/backend/services
@@ -331,6 +331,7 @@ Accounts: authentication, user management and account emails.
 Agent-facing services: sessions, turns, reports, artifacts.
 
 - `access.py`: The turn's own project access, resolved from its user rather than a request.
+- `announce.py`: Session frames published from a fresh read, for writers outside the sink.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `history.py`: Turn a session's message log into the model's history entries.
@@ -340,7 +341,9 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `resume.py`: Deliver settled monitors into their session: the ``delivery`` job and the fold.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
+- `session_log.py`: Session-keyed frame log with memory and Redis stream implementations.
 - `session_report.py`: A session's own report: a link to one document, created lazily on first write.
+- `session_stream.py`: The viewer's SSE streams, read from the session log.
 - `session_view.py`: Session and message responses: the ORM rows plus what only a query knows.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `status.py`: The one writer moving an agent message off an open status.
@@ -348,10 +351,8 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `turn_actions.py`: What a turn's tools do to the session's project, as services over its ``Access``.
 - `turn_begin.py`: The worker's claim of a turn: validate the row, resolve access, build the input.
 - `turn_input.py`: The turn's input, assembled from its assistant message row alone.
-- `turn_log.py`: Per-turn event log with memory and Redis stream implementations.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_sink.py`: The in-process half of a turn, with its sink, signals and terminal writes.
-- `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 
 ### src/pypsa_app/backend/services/charts

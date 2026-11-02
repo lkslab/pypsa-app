@@ -14,6 +14,7 @@ from pypsa_app.backend.errors import ErrorCode
 from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.monitors import WORKFLOW_CLONE_NAME
+from pypsa_app.backend.services.agent.turn_sink import MonitorsChanged
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="runs")
@@ -112,6 +113,7 @@ async def clone_workflow(
         return await calls.error_result(ctx.deps, e)
     except CallError as e:
         return await calls.error_result(ctx.deps, e)
+    await ctx.deps.events.put(MonitorsChanged())
     body = cloned.model_dump(mode="json")
     # The turn's monitor snapshot predates this dispatch, so record it for the gate.
     if ctx.deps.monitors is None:
@@ -178,6 +180,7 @@ async def run_config(
         )
     except CallError as e:
         return await calls.error_result(ctx.deps, e)
+    await ctx.deps.events.put(MonitorsChanged())
     body = created.model_dump(mode="json")
     halt_turn(ctx.deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
     return body
@@ -211,6 +214,7 @@ async def monitor(
         )
     except CallError as e:
         return await calls.error_result(ctx.deps, e)
+    await ctx.deps.events.put(MonitorsChanged())
     body = armed.model_dump(mode="json")
     halt_turn(ctx.deps, f"monitor {body['id']} armed on {body['kind']} {body['name']}")
     return body

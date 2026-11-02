@@ -30,7 +30,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.schemas.agent import ChartPart, ReportRefPart
+from pypsa_app.backend.schemas.agent import ChartPart, MessageFailure, ReportRefPart
 from pypsa_app.backend.schemas.charts import (
     ChartLint,
     ChartRenderResponse,
@@ -48,13 +48,6 @@ from pypsa_app.backend.schemas.turn import (
     RecordedEntry,
     TextEntry,
 )
-from pypsa_app.backend.schemas.turn_events import (
-    DoneEvent,
-    FailureEvent,
-    TextDeltaEvent,
-    ToolResultEvent,
-    UsageEvent,
-)
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.results import (
     AgentBundleSubmitResponse,
@@ -65,7 +58,15 @@ from pypsa_app.backend.services.agent.results import (
     AgentWorkflowClonedResponse,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from pypsa_app.backend.services.agent.turn_sink import History, NewPart
+from pypsa_app.backend.services.agent.turn_sink import (
+    Failed,
+    History,
+    MonitorsChanged,
+    NewPart,
+    TextDelta,
+    ToolResult,
+    Usage,
+)
 from pypsa_app.backend.services.reports.document import ReportConflictError
 from runner.calls.call import Call, ExecResult
 from runner.calls.executor import LocalExecutor
@@ -198,12 +199,11 @@ async def test_plain_text_turn(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch, TestModel(call_tools=[], custom_output_text="Hello there")
     )
     events = await collect_events(_request())
-    text_deltas = of(events, TextDeltaEvent)
+    text_deltas = of(events, TextDelta)
     assert len(text_deltas) > 1
     assert "".join(d.delta for d in text_deltas) == "Hello there"
-    assert isinstance(events[-1], UsageEvent)
+    assert isinstance(events[-1], Usage)
     assert isinstance(events[-2], History)
-    assert not of(events, DoneEvent)
 
 
 async def test_tool_call_turn_emits_tool_events(
@@ -222,7 +222,7 @@ async def test_tool_call_turn_emits_tool_events(
 
     calls = tool_calls(events)
     assert [c.name for c in calls] == ["list_networks"]
-    results = of(events, ToolResultEvent)
+    results = of(events, ToolResult)
     assert [r.id for r in results] == [calls[0].id]
     assert results[0].touched == []
     assert events.index(NewPart(calls[0])) < events.index(results[0])
@@ -251,9 +251,7 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return(
     assert "tool-call" in part_kinds
     assert "tool-return" in part_kinds
     # Emitted right before usage, per the wire contract.
-    assert (
-        events.index(history_events[0]) == events.index(of(events, UsageEvent)[0]) - 1
-    )
+    assert events.index(history_events[0]) == events.index(of(events, Usage)[0]) - 1
 
 
 async def test_recorded_history_carries_no_instructions_but_the_wire_does(
@@ -351,9 +349,8 @@ async def test_invalid_recorded_history_yields_a_failure_and_no_done() -> None:
 
     events = await collect_events(request)
 
-    assert [f.kind for f in of(events, FailureEvent)] == ["provider"]
-    assert isinstance(events[-1], FailureEvent)
-    assert not of(events, DoneEvent)
+    assert [f.failure.kind for f in of(events, Failed)] == ["provider"]
+    assert isinstance(events[-1], Failed)
 
 
 async def test_retrieval_discipline_reaches_the_model_request(
@@ -469,7 +466,7 @@ async def test_unknown_skill_is_dropped_with_a_warning(
 
     assert "submit_bundle" not in received[0][-1].instructions
     assert "submit_bundle" not in {t.name for t in infos[0].function_tools}
-    assert isinstance(events[-1], UsageEvent)
+    assert isinstance(events[-1], Usage)
     record = next(r for r in caplog.records if r.levelno == logging.WARNING)
     assert record.session_id == str(SESSION_ID)
     assert record.skill == "gone"
@@ -639,8 +636,9 @@ async def test_clone_workflow_does_not_halt_the_turn(
             yield "Cloning."
 
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
-    await collect_events(_exec_request())
+    events = await collect_events(_exec_request())
 
+    assert len(of(events, MonitorsChanged)) == 1
     assert len(infos) == 2
     assert len(infos[1].function_tools) > 0
     assert "end your reply" not in instructions[1]
@@ -727,7 +725,7 @@ async def test_usage_carries_cache_token_counts(
     )
     events = await collect_events(_request())
 
-    usage = of(events, UsageEvent)[0]
+    usage = of(events, Usage)[0]
     assert usage.cache_read_tokens == 0
     assert usage.cache_write_tokens == 0
 
@@ -741,7 +739,7 @@ def _ref_parts(events: list) -> list[ReportRefPart]:
 
 
 def _touched(events: list) -> list:
-    return of(events, ToolResultEvent)[0].touched
+    return of(events, ToolResult)[0].touched
 
 
 async def _report_turn(
@@ -811,7 +809,7 @@ async def test_edit_report_422_emits_no_report_ref(
         monkeypatch, [("edit_report", {"old_string": "q", "new_string": "y"})]
     )
     assert not _ref_parts(events)
-    assert "not found" in of(events, ToolResultEvent)[0].summary
+    assert "not found" in of(events, ToolResult)[0].summary
 
 
 async def test_save_report_409_surfaces_current_and_emits_no_report_ref(
@@ -845,7 +843,7 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_ref(
     events = await collect_events(_request())
 
     assert not _ref_parts(events)
-    summary = of(events, ToolResultEvent)[0].summary
+    summary = of(events, ToolResult)[0].summary
     assert "current" in summary
     assert "The report changed since you opened it." in summary
 
@@ -867,7 +865,8 @@ async def test_run_config_yields_a_tool_result(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_exec_request())
 
-    assert of(events, ToolResultEvent)
+    assert of(events, ToolResult)
+    assert len(of(events, MonitorsChanged)) == 1
 
 
 async def test_cancel_run_result_carries_the_runs_resource(
@@ -892,7 +891,7 @@ async def test_cancel_run_result_carries_the_runs_resource(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_exec_request())
 
-    assert of(events, ToolResultEvent)[0].touched == ["runs"]
+    assert of(events, ToolResult)[0].touched == ["runs"]
 
 
 async def test_run_config_passes_the_route_kwargs(
@@ -988,8 +987,9 @@ async def test_run_config_backend_refusal_is_an_error_result_without_a_halt(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_exec_request())
 
-    result = of(events, ToolResultEvent)[0]
+    result = of(events, ToolResult)[0]
     assert detail in result.summary
+    assert not of(events, MonitorsChanged)
     # A halted turn strips every tool from the model's next request.
     assert "run_config" in tools_on_retry[0]
 
@@ -1024,7 +1024,7 @@ async def test_run_config_available_without_exec_config(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(request)
 
-    result = of(events, ToolResultEvent)[0]
+    result = of(events, ToolResult)[0]
     assert str(RUN_ID) in result.summary
 
 
@@ -1048,7 +1048,7 @@ async def test_run_config_unknown_configfile_surfaces_error(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_exec_request())
 
-    result = of(events, ToolResultEvent)[0]
+    result = of(events, ToolResult)[0]
     assert "does-not-exist" in result.summary
 
 
@@ -1078,8 +1078,9 @@ async def test_submit_bundle_summary_names_the_run(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_exec_request(skills=["study"]))
 
-    result = of(events, ToolResultEvent)[0]
+    result = of(events, ToolResult)[0]
     assert str(RUN_ID) in result.summary
+    assert len(of(events, MonitorsChanged)) == 1
 
 
 async def test_dry_run_yields_a_tool_result(
@@ -1107,7 +1108,7 @@ async def test_dry_run_yields_a_tool_result(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_exec_request(project))
 
-    assert of(events, ToolResultEvent)
+    assert of(events, ToolResult)
 
 
 async def test_turn_events_uses_the_injected_executor(
@@ -1213,10 +1214,9 @@ async def test_provider_error_becomes_error_event(
 
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_boom))
     events = await collect_events(_request())
-    failure = of(events, FailureEvent)[0]
-    assert events[-1] == failure
+    failure = of(events, Failed)[0].failure
+    assert events[-1] == Failed(failure)
     assert failure.message == GENERIC_FAILURE
-    assert not of(events, DoneEvent)
 
 
 async def test_provider_http_error_event_carries_its_status(
@@ -1231,7 +1231,7 @@ async def test_provider_http_error_event_carries_its_status(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_refused))
     events = await collect_events(_request())
 
-    error = of(events, FailureEvent)[0]
+    error = of(events, Failed)[0].failure
     assert error.kind == "provider"
     assert error.status == 401
     assert error.message == "The model provider refused the request (HTTP 401)."
@@ -1251,7 +1251,7 @@ async def test_a_429_becomes_the_rate_limit_sentence(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_limited))
     events = await collect_events(_request())
 
-    error = of(events, FailureEvent)[0]
+    error = of(events, Failed)[0].failure
     assert error.message == RATE_LIMITED
     assert error.status == 429
 
@@ -1268,7 +1268,7 @@ async def test_a_long_provider_message_is_cut_to_500_characters(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_refused))
     events = await collect_events(_request())
 
-    assert of(events, FailureEvent)[0].message == "x" * 500
+    assert of(events, Failed)[0].failure.message == "x" * 500
 
 
 @pytest.mark.parametrize(
@@ -1286,7 +1286,7 @@ async def test_provider_http_error_event_carries_the_providers_message(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_refused))
     events = await collect_events(_request())
 
-    assert of(events, FailureEvent)[0].message == "model not allowed"
+    assert of(events, Failed)[0].failure.message == "model not allowed"
 
 
 async def test_non_http_provider_failure_event_has_null_status(
@@ -1300,7 +1300,7 @@ async def test_non_http_provider_failure_event_has_null_status(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_boom))
     events = await collect_events(_request())
 
-    error = of(events, FailureEvent)[0]
+    error = of(events, Failed)[0].failure
     assert error.kind == "provider"
     assert error.status is None
     assert error.message == GENERIC_FAILURE
@@ -1313,8 +1313,8 @@ async def test_unreachable_endpoint_becomes_error_event() -> None:
         model=ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1"),
     )
     events = await collect_events(request)
-    assert isinstance(events[-1], FailureEvent)
-    assert events[-1].message == GENERIC_FAILURE
+    assert isinstance(events[-1], Failed)
+    assert events[-1].failure.message == GENERIC_FAILURE
 
 
 async def test_run_config_monitor_halts_and_hides_every_tool(
@@ -1348,7 +1348,7 @@ async def test_run_config_monitor_halts_and_hides_every_tool(
         "config.yaml. Tell the user what is running and end your reply."
     ) in instructions
     assert len(tool_calls(events)) == 1
-    assert isinstance(events[-1], UsageEvent)
+    assert isinstance(events[-1], Usage)
 
 
 async def test_tool_call_budget_exhausted_yields_budget_error(
@@ -1365,16 +1365,18 @@ async def test_tool_call_budget_exhausted_yields_budget_error(
     events = await collect_events(_exec_request())
 
     assert len(tool_calls(events)) == 25
-    error = of(events, FailureEvent)[0]
-    assert error == FailureEvent(
-        kind="budget", message="Tool-call budget of 25 exhausted for this turn"
+    error = of(events, Failed)[0]
+    assert error == Failed(
+        MessageFailure(
+            kind="budget", message="Tool-call budget of 25 exhausted for this turn"
+        )
     )
     assert events[-1] == error
     # The 25 tool calls the model made before hitting the budget must still
     # land in history and usage, not vanish with the exhausted run.
     [history] = of(events, History)
     assert history.messages
-    [usage] = of(events, UsageEvent)
+    [usage] = of(events, Usage)
     assert events.index(history) < events.index(usage) < events.index(error)
 
 
@@ -1392,12 +1394,12 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_exec_request())
 
-    error = of(events, FailureEvent)[0]
-    assert events.index(of(events, UsageEvent)[0]) < events.index(error)
+    failed = of(events, Failed)[0]
+    error = failed.failure
+    assert events.index(of(events, Usage)[0]) < events.index(failed)
     assert error.kind == "budget"
     assert "Request budget of 3" in error.message
-    assert events[-1] == error
-    assert not of(events, DoneEvent)
+    assert events[-1] == failed
 
 
 def test_to_history_maps_a_summary_to_one_user_request() -> None:

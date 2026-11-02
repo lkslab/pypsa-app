@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import ProjectRole, RunStatus
+from pypsa_app.backend.schemas.agent import AgentSessionSummary
 from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 
@@ -79,19 +80,12 @@ class ProjectReportRef(BaseModel):
     network_paths: list[str]
 
 
-class ProjectSessionRef(BaseModel):
-    id: UUID
-    name: str
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class ProjectContentsResponse(BaseModel):
     """Everything a project holds, the blast radius a delete would take."""
 
     runs: list[ProjectRunRef]
     reports: list[ProjectReportRef]
-    sessions: list[ProjectSessionRef]
+    sessions: list[AgentSessionSummary]
 
 
 class WorkdirEntryResponse(BaseModel):

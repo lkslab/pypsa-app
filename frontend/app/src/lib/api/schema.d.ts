@@ -469,10 +469,7 @@ export interface paths {
         };
         /**
          * Stream Events
-         * @description SSE for one turn, served from the turn log by any replica.
-         *
-         *     A fresh join opens with a snapshot of the parts folded so far, then the
-         *     tail. A reconnect sends ``Last-Event-ID`` and gets only later events.
+         * @description SSE for one message: its frames from the log start, to its settled one.
          */
         get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
         put?: never;
@@ -565,6 +562,28 @@ export interface paths {
          *     reply, queued like `post_message`.
          */
         post: operations["regenerate_message_api_v1_agent_sessions__session_id__messages__message_id__regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Session
+         * @description SSE for the whole session, every frame after the log head at connect.
+         *
+         *     Open this stream before reading the view, then drop frames up to its ``seq``.
+         */
+        get: operations["stream_session_api_v1_agent_sessions__session_id__stream_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1842,6 +1861,8 @@ export interface components {
         };
         /** AgentMessageResponse */
         AgentMessageResponse: {
+            /** Active */
+            active: boolean;
             /** Cache Read Tokens */
             cache_read_tokens?: number | null;
             /** Cache Write Tokens */
@@ -1853,6 +1874,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            failure?: components["schemas"]["MessageFailure"] | null;
             /**
              * Id
              * Format: uuid
@@ -1863,6 +1885,8 @@ export interface components {
             /** Output Tokens */
             output_tokens?: number | null;
             parts: components["schemas"]["AgentMessageParts"];
+            /** Parts Seq */
+            parts_seq: string;
             /** Rating */
             rating?: (1 | -1) | null;
             /**
@@ -1927,6 +1951,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Model */
+            model: string | null;
             /** Name */
             name: string;
             /**
@@ -1974,26 +2000,18 @@ export interface components {
             data: components["schemas"]["AgentSessionAdminResponse"][];
             meta: components["schemas"]["ListMeta"];
         };
-        /** AgentSessionResponse */
-        AgentSessionResponse: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
+        /**
+         * AgentSessionSummary
+         * @description One session as a listing sees it.
+         */
+        AgentSessionSummary: {
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Invoked Skills */
-            invoked_skills?: "study"[];
-            /** Live Message Id */
-            live_message_id?: string | null;
             /** Model */
             model: string | null;
-            /** Monitors */
-            monitors?: components["schemas"]["MonitorResponse"][];
             /** Name */
             name: string;
             /**
@@ -2001,10 +2019,6 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            /** Report Id */
-            report_id?: string | null;
-            /** Skills */
-            skills?: "study"[];
             /**
              * Updated At
              * Format: date-time
@@ -2023,6 +2037,50 @@ export interface components {
             model?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * AgentSessionView
+         * @description One session in full: its fields, monitors, messages and the log head.
+         */
+        AgentSessionView: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Invoked Skills */
+            invoked_skills?: "study"[];
+            /** Live Message Id */
+            live_message_id?: string | null;
+            /** Messages */
+            messages?: components["schemas"]["AgentMessageResponse"][];
+            /** Model */
+            model: string | null;
+            /** Monitors */
+            monitors?: components["schemas"]["MonitorResponse"][];
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Report Id */
+            report_id?: string | null;
+            /** Seq */
+            seq: string;
+            /** Skills */
+            skills?: "study"[];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * AttributeChart
@@ -2532,15 +2590,6 @@ export interface components {
             /** Path */
             path: string;
         };
-        /** DoneEvent */
-        DoneEvent: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            event: "done";
-            outcome: components["schemas"]["Outcome"];
-        };
         /**
          * Encoding
          * @description Which table column sits on x, which splits series, whether x is time, and
@@ -2558,19 +2607,6 @@ export interface components {
             time: boolean;
             /** X */
             x?: string | null;
-        };
-        /** FailureEvent */
-        FailureEvent: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            event: "failure";
-            kind: components["schemas"]["FailureKind"];
-            /** Message */
-            message: string;
-            /** Status */
-            status?: number | null;
         };
         /** @enum {string} */
         FailureKind: "budget" | "provider" | "timeout" | "refused";
@@ -2943,6 +2979,29 @@ export interface components {
             /** Data */
             data: components["schemas"]["UserPublicResponse"][];
         };
+        /**
+         * MessageFailure
+         * @description Why a reply settled in error, as the row's ``failure`` column stores it.
+         */
+        MessageFailure: {
+            kind: components["schemas"]["FailureKind"];
+            /** Message */
+            message: string;
+            /** Status */
+            status?: number | null;
+        };
+        /**
+         * MessageFrame
+         * @description A full row upsert: on creation, on moving to streaming and at settle.
+         */
+        MessageFrame: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "message";
+            message: components["schemas"]["AgentMessageResponse"];
+        };
         /** MessageResponse */
         MessageResponse: {
             /** Message */
@@ -2992,6 +3051,19 @@ export interface components {
              * Format: uuid
              */
             subject_id: string;
+        };
+        /**
+         * MonitorsFrame
+         * @description The full monitor list, sent on every monitor change.
+         */
+        MonitorsFrame: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "monitors";
+            /** Monitors */
+            monitors: components["schemas"]["MonitorResponse"][];
         };
         /**
          * NetworkDetail
@@ -3083,13 +3155,11 @@ export interface components {
              */
             url: string;
         };
-        /** @enum {string} */
-        Outcome: "complete" | "error" | "cancelled" | "interrupted";
         /**
-         * PartEvent
+         * PartFrame
          * @description A part set at ``index``, appended when new and replaced when it exists.
          */
-        PartEvent: {
+        PartFrame: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -3097,6 +3167,11 @@ export interface components {
             event: "part";
             /** Index */
             index: number;
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
             /** Part */
             part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"];
         };
@@ -3138,7 +3213,7 @@ export interface components {
             /** Runs */
             runs: components["schemas"]["ProjectRunRef"][];
             /** Sessions */
-            sessions: components["schemas"]["ProjectSessionRef"][];
+            sessions: components["schemas"]["AgentSessionSummary"][];
         };
         /**
          * ProjectCreate
@@ -3149,6 +3224,24 @@ export interface components {
             description?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * ProjectFrame
+         * @description The project's generated name.
+         */
+        ProjectFrame: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "project";
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
         };
         /**
          * ProjectListMeta
@@ -3335,16 +3428,6 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Workflow */
             workflow: string;
-        };
-        /** ProjectSessionRef */
-        ProjectSessionRef: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
         };
         /**
          * ProjectUpdate
@@ -4035,6 +4118,27 @@ export interface components {
             window?: components["schemas"]["SnapshotWindow"] | null;
         };
         /**
+         * SessionFrame
+         * @description The session's own fields after a rename, model change or skill load.
+         */
+        SessionFrame: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "session";
+            /** Invoked Skills */
+            invoked_skills?: "study"[];
+            /** Model */
+            model: string | null;
+            /** Name */
+            name: string;
+            /** Report Id */
+            report_id?: string | null;
+            /** Skills */
+            skills?: "study"[];
+        };
+        /**
          * SetupRequest
          * @description Body for the first-run admin bootstrap.
          */
@@ -4077,19 +4181,6 @@ export interface components {
              * @enum {string}
              */
             type: "skill";
-        };
-        /**
-         * SnapshotEvent
-         * @description The parts folded so far, sent first to a fresh joiner.
-         */
-        SnapshotEvent: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            event: "snapshot";
-            /** Parts */
-            parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"])[];
         };
         /**
          * SnapshotWindow
@@ -4274,8 +4365,8 @@ export interface components {
             /** Rows */
             rows: (string | number | null)[][];
         };
-        /** TextDeltaEvent */
-        TextDeltaEvent: {
+        /** TextDeltaFrame */
+        TextDeltaFrame: {
             /** Delta */
             delta: string;
             /**
@@ -4283,6 +4374,11 @@ export interface components {
              * @enum {string}
              */
             event: "text-delta";
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
         };
         /** TextPart */
         TextPart: {
@@ -4296,23 +4392,6 @@ export interface components {
              * @enum {string}
              */
             type: "text";
-        };
-        /** TitleEvent */
-        TitleEvent: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            event: "title";
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /** Project Name */
-            project_name: string | null;
-            /** Session Title */
-            session_title: string | null;
         };
         /** ToolCallPart */
         ToolCallPart: {
@@ -4339,8 +4418,8 @@ export interface components {
              */
             type: "tool-call";
         };
-        /** ToolResultEvent */
-        ToolResultEvent: {
+        /** ToolResultFrame */
+        ToolResultFrame: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -4348,6 +4427,11 @@ export interface components {
             event: "tool-result";
             /** Id */
             id: string;
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
             /** Summary */
             summary: string;
             /** Touched */
@@ -4386,22 +4470,6 @@ export interface components {
              * Format: uuid
              */
             message_id: string;
-        };
-        /** UsageEvent */
-        UsageEvent: {
-            /** Cache Read Tokens */
-            cache_read_tokens: number;
-            /** Cache Write Tokens */
-            cache_write_tokens: number;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            event: "usage";
-            /** Input Tokens */
-            input_tokens: number;
-            /** Output Tokens */
-            output_tokens: number;
         };
         /**
          * UserCreate
@@ -4530,7 +4598,7 @@ export interface components {
             /** Version */
             version: string;
         };
-        WireEvent: components["schemas"]["SnapshotEvent"] | components["schemas"]["TextDeltaEvent"] | components["schemas"]["PartEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["UsageEvent"] | components["schemas"]["TitleEvent"] | components["schemas"]["FailureEvent"] | components["schemas"]["DoneEvent"];
+        WireFrame: components["schemas"]["MessageFrame"] | components["schemas"]["TextDeltaFrame"] | components["schemas"]["PartFrame"] | components["schemas"]["ToolResultFrame"] | components["schemas"]["SessionFrame"] | components["schemas"]["ProjectFrame"] | components["schemas"]["MonitorsFrame"];
         /**
          * WorkdirEntryResponse
          * @description One child of a listed workdir directory, keyed by its relative path.
@@ -5273,7 +5341,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentSessionResponse"][];
+                    "application/json": components["schemas"]["AgentSessionSummary"][];
                 };
             };
             /** @description Validation Error */
@@ -5306,7 +5374,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentSessionResponse"];
+                    "application/json": components["schemas"]["AgentSessionView"];
                 };
             };
             /** @description Validation Error */
@@ -5337,7 +5405,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentSessionResponse"];
+                    "application/json": components["schemas"]["AgentSessionView"];
                 };
             };
             /** @description Validation Error */
@@ -5401,7 +5469,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentSessionResponse"];
+                    "application/json": components["schemas"]["AgentSessionView"];
                 };
             };
             /** @description Validation Error */
@@ -5451,9 +5519,7 @@ export interface operations {
             query: {
                 message: string;
             };
-            header?: {
-                "Last-Event-ID"?: string | null;
-            };
+            header?: never;
             path: {
                 session_id: string;
             };
@@ -5467,7 +5533,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": components["schemas"]["WireEvent"];
+                    "text/event-stream": components["schemas"]["WireFrame"];
                 };
             };
             /** @description Validation Error */
@@ -5666,6 +5732,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TurnStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_session_api_v1_agent_sessions__session_id__stream_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["WireFrame"];
                 };
             };
             /** @description Validation Error */

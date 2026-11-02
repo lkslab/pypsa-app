@@ -22,6 +22,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
+from pypsa_app.backend.schemas.agent import MessageFailure
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.access.resolve import (
     load_project_for_access,
@@ -46,13 +47,21 @@ class TurnRefused:
     """The turn cannot run: its row is settled ERROR and its job done."""
 
     detail: str
+    session_id: uuid.UUID
 
 
-def _refuse(db: Session, message_id: uuid.UUID, detail: str) -> TurnRefused:
-    settle_message(db, message_id, MessageStatus.ERROR)
+def _refuse(
+    db: Session, message_id: uuid.UUID, session_id: uuid.UUID, detail: str
+) -> TurnRefused:
+    settle_message(
+        db,
+        message_id,
+        MessageStatus.ERROR,
+        failure=MessageFailure(kind="refused", message=detail).model_dump(mode="json"),
+    )
     jobs.mark_done(db, "turn", message_id)
     db.commit()
-    return TurnRefused(detail)
+    return TurnRefused(detail, session_id)
 
 
 def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
@@ -84,7 +93,7 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
             )
             require(access, ProjectRole.EDITOR)
         except DomainError as e:
-            return _refuse(db, message_id, e.detail)
+            return _refuse(db, message_id, session.id, e.detail)
 
         # The scan commits on its own connection, which would wait on the claim's SQLite
         # write lock.
@@ -113,6 +122,6 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
             turn = build_turn_input(db, row, networks)
         except DomainError as e:
             db.rollback()
-            return _refuse(db, message_id, e.detail)
+            return _refuse(db, message_id, session.id, e.detail)
         db.commit()
         return turn

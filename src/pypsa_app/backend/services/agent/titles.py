@@ -15,7 +15,6 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.schemas.turn import TitlePlan
-from pypsa_app.backend.schemas.turn_events import TitleEvent
 from pypsa_app.backend.services.agent.versions import active_messages
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
 
@@ -130,9 +129,10 @@ def title_plan(db: Session, session: AgentSession) -> TitlePlan | None:
 
 def apply_title(
     db: Session, session_id: uuid.UUID, proposed: TitleProposed
-) -> TitleEvent | None:
+) -> tuple[str | None, str | None]:
     """Write the proposed names through their guards, inside the caller's
-    transaction. The event to log, or None when neither write landed."""
+    transaction: the applied session title and project name, None each
+    when its write did not land."""
     session = db.get(AgentSession, session_id)
     assert session is not None  # noqa: S101 - the locked row's FK
     applied_session = (
@@ -147,10 +147,4 @@ def apply_title(
         if proposed.project_name is not None
         else None
     )
-    if applied_session is None and applied_project is None:
-        return None
-    return TitleEvent(
-        session_title=applied_session,
-        project_name=applied_project,
-        project_id=session.project_id,
-    )
+    return applied_session, applied_project

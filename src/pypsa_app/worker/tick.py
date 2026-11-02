@@ -3,7 +3,7 @@
 Each ``Worker`` (``worker/loop.py``) runs one tick per interval, runs enabled or not.
 Three phases run in order, each isolated in its own try/except so one failure never
 skips the next. Phase 0 runs the reaper. Phase 1 runs ``sweep_stuck_runs`` and fires its
-callbacks, skipped when runs are disabled. Phase 2 runs ``evaluate_monitors``, which
+callbacks, skipped when runs are disabled. Phase 2 runs ``evaluate_armed``, which
 also enqueues the ``delivery`` jobs the worker serves. ``TickHealth``'s counter moves at
 most once per tick however many of the three tries raised.
 
@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.models import utcnow
 from pypsa_app.backend.observability.health import Check, healthy, unhealthy
-from pypsa_app.backend.services.agent.monitors import evaluate_monitors
+from pypsa_app.backend.services.agent.announce import announce_monitors
+from pypsa_app.backend.services.agent.monitors import evaluate_armed
 from pypsa_app.backend.services.runs.callback import send_async
 from pypsa_app.backend.services.runs.reconcile import sweep_stuck_runs
 from pypsa_app.worker.reaper import reap
@@ -29,6 +30,8 @@ from pypsa_app.worker.reaper import reap
 if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
+
+    from pypsa_app.backend.services.agent.session_log import SessionLog
 
     # How the phases hand a fire-and-forget task to the worker, which keeps it alive.
     _Track = Callable[[asyncio.Task[Any]], None]
@@ -100,10 +103,11 @@ async def _reconcile_phase(track: _Track) -> Exception | None:
     return None
 
 
-async def _evaluate_phase() -> Exception | None:
+async def _evaluate_phase(log: SessionLog) -> Exception | None:
     """Phase 2: evaluate armed monitors and enqueue their deliveries."""
     try:
-        await evaluate_monitors()
+        for session_id in await asyncio.to_thread(evaluate_armed):
+            await announce_monitors(log, session_id)
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
         return exc
     return None
@@ -141,12 +145,13 @@ async def tick_once(
     health: TickHealth,
     track: _Track,
     *,
+    log: SessionLog,
     reconcile: bool = True,
 ) -> None:
     """One full pass of the phases, folded into ``health`` as one tick."""
     reap_exc = await _reap_phase()
     reconcile_exc = await _reconcile_phase(track) if reconcile else None
-    evaluate_exc = await _evaluate_phase()
+    evaluate_exc = await _evaluate_phase(log)
 
     last_exc = next(
         (exc for exc in (evaluate_exc, reconcile_exc, reap_exc) if exc is not None),

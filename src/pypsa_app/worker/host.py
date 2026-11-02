@@ -21,6 +21,7 @@ def build_worker(runtime: Runtime, *, nudge: JobNudge) -> Worker:
         caps=settings.worker_caps,
         tick_interval=settings.run_sync_interval,
         reconcile=settings.runs_enabled,
+        log=runtime.log,
         runners=runners(runtime),
         nudge=nudge,
     )

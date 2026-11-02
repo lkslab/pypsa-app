@@ -11,7 +11,6 @@ from pypsa_app.backend.agent.events import (
     TREE_REQUEST_BUDGET,
     StreamEnd,
     TreeBudget,
-    TurnEvent,
 )
 from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import (
@@ -20,6 +19,7 @@ from pypsa_app.backend.schemas.turn import (
     MonitorContext,
     ProjectDirInfo,
 )
+from pypsa_app.backend.services.agent.turn_sink import TurnSignal
 from runner.calls.executor import Executor
 from runner.envstore import EnvSurface
 
@@ -54,7 +54,7 @@ class TurnDeps:
     local_mode: bool = False
     halt: str | None = None
     run_reads: set[str] = field(default_factory=set)
-    events: asyncio.Queue[TurnEvent | StreamEnd] = field(default_factory=asyncio.Queue)
+    events: asyncio.Queue[TurnSignal | StreamEnd] = field(default_factory=asyncio.Queue)
     budget: TreeBudget = field(default_factory=lambda: TreeBudget(TREE_REQUEST_BUDGET))
     slots: asyncio.Semaphore = field(
         default_factory=lambda: asyncio.Semaphore(MAX_CONCURRENT_DELEGATIONS)

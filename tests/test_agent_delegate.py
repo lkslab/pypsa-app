@@ -16,7 +16,6 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.agent.events import TurnEvent
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.agent.primary import agent
 from pypsa_app.backend.agent.subagents import (
@@ -30,14 +29,16 @@ from pypsa_app.backend.agent.subagents import (
 from pypsa_app.backend.agent.tree import load_tree
 from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn import ModelConfig
-from pypsa_app.backend.schemas.turn_events import (
-    DoneEvent,
-    FailureEvent,
-    ToolResultEvent,
-    UsageEvent,
-)
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from pypsa_app.backend.services.agent.turn_sink import DelegationEnd, History, NewPart
+from pypsa_app.backend.services.agent.turn_sink import (
+    DelegationEnd,
+    Failed,
+    History,
+    NewPart,
+    ToolResult,
+    TurnSignal,
+    Usage,
+)
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.runtime import CallSurface
@@ -214,29 +215,29 @@ def _model() -> Any:
 async def _run(
     parent: str = "call_helper",
     child: str = "answer",
-) -> list[TurnEvent]:
+) -> list[TurnSignal]:
     PROBE.parent = parent
     PROBE.child = child
     with _model():
         return [e async for e in _events(_request())]
 
 
-def _named[T](events: list[TurnEvent], kind: type[T]) -> list[T]:
+def _named[T](events: list[TurnSignal], kind: type[T]) -> list[T]:
     return of(events, kind)
 
 
-def _calls(events: list[TurnEvent]) -> list[ToolCallPart]:
+def _calls(events: list[TurnSignal]) -> list[ToolCallPart]:
     return tool_calls(events)
 
 
-def _call(events: list[TurnEvent], name: str) -> ToolCallPart:
+def _call(events: list[TurnSignal], name: str) -> ToolCallPart:
     return next(c for c in _calls(events) if c.name == name)
 
 
-def _result(events: list[TurnEvent], name: str) -> ToolResultEvent:
+def _result(events: list[TurnSignal], name: str) -> ToolResult:
     """The result of the first call to the tool `name`, matched by call id."""
     call_id = _call(events, name).id
-    return next(r for r in of(events, ToolResultEvent) if r.id == call_id)
+    return next(r for r in of(events, ToolResult) if r.id == call_id)
 
 
 async def test_child_tool_events_are_tagged_and_precede_the_parent_result() -> None:
@@ -293,9 +294,8 @@ async def test_request_limit_exhaustion_salvages_a_partial_output() -> None:
     assert end.requests == 11
     assert PROBE.salvaged == 1
     assert "partly" in _result(events, "call_helper").summary
-    (usage,) = _named(events, UsageEvent)
+    (usage,) = _named(events, Usage)
     assert usage.input_tokens >= end.input_tokens > 0
-    assert not _named(events, DoneEvent)
 
 
 async def test_a_salvage_without_output_fails_the_delegation() -> None:
@@ -309,7 +309,6 @@ async def test_a_salvage_without_output_fails_the_delegation() -> None:
     assert end.error
     assert end.requests > 10
     assert "failed" in _result(events, "call_helper").summary
-    assert not _named(events, DoneEvent)
 
 
 async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
@@ -324,7 +323,7 @@ async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
     assert end.error is not None
     assert "Request budget of 5" in end.error
     assert PROBE.salvaged == 0
-    assert _named(events, UsageEvent)
+    assert _named(events, Usage)
 
 
 async def test_fan_out_never_runs_more_than_four_children_at_once() -> None:
@@ -344,7 +343,6 @@ async def test_plain_text_child_is_a_failure() -> None:
     (end,) = _named(events, DelegationEnd)
     assert end.status == "failed"
     assert end.error
-    assert not _named(events, DoneEvent)
 
 
 async def test_raising_child_model_is_a_failure_with_its_message() -> None:
@@ -403,7 +401,7 @@ async def test_children_past_the_default_request_limit_do_not_trip_the_parent() 
     assert len(ends) == 30
     assert {e.status for e in ends} == {"succeeded"}
     assert sum(e.requests for e in ends) > 50
-    assert not _named(events, FailureEvent)
+    assert not _named(events, Failed)
 
 
 async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -> None:
@@ -415,7 +413,7 @@ async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -
     assert PROBE.entered == 30
     assert {e.status for e in _named(events, DelegationEnd)} == {"succeeded"}
     assert [c.name for c in _calls(events)].count("ping") == 1
-    assert not _named(events, FailureEvent)
+    assert not _named(events, Failed)
 
 
 async def test_the_child_runs_on_the_parent_model(
