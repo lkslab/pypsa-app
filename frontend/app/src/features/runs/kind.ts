@@ -1,13 +1,18 @@
-import { lazy } from "react"
-import { Play } from "lucide-react"
-import { isNotFound, type RunResponse } from "@/lib/api/client"
-import { isTerminalRun, useRun } from "@/lib/api/queries"
+import { createElement, lazy } from "react"
+import { Ban, Play, Trash2 } from "lucide-react"
+import { DateTime } from "@/components/date-time"
+import { RunStatusDot } from "@/components/run-status"
+import { isNotFound, type RunListResponse, type RunResponse } from "@/lib/api/client"
+import { isTerminalRun, useProjectRuns, useRun } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { runLabel } from "@/lib/run-label"
-import type { TabKind } from "@/workspace"
+import { showDialog } from "@/stores/dialogs"
+import type { RowMenuItem, TabKind } from "@/workspace"
 import { JOB_FIELDS, RUN_FIELDS } from "./fields"
 import { RunStatusGlyph } from "./RunStatusGlyph"
 import { CONFIG_SCRATCH, JOBS_SCRATCH, LOGS_SCRATCH } from "./scratch"
+
+type RunListItem = RunListResponse["data"][number]
 
 export type RunDescriptor = { kind: "run"; runId: string; projectId: string }
 
@@ -76,6 +81,38 @@ export const RUN_KIND = {
     return { projectId: data?.project_id, missing: isNotFound(error) }
   },
   Glyph: RunStatusGlyph,
-  pins: true,
   references: true,
-} as const satisfies TabKind<RunDescriptor, RunResponse>
+  explorer: {
+    label: "Runs",
+    order: 2,
+    empty: "The assistant starts runs.",
+    useList: (projectId) => {
+      const { runsEnabled } = useAuth()
+      const { data, isError } = useProjectRuns(projectId, runsEnabled)
+      return { items: data?.data, isError, unavailable: !runsEnabled }
+    },
+    rowOf: (r, projectId) => ({
+      desc: { kind: "run", runId: r.id, projectId },
+      label: runLabel(r.configfile, r.workflow),
+      icon: createElement(RunStatusDot, { status: r.status, cancelling: r.cancelling }),
+      status: !isTerminalRun(r.status) ? "active" : r.status === "FAILED" || r.status === "CRASHED" ? "failed" : undefined,
+      trailing: createElement(
+        "span",
+        { className: "text-2xs text-muted-foreground" },
+        createElement(DateTime, { value: r.created_at }),
+      ),
+      links: [],
+    }),
+    actions: (r, ctx): RowMenuItem[] => {
+      if (!ctx.canEdit) return []
+      const label = runLabel(r.configfile, r.workflow)
+      return [
+        ...(isTerminalRun(r.status)
+          ? []
+          : [{ label: "Cancel run", icon: Ban, onSelect: () => showDialog({ kind: "cancelRun", id: r.id, label }) }]),
+        { label: "Delete", icon: Trash2, destructive: true, onSelect: () => showDialog({ kind: "deleteRun", id: r.id, label }) },
+      ]
+    },
+    categoryActions: () => [],
+  },
+} as const satisfies TabKind<RunDescriptor, RunResponse, RunListItem>

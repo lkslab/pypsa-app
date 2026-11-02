@@ -1,5 +1,5 @@
 import type { ComponentProps, FocusEvent } from "react"
-import { MoreHorizontal, Pin, type LucideIcon } from "lucide-react"
+import { MoreHorizontal, Pin } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Row } from "@/components/list-rows"
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu"
@@ -10,13 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
-
-export interface RowMenuItem {
-  label: string
-  icon: LucideIcon
-  destructive?: boolean
-  onSelect: () => void
-}
+import type { RowMenuItem } from "@/workspace"
 
 // The last input modality, tracked document-wide: a pointer or touch press focuses a row
 // without it being a keyboard focus, and a drag-out release leaves no row-local state behind.

@@ -7,9 +7,12 @@ type DeleteRequest = Extract<DialogRequest, { kind: "deleteNetwork" }>
 export function DeleteNetworkConfirm({
   request,
   onOpenChange,
+  onDeleted,
 }: {
   request: DeleteRequest
   onOpenChange: (open: boolean) => void
+  /** Called once the delete resolves, before the dialog closes. */
+  onDeleted?: () => void
 }) {
   const remove = useDeleteNetwork()
   return (
@@ -23,7 +26,10 @@ export function DeleteNetworkConfirm({
       onConfirm={() =>
         remove
           .mutateAsync({ projectId: request.projectId, path: request.path })
-          .then(() => onOpenChange(false))
+          .then(() => {
+            onDeleted?.()
+            onOpenChange(false)
+          })
           .catch(() => {})
       }
       onOpenChange={onOpenChange}

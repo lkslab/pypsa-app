@@ -24,7 +24,18 @@ export {
   type TabKindId,
 } from "./kinds"
 export type { FieldCodec } from "./field-codecs"
-export type { FieldDef, ScratchDef, SectionDef, TabKind } from "./types"
+export type {
+  ExplorerCtx,
+  ExplorerKind,
+  ExplorerList,
+  ExplorerRowSpec,
+  FieldDef,
+  LinkRef,
+  RowMenuItem,
+  ScratchDef,
+  SectionDef,
+  TabKind,
+} from "./types"
 export {
   normalizeField,
   pushFields,

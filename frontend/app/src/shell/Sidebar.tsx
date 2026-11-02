@@ -1,8 +1,7 @@
 /**
  * The app shell's sidebar, built on the shadcn sidebar block. One column that
- * grows from an icon rail to a labeled column. The zustand layout store stays
- * the source of truth for the collapse state. The SidebarProvider in AppShell is
- * wired to it as a controlled component. The header carries the logo, a "/"
+ * grows from an icon rail to a labeled column. The SidebarProvider in AppShell
+ * owns the open state, persisted desktop-only through the shell store. The header carries the logo, a "/"
  * separator and the project switcher, then Search. The body shows the current
  * project's explorer, nothing off a project route. The footer ends in the
  * account profile. Collapsed, labels move into right-side tooltips.
@@ -32,13 +31,13 @@ import {
   SidebarMenuItem,
   SidebarRail,
   Sidebar as SidebarRoot,
+  useSidebar,
 } from "@/components/ui/sidebar"
 import { isMac, KEYS } from "@/lib/keys"
 import { readJson, writeJson } from "@/lib/storage"
 import { logout, useAuth } from "@/stores/auth"
 import { openSettings, showDialog } from "@/stores/dialogs"
-import { usePaletteStore } from "@/stores/palette"
-import { useSidebarState } from "./sidebar-state"
+import { useShellStore } from "./store"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 import { SidebarExplorer } from "./SidebarExplorer"
 
@@ -173,23 +172,23 @@ function AccountMenu() {
 }
 
 export function Sidebar() {
-  const openPalette = usePaletteStore((s) => s.setOpen)
+  const openPalette = useShellStore((s) => s.setPaletteOpen)
   const { canAdminister } = useAuth()
-  const expanded = useSidebarState((s) => s.sidebar)
+  const { open, isMobile, toggleSidebar } = useSidebar()
+  // The mobile sheet always shows labels, whatever the desktop flag says.
+  const expanded = open || isMobile
 
-  // App-wide mod+B toggles the sidebar, mirroring the frame's mac/ctrl guard.
-  // The block's built-in shortcut is left off so this stays the only handler and
-  // the chat's mod+alt+B never double-fires it.
+  // The block's built-in shortcut is off so this is the only mod+B handler and mod+alt+B never double-fires.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return
       if (e.key.toLowerCase() !== "b") return
       e.preventDefault()
-      useSidebarState.getState().toggleSidebar()
+      toggleSidebar()
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
+  }, [toggleSidebar])
 
   return (
     <SidebarRoot collapsible="icon" className="border-chrome-border">

@@ -1,6 +1,6 @@
-import { NETWORK_KIND } from "@/features/networks/kind"
-import { REPORT_KIND } from "@/features/reports/kind"
-import { RUN_KIND } from "@/features/runs/kind"
+import { NETWORK_KIND, type NetworkDescriptor } from "@/features/networks/kind"
+import { REPORT_KIND, type ReportDescriptor } from "@/features/reports/kind"
+import { RUN_KIND, type RunDescriptor } from "@/features/runs/kind"
 import type { FieldCodec } from "./field-codecs"
 import type { FieldDef, TabKind } from "./types"
 
@@ -10,12 +10,13 @@ export const KINDS = {
   run: RUN_KIND,
 } as const
 
-export type TabKindId = keyof typeof KINDS
+/** Named from the descriptor types, not derived from `KINDS`, which would be circular. */
+export type TabDescriptor = NetworkDescriptor | ReportDescriptor | RunDescriptor
+
+export type TabKindId = TabDescriptor["kind"]
 
 /** The descriptor shape of one kind. */
-export type DescriptorOf<K extends TabKindId> = Parameters<(typeof KINDS)[K]["key"]>[0]
-
-export type TabDescriptor = DescriptorOf<TabKindId>
+export type DescriptorOf<K extends TabKindId> = Extract<TabDescriptor, { kind: K }>
 
 type Kinds = (typeof KINDS)[TabKindId]
 type SectionFields<K> = K extends { sections: readonly (infer S)[] }

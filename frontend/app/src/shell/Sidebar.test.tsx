@@ -15,9 +15,8 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/workspace"
-import { useSidebarState } from "./sidebar-state"
+import { useShellStore } from "./store"
 import { Sidebar } from "./Sidebar"
-import { shortVersion } from "./version"
 
 let authState = {
   mode: "single-user" as string,
@@ -30,18 +29,21 @@ let authState = {
   isDark: false,
 }
 
+const mobile = vi.hoisted(() => ({ value: false }))
+
+vi.mock("@/hooks/use-mobile", () => ({
+  useIsMobile: () => mobile.value,
+  isMobileViewport: () => mobile.value,
+}))
+
 vi.mock("@/stores/auth", () => ({
   useAuth: () => authState,
   logout: () => {},
 }))
 
-let activeRunCount = { active: 0, failed: false }
 let projectRows: { id: string; name: string; effective_role: string }[] = []
 
-const { useActiveRunCount } = vi.hoisted(() => ({ useActiveRunCount: vi.fn() }))
-
 vi.mock("@/lib/api/queries", () => ({
-  useActiveRunCount,
   useProjects: () => ({
     data: {
       data: projectRows,
@@ -69,18 +71,26 @@ beforeEach(() => {
     canConfigureModels: true,
     isDark: false,
   }
-  activeRunCount = { active: 0, failed: false }
   projectRows = []
-  useActiveRunCount.mockReset()
-  useActiveRunCount.mockImplementation(() => activeRunCount)
   localStorage.removeItem("pypsa-version-cache")
+  mobile.value = false
   useDialogStore.setState({ open: null })
-  useSidebarState.setState({ sidebar: true, recentProjects: [], foldedCategories: [] })
+  useShellStore.setState({ desktopExpanded: true, recentProjects: [], foldedKinds: [] })
 })
 
 function Probe() {
   const { pathname } = useLocation()
   return <div data-testid="sidebar-test-path">{pathname}</div>
+}
+
+/** The provider as AppShell wires it: open state owned by the shell store. */
+function ControlledSidebar() {
+  const expanded = useShellStore((s) => s.desktopExpanded)
+  return (
+    <SidebarProvider open={expanded} onOpenChange={(v) => useShellStore.setState({ desktopExpanded: v })}>
+      <Sidebar />
+    </SidebarProvider>
+  )
 }
 
 function renderSidebar(path = "/projects") {
@@ -89,9 +99,7 @@ function renderSidebar(path = "/projects") {
     <MemoryRouter initialEntries={[path]}>
       <QueryClientProvider client={testQueryClient()}>
         <TooltipProvider>
-          <SidebarProvider>
-            <Sidebar />
-          </SidebarProvider>
+          <ControlledSidebar />
         </TooltipProvider>
         <Probe />
       </QueryClientProvider>
@@ -182,11 +190,30 @@ describe("Sidebar toggle", () => {
     expect(screen.queryByRole("button", { name: /collapse/i })).not.toBeInTheDocument()
   })
 
-  it("flips the store on mod+B", () => {
-    useSidebarState.setState({ sidebar: true })
+  it("flips desktopExpanded on mod+B", () => {
+    useShellStore.setState({ desktopExpanded: true })
     renderSidebar()
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true }))
-    expect(useSidebarState.getState().sidebar).toBe(false)
+    expect(useShellStore.getState().desktopExpanded).toBe(false)
+  })
+
+  it("opens the sheet, not the flag, on mod+B when mobile", async () => {
+    mobile.value = true
+    useShellStore.setState({ desktopExpanded: false })
+    renderSidebar("/projects/A")
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true }))
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    expect(useShellStore.getState().desktopExpanded).toBe(false)
+  })
+
+  it("shows the expanded layout in the mobile sheet with desktopExpanded false", async () => {
+    mobile.value = true
+    useShellStore.setState({ desktopExpanded: false, recentProjects: ["A"] })
+    projectRows = [{ id: "A", name: "Alpha", effective_role: "owner" }]
+    renderSidebar("/projects/A")
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true }))
+    expect(await screen.findByText("Networks")).toBeInTheDocument()
   })
 })
 
@@ -194,9 +221,9 @@ describe("Sidebar edge rail", () => {
   // The rail only reaches the store through a controlled provider, as in AppShell.
   function renderControlled() {
     function Controlled() {
-      const expanded = useSidebarState((s) => s.sidebar)
+      const expanded = useShellStore((s) => s.desktopExpanded)
       return (
-        <SidebarProvider open={expanded} onOpenChange={(v) => useSidebarState.setState({ sidebar: v })}>
+        <SidebarProvider open={expanded} onOpenChange={(v) => useShellStore.setState({ desktopExpanded: v })}>
           <Sidebar />
         </SidebarProvider>
       )
@@ -211,18 +238,18 @@ describe("Sidebar edge rail", () => {
   }
 
   it("renders the rail and clicking it collapses the sidebar", async () => {
-    useSidebarState.setState({ sidebar: true })
+    useShellStore.setState({ desktopExpanded: true })
     renderControlled()
     const rail = screen.getByRole("button", { name: "Sidebar rail" })
     await userEvent.click(rail)
-    expect(useSidebarState.getState().sidebar).toBe(false)
+    expect(useShellStore.getState().desktopExpanded).toBe(false)
   })
 
   it("expands a collapsed sidebar on rail click", async () => {
-    useSidebarState.setState({ sidebar: false })
+    useShellStore.setState({ desktopExpanded: false })
     renderControlled()
     await userEvent.click(screen.getByRole("button", { name: "Sidebar rail" }))
-    expect(useSidebarState.getState().sidebar).toBe(true)
+    expect(useShellStore.getState().desktopExpanded).toBe(true)
   })
 })
 
@@ -264,20 +291,6 @@ describe("Sidebar logo", () => {
   })
 })
 
-describe("shortVersion", () => {
-  it("drops the local and post segments and abbreviates the dev suffix", () => {
-    expect(shortVersion("2026.9.0a0.post1.dev82+g9e061058e")).toBe("2026.9.0a0.d82")
-  })
-
-  it("abbreviates a bare dev suffix, two-digit month included", () => {
-    expect(shortVersion("2026.12.0a0.dev123")).toBe("2026.12.0a0.d123")
-  })
-
-  it("leaves a release version unchanged", () => {
-    expect(shortVersion("2026.9.0a0")).toBe("2026.9.0a0")
-  })
-})
-
 describe("Sidebar collapsed rail", () => {
   it("carries logo, one project tile, Search, Settings, Account and the rail, no explorer", () => {
     authState = {
@@ -286,7 +299,7 @@ describe("Sidebar collapsed rail", () => {
       user: { username: "ada", email: "ada@example.com", avatar_url: null },
     }
     projectRows = [{ id: "A", name: "Alpha", effective_role: "owner" }]
-    useSidebarState.setState({ sidebar: false, recentProjects: ["A"] })
+    useShellStore.setState({ desktopExpanded: false, recentProjects: ["A"] })
     renderSidebar("/projects/A")
 
     const present = (name: string | RegExp) =>
@@ -301,7 +314,7 @@ describe("Sidebar collapsed rail", () => {
   })
 
   it("renders no body content when collapsed off a project", () => {
-    useSidebarState.setState({ sidebar: false })
+    useShellStore.setState({ desktopExpanded: false })
     renderSidebar("/settings")
     expect(screen.queryByTitle("All projects")).not.toBeInTheDocument()
   })

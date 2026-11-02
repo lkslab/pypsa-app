@@ -9,9 +9,12 @@ type DiscardRequest = Extract<DialogRequest, { kind: "discardTab" }>
 export function DeleteReportConfirm({
   request,
   onOpenChange,
+  onDeleted,
 }: {
   request: DeleteRequest
   onOpenChange: (open: boolean) => void
+  /** Called once the delete resolves, before the dialog closes. */
+  onDeleted?: () => void
 }) {
   const remove = useDeleteReport()
   return (
@@ -23,7 +26,10 @@ export function DeleteReportConfirm({
       onConfirm={() =>
         remove
           .mutateAsync(request.id)
-          .then(() => onOpenChange(false))
+          .then(() => {
+            onDeleted?.()
+            onOpenChange(false)
+          })
           .catch(() => {})
       }
       onOpenChange={onOpenChange}

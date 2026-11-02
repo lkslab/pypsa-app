@@ -1,6 +1,6 @@
-import type { ComponentType } from "react"
+import type { ComponentType, ReactNode } from "react"
 import type { FieldCodec } from "./field-codecs"
-import type { FieldName, ScratchSection, TabDescriptor } from "./kinds"
+import type { FieldName, ScratchSection, TabDescriptor, TabKindId } from "./kinds"
 
 /** One URL-carried per-tab value. */
 export interface FieldDef<T = unknown> {
@@ -33,8 +33,61 @@ export interface Owner {
   missing: boolean
 }
 
+/** An edge between two artifacts in the explorer's link index. A network's id is its record path. */
+export interface LinkRef {
+  kind: TabKindId
+  id: string
+}
+
+export interface RowMenuItem {
+  label: string
+  icon: ComponentType<{ className?: string }>
+  destructive?: boolean
+  onSelect: () => void
+}
+
+/** What a kind's explorer actions may use. `open` is the shell's door: kinds import this module as types only. */
+export interface ExplorerCtx {
+  projectId: string
+  canEdit: boolean
+  open(desc: TabDescriptor): void
+}
+
+/** One kind's list for the active project. `unavailable` hides the category (runs off). */
+export interface ExplorerList<T> {
+  items?: readonly T[]
+  isError: boolean
+  unavailable?: boolean
+}
+
+export interface ExplorerRowSpec {
+  desc: TabDescriptor
+  label: string
+  icon: ReactNode
+  /** `active` badges the category, `failed` turns it red. */
+  status?: "active" | "failed"
+  /** Subtitle of a row that cannot open. */
+  note?: string
+  /** Tooltip of the row; defaults to the label. */
+  title?: string
+  group?: string
+  links: readonly LinkRef[]
+  trailing?: ReactNode
+}
+
+/** How a kind lists itself in the explorer and the palette. */
+export interface ExplorerKind<T> {
+  label: string
+  order: number
+  empty?: string
+  useList(projectId: string | undefined): ExplorerList<T>
+  rowOf(item: T, projectId: string): ExplorerRowSpec
+  actions(item: T, ctx: ExplorerCtx): RowMenuItem[]
+  categoryActions(ctx: ExplorerCtx): RowMenuItem[]
+}
+
 /** Everything the workspace engine needs to know about one kind of tab. */
-export interface TabKind<D extends { kind: string } = { kind: string }, E = unknown> {
+export interface TabKind<D extends { kind: string } = { kind: string }, E = unknown, T = unknown> {
   id: D["kind"]
   segment: string
   isDescriptor(v: unknown): v is D
@@ -53,7 +106,7 @@ export interface TabKind<D extends { kind: string } = { kind: string }, E = unkn
   /** The artifact's owning project. Unknown (undefined, not missing) while loading or on a non-404 error. */
   useOwner(desc: D): Owner
   Glyph?: ComponentType<{ desc: D }>
-  pins: boolean
+  explorer?: ExplorerKind<T>
   references: boolean
 }
 

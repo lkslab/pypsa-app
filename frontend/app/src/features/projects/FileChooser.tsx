@@ -4,7 +4,7 @@ import { FileText, Folder, GitBranch, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ErrorState, Row } from "@/components/list-rows"
 import { useBrowseDirectory } from "@/lib/api/queries"
-import { useFileChooserStore } from "@/stores/file-chooser"
+import { useFileChooserStore } from "./file-chooser"
 import { PathBar } from "./PathBar"
 
 export type ChooserPick = { path: string; kind: "dir" | "file" }

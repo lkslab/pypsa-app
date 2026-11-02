@@ -1,7 +1,7 @@
 /** PNG and CSV downloads of a live chart and the table it draws. */
 import type { ECharts } from "echarts"
 import { chartTheme } from "@/lib/registry/chart-tokens"
-import { useThemeStore } from "@/stores/theme"
+import { useThemeStore } from "@/lib/theme"
 
 const filename = (title: string) =>
   (title.trim() || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")

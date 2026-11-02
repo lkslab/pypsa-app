@@ -219,18 +219,3 @@ const SHELL_RUNS: RunListParams = { limit: 50, sort_by: "created_at", sort_dir: 
 export function useActiveRunSummaries(enabled = true) {
   return useRuns(SHELL_RUNS, enabled).data?.data
 }
-
-/**
- * Shell activity: in-flight runs, and whether the newest one failed. Shares
- * the viewlet's query. A `projectId` narrows both to that project's own runs,
- * so the explorer's Runs badge counts only that project's runs, within the
- * shared 50-newest window.
- */
-export function useActiveRunCount({ enabled = true, projectId }: { enabled?: boolean; projectId?: string } = {}) {
-  const runs = useActiveRunSummaries(enabled) ?? []
-  const scoped = projectId ? runs.filter((r) => r.project_id === projectId) : runs
-  return {
-    active: scoped.filter((r) => NON_TERMINAL.has(r.status)).length,
-    failed: ["FAILED", "CRASHED"].includes(scoped[0]?.status ?? ""),
-  }
-}

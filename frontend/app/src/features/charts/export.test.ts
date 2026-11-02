@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
 import { chartTheme } from "@/lib/registry/chart-tokens"
-import { useThemeStore } from "@/stores/theme"
+import { useThemeStore } from "@/lib/theme"
 import { downloadCsv, downloadEChartPng } from "./export"
 
 function fakeChart(): ECharts {

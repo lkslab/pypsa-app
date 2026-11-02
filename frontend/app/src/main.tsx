@@ -1,7 +1,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import App from "./App"
-import { initTheme } from "./stores/theme"
+import { initTheme } from "./lib/theme"
 import "./index.css"
 
 // The inline script in index.html sets the class before first paint; this takes
