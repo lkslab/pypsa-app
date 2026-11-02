@@ -220,7 +220,6 @@
   --shadow-lg: var(--shadow-lg);
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
-  --animate-text-shimmer: text-shimmer 1.8s linear infinite;
   /* The reply logo's dots pulse in turn while thinking, and it spins once as the answer starts. */
   --animate-logo-spin: logo-spin 700ms cubic-bezier(0.65, 0, 0.35, 1) both;
   --animate-thinking-pulse: thinking-pulse 1.2s ease-in-out infinite both;
@@ -228,16 +227,6 @@
      arbitrary-value classes. */
   --grid-template-columns-fields: auto 1fr;
   --grid-template-columns-settings: 14rem minmax(0, 1fr);
-}
-
-/* Sweep for <Shimmer>, which paints text through a moving gradient. */
-@keyframes text-shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
 }
 
 @keyframes logo-spin {
@@ -255,6 +244,21 @@
   20% {
     transform: scale(1.35);
   }
+}
+
+/* Spin origin is the mean of DOTS in logo-shapes.ts as a share of the 450 box. */
+[data-slot="thinking-logo"] {
+  transform-origin: 49.97% 60.37%;
+}
+[data-slot="thinking-pulse"] circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+[data-slot="thinking-pulse"] circle:nth-child(2) {
+  animation-delay: 200ms;
+}
+[data-slot="thinking-pulse"] circle:nth-child(3) {
+  animation-delay: 400ms;
 }
 
 /* The row-hover tint and header/tab hairlines carry theme colours, so they live
@@ -445,6 +449,12 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
    rounded-md child never touches the outer corner. Set here instead of
    editing the stock ui/ component, so registry re-pulls stay clean. */
 [data-slot="card"] {
+  border-radius: var(--radius-2xl);
+}
+
+/* Feature code may not spell this card radius as a class. */
+[data-slot="ai-prompt-input"],
+[data-slot="ai-message"][data-from="user"] [data-slot="ai-message-content"] {
   border-radius: var(--radius-2xl);
 }
 

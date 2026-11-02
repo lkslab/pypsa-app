@@ -662,7 +662,7 @@ Statistics over stored network records, free of the app and any web stack.
 ## frontend/app/src/features
 
 - `admin`: The admin domain's public surface is the page. The admin dialogs and confirm stay off this barrel, reached only through the shell's own dynamic import() (shell/AppDialogs.tsx), so that lazy chunk keeps splitting.
-- `assistant`: `NewChatComposer` is not re-exported, its one cross-feature caller lazy-imports it directly for its own code-split chunk, the sanctioned barrel exception. `useFirstChatHandoff` lives under `stores/first-chat-handoff` instead of here for the same reason, so this barrel's static import doesn't drag that chunk into the gate's entry bundle.
+- `assistant`: `NewChatComposer` is not re-exported: both its callers, `Landing` and the panel, live in this feature.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
 - `changes`: The changes domain's public surface is the pieces other domains embed.
 - `charts`: The chart feature: `ChartView` posts a definition to the stateless render route and compiles the typed payload into an ECharts option; `ChartPill` and `ChartFrame` wrap it for a report node or chat part.

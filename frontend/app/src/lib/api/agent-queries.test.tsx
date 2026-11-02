@@ -7,7 +7,6 @@ import { renderHook, waitFor } from "@testing-library/react"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { recordInvalidations, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { queryClient } from "./query-client"
 import {
   createAgentSession,
   useAgentSessions,
@@ -16,6 +15,8 @@ import {
   useDeleteAgentSession,
   useSendAgentMessage,
   useUpdateAgentSession,
+  keys as keys_,
+  projectFilterQ,
 } from "./queries"
 
 vi.mock("sonner", () => ({
@@ -135,8 +136,9 @@ describe("useCreateAgentSession", () => {
 describe("createAgentSession", () => {
   it("posts a session for a project id only learned at call time", async () => {
     http.reply({ id: "s9", name: "New session", project_id: "p1" })
-    const invalidated = recordInvalidations(queryClient)
-    const session = await createAgentSession("p1")
+    const client = testQueryClient()
+    const invalidated = recordInvalidations(client)
+    const session = await createAgentSession(client, "p1")
 
     expect(http.last()).toMatchObject({
       method: "POST",
@@ -149,9 +151,26 @@ describe("createAgentSession", () => {
     expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project","p1","contents"]`])
   })
 
+  it("prepends the created session to a loaded project list", async () => {
+    http.reply({ id: "s9", name: "New session", model: null, project_id: "p1", updated_at: "t", seq: "0" })
+    const client = testQueryClient()
+    client.setQueryData(keys_.agentSessionsList(projectFilterQ("p1")), [{ id: "s1" }])
+    await createAgentSession(client, "p1")
+    const list = client.getQueryData<{ id: string }[]>(keys_.agentSessionsList(projectFilterQ("p1")))
+    expect(list?.map((s) => s.id)).toEqual(["s9", "s1"])
+    expect(list?.[0]).toEqual({ id: "s9", name: "New session", model: null, project_id: "p1", updated_at: "t" })
+  })
+
+  it("leaves an unloaded list absent", async () => {
+    http.reply({ id: "s9", name: "New session", project_id: "p1" })
+    const client = testQueryClient()
+    await createAgentSession(client, "p1")
+    expect(client.getQueryData(keys_.agentSessionsList(projectFilterQ("p1")))).toBeUndefined()
+  })
+
   it("throws on a refused create rather than returning a half session", async () => {
     http.reply({ detail: "nope" }, 403)
-    await expect(createAgentSession("p1")).rejects.toThrow()
+    await expect(createAgentSession(testQueryClient(), "p1")).rejects.toThrow()
   })
 })
 

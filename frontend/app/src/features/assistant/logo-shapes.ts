@@ -16,10 +16,4 @@ const DOTS: Dot[] = [
 ]
 const DOT_R = 50.1
 
-/** The dots' centroid as a CSS transform-origin, in % of the logo box. */
-const CENTROID_ORIGIN = (() => {
-  const mean = (k: "cx" | "cy") => DOTS.reduce((sum, dot) => sum + dot[k], 0) / DOTS.length
-  return `${(mean("cx") / 450) * 100}% ${(mean("cy") / 450) * 100}%`
-})()
-
-export { BARS, CENTROID_ORIGIN, DOTS, DOT_R }
+export { BARS, DOTS, DOT_R }

@@ -1,20 +1,14 @@
 /**
  * The assistant as a side panel of a project workspace. Every session it opens
  * or starts belongs to this project, which is also what the agent is allowed to
- * reach. The open session lives in the layout
- * store, so each project comes back to the one it was left on, and a write-back
- * effect keeps that pointer naming whatever session is actually on screen, so an
- * outside reader (the command palette) can tell which one is open.
+ * reach. Each project's session choice lives in
+ * `sessions.ts`: an id, the new-chat composer, or the latest session.
  * `fill` distinguishes the wide, editor-less presentation from the narrow side
  * pane. There is no eager session. An empty project shows the new-chat composer
  * directly, and the session is created on the first message. `requestNewChat`
- * lets an outside trigger open that composer directly. A project born from the
- * zero-projects landing composer arrives with its first session already made.
- * This panel adopts that session and its pending message from
- * `first-chat-handoff.ts` on mount instead of starting its own empty
- * composer.
+ * lets an outside trigger open that composer.
  */
-import { useCallback, useEffect, useState } from "react"
+import { useState } from "react"
 import { useNavigate } from "react-router"
 import { Ellipsis, Loader2, Pencil, Plus, Settings, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -37,22 +31,17 @@ import { RenameInput } from "@/components/rename-input"
 import { ChatHistoryPopover } from "./ChatHistoryPopover"
 import { ChatPane } from "./ChatPane"
 import { NewChatComposer } from "./NewChatComposer"
-import { useNewChatIntent } from "./new-chat"
 import { RunStatusDot } from "@/components/run-status"
 import {
-  projectFilterQ,
-  useAgentSessions,
   useProject,
   useSessionView,
   useUpdateAgentSession,
-  type OutgoingMessage,
 } from "@/lib/api/queries"
 import { modelsTarget } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
 import { openSettings, showDialog } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
-import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
-import { useActiveSessions } from "./sessions"
+import { useActiveSessions, useProjectSessions } from "./sessions"
 
 export default function ProjectAssistantPanel({
   projectId,
@@ -63,84 +52,22 @@ export default function ProjectAssistantPanel({
 }) {
   const { agent, mode, deploymentMode, canConfigureModels } = useAuth()
   const navigate = useNavigate()
-  const openedId = useActiveSessions((s) => s.activeSessions[projectId])
   const setActiveSession = useActiveSessions((s) => s.setActiveSession)
-  const intentProjectId = useNewChatIntent((s) => s.projectId)
-  const clearNewChatIntent = useNewChatIntent((s) => s.clear)
-  const firstChatHandoff = useFirstChatHandoff((s) => s.handoff)
-  const clearFirstChatHandoff = useFirstChatHandoff((s) => s.clear)
-  // startingNew reaches the empty composer, since clearing the opened pointer
-  // alone would fall back to the latest session. pendingMessage carries the first
-  // message to the pane the created session mounts.
-  const [startingNew, setStartingNew] = useState(false)
-  const [pendingMessage, setPendingMessage] = useState<OutgoingMessage | null>(null)
+  const startNewChat = useActiveSessions((s) => s.startNewChat)
   const [renaming, setRenaming] = useState(false)
   const { data: project } = useProject(projectId)
   // A viewer may read every session in the project but starts none of their own.
   const canStartSession = !project || canEdit(project.effective_role)
-  const { data: sessions } = useAgentSessions(
-    projectFilterQ(projectId),
-    mode !== "loading",
-  )
-
-  // Nothing remembered, or a remembered session that has since been deleted,
-  // lands on the most recently touched one, which is where the reader left off.
-  // A just-created session is opened before the refetched list carries it, so
-  // suppress the latest-session fallback while starting new until it lands, or
-  // the first message would stream into the previously open session.
-  const opened = openedId ? sessions?.find((s) => s.id === openedId) : undefined
-  const active = opened || (startingNew ? undefined : sessions?.[0])
+  const { sessions, activeId } = useProjectSessions(projectId)
+  const active = sessions?.find((s) => s.id === activeId)
   const renameSession = useUpdateAgentSession(active?.id ?? "")
   // The stream-patched view carries the title and monitors without a refetch, so the name falls back to the list item only until it loads.
-  const { data: view } = useSessionView(active?.id, projectId)
+  const { data: view } = useSessionView(activeId ?? undefined, projectId)
   const activeName = view?.name ?? active?.name
   const activeMonitors = view?.monitors ?? []
   const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")
   const activeRunStatus = activeRunMonitor?.run_status
   const hasCloneMonitor = activeMonitors.some((m) => m.kind === "clone")
-
-  const startNewChat = useCallback(() => {
-    setStartingNew(true)
-    setActiveSession(projectId, null)
-  }, [projectId, setActiveSession])
-
-  // A just-created session is set as opened before the invalidated list has
-  // refetched it. Once it lands, drop the starting-new flag so a later deletion
-  // of it falls back to the latest session as usual.
-  useEffect(() => {
-    if (startingNew && openedId && sessions?.some((s) => s.id === openedId)) setStartingNew(false)
-  }, [startingNew, openedId, sessions])
-
-  // Keeps the layout store's pointer naming whatever session is actually on
-  // screen, so an outside reader (the command palette) can tell which one is
-  // open even when it was reached by falling back to the latest session rather
-  // than by an explicit pick. Never fires while starting a new chat, since
-  // active is undefined until the created session lands.
-  useEffect(() => {
-    if (active && active.id !== openedId) setActiveSession(projectId, active.id)
-  }, [active, openedId, projectId, setActiveSession])
-
-  // An outside trigger (e.g. the palette's New chat action) asks this panel to
-  // open its empty composer. Only the panel for the requested project reacts,
-  // and only if the reader is allowed to start one.
-  useEffect(() => {
-    if (intentProjectId === projectId) {
-      clearNewChatIntent()
-      if (canStartSession) startNewChat()
-    }
-  }, [intentProjectId, projectId, canStartSession, clearNewChatIntent, startNewChat])
-
-  // The zero-projects landing composer already created this project's first
-  // session before this panel existed to hold it. Pick it up once, matched by
-  // project id so a handoff meant for a different project (or a stale one left
-  // over from an abandoned navigation) is never adopted here.
-  useEffect(() => {
-    if (firstChatHandoff?.projectId === projectId) {
-      setActiveSession(projectId, firstChatHandoff.sessionId)
-      setPendingMessage(firstChatHandoff.message)
-      clearFirstChatHandoff()
-    }
-  }, [firstChatHandoff, projectId, setActiveSession, clearFirstChatHandoff])
 
   if (mode === "loading") return null
 
@@ -223,7 +150,7 @@ export default function ProjectAssistantPanel({
           )}
         </div>
         {canStartSession && (
-          <IconButton label="New chat" onClick={startNewChat}>
+          <IconButton label="New chat" onClick={() => startNewChat(projectId)}>
             <Plus className="size-4" />
           </IconButton>
         )}
@@ -253,26 +180,18 @@ export default function ProjectAssistantPanel({
           </DropdownMenu>
         )}
       </div>
-      {active ? (
+      {activeId ? (
         <ChatPane
-          key={active.id}
-          sessionId={active.id}
+          key={activeId}
+          sessionId={activeId}
           view={view}
           fill={fill}
-          initialMessage={pendingMessage ?? undefined}
-          onInitialSent={() => setPendingMessage(null)}
         />
       ) : (
         <NewChatComposer
           // The shell survives a project switch; keying remounts the composer so it reseeds from the new project's draft.
           key={projectId}
           projectId={projectId}
-          onStarted={(id, msg) => {
-            // Keep startingNew set until the created session lands in the list;
-            // the effect above clears it, and `opened` shows it the moment it does.
-            setActiveSession(projectId, id)
-            setPendingMessage(msg)
-          }}
         />
       )}
     </div>

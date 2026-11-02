@@ -28,8 +28,8 @@ sidebar | editor | chat
 
 The sidebar with the project explorer belongs to the shell (`src/shell/`); `App.tsx` is the route table only. `workspace/WorkspaceFrame.tsx` owns the
 editor and the chat as two resizable columns, and the chat column only exists where the agent is
-enabled. One chat toggle lives top-right, at the rightmost tab strip's end while the chat is
-closed and inside the chat panel's header once open. `workspace/` remembers which
+enabled. The one chat toggle lives top-right in the shell header, whether the chat is open or
+closed. `workspace/` remembers which
 columns are showing and how wide they sit, so a reload restores the frame the user left.
 
 `src/workspace/` is the engine of that surface; `src/shell/` is the chrome (`RootLayout`,
@@ -60,7 +60,6 @@ explain most of the shell.
 | `src/components/ui/` | Base UI primitives (Base UI + Tailwind), no domain knowledge |
 | `src/workspace/` | The one tabbed surface: kind table, tab store, URL codec and sync, editor area, groups, tab strip, tab page |
 | `src/shell/` | App chrome: `RootLayout`, nav rail, sidebar and explorer, breadcrumb bar, project switcher, command palette, dialog host, shell store |
-| `src/features/assistant/ai-elements/` | Chat rendering primitives — message, response, tool call |
 | `src/components/` (root) | Widgets shared across features — list controls and rows, confirm dialog, error boundary |
 | `src/features/<domain>/` | One domain each: its pages, its panels, its dialogs |
 | `src/stores/` | Zustand stores and the hooks that read them. `auth.ts` is the session and capability source of truth |

@@ -127,8 +127,6 @@ const STORES_ALLOWED = [
   "dialogs",
 ];
 const STORES_DEBT: Record<string, string> = {
-  "chat-drafts": "#306",
-  "first-chat-handoff": "#306",
   "report-drafts": "#307",
 };
 

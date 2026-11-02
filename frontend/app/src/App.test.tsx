@@ -5,11 +5,9 @@
 import { render, screen, waitFor, within } from "@testing-library/react"
 import { useLocation, useNavigationType } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { useNewChatIntent } from "@/features/assistant/new-chat"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useLastSettingsSection } from "@/features/settings/sections"
 import { useDialogStore } from "@/stores/dialogs"
-import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { DEFAULT_FRAME, useTabStore } from "@/workspace"
 import {
   editorTabStrip,
@@ -31,6 +29,7 @@ import { AppRoutes } from "./App"
 import "@/features/projects/ProjectsListPage"
 import "@/workspace/WorkspaceShell"
 import "@/features/runs/RunPage"
+import "@/features/runs/sections"
 import "@/features/settings/SettingsDialog"
 import "@/test/jsdom-shims"
 
@@ -177,271 +176,6 @@ describe("AppRoutes settings paths", () => {
   })
 })
 
-/** A project-less account with the assistant ready gets the composer instead of the plain redirect, everyone else keeps today's landing. */
-describe("AppRoutes zero-projects landing", () => {
-  afterEach(() => {
-    useFirstChatHandoff.setState({ handoff: null })
-  })
-
-  it("shows the project-less composer when there are no projects and the assistant is ready", async () => {
-    setup("/", (h) => {
-      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
-    })
-
-    expect(
-      await screen.findByRole("heading", { name: "Where would you like to start?" }, { timeout: 5000 }),
-    ).toBeInTheDocument()
-    expect(location()).toBe("/")
-  })
-
-  it("still redirects to the projects list when a project already exists", async () => {
-    setup("/", (h) => {
-      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
-      h.route("/api/v1/projects/", {
-        data: [projectRow("p1", "Acme")],
-        meta: { ...LIST_META, total: 1, count: 1 },
-      })
-    })
-
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
-  })
-
-  it("still redirects when the assistant is unconfigured, even with no projects", async () => {
-    setup("/", (h) => {
-      h.route("/api/v1/version/", { ...VERSION, agent: "unconfigured" })
-    })
-
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
-  })
-
-  it("falls through to the projects redirect when the project-list fetch errors, rather than showing the composer", async () => {
-    setup("/", (h) => {
-      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
-      h.route("/api/v1/projects/", { detail: "Server error" }, 500)
-    })
-
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
-    expect(
-      screen.queryByRole("heading", { name: "Where would you like to start?" }),
-    ).not.toBeInTheDocument()
-  })
-
-  /**
-   * Guards against the refetch from the first send's own project creation
-   * unmounting the composer, and stranding the typed message, while the
-   * session create it kicked off is still in flight.
-   */
-  it("keeps the composer mounted through the first send, handing off only once the session lands", async () => {
-    const NEW_ID = "66666666-6666-6666-6666-666666666666"
-    const SESSION_ID = "session-1"
-    let listCalls = 0
-
-    setup("/", (h) => {
-      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
-      // First call returns zero projects for the mount, second returns the new
-      // project for the refetch this test races.
-      h.route("/api/v1/projects/", () => {
-        listCalls += 1
-        return listCalls === 1
-          ? { data: [], meta: { ...LIST_META, total: 0 } }
-          : { data: [projectRow(NEW_ID, "Untitled project 1")], meta: { ...LIST_META, total: 1, count: 1 } }
-      })
-      h.route(`/api/v1/projects/${NEW_ID}`, {
-        ...POPULATED_PROJECT,
-        id: NEW_ID,
-        name: "Untitled project 1",
-        name_is_default: true,
-      })
-      h.route(`/api/v1/projects/${NEW_ID}/contents`, EMPTY_CONTENTS)
-      h.route(`/api/v1/projects/${NEW_ID}/networks`, { data: [] })
-      h.route("/api/v1/agent/sessions/", (request) =>
-        request.method === "POST"
-          ? {
-              id: SESSION_ID,
-              name: null,
-              model: "model-a",
-              project_id: NEW_ID,
-              monitors: [],
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-            }
-          : [],
-      )
-    })
-
-    await screen.findByRole("heading", { name: "Where would you like to start?" }, { timeout: 5000 })
-
-    // Hold the session create in flight so the project-list refetch has every
-    // chance to land first.
-    let releaseSession!: () => void
-    const sessionGate = new Promise<void>((resolve) => {
-      releaseSession = resolve
-    })
-    const inner = globalThis.fetch
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: Request | string, init?: RequestInit) => {
-        const request = typeof input === "string" ? new Request(input, init) : input
-        if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/agent/sessions/") {
-          await sessionGate
-        }
-        return inner(input, init)
-      }),
-    )
-
-    http.reply({
-      id: NEW_ID,
-      name: "Untitled project 1",
-      effective_role: "owner" as const,
-      instance_visible: false,
-      via_admin: false,
-      path_missing: false,
-      name_is_default: true,
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    })
-
-    const { default: userEvent } = await import("@testing-library/user-event")
-    await userEvent.type(screen.getByRole("textbox"), "Let's get started")
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    // Refetch lands (total flips to one) while the session create is still
-    // gated open.
-    await waitFor(() =>
-      expect(
-        http.requests.filter((r) => r.method === "GET" && r.path === "/api/v1/projects/"),
-      ).toHaveLength(2),
-    )
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(
-      screen.getByRole("heading", { name: "Where would you like to start?" }),
-    ).toBeInTheDocument()
-    expect(location()).toBe("/")
-    expect(useFirstChatHandoff.getState().handoff).toBeNull()
-
-    releaseSession()
-
-    // Checked as early as possible: once the workspace mounts behind the
-    // navigate below, ProjectAssistantPanel consumes and clears this same
-    // handoff, so the assertion has to catch onStarted's own write rather
-    // than waiting on the location change it triggers.
-    await waitFor(() =>
-      expect(useFirstChatHandoff.getState().handoff).toEqual({
-        projectId: NEW_ID,
-        sessionId: SESSION_ID,
-        message: { content: "Let's get started", skill: null },
-      }),
-    )
-
-    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`), { timeout: 5000 })
-    expect(
-      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
-    ).toHaveLength(1)
-    expect(
-      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
-    ).toHaveLength(1)
-  })
-
-  /**
-   * The Major regression this pins: a failed session create must not strand
-   * the composer. The project-list refetch (from the project creation the
-   * failed send kicked off) flips total to one before the session create
-   * rejects, so the old "sending" mirror alone would unmount the composer
-   * right as it needs to report the failure and let the user retry.
-   */
-  it("keeps the composer mounted and the typed message intact after a failed session create, and does not re-create the project on retry", async () => {
-    const NEW_ID = "77777777-7777-7777-7777-777777777777"
-    let listCalls = 0
-
-    setup("/", (h) => {
-      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
-      // First call returns zero projects for the mount, later calls return the
-      // new project for the refetch this test races against the failure.
-      h.route("/api/v1/projects/", () => {
-        listCalls += 1
-        return listCalls === 1
-          ? { data: [], meta: { ...LIST_META, total: 0 } }
-          : { data: [projectRow(NEW_ID, "Untitled project 1")], meta: { ...LIST_META, total: 1, count: 1 } }
-      })
-      h.route("/api/v1/agent/sessions/", { detail: "Session limit reached" }, 500)
-    })
-
-    await screen.findByRole("heading", { name: "Where would you like to start?" }, { timeout: 5000 })
-
-    // Hold the session create in flight so the project-list refetch has every
-    // chance to land first, then let it through to fail.
-    let releaseSession!: () => void
-    const sessionGate = new Promise<void>((resolve) => {
-      releaseSession = resolve
-    })
-    const inner = globalThis.fetch
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: Request | string, init?: RequestInit) => {
-        const request = typeof input === "string" ? new Request(input, init) : input
-        if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/agent/sessions/") {
-          await sessionGate
-        }
-        return inner(input, init)
-      }),
-    )
-
-    http.reply({
-      id: NEW_ID,
-      name: "Untitled project 1",
-      effective_role: "owner" as const,
-      instance_visible: false,
-      via_admin: false,
-      path_missing: false,
-      name_is_default: true,
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    })
-
-    const { default: userEvent } = await import("@testing-library/user-event")
-    await userEvent.type(screen.getByRole("textbox"), "Let's get started")
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    // Refetch lands (total flips to one) while the session create is still
-    // gated open.
-    await waitFor(() =>
-      expect(
-        http.requests.filter((r) => r.method === "GET" && r.path === "/api/v1/projects/"),
-      ).toHaveLength(2),
-    )
-
-    releaseSession()
-
-    await waitFor(() =>
-      expect(
-        http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
-      ).toHaveLength(1),
-    )
-
-    // The composer stays put with the typed message intact, not stranded on a
-    // navigate to the projects list.
-    expect(
-      screen.getByRole("heading", { name: "Where would you like to start?" }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole("textbox")).toHaveValue("Let's get started")
-    expect(location()).toBe("/")
-
-    // Retry: the composer's createdProjectId ref reuses the first project
-    // rather than asking createProject again.
-    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).not.toBeDisabled())
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() =>
-      expect(
-        http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
-      ).toHaveLength(2),
-    )
-    expect(
-      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
-    ).toHaveLength(1)
-  })
-})
-
 /** A minimal project row, named for the switcher, list-endpoint shaped. */
 const projectRow = (id: string, name: string) => ({
   id,
@@ -536,7 +270,6 @@ describe("AppRoutes bare project route", () => {
   const resetStores = () => {
     useTabStore.setState({ projects: {}, activeProjectId: null, frame: { ...DEFAULT_FRAME, chat: false } })
     useDialogStore.setState({ open: null })
-    useNewChatIntent.setState({ projectId: null })
   }
   beforeEach(resetStores)
   afterEach(resetStores)
@@ -741,11 +474,14 @@ describe("AppRoutes run page", () => {
 
     // The strip tab's accessible name also carries the status glyph's label
     // ("Queued", RUN's default status), hence the regex over an exact string.
-    expect(await screen.findByRole("tab", { name: /config\.validator\.yaml/ })).toHaveAttribute(
+    expect(
+      await screen.findByRole("tab", { name: /config\.validator\.yaml/ }, { timeout: 5000 }),
+    ).toHaveAttribute("aria-selected", "true")
+    // The section tabs wait on the run query, so they land after the strip tab.
+    expect(await screen.findByRole("tab", { name: "Logs" }, { timeout: 5000 })).toHaveAttribute(
       "aria-selected",
       "true",
     )
-    expect(screen.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true")
     expect(location()).toBe(`/projects/p1/runs/${RUN_ID}`)
   })
 
@@ -758,7 +494,10 @@ describe("AppRoutes run page", () => {
       h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
     })
 
-    expect(await screen.findByRole("tab", { name: /config/i })).toHaveAttribute("aria-selected", "true")
+    expect(await screen.findByRole("tab", { name: /config/i }, { timeout: 5000 })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
     expect(location()).toBe(`/projects/p1/runs/${RUN_ID}?section=config`)
   })
 
@@ -773,7 +512,7 @@ describe("AppRoutes run page", () => {
       // The Outputs section's workdir tree fetches this on mount.
       h.route("/api/v1/projects/p1/workdir", { path: "", entries: [] })
     })
-    await screen.findByText(RUN.workflow)
+    await screen.findByText(RUN.workflow, undefined, { timeout: 5000 })
 
     const { default: userEvent } = await import("@testing-library/user-event")
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
@@ -795,7 +534,9 @@ describe("AppRoutes run page", () => {
     })
 
     // Job 1's rule as the opened drawer's sheet title.
-    expect(await screen.findByRole("heading", { name: "per_sample" })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("heading", { name: "per_sample" }, { timeout: 5000 }),
+    ).toBeInTheDocument()
   })
 
   it("holds only Projects and the project in the breadcrumb, like every other tab", async () => {
@@ -816,7 +557,7 @@ describe("AppRoutes run page", () => {
       h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
     })
 
-    await screen.findByRole("tab", { name: /overview/i })
+    await screen.findByRole("tab", { name: /overview/i }, { timeout: 5000 })
     const nav = screen.getByRole("navigation", { name: /breadcrumb/i })
     await waitFor(() => expect(within(nav).getByText("Acme")).toBeInTheDocument())
     expect(within(nav).getAllByRole("listitem")).toHaveLength(2)

@@ -27,7 +27,7 @@ import { buildIssueLink, type IssueContext, type ReportKind } from "@/lib/links"
 import { useSendFeedback } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { useProjectId } from "@/workspace"
-import { useActiveSessions } from "@/features/assistant"
+import { useProjectSessions } from "@/features/assistant"
 
 const COMMENT_MAX = 4000
 
@@ -71,7 +71,7 @@ export function FeedbackDialog({
   const { pathname: route } = useLocation()
   const { deploymentMode: mode, version } = useAuth()
   const activeProjectId = useProjectId()
-  const sessionId = useActiveSessions((s) => (activeProjectId ? s.activeSessions[activeProjectId] : undefined))
+  const sessionId = useProjectSessions(activeProjectId).activeId ?? undefined
   const [kind, setKind] = useState<ReportKind>("bug")
   const [comment, setComment] = useState("")
   // Version and mode go along even with details off, the report is unreadable without them.

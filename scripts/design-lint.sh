@@ -15,8 +15,8 @@ repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 SRC=${SRC:-"$repo_root/frontend/app/src"}
 cd "$SRC"
 
-# Test files and the two exempt component dirs never count toward a rule.
-EXCLUDE='components/ui/|features/assistant/ai-elements/|\.test\.(ts|tsx):'
+# Test files and the one exempt component dir never count toward a rule.
+EXCLUDE='components/ui/|\.test\.(ts|tsx):'
 
 fail=0
 

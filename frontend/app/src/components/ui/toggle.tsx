@@ -10,12 +10,13 @@ function Toggle({
   className,
   variant = "default",
   size = "default",
+  shape,
   ...props
 }: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
   return (
     <TogglePrimitive
       data-slot="toggle"
-      className={cn(toggleVariants({ variant, size, className }))}
+      className={cn(toggleVariants({ variant, size, shape, className }))}
       {...props}
     />
   )

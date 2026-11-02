@@ -5,10 +5,14 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createAgentSession, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
+import { createAgentSession, sendAgentMessage, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
+import { testQueryClient } from "@/test/query-harness"
 import { useDialogStore } from "@/stores/dialogs"
+import { peekChatDraft, sessionDraftKey } from "./drafts"
+import { useActiveSessions } from "./sessions"
 import { useTabStore, type TabEntry } from "@/workspace"
 import { SUGGESTIONS } from "./suggestions"
 import { NewChatComposer } from "./NewChatComposer"
@@ -22,21 +26,27 @@ vi.mock("@/stores/auth", () => ({
   useAuth: () => ({ agentModels, canConfigureModels, deploymentMode, agent }),
 }))
 
+const client = testQueryClient()
+
 const renderComposer = (props: React.ComponentProps<typeof NewChatComposer>) =>
   render(
-    <MemoryRouter>
-      <NewChatComposer {...props} />
-    </MemoryRouter>,
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <NewChatComposer {...props} />
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 
 vi.mock("@/lib/api/queries", () => ({
   createAgentSession: vi.fn(),
+  sendAgentMessage: vi.fn(),
   showApiError: vi.fn(),
   useReport: vi.fn(),
   useCreateProject: vi.fn(),
 }))
 
 const created = vi.mocked(createAgentSession)
+const posted = vi.mocked(sendAgentMessage)
 const errored = vi.mocked(showApiError)
 const reportQuery = vi.mocked(useReport)
 const createProjectQuery = vi.mocked(useCreateProject)
@@ -69,6 +79,8 @@ beforeEach(() => {
   deploymentMode = "server"
   agent = "ready"
   created.mockResolvedValue(session as never)
+  posted.mockResolvedValue(undefined as never)
+  useActiveSessions.setState({ activeSessions: {} })
   reportQuery.mockReturnValue({ data: undefined } as never)
   createProjectMutateAsync.mockReset().mockResolvedValue({ id: NEW_PROJECT })
   createProjectQuery.mockReturnValue({ mutateAsync: createProjectMutateAsync } as never)
@@ -136,9 +148,27 @@ describe("NewChatComposer", () => {
     await userEvent.type(box, "First question")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null))
-    expect(onStarted).toHaveBeenCalledWith("s9", { content: "First question", skill: null }, PROJECT)
+    await waitFor(() => expect(created).toHaveBeenCalledWith(expect.anything(), PROJECT, null))
+    expect(onStarted).toHaveBeenCalledWith(PROJECT)
     expect(createProjectMutateAsync).not.toHaveBeenCalled()
+    expect(created.mock.invocationCallOrder[0]).toBeLessThan(posted.mock.invocationCallOrder[0])
+    expect(posted).toHaveBeenCalledWith("s9", { content: "First question", skill: null })
+    expect(useActiveSessions.getState().activeSessions[PROJECT]).toBe("s9")
+    expect(posted.mock.invocationCallOrder[0]).toBeLessThan(onStarted.mock.invocationCallOrder[0])
+  })
+
+  it("toasts a rejected post, still opens the session and keeps the text as its draft", async () => {
+    posted.mockRejectedValueOnce(new Error("boom"))
+    const onStarted = vi.fn()
+    renderComposer({ projectId: PROJECT, onStarted })
+
+    await userEvent.type(screen.getByPlaceholderText(/ask/i), "Lost text")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(PROJECT))
+    expect(errored).toHaveBeenCalled()
+    expect(useActiveSessions.getState().activeSessions[PROJECT]).toBe("s9")
+    expect(peekChatDraft(sessionDraftKey("s9"))).toBe("Lost text")
   })
 
   it("passes a non-default model chosen before the first message", async () => {
@@ -151,7 +181,7 @@ describe("NewChatComposer", () => {
     await userEvent.type(box, "Hello")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, "model-b"))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(expect.anything(), PROJECT, "model-b"))
   })
 
   it("hands an armed skill back with the first message, even with no text", async () => {
@@ -161,7 +191,7 @@ describe("NewChatComposer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() =>
-      expect(onStarted).toHaveBeenCalledWith("s9", { content: "", skill: "study" }, PROJECT),
+      expect(onStarted).toHaveBeenCalledWith(PROJECT),
     )
   })
 
@@ -176,6 +206,8 @@ describe("NewChatComposer", () => {
 
     await waitFor(() => expect(errored).toHaveBeenCalled())
     expect(onStarted).not.toHaveBeenCalled()
+    expect(posted).not.toHaveBeenCalled()
+    expect(useActiveSessions.getState().activeSessions[PROJECT]).toBeUndefined()
     expect(box).toHaveValue("Kept text")
   })
 
@@ -199,7 +231,7 @@ describe("NewChatComposer", () => {
     await userEvent.type(box, "Hello")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, REPORT_ID))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(expect.anything(), PROJECT, null, REPORT_ID))
   })
 
   it("dismissing the chip creates the session without a report id", async () => {
@@ -214,7 +246,7 @@ describe("NewChatComposer", () => {
     await userEvent.type(box, "Hello")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null))
+    await waitFor(() => expect(created).toHaveBeenCalledWith(expect.anything(), PROJECT, null))
   })
 
   it("shows no chip and sends no report id when no report tab is focused", () => {
@@ -243,16 +275,20 @@ describe("NewChatComposer draft stash", () => {
     await userEvent.type(screen.getByPlaceholderText(/ask/i), "For project A")
 
     view.rerender(
-      <MemoryRouter>
-        <NewChatComposer key="dp-b" projectId="dp-b" onStarted={onStarted} />
-      </MemoryRouter>,
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <NewChatComposer key="dp-b" projectId="dp-b" onStarted={onStarted} />
+        </MemoryRouter>
+      </QueryClientProvider>,
     )
     expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("")
 
     view.rerender(
-      <MemoryRouter>
-        <NewChatComposer key="dp-a" projectId="dp-a" onStarted={onStarted} />
-      </MemoryRouter>,
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <NewChatComposer key="dp-a" projectId="dp-a" onStarted={onStarted} />
+        </MemoryRouter>
+      </QueryClientProvider>,
     )
     expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("For project A")
   })
@@ -301,8 +337,8 @@ describe("NewChatComposer with no project yet", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() => expect(createProjectMutateAsync).toHaveBeenCalledWith({}))
-    await waitFor(() => expect(created).toHaveBeenCalledWith(NEW_PROJECT, null))
-    expect(onStarted).toHaveBeenCalledWith("s9", { content: "First question", skill: null }, NEW_PROJECT)
+    await waitFor(() => expect(created).toHaveBeenCalledWith(expect.anything(), NEW_PROJECT, null))
+    expect(onStarted).toHaveBeenCalledWith(NEW_PROJECT)
   })
 
   it("reports a failed project create without also trying to create a session", async () => {
@@ -350,8 +386,8 @@ describe("NewChatComposer with no project yet", () => {
     // The retry reuses the project the first attempt already made.
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(onStarted).toHaveBeenCalledWith("s9", { content: "Kept text", skill: null }, NEW_PROJECT))
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(NEW_PROJECT))
     expect(createProjectMutateAsync).toHaveBeenCalledTimes(1)
-    expect(created).toHaveBeenNthCalledWith(2, NEW_PROJECT, null)
+    expect(created).toHaveBeenNthCalledWith(2, expect.anything(), NEW_PROJECT, null)
   })
 })

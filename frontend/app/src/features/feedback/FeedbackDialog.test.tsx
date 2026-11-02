@@ -94,6 +94,7 @@ describe("FeedbackDialog", () => {
     useTabStore.setState({ activeProjectId: "p1" })
     useActiveSessions.setState({ activeSessions: { p1: "session-1234-5678" } })
     const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/", [{ id: "session-1234-5678", name: "Chat", model: null, project_id: "p1", updated_at: "2025-01-01T00:00:00Z" }])
     const user = userEvent.setup()
     renderDialog("server", "/projects/p1/networks/n1")
 
@@ -125,6 +126,7 @@ describe("FeedbackDialog", () => {
     useTabStore.setState({ activeProjectId: "p1" })
     useActiveSessions.setState({ activeSessions: { p1: "session-1234-5678" } })
     const fetch = stubFetch()
+    fetch.route("/api/v1/agent/sessions/", [{ id: "session-1234-5678", name: "Chat", model: null, project_id: "p1", updated_at: "2025-01-01T00:00:00Z" }])
     const user = userEvent.setup()
     renderDialog("server", "/projects/p1/networks/n1")
 

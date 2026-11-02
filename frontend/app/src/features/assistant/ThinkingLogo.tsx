@@ -1,14 +1,10 @@
 import { useState } from "react"
 import { useReducedMotion } from "@/hooks/use-reduced-motion"
 import { cn } from "@/lib/utils"
-import { Logo, StillLogo } from "./logo"
-import { CENTROID_ORIGIN, DOTS, DOT_R } from "./logo-shapes"
+import { Logo, StillLogo } from "./Logo"
+import { DOTS, DOT_R } from "./logo-shapes"
 
 type Phase = "pulse" | "spin" | "rest"
-
-/** Between two dots' pulses, short enough that the `thinking-pulse` cycle
- * holds all three before it starts over. */
-const STAGGER_MS = 200
 
 /** The reply logo, its dots pulsing in turn clockwise while `thinking`, like a
  * typing indicator, turning once as the answer starts. */
@@ -25,7 +21,6 @@ function ThinkingLogo({ thinking }: { thinking: boolean }) {
     <span
       data-slot="thinking-logo"
       className={cn("block size-5 shrink-0", phase === "spin" && "animate-logo-spin")}
-      style={{ transformOrigin: CENTROID_ORIGIN }}
       onAnimationEnd={(e) => e.target === e.currentTarget && setPhase("rest")}
       {...(thinking ? { role: "status", "aria-label": "Thinking" } : {})}
     >
@@ -39,7 +34,7 @@ function ThinkingLogo({ thinking }: { thinking: boolean }) {
               phase === "pulse" ? "opacity-100" : "opacity-0",
             )}
           >
-            {DOTS.map(({ cx, cy, fill }, i) => (
+            {DOTS.map(({ cx, cy, fill }) => (
               <circle
                 key={fill}
                 cx={cx}
@@ -47,11 +42,6 @@ function ThinkingLogo({ thinking }: { thinking: boolean }) {
                 r={DOT_R}
                 fill={fill}
                 className="animate-thinking-pulse"
-                style={{
-                  animationDelay: `${i * STAGGER_MS}ms`,
-                  transformBox: "fill-box",
-                  transformOrigin: "center",
-                }}
               />
             ))}
           </g>

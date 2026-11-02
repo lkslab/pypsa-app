@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react"
-import { Conversation, ConversationContent } from "./ai-elements/conversation"
-import { PromptInput } from "./ai-elements/prompt-input"
+import { useRef, useState } from "react"
+import { Conversation, ConversationContent } from "./Conversation"
+import { PromptInput } from "./PromptInput"
 import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
@@ -16,24 +16,19 @@ import {
   type OutgoingMessage,
 } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
-import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "@/stores/chat-drafts"
+import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "./drafts"
 
 /**
  * One conversation over the caller's `useSessionView` data, plus the composer.
- * An `initialMessage` is sent once on mount, then cleared by the parent through `onInitialSent`.
  */
 export function ChatPane({
   sessionId,
   view,
   fill,
-  initialMessage,
-  onInitialSent,
 }: {
   sessionId: string
   view: AgentSessionView | undefined
   fill?: boolean
-  initialMessage?: OutgoingMessage
-  onInitialSent?: () => void
 }) {
   const send = useSendAgentMessage(sessionId)
   const regenerate = useRegenerateMessage(sessionId)
@@ -85,19 +80,6 @@ export function ChatPane({
       },
     )
   }
-
-  // Refs guard a resend on re-render or remount and keep the effect keyed on the message alone.
-  const startTurnRef = useRef(startTurn)
-  startTurnRef.current = startTurn
-  const onInitialSentRef = useRef(onInitialSent)
-  onInitialSentRef.current = onInitialSent
-  const initialSentRef = useRef(false)
-  useEffect(() => {
-    if (!initialMessage || initialSentRef.current) return
-    initialSentRef.current = true
-    startTurnRef.current(initialMessage)
-    onInitialSentRef.current?.()
-  }, [initialMessage])
 
   // Retry and Regenerate share one callback, cached by id so the memoized ChatMessage
   // keeps its identity, which is also why the in-flight guard reads a ref.

@@ -49,9 +49,10 @@ function ScrollToBottomButton() {
     <Button
       data-slot="ai-conversation-scroll-button"
       variant="outline"
+      shape="pill"
       size="icon-sm"
       aria-label="Scroll to bottom"
-      className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-md"
+      className="absolute bottom-4 left-1/2 -translate-x-1/2"
       onClick={() => scrollToBottom()}
     >
       <ArrowDown />
