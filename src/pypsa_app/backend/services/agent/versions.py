@@ -113,8 +113,11 @@ def set_active_version(
     session: AgentSession,
     message_id: uuid.UUID,
     index: int,
-) -> None:
-    """Make the last reply's ``index``-th completed version the active one."""
+) -> list[uuid.UUID]:
+    """Make the last reply's ``index``-th completed version the active one.
+
+    Returns the ids whose ``active`` flipped, the old one then the new one,
+    empty when the target was already active."""
     require(access, ProjectRole.EDITOR)
     if any(m.status in OPEN_STATUSES for m in session.messages):
         msg = "A turn is already running in this session"
@@ -141,5 +144,6 @@ def set_active_version(
             db.rollback()
             msg = "A turn is already running in this session"
             raise ConflictError(msg) from exc
-    else:
-        db.commit()
+        return [current.id, target.id]
+    db.commit()
+    return []

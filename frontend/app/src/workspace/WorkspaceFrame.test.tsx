@@ -222,7 +222,7 @@ describe("WorkspaceFrame", () => {
   it("fills the frame with the chat for a project with content but no open tab", async () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
-      sessions: [{ id: "s1", name: "First chat" }],
+      sessions: [{ id: "s1", name: "First chat", model: null, project_id: "A", updated_at: "2026-01-01T00:00:00Z" }],
     })
     renderFrame()
 

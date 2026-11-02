@@ -2,10 +2,13 @@ import createClient, { type Middleware } from "openapi-fetch"
 import type { components, paths } from "./schema"
 
 export type Schemas = components["schemas"]
-export type WireEvent = Schemas["WireEvent"]
+export type WireFrame = Schemas["WireFrame"]
 export type Resource = Schemas["Resource"]
-export type TurnOutcome = Schemas["DoneEvent"]["outcome"]
-export type TokenUsage = Omit<Schemas["UsageEvent"], "event">
+export type TurnOutcome = Exclude<Schemas["MessageStatus"], "queued" | "streaming">
+export type TokenUsage = Pick<
+  Schemas["AgentMessageResponse"],
+  "input_tokens" | "output_tokens" | "cache_read_tokens" | "cache_write_tokens"
+>
 export type NetworkEntry = Schemas["NetworkEntry"]
 export type NetworkDetail = Schemas["NetworkDetail"]
 export type ProjectNetworkListResponse = Schemas["ProjectNetworkListResponse"]
@@ -52,7 +55,9 @@ export type ConfigDeviation = Schemas["ConfigDeviation"]
 export type ConfigDeviationsResponse = Schemas["ConfigDeviationsResponse"]
 export type UserRole = Schemas["UserRole"]
 export type UserCreate = Schemas["UserCreate"]
-export type AgentSessionResponse = Schemas["AgentSessionResponse"]
+export type AgentSessionView = Schemas["AgentSessionView"]
+export type AgentSessionSummary = Schemas["AgentSessionSummary"]
+export type MessageFailure = Schemas["MessageFailure"]
 export type MonitorResponse = Schemas["MonitorResponse"]
 export type AgentSessionCreate = Schemas["AgentSessionCreate"]
 export type AgentSessionAdminResponse = Schemas["AgentSessionAdminResponse"]

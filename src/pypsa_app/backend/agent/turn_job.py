@@ -22,16 +22,21 @@ from pypsa_app.backend.agent.compaction import (
 from pypsa_app.backend.agent.loop import to_history, turn_deps, turn_events
 from pypsa_app.backend.agent.title import title_turn
 from pypsa_app.backend.inloop import JobSignals
-from pypsa_app.backend.schemas.turn import SummaryEntry
-from pypsa_app.backend.schemas.turn_events import FailureEvent, Outcome, TextDeltaEvent
+from pypsa_app.backend.schemas.agent import MessageFailure
+from pypsa_app.backend.schemas.turn import Outcome, SummaryEntry
+from pypsa_app.backend.services.agent.announce import (
+    announce_messages,
+    announce_monitors,
+)
+from pypsa_app.backend.services.agent.session_log import SessionLog
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.agent.turn_sink import (
     Compacted,
+    Failed,
     History,
+    TextDelta,
     TurnSink,
-    fail_turn,
 )
 from runner.calls.runtime import CallSurface
 
@@ -70,16 +75,16 @@ async def _forward(
                     match event:
                         case History():
                             run.messages = event.messages
-                        case FailureEvent():
+                        case Failed():
                             run.outcome = "error"
-                        case TextDeltaEvent():
+                        case TextDelta():
                             run.text.append(event.delta)
                         case _:
                             pass
                     sink.put(event)
     except TimeoutError:
         run.outcome = "error"
-        sink.put(FailureEvent(kind="timeout", message="Turn timed out"))
+        sink.put(Failed(MessageFailure(kind="timeout", message="Turn timed out")))
 
 
 async def _title(turn: TurnInput, run: TurnState, sink: TurnSink) -> None:
@@ -159,13 +164,21 @@ async def _extras_until_stop(
         )
 
 
-async def begin(ref_id: uuid.UUID, *, log: TurnLog, exec_on: bool) -> TurnInput | None:
+async def _announce(log: SessionLog, ref_id: uuid.UUID, session_id: uuid.UUID) -> None:
+    """Publish the claimed or refused row, then the session's monitor list."""
+    await announce_messages(log, [ref_id])
+    await announce_monitors(log, session_id)
+
+
+async def begin(
+    ref_id: uuid.UUID, *, log: SessionLog, exec_on: bool
+) -> TurnInput | None:
     """Claim the turn, or fail it as refused, and drop exec the worker cannot run."""
     begun = await asyncio.to_thread(begin_turn, ref_id)
     if begun is None:
         return None
+    await _announce(log, ref_id, begun.session_id)
     if isinstance(begun, TurnRefused):
-        await fail_turn(log, ref_id, FailureEvent(kind="refused", message=begun.detail))
         return None
     return begun if exec_on else replace(begun, exec=None)
 
@@ -184,7 +197,7 @@ async def run(
     except Exception:
         logger.exception("Turn job failed", extra={"message_id": str(turn.message_id)})
         state.outcome = "error"
-        sink.put(FailureEvent(kind="provider", message="Turn failed"))
+        sink.put(Failed(MessageFailure(kind="provider", message="Turn failed")))
     state.answered = True
     # A drain skips the optional extras, or ends them if it starts meanwhile.
     if state.outcome == "complete" and not signals.stop.is_set():

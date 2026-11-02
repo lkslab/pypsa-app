@@ -51,10 +51,9 @@ def test_a_session_is_private_to_its_creator_even_from_an_admin(
 
 
 def _session_monitors(api: httpx.Client, session_id: str) -> list[dict[str, Any]]:
-    listed = api.get("/api/v1/agent/sessions/")
-    assert listed.status_code == 200, listed.text
-    session = next(s for s in listed.json() if s["id"] == session_id)
-    return list(session["monitors"])
+    viewed = api.get(f"/api/v1/agent/sessions/{session_id}")
+    assert viewed.status_code == 200, viewed.text
+    return list(viewed.json()["monitors"])
 
 
 def _message_text(message: dict[str, Any]) -> str:

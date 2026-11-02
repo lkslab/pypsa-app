@@ -14,7 +14,7 @@ import pytest
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.jobs_nudge import MemoryJobNudge
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.settings import JOB_KINDS, WORKER_KIND_NAMES
 from pypsa_app.worker import child, host
 from pypsa_app.worker.jobs import (
@@ -52,7 +52,7 @@ def test_carrier_matches_the_table() -> None:
 
 
 def test_runners_are_the_inloop_kinds() -> None:
-    runtime = Runtime(log=MemoryTurnLog(), exec=None)
+    runtime = Runtime(log=MemorySessionLog(), exec=None)
     assert runners(runtime).keys() == INLOOP_KINDS
 
 
@@ -107,7 +107,7 @@ def test_only_the_host_builds_a_worker(module_name: str) -> None:
 def test_build_worker_serves_the_task_capacity_kinds() -> None:
     settings_override(worker_kinds="task")
     worker = host.build_worker(
-        Runtime(log=MemoryTurnLog(), exec=None), nudge=MemoryJobNudge()
+        Runtime(log=MemorySessionLog(), exec=None), nudge=MemoryJobNudge()
     )
     assert worker.kinds == {"clone", "settle", "reconcile"}
     assert worker.capped == {"task"}

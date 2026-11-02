@@ -1,8 +1,10 @@
 """Shared plumbing for the turn tests that drive the api over HTTP."""
 
 import asyncio
+import contextlib
 import json
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -18,8 +20,9 @@ from tests.helpers.users import add_project, admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 WAIT = 10
+OPEN = {"queued", "streaming"}
 
-Frame = tuple[int | None, str, dict[str, Any]]
+Frame = tuple[str | None, str, dict[str, Any]]
 
 
 def make_ready() -> None:
@@ -29,11 +32,16 @@ def make_ready() -> None:
         seed_agent_models(db, "m1")
 
 
-def new_chat_session(name: str | None = None) -> uuid.UUID:
-    """A session of the admin's in a fresh project, default-named unless ``name``."""
+def new_chat_session(
+    name: str | None = None, *, name_is_default: bool = False
+) -> uuid.UUID:
+    """A session of the admin's in a fresh project, default-named unless ``name``.
+
+    With ``name_is_default`` the project still awaits its generated name."""
     with new_session() as db:
         user = admin_user(db)
         project = add_project(db, user)
+        project.name_is_default = name_is_default
         session = AgentSession(user_id=user.id, project_id=project.id)
         if name is not None:
             session.name = name
@@ -58,12 +66,12 @@ def viewer(app: FastAPI) -> httpx.AsyncClient:
 def parse_frames(text: str) -> list[Frame]:
     frames: list[Frame] = []
     for block in text.split("\n\n"):
-        seq: int | None = None
+        seq: str | None = None
         event = ""
         data = "{}"
         for line in block.splitlines():
             if line.startswith("id:"):
-                seq = int(line[3:])
+                seq = line[3:].strip()
             elif line.startswith("event:"):
                 event = line[6:].strip()
             elif line.startswith("data:"):
@@ -73,19 +81,13 @@ def parse_frames(text: str) -> list[Frame]:
     return frames
 
 
-async def read_events(
-    client: httpx.AsyncClient,
-    session_id: uuid.UUID,
-    message_id: uuid.UUID,
-    *,
-    last_event_id: str | None = None,
+async def read_message_events(
+    client: httpx.AsyncClient, session_id: uuid.UUID, message_id: uuid.UUID
 ) -> list[Frame]:
-    """The turn's SSE frames, read until the server ends the stream."""
-    headers = {} if last_event_id is None else {"Last-Event-ID": last_event_id}
+    """The message's frames on the filter route, read until the server ends it."""
     response = await client.get(
         f"{AGENT_PREFIX}/sessions/{session_id}/events",
         params={"message": str(message_id)},
-        headers=headers,
     )
     assert response.status_code == 200
     return parse_frames(response.text)
@@ -102,40 +104,55 @@ async def post_message(
 
 
 class Tail:
-    """An SSE client joined to a turn, collecting frames as they arrive.
+    """An SSE client on a session's ``/stream``, collecting frames as they arrive.
 
-    ``started`` returns once the first frame (the snapshot of a fresh join) has
-    come in, so the test knows the viewer is attached before it moves the turn
-    on. ``finished`` returns every frame once the server ends the stream.
+    ``started`` returns once the response headers are in, so the test knows the
+    viewer is attached before it moves the turn on. ``finished`` returns every
+    frame once ``until`` says so, then closes the stream.
     """
 
-    def __init__(
-        self, client: httpx.AsyncClient, session_id: uuid.UUID, message_id: uuid.UUID
-    ) -> None:
+    def __init__(self, client: httpx.AsyncClient, session_id: uuid.UUID) -> None:
         self.frames: list[Frame] = []
-        self._first = asyncio.Event()
-        self._task = asyncio.create_task(self._run(client, session_id, message_id))
+        self._attached = asyncio.Event()
+        self._task = asyncio.create_task(self._run(client, session_id))
 
-    async def _run(
-        self, client: httpx.AsyncClient, session_id: uuid.UUID, message_id: uuid.UUID
-    ) -> None:
+    async def _run(self, client: httpx.AsyncClient, session_id: uuid.UUID) -> None:
         async with client.stream(
-            "GET",
-            f"{AGENT_PREFIX}/sessions/{session_id}/events",
-            params={"message": str(message_id)},
+            "GET", f"{AGENT_PREFIX}/sessions/{session_id}/stream"
         ) as response:
+            assert response.status_code == 200
+            self._attached.set()
             buffer = ""
             async for chunk in response.aiter_text():
                 buffer += chunk
                 while "\n\n" in buffer:
                     block, buffer = buffer.split("\n\n", 1)
                     self.frames += parse_frames(block + "\n\n")
-                if self.frames:
-                    self._first.set()
 
     async def started(self) -> None:
-        await asyncio.wait_for(self._first.wait(), WAIT)
+        await asyncio.wait_for(self._attached.wait(), WAIT)
 
-    async def finished(self) -> list[Frame]:
-        await asyncio.wait_for(self._task, WAIT)
+    async def until(self, done: Callable[[list[Frame]], bool]) -> list[Frame]:
+        """Wait until ``done(frames)`` holds, then close the stream."""
+        try:
+            async with asyncio.timeout(WAIT):
+                while not done(self.frames):
+                    if self._task.done():
+                        self._task.result()
+                    await asyncio.sleep(0.02)
+        finally:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
         return self.frames
+
+    async def settled(self) -> list[Frame]:
+        """Every frame up to and including a settled reply's ``message`` frame."""
+        return await self.until(
+            lambda frames: any(
+                event == "message"
+                and data["message"]["role"] == "assistant"
+                and data["message"]["status"] not in OPEN
+                for _, event, data in frames
+            )
+        )

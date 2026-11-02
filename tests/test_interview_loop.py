@@ -39,9 +39,15 @@ from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.outcomes import outcome_text
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.workdir.paths import create_session_dir
-from tests.helpers.agent import capture_opened_turns, deps_for, run_context
+from tests.helpers.agent import (
+    capture_opened_turns,
+    deps_for,
+    evaluate_monitors,
+    run_context,
+)
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
 from tests.helpers.study import GOOD_SPECS, bundle_doc
@@ -233,7 +239,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         name=str(run_id),
         message="watching the bundle run",
     )
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     db.refresh(monitor)
     text = outcome_text(db, monitor)
     assert "Bundle verdict: pass" in text

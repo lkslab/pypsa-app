@@ -20,6 +20,7 @@ from pypsa_app.backend.models import (
     Project,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.projects import workflow as workflow_module
 from pypsa_app.backend.services.projects.workflow import (
     clone_project_workflow,
@@ -28,6 +29,7 @@ from pypsa_app.backend.services.projects.workflow import (
 from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, project_dir
 from pypsa_app.worker.jobs.clone import entry
+from tests.helpers.agent import evaluate_monitors
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.git import git
 from tests.helpers.jobs import drain_jobs
@@ -279,7 +281,7 @@ async def test_the_clone_monitor_fires_on_both_outcomes(
     )
     drain_jobs(kinds=("clone",))
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.expire_all()
     fired = db.get(AgentMonitor, monitor.id)

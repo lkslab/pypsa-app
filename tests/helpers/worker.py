@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping
 
     from pypsa_app.backend.inloop import InLoopRunner
-    from pypsa_app.backend.services.agent.turn_log import TurnLog
+    from pypsa_app.backend.services.agent.session_log import SessionLog
     from pypsa_app.backend.settings import JobKind
     from runner.calls.runtime import CallSurface
 
@@ -26,7 +26,7 @@ STOP_WAIT = 30.0
 
 def inloop_runners(
     *,
-    log: TurnLog,
+    log: SessionLog,
     exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> dict[JobKind, InLoopRunner]:
     """The `turn`, `cell_run` and `delivery` runners over a log and call surface."""
@@ -37,7 +37,7 @@ def inloop_runners(
 async def serving_worker(
     *,
     kinds: frozenset[JobKind],
-    log: TurnLog,
+    log: SessionLog,
     exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
     caps: Mapping[JobKind, int] | None = None,
     claim_interval: float = CLAIM_INTERVAL,
@@ -52,6 +52,7 @@ async def serving_worker(
         caps=caps or dict.fromkeys(kinds, 2),
         tick_interval=1000.0,
         reconcile=False,
+        log=log,
         runners=inloop_runners(log=log, exec=exec),
         claim_interval=claim_interval,
     )

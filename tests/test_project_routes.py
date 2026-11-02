@@ -563,7 +563,10 @@ def test_contents_lists_runs_reports_and_sessions(app: FastAPI, db: Session) -> 
     assert {
         k: v for k, v in report_body.items() if k not in {"created_at", "updated_at"}
     } == {"id": str(report.id), "name": "in-rep", "network_paths": []}
-    assert body["sessions"] == [{"id": str(session.id), "name": "in-sess"}]
+    assert [(x["id"], x["name"], x["project_id"]) for x in body["sessions"]] == [
+        (str(session.id), "in-sess", str(project.id))
+    ]
+    assert "monitors" not in body["sessions"][0]
 
 
 def test_contents_lists_runs_and_reports_newest_first(

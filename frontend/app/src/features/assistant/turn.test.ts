@@ -7,6 +7,8 @@ const message = (status: AgentMessageResponse["status"]): AgentMessageResponse =
   id: "m1",
   role: "assistant",
   parts: { version: 1, parts: [] },
+  parts_seq: "0",
+  active: true,
   status,
   created_at: "2026-08-17T09:30:00Z",
 })

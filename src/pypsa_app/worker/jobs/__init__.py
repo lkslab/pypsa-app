@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from pypsa_app.backend.inloop import InLoopRunner
-    from pypsa_app.backend.services.agent.turn_log import TurnLog
+    from pypsa_app.backend.services.agent.session_log import SessionLog
     from runner.calls.runtime import CallSurface
 
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 class Runtime:
     """What the host hands the in-loop runners."""
 
-    log: TurnLog
+    log: SessionLog
     exec: CallSurface | None
 
 

@@ -27,7 +27,7 @@ from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.record import write_network_record
 from pypsa_app.worker.loop import Worker
@@ -500,7 +500,7 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
         app = FastAPI()
         install_exception_handlers(app)
-        app.state.turn_log = MemoryTurnLog()
+        app.state.session_log = MemorySessionLog()
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)
 

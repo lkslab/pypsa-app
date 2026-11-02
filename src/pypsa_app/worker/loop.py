@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from datetime import timedelta
 
     from pypsa_app.backend.jobs_nudge import JobNudge
+    from pypsa_app.backend.services.agent.session_log import SessionLog
     from pypsa_app.backend.settings import Capacity, JobKind
 
 logger = logging.getLogger(__name__)
@@ -148,6 +149,7 @@ class Worker:
         caps: Mapping[Capacity, int],
         tick_interval: float,
         reconcile: bool,
+        log: SessionLog,
         runners: Mapping[JobKind, InLoopRunner] | None = None,
         spawner: Spawner | None = None,
         claim_interval: float = CLAIM_INTERVAL,
@@ -164,6 +166,7 @@ class Worker:
         self._caps = caps
         self._tick_interval = tick_interval
         self._reconcile = reconcile
+        self._log = log
         self._spawner = spawner or spawn_child
         self._claim_interval = claim_interval
         self._nudge = nudge or jobs_nudge.current()
@@ -241,7 +244,9 @@ class Worker:
             self._background.add(task)
             task.add_done_callback(self._background.discard)
 
-        await tick_once(self.tick_health, track, reconcile=self._reconcile)
+        await tick_once(
+            self.tick_health, track, log=self._log, reconcile=self._reconcile
+        )
 
     # -- claiming ---------------------------------------------------------
 

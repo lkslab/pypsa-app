@@ -132,7 +132,7 @@ async def _abort_boot(app: FastAPI, heartbeat_task: asyncio.Task[None]) -> None:
     """Undo what a failed boot started: worker, heartbeat, its row."""
     await _stop_worker(app)
     await _stop_liveness(heartbeat_task)
-    await app.state.turn_log.aclose()
+    await app.state.session_log.aclose()
     await app.state.job_nudge.aclose()
 
 
@@ -200,7 +200,7 @@ def build_worker(app: FastAPI) -> "Worker | None":
     from pypsa_app.worker.jobs import Runtime  # noqa: PLC0415
 
     return host_build_worker(
-        Runtime(app.state.turn_log, _local_exec()), nudge=app.state.job_nudge
+        Runtime(app.state.session_log, _local_exec()), nudge=app.state.job_nudge
     )
 
 
@@ -312,7 +312,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
         logger.info("Shutting down PyPSA Web App API")
         await _stop_worker(app)
         await _stop_liveness(heartbeat_task)
-        await app.state.turn_log.aclose()
+        await app.state.session_log.aclose()
         await app.state.job_nudge.aclose()
         get_engine().dispose()
         logger.info("Shutdown complete")

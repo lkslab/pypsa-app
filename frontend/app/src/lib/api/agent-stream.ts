@@ -1,15 +1,15 @@
-/** Typed SSE stream of one agent turn, resumed by `Last-Event-ID`, whose `snapshot` replaces state without firing tool effects. */
+/** Typed SSE stream of one agent turn, replayed from the log start on reconnect, whose open `message` frame replaces state without firing tool effects. */
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import type { MessagePart, TokenUsage, TurnOutcome, WireEvent } from "./client"
-import { applyGeneratedTitles } from "./queries/agent"
+import type { MessagePart, TokenUsage, TurnOutcome, WireFrame } from "./client"
+import { applyProjectName, applySessionTitle } from "./queries/agent"
 import { effectKeys, type ToolEffectContext } from "./tool-effects"
 
 const MAX_RECONNECTS = 5
 
 export type AgentTurnStatus = "idle" | "streaming" | TurnOutcome
 
-type Handlers = { [K in WireEvent["event"]]: (data: Extract<WireEvent, { event: K }>) => void }
+type Handlers = { [K in WireFrame["event"]]: (data: Extract<WireFrame, { event: K }>) => void }
 
 export function useAgentTurn(
   sessionId: string | null,
@@ -67,11 +67,41 @@ export function useAgentTurn(
     let reconnects = 0
 
     const handlers: Handlers = {
-      snapshot: (data) => {
-        partsRef.current = data.parts
+      message: ({ message }) => {
+        if (message.id !== messageId) return
+        if (message.status === "queued" || message.status === "streaming") {
+          partsRef.current = message.parts.parts ?? []
+          publish()
+          return
+        }
         publish()
+        // A turn that recorded no counts has no usage to show.
+        setUsage(
+          message.input_tokens != null && message.output_tokens != null
+            ? {
+                input_tokens: message.input_tokens,
+                output_tokens: message.output_tokens,
+                cache_read_tokens: message.cache_read_tokens,
+                cache_write_tokens: message.cache_write_tokens,
+              }
+            : null,
+        )
+        const { failure } = message
+        setError(failure?.message ?? null)
+        // A provider 4xx other than 429 is a settings fault, so a resend cannot help.
+        const code = failure?.status
+        setConfigError(
+          failure?.kind === "provider" &&
+            typeof code === "number" &&
+            code >= 400 &&
+            code < 500 &&
+            code !== 429,
+        )
+        setStatus(message.status)
+        source.close()
       },
-      "text-delta": ({ delta }) => {
+      "text-delta": ({ message_id, delta }) => {
+        if (message_id !== messageId) return
         const last = partsRef.current.at(-1)
         partsRef.current =
           last?.type === "text"
@@ -79,7 +109,8 @@ export function useAgentTurn(
             : [...partsRef.current, { type: "text", text: delta }]
         dirty = true
       },
-      part: ({ index, part }) => {
+      part: ({ message_id, index, part }) => {
+        if (message_id !== messageId) return
         const next = [...partsRef.current]
         if (index >= next.length) next.push(part)
         else next[index] = part
@@ -87,6 +118,7 @@ export function useAgentTurn(
         dirty = true
       },
       "tool-result": (data) => {
+        if (data.message_id !== messageId) return
         partsRef.current = partsRef.current.map((part) =>
           part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
         )
@@ -97,31 +129,15 @@ export function useAgentTurn(
         }
         dirty = true
       },
-      usage: ({ event: _event, ...counts }) => setUsage(counts),
-      title: (data) =>
-        applyGeneratedTitles(qcRef.current, {
-          sessionId,
-          sessionTitle: data.session_title,
-          projectName: data.project_name,
-          projectId: data.project_id,
-        }),
-      failure: (data) => {
-        setError(data.message)
-        // A provider 4xx other than 429 is a settings fault, so a resend cannot help.
-        const { status: code } = data
-        setConfigError(
-          data.kind === "provider" && typeof code === "number" && code >= 400 && code < 500 && code !== 429,
-        )
-      },
-      done: (data) => {
-        publish()
-        setStatus(data.outcome)
-        source.close()
-      },
+      session: ({ name }) => applySessionTitle(qcRef.current, sessionId, name),
+      project: ({ project_id, name }) =>
+        applyProjectName(qcRef.current, project_id, name),
+      // The detail poll carries the monitor list.
+      monitors: () => {},
     }
 
     source.onopen = () => {
-      // A reconnect resumes after Last-Event-ID, so state is kept.
+      // A reconnect replays from the log start; the open `message` frame resets the parts.
       reconnects = 0
     }
     // A transport drop carries no payload, so count it unless the source is closed or the cap is hit.
@@ -132,11 +148,11 @@ export function useAgentTurn(
         setStatus("error")
       }
     }
-    function listen<K extends WireEvent["event"]>(name: K) {
+    function listen<K extends WireFrame["event"]>(name: K) {
       source.addEventListener(name, (e) => {
-        let data: Extract<WireEvent, { event: K }>
+        let data: Extract<WireFrame, { event: K }>
         try {
-          data = JSON.parse((e as MessageEvent<string>).data) as Extract<WireEvent, { event: K }>
+          data = JSON.parse((e as MessageEvent<string>).data) as Extract<WireFrame, { event: K }>
         } catch {
           setError(`Received a malformed ${name} event from the server.`)
           setStatus("error")
@@ -146,7 +162,7 @@ export function useAgentTurn(
         handlers[name](data)
       })
     }
-    for (const name of Object.keys(handlers) as WireEvent["event"][]) listen(name)
+    for (const name of Object.keys(handlers) as WireFrame["event"][]) listen(name)
 
     return () => {
       clearInterval(flushTimer)

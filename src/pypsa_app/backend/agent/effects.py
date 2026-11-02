@@ -8,7 +8,7 @@ from pydantic_ai.tools import ToolDefinition, ToolPrepareFunc
 from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.schemas.agent import ChartPart, ReportRefPart
-from pypsa_app.backend.schemas.turn_events import Resource
+from pypsa_app.backend.schemas.session_events import Resource
 
 type Part = type[ChartPart | ReportRefPart]
 

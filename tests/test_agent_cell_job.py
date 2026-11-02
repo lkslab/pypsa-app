@@ -19,7 +19,7 @@ from pypsa_app.backend.models import (
     ReportCellRun,
     ReportRunStatus,
 )
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.reports import cell_job, runs
 from pypsa_app.backend.workdir.paths import project_dir, write_report_outputs
 from pypsa_app.worker import loop
@@ -125,7 +125,7 @@ def _make(db: Session, *codes: str) -> _Run:
 def _worker(*, with_exec: bool = True) -> Any:
     return serving_worker(
         kinds=frozenset({"cell_run"}),
-        log=MemoryTurnLog(),
+        log=MemorySessionLog(),
         exec=ProcessRuntime().surface() if with_exec else None,
     )
 

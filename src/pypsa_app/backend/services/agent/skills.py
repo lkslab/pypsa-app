@@ -69,8 +69,10 @@ def record_loads(
     session_id: UUID,
     parts: list[dict[str, Any]],
     turn_started: datetime,
-) -> None:
+) -> bool:
     """Union the turn's loads into the session's current skills. Caller commits.
+
+    True when the session's ``skills`` changed.
 
     Re-reads the row under a lock, and leaves `study` out when a close landed
     after the turn began: the close wins over the turn's earlier load. A loaded
@@ -78,7 +80,7 @@ def record_loads(
     """
     session = _locked_session(db, session_id)
     if session is None:
-        return
+        return False
     loaded = loaded_skills(parts)
     latest = latest_study_of(db, session_id)
     if latest is not None and (
@@ -87,8 +89,10 @@ def record_loads(
         loaded.discard(STUDY_SKILL)
     if STUDY_SKILL in loaded:
         open_study(db, session)
-    if loaded - set(session.skills):
-        session.skills = sorted(set(session.skills) | loaded)
+    if not loaded - set(session.skills):
+        return False
+    session.skills = sorted(set(session.skills) | loaded)
+    return True
 
 
 def invoke_skill(db: Session, session_id: UUID, skill: str) -> None:

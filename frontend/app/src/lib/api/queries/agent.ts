@@ -9,7 +9,8 @@ import {
   unwrap,
   unwrapVoid,
   type AgentSessionCreate,
-  type AgentSessionResponse,
+  type AgentSessionSummary,
+  type AgentSessionView,
   type SkillName,
   type ProjectListResponse,
   type ProjectResponse,
@@ -29,7 +30,7 @@ const PENDING_BACKOFF_MS = 60_000
  * at all once a live turn is attached or the monitor list is empty - an idle
  * chat makes no requests of its own.
  */
-function sessionRefetchInterval(session: AgentSessionResponse | undefined): number | false {
+function sessionRefetchInterval(session: AgentSessionView | undefined): number | false {
   const monitors = session?.monitors ?? []
   if (!session || session.live_message_id || monitors.length === 0) return false
   const anyStale = monitors.some(
@@ -89,7 +90,7 @@ export interface CreateAgentSessionOptions {
   /** Files the new session under a project, scoping what the agent can reach. */
   projectId: string
   /** Where the caller opens the session. The assistant has no page of its own. */
-  onCreated: (session: AgentSessionResponse) => void
+  onCreated: (session: AgentSessionView) => void
 }
 
 export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessionOptions) {
@@ -127,7 +128,7 @@ export async function createAgentSession(
   projectId: string,
   model?: string | null,
   reportId?: string | null,
-): Promise<AgentSessionResponse> {
+): Promise<AgentSessionView> {
   const session = unwrap(
     await api.POST("/api/v1/agent/sessions/", {
       body: {
@@ -260,49 +261,39 @@ export function useCancelAgentSession(sessionId: string) {
   })
 }
 
-export interface GeneratedTitles {
-  sessionId: string
-  sessionTitle: string | null
-  projectName: string | null
-  projectId: string | null
+/**
+ * Fold the turn stream's `session` frame into the caches directly. The event carries the
+ * applied name, so the session lists and detail update without a refetch.
+ */
+export function applySessionTitle(qc: QueryClient, sessionId: string, sessionTitle: string): void {
+  if (!sessionTitle) return
+  // One prefix covers the filtered lists and the nested per-session detail.
+  qc.setQueriesData<AgentSessionSummary[] | AgentSessionView>({ queryKey: keys.agentSessions() }, (old) => {
+    if (!old) return old
+    if (Array.isArray(old)) {
+      return old.map((s) => (s.id === sessionId ? { ...s, name: sessionTitle } : s))
+    }
+    return old.id === sessionId ? { ...old, name: sessionTitle } : old
+  })
 }
 
 /**
- * Fold the turn stream's `title` event into the caches directly. The event
- * carries the applied values, so the session lists/detail and the project
- * row/lists (the sidebar switcher and the projects page read the latter)
- * update without a refetch.
+ * Fold the turn stream's `project` frame into the caches directly, so the project row and
+ * lists (the sidebar switcher and the projects page read the latter) update without a refetch.
  */
-export function applyGeneratedTitles(qc: QueryClient, titles: GeneratedTitles): void {
-  const { sessionId, sessionTitle, projectName, projectId } = titles
-  if (sessionTitle) {
-    // One prefix covers the filtered lists and the nested per-session detail.
-    qc.setQueriesData<AgentSessionResponse[] | AgentSessionResponse>(
-      { queryKey: keys.agentSessions() },
-      (old) => {
-        if (!old) return old
-        if (Array.isArray(old)) {
-          return old.map((s) => (s.id === sessionId ? { ...s, name: sessionTitle } : s))
+export function applyProjectName(qc: QueryClient, projectId: string, projectName: string): void {
+  if (!projectName || !projectId) return
+  qc.setQueryData<ProjectResponse>(keys.project(projectId), (old) =>
+    old ? { ...old, name: projectName, name_is_default: false } : old,
+  )
+  // The ["projects"] prefix also matches workflow-status queries
+  // (keys.workflowStatus), so the shape is checked before mapping rows.
+  qc.setQueriesData<ProjectListResponse>({ queryKey: keys.projects() }, (old) =>
+    old && Array.isArray(old.data)
+      ? {
+          ...old,
+          data: old.data.map((p) => (p.id === projectId ? { ...p, name: projectName, name_is_default: false } : p)),
         }
-        return old.id === sessionId ? { ...old, name: sessionTitle } : old
-      },
-    )
-  }
-  if (projectName && projectId) {
-    qc.setQueryData<ProjectResponse>(keys.project(projectId), (old) =>
-      old ? { ...old, name: projectName, name_is_default: false } : old,
-    )
-    // The ["projects"] prefix also matches workflow-status queries
-    // (keys.workflowStatus), so the shape is checked before mapping rows.
-    qc.setQueriesData<ProjectListResponse>({ queryKey: keys.projects() }, (old) =>
-      old && Array.isArray(old.data)
-        ? {
-            ...old,
-            data: old.data.map((p) =>
-              p.id === projectId ? { ...p, name: projectName, name_is_default: false } : p,
-            ),
-          }
-        : old,
-    )
-  }
+      : old,
+  )
 }

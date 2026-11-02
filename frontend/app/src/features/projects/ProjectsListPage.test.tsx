@@ -48,7 +48,7 @@ const contents = {
       network_paths: [],
     },
   ],
-  sessions: [{ id: "s1", name: "Chat about costs" }],
+  sessions: [{ id: "s1", name: "Chat about costs", model: null, project_id: "p1", updated_at: "2026-01-01T00:00:00Z" }],
 }
 
 let http: FetchStub

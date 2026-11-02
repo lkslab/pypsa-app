@@ -23,11 +23,11 @@ from pypsa_app.backend.models import (
     User,
     UserStatus,
 )
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.agent.status import settle_message
-from pypsa_app.backend.services.agent.turn_log import LogFrame, MemoryTurnLog
 from pypsa_app.worker import loop
 from pypsa_app.worker.jobs.turn import run_turn
-from tests.helpers.agent import enqueue_turn
+from tests.helpers.agent import enqueue_turn, session_frames
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.fakellm_server import make_fakellm_ready
 from tests.helpers.users import add_project, add_user
@@ -56,11 +56,11 @@ def ready(
 
 
 @pytest.fixture
-def log() -> MemoryTurnLog:
-    return MemoryTurnLog()
+def log() -> MemorySessionLog:
+    return MemorySessionLog()
 
 
-def _worker(log: MemoryTurnLog) -> Any:
+def _worker(log: MemorySessionLog) -> Any:
     return serving_worker(
         kinds=frozenset({"turn"}),
         log=log,
@@ -102,15 +102,19 @@ async def _settled(message_id: uuid.UUID) -> AgentMessage:
     )
 
 
-async def _streaming_text(log: MemoryTurnLog, message_id: uuid.UUID) -> None:
+async def _frames(log: MemorySessionLog, reply: AgentMessage) -> list[dict[str, Any]]:
+    """The session's frames, decoded, in log order."""
+    return [json.loads(f.data) for f in await session_frames(log, reply.session_id)]
+
+
+async def _events(log: MemorySessionLog, reply: AgentMessage) -> list[str]:
+    return [f["event"] for f in await _frames(log, reply)]
+
+
+async def _streaming_text(log: MemorySessionLog, reply: AgentMessage) -> None:
     """Wait until the turn's first text reached the log, so it is mid-stream."""
-
-    async def seen() -> list[LogFrame] | None:
-        entries = await log.read_after(message_id, 0)
-        return entries if any(e.event == "text-delta" for e in entries) else None
-
     deadline = asyncio.get_running_loop().time() + WAIT
-    while await seen() is None:
+    while "text-delta" not in await _events(log, reply):
         assert asyncio.get_running_loop().time() < deadline, "no text streamed"
         await asyncio.sleep(0.05)
 
@@ -119,8 +123,8 @@ def _text(row: AgentMessage) -> str:
     return "".join(p["text"] for p in row.parts["parts"] if p["type"] == "text")
 
 
-async def test_a_turn_completes_with_parts_usage_history_and_done(
-    ready: Session, log: MemoryTurnLog
+async def test_a_turn_completes_with_parts_usage_history_and_a_settled_frame(
+    ready: Session, log: MemorySessionLog
 ) -> None:
     reply = _enqueue(ready, "hello")
 
@@ -133,18 +137,56 @@ async def test_a_turn_completes_with_parts_usage_history_and_done(
     assert row.input_tokens is not None
     assert row.output_tokens is not None
     assert _job_done(reply.id)
-    events = [e.event for e in await log.read_after(reply.id, 0)]
-    assert "text-delta" in events
-    assert events[-1] == "done"
+    frames = await _frames(log, reply)
+    assert "text-delta" in [f["event"] for f in frames]
+    assert frames[-1]["event"] == "message"
+    assert frames[-1]["message"]["id"] == str(reply.id)
+    assert frames[-1]["message"]["status"] == "complete"
+    assert frames[-1]["message"]["failure"] is None
 
 
-async def test_cancel_stops_a_streaming_turn_and_keeps_its_parts(
-    ready: Session, log: MemoryTurnLog
+async def test_a_claim_publishes_the_streaming_row_then_the_monitors(
+    ready: Session, log: MemorySessionLog
 ) -> None:
     reply = _enqueue(ready, "!hold 30")
 
     async with _worker(log):
-        await _streaming_text(log, reply.id)
+        await _streaming_text(log, reply)
+        frames = await _frames(log, reply)
+
+    assert [f["event"] for f in frames[:2]] == ["message", "monitors"]
+    assert frames[0]["message"]["status"] == "streaming"
+
+
+async def test_a_provider_failure_settles_error_with_the_failure_on_row_and_frame(
+    ready: Session, log: MemorySessionLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_args: Any, **_kwargs: Any) -> Any:
+        msg = "provider boom"
+        raise RuntimeError(msg)
+        yield
+
+    monkeypatch.setattr(turn_job, "turn_events", broken)
+    reply = _enqueue(ready, "hello")
+
+    async with _worker(log):
+        row = await _settled(reply.id)
+
+    assert row.status == MessageStatus.ERROR
+    assert row.failure is not None
+    assert row.failure["kind"] == "provider"
+    last = (await _frames(log, reply))[-1]
+    assert last["event"] == "message"
+    assert last["message"]["failure"]["kind"] == "provider"
+
+
+async def test_cancel_stops_a_streaming_turn_and_keeps_its_parts(
+    ready: Session, log: MemorySessionLog
+) -> None:
+    reply = _enqueue(ready, "!hold 30")
+
+    async with _worker(log):
+        await _streaming_text(log, reply)
         with new_session() as db:
             jobs.request_cancel(db, "turn", reply.id)
             db.commit()
@@ -153,19 +195,19 @@ async def test_cancel_stops_a_streaming_turn_and_keeps_its_parts(
     assert row.status == MessageStatus.CANCELLED
     assert _text(row) == "he"
     assert _job_done(reply.id)
-    frames = await log.read_after(reply.id, 0)
-    assert [f.event for f in frames if f.event == "failure"] == []
-    assert frames[-1].event == "done"
-    assert json.loads(frames[-1].data) == {"event": "done", "outcome": "cancelled"}
+    last = (await _frames(log, reply))[-1]
+    assert last["event"] == "message"
+    assert last["message"]["status"] == "cancelled"
+    assert last["message"]["failure"] is None
 
 
 async def test_a_stopping_worker_lets_a_short_turn_finish_within_the_grace(
-    ready: Session, log: MemoryTurnLog
+    ready: Session, log: MemorySessionLog
 ) -> None:
     reply = _enqueue(ready, "!hold 1")
 
     async with _worker(log) as worker:
-        await _streaming_text(log, reply.id)
+        await _streaming_text(log, reply)
         worker.request_stop()
         row = await _settled(reply.id)
 
@@ -173,17 +215,17 @@ async def test_a_stopping_worker_lets_a_short_turn_finish_within_the_grace(
     assert _text(row) == "held"
     assert _job_done(reply.id)
     # The optional extras are skipped once the worker is draining.
-    assert "title" not in [e.event for e in await log.read_after(reply.id, 0)]
+    assert "session" not in await _events(log, reply)
 
 
 async def test_a_stopping_worker_interrupts_a_long_turn_after_the_grace(
-    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+    ready: Session, log: MemorySessionLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.3)
     reply = _enqueue(ready, "!hold 30")
 
     async with _worker(log) as worker:
-        await _streaming_text(log, reply.id)
+        await _streaming_text(log, reply)
         worker.request_stop()
         row = await _settled(reply.id)
 
@@ -193,7 +235,7 @@ async def test_a_stopping_worker_interrupts_a_long_turn_after_the_grace(
 
 
 async def test_a_drain_during_the_extras_ends_them_and_completes_the_turn(
-    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+    ready: Session, log: MemorySessionLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.5)
     titling = asyncio.Event()
@@ -213,13 +255,13 @@ async def test_a_drain_during_the_extras_ends_them_and_completes_the_turn(
     assert row.status == MessageStatus.COMPLETE
     assert _text(row) == "ok"
     assert _job_done(reply.id)
-    events = [e.event for e in await log.read_after(reply.id, 0)]
-    assert "title" not in events
-    assert events[-1] == "done"
+    frames = await _frames(log, reply)
+    assert "session" not in [f["event"] for f in frames]
+    assert frames[-1]["message"]["status"] == "complete"
 
 
 async def test_a_cancel_during_the_extras_keeps_the_turn_complete(
-    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+    ready: Session, log: MemorySessionLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     titling = asyncio.Event()
 
@@ -239,14 +281,14 @@ async def test_a_cancel_during_the_extras_keeps_the_turn_complete(
 
     assert row.status == MessageStatus.COMPLETE
     assert _text(row) == "ok"
-    events = await log.read_after(reply.id, 0)
-    assert "failure" not in [e.event for e in events]
-    assert json.loads(events[-1].data)["outcome"] == "complete"
+    last = (await _frames(log, reply))[-1]
+    assert last["message"]["status"] == "complete"
+    assert last["message"]["failure"] is None
 
 
 async def test_a_title_error_is_logged_and_the_turn_stays_complete(
     ready: Session,
-    log: MemoryTurnLog,
+    log: MemorySessionLog,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -266,8 +308,8 @@ async def test_a_title_error_is_logged_and_the_turn_stays_complete(
     )
 
 
-async def test_a_turn_past_its_timeout_ends_in_error_with_the_timeout_event(
-    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+async def test_a_turn_past_its_timeout_ends_in_error_with_the_timeout_failure(
+    ready: Session, log: MemorySessionLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings_module.settings, "agent_turn_timeout", 1)
     reply = _enqueue(ready, "!hold 30")
@@ -277,16 +319,16 @@ async def test_a_turn_past_its_timeout_ends_in_error_with_the_timeout_event(
 
     assert row.status == MessageStatus.ERROR
     assert _text(row) == "he"
-    frames = await log.read_after(reply.id, 0)
-    failures = [json.loads(f.data) for f in frames if f.event == "failure"]
-    assert [f["kind"] for f in failures] == ["timeout"]
-    assert [f.event for f in frames][-2:] == ["failure", "done"]
-    assert json.loads(frames[-1].data)["outcome"] == "error"
+    assert row.failure is not None
+    assert row.failure["kind"] == "timeout"
+    last = (await _frames(log, reply))[-1]
+    assert last["message"]["status"] == "error"
+    assert last["message"]["failure"]["kind"] == "timeout"
     assert _job_done(reply.id)
 
 
 async def test_a_disabled_user_is_refused_at_claim(
-    ready: Session, log: MemoryTurnLog
+    ready: Session, log: MemorySessionLog
 ) -> None:
     user = add_user(ready)
     reply = _enqueue(ready, "hi", user=user)
@@ -298,19 +340,19 @@ async def test_a_disabled_user_is_refused_at_claim(
 
     assert row.status == MessageStatus.ERROR
     assert _job_done(reply.id)
-    entries = await log.read_after(reply.id, 0)
-    assert [e.event for e in entries] == ["failure", "done"]
-    assert json.loads(entries[0].data) == {
-        "event": "failure",
+    assert row.failure == {
         "kind": "refused",
         "message": "Your account is disabled",
         "status": None,
     }
-    assert json.loads(entries[1].data) == {"event": "done", "outcome": "error"}
+    frames = await _frames(log, reply)
+    assert [f["event"] for f in frames] == ["message", "monitors"]
+    assert frames[0]["message"]["status"] == "error"
+    assert frames[0]["message"]["failure"]["kind"] == "refused"
 
 
 async def test_a_reclaimed_streaming_row_is_interrupted_without_rerunning(
-    ready: Session, log: MemoryTurnLog
+    ready: Session, log: MemorySessionLog
 ) -> None:
     reply = _enqueue(ready, "hi")
     with new_session() as db:
@@ -326,16 +368,16 @@ async def test_a_reclaimed_streaming_row_is_interrupted_without_rerunning(
     assert row.status == MessageStatus.INTERRUPTED
     assert _text(row) == "partial"
     assert _job_done(reply.id)
-    assert await log.read_after(reply.id, 0) == []
+    assert await session_frames(log, reply.session_id) == []
 
 
 async def test_a_turn_whose_row_was_settled_elsewhere_stops_without_a_final_write(
-    ready: Session, log: MemoryTurnLog
+    ready: Session, log: MemorySessionLog
 ) -> None:
     reply = _enqueue(ready, "!hold 1")
 
     async with _worker(log) as worker:
-        await _streaming_text(log, reply.id)
+        await _streaming_text(log, reply)
         with new_session() as db:
             assert settle_message(db, reply.id, MessageStatus.CANCELLED)
             db.commit()
@@ -348,11 +390,16 @@ async def test_a_turn_whose_row_was_settled_elsewhere_stops_without_a_final_writ
 
     row = _row(reply.id)
     assert row.status == MessageStatus.CANCELLED
-    assert "done" not in [e.event for e in await log.read_after(reply.id, 0)]
+    settled = [
+        f["message"]["status"]
+        for f in await _frames(log, reply)
+        if f["event"] == "message"
+    ]
+    assert settled == ["streaming"]
 
 
 async def test_a_completed_first_turn_titles_its_session(
-    ready: Session, log: MemoryTurnLog
+    ready: Session, log: MemorySessionLog
 ) -> None:
     reply = _enqueue(ready, "What is the peak load?")
 
@@ -363,26 +410,26 @@ async def test_a_completed_first_turn_titles_its_session(
         session = db.get(AgentSession, _row(reply.id).session_id)
         assert session is not None
         assert session.name == "ok"
-    assert "title" in [e.event for e in await log.read_after(reply.id, 0)]
+    assert "session" in await _events(log, reply)
 
 
 async def test_a_cancelled_turn_proposes_no_title(
-    ready: Session, log: MemoryTurnLog
+    ready: Session, log: MemorySessionLog
 ) -> None:
     reply = _enqueue(ready, "!hold 30")
 
     async with _worker(log):
-        await _streaming_text(log, reply.id)
+        await _streaming_text(log, reply)
         with new_session() as db:
             jobs.request_cancel(db, "turn", reply.id)
             db.commit()
         await _settled(reply.id)
 
-    assert "title" not in [e.event for e in await log.read_after(reply.id, 0)]
+    assert "session" not in await _events(log, reply)
 
 
 async def test_a_drain_past_the_grace_interrupts_the_turn_and_propagates(
-    ready: Session, log: MemoryTurnLog
+    ready: Session, log: MemorySessionLog
 ) -> None:
     reply = _enqueue(ready, "!hold 30")
     signals = JobSignals(cancel=asyncio.Event(), stop=asyncio.Event())
@@ -394,7 +441,7 @@ async def test_a_drain_past_the_grace_interrupts_the_turn_and_propagates(
             exec=None,
         )
     )
-    await _streaming_text(log, reply.id)
+    await _streaming_text(log, reply)
 
     signals.stop.set()
     await asyncio.sleep(0.2)

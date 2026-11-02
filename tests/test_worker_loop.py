@@ -30,6 +30,7 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import JobSignals, Worker
 from tests.helpers.waiting import async_wait_for
@@ -103,6 +104,7 @@ def _worker(
         caps=caps or {"run": 2, "task": 2},
         tick_interval=tick_interval,
         reconcile=False,
+        log=MemorySessionLog(),
         runners=runners,
         spawner=spawner,
         claim_interval=claim_interval,
@@ -269,6 +271,7 @@ async def test_a_raising_nudge_ends_the_loop_and_still_stops_the_children(
         caps={"run": 1},
         tick_interval=1000.0,
         reconcile=False,
+        log=MemorySessionLog(),
         spawner=spawner,
         nudge=_BrokenNudge(),
     )
@@ -721,8 +724,8 @@ async def test_the_tick_runs_at_its_own_interval(
 ) -> None:
     ticks: list[float] = []
 
-    async def fake_tick(health, track, *, reconcile) -> None:
-        del health, track, reconcile
+    async def fake_tick(health, track, *, log, reconcile) -> None:
+        del health, track, log, reconcile
         ticks.append(asyncio.get_running_loop().time())
 
     monkeypatch.setattr(loop, "tick_once", fake_tick)

@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from pypsa_app.backend.schemas.agent import AgentMessageResponse, AgentSessionResponse
+from starlette.concurrency import run_in_threadpool
+
+from pypsa_app.backend.schemas.agent import (
+    AgentMessageResponse,
+    AgentSessionSummary,
+    AgentSessionView,
+)
+from pypsa_app.backend.schemas.session_events import MessageFrame, SessionFrame
 from pypsa_app.backend.services.agent.feedback import ratings_for_session
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import live_message_ids
@@ -15,28 +22,42 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import AgentSession, User
+    from pypsa_app.backend.models import AgentMessage, AgentSession, User
+    from pypsa_app.backend.services.agent.session_log import SessionLog
 
 
-def session_responses(
-    db: Session, sessions: Sequence[AgentSession]
-) -> list[AgentSessionResponse]:
-    """Each session's full response, batched with one query per relation."""
-    session_ids = [s.id for s in sessions]
-    monitors_by_session = active_monitors(db, session_ids)
-    live_ids = live_message_ids(db, session_ids)
-    responses = []
-    for session in sessions:
-        response = AgentSessionResponse.model_validate(session)
-        response.monitors = monitors_by_session.get(session.id, [])
-        response.live_message_id = live_ids.get(session.id)
-        responses.append(response)
-    return responses
+def session_summaries(sessions: Sequence[AgentSession]) -> list[AgentSessionSummary]:
+    """The sessions as a listing shows them."""
+    return [AgentSessionSummary.model_validate(s) for s in sessions]
 
 
-def session_response(db: Session, session: AgentSession) -> AgentSessionResponse:
-    """One session's full response."""
-    return session_responses(db, [session])[0]
+def _view_fields(db: Session, user: User, session: AgentSession) -> dict[str, Any]:
+    db.refresh(session)
+    return {
+        "id": session.id,
+        "project_id": session.project_id,
+        "name": session.name,
+        "model": session.model,
+        "skills": session.skills,
+        "invoked_skills": session.invoked_skills,
+        "report_id": session.report_id,
+        "created_at": session.created_at,
+        "updated_at": session.updated_at,
+        "monitors": active_monitors(db, [session.id]).get(session.id, []),
+        "messages": message_responses(db, user, session),
+        "live_message_id": live_message_ids(db, [session.id]).get(session.id),
+    }
+
+
+async def session_view(
+    log: SessionLog, db: Session, user: User, session: AgentSession
+) -> AgentSessionView:
+    """One session in full. The log head is read before the rows, and the session
+    row is refreshed with them, so every frame at or below ``seq`` is already in
+    the view; later ones may repeat, idempotently."""
+    seq = await log.head(session.id)
+    fields = await run_in_threadpool(_view_fields, db, user, session)
+    return AgentSessionView(**fields, seq=seq)
 
 
 def message_responses(
@@ -53,3 +74,17 @@ def message_responses(
             response.version_index, response.version_count = versions[message.id]
         responses.append(response)
     return responses
+
+
+def message_frame(row: AgentMessage) -> MessageFrame:
+    """The row as a ``message`` frame: unrated, with its version fields."""
+    response = AgentMessageResponse.model_validate(row)
+    versions = version_fields(row.session)
+    if row.id in versions:
+        response.version_index, response.version_count = versions[row.id]
+    return MessageFrame(message=response)
+
+
+def session_frame(session: AgentSession) -> SessionFrame:
+    """The session's own fields as a ``session`` frame."""
+    return SessionFrame.model_validate(session, from_attributes=True)

@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pypsa_app.backend.schemas.exec import ExecProject
 from pypsa_app.backend.schemas.study import Stage
 
+type Outcome = Literal["complete", "error", "cancelled", "interrupted"]
+
 
 class ModelConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")

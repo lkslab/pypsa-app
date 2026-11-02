@@ -33,7 +33,7 @@ from pypsa_app.backend.models import (
     ReportRunStatus,
 )
 from pypsa_app.backend.schemas.exec import ExecProject, ProjectNetworkInfo
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.projects.delete import delete_project
 from pypsa_app.backend.services.reports import cells, runs
 from pypsa_app.backend.services.reports import document as report_service
@@ -115,7 +115,7 @@ async def worker(app: FastAPI) -> AsyncIterator[None]:
     """A worker serving `cell_run` jobs over the process runtime."""
     async with serving_worker(
         kinds=frozenset({"cell_run"}),
-        log=MemoryTurnLog(),
+        log=MemorySessionLog(),
         exec=ProcessRuntime().surface(),
     ):
         yield

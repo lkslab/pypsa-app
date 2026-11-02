@@ -13,13 +13,14 @@ let http: FetchStub
 const SESSIONS_PATH = "/api/v1/agent/sessions/"
 const PROJECT = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 
-const session: components["schemas"]["AgentSessionResponse"] = {
+const session: components["schemas"]["AgentSessionView"] = {
   id: "s1",
   name: "New session",
   model: null,
   project_id: PROJECT,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
+  seq: "0",
 }
 
 const lastCreate = () =>

@@ -201,10 +201,13 @@ class AgentMessage(Base):
     )
     # Stamped on leaving "streaming", null for a row created complete.
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
-    # The seq of the last event folded into `parts`, the turn log holds the rest.
-    parts_seq: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", nullable=False
+    # The session log id of the last live frame folded into `parts`, the log
+    # holds the rest. "0-0" sorts before every id the log assigns.
+    parts_seq: Mapped[str] = mapped_column(
+        String(32), default="0-0", server_default="0-0", nullable=False
     )
+    # A `MessageFailure` dump, set at settle on a reply that failed.
+    failure: Mapped[Any | None] = mapped_column(JSON, default=None)
 
 
 class AgentRun(Base):

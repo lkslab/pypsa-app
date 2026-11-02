@@ -5,7 +5,7 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -13,7 +13,7 @@ from pypsa_app.backend.api.deps import (
     Authorized,
     get_active_user,
     get_db,
-    get_turn_log,
+    get_session_log,
     require_editable_session,
     resolve_body_project,
 )
@@ -25,11 +25,17 @@ from pypsa_app.backend.schemas.agent import (
     AgentMessageCreate,
     AgentMessageResponse,
     AgentSessionCreate,
-    AgentSessionResponse,
+    AgentSessionSummary,
     AgentSessionUpdate,
+    AgentSessionView,
     TurnStartedResponse,
 )
-from pypsa_app.backend.schemas.turn_events import WireEvent
+from pypsa_app.backend.schemas.session_events import WireFrame
+from pypsa_app.backend.services.agent.announce import (
+    announce_messages,
+    announce_session,
+    announce_turn_opened,
+)
 from pypsa_app.backend.services.agent.session import (
     create_session as create_session_row,
 )
@@ -43,18 +49,20 @@ from pypsa_app.backend.services.agent.session import (
 from pypsa_app.backend.services.agent.session import (
     update_session as update_session_row,
 )
+from pypsa_app.backend.services.agent.session_log import SessionLog
+from pypsa_app.backend.services.agent.session_stream import (
+    message_sse,
+    open_session_stream,
+)
 from pypsa_app.backend.services.agent.session_view import (
     message_responses,
-    session_response,
-    session_responses,
+    session_summaries,
+    session_view,
 )
-from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.agent.turn_open import (
     start_interactive_turn,
     start_regenerate_turn,
 )
-from pypsa_app.backend.services.agent.turn_sink import announce_cancelled
-from pypsa_app.backend.services.agent.turn_stream import turn_sse
 from pypsa_app.backend.services.agent.versions import (
     set_active_version,
 )
@@ -69,27 +77,29 @@ def list_sessions(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
     filter_q: Annotated[str | None, Query(description="JSON filter AST")] = None,
-) -> list[AgentSessionResponse]:
-    return session_responses(db, list_own_sessions(db, user, filter_q))
+) -> list[AgentSessionSummary]:
+    return session_summaries(list_own_sessions(db, user, filter_q))
 
 
 @router.get("/sessions/{session_id}")
-def get_session(
+async def get_session(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> AgentSessionResponse:
-    session = get_own_session(db, user, session_id)
-    return session_response(db, session)
+    log: Annotated[SessionLog, Depends(get_session_log)],
+) -> AgentSessionView:
+    session = await run_in_threadpool(get_own_session, db, user, session_id)
+    return await session_view(log, db, user, session)
 
 
 @router.post("/sessions/", status_code=201)
-def create_session(
+async def create_session(
     body: AgentSessionCreate,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> AgentSessionResponse:
+    log: Annotated[SessionLog, Depends(get_session_log)],
+) -> AgentSessionView:
     """Create a session in ``body.project_id``, which requires EDITOR there.
 
     A viewer of it gets 403, a stranger's project id gets 404, both before
@@ -100,21 +110,25 @@ def create_session(
     to the new session. A report from another project or an unknown id both
     get the same 404.
     """
-    access = resolve_body_project(db, user, body.project_id, request=request)
-    session = create_session_row(db, access, body)
-    return session_response(db, session)
+    access = await run_in_threadpool(
+        resolve_body_project, db, user, body.project_id, request=request
+    )
+    session = await run_in_threadpool(create_session_row, db, access, body)
+    return await session_view(log, db, user, session)
 
 
 @router.patch("/sessions/{session_id}")
-def update_session(
+async def update_session(
     session_id: uuid.UUID,
     body: AgentSessionUpdate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> AgentSessionResponse:
-    session = get_own_session(db, user, session_id)
-    session = update_session_row(db, session, body)
-    return session_response(db, session)
+    log: Annotated[SessionLog, Depends(get_session_log)],
+) -> AgentSessionView:
+    session = await run_in_threadpool(get_own_session, db, user, session_id)
+    session = await run_in_threadpool(update_session_row, db, session, body)
+    await announce_session(log, session_id)
+    return await session_view(log, db, user, session)
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
@@ -141,73 +155,99 @@ def list_messages(
 
 
 @router.post("/sessions/{session_id}/messages")
-def post_message(
+async def post_message(
     body: AgentMessageCreate,
     db: Annotated[Session, Depends(get_db)],
     auth: Annotated[Authorized[AgentSession], Depends(require_editable_session)],
+    log: Annotated[SessionLog, Depends(get_session_log)],
 ) -> TurnStartedResponse:
     """Queue a turn for the message, the worker runs it.
 
     Demands EDITOR on the session's project, so a demoted owner gets 403."""
-    return start_interactive_turn(
-        db, auth.access, auth.model, body.content, skill=body.skill
+    started = await run_in_threadpool(
+        start_interactive_turn,
+        db,
+        auth.access,
+        auth.model,
+        body.content,
+        skill=body.skill,
     )
+    await announce_turn_opened(
+        log, started.message_id, skill_loaded=body.skill is not None
+    )
+    return started
 
 
 @router.post("/sessions/{session_id}/messages/{message_id}/regenerate")
-def regenerate_message(
+async def regenerate_message(
     session_id: uuid.UUID,  # noqa: ARG001 path param the session dependency resolves
     message_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     auth: Annotated[Authorized[AgentSession], Depends(require_editable_session)],
+    log: Annotated[SessionLog, Depends(get_session_log)],
 ) -> TurnStartedResponse:
     """Answer the session's last prompt again as a new version of its last
     reply, queued like `post_message`."""
-    return start_regenerate_turn(db, auth.access, auth.model, message_id)
+    started = await run_in_threadpool(
+        start_regenerate_turn, db, auth.access, auth.model, message_id
+    )
+    await announce_messages(log, [message_id, started.message_id])
+    return started
 
 
 @router.put(
     "/sessions/{session_id}/messages/{message_id}/active-version", status_code=204
 )
-def put_active_version(
+async def put_active_version(
     session_id: uuid.UUID,  # noqa: ARG001 path param the session dependency resolves
     message_id: uuid.UUID,
     body: ActiveVersionRequest,
     db: Annotated[Session, Depends(get_db)],
     auth: Annotated[Authorized[AgentSession], Depends(require_editable_session)],
+    log: Annotated[SessionLog, Depends(get_session_log)],
 ) -> Response:
     """Switch the last reply to its ``body.index``-th completed version."""
-    set_active_version(db, auth.access, auth.model, message_id, body.index)
+    flipped = await run_in_threadpool(
+        set_active_version, db, auth.access, auth.model, message_id, body.index
+    )
+    await announce_messages(log, flipped)
     return Response(status_code=204)
 
 
-def _last_event_id(raw: str | None) -> int | None:
-    try:
-        return int(raw) if raw is not None else None
-    except ValueError:
-        return None
+@router.get(
+    "/sessions/{session_id}/stream",
+    response_class=EventStreamResponse,
+    responses={200: {"model": WireFrame}},
+)
+async def stream_session(
+    session_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+    log: Annotated[SessionLog, Depends(get_session_log)],
+) -> EventStreamResponse:
+    """SSE for the whole session, every frame after the log head at connect.
+
+    Open this stream before reading the view, then drop frames up to its ``seq``.
+    """
+    await run_in_threadpool(get_own_session, db, user, session_id)
+    return EventStreamResponse(await open_session_stream(log, session_id))
 
 
 @router.get(
     "/sessions/{session_id}/events",
     response_class=EventStreamResponse,
-    responses={200: {"model": WireEvent}},
+    responses={200: {"model": WireFrame}},
 )
 def stream_events(
     session_id: uuid.UUID,
     message: Annotated[uuid.UUID, Query()],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-    log: Annotated[TurnLog, Depends(get_turn_log)],
-    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+    log: Annotated[SessionLog, Depends(get_session_log)],
 ) -> EventStreamResponse:
-    """SSE for one turn, served from the turn log by any replica.
-
-    A fresh join opens with a snapshot of the parts folded so far, then the
-    tail. A reconnect sends ``Last-Event-ID`` and gets only later events.
-    """
+    """SSE for one message: its frames from the log start, to its settled one."""
     get_session_message(db, get_own_session(db, user, session_id), message)
-    return EventStreamResponse(turn_sse(log, message, _last_event_id(last_event_id)))
+    return EventStreamResponse(message_sse(log, session_id, message))
 
 
 @router.post("/sessions/{session_id}/cancel")
@@ -215,7 +255,7 @@ async def cancel(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-    log: Annotated[TurnLog, Depends(get_turn_log)],
+    log: Annotated[SessionLog, Depends(get_session_log)],
 ) -> AgentCancelResponse:
     """Flag the session's open turn, its worker stops it within seconds."""
 
@@ -223,5 +263,5 @@ async def cancel(
         return request_cancel(db, get_own_session(db, user, session_id))
 
     response, settled = await run_in_threadpool(flag)
-    await announce_cancelled(log, settled)
+    await announce_messages(log, settled)
     return response

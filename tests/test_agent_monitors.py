@@ -1,12 +1,13 @@
 """The monitor state machine and its outcome prose.
 
-``evaluate_monitors`` (``services/agent/monitors.py``) owns arming, firing, expiring,
+``evaluate_armed`` (``services/agent/monitors.py``) owns arming, firing, expiring,
 clearing, the early wake and enqueueing each session's ``delivery`` job. The delivery
 body and the inline fold are in ``test_monitor_delivery.py``.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -45,6 +46,9 @@ from pypsa_app.backend.services.agent import outcomes as outcomes_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent import session as session_module
 from pypsa_app.backend.services.agent.monitors import clear_monitor
+from pypsa_app.backend.services.agent.session_log import (
+    MemorySessionLog,
+)
 from pypsa_app.backend.services.networks import scan as scan_module
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.record import apply_events
@@ -54,7 +58,12 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandler,
     LogHandlerSettings,
 )
-from tests.helpers.agent import capture_opened_turns, open_interactive
+from tests.helpers.agent import (
+    capture_opened_turns,
+    evaluate_monitors,
+    open_interactive,
+    session_frames,
+)
 from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.agent_monitors import (
     add_run,
@@ -221,7 +230,7 @@ async def test_evaluate_monitors_run_fires_on_terminal_status(
         message="watching",
     )
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
@@ -246,7 +255,7 @@ async def test_evaluate_monitors_run_clears_on_cancelled(
         message="watching",
     )
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.CLEARED
@@ -268,7 +277,7 @@ async def test_evaluate_monitors_run_clears_on_deleted_run(
         message="watching",
     )
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.CLEARED
@@ -291,7 +300,7 @@ async def test_evaluate_monitors_run_without_deadline_never_expires(
         message="watching",
     )
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
@@ -334,7 +343,7 @@ async def test_evaluate_monitors_clone_fires_ready_with_the_sha(
 ) -> None:
     monitor = _clone_monitor(db, state="ready", sha="abc1234", monkeypatch=monkeypatch)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
@@ -348,7 +357,7 @@ async def test_evaluate_monitors_clone_fires_failed_with_the_error(
         db, state="failed", error="clone blew up", monkeypatch=monkeypatch
     )
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
@@ -360,7 +369,7 @@ async def test_evaluate_monitors_clone_clears_on_a_missing_project(
 ) -> None:
     monitor = _clone_monitor(db, state=None, monkeypatch=monkeypatch)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.CLEARED
@@ -372,7 +381,7 @@ async def test_evaluate_monitors_clone_clears_on_absent(
 ) -> None:
     monitor = _clone_monitor(db, state="absent", monkeypatch=monkeypatch)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.CLEARED
@@ -384,7 +393,7 @@ async def test_evaluate_monitors_clone_stays_armed_while_cloning(
 ) -> None:
     monitor = _clone_monitor(db, state="cloning", monkeypatch=monkeypatch)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
@@ -397,7 +406,7 @@ async def test_evaluate_monitors_clone_past_deadline_expires(
     monitor.deadline = monitors_module.utcnow() - timedelta(seconds=1)
     db.commit()
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.EXPIRED
@@ -980,20 +989,20 @@ async def test_a_bundle_run_without_a_verdict_row_stays_armed_until_it_exists(
     )
     monitor = arm_run(db, session, run)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
     assert jobs_module.open_job(db, "delivery", session.id) is None
 
     row = add_study_run(db, session, run)
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
 
     row.verdict = "pass"
     db.commit()
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
@@ -1007,7 +1016,7 @@ async def test_a_plain_run_fires_on_status_alone(app: FastAPI, db: Session) -> N
     run = add_run(db, project=project, status=RunStatus.COMPLETED)
     monitor = arm_run(db, session, run)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
@@ -1029,7 +1038,7 @@ async def test_a_bundle_run_awaiting_its_verdict_does_not_expire_at_the_deadline
     monitor.deadline = utcnow() - timedelta(seconds=1)
     db.commit()
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
@@ -1053,12 +1062,12 @@ async def test_first_failed_job_stamps_early_fired_at_on_the_one_row(
     run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
     monitor = arm_run(db, session, run)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     db.refresh(monitor)
     assert monitor.early_fired_at is None
 
     fail_job(db, run)
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
@@ -1076,12 +1085,12 @@ async def test_a_second_tick_stamps_nothing_more(app: FastAPI, db: Session) -> N
     run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
     monitor = arm_run(db, session, run)
     fail_job(db, run)
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
     db.refresh(monitor)
     first = monitor.early_fired_at
 
     fail_job(db, run, job_id=3)
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.early_fired_at == first
@@ -1098,12 +1107,12 @@ async def test_the_terminal_status_fires_the_row_after_the_early_wake(
     run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
     monitor = arm_run(db, session, run)
     fail_job(db, run)
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     run.status = RunStatus.FAILED
     run.exit_code = 1
     db.commit()
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
@@ -1122,7 +1131,7 @@ async def test_a_terminal_in_the_same_tick_fires_the_row_with_no_early_stamp(
     monitor = arm_run(db, session, run)
     fail_job(db, run)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
@@ -1145,7 +1154,7 @@ async def test_arm_by_subject_row_gets_the_early_wake(
     )
     fail_job(db, run)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     db.refresh(monitor)
     assert monitor.early_fired_at is not None
@@ -1166,8 +1175,8 @@ async def test_evaluate_enqueues_one_delivery_per_session_with_a_pending_wake(
         arm_run(db, session, add_run(db, project=project, status=RunStatus.COMPLETED))
     arm_run(db, quiet, add_run(db, project=project, status=RunStatus.RUNNING))
 
-    await monitors_module.evaluate_monitors()
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
+    await evaluate_monitors(MemorySessionLog())
 
     queued = db.scalars(select(Job).where(Job.kind == "delivery")).all()
     assert sorted(job.ref_id for job in queued) == sorted([waking.id, other.id])
@@ -1187,7 +1196,7 @@ async def test_evaluate_enqueues_nothing_for_a_session_with_an_open_delivery(
     jobs_module.enqueue(db, "delivery", session.id, group_key=f"session:{session.id}")
     db.commit()
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     assert db.scalar(select(func.count()).select_from(Job)) == 1
 
@@ -1200,7 +1209,7 @@ async def test_an_early_wake_enqueues_a_delivery(app: FastAPI, db: Session) -> N
     arm_run(db, session, run)
     fail_job(db, run)
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     assert jobs_module.open_job(db, "delivery", session.id) is not None
 
@@ -1214,7 +1223,7 @@ async def test_a_cleared_row_alone_enqueues_no_delivery(
     session = add_session(db, user, project)
     arm_run(db, session, add_run(db, project=project, status=RunStatus.CANCELLED))
 
-    await monitors_module.evaluate_monitors()
+    await evaluate_monitors(MemorySessionLog())
 
     assert db.scalar(select(func.count()).select_from(Job)) == 0
 
@@ -1400,3 +1409,100 @@ def test_clone_failure_keys_off_the_failed_state() -> None:
         {"state": "succeeded", "result": {"status": "error", "error": "n"}}
     ) == (False, None)
     assert outcomes_module.clone_failure({"state": "FAILURE"}) == (False, None)
+
+
+# --- evaluate_monitors: the log ----------------------------------------------
+
+
+async def _events(log: MemorySessionLog, session_id: uuid.UUID) -> list[str]:
+    return [f.event for f in await session_frames(log, session_id)]
+
+
+async def test_a_fired_run_publishes_one_monitors_frame_with_the_pending_row(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    arm_run(db, session, run)
+    log = MemorySessionLog()
+
+    await evaluate_monitors(log)
+
+    frames = await session_frames(log, session.id)
+    assert [f.event for f in frames] == ["monitors"]
+    listed = json.loads(frames[0].data)["monitors"]
+    assert [m["state"] for m in listed] == ["fired"]
+
+
+async def test_a_clear_and_an_expiry_publish(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    cleared = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.CANCELLED)
+    arm_run(db, cleared, run)
+    expired = add_session(db, user, project)
+    monitor = _clone_monitor(db, state="cloning", monkeypatch=monkeypatch)
+    monitor.session_id = expired.id
+    monitor.deadline = monitors_module.utcnow() - timedelta(seconds=1)
+    db.commit()
+    log = MemorySessionLog()
+
+    await evaluate_monitors(log)
+
+    assert await _events(log, cleared.id) == ["monitors"]
+    assert await _events(log, expired.id) == ["monitors"]
+
+
+async def test_a_pass_without_a_transition_publishes_nothing(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    arm_run(db, session, run)
+    log = MemorySessionLog()
+
+    await evaluate_monitors(log)
+
+    assert await _events(log, session.id) == []
+
+
+async def test_an_early_wake_stamp_alone_publishes_nothing(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    monitor = arm_run(db, session, run)
+    fail_job(db, run)
+    log = MemorySessionLog()
+
+    await evaluate_monitors(log)
+
+    db.refresh(monitor)
+    assert monitor.early_fired_at is not None
+    assert await _events(log, session.id) == []
+
+
+async def test_two_sessions_changing_in_one_pass_each_get_a_frame(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    first = add_session(db, user, project)
+    second = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    arm_run(db, first, run)
+    arm_run(db, second, run)
+    log = MemorySessionLog()
+
+    await evaluate_monitors(log)
+
+    assert await _events(log, first.id) == ["monitors"]
+    assert await _events(log, second.id) == ["monitors"]

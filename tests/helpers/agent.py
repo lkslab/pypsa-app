@@ -35,6 +35,11 @@ from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import ModelConfig, MonitorContext, ProjectDirInfo
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.resume import monitor_context
+from pypsa_app.backend.services.agent.session_log import (
+    ZERO_ID,
+    LogFrame,
+    SessionLog,
+)
 from pypsa_app.backend.services.agent.turn_input import (
     TurnInput,
     build_turn_input,
@@ -43,10 +48,11 @@ from pypsa_app.backend.services.agent.turn_open import (
     open_interactive_turn,
     open_regenerate_turn,
 )
-from pypsa_app.backend.services.agent.turn_sink import NewPart
+from pypsa_app.backend.services.agent.turn_sink import NewPart, TurnSignal
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.networks.scan import ready_networks
 from pypsa_app.backend.workdir.paths import create_session_dir
+from pypsa_app.worker.tick import _evaluate_phase
 from runner.calls.executor import Executor, LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.runtime import CallSurface
@@ -58,7 +64,6 @@ if TYPE_CHECKING:
     import pytest
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.agent.events import TurnEvent
     from pypsa_app.backend.models import User
     from runner.envstore import EnvSurface
 
@@ -99,7 +104,7 @@ async def collect_events(
     *,
     executor: Executor | None = None,
     envs: EnvSurface | None = None,
-) -> list[TurnEvent]:
+) -> list[TurnSignal]:
     """Every wire event and signal the turn yields, run over a local executor."""
     deps = turn_deps(
         turn,
@@ -108,6 +113,11 @@ async def collect_events(
         ),
     )
     return [event async for event in turn_events(turn, deps)]
+
+
+async def session_frames(log: SessionLog, session_id: uuid.UUID) -> list[LogFrame]:
+    """Every frame the session's log holds, in log order."""
+    return await log.read_after(session_id, ZERO_ID)
 
 
 def of[T](events: Sequence[object], kind: type[T]) -> list[T]:
@@ -500,3 +510,11 @@ class FakeEnvs:
         if self.error is not None:
             raise self.error
         return EnvRef(hash="abc", manifest_path=MANIFEST)
+
+
+async def evaluate_monitors(log: SessionLog) -> None:
+    """One tick's evaluate phase (monitor transitions, then the session announces);
+    a failure raises instead of being folded into the tick's health."""
+    exc = await _evaluate_phase(log)
+    if exc is not None:
+        raise exc

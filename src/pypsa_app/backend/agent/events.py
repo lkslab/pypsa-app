@@ -26,15 +26,13 @@ from pydantic_ai.usage import RunUsage
 from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.effects import Effects
 from pypsa_app.backend.schemas.agent import ToolCallPart
-from pypsa_app.backend.schemas.turn_events import (
-    TextDeltaEvent,
-    ToolResultEvent,
-    UsageEvent,
-    WireEvent,
+from pypsa_app.backend.services.agent.turn_sink import (
+    NewPart,
+    TextDelta,
+    ToolResult,
+    TurnSignal,
+    Usage,
 )
-from pypsa_app.backend.services.agent.turn_sink import NewPart, TurnSignal
-
-type TurnEvent = WireEvent | TurnSignal
 
 TREE_REQUEST_BUDGET = 80
 MAX_CONCURRENT_DELEGATIONS = 4
@@ -93,11 +91,11 @@ def tool_call_part(part: ModelToolCallPart, tag: Tag | None = None) -> ToolCallP
 
 def tool_result(
     part: ToolReturnPart | RetryPromptPart, effects: Effects | None
-) -> ToolResultEvent:
-    return ToolResultEvent(
-        id=part.tool_call_id,
-        summary=summarize(part.content),
-        touched=list(effects.touches) if effects else [],
+) -> ToolResult:
+    return ToolResult(
+        part.tool_call_id,
+        summarize(part.content),
+        list(effects.touches) if effects else [],
     )
 
 
@@ -118,13 +116,13 @@ def ref_part(effects: Effects | None, content: object) -> NewPart | None:
     return NewPart(model.model_validate({"type": kind, **fields}))
 
 
-def usage_event(usage: RunUsage) -> UsageEvent:
-    """The `usage` event yielded once a run ends."""
-    return UsageEvent(
-        input_tokens=usage.input_tokens,
-        output_tokens=usage.output_tokens,
-        cache_read_tokens=usage.cache_read_tokens,
-        cache_write_tokens=usage.cache_write_tokens,
+def usage_event(usage: RunUsage) -> Usage:
+    """The `Usage` signal yielded once a run ends."""
+    return Usage(
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.cache_read_tokens,
+        usage.cache_write_tokens,
     )
 
 
@@ -133,7 +131,7 @@ async def stream_nodes(
     *,
     budget: TreeBudget,
     tag: Tag | None = None,
-) -> AsyncIterator[TurnEvent]:
+) -> AsyncIterator[TurnSignal]:
     """Yield one agent run's text and tool events, tagging tool calls under `tag`."""
     async for node in run:
         if Agent.is_model_request_node(node):
@@ -147,11 +145,11 @@ async def stream_nodes(
                         and isinstance(event.part, TextPart)
                         and event.part.content
                     ):
-                        yield TextDeltaEvent(delta=event.part.content)
+                        yield TextDelta(event.part.content)
                     elif isinstance(event, PartDeltaEvent) and isinstance(
                         event.delta, TextPartDelta
                     ):
-                        yield TextDeltaEvent(delta=event.delta.content_delta)
+                        yield TextDelta(event.delta.content_delta)
         elif Agent.is_call_tools_node(node):
             async with node.stream(run.ctx) as stream:
                 async for event in stream:

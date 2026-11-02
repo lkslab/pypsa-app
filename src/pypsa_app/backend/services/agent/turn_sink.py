@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, assert_never
 
 from sqlalchemy import select
@@ -26,27 +26,26 @@ from pypsa_app.backend.schemas.agent import (
     ChangedFileEntry,
     ChartPart,
     CompactionPart,
+    MessageFailure,
     MessagePart,
     ReportRefPart,
     TextPart,
     ToolCallPart,
 )
-from pypsa_app.backend.schemas.turn_events import (
-    DoneEvent,
-    FailureEvent,
-    Outcome,
-    PartEvent,
-    SnapshotEvent,
-    TextDeltaEvent,
-    TitleEvent,
-    ToolResultEvent,
-    UsageEvent,
-    WireEvent,
+from pypsa_app.backend.schemas.session_events import (
+    PartFrame,
+    ProjectFrame,
+    Resource,
+    TextDeltaFrame,
+    ToolResultFrame,
+    WireFrame,
 )
+from pypsa_app.backend.services.agent.monitors import monitors_frame
+from pypsa_app.backend.services.agent.session_log import SessionLog, publish
+from pypsa_app.backend.services.agent.session_view import message_frame, session_frame
 from pypsa_app.backend.services.agent.skills import record_loads
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.titles import apply_title
-from pypsa_app.backend.services.agent.turn_log import LogEntry, TurnLog
 from pypsa_app.backend.workdir.git import (
     anchor_ref,
     commit_tree_of,
@@ -62,6 +61,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.schemas.turn import Outcome
+
 logger = logging.getLogger(__name__)
 
 FINALS: dict[Outcome, MessageStatus] = {
@@ -70,6 +71,44 @@ FINALS: dict[Outcome, MessageStatus] = {
     "cancelled": MessageStatus.CANCELLED,
     "interrupted": MessageStatus.INTERRUPTED,
 }
+
+
+@dataclass(frozen=True)
+class TextDelta:
+    """A piece of the reply's text, extending the tail text part."""
+
+    delta: str
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """A tool's outcome, patching its call part's summary."""
+
+    id: str
+    summary: str
+    touched: list[Resource]
+
+
+@dataclass(frozen=True)
+class Usage:
+    """The turn's token counts so far, written to the row."""
+
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+
+
+@dataclass(frozen=True)
+class Failed:
+    """Why the turn failed, written to the row at settle. The last one wins."""
+
+    failure: MessageFailure
+
+
+@dataclass(frozen=True)
+class MonitorsChanged:
+    """A monitor armed by the turn: the list is published after the next commit."""
 
 
 @dataclass(frozen=True)
@@ -120,7 +159,20 @@ class NewPart:
     part: MessagePart
 
 
-type TurnSignal = History | DelegationEnd | TitleProposed | Compacted | NewPart
+type TurnSignal = (
+    TextDelta
+    | ToolResult
+    | Usage
+    | Failed
+    | MonitorsChanged
+    | History
+    | DelegationEnd
+    | TitleProposed
+    | Compacted
+    | NewPart
+)
+
+type _LiveFrame = TextDeltaFrame | PartFrame | ToolResultFrame
 
 
 def place(parts: Sequence[MessagePart], part: MessagePart) -> int:
@@ -231,8 +283,12 @@ def finalize_row(
     row: AgentMessage,
     status: MessageStatus,
     parts: list[MessagePart],
-) -> tuple[bool, ChangeCardPart | None]:
-    """Settle the locked row with ``parts`` plus the snapshot's change card."""
+    failure: MessageFailure | None,
+) -> bool:
+    """Settle the locked row with ``parts`` plus the snapshot's change card.
+
+    True when this call won the row.
+    """
     card: ChangeCardPart | None = None
     try:
         card = snapshot_turn(db, row.session_id, row.id)
@@ -244,15 +300,15 @@ def finalize_row(
         )
     if card is not None:
         parts = [*parts, card]
-    stored = _dump(parts)
     # Sessions here do not autoflush, and the guarded UPDATE must land last.
     db.flush()
-    won = settle_message(
+    return settle_message(
         db,
         row.id,
         status,
-        parts=stored,
+        parts=_dump(parts),
         parts_seq=row.parts_seq,
+        failure=failure.model_dump(mode="json") if failure is not None else None,
         input_tokens=row.input_tokens,
         output_tokens=row.output_tokens,
         cache_read_tokens=row.cache_read_tokens,
@@ -260,9 +316,6 @@ def finalize_row(
         model_messages=row.model_messages,
         compact_summary=row.compact_summary,
     )
-    if won and status is MessageStatus.COMPLETE:
-        record_loads(db, row.session_id, stored["parts"], row.created_at)
-    return won, card
 
 
 def _lock_row(db: Session, message_id: uuid.UUID) -> AgentMessage | None:
@@ -273,79 +326,88 @@ def _lock_row(db: Session, message_id: uuid.UUID) -> AgentMessage | None:
 
 @dataclass(frozen=True)
 class _Entry:
-    """One numbered put: the item as given and the wire event it logs, if any."""
+    """One put: the signal as given and the live frame it publishes, if any."""
 
-    seq: int
-    item: WireEvent | TurnSignal
-    wire: WireEvent | None
+    signal: TurnSignal
+    wire: _LiveFrame | None
 
 
 @dataclass
-class _Flushed:
-    """What a flush's locked transaction decided, for the post-commit appends."""
+class _Landed:
+    """What a flush's locked transaction changed beyond the row."""
 
-    after_commit: list[LogEntry] = field(default_factory=list)
-
-
-def _logged(entries: Sequence[_Entry]) -> list[LogEntry]:
-    return [LogEntry(e.seq, e.wire) for e in entries if e.wire is not None]
+    session: bool = False
+    project_name: str | None = None
+    monitors: bool = False
 
 
 class TurnSink:
-    """The one fold over a turn's message, numbering events and persisting the parts."""
+    """The one fold over a turn's message, publishing frames and keeping the parts."""
 
     def __init__(
         self,
-        log: TurnLog,
+        log: SessionLog,
+        session_id: uuid.UUID,
         message_id: uuid.UUID,
         *,
         parts: Sequence[MessagePart],
         window: float = 0.075,
     ) -> None:
         self._log = log
+        self._session_id = session_id
         self._message_id = message_id
         self._window = window
         self._parts: list[MessagePart] = list(parts)
         self._entries: list[_Entry] = []
         self._flushed = 0
-        # Set before a flush awaits, so text merges only above it.
-        self._sent_max = 0
+        # Set before a flush awaits, so text merges only into entries no flush took.
+        self._taken = 0
+        self._failure: MessageFailure | None = None
         self._lock = asyncio.Lock()
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self.gone = asyncio.Event()
 
-    def put(self, event: WireEvent | TurnSignal) -> None:
-        """Number ``event``, fold it into the parts and queue it for the next flush."""
-        wire: WireEvent | None
-        match event:
-            case SnapshotEvent() | TitleEvent() | DoneEvent() | PartEvent():
-                msg = f"{event.event} is written by the sink, not put"
-                raise ValueError(msg)
-            case TextDeltaEvent():
-                self._put_delta(event)
+    def put(self, signal: TurnSignal) -> None:
+        """Fold ``signal`` into the parts and queue it for the next flush."""
+        wire: _LiveFrame | None
+        match signal:
+            case TextDelta():
+                self._put_delta(signal)
                 return
             case NewPart(part=part):
                 index = place(self._parts, part)
                 self._set(index, part)
-                wire = PartEvent(index=index, part=part)
+                wire = PartFrame(message_id=self._message_id, index=index, part=part)
             case Compacted():
                 marker = CompactionPart(type="compaction")
                 self._set(len(self._parts), marker)
-                wire = PartEvent(index=len(self._parts) - 1, part=marker)
-            case ToolResultEvent():
-                self._fill_summary(event)
-                wire = event
-            case UsageEvent() | FailureEvent():
-                wire = event
-            case History() | DelegationEnd() | TitleProposed():
+                wire = PartFrame(
+                    message_id=self._message_id,
+                    index=len(self._parts) - 1,
+                    part=marker,
+                )
+            case ToolResult():
+                self._fill_summary(signal)
+                wire = ToolResultFrame(
+                    message_id=self._message_id,
+                    id=signal.id,
+                    summary=signal.summary,
+                    touched=signal.touched,
+                )
+            case Failed():
+                self._failure = signal.failure
+                wire = None
+            case Usage() | History() | DelegationEnd() | TitleProposed():
+                wire = None
+            case MonitorsChanged():
                 wire = None
             case _:
-                assert_never(event)
-        self._queue(event, wire)
+                assert_never(signal)
+        self._queue(signal, wire)
 
-    def _queue(self, item: WireEvent | TurnSignal, wire: WireEvent | None) -> None:
-        self._entries.append(_Entry(len(self._entries) + 1, item, wire))
+    def _queue(self, signal: TurnSignal, wire: _LiveFrame | None) -> None:
+        self._entries.append(_Entry(signal, wire))
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._pump())
 
@@ -355,27 +417,31 @@ class TurnSink:
         else:
             self._parts[index] = part
 
-    def _put_delta(self, event: TextDeltaEvent) -> None:
+    def _put_delta(self, signal: TextDelta) -> None:
         last = self._entries[-1] if self._entries else None
         if (
             last is not None
-            and isinstance(last.item, TextDeltaEvent)
-            and last.seq > self._sent_max
+            and isinstance(last.signal, TextDelta)
+            and len(self._entries) > self._taken
         ):
-            merged = TextDeltaEvent(delta=last.item.delta + event.delta)
-            self._entries[-1] = _Entry(last.seq, merged, merged)
+            merged = TextDelta(last.signal.delta + signal.delta)
+            self._entries[-1] = _Entry(
+                merged, TextDeltaFrame(message_id=self._message_id, delta=merged.delta)
+            )
         else:
-            self._queue(event, event)
+            self._queue(
+                signal, TextDeltaFrame(message_id=self._message_id, delta=signal.delta)
+            )
         tail = self._parts[-1] if self._parts else None
         if isinstance(tail, TextPart):
-            self._parts[-1] = TextPart(type="text", text=tail.text + event.delta)
+            self._parts[-1] = TextPart(type="text", text=tail.text + signal.delta)
         else:
-            self._parts.append(TextPart(type="text", text=event.delta))
+            self._parts.append(TextPart(type="text", text=signal.delta))
 
-    def _fill_summary(self, event: ToolResultEvent) -> None:
+    def _fill_summary(self, signal: ToolResult) -> None:
         for i, existing in enumerate(self._parts):
-            if isinstance(existing, ToolCallPart) and existing.id == event.id:
-                self._parts[i] = existing.model_copy(update={"summary": event.summary})
+            if isinstance(existing, ToolCallPart) and existing.id == signal.id:
+                self._parts[i] = existing.model_copy(update={"summary": signal.summary})
 
     async def _pump(self) -> None:
         while self._flushed < len(self._entries) and not self.gone.is_set():
@@ -421,32 +487,30 @@ class TurnSink:
         batch = self._entries[self._flushed : taken]
         # A copy, so a put racing the commit never tears this flush.
         parts = list(self._parts)
-        self._sent_max = taken
-        first_title = next(
-            (i for i, e in enumerate(batch) if isinstance(e.item, TitleProposed)),
-            len(batch),
-        )
-        await self._log.append(self._message_id, _logged(batch[:first_title]))
+        self._taken = taken
+        live = [e.wire for e in batch if e.wire is not None]
+        ids = await publish(self._log, self._session_id, live)
+        last_id = ids[-1] if ids else None
 
-        flushed = await asyncio.to_thread(
-            self._commit, parts, batch, batch[first_title:], outcome, taken
-        )
-        if flushed is None:
+        after = await asyncio.to_thread(self._commit, parts, batch, outcome, last_id)
+        if after is None:
             self.gone.set()
             return False
         self._flushed = taken
-        await self._log.append(self._message_id, flushed.after_commit)
+        await publish(self._log, self._session_id, after)
         return True
 
     def _commit(
         self,
         parts: list[MessagePart],
         batch: list[_Entry],
-        tail: list[_Entry],
         outcome: Outcome | None,
-        last_seq: int,
-    ) -> _Flushed | None:
-        """The locked transaction of one flush, None when the row is gone or settled."""
+        last_id: str | None,
+    ) -> list[WireFrame] | None:
+        """The locked transaction of one flush, then the frames it made true.
+
+        None when the row is gone or settled elsewhere.
+        """
         with new_session() as db:
             row = _lock_row(db, self._message_id)
             if row is None or row.status not in OPEN_STATUSES:
@@ -455,67 +519,73 @@ class TurnSink:
                 jobs.mark_done(db, "turn", self._message_id)
                 db.commit()
                 return None
-            flushed = _Flushed(after_commit=_logged(tail))
+            landed = _Landed()
             for entry in batch:
-                title = self._apply(db, row, entry.item)
-                if title is not None:
-                    flushed.after_commit.append(LogEntry(entry.seq, title))
-            flushed.after_commit.sort(key=lambda e: e.seq)
+                self._apply(db, row, entry.signal, landed)
 
+            if last_id is not None:
+                row.parts_seq = last_id
             if batch:
-                row.parts_seq = batch[-1].seq
                 row.parts = _dump(parts)
             if outcome is not None:
-                won, card = finalize_row(db, row, FINALS[outcome], parts)
-                if not won:
+                status = FINALS[outcome]
+                if not finalize_row(db, row, status, parts, self._failure):
                     db.rollback()
                     jobs.mark_done(db, "turn", self._message_id)
                     db.commit()
                     return None
+                if status is MessageStatus.COMPLETE and record_loads(
+                    db, row.session_id, _dump(parts)["parts"], row.created_at
+                ):
+                    landed.session = True
                 jobs.mark_done(db, "turn", row.id)
-                if card is not None:
-                    flushed.after_commit.append(
-                        LogEntry(last_seq + 1, PartEvent(index=len(parts), part=card))
-                    )
-                flushed.after_commit.append(
-                    LogEntry(last_seq + 2, DoneEvent(outcome=outcome))
-                )
             db.commit()
-            return flushed
+
+            frames: list[WireFrame] = []
+            session = row.session
+            if landed.session:
+                db.refresh(session)
+                frames.append(session_frame(session))
+            if landed.project_name is not None:
+                frames.append(
+                    ProjectFrame(
+                        project_id=session.project_id, name=landed.project_name
+                    )
+                )
+            if landed.monitors:
+                frames.append(monitors_frame(db, self._session_id))
+            if outcome is not None:
+                db.refresh(row)
+                frames.append(message_frame(row))
+            return frames
 
     @staticmethod
     def _apply(
-        db: Session, row: AgentMessage, item: WireEvent | TurnSignal
-    ) -> TitleEvent | None:
-        """Write one entry to the locked row, returning the title to log, if any."""
-        match item:
+        db: Session, row: AgentMessage, signal: TurnSignal, landed: _Landed
+    ) -> None:
+        """Write one signal to the locked row, noting what else it changed."""
+        match signal:
             case History():
-                row.model_messages = item.messages
+                row.model_messages = signal.messages
             case Compacted():
-                row.compact_summary = item.summary
-            case UsageEvent():
-                row.input_tokens = item.input_tokens
-                row.output_tokens = item.output_tokens
-                row.cache_read_tokens = item.cache_read_tokens
-                row.cache_write_tokens = item.cache_write_tokens
+                row.compact_summary = signal.summary
+            case Usage():
+                row.input_tokens = signal.input_tokens
+                row.output_tokens = signal.output_tokens
+                row.cache_read_tokens = signal.cache_read_tokens
+                row.cache_write_tokens = signal.cache_write_tokens
             case DelegationEnd():
-                db.add(_run_from(item, row.session_id, row.id))
+                db.add(_run_from(signal, row.session_id, row.id))
             case TitleProposed():
-                return apply_title(db, row.session_id, item)
-            case (
-                TextDeltaEvent()
-                | PartEvent()
-                | ToolResultEvent()
-                | FailureEvent()
-                | NewPart()
-                | SnapshotEvent()
-                | DoneEvent()
-                | TitleEvent()
-            ):
+                title, project_name = apply_title(db, row.session_id, signal)
+                landed.session = landed.session or title is not None
+                landed.project_name = project_name
+            case MonitorsChanged():
+                landed.monitors = True
+            case TextDelta() | ToolResult() | Failed() | NewPart():
                 pass
             case _:
-                assert_never(item)
-        return None
+                assert_never(signal)
 
 
 def interrupt_turn(db: Session, message_id: uuid.UUID) -> bool:
@@ -526,33 +596,3 @@ def interrupt_turn(db: Session, message_id: uuid.UUID) -> bool:
     won = settle_message(db, message_id, MessageStatus.INTERRUPTED)
     jobs.mark_done(db, "turn", message_id)
     return won
-
-
-def _fail(message_id: uuid.UUID) -> bool:
-    """Settle the row ERROR and close its job, True when the closing is to be logged."""
-    with new_session() as db:
-        row = _lock_row(db, message_id)
-        # A row already ERROR was settled by a refusing claim, which left the log empty.
-        already_error = row is not None and row.status == MessageStatus.ERROR
-        won = row is not None and settle_message(db, message_id, MessageStatus.ERROR)
-        if not won:
-            db.rollback()
-        # Gone or settled elsewhere: the turn is over, its job still closes.
-        jobs.mark_done(db, "turn", message_id)
-        db.commit()
-    return won or already_error
-
-
-async def announce_cancelled(log: TurnLog, message_ids: list[uuid.UUID]) -> None:
-    """End the streams of turns cancelled before any worker claimed them."""
-    for message_id in message_ids:
-        await log.append(message_id, [LogEntry(1, DoneEvent(outcome="cancelled"))])
-
-
-async def fail_turn(log: TurnLog, message_id: uuid.UUID, failure: FailureEvent) -> None:
-    """Settle a turn ERROR through the guard, close its job and tell its viewers."""
-    if await asyncio.to_thread(_fail, message_id):
-        await log.append(
-            message_id,
-            [LogEntry(1, failure), LogEntry(2, DoneEvent(outcome="error"))],
-        )

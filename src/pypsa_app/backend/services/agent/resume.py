@@ -128,13 +128,15 @@ def _stamp(
     )
 
 
-def deliver(session_id: uuid.UUID) -> None:
+def deliver(session_id: uuid.UUID) -> list[uuid.UUID]:
     """Carry ``session_id``'s pending wakes into it as one event message, and close
     its ``delivery`` job.
 
     A gone session, nothing pending, or an open row already in the session only
-    closes the job: the queued turn's fold carries the notes. Any other failure
-    propagates (leaving the session rolls back), so the lapsed lease retries.
+    closes the job and returns ``[]``: the queued turn's fold carries the notes. Any
+    other failure propagates (leaving the session rolls back), so the lapsed lease
+    retries.
+    Returns the event row's id and the queued reply's id once delivered.
     """
     with new_session() as db:
         session = db.get(AgentSession, session_id)
@@ -142,7 +144,7 @@ def deliver(session_id: uuid.UUID) -> None:
         if session is None or not (wakes.settled or wakes.early):
             jobs.mark_done(db, "delivery", session_id)
             db.commit()
-            return
+            return []
 
         lines = [_note(db, monitor, early=False) for monitor in wakes.settled]
         lines += [_note(db, monitor, early=True) for monitor in wakes.early]
@@ -155,17 +157,19 @@ def deliver(session_id: uuid.UUID) -> None:
             role="event",
             parts={"version": 1, "parts": parts},
         )
+        reply_id = uuid.uuid4()
         try:
-            open_spec(db, session, event_row, message_id=uuid.uuid4())
+            open_spec(db, session, event_row, message_id=reply_id)
         except ConflictError:
             db.rollback()
             jobs.mark_done(db, "delivery", session_id)
             db.commit()
-            return
+            return []
         _stamp(db, [m.id for m in wakes.settled], event_row.id, early=False)
         _stamp(db, [m.id for m in wakes.early], event_row.id, early=True)
         jobs.mark_done(db, "delivery", session_id)
         db.commit()
+        return [event_row.id, reply_id]
 
 
 def monitor_context(

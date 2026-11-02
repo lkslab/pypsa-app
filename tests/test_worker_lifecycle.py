@@ -18,8 +18,8 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.liveness import as_instance
 from pypsa_app.backend.models import OPEN_STATUSES, AgentMessage, Job, MessageStatus
+from pypsa_app.backend.services.agent.session_log import ZERO_ID, MemorySessionLog
 from pypsa_app.backend.services.agent.status import reap_stale_turns
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_sink import TurnSink
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import Worker
@@ -30,7 +30,6 @@ from tests.helpers.turn_api import (
     Tail,
     new_chat_session,
     post_message,
-    read_events,
     status_of,
     viewer,
 )
@@ -47,11 +46,11 @@ def replicas(app_factory, fakellm_server: str) -> tuple[FastAPI, FastAPI]:
     """Two api replicas on one database and one turn log."""
     a = app_factory((agent_router, AGENT_PREFIX))
     make_fakellm_ready(fakellm_server)
-    a.state.turn_log = MemoryTurnLog()
+    a.state.session_log = MemorySessionLog()
     b = FastAPI()
     install_exception_handlers(b)
     b.include_router(agent_router, prefix=AGENT_PREFIX)
-    b.state.turn_log = a.state.turn_log
+    b.state.session_log = a.state.session_log
     with new_session() as db:
         user = admin_user(db)
     for app in (a, b):
@@ -62,7 +61,7 @@ def replicas(app_factory, fakellm_server: str) -> tuple[FastAPI, FastAPI]:
 def _turn_worker(app: FastAPI, kinds: frozenset[JobKind] = frozenset({"turn"})):
     return serving_worker(
         kinds=kinds,
-        log=app.state.turn_log,
+        log=app.state.session_log,
         exec=None,
     )
 
@@ -94,9 +93,9 @@ async def _settled(message_id: uuid.UUID) -> AgentMessage:
     return _row(message_id)
 
 
-async def _streaming(app: FastAPI, message_id: uuid.UUID) -> None:
+async def _streaming(app: FastAPI, session_id: uuid.UUID) -> None:
     async def seen() -> bool:
-        entries = await app.state.turn_log.read_after(message_id, 0)
+        entries = await app.state.session_log.read_after(session_id, ZERO_ID)
         return any(e.event == "text-delta" for e in entries)
 
     deadline = asyncio.get_running_loop().time() + WAIT
@@ -120,7 +119,7 @@ async def test_a_drain_lets_a_short_turn_complete(
     session_id = new_chat_session()
     async with _turn_worker(a) as worker, viewer(a) as client:
         message_id = await post_message(client, session_id, "!hold 1")
-        await _streaming(a, message_id)
+        await _streaming(a, session_id)
         worker.request_stop()
         row = await _settled(message_id)
 
@@ -137,7 +136,7 @@ async def test_a_drain_interrupts_a_long_turn_after_the_grace_keeping_its_parts(
     session_id = new_chat_session()
     async with _turn_worker(a) as worker, viewer(a) as client:
         message_id = await post_message(client, session_id, "!hold 60")
-        await _streaming(a, message_id)
+        await _streaming(a, session_id)
         worker.request_stop()
         row = await _settled(message_id)
 
@@ -158,7 +157,8 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
         caps={"turn": 2},
         tick_interval=1000.0,
         reconcile=False,
-        runners=inloop_runners(log=a.state.turn_log, exec=None),
+        log=a.state.session_log,
+        runners=inloop_runners(log=a.state.session_log, exec=None),
         claim_interval=0.05,
     )
     async with viewer(a) as client:
@@ -166,7 +166,7 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
             run = asyncio.create_task(worker.run())
         # A tool call is a part boundary, then the answer holds mid-stream.
         message_id = await post_message(client, session_id, "!skill study\n!hold 60")
-        await _streaming(a, message_id)
+        await _streaming(a, session_id)
         # The sink persists the whole list per flush, the open text included.
         kept = await async_wait_for(
             lambda: parts if (parts := _row(message_id).parts).get("parts") else None,
@@ -207,28 +207,26 @@ async def test_an_api_restart_leaves_the_turn_running_and_the_new_api_resumes(
     session_id = new_chat_session()
     async with _turn_worker(a), viewer(b) as client_b:
         async with viewer(a) as client_a:
-            message_id = await post_message(client_a, session_id, "!hold 2")
-            tail = Tail(client_a, session_id, message_id)
+            tail = Tail(client_a, session_id)
             await tail.started()
-            await _streaming(a, message_id)
+            message_id = await post_message(client_a, session_id, "!hold 2")
+            await _streaming(a, session_id)
             await _tail_has_text(tail)
             # Api A goes away mid-turn.
             tail._task.cancel()
             await asyncio.gather(tail._task, return_exceptions=True)
         assert status_of(message_id) == MessageStatus.STREAMING
 
-        seen = [seq for seq, _event, _data in tail.frames if seq is not None]
-        resumed = await read_events(
-            client_b, session_id, message_id, last_event_id=str(max(seen))
-        )
+        view = (await client_b.get(f"{AGENT_PREFIX}/sessions/{session_id}")).json()
+        resumed = Tail(client_b, session_id)
+        await resumed.started()
+        frames = await resumed.settled()
         row = await _settled(message_id)
 
-    # Every logged event above the cursor, once and in order: no gap, no repeat.
-    logged = await a.state.turn_log.read_after(message_id, max(seen))
-    after = [seq for seq, _event, _data in resumed if seq is not None]
-    assert after == [e.seq for e in logged]
-    assert after[0] > max(seen)
-    assert resumed[-1][1] == "done"
+    # Every logged frame after the view's seq, once and in order: no gap, no repeat.
+    logged = await a.state.session_log.read_after(session_id, view["seq"])
+    after = [seq for seq, _event, _data in frames]
+    assert after == [f.id for f in logged]
     assert row.status == MessageStatus.COMPLETE
     assert _text(row) == "held"
     assert _done_at("turn", message_id) is not None
@@ -241,18 +239,17 @@ async def test_a_stop_from_another_api_cancels_a_turn_started_on_the_first(
     session_id = new_chat_session()
     async with _turn_worker(a), viewer(a) as client_a, viewer(b) as client_b:
         message_id = await post_message(client_a, session_id, "!hold 30")
-        await _streaming(a, message_id)
-        tail = Tail(client_b, session_id, message_id)
+        await _streaming(a, session_id)
+        tail = Tail(client_b, session_id)
         await tail.started()
 
         cancelled = await client_b.post(f"{AGENT_PREFIX}/sessions/{session_id}/cancel")
         assert cancelled.json() == {"cancelled": True}
-        frames = await tail.finished()
+        frames = await tail.settled()
         row = await _settled(message_id)
 
-    assert "failure" not in [e for _s, e, _d in frames]
-    assert frames[-1][1] == "done"
-    assert frames[-1][2]["outcome"] == "cancelled"
+    last = frames[-1][2]["message"]
+    assert (last["id"], last["status"]) == (str(message_id), "cancelled")
     assert row.status == MessageStatus.CANCELLED
     assert _text(row) == "he"
     assert _done_at("turn", message_id) is not None
@@ -283,7 +280,7 @@ async def test_a_turn_only_worker_runs_a_turn_and_leaves_a_run_job_unclaimed(
 async def test_the_worker_boots_with_the_delivery_runner_registered(
     engine_db,
 ) -> None:
-    log = MemoryTurnLog()
+    log = MemorySessionLog()
     assert {"turn", "cell_run", "delivery"} <= set(inloop_runners(log=log, exec=None))
     async with serving_worker(kinds=frozenset({"turn"}), log=log, exec=None) as worker:
         assert {"turn", "delivery"} <= worker.kinds

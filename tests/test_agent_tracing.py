@@ -17,8 +17,8 @@ from pydantic_ai.models.test import TestModel
 
 from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.schemas.turn import ModelConfig
-from pypsa_app.backend.schemas.turn_events import DoneEvent, FailureEvent, UsageEvent
 from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.agent.turn_sink import Failed, Usage
 from tests.helpers.agent import collect_events, make_turn
 from tests.helpers.agent_llm import patch_build_model
 
@@ -160,8 +160,7 @@ async def test_raising_model_marks_turn_span_error_and_stream_still_ends(
     patch_build_model(monkeypatch, FunctionModel(stream_function=boom))
     events = await _drain(_request())
 
-    assert isinstance(events[-1], FailureEvent)
-    assert not [e for e in events if isinstance(e, DoneEvent)]
+    assert isinstance(events[-1], Failed)
     spans = _finished(exporter)
     turn = _by_name(spans, telemetry.TURN_SPAN_NAME)
     assert turn.status.status_code == StatusCode.ERROR
@@ -180,7 +179,7 @@ async def test_env_unset_configures_nothing_and_leaves_no_recording_span(
     patch_build_model(monkeypatch, FunctionModel(stream_function=capturing))
     events = await _drain(_request())
 
-    assert isinstance(events[-1], UsageEvent)
+    assert isinstance(events[-1], Usage)
     assert captured["recording"] is False
 
 
