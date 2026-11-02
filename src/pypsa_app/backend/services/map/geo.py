@@ -1,4 +1,4 @@
-"""The map lens' payload, one bus carrier's locations, branches, units and conversions.
+"""The map's payload, one bus carrier's locations, branches, units and conversions.
 
 Pure pandas over the record's static and connection views (`RecordReader.static`,
 `RecordReader.connections`), never building a `pypsa.Network`. Bus placement and

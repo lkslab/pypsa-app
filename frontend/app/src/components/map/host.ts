@@ -1,0 +1,178 @@
+/** The imperative maplibre-gl and deck.gl lifecycle, kept as refs and effects since neither library is React-aware. */
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
+import { MapboxOverlay } from "@deck.gl/mapbox"
+import { Map as MaplibreMap, setWorkerUrl } from "maplibre-gl"
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
+import type { BasemapStyle } from "./basemap"
+import type { Bounds, LngLat, Viewport } from "./scene"
+
+/** The camera after a move: centre to 3 decimals, zoom to 1, plus the visible bounds. */
+interface MapView {
+  viewport: Viewport
+  bounds: Bounds
+}
+
+export interface MapHost {
+  containerRef: RefObject<HTMLDivElement | null>
+  mapRef: RefObject<MaplibreMap | null>
+  overlayRef: RefObject<MapboxOverlay | null>
+  ready: boolean
+  /** Bumps per created map; deck layers built for an earlier one are dead in the new WebGL context. */
+  generation: number
+  /** Quantized to 0.1, at most one update per animation frame. */
+  zoom: number
+  /** Null until the map has moved once (a fit or jump counts). While a first fit is pending, moves before it stay unpublished. */
+  view: MapView | null
+  fit(): void
+  flyTo(center: LngLat, zoom?: number): void
+}
+
+const FIT_PADDING_PX = 48
+
+const round = (v: number, decimals: number): number => {
+  const f = 10 ** decimals
+  return Math.round(v * f) / f
+}
+
+export function useMapHost(args: {
+  style: BasemapStyle
+  mode: "pan" | "lasso" // lasso disables dragPan
+  fitBounds: Bounds | null
+  firstFit: boolean // off while the caller restores a viewport of its own
+}): MapHost {
+  const { style, mode, fitBounds, firstFit } = args
+  const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<MaplibreMap | null>(null)
+  const overlayRef = useRef<MapboxOverlay | null>(null)
+  const [ready, setReady] = useState(false)
+  const [generation, setGeneration] = useState(0)
+  const [zoom, setZoom] = useState(0)
+  const [view, setView] = useState<MapView | null>(null)
+  const fitted = useRef(false)
+  // Read by the once-per-map moveend listener.
+  const firstFitWanted = useRef(firstFit)
+  firstFitWanted.current = firstFit
+  // Read by the once-per-mount creation effect, a style change reloads in place instead.
+  const styleRef = useRef(style)
+  styleRef.current = style
+
+  useEffect(() => {
+    if (!containerRef.current) return
+    // Vite cannot see maplibre's runtime worker path, so the ?worker&url import is what ships the file.
+    setWorkerUrl(maplibreWorkerUrl)
+    const map = new MaplibreMap({
+      container: containerRef.current,
+      style: styleRef.current,
+      attributionControl: { compact: true },
+    })
+    // Swallowed so an offline user still gets the network on the ground colour.
+    map.on("error", () => {})
+    const overlay = new MapboxOverlay({ interleaved: false, layers: [] })
+    map.addControl(overlay)
+    mapRef.current = map
+    overlayRef.current = overlay
+    fitted.current = false
+    setReady(true)
+    setGeneration((g) => g + 1)
+    return () => {
+      map.remove()
+      mapRef.current = null
+      overlayRef.current = null
+      setReady(false)
+    }
+  }, [])
+
+  // Style changes (basemap pick, theme change while untouched) reload the
+  // base map in place, independent of the deck.gl overlay sitting above it.
+  useEffect(() => {
+    if (!ready || !mapRef.current) return
+    mapRef.current.setStyle(style)
+  }, [ready, style])
+
+  useEffect(() => {
+    if (!ready || !mapRef.current) return
+    if (mode === "lasso") mapRef.current.dragPan.disable()
+    else mapRef.current.dragPan.enable()
+  }, [mode, ready])
+
+  useEffect(() => {
+    if (!ready || !containerRef.current) return
+    const observer = new ResizeObserver(() => {
+      mapRef.current?.resize()
+      // A map born at 0x0 skipped its first fit; do it now it has a size.
+      firstFitRef.current()
+    })
+    observer.observe(containerRef.current)
+    return () => observer.disconnect()
+  }, [ready])
+
+  // Quantized and frame-throttled, since maplibre fires move per gesture frame and a raw zoom would rebuild the glyph polygons each time.
+  useEffect(() => {
+    if (!ready || !mapRef.current) return
+    const map = mapRef.current
+    const quantizedZoom = () => round(map.getZoom(), 1)
+    let frame: number | null = null
+    const syncZoom = () => {
+      if (frame !== null) return
+      frame = requestAnimationFrame(() => {
+        frame = null
+        setZoom(quantizedZoom())
+      })
+    }
+    const syncView = () => {
+      // Before the first fit the camera is maplibre's default (a resize ends in moveend too); publishing it
+      // would hand the caller a viewport of its own and cancel the fit.
+      if (firstFitWanted.current && !fitted.current) return
+      const c = map.getCenter()
+      const [[west, south], [east, north]] = map.getBounds().toArray()
+      setView({
+        viewport: { center: [round(c.lng, 3), round(c.lat, 3)], zoom: quantizedZoom() },
+        bounds: { west, south, east, north },
+      })
+    }
+    map.on("move", syncZoom)
+    map.on("moveend", syncView)
+    setZoom(quantizedZoom())
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame)
+      map.off("move", syncZoom)
+      map.off("moveend", syncView)
+    }
+  }, [ready])
+
+  const fit = useCallback(() => {
+    if (!fitBounds || !mapRef.current) return
+    const { west, south, east, north } = fitBounds
+    mapRef.current.fitBounds(
+      [
+        [west, south],
+        [east, north],
+      ],
+      { padding: FIT_PADDING_PX, duration: 0 },
+    )
+  }, [fitBounds])
+
+  const flyTo = useCallback((center: LngLat, zoom?: number) => {
+    mapRef.current?.flyTo({ center: [center[0], center[1]], ...(zoom === undefined ? {} : { zoom }) })
+  }, [])
+
+  // A map fitted while its pane is 0x0 gets a world-zoom camera that `resize()` never corrects.
+  const firstFitIfSized = useCallback(() => {
+    const el = containerRef.current
+    if (!firstFit || !fitBounds || !ready || fitted.current || !el) return
+    if (el.clientWidth === 0 || el.clientHeight === 0) return
+    // Sync maplibre's transform to the container size so fitBounds sees the real viewport.
+    mapRef.current?.resize()
+    // Flagged before the fit so its own moveend is the first view published.
+    fitted.current = true
+    fit()
+  }, [firstFit, fitBounds, ready, fit])
+  const firstFitRef = useRef(firstFitIfSized)
+  firstFitRef.current = firstFitIfSized
+
+  useEffect(() => {
+    firstFitIfSized()
+  }, [firstFitIfSized])
+
+  return { containerRef, mapRef, overlayRef, ready, generation, zoom, view, fit, flyTo }
+}

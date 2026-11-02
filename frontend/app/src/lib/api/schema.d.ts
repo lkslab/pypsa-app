@@ -2853,7 +2853,7 @@ export interface components {
         };
         /**
          * MapGeoResponse
-         * @description The map lens' payload for one bus carrier.
+         * @description The map's payload for one bus carrier.
          *
          *     See `services.map.geo.network_map`.
          */

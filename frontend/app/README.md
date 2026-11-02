@@ -74,9 +74,9 @@ Four stores persist, each under its own key: `workspace/store.ts` as `pypsa-work
 not validate is dropped (`workspace/persistence.ts`). Alpha users lose their open tabs and layout
 once; the old `pypsa-editor-tabs` key is no longer read.
 
-`features/map` and `features/tables` are the two sections of a network tab, declared in
+`features/networks/map` and `features/networks/tables` are the two sections of a network tab, declared in
 `features/networks/kind.ts`, rendered by `features/networks/sections.tsx` and `workspace/TabPage.tsx`,
-the section stored on the tab as `section`. `features/map/fields.ts` declares the map's URL fields.
+the section stored on the tab as `section`. `features/networks/map/fields.ts` declares the map's URL fields.
 
 The report is a Tiptap document: `features/reports/doc/` holds the editor extensions
 (`chart-node.ts`, `row-node.ts`, `callout.ts`, `code-block.ts`, `entity-ref-node.ts`,

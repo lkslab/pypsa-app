@@ -22,12 +22,11 @@ describe("compileCapacityMap", () => {
     expect(south).toBeLessThanOrEqual(Math.min(...lats) - 1)
     const pies = seriesOf(option)
     expect(pies).toHaveLength(3)
-    const totals = payload.data.pies.map((p) => p.slices.reduce((sum, s) => sum + s.value, 0))
-    const largest = Math.max(...totals)
+    // area-true radii at a 28px cap over the fixture totals 2649.76, 4090.81 and 1533.60 MW
     pies.forEach((pie, i) => {
       if (pie.type !== "pie") throw new Error("expected a pie series")
       expect(pie.center).toEqual([payload.data.kind === "geo" ? payload.data.pies[i].lon : 0, payload.data.kind === "geo" ? payload.data.pies[i].lat : 0])
-      expect(pie.radius).toBe(Math.round((6 + 22 * Math.sqrt(totals[i] / largest)) * 10) / 10)
+      expect(pie.radius).toBeCloseTo([22.535, 28, 17.144][i]!, 3)
       expect(pie.label?.show).toBe(false)
     })
     const [first] = pies

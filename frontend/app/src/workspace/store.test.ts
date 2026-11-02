@@ -280,8 +280,8 @@ describe("the tab store", () => {
   })
 
   it("keeps scratch apart from fields", () => {
-    store().setScratch("g1", "network:n0", "map", { mode: "lasso" })
-    expect(group().entries[0].state).toEqual({ fields: {}, scratch: { map: { mode: "lasso" } } })
+    store().setScratch("g1", "network:n0", "map", { branch: "Line:L1" })
+    expect(group().entries[0].state).toEqual({ fields: {}, scratch: { map: { branch: "Line:L1" } } })
   })
 
   it("clears a stored field when the URL no longer carries it", () => {

@@ -597,6 +597,36 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   border-color: var(--primary);
 }
 
+/* maplibre's attribution pill ships white with black text and a black icon.
+   In dark it takes the popover surface (DESIGN.md §1, never a light card),
+   and the toggle's icon is repainted through a mask so it follows the
+   foreground token. The navigation controls are left as shipped. */
+.dark .maplibregl-ctrl.maplibregl-ctrl-attrib,
+.dark .maplibregl-ctrl-attrib.maplibregl-compact {
+  background-color: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.dark .maplibregl-ctrl-attrib a {
+  color: var(--popover-foreground);
+}
+.dark .maplibregl-ctrl-attrib-button,
+.dark .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: transparent;
+  background-image: none;
+}
+.dark .maplibregl-ctrl-attrib-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--popover-foreground);
+  mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill-rule='evenodd' viewBox='0 0 20 20'%3E%3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E%3C/svg%3E")
+    center / 24px 24px no-repeat;
+}
+.dark .maplibregl-ctrl-attrib-button:focus {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
 /* SectionBar's trigger text. shadcn/no-restyle denies typography classes on
    Tabs*, so the 13px panel size comes from this [data-slot] rule instead of a
    class on TabsTrigger. */

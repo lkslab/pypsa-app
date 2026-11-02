@@ -72,7 +72,7 @@ class MapConversion(BaseModel):
 
 
 class MapGeoResponse(BaseModel):
-    """The map lens' payload for one bus carrier.
+    """The map's payload for one bus carrier.
 
     See `services.map.geo.network_map`.
     """

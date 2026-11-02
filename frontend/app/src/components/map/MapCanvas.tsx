@@ -1,0 +1,189 @@
+/** The engine's surface: a maplibre basemap with the deck.gl overlay drawing a `Scene`, the lasso gesture, and the quantized camera. */
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
+import type { PickingInfo } from "@deck.gl/core"
+import type { MapboxOverlayProps } from "@deck.gl/mapbox"
+import { cn } from "@/lib/utils"
+import { useIsDark } from "@/lib/theme"
+import { useBasemapStyle, type StyleUrls } from "./basemap"
+import { useMapHost } from "./host"
+import { buildBaseLayers, buildGlyphLayers } from "./layers"
+import type { Bounds, LngLat, Scene, SceneHover, ScenePick, Viewport } from "./scene"
+
+type ClickHandler = NonNullable<MapboxOverlayProps["onClick"]>
+type HoverHandler = NonNullable<MapboxOverlayProps["onHover"]>
+
+export interface MapCanvasHandle {
+  /** Frame `fitBounds`. */
+  fit(): void
+  flyTo(center: LngLat, zoom?: number): void
+}
+
+export interface MapCanvasProps {
+  scene: Scene
+  /** The caller's camera; null means none yet, so the first fit frames `fitBounds`. */
+  viewport: Viewport | null
+  fitBounds: Bounds | null
+  styleUrls: StyleUrls
+  mode: "pan" | "lasso"
+  onPick(pick: ScenePick | null, mods: { shift: boolean }): void
+  onHover(hover: SceneHover | null): void
+  /** The lasso polygon in lng/lat, at least three points. */
+  onLasso(polygon: LngLat[], mods: { shift: boolean }): void
+  /** After every move, the quantized camera (centre to 3 decimals, zoom to 1) and the visible bounds. */
+  onViewport(viewport: Viewport, bounds: Bounds): void
+  handleRef?: Ref<MapCanvasHandle>
+  className?: string
+  children?: ReactNode
+}
+
+const LINE_LAYERS = new Set(["edges", "flows"])
+const POINT_LAYERS = new Set(["dots", "pies"])
+
+/** The scene id a deck pick carries, typed by the layer it came from. */
+function pickOf(info: PickingInfo): ScenePick | null {
+  const id = (info.object as { id?: unknown } | null | undefined)?.id
+  const layer = info.layer?.id
+  if (typeof id !== "string" || !layer) return null
+  if (LINE_LAYERS.has(layer)) return { kind: "line", id }
+  if (POINT_LAYERS.has(layer)) return { kind: "point", id }
+  return null
+}
+
+const sameViewport = (a: Viewport, b: Viewport | null): boolean =>
+  b !== null && a.zoom === b.zoom && a.center[0] === b.center[0] && a.center[1] === b.center[1]
+
+/** The latest value of a prop, for effects that must not re-run when the caller passes a fresh callback. */
+function useLatest<T>(value: T): { readonly current: T } {
+  const ref = useRef(value)
+  ref.current = value
+  return ref
+}
+
+export function MapCanvas(props: MapCanvasProps) {
+  const { scene, viewport, fitBounds, styleUrls, mode, onPick, onHover, onLasso, onViewport, handleRef, className, children } =
+    props
+  const style = useBasemapStyle(styleUrls)
+  const isDark = useIsDark()
+  const host = useMapHost({ style, mode, fitBounds, firstFit: viewport === null })
+  const latest = useLatest({ onLasso, onViewport })
+
+  useImperativeHandle(handleRef, () => ({ fit: host.fit, flyTo: host.flyTo }), [host.fit, host.flyTo])
+
+  // Glyphs are drawn in degrees from pixel sizes, so they also follow zoom and the theme foreground.
+  // host.generation is read only as a rebuild key, so a new map instance gets fresh layers.
+  const generation = host.generation
+  const baseLayers = useMemo(() => {
+    void generation
+    return buildBaseLayers(scene)
+  }, [scene, generation])
+  const glyphLayers = useMemo(() => {
+    void generation
+    return buildGlyphLayers(scene, host.zoom, isDark ? "dark" : "light")
+  }, [scene, host.zoom, isDark, generation])
+  const layers = useMemo(() => [...baseLayers, ...glyphLayers], [baseLayers, glyphLayers])
+
+  const onClick = useCallback<ClickHandler>(
+    (info, event) => {
+      const shift = (event.srcEvent as MouseEvent | undefined)?.shiftKey ?? false
+      onPick(pickOf(info), { shift })
+    },
+    [onPick],
+  )
+  const onDeckHover = useCallback<HoverHandler>(
+    (info) => {
+      const pick = pickOf(info)
+      onHover(pick ? { pick, x: info.x, y: info.y } : null)
+    },
+    [onHover],
+  )
+
+  useEffect(() => {
+    if (!host.ready || !host.overlayRef.current) return
+    host.overlayRef.current.setProps({ layers, onHover: onDeckHover, onClick })
+  }, [host.ready, host.overlayRef, layers, onDeckHover, onClick])
+
+  // A `viewport` prop equal to the last report is the caller echoing it, any other is a jump.
+  const reported = useRef<Viewport | null>(null)
+  useEffect(() => {
+    if (!host.view) return
+    reported.current = host.view.viewport
+    latest.current.onViewport(host.view.viewport, host.view.bounds)
+  }, [host.view, latest])
+
+  // A recreated map starts at maplibre's default camera, so the last report is stale.
+  useEffect(() => {
+    reported.current = null
+  }, [host.generation])
+
+  useEffect(() => {
+    const map = host.mapRef.current
+    if (!host.ready || !map || !viewport || sameViewport(viewport, reported.current)) return
+    map.jumpTo({ center: [viewport.center[0], viewport.center[1]], zoom: viewport.zoom })
+  }, [host.ready, host.generation, host.mapRef, viewport])
+
+  const [lassoPoints, setLassoPoints] = useState<[number, number][]>([])
+  const dragging = useRef(false)
+
+  const surfacePoint = (e: { clientX: number; clientY: number }): [number, number] => {
+    const rect = host.containerRef.current!.getBoundingClientRect()
+    return [e.clientX - rect.left, e.clientY - rect.top]
+  }
+
+  const onLassoDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    dragging.current = true
+    setLassoPoints([surfacePoint(e)])
+  }
+
+  const onLassoMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!dragging.current) return
+    setLassoPoints((pts) => [...pts, surfacePoint(e)])
+  }
+
+  /** A pointer lost mid-drag resets like pointer-up without reporting. */
+  const onLassoCancel = () => {
+    dragging.current = false
+    setLassoPoints([])
+  }
+
+  const onLassoUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    const map = host.mapRef.current
+    const wasDragging = dragging.current
+    dragging.current = false
+    setLassoPoints([])
+    if (!wasDragging || !map) return
+    const polygon: LngLat[] = lassoPoints.map(([x, y]) => {
+      const ll = map.unproject([x, y])
+      return [ll.lng, ll.lat]
+    })
+    if (polygon.length < 3) return
+    latest.current.onLasso(polygon, { shift: e.shiftKey })
+  }
+
+  return (
+    <div className={cn("relative h-full w-full overflow-hidden", className)}>
+      <div className="absolute inset-0">
+        {/* maplibre's stylesheet forces position relative on its container, so size it explicitly. */}
+        <div ref={host.containerRef} className="h-full w-full" />
+        {mode === "lasso" && (
+          <svg
+            className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
+            onPointerDown={onLassoDown}
+            onPointerMove={onLassoMove}
+            onPointerUp={onLassoUp}
+            onPointerCancel={onLassoCancel}
+          >
+            {lassoPoints.length > 1 && (
+              <polyline
+                points={lassoPoints.map(([x, y]) => `${x},${y}`).join(" ")}
+                className="fill-primary/15 stroke-primary"
+                strokeWidth={1.5}
+              />
+            )}
+          </svg>
+        )}
+      </div>
+      {children}
+    </div>
+  )
+}

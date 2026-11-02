@@ -138,7 +138,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   `ColumnsMenu`. Footer: `text-sm text-muted-foreground` count + `Pager` (`ProjectsListPage.tsx`).
 - States: `TableSkeleton` while loading, `ErrorState` on failure, `empty` and `filteredEmpty` with a
   clear-filters button (`ProjectsListPage.tsx`).
-- Data grids (`data-table/app-table.tsx`, `features/tables/`): dense `p-2` cells, `tabular-nums`, key
+- Data grids (`data-table/app-table.tsx`, `features/networks/tables/`): dense `p-2` cells, `tabular-nums`, key
   columns from the registry visible by default, sticky first column, column tooltips.
 - Checkboxes only when bulk actions exist.
 

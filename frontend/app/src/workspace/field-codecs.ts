@@ -23,3 +23,18 @@ export function oneOf<const V extends readonly string[]>(values: V): FieldCodec<
     format: (value) => value,
   }
 }
+
+/** An ordered set of strings, comma-joined with each member percent-encoded so a member may contain a comma. */
+export function list(): FieldCodec<string[]> {
+  const dedupe = (members: string[]) => [...new Set(members.filter((m) => m !== ""))]
+  return {
+    parse: (raw) => {
+      try {
+        return dedupe(raw.split(",").map(decodeURIComponent))
+      } catch {
+        return null
+      }
+    },
+    format: (value) => dedupe(value).map(encodeURIComponent).join(","),
+  }
+}

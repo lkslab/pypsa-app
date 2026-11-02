@@ -1,1 +1,1 @@
-"""The map lens: what is lens-specific and nothing shared."""
+"""The map section: what is map-specific and nothing shared."""

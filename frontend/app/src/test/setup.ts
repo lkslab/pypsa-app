@@ -27,6 +27,10 @@ globalThis.ResizeObserver ??= class {
 
 Element.prototype.scrollIntoView ??= () => {}
 
+// jsdom has no pointer capture; the map's lasso takes it on pointer down.
+Element.prototype.setPointerCapture ??= () => {}
+Element.prototype.releasePointerCapture ??= () => {}
+
 // jsdom ships no ClipboardEvent constructor; `EditorView.pasteText` builds one itself
 // when a test doesn't pass an event, so simulated paste tests need this stand-in.
 if (typeof globalThis.ClipboardEvent === "undefined") {

@@ -1,5 +1,6 @@
 /** Pies on a map: one pie of capacity by carrier at every located bus, over the basemap the payload names (registered by the caller). */
 import type { GeoComponentOption, PieSeriesOption } from "echarts"
+import { radiusFor } from "@/components/map"
 import { clampHeight } from "./axes"
 import { houseLegend } from "./legend"
 import { applyTheme, landStyle } from "./theme"
@@ -8,7 +9,7 @@ import type { Compiled, CompileOptions, PayloadOf } from "./types"
 
 const HEIGHT = 480
 const MIN_RADIUS = 6
-const RADIUS_RANGE = 22
+const CAPACITY_MAX_RADIUS_PX = 28
 const MIN_PAD_LON = 1.5
 const MIN_PAD_LAT = 1
 const PAD_SHARE = 0.15
@@ -43,7 +44,7 @@ export function compileCapacityMap(payload: PayloadOf<"geo">, options: CompileOp
       name: pie.bus,
       coordinateSystem: "geo",
       center: [pie.lon, pie.lat],
-      radius: Math.round((MIN_RADIUS + RADIUS_RANGE * Math.sqrt(totals[i] / largest)) * 10) / 10,
+      radius: Math.max(MIN_RADIUS, radiusFor(totals[i]!, largest, CAPACITY_MAX_RADIUS_PX)),
       label: { show: false },
       labelLine: { show: false },
       emphasis: { scale: false },

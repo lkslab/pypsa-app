@@ -1,6 +1,6 @@
 /**
  * Networks of a project, keyed by project-relative record path, their components,
- * and the map lens geometry.
+ * and the map geometry.
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -178,7 +178,7 @@ export function useComponentData(
 // ---------- Map ----------
 
 /**
- * One bus carrier's locations and branches for the map lens. Cached forever
+ * One bus carrier's locations and branches for the map. Cached forever
  * per carrier, like useRunConfig, since the record behind it never changes
  * shape mid-session, so a stale cache is never wrong, only refetched by
  * carrier switches and cache eviction.
@@ -198,7 +198,7 @@ export function useMapGeo(projectId: string | undefined, path: string | undefine
 }
 
 /**
- * The whole snapshot axis for the map lens' time strip, raw snapshots plus
+ * The whole snapshot axis for the map's time strip, raw snapshots plus
  * the horizon, cached forever like useMapGeo - the axis itself never changes
  * shape mid-session.
  */
@@ -223,6 +223,29 @@ export interface TimeWindow {
   end: NonNullable<ValuesQuery["end"]>
 }
 
+/** Everything one `map/values` request varies on; `keys.mapValues` hashes it whole. */
+export interface MapValuesKey {
+  projectId: string | undefined
+  path: string | undefined
+  /** The carrier a statistic is keyed on; an attribute has none. */
+  carrier: string | undefined
+  target: MapTarget
+  source: Pick<SourceEntry, "ref" | "kind"> | undefined
+  step: Step | undefined
+  window: TimeWindow | null
+}
+
+/** Whether two requests read the same source of the same network, so one's frame can stand in for the other while it loads. */
+function sameSource(a: MapValuesKey, b: MapValuesKey): boolean {
+  return (
+    a.projectId === b.projectId &&
+    a.path === b.path &&
+    a.carrier === b.carrier &&
+    a.target === b.target &&
+    a.source?.ref === b.source?.ref
+  )
+}
+
 /** The map source catalog for one network and bus carrier, cached forever like `useMapGeo`. */
 export function useMapSources(projectId: string | undefined, path: string | undefined, carrier: string | undefined) {
   return useQuery({
@@ -238,7 +261,7 @@ export function useMapSources(projectId: string | undefined, path: string | unde
   })
 }
 
-/** One source's values for a target at a step and window. `carrier` keys a statistic only, and `placeholderData` bridges only within the same network, target and source. */
+/** One source's values for a target at a step and window, bridging a time move but never a source change with `placeholderData`. */
 export function useMapValues(
   projectId: string | undefined,
   path: string | undefined,
@@ -249,10 +272,17 @@ export function useMapValues(
   window: TimeWindow | null,
   enabled: boolean,
 ) {
-  const statisticCarrier = source?.kind === "statistic" ? carrier || undefined : undefined
-  const ref = source?.ref
+  const params: MapValuesKey = {
+    projectId,
+    path,
+    carrier: source?.kind === "statistic" ? carrier || undefined : undefined,
+    target,
+    source: source && { ref: source.ref, kind: source.kind },
+    step,
+    window,
+  }
   return useQuery({
-    queryKey: keys.mapValues(projectId, path, statisticCarrier, target, ref, step, window),
+    queryKey: keys.mapValues(params),
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/map/values", {
@@ -260,9 +290,9 @@ export function useMapValues(
             path: { project_id: projectId! },
             query: {
               path: path!,
-              carrier: statisticCarrier,
+              carrier: params.carrier,
               target,
-              source: ref!,
+              source: params.source!.ref,
               step,
               start: window?.start,
               end: window?.end,
@@ -270,15 +300,9 @@ export function useMapValues(
           },
         }),
       ),
-    enabled: !!projectId && !!path && !!ref && enabled,
+    enabled: !!projectId && !!path && !!params.source && enabled,
     staleTime: Infinity,
     placeholderData: (previousData, previousQuery) =>
-      previousQuery &&
-      previousQuery.queryKey[1] === projectId &&
-      previousQuery.queryKey[2] === path &&
-      previousQuery.queryKey[5] === target &&
-      previousQuery.queryKey[6] === (ref ?? "")
-        ? previousData
-        : undefined,
+      previousQuery && sameSource(previousQuery.queryKey[4], params) ? previousData : undefined,
   })
 }
