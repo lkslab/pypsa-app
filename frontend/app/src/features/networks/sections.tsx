@@ -2,8 +2,8 @@
 import { lazy } from "react"
 import type { NetworkDescriptor } from "./kind"
 
-const MapView = lazy(() => import("@/features/map/MapView"))
-const TablesView = lazy(() => import("@/features/tables/TablesView"))
+const MapView = lazy(() => import("@/features/networks/map/MapView"))
+const TablesView = lazy(() => import("@/features/networks/tables/TablesView"))
 
 export function MapSection({ entity }: { entity: NetworkDescriptor }) {
   return <MapView projectId={entity.projectId} path={entity.path} />

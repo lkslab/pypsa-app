@@ -137,14 +137,14 @@ Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because 
 **Layout** (paths below relative to `frontend/app/`):
 
 - `src/features/<domain>/` — one directory per domain (networks, projects, runs, reports,
-  tables, assistant, admin, auth, settings, tasks, changes, map, …). Each exposes a
+  assistant, admin, auth, settings, tasks, changes, …). Each exposes a
   curated `index.ts` barrel: named re-exports only, no `export *`. A module reached only through
   a dynamic `import()` (dialogs/confirms opened from `AppDialogs.tsx`, lazy tab panels) stays off
   the barrel, and a feature reached only that way may have none —
   re-exporting it statically would pull it into the main bundle and undo the code split.
-  Each tab kind is one `features/<kind>/kind.ts` (networks, runs, reports); `features/map/fields.ts`
-  declares the 12 lens fields with defaults and history mode. `features/tables` renders a network tab's component tables. `features/map`
-  renders a network tab's map lens over four endpoints under `GET /projects/{id}/networks/map`: the
+  Each tab kind is one `features/<kind>/kind.ts` (networks, runs, reports); `features/networks/map/fields.ts`
+  declares the map fields with defaults, codec and history mode. `features/networks/tables` renders a network tab's component tables. `features/networks/map`
+  renders a network tab's map section over four endpoints under `GET /projects/{id}/networks/map`: the
   bare path for geometry, `map/snapshots` for the snapshot axis, `map/sources` for the catalog of
   statistics and attributes the record can show, and `map/values` for one source's values per bus
   or branch, per step when it varies in time. `features/reports`

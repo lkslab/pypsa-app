@@ -1,4 +1,4 @@
-"""The map lens' source catalog, the attributes a component type can be drawn by.
+"""The map's source catalog, the attributes a component type can be drawn by.
 
 Pure metadata read through `RecordReader`, restricted to `MAP_COMPONENTS` (the node
 type and its three branch types), which the record's reads carry no restriction for.
@@ -38,8 +38,7 @@ if TYPE_CHECKING:
 
     from recordstats import RecordReader, ResolvedAttribute
 
-# The map's node type and its three branch types, the only ones the map lens
-# renders.
+# The node type and three branch types the map renders.
 MAP_COMPONENTS = ("Bus", "Line", "Link", "Transformer")
 
 BRANCH_COMPONENTS = ("Line", "Link", "Transformer")

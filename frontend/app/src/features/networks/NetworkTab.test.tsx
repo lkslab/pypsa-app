@@ -19,13 +19,13 @@ import NetworkTab from "./NetworkTab"
 const NETWORK_ID = "n1"
 const KEY = `network:${NETWORK_ID}`
 
-vi.mock("@/features/tables/TablesView", () => ({
+vi.mock("@/features/networks/tables/TablesView", () => ({
   default: ({ path }: { path: string }) => <div data-testid="tables-view">tables:{path}</div>,
 }))
 
 // MapView uses real maplibre/deck.gl and is untested on its own, this file
 // only covers the frame's wiring.
-vi.mock("@/features/map/MapView", () => ({
+vi.mock("@/features/networks/map/MapView", () => ({
   default: ({ path }: { path: string }) => <div data-testid="map-view">map:{path}</div>,
 }))
 

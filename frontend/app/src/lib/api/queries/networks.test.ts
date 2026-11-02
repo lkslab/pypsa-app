@@ -5,8 +5,8 @@
  */
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { NETWORK_ENTRY, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
-import type { SourceEntry } from "@/lib/api/client"
+import { EMPTY_SOURCE_VALUES, NETWORK_ENTRY, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import type { SourceEntry, Step } from "@/lib/api/client"
 import { keys } from "./keys"
 import { useDeleteNetwork, useMapValues, useProjectNetworks, useUploadNetwork } from "./networks"
 
@@ -162,5 +162,26 @@ describe("useMapValues", () => {
     const query = await run({ ref: "a:Bus.v_nom", kind: "attribute" })
     expect(query.has("carrier")).toBe(false)
     expect(query.get("source")).toBe("a:Bus.v_nom")
+  })
+
+  it("keeps the previous frame as a placeholder across a step change and drops it across a source change", async () => {
+    const http = stubFetch()
+    const frame = { ...EMPTY_SOURCE_VALUES, members: ["b1"], values: [[1]] }
+    http.route(VALUES, frame)
+    const capacity: Pick<SourceEntry, "ref" | "kind"> = { ref: "s:optimal_capacity", kind: "statistic" }
+    const { result, rerender } = renderHook(
+      ({ source, step }: { source: Pick<SourceEntry, "ref" | "kind">; step: Step }) =>
+        useMapValues("p1", "n.record", "AC", "bus", source, step, step === "D" ? { start: "a", end: "b" } : null, true),
+      { wrapper: wrapper(testQueryClient()), initialProps: { source: capacity, step: "all" } },
+    )
+    await waitFor(() => expect(result.current.data).toEqual(frame))
+
+    rerender({ source: capacity, step: "D" })
+    expect(result.current.isPlaceholderData).toBe(true)
+    expect(result.current.data).toEqual(frame)
+
+    rerender({ source: { ref: "s:installed_capacity", kind: "statistic" }, step: "D" })
+    expect(result.current.isPlaceholderData).toBe(false)
+    expect(result.current.data).toBeUndefined()
   })
 })

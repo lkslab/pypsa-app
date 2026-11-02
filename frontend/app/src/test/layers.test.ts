@@ -18,7 +18,7 @@ export function layerOf(path: string): number | null {
   if (under(p, "features")) return 5;
   if (under(p, "components/references")) return 4;
   if (under(p, "workspace")) return 3;
-  if (under(p, "stores")) return 2;
+  if (under(p, "components/map") || under(p, "stores")) return 2;
   if (
     under(p, "components/ui") ||
     under(p, "components/data-table") ||
@@ -155,6 +155,8 @@ describe("layerOf", () => {
     ["components/data-table/x.tsx", 1],
     ["components/chart/x.tsx", 1],
     ["lib/theme", 0],
+    ["components/map/scene.ts", 2],
+    ["components/map/MapCanvas.tsx", 2],
     ["workspace", 3],
     ["components/references/X.tsx", 4],
     ["components/palette-swatch.tsx", 1],
@@ -234,6 +236,17 @@ describe("frontend layers", () => {
     expect(files.filter((f) => !allowed.has(f))).toEqual([]);
     const stale = Object.keys(STORES_DEBT).filter((f) => !files.includes(f));
     expect(stale, "stores debt entries with no file").toEqual([]);
+  });
+
+  it("keeps components/map free of features/ and workspace/, even as types", () => {
+    const bad = edges
+      .filter(
+        (e) =>
+          under(e.from, "components/map") &&
+          (under(e.to, "features") || under(e.to, "workspace")),
+      )
+      .map((e) => `${e.from}:${e.line} -> @/${e.to}`);
+    expect(bad).toEqual([]);
   });
 
   it("imports kind.ts only from workspace/kinds.ts, and @/workspace as a type from kind.ts", () => {

@@ -95,12 +95,12 @@ class Settings(BaseSettings):
 
     map_style_url: str = Field(
         default="https://tiles.openfreemap.org/styles/positron",
-        description="MapLibre style URL used for the map lens in light mode",
+        description="MapLibre style URL used for the map in light mode",
         json_schema_extra={"category": "Application"},
     )
     map_style_url_dark: str = Field(
         default="https://tiles.openfreemap.org/styles/dark",
-        description="MapLibre style URL used for the map lens in dark mode",
+        description="MapLibre style URL used for the map in dark mode",
         json_schema_extra={"category": "Application"},
     )
     default_workflow: str = Field(

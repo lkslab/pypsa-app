@@ -251,13 +251,12 @@ describe("scratch persistence", () => {
       "p1",
     ).groups[0].entries[0].state.scratch
 
-  it("drops a map slot with a bad mode and keeps a sibling tables slot", () => {
-    expect(load({ map: { mode: "fly" }, tables: { buses: { search: "x" } } })).toEqual({ tables: { buses: { search: "x" } } })
+  it("drops a map slot with a non-list selection and keeps a sibling tables slot", () => {
+    expect(load({ map: { selection: "a" }, tables: { buses: { sortBy: "x" } } })).toEqual({ tables: { buses: { sortBy: "x" } } })
   })
 
-  it("fills a map slot missing geometry", () => {
-    const { geometry: _g, ...rest } = KINDS.network.sections[0].scratch.initial
-    expect(load({ map: rest })).toEqual({ map: { ...rest, geometry: false } })
+  it("fills a map slot missing branch and drops a key the map no longer keeps", () => {
+    expect(load({ map: { selection: ["a"], basemap: "dark" } })).toEqual({ map: { selection: ["a"], branch: "" } })
   })
 
   it("drops a tables slot with a wrongly typed key", () => {
@@ -299,6 +298,9 @@ describe("registry", () => {
       "pie",
       "split",
       "scale",
+      "hidden",
+      "hiddencarriers",
+      "geometry",
     ])
     expect(pushFields(kindOf(SAMPLES.run.desc))).toEqual([])
     expect(pushFields(kindOf(SAMPLES.report.desc))).toEqual([])

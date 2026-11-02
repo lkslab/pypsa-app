@@ -6,7 +6,7 @@ const SECTION_IDS = Object.values(KINDS).flatMap((k) => (k.sections as readonly 
 /** A raw value the field accepts that differs from its default and is not empty. */
 export const nonDefault = (f: FieldDef): string => {
   const base = f.codec.format(f.default)
-  const found = ["0", "1", "1x", "changed", ...SECTION_IDS].find((c) => {
+  const found = ["0", "1", "1x", "changed", "1.000,2.000,3.0", ...SECTION_IDS].find((c) => {
     const parsed = f.codec.parse(c)
     return parsed !== null && f.codec.format(parsed) !== base
   })

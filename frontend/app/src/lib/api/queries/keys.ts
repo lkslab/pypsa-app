@@ -8,10 +8,10 @@
  * write to both, and `invalidateRunLists` lives here instead of at each call site.
  */
 import type { QueryClient } from "@tanstack/react-query"
-import type { ChartDefinition, MapTarget, Step } from "@/lib/api/client"
+import type { ChartDefinition } from "@/lib/api/client"
 import type { AdminSessionListParams } from "./admin"
 import type { AdminFeedbackListParams } from "./feedback"
-import type { ComponentParams, TimeWindow } from "./networks"
+import type { ComponentParams, MapValuesKey } from "./networks"
 import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
 
@@ -21,7 +21,7 @@ export const keys = {
   /** A project's network listing. */
   projectNetworks: (projectId: string | undefined) => ["project-networks", projectId],
   /** Every read of one network record, so a reconversion drops them all with one invalidation. */
-  networkData: (projectId: string | undefined, path: string | undefined) => ["network-data", projectId, path],
+  networkData: (projectId: string | undefined, path: string | undefined) => ["network-data", projectId, path] as const,
   /** Every network read of one project, for dropping a whole project's caches. */
   projectNetworkData: (projectId: string | undefined) => ["network-data", projectId],
   networkDetail: (projectId: string | undefined, path: string | undefined) => [
@@ -48,24 +48,8 @@ export const keys = {
     "map-sources",
     carrier ?? "",
   ],
-  mapValues: (
-    projectId: string | undefined,
-    path: string | undefined,
-    carrier: string | undefined,
-    target: MapTarget,
-    source: string | undefined,
-    step: Step | undefined,
-    window: TimeWindow | null,
-  ) => [
-    ...keys.networkData(projectId, path),
-    "map-values",
-    carrier ?? "",
-    target,
-    source ?? "",
-    step ?? "",
-    window?.start ?? "",
-    window?.end ?? "",
-  ],
+  /** One source's values at one step and window, the whole request as one hashed object. */
+  mapValues: (params: MapValuesKey) => [...keys.networkData(params.projectId, params.path), "map-values", params] as const,
 
   projects: () => ["projects"],
   projectsList: (params: ProjectListParams) => ["projects", params],

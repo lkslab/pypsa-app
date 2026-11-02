@@ -127,7 +127,8 @@
       // precisely rather than across a dir. `**/`-anchored so the mirrored
       // fixture path matches the same exemption.
       "files": [
-        "**/features/map/**",
+        "**/features/networks/map/**",
+        "**/components/map/ColormapBar.tsx",
         "**/features/charts/ChartView.tsx",
         "**/features/runs/detail/JobTimeline.tsx",
         "**/components/ComponentValue.tsx"
@@ -141,7 +142,7 @@
       // dynamic by design on structural components.
       "files": [
         "src/components/list-controls.tsx",
-        "src/features/tables/TablesView.tsx"
+        "src/features/networks/tables/TablesView.tsx"
       ],
       "rules": {
         "shadcn/require-static-classes": "off"

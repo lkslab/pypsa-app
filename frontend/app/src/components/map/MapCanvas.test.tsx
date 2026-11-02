@@ -1,0 +1,269 @@
+/** The engine surface over a stateful fake maplibre and a fake deck overlay. */
+import { Activity } from "react"
+import { act, fireEvent, render } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { MapCanvas, type MapCanvasHandle } from "./MapCanvas"
+import type { Scene, Viewport } from "./scene"
+
+const fake = vi.hoisted(() => {
+  const handlers = new Map<string, Set<() => void>>()
+  return {
+    handlers,
+    zoom: 2,
+    center: { lng: 0, lat: 0 },
+    fits: 0,
+    jumps: [] as { center: [number, number]; zoom: number }[],
+    flights: [] as unknown[],
+    overlayProps: {} as Record<string, unknown>,
+    emit(event: string) {
+      for (const fn of [...(handlers.get(event) ?? [])]) fn()
+    },
+  }
+})
+
+vi.mock("maplibre-gl", () => {
+  class FakeMap {
+    dragPan = { enable: () => {}, disable: () => {} }
+    on(event: string, fn: () => void) {
+      const set = fake.handlers.get(event) ?? new Set<() => void>()
+      set.add(fn)
+      fake.handlers.set(event, set)
+      return this
+    }
+    off(event: string, fn: () => void) {
+      fake.handlers.get(event)?.delete(fn)
+      return this
+    }
+    addControl() {
+      return this
+    }
+    setStyle() {
+      return this
+    }
+    // Like maplibre, a resize ends in a synchronous moveend at the unchanged camera.
+    resize() {
+      fake.emit("moveend")
+      return this
+    }
+    remove() {}
+    fitBounds([[west, south], [east, north]]: [[number, number], [number, number]]) {
+      fake.fits += 1
+      fake.center = { lng: (west + east) / 2, lat: (south + north) / 2 }
+      fake.zoom = 4
+      fake.emit("moveend")
+      return this
+    }
+    jumpTo(options: { center: [number, number]; zoom: number }) {
+      fake.jumps.push(options)
+      fake.center = { lng: options.center[0], lat: options.center[1] }
+      fake.zoom = options.zoom
+      fake.emit("moveend")
+      return this
+    }
+    flyTo(options: unknown) {
+      fake.flights.push(options)
+      return this
+    }
+    getZoom() {
+      return fake.zoom
+    }
+    getCenter() {
+      return fake.center
+    }
+    getBounds() {
+      return { toArray: () => [[-180, -90], [180, 90]] }
+    }
+    unproject([x, y]: [number, number]) {
+      return { lng: x / 10, lat: y / 10 }
+    }
+  }
+  return { Map: FakeMap, setWorkerUrl: () => {} }
+})
+
+vi.mock("@deck.gl/mapbox", () => {
+  class FakeMapboxOverlay {
+    setProps(props: Record<string, unknown>) {
+      fake.overlayProps = props
+    }
+  }
+  return { MapboxOverlay: FakeMapboxOverlay }
+})
+
+const EMPTY: Scene = { points: [], lines: [], hidden: new Set() }
+const FIT = { west: 0, south: 0, east: 10, north: 5 }
+const WORLD = { west: -180, south: -90, east: 180, north: 90 }
+const URLS = { light: "https://tiles.test/light.json", dark: "https://tiles.test/dark.json" }
+
+type Props = Parameters<typeof MapCanvas>[0]
+
+function canvas(overrides: Partial<Props> = {}) {
+  const handlers = { onPick: vi.fn(), onHover: vi.fn(), onLasso: vi.fn(), onViewport: vi.fn() }
+  const props: Props = {
+    scene: EMPTY,
+    viewport: null,
+    fitBounds: FIT,
+    styleUrls: URLS,
+    mode: "pan",
+    ...handlers,
+    ...overrides,
+  }
+  let current = props
+  const tree = (mode: "visible" | "hidden") => (
+    <Activity mode={mode}>
+      <MapCanvas {...current} />
+    </Activity>
+  )
+  const view = render(tree("visible"))
+  const rerender = (next: Partial<Props>) => {
+    current = { ...current, ...next }
+    view.rerender(tree("visible"))
+  }
+  /** Hide and show the pane, so the host builds a new map at maplibre's default camera. */
+  const recreate = () => {
+    view.rerender(tree("hidden"))
+    view.rerender(tree("visible"))
+  }
+  return { ...view, ...handlers, rerender, recreate }
+}
+
+const click = (object: unknown, layer: string | null, shift = false) =>
+  act(() => {
+    const onClick = fake.overlayProps.onClick as (info: unknown, event: unknown) => void
+    onClick({ object, layer: layer ? { id: layer } : null, x: 1, y: 2 }, { srcEvent: { shiftKey: shift } })
+  })
+
+beforeEach(() => {
+  fake.handlers.clear()
+  fake.zoom = 2
+  fake.center = { lng: 0, lat: 0 }
+  fake.fits = 0
+  fake.jumps.length = 0
+  fake.flights.length = 0
+  fake.overlayProps = {}
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 400)
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 300)
+})
+
+describe("MapCanvas viewport", () => {
+  it("calls onViewport once after the first fit", () => {
+    const { onViewport } = canvas()
+    expect(fake.fits).toBe(1)
+    expect(onViewport).toHaveBeenCalledTimes(1)
+    expect(onViewport).toHaveBeenCalledWith({ center: [5, 2.5], zoom: 4 }, WORLD)
+  })
+
+  it("reports no camera before the first fit, so the caller's echo cannot cancel it", () => {
+    const { onViewport, rerender } = canvas({ fitBounds: null })
+    act(() => fake.emit("moveend"))
+    expect(onViewport).not.toHaveBeenCalled()
+    rerender({ fitBounds: FIT })
+    expect(fake.fits).toBe(1)
+    expect(onViewport).toHaveBeenCalledTimes(1)
+    expect(onViewport).toHaveBeenCalledWith({ center: [5, 2.5], zoom: 4 }, WORLD)
+  })
+
+  it("ignores a viewport prop equal to the reported one and jumps to any other", () => {
+    const { onViewport, rerender } = canvas()
+    const reported = onViewport.mock.calls[0][0] as Viewport
+    rerender({ viewport: { center: [...reported.center], zoom: reported.zoom } })
+    expect(fake.jumps).toEqual([])
+    rerender({ viewport: { center: [1, 1], zoom: 3 } })
+    expect(fake.jumps).toEqual([{ center: [1, 1], zoom: 3 }])
+    expect(onViewport).toHaveBeenLastCalledWith({ center: [1, 1], zoom: 3 }, WORLD)
+  })
+
+  it("restores a viewport given at mount instead of fitting", () => {
+    const { onViewport } = canvas({ viewport: { center: [7, 7], zoom: 5 } })
+    expect(fake.fits).toBe(0)
+    expect(fake.jumps).toEqual([{ center: [7, 7], zoom: 5 }])
+    expect(onViewport).toHaveBeenCalledTimes(1)
+  })
+
+  it("jumps a recreated map back to the caller's viewport", () => {
+    const { onViewport, rerender, recreate } = canvas()
+    const reported = onViewport.mock.calls[0][0] as Viewport
+    rerender({ viewport: reported })
+    expect(fake.jumps).toEqual([])
+    recreate()
+    expect(fake.fits).toBe(1)
+    expect(fake.jumps).toEqual([{ center: reported.center, zoom: reported.zoom }])
+    expect(onViewport).toHaveBeenLastCalledWith(reported, WORLD)
+  })
+
+  it("fits a recreated map again while the caller holds no viewport", () => {
+    const { recreate } = canvas()
+    recreate()
+    expect(fake.fits).toBe(2)
+    expect(fake.jumps).toEqual([])
+  })
+
+  it("hands a recreated map freshly built layers", () => {
+    const { recreate } = canvas()
+    const before = fake.overlayProps.layers as unknown[]
+    expect(before.length).toBeGreaterThan(0)
+    recreate()
+    const after = fake.overlayProps.layers as unknown[]
+    expect(after).toHaveLength(before.length)
+    for (const [i, layer] of after.entries()) expect(layer).not.toBe(before[i])
+  })
+
+  it("exposes fit and flyTo through the handle", () => {
+    const handle: { current: MapCanvasHandle | null } = { current: null }
+    canvas({ handleRef: handle })
+    act(() => handle.current!.fit())
+    expect(fake.fits).toBe(2)
+    act(() => handle.current!.flyTo([3, 4], 9))
+    expect(fake.flights).toEqual([{ center: [3, 4], zoom: 9 }])
+  })
+})
+
+describe("MapCanvas picks", () => {
+  it("forwards onPick(null) on an empty click, with the shift modifier", () => {
+    const { onPick } = canvas()
+    click(null, null, true)
+    expect(onPick).toHaveBeenCalledWith(null, { shift: true })
+  })
+
+  it("resolves the picked row's scene id by layer", () => {
+    const { onPick } = canvas()
+    click({ id: "b1" }, "pies")
+    expect(onPick).toHaveBeenLastCalledWith({ kind: "point", id: "b1" }, { shift: false })
+    click({ id: "l1" }, "edges")
+    expect(onPick).toHaveBeenLastCalledWith({ kind: "line", id: "l1" }, { shift: false })
+  })
+
+  it("reports a hover with its surface offset and null when the pointer leaves", () => {
+    const { onHover } = canvas()
+    const onHoverProp = fake.overlayProps.onHover as (info: unknown) => void
+    act(() => onHoverProp({ object: { id: "l1" }, layer: { id: "flows" }, x: 11, y: 22 }))
+    expect(onHover).toHaveBeenLastCalledWith({ pick: { kind: "line", id: "l1" }, x: 11, y: 22 })
+    act(() => onHoverProp({ object: null, layer: null, x: 0, y: 0 }))
+    expect(onHover).toHaveBeenLastCalledWith(null)
+  })
+})
+
+describe("MapCanvas lasso", () => {
+  it("unprojects the drawn polygon and reports it with the shift modifier", () => {
+    const { container, onLasso } = canvas({ mode: "lasso" })
+    const svg = container.querySelector("svg")!
+    fireEvent.pointerDown(svg, { pointerId: 1, clientX: 10, clientY: 20 })
+    fireEvent.pointerMove(svg, { pointerId: 1, clientX: 30, clientY: 20 })
+    fireEvent.pointerMove(svg, { pointerId: 1, clientX: 30, clientY: 40 })
+    expect(container.querySelector("polyline")?.getAttribute("points")).toBe("10,20 30,20 30,40")
+    fireEvent.pointerUp(svg, { pointerId: 1, clientX: 30, clientY: 40, shiftKey: true })
+    expect(onLasso).toHaveBeenCalledWith(
+      [
+        [1, 2],
+        [3, 2],
+        [3, 4],
+      ],
+      { shift: true },
+    )
+    expect(container.querySelector("polyline")).toBeNull()
+  })
+
+  it("draws no lasso surface in pan mode", () => {
+    const { container } = canvas()
+    expect(container.querySelector("svg")).toBeNull()
+  })
+})

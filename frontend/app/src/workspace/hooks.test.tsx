@@ -73,6 +73,15 @@ describe("useTabField", () => {
     expect(result.current).toBe(true)
   })
 
+  it("keeps a structured value's identity across renders", () => {
+    seed([{ ...NET, state: { fields: { hidden: "Line%3A,Link%3AH2" }, scratch: {} } }], NET.key)
+    const { result, rerender } = renderHook(() => useTabField("hidden")[0], { wrapper: inTab(NET.key) })
+    const first = result.current
+    expect(first).toEqual(["Line:", "Link:H2"])
+    rerender()
+    expect(result.current).toBe(first)
+  })
+
   it("types the values of a resolved ?pie=0&section=tables location", () => {
     const resolved = resolveTab("/projects/p1/networks/n1", "pie=0&section=tables")!
     expect(resolved.fields).toEqual(expect.objectContaining({ pie: "0", section: "tables" }))

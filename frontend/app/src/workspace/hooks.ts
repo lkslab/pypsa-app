@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext } from "react"
+import { createContext, useCallback, useContext, useMemo } from "react"
 import { useStoredDefaults } from "@/lib/use-stored-defaults"
 import type { FieldPatch } from "./codec"
 import { fieldOf, kindOf, type DescriptorOf, type FieldName, type FieldValue, type ScratchOf, type ScratchSection, type TabDescriptor, type TabKindId } from "./kinds"
@@ -68,7 +68,11 @@ export function useTabField<N extends FieldName>(name: N): readonly [FieldValue<
   const def = fieldOf(kindOf(entry.desc), name)
   if (!def) throw new Error(`A ${entry.desc.kind} tab declares no field "${name}"`)
   const raw = entry.state.fields[name]
-  const value = ((raw === undefined ? null : def.codec.parse(raw)) ?? def.default) as FieldValue<N>
+  // Memoized so a list or camera field keeps one identity per stored string.
+  const value = useMemo(
+    () => ((raw === undefined ? null : def.codec.parse(raw)) ?? def.default) as FieldValue<N>,
+    [raw, def],
+  )
   const set = useCallback(
     (v: FieldValue<N>) => setFields({ [name]: def.codec.format(v) }),
     [setFields, name, def],

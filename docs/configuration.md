@@ -12,8 +12,8 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `BASE_URL` | Publicly accessible URL of the application | `http://localhost:5173` | server |
 | `DATA_DIR` | File storage directory to store application data and network files | - | both |
 | `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | server |
-| `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
-| `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
+| `MAP_STYLE_URL` | MapLibre style URL used for the map in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
+| `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
 | `DEFAULT_WORKFLOW` | Workflow the agent clones when a project has none: a profiled model id or an http(s) git URL. | `pypsa-eur` | both |
 | `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a profiled id always uses the profile's pinned ref. | - | both |
 | `KNOWLEDGE_DIR` | Directory to read the assistant's knowledge base from instead of the bundled tree, e.g. a local zygon-knowledge checkout. Read in place, cards are re-read on every call. | - | both |
