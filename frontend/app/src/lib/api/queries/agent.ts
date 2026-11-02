@@ -12,7 +12,6 @@ import {
 } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
-import { queryClient } from "../query-client"
 import {
   api,
   unwrap,
@@ -27,6 +26,7 @@ import {
 } from "../client"
 import { apply, effectKeys, merge } from "../session-view"
 import { keys } from "./keys"
+import { projectFilterQ } from "./projects"
 import { showApiError } from "./shared"
 
 /** The session list, optionally narrowed by a filter AST (the project facet). */
@@ -264,6 +264,7 @@ export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessi
  * project it cannot fill.
  */
 export async function createAgentSession(
+  qc: QueryClient,
   projectId: string,
   model?: string | null,
   reportId?: string | null,
@@ -277,8 +278,19 @@ export async function createAgentSession(
       } as AgentSessionCreate,
     }),
   )
-  void queryClient.invalidateQueries({ queryKey: keys.agentSessions() })
-  void queryClient.invalidateQueries({ queryKey: keys.projectContents(projectId) })
+  const summary: AgentSessionSummary = {
+    id: session.id,
+    name: session.name,
+    model: session.model,
+    project_id: session.project_id,
+    updated_at: session.updated_at,
+  }
+  qc.setQueryData<AgentSessionSummary[]>(
+    keys.agentSessionsList(projectFilterQ(projectId)),
+    (old) => old && [summary, ...old],
+  )
+  void qc.invalidateQueries({ queryKey: keys.agentSessions() })
+  void qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
   return session
 }
 
@@ -333,15 +345,19 @@ export interface OutgoingMessage {
 
 // The turn mutations below invalidate nothing, since the session stream announces each change.
 
+/** Post one user message to a session; the reply arrives on the session stream. */
+export async function sendAgentMessage(sessionId: string, { content, skill }: OutgoingMessage) {
+  return unwrap(
+    await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
+      params: { path: { session_id: sessionId } },
+      body: { content, skill },
+    }),
+  )
+}
+
 export function useSendAgentMessage(sessionId: string) {
   return useMutation({
-    mutationFn: async ({ content, skill }: OutgoingMessage) =>
-      unwrap(
-        await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
-          params: { path: { session_id: sessionId } },
-          body: { content, skill },
-        }),
-      ),
+    mutationFn: (message: OutgoingMessage) => sendAgentMessage(sessionId, message),
     onError: showApiError,
   })
 }

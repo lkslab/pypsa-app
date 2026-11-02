@@ -1,7 +1,6 @@
-import { ChevronDown, Search } from "lucide-react"
+import { ChevronDown, Loader2, Search } from "lucide-react"
 import type { ReactNode } from "react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 
 type TaskStatus = "running" | "done" | "incomplete"
@@ -23,7 +22,7 @@ function Task({ title, status, defaultOpen = false, className, children }: TaskP
     <Collapsible data-slot="ai-task" defaultOpen={defaultOpen} className={cn("w-full", className)}>
       <CollapsibleTrigger className="group/task flex w-full items-center gap-2 py-0.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
         {status === "running" ? (
-          <Spinner className="size-3.5 [&_svg]:size-3.5" />
+          <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden />
         ) : (
           <Search className="size-3.5 shrink-0" />
         )}

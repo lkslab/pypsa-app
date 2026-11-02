@@ -187,7 +187,7 @@ Imports go downward only: `lib`/`hooks` < `components` root, `ui`, `data-table`,
 `shell` < `App`/`main`. Type-only imports are not edges. The one permanent upward
 edge is the registry: `workspace/kinds.ts` imports each `features/<kind>/kind.ts` deep, and a
 `kind.ts` imports `@/workspace` as types only and lazy-loads its renderers. Listed debt, by unit:
-#306 (stores `chat-drafts`, `first-chat-handoff`), #307 (`lib/api/queries/reports` reads
+#307 (`lib/api/queries/reports` reads
 `stores/report-drafts`, a store that belongs to reports). `stores/` holds only `auth`,
 `auth-provider`, `dialogs` plus that debt.
 Cross-feature imports, and `shell/` importing from a feature, go through the feature's

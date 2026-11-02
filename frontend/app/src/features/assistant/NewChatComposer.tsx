@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { X } from "lucide-react"
-import { PromptInput } from "./ai-elements/prompt-input"
+import { PromptInput } from "./PromptInput"
 import { Badge } from "@/components/ui/badge"
 import {
   createAgentSession,
+  sendAgentMessage,
   showApiError,
   useCreateProject,
   useReport,
@@ -12,21 +14,30 @@ import {
 import type { SkillName } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
-import { clearChatDraft, newChatDraftKey, peekChatDraft, stashChatDraft } from "@/stores/chat-drafts"
+import {
+  clearChatDraft,
+  newChatDraftKey,
+  peekChatDraft,
+  sessionDraftKey,
+  stashChatDraft,
+} from "./drafts"
 import { useFocusedDescriptor } from "@/workspace"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
+import { useActiveSessions } from "./sessions"
 import { SUGGESTIONS } from "./suggestions"
 
 /**
  * The no-session hero, a centered heading, the composer, opener chips and the
  * model picker. There is no session yet, so the first send creates one with
- * the model chosen here, then hands both back to the parent, which swaps in
- * the conversation. Picking a chip only loads the composer, the reader sends.
+ * the model chosen here, posts the message to it, makes it the project's
+ * active session, then calls `onStarted`. A failed post is toasted and the
+ * text is left as the new session's draft for the pane to offer again.
+ * Picking a chip only loads the composer, the reader sends.
  * Without a `projectId` (the zero-projects landing), the first send creates
- * the project too, before the session. `onStarted`'s third argument names
- * whichever project the session landed in, so a caller that never passed one
- * still learns it. `onSendingChange`, when given, mirrors the composer's own
+ * the project too, before the session. `onStarted`'s argument names whichever
+ * project the session landed in, so a caller that never passed one still
+ * learns it. `onSendingChange`, when given, mirrors the composer's own
  * in-flight state up to the caller — the zero-projects landing latches on it
  * to hold the composer mounted through a send that outlives the project list
  * flipping away from empty.
@@ -37,7 +48,7 @@ export function NewChatComposer({
   onSendingChange,
 }: {
   projectId?: string
-  onStarted: (sessionId: string, firstMessage: OutgoingMessage, projectId: string) => void
+  onStarted?: (projectId: string) => void
   onSendingChange?: (sending: boolean) => void
 }) {
   const { agentModels, agent, mode } = useAuth()
@@ -72,6 +83,9 @@ export function NewChatComposer({
   const boundReportId = focusedReportId && focusedReportId !== dismissedReportId ? focusedReportId : undefined
   const { data: boundReport } = useReport(boundReportId)
 
+  const qc = useQueryClient()
+  const setActiveSession = useActiveSessions((s) => s.setActiveSession)
+
   const submit = async (message: OutgoingMessage) => {
     setSending(true)
     let resolvedProjectId = projectId ?? createdProjectId.current ?? undefined
@@ -82,12 +96,19 @@ export function NewChatComposer({
       }
       const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
       const session = boundReportId
-        ? await createAgentSession(resolvedProjectId, model, boundReportId)
-        : await createAgentSession(resolvedProjectId, model)
+        ? await createAgentSession(qc, resolvedProjectId, model, boundReportId)
+        : await createAgentSession(qc, resolvedProjectId, model)
+      try {
+        await sendAgentMessage(session.id, message)
+      } catch (error) {
+        showApiError(error)
+        stashChatDraft(sessionDraftKey(session.id), message.content)
+      }
+      setActiveSession(resolvedProjectId, session.id)
       setInput("")
       setSkill(null)
       if (draftKey) clearChatDraft(draftKey)
-      onStarted(session.id, message, resolvedProjectId)
+      onStarted?.(resolvedProjectId)
     } catch (error) {
       // A failed project create is already reported by that mutation's own
       // onError. resolvedProjectId only lands once that step has succeeded (or

@@ -38,8 +38,8 @@ interface MessageContentProps {
 
 /**
  * Turn body. The user gets a contained chip, the assistant unboxed prose on the
- * page background. The rounding is spelled out because the app zeroes
- * `rounded-sm` through `rounded-xl`.
+ * page background. The user chip's radius comes from the
+ * `ai-message-content` rule in index.css, not a class.
  */
 function MessageContent({ className, children }: MessageContentProps) {
   const role = useContext(RoleContext)
@@ -50,7 +50,7 @@ function MessageContent({ className, children }: MessageContentProps) {
       className={cn(
         "min-w-0 text-sm leading-relaxed",
         role === "user"
-          ? "max-w-[80%] rounded-2xl bg-primary/10 px-3.5 py-2 text-foreground dark:bg-primary/16"
+          ? "max-w-4/5 bg-primary/10 px-3.5 py-2 text-foreground dark:bg-primary/16"
           : "w-full",
         className
       )}

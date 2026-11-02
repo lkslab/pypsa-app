@@ -105,12 +105,8 @@
     },
     {
       // Vendored, re-pulled from upstream. components/ui is the discovery
-      // source, not a policed target. ai-elements is third-party. Same two
-      // dirs design-lint.sh skips.
-      "files": [
-        "src/components/ui/**",
-        "src/features/assistant/ai-elements/**"
-      ],
+      // source, not a policed target. The one dir design-lint.sh skips.
+      "files": ["src/components/ui/**"],
       "rules": {
         "shadcn/no-raw-colors": "off",
         "shadcn/no-arbitrary-values": "off",
@@ -118,6 +114,16 @@
         "shadcn/no-unknown-classes": "off",
         "shadcn/require-static-classes": "off",
         "shadcn/no-restyle": "off"
+      }
+    },
+    {
+      // The PyPSA brand marks: their colours have no theme token.
+      "files": [
+        "src/features/assistant/Logo.tsx",
+        "src/features/assistant/logo-shapes.ts"
+      ],
+      "rules": {
+        "shadcn/no-raw-colors": "off"
       }
     },
     {

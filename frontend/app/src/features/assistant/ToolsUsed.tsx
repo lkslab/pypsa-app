@@ -3,6 +3,7 @@ import {
   FileCode2,
   FilePen,
   FileText,
+  Loader2,
   type LucideIcon,
   Network,
   Terminal,
@@ -10,10 +11,9 @@ import {
   Zap,
 } from "lucide-react"
 import type { ReactNode } from "react"
-import { Task, TaskItem } from "./task"
+import { Task, TaskItem } from "./Task"
 import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 
 // One icon per tool, standing in for a state icon. Unknown tools fall back to
@@ -90,14 +90,14 @@ function ToolEntry({ call }: { call: ToolCallView }) {
 
   return (
     <Collapsible data-slot="ai-tool-entry" className="w-full">
-      <CollapsibleTrigger className="group/tool-entry flex w-full items-start gap-2 rounded-[0.375rem] px-1.5 py-0.5 text-left text-xs outline-none hover:bg-list-item-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+      <CollapsibleTrigger className="group/tool-entry flex w-full items-start gap-2 rounded-sm px-1.5 py-0.5 text-left text-xs outline-none hover:bg-list-item-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
         <span
           className={cn("mt-0.5 shrink-0", call.state === "incomplete" && "opacity-40")}
           data-state={call.state}
           aria-hidden
         >
           {call.state === "running" ? (
-            <Spinner className="size-3.5 [&_svg]:size-3.5" />
+            <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden />
           ) : (
             <Icon className="size-3.5 text-muted-foreground" />
           )}
@@ -111,7 +111,7 @@ function ToolEntry({ call }: { call: ToolCallView }) {
           <span className="font-medium">{call.name}</span>
           {snippet && <span className="text-muted-foreground"> {snippet}</span>}
         </span>
-        <ChevronDown className="ml-auto size-3.5 shrink-0 text-muted-foreground opacity-0 transition-[transform,opacity] group-hover/tool-entry:opacity-100 group-data-[panel-open]/tool-entry:rotate-180 group-data-[panel-open]/tool-entry:opacity-100" />
+        <ChevronDown className="ml-auto size-3.5 shrink-0 text-muted-foreground opacity-0 transition group-hover/tool-entry:opacity-100 group-data-[panel-open]/tool-entry:rotate-180 group-data-[panel-open]/tool-entry:opacity-100" />
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-2 px-1.5 pt-1 pb-2 pl-8">
         <ToolInput input={call.args} />
@@ -124,7 +124,7 @@ function ToolEntry({ call }: { call: ToolCallView }) {
 function ToolInput({ input, className }: { input: unknown; className?: string }) {
   return (
     <ToolSection label="Arguments" className={className} dataSlot="ai-tool-input">
-      <pre className="overflow-x-auto rounded-[0.375rem] bg-surface-low p-2 font-mono text-[11px] leading-relaxed">
+      <pre className="overflow-x-auto rounded-sm bg-surface-low p-2 font-mono text-2xs leading-relaxed">
         {formatJson(input)}
       </pre>
     </ToolSection>
@@ -151,7 +151,7 @@ interface ToolSectionProps {
 function ToolSection({ label, dataSlot, className, children }: ToolSectionProps) {
   return (
     <div data-slot={dataSlot} className={cn("flex flex-col gap-1", className)}>
-      <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+      <span className="text-xs font-medium text-muted-foreground">
         {label}
       </span>
       {children}

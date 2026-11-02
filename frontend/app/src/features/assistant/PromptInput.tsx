@@ -8,7 +8,7 @@ import { Toggle } from "@/components/ui/toggle"
 import type { SkillName } from "@/lib/api/client"
 import type { OutgoingMessage } from "@/lib/api/queries"
 import { cn } from "@/lib/utils"
-import { parseSkillCommand, SKILL_NAMES, SKILLS } from "../skills"
+import { parseSkillCommand, SKILL_NAMES, SKILLS } from "./skills"
 
 interface PromptInputProps {
   onSubmit: (message: OutgoingMessage) => void
@@ -30,7 +30,7 @@ interface PromptInputProps {
 }
 
 /**
- * Chat composer. A glass rounded box with the textarea on top and a toolbar
+ * Chat composer. A glass box with the textarea on top and a toolbar
  * below: attach/dictate affordances on the left, the model picker and the
  * send button on the right. Enter sends, Shift+Enter breaks the line, and the
  * send button turns into a stop button for as long as a turn is streaming.
@@ -158,7 +158,7 @@ function PromptInput({
         ref={formRef}
         data-slot="ai-prompt-input"
         onSubmit={submit}
-        className="flex flex-col gap-1.5 rounded-2xl border border-border bg-background/80 p-1.5 shadow-sm backdrop-blur focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
+        className="flex flex-col gap-1.5 border border-border bg-background/80 p-1.5 shadow-sm backdrop-blur focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
       >
         <Textarea
           ref={textareaRef}
@@ -181,18 +181,18 @@ function PromptInput({
           <Button
             type="button"
             size="icon"
-            variant="ghost"
+            variant="muted"
+            shape="pill"
             aria-label="Attach"
-            className="rounded-full text-muted-foreground"
           >
             <Plus />
           </Button>
           <Button
             type="button"
             size="icon"
-            variant="ghost"
+            variant="muted"
+            shape="pill"
             aria-label="Dictate"
-            className="rounded-full text-muted-foreground"
           >
             <Mic />
           </Button>
@@ -222,8 +222,8 @@ function PromptInput({
                 type="button"
                 size="icon"
                 variant="secondary"
+                shape="pill"
                 aria-label="Stop"
-                className="rounded-full"
                 onClick={onStop}
               >
                 <Square className="fill-current" />
@@ -234,7 +234,7 @@ function PromptInput({
                 type="submit"
                 size="icon"
                 aria-label="Send"
-                className="rounded-full"
+                shape="pill"
                 disabled={!canSubmit}
               >
                 <ArrowUp />

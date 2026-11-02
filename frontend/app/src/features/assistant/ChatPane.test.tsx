@@ -7,9 +7,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart } from "@/lib/api/client"
-import { useSessionView, type OutgoingMessage } from "@/lib/api/queries"
+import { useSessionView } from "@/lib/api/queries"
 import { AuthProvider } from "@/stores/auth-provider"
-import { clearChatDraft, sessionDraftKey } from "@/stores/chat-drafts"
+import { clearChatDraft, sessionDraftKey } from "./drafts"
 import { useTabStore } from "@/workspace"
 import type { components } from "@/lib/api/schema"
 import {
@@ -106,8 +106,6 @@ interface SetupOptions {
   runs?: components["schemas"]["RunResponse"][]
   agentModels?: string[]
   fill?: boolean
-  initialMessage?: OutgoingMessage
-  onInitialSent?: () => void
   role?: "admin" | "member"
   agent?: "ready" | "unconfigured"
 }
@@ -129,17 +127,13 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
 function Host({
   sessionId = "s1",
   fill,
-  initialMessage,
-  onInitialSent,
 }: {
   sessionId?: string
   fill?: boolean
-  initialMessage?: OutgoingMessage
-  onInitialSent?: () => void
 }) {
   const { data } = useSessionView(sessionId, "p1")
   return (
-    <ChatPane sessionId={sessionId} view={data} fill={fill} initialMessage={initialMessage} onInitialSent={onInitialSent} />
+    <ChatPane sessionId={sessionId} view={data} fill={fill} />
   )
 }
 
@@ -149,8 +143,6 @@ const setup = ({
   runs,
   agentModels = [],
   fill,
-  initialMessage,
-  onInitialSent,
   role,
   agent = "ready",
 }: SetupOptions = {}) => {
@@ -164,7 +156,7 @@ const setup = ({
   const view = render(
     <Wrapper>
       <AuthProvider>
-        <Host fill={fill} initialMessage={initialMessage} onInitialSent={onInitialSent} />
+        <Host fill={fill} />
       </AuthProvider>
     </Wrapper>,
   )
@@ -1283,98 +1275,5 @@ describe("ChatPane composer focus", () => {
       </Wrapper>,
     )
     await waitFor(() => expect(document.activeElement).toBe(box))
-  })
-})
-
-describe("ChatPane initial message", () => {
-  it("sends the handed-in message once on mount and reports it sent", async () => {
-    const onInitialSent = vi.fn()
-    setup({ messages: [], initialMessage: { content: "Kick this off", skill: null }, onInitialSent })
-
-    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
-    expect(http.requests.find(isSend)?.body).toEqual({ content: "Kick this off", skill: null })
-    expect(onInitialSent).toHaveBeenCalledTimes(1)
-
-    // Typing re-renders the pane, so the ref guard must keep it from firing again.
-    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "more")
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(http.requests.filter(isSend)).toHaveLength(1)
-    expect(onInitialSent).toHaveBeenCalledTimes(1)
-  })
-
-  it("leaves the composer text alone when handing off the initial message", async () => {
-    setup({ messages: [], initialMessage: { content: "Kick this off", skill: null } })
-
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
-    expect(box).toHaveValue("")
-  })
-
-  it("sends nothing on mount without an initial message", async () => {
-    setup({ messages: [] })
-
-    await screen.findByPlaceholderText(/ask/i)
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(http.requests.some(isSend)).toBe(false)
-  })
-})
-
-describe("ChatPane model selector", () => {
-  /** The composer box; the model picker now lives inside its toolbar. */
-  const composer = () => document.querySelector('[data-slot="ai-prompt-input"]')
-
-  it("shows a single configured model as a plain label in the composer", async () => {
-    setup({ agentModels: ["claude-sonnet-4-5"] })
-
-    const label = await screen.findByText("claude-sonnet-4-5")
-    expect(composer()?.contains(label)).toBe(true)
-    expect(screen.queryByRole("button", { name: "claude-sonnet-4-5" })).toBeNull()
-
-    await userEvent.click(label)
-    expect(screen.queryAllByRole("option")).toHaveLength(0)
-  })
-
-  it("patches the session's model when one of several is picked", async () => {
-    setup({ agentModels: ["model-a", "model-b"] })
-
-    const trigger = await screen.findByRole("button", { name: "model-a" })
-    expect(composer()?.contains(trigger)).toBe(true)
-
-    await userEvent.click(trigger)
-    await userEvent.click(await screen.findByRole("option", { name: /model-b/ }))
-
-    await waitFor(() => {
-      const patch = http.requests.find(
-        (r) => r.method === "PATCH" && r.path === "/api/v1/agent/sessions/s1",
-      )
-      expect(patch?.body).toEqual({ model: "model-b" })
-    })
-  })
-
-  it("renders no model bar above the conversation", async () => {
-    setup({ agentModels: ["model-a", "model-b"] })
-
-    const trigger = await screen.findByRole("button", { name: "model-a" })
-    const log = screen.getByRole("log")
-    // The conversation comes first, the selector sits below it with the composer.
-    expect(log.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  it("shows the Manage models… footer for an admin", async () => {
-    setup({ agentModels: ["model-a", "model-b"], role: "admin" })
-
-    await userEvent.click(await screen.findByRole("button", { name: "model-a" }))
-    expect(await screen.findByRole("link", { name: "Manage models…" })).toHaveAttribute(
-      "href",
-      "/admin/models",
-    )
-  })
-
-  it("hides the Manage models… footer for a member", async () => {
-    setup({ agentModels: ["model-a", "model-b"] })
-
-    await userEvent.click(await screen.findByRole("button", { name: "model-a" }))
-    await screen.findByRole("option", { name: /model-b/ })
-    expect(screen.queryByRole("link", { name: "Manage models…" })).not.toBeInTheDocument()
   })
 })

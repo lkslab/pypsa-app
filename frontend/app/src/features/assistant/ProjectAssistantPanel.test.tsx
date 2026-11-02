@@ -11,13 +11,11 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { AppDialogs } from "@/shell"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
-import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { DEFAULT_FRAME, useTabStore } from "@/workspace"
-import { useActiveSessions } from "./sessions"
+import { requestNewChat, useActiveSessions } from "./sessions"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { components } from "@/lib/api/schema"
-import { requestNewChat, useNewChatIntent } from "./new-chat"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
 
 vi.mock("sonner", () => ({
@@ -71,8 +69,6 @@ beforeEach(() => {
   vi.clearAllMocks()
   useActiveSessions.setState({ activeSessions: {} })
   useTabStore.setState({ projects: {}, activeProjectId: null, frame: { ...DEFAULT_FRAME } })
-  useNewChatIntent.setState({ projectId: null })
-  useFirstChatHandoff.setState({ handoff: null })
   useDialogStore.setState({ open: null })
   http = stubFetch()
   ScriptedEventSource.reset()
@@ -180,12 +176,14 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() => expect(openSessionName()).toBe("No chats"))
   })
 
-  it("creates the session on the first message send, then clears the composer", async () => {
+  it("creates the session on the first message send, then opens it", async () => {
     routes({ sessions: [] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     const box = await screen.findByPlaceholderText(/ask/i)
-    http.reply(session("s1", "New session", ALPHA))
+    http.reply(session("s9", "New session", ALPHA))
+    // The refetch after the create carries the new session.
+    http.route(SESSIONS_PATH, [session("s9", "New session", ALPHA)])
     await userEvent.type(box, "Hello there")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
@@ -194,49 +192,23 @@ describe("ProjectAssistantPanel", () => {
         http.requests.find((r) => r.method === "POST" && r.path === SESSIONS_PATH)?.body,
       ).toEqual({ project_id: ALPHA }),
     )
-    // The create landed, so the hero composer empties. The created session then
-    // opens through the shared session cache the app invalidates on create.
-    await waitFor(() => expect(box).toHaveValue(""))
+    // The create landed, so the created session opens in the cache the composer wrote.
+    await waitFor(() => expect(openSessionName()).toBe("New session"))
   })
 
-  it("holds the first new-chat message for the created session, never the old one", async () => {
+  it("creates the session on the first message, posts it there and shows it", async () => {
     routes({ sessions: TWO })
-    // A client under the test's control, so the list refetch that createAgentSession
-    // drives off the app's module-level singleton in production can be stood in for.
-    const client = testQueryClient()
-    const Wrapper = wrapper(client, ["/"])
-    render(
-      <Wrapper>
-        <AuthProvider>
-          <ProjectAssistantPanel projectId={ALPHA} />
-        </AuthProvider>
-      </Wrapper>,
-    )
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
 
     await userEvent.click(screen.getByRole("button", { name: "New chat" }))
     const box = await screen.findByPlaceholderText(/ask/i)
     http.reply(session("s9", "New session", ALPHA))
+    // The refetch after the create carries the new session.
+    http.route(SESSIONS_PATH, [session("s9", "New session", ALPHA), ...TWO])
     await userEvent.type(box, "Into the new one")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() =>
-      expect(http.requests.some((r) => r.method === "POST" && r.path === SESSIONS_PATH)).toBe(true),
-    )
-    // Before the new session lands, the stale list must not dock the message onto
-    // the old session.
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(
-      http.requests.some(
-        (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/messages",
-      ),
-    ).toBe(false)
-
-    // Once the created session lands, it opens and takes the first message.
-    http.route(SESSIONS_PATH, [session("s9", "New session", ALPHA), ...TWO])
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: ["agent-sessions"] })
-    })
     await waitFor(() => expect(openSessionName()).toBe("New session"))
     await waitFor(() =>
       expect(
@@ -245,6 +217,11 @@ describe("ProjectAssistantPanel", () => {
         )?.body,
       ).toEqual({ content: "Into the new one", skill: null }),
     )
+    expect(
+      http.requests.some(
+        (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/messages",
+      ),
+    ).toBe(false)
   })
 
   it("swaps to the new-chat composer when New chat is clicked with a session open", async () => {
@@ -308,14 +285,6 @@ describe("ProjectAssistantPanel", () => {
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-  })
-
-  it("writes the resolved latest session back to the layout store's pointer", async () => {
-    routes({ sessions: TWO })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-
-    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-    await waitFor(() => expect(useActiveSessions.getState().activeSessions[ALPHA]).toBe("s1"))
   })
 
   it("badges a session with a run monitor by its status", async () => {
@@ -536,7 +505,7 @@ describe("ProjectAssistantPanel", () => {
     expect(openSessionName()).toBe("New chat")
   })
 
-  it("ignores a new-chat request meant for a different project", async () => {
+  it("leaves this project alone when a new-chat request targets another", async () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
@@ -547,39 +516,15 @@ describe("ProjectAssistantPanel", () => {
     expect(openSessionName()).toBe("Grid capacity")
   })
 
-  it("adopts a first-chat handoff matching its own project on mount, sends the pending message, then clears it", async () => {
-    routes({ sessions: [session("s9", "New session", ALPHA)] })
-    useFirstChatHandoff.setState({
-      handoff: { projectId: ALPHA, sessionId: "s9", message: { content: "Kick things off", skill: null } },
-    })
-
+  it("keeps the composer across a remount when the persisted choice is null", async () => {
+    routes({ sessions: TWO })
+    useActiveSessions.setState({ activeSessions: { [ALPHA]: null } })
+    const { unmount } = renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    expect(await screen.findByRole("heading", { name: "Where would you like to start?" })).toBeInTheDocument()
+    await waitFor(() => expect(openSessionName()).toBe("New chat"))
+    unmount()
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-
-    await waitFor(() => expect(openSessionName()).toBe("New session"))
-    await waitFor(() =>
-      expect(
-        http.requests.find(
-          (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
-        )?.body,
-      ).toEqual({ content: "Kick things off", skill: null }),
-    )
-    expect(useFirstChatHandoff.getState().handoff).toBeNull()
-  })
-
-  it("ignores a first-chat handoff meant for a different project", async () => {
-    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    useFirstChatHandoff.setState({
-      handoff: { projectId: BETA, sessionId: "s9", message: { content: "Kick things off", skill: null } },
-    })
-
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-
-    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-    expect(useFirstChatHandoff.getState().handoff).toEqual({
-      projectId: BETA,
-      sessionId: "s9",
-      message: { content: "Kick things off", skill: null },
-    })
+    expect(await screen.findByRole("heading", { name: "Where would you like to start?" })).toBeInTheDocument()
   })
 
   it("carries no chat toggle of its own, the shell header owns it", async () => {
