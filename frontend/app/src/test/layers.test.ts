@@ -14,10 +14,9 @@ function under(path: string, prefix: string): boolean {
 export function layerOf(path: string): number | null {
   const p = path.replace(/\.(tsx?|css)$/, "");
   if (p === "App" || p === "main") return 7;
-  if (under(p, "components/shell")) return 6;
+  if (under(p, "shell")) return 6;
   if (under(p, "features")) return 5;
-  if (under(p, "components/references") || under(p, "components/palette"))
-    return 4;
+  if (under(p, "components/references")) return 4;
   if (under(p, "workspace")) return 3;
   if (under(p, "stores")) return 2;
   if (
@@ -115,8 +114,6 @@ interface DebtLine {
 
 /** Lower-to-higher edges that stay, each with its unit. `from` and `to` are path prefixes. */
 const DEBT: DebtLine[] = [
-  { from: "lib/registry/carriers", to: "stores/theme", unit: "#304" },
-  { from: "components/ui/sonner", to: "stores/theme", unit: "#304" },
   {
     from: "lib/api/queries/reports",
     to: "stores/report-drafts",
@@ -127,11 +124,7 @@ const DEBT: DebtLine[] = [
 const STORES_ALLOWED = [
   "auth",
   "auth-provider",
-  "theme",
   "dialogs",
-  "palette",
-  "breadcrumb",
-  "file-chooser",
 ];
 const STORES_DEBT: Record<string, string> = {
   "chat-drafts": "#306",
@@ -161,14 +154,12 @@ describe("layerOf", () => {
     ["components/use-list-state.ts", 1],
     ["components/data-table/x.tsx", 1],
     ["components/chart/x.tsx", 1],
-    ["stores/theme", 2],
+    ["lib/theme", 0],
     ["workspace", 3],
     ["components/references/X.tsx", 4],
-    ["components/palette/X.tsx", 4],
     ["components/palette-swatch.tsx", 1],
-    ["components/palette/x.tsx", 4],
     ["features/networks", 5],
-    ["components/shell/Sidebar.tsx", 6],
+    ["shell/Sidebar.tsx", 6],
     ["App.tsx", 7],
     ["main.tsx", 7],
     ["test/setup.ts", null],

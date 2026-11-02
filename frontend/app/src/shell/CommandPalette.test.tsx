@@ -5,23 +5,33 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
-import { usePaletteStore } from "@/stores/palette"
 import { groupsOf, useTabStore } from "@/workspace"
-import { useThemeStore } from "@/stores/theme"
+import { useThemeStore } from "@/lib/theme"
 import { EMPTY_CONTENTS, LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { SidebarProvider, useSidebar } from "@/components/ui/sidebar"
+import * as commandsModule from "./commands"
 import { CommandPalette } from "./CommandPalette"
+import { useShellStore } from "./store"
 
-const HOST = { toggleSidebar: () => {}, selectSession: () => {} }
+function SidebarState() {
+  return <div data-testid="sidebar-open">{String(useSidebar().open)}</div>
+}
 
 const setup = () => {
   const http = stubFetch()
   const Wrapper = wrapper(testQueryClient())
-  render(<CommandPalette host={HOST} />, { wrapper: Wrapper })
+  render(
+    <SidebarProvider>
+      <CommandPalette />
+      <SidebarState />
+    </SidebarProvider>,
+    { wrapper: Wrapper },
+  )
   return http
 }
 
@@ -49,8 +59,13 @@ const runImportNetwork = async () => {
   await user.click(await screen.findByRole("option", { name: "Upload network" }))
 }
 
+vi.mock("./commands", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./commands")>()
+  return { ...actual, groupedCommands: vi.fn(actual.groupedCommands) }
+})
+
 beforeEach(() => {
-  usePaletteStore.setState({ open: false })
+  useShellStore.setState({ paletteOpen: false })
   useThemeStore.setState({ theme: "system", isDark: false })
   useDialogStore.setState({ open: null })
 })
@@ -70,6 +85,15 @@ describe("CommandPalette", () => {
     await waitFor(() =>
       expect(screen.queryByPlaceholderText(/type a command/i)).not.toBeInTheDocument(),
     )
+  })
+
+  it("lists Toggle sidebar off the workspace route and toggles the provider", async () => {
+    const user = userEvent.setup()
+    setup()
+    expect(screen.getByTestId("sidebar-open")).toHaveTextContent("true")
+    await user.keyboard("{Control>}k{/Control}")
+    await user.click(await screen.findByRole("option", { name: /^Toggle sidebar/ }))
+    expect(screen.getByTestId("sidebar-open")).toHaveTextContent("false")
   })
 
   it("closes on Escape", async () => {
@@ -192,7 +216,9 @@ const setupScoped = () => {
     <AuthContext.Provider value={AUTH}>
       <MemoryRouter initialEntries={["/"]}>
         <QueryClientProvider client={testQueryClient()}>
-          <CommandPalette host={HOST} />
+          <SidebarProvider>
+            <CommandPalette />
+          </SidebarProvider>
           <Path />
         </QueryClientProvider>
       </MemoryRouter>
@@ -288,5 +314,31 @@ describe("Project-scoped palette", () => {
       expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:ra"]),
     )
     expect(screen.getByTestId("path")).toHaveTextContent(/^\/$/)
+  })
+
+  it("groups entities as Open report, Open network, Open run, Open chat", async () => {
+    setupScoped()
+    useTabStore.setState({ activeProjectId: "A" })
+
+    const user = userEvent.setup()
+    await user.keyboard("{Control>}k{/Control}")
+    await screen.findByRole("option", { name: "alpha-1.yaml" })
+    const headings = screen.getAllByText(/^Open /).map((e) => e.textContent)
+    expect(headings).toEqual(["Open report", "Open network", "Open run", "Open chat"])
+  })
+
+  it("keeps the list across re-renders and refreshes it on a tab-store change", async () => {
+    setupScoped()
+    useTabStore.setState({ activeProjectId: "A" })
+    const spy = vi.mocked(commandsModule.groupedCommands)
+
+    const user = await search("Alpha")
+    await screen.findByRole("option", { name: "Alpha summary" })
+    const built = spy.mock.calls.length
+    await user.type(screen.getByPlaceholderText(/type a command/i), " grid")
+    expect(spy.mock.calls.length).toBe(built)
+
+    await user.click(await screen.findByRole("option", { name: "Alpha grid" }))
+    await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThan(built))
   })
 })

@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { useFileChooserStore } from "@/stores/file-chooser"
+import { useFileChooserStore } from "./file-chooser"
 import { FileChooser } from "./FileChooser"
 
 const HOME = "/home/ada"

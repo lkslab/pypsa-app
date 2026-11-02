@@ -1,22 +1,15 @@
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router"
-import { CloudOff } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Spinner } from "@/components/ui/spinner"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { AppShell } from "@/components/shell/AppShell"
+import { RootLayout } from "@/shell"
 import { NotFound } from "@/components/NotFound"
-import { CommandPalette } from "@/components/palette/CommandPalette"
-import { useSidebarState } from "@/components/shell/sidebar-state"
-import { isSettingsSectionId } from "@/lib/settings-sections"
 import { useAuth } from "@/stores/auth"
 import { AuthProvider } from "@/stores/auth-provider"
-import { openSettings } from "@/stores/dialogs"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
-import { useActiveSessions } from "@/features/assistant"
 import { LoginPage, RegisterPage, SetupPage } from "@/features/auth"
 import { useProjects } from "@/lib/api/queries"
 import { queryClient } from "@/lib/api/query-client"
@@ -30,49 +23,6 @@ const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
 const NewChatComposer = lazy(() =>
   import("@/features/assistant/NewChatComposer").then((m) => ({ default: m.NewChatComposer })),
 )
-
-function Unreachable() {
-  return (
-    <div className="flex h-full items-center justify-center p-8">
-      <div className="flex max-w-sm flex-col items-start gap-4">
-        <CloudOff className="size-8 text-muted-foreground" />
-        <div>
-          <p className="font-medium">Cannot reach the server</p>
-          <p className="text-sm text-muted-foreground">
-            Your session could not be checked. The app may be restarting.
-          </p>
-        </div>
-        <Button variant="outline" onClick={() => window.location.reload()}>
-          Try again
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-/** Auth gate around the shell. Pages render into the shell's outlet. */
-function RootLayout() {
-  const { mode, setupRequired } = useAuth()
-  const { pathname, search } = useLocation()
-  const toggleSidebar = useSidebarState((s) => s.toggleSidebar)
-  const setActiveSession = useActiveSessions((s) => s.setActiveSession)
-  const host = { toggleSidebar, selectSession: setActiveSession }
-
-  if (mode === "loading") return <Spinner />
-  if (mode === "error") return <Unreachable />
-  // No admin exists yet, so nothing in the shell is reachable before setup.
-  if (setupRequired) return <Navigate to="/setup" replace />
-  if (mode === "anonymous") {
-    return <Navigate to={`/login?next=${encodeURIComponent(pathname + search)}`} replace />
-  }
-
-  return (
-    <>
-      <AppShell />
-      <CommandPalette host={host} />
-    </>
-  )
-}
 
 /**
  * The zero-projects composer shows once `useProjects` + agent readiness say
@@ -112,15 +62,6 @@ function IndexRoute() {
   return <Navigate to="/projects" replace />
 }
 
-/** Lands /settings and /settings/:section on home with the Settings dialog open. */
-function SettingsRedirect() {
-  const { section } = useParams()
-  useEffect(() => {
-    openSettings(isSettingsSectionId(section) ? section : section ? "general" : undefined)
-  }, [section])
-  return <Navigate to="/" replace />
-}
-
 /**
  * The route table, exported for tests — BrowserRouter is the app's own concern.
  * The boundary sits below App()'s Suspense, where a rejected lazy chunk import
@@ -145,8 +86,6 @@ export function AppRoutes() {
                 )}
               />
             } />
-          <Route path="settings" element={<SettingsRedirect />} />
-          <Route path="settings/:section" element={<SettingsRedirect />} />
           <Route path="admin" element={<Navigate to="/admin/users" replace />} />
           <Route path="admin/:resource" element={<AdminPage />} />
           <Route path="*" element={<NotFound />} />

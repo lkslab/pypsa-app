@@ -4,7 +4,7 @@
  * completion signal is remembering to come back and look.
  *
  * Rides the runs list the shell already polls (same query key as
- * useActiveRunCount), so watching costs no extra requests.
+ * useActiveRunSummaries), so watching costs no extra requests.
  */
 import { useEffect, useRef } from "react"
 import { useNavigate } from "react-router"

@@ -15,7 +15,7 @@ Regenerate `src/lib/api/schema.d.ts` from the repo root with
 
 ## The shape of the app
 
-Almost every screen is an ordinary routed page inside `components/shell/AppShell.tsx`: a nav
+Almost every screen is an ordinary routed page inside `shell/AppShell.tsx`: a nav
 rail on the left, the routed page on the right. Networks, runs, projects, settings and admin
 are all just pages, declared in one route table in `src/App.tsx`.
 
@@ -26,14 +26,17 @@ The exception is the workspace, the app's one tabbed surface, mounted under
 sidebar | editor | chat
 ```
 
-The sidebar with the project tree belongs to `AppShell`. `workspace/WorkspaceFrame.tsx` owns the
+The sidebar with the project explorer belongs to the shell (`src/shell/`); `App.tsx` is the route table only. `workspace/WorkspaceFrame.tsx` owns the
 editor and the chat as two resizable columns, and the chat column only exists where the agent is
 enabled. One chat toggle lives top-right, at the rightmost tab strip's end while the chat is
-closed and inside the chat panel's header once open. `stores/workspace-layout.ts` remembers which
+closed and inside the chat panel's header once open. `workspace/` remembers which
 columns are showing and how wide they sit, so a reload restores the frame the user left.
 
-`src/workspace/` is the engine of that surface; `components/shell/` keeps only the chrome
-(sidebar, breadcrumb bar, dialog host, project switcher, explorer links).
+`src/workspace/` is the engine of that surface; `src/shell/` is the chrome (`RootLayout`,
+`AppShell`, sidebar and explorer, project switcher, command palette, dialog host, shell store). Each
+pinnable kind declares an `explorer` entry on its `kind.ts`; the explorer, the palette's entity
+commands, the pins and the link index iterate `KINDS`, and `explorer-model.ts` is pure over the
+composed domain lists.
 
 **Tabs** are the artifacts worth editing side by side, and there are three kinds: `network`,
 `report` and `run`. Each kind is one `features/<kind>/kind.ts`, registered in the one table
@@ -56,19 +59,18 @@ explain most of the shell.
 |---|---|
 | `src/components/ui/` | Base UI primitives (Base UI + Tailwind), no domain knowledge |
 | `src/workspace/` | The one tabbed surface: kind table, tab store, URL codec and sync, editor area, groups, tab strip, tab page |
-| `src/components/shell/` | App chrome only: nav rail, sidebar, breadcrumb bar, project switcher, dialog host |
-| `src/components/palette/` | The command palette and the commands it offers |
+| `src/shell/` | App chrome: `RootLayout`, nav rail, sidebar and explorer, breadcrumb bar, project switcher, command palette, dialog host, shell store |
 | `src/features/assistant/ai-elements/` | Chat rendering primitives — message, response, tool call |
 | `src/components/` (root) | Widgets shared across features — list controls and rows, confirm dialog, error boundary |
 | `src/features/<domain>/` | One domain each: its pages, its panels, its dialogs |
-| `src/stores/` | Zustand stores and the hooks that read them. `workspace-layout`, `file-chooser` and `theme` persist to localStorage. `auth.ts` is the session and capability source of truth |
+| `src/stores/` | Zustand stores and the hooks that read them. `auth.ts` is the session and capability source of truth |
 | `src/lib/` (root) | Leaf utilities — formatting, keys, small hooks. Imports nothing from the app |
 | `src/lib/api/` | `client.ts` is the HTTP boundary, `queries/` the cached reads and writes (barrel `index.ts`, one file per domain, `keys.ts` cache-key factories, `shared.ts`) |
 | `src/lib/registry/` | Static PyPSA knowledge: component specs, carrier colours |
 
 Four stores persist, each under its own key: `workspace/store.ts` as `pypsa-workspace`,
-`workspace-layout` as `pypsa-workspace-layout`, `file-chooser` as `pypsa-file-chooser`, `theme`
-as `pypsa-theme`. There are no versions and no migrations: a stored blob is parsed and what does
+`shell/store.ts` as `pypsa-sidebar`, the file chooser (`features/projects`) as `pypsa-file-chooser`,
+`lib/theme.ts` as `pypsa-theme`. The orphaned `pypsa-workspace-layout` key is no longer read. There are no versions and no migrations: a stored blob is parsed and what does
 not validate is dropped (`workspace/persistence.ts`). Alpha users lose their open tabs and layout
 once; the old `pypsa-editor-tabs` key is no longer read.
 
@@ -95,4 +97,4 @@ saved first.
 - Errors from writes surface through `showApiError`; failed reads render inline via
   `ErrorState`, so a dead backend never reads as "nothing here yet".
 - Cross-feature dialogs are requested through `stores/dialogs.ts` and hosted once in
-  `components/shell/AppDialogs.tsx`, so a feature never imports another feature's dialog.
+  `shell/AppDialogs.tsx`, so a feature never imports another feature's dialog.
