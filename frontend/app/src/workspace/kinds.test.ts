@@ -1,9 +1,16 @@
-import { describe, expect, it } from "vitest"
-import type { RunResponse } from "@/lib/api/client"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { NetworkEntry, RunListResponse, RunResponse } from "@/lib/api/client"
+import { createProjectReport } from "@/lib/api/queries"
+import { useDialogStore } from "@/stores/dialogs"
 import { pushFields, resolveLocation, resolveTab, tabHref, tabKey } from "./codec"
 import { parseProjectTabs } from "./persistence"
 import { allFields, KINDS, kindOf, type FieldName, type TabDescriptor } from "./kinds"
-import type { TabEntry, TabKind } from "./types"
+import type { ExplorerCtx, ExplorerKind, TabEntry, TabKind } from "./types"
+
+vi.mock("@/lib/api/queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/queries")>()),
+  createProjectReport: vi.fn(),
+}))
 
 const run = (status: RunResponse["status"]): RunResponse => ({
   id: "r1",
@@ -296,5 +303,135 @@ describe("registry", () => {
       tab: { desc: { kind: "run", runId: "r1", projectId: "p" } },
     })
     expect(resolveLocation("/projects/p/overview", "", "p")).toEqual({ status: "unknown" })
+  })
+})
+
+describe("explorer contract", () => {
+  const ctx = (canEdit: boolean, open = vi.fn()): ExplorerCtx => ({ projectId: "p1", canEdit, open })
+  const net = (over: Partial<NetworkEntry>) =>
+    ({ path: "results/networks/base.nc", name: "base", state: "ready", origin: "workflow", ...over }) as NetworkEntry
+  const listedRun = (status: string) => ({ ...run("RUNNING"), status }) as RunListResponse["data"][number]
+  const report = { id: "rep1", name: "Plan", network_paths: ["a.nc", "b.nc"] } as never
+  const shown = () => useDialogStore.getState().open
+
+  beforeEach(() => useDialogStore.setState({ open: null }))
+
+  it("sorts the explorer kinds Reports, Networks, Runs by order", () => {
+    const explorers = Object.values(KINDS)
+      .map((k) => ("explorer" in k ? (k.explorer as ExplorerKind<unknown>) : null))
+      .filter((e): e is ExplorerKind<unknown> => !!e)
+      .sort((a, b) => a.order - b.order)
+    expect(explorers.map((e) => e.label)).toEqual(["Reports", "Networks", "Runs"])
+  })
+
+  describe("reports", () => {
+    const { explorer } = KINDS.report
+    it("describes a row with its network links and count", () => {
+      const row = explorer.rowOf(report, "p1")
+      expect(row).toMatchObject({
+        desc: { kind: "report", reportId: "rep1", projectId: "p1" },
+        label: "Plan",
+        links: [
+          { kind: "network", id: "a.nc" },
+          { kind: "network", id: "b.nc" },
+        ],
+      })
+      expect(row.trailing).toMatchObject({ props: { "aria-label": "2 networks" } })
+      expect(explorer.rowOf({ ...(report as object), network_paths: [] } as never, "p1").trailing).toBeUndefined()
+    })
+
+    it("offers actions to editors only", () => {
+      expect(explorer.actions(report, ctx(false))).toEqual([])
+      expect(explorer.categoryActions(ctx(false))).toEqual([])
+      const [del] = explorer.actions(report, ctx(true))
+      del.onSelect()
+      expect(shown()).toEqual({ kind: "deleteReport", id: "rep1", label: "Plan" })
+    })
+
+    it("opens the report it creates", async () => {
+      vi.mocked(createProjectReport).mockResolvedValue({ id: "new1" } as never)
+      const open = vi.fn()
+      const [create] = explorer.categoryActions(ctx(true, open))
+      expect(create.label).toBe("New report")
+      create.onSelect()
+      await vi.waitFor(() => expect(open).toHaveBeenCalledWith({ kind: "report", reportId: "new1", projectId: "p1" }))
+      expect(createProjectReport).toHaveBeenCalledWith("p1")
+    })
+  })
+
+  describe("networks", () => {
+    const { explorer } = KINDS.network
+    it("describes ready, converting and failed rows", () => {
+      expect(explorer.rowOf(net({ run_id: "r9" }), "p1")).toMatchObject({
+        desc: { kind: "network", path: "results/networks/base.nc", projectId: "p1" },
+        label: "base",
+        group: "results/networks",
+        status: undefined,
+        note: undefined,
+        links: [{ kind: "run", id: "r9" }],
+      })
+      expect(explorer.rowOf(net({ path: "x.nc", state: "converting" }), "p1")).toMatchObject({
+        group: "",
+        title: "x.nc",
+        status: "active",
+        note: "Converting…",
+        links: [],
+      })
+      expect(explorer.rowOf(net({ state: "failed", error: "boom" }), "p1")).toMatchObject({ status: "failed", note: "boom", title: "boom" })
+      expect(explorer.rowOf(net({ state: "failed" }), "p1")).toMatchObject({
+        note: "Conversion failed",
+        title: "results/networks/base.nc",
+      })
+    })
+
+    it("deletes uploads only, and only for editors", () => {
+      expect(explorer.actions(net({ origin: "workflow" }), ctx(true))).toEqual([])
+      expect(explorer.actions(net({ origin: "upload" }), ctx(false))).toEqual([])
+      const [del] = explorer.actions(net({ origin: "upload" }), ctx(true))
+      del.onSelect()
+      expect(shown()).toEqual({
+        kind: "deleteNetwork",
+        projectId: "p1",
+        path: "results/networks/base.nc",
+        label: "base",
+      })
+    })
+
+    it("uploads into the project for editors only", () => {
+      expect(explorer.categoryActions(ctx(false))).toEqual([])
+      explorer.categoryActions(ctx(true))[0].onSelect()
+      expect(shown()).toEqual({ kind: "uploadNetwork", projectId: "p1" })
+    })
+  })
+
+  describe("runs", () => {
+    const { explorer } = KINDS.run
+    it("describes a row and its status", () => {
+      expect(explorer.rowOf(listedRun("RUNNING"), "p1")).toMatchObject({
+        desc: { kind: "run", runId: "r1", projectId: "p1" },
+        label: "test.yaml",
+        status: "active",
+        links: [],
+      })
+      expect(explorer.rowOf(listedRun("FAILED"), "p1").status).toBe("failed")
+      expect(explorer.rowOf(listedRun("CRASHED"), "p1").status).toBe("failed")
+      expect(explorer.rowOf(listedRun("COMPLETED"), "p1").status).toBeUndefined()
+      expect(explorer.empty).toBe("The assistant starts runs.")
+    })
+
+    it("offers Cancel then Delete while live, Delete once finished", () => {
+      expect(explorer.actions(listedRun("RUNNING"), ctx(true)).map((a) => a.label)).toEqual(["Cancel run", "Delete"])
+      const [del] = explorer.actions(listedRun("COMPLETED"), ctx(true))
+      expect(explorer.actions(listedRun("COMPLETED"), ctx(true))).toHaveLength(1)
+      del.onSelect()
+      expect(shown()).toEqual({ kind: "deleteRun", id: "r1", label: "test.yaml" })
+      explorer.actions(listedRun("QUEUED"), ctx(true))[0].onSelect()
+      expect(shown()).toEqual({ kind: "cancelRun", id: "r1", label: "test.yaml" })
+    })
+
+    it("gives viewers nothing", () => {
+      expect(explorer.actions(listedRun("RUNNING"), ctx(false))).toEqual([])
+      expect((explorer as ExplorerKind<unknown>).categoryActions(ctx(true))).toEqual([])
+    })
   })
 })

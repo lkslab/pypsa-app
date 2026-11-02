@@ -8,7 +8,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
-import { useIsDark } from "@/stores/theme"
+import { useIsDark } from "@/lib/theme"
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const isDark = useIsDark()

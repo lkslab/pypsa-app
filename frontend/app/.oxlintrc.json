@@ -95,7 +95,7 @@
       // no-restricted-imports also flags the dynamic import() calls these files use to lazy-load feature code for code-splitting.
       "files": [
         "src/App.tsx",
-        "src/components/shell/AppDialogs.tsx",
+        "src/shell/AppDialogs.tsx",
         "src/workspace/kinds.ts",
         "src/features/networks/sections.tsx"
       ],

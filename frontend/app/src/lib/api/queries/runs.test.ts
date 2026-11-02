@@ -6,7 +6,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { RUN, RUN_JOBS, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { useActiveRunCount, useRun, useRunJobs } from "./runs"
+import { useRun, useRunJobs } from "./runs"
 
 let http: FetchStub
 
@@ -88,46 +88,5 @@ describe("useRun", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(http.requests).toHaveLength(1)
-  })
-})
-
-describe("useActiveRunCount", () => {
-  // Newest first, as the shell's polled list returns it: a different
-  // project's failed run leads, then this project's own running and
-  // completed runs.
-  const rows = [
-    { ...RUN, id: "a1", project_id: "p2", status: "FAILED" as const },
-    { ...RUN, id: "b1", project_id: "p1", status: "RUNNING" as const },
-    { ...RUN, id: "c1", project_id: "p1", status: "COMPLETED" as const },
-  ]
-
-  beforeEach(() => {
-    http.route("/api/v1/runs/", { data: rows, meta: { count: 3, limit: 50, offset: 0, total: 3 } })
-  })
-
-  it("counts every non-terminal run and reads failed off the newest overall without a project id", async () => {
-    const client = testQueryClient()
-    const { result } = renderHook(() => useActiveRunCount(), { wrapper: wrapper(client) })
-
-    await waitFor(() => expect(result.current.active).toBe(1))
-    expect(result.current.failed).toBe(true)
-  })
-
-  it("scopes to the given project, ignoring a newer failed run elsewhere", async () => {
-    const client = testQueryClient()
-    const { result } = renderHook(() => useActiveRunCount({ projectId: "p1" }), { wrapper: wrapper(client) })
-
-    await waitFor(() => expect(result.current.active).toBe(1))
-    // p1's newest run (b1) is RUNNING, not the FAILED a1 from p2.
-    expect(result.current.failed).toBe(false)
-  })
-
-  it("counts zero active for a project with no non-terminal runs", async () => {
-    const client = testQueryClient()
-    const { result } = renderHook(() => useActiveRunCount({ projectId: "p3" }), { wrapper: wrapper(client) })
-
-    await waitFor(() => expect(http.requests.length).toBeGreaterThan(0))
-    expect(result.current.active).toBe(0)
-    expect(result.current.failed).toBe(false)
   })
 })

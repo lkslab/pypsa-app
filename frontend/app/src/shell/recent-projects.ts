@@ -6,7 +6,7 @@
 import { PROJECT_NAME_LOOKUP, useProjects } from "@/lib/api/queries"
 import type { ProjectRole } from "@/lib/roles"
 import { useProjectId } from "@/workspace"
-import { RECENTS_CAP, useSidebarState } from "./sidebar-state"
+import { RECENTS_CAP, useShellStore } from "./store"
 
 export interface RecentProject {
   id: string
@@ -22,7 +22,7 @@ export function useRecentProjects(): {
   isPending: boolean
 } {
   const activeProjectId = useProjectId()
-  const recentProjects = useSidebarState((s) => s.recentProjects)
+  const recentProjects = useShellStore((s) => s.recentProjects)
   const { data, isPending } = useProjects(PROJECT_NAME_LOOKUP)
 
   const rows = new Map(

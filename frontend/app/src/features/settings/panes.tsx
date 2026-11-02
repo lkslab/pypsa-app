@@ -8,7 +8,7 @@ import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
 import { useChangePassword } from "@/lib/api/queries"
 import { humanize } from "@/lib/format"
 import { useAuth } from "@/stores/auth"
-import { useThemeStore, type Theme } from "@/stores/theme"
+import { useThemeStore, type Theme } from "@/lib/theme"
 
 export function GeneralSection() {
   const { theme, setTheme } = useThemeStore()

@@ -170,19 +170,10 @@ describe("AppRoutes", () => {
   })
 })
 
-describe("AppRoutes settings deep link", () => {
-  const settingsDialog = () =>
-    screen.findByRole("dialog", { name: "Settings" }, { timeout: 5000 })
-
-  it.each([
-    ["/settings", "General"],
-    ["/settings/about", "About"],
-    ["/settings/bogus", "General"],
-  ])("lands %s on home with the Settings dialog at %s", async (path, section) => {
+describe("AppRoutes settings paths", () => {
+  it.each(["/settings", "/settings/about"])("renders NotFound at %s", async (path) => {
     setup(path)
-    const dialog = await settingsDialog()
-    expect(within(dialog).getByRole("button", { current: "page" })).toHaveTextContent(section)
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
+    expect(await screen.findByText(/page not found/i)).toBeInTheDocument()
   })
 })
 

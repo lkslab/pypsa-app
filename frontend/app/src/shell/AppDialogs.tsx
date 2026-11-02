@@ -4,11 +4,12 @@
  * tools, the palette and the admin page all raise the same request through
  * stores/dialogs.ts and get the same wording and effects.
  *
- * This is also the only reason components/shell depends on features/, which is
+ * This is also the only reason shell depends on features/, which is
  * why it sits in its own module rather than inside a layout component.
  */
 import { lazy, Suspense } from "react"
 import { useDialogStore } from "@/stores/dialogs"
+import { useShellStore } from "./store"
 
 const UploadNetworkDialog = lazy(() =>
   import("@/features/networks/dialogs").then((m) => ({ default: m.UploadNetworkDialog })),
@@ -66,6 +67,7 @@ const SettingsDialog = lazy(() =>
 export function AppDialogs() {
   const open = useDialogStore((s) => s.open)
   const close = useDialogStore((s) => s.close)
+  const forgetPin = useShellStore((s) => s.forgetPin)
   const onOpenChange = (o: boolean) => !o && close()
 
   return (
@@ -79,12 +81,26 @@ export function AppDialogs() {
         />
       )}
       {open?.kind === "deleteNetwork" && (
-        <DeleteNetworkConfirm request={open} onOpenChange={onOpenChange} />
+        <DeleteNetworkConfirm
+          request={open}
+          onOpenChange={onOpenChange}
+          onDeleted={() => forgetPin("network", open.path, open.projectId)}
+        />
       )}
-      {open?.kind === "deleteRun" && <DeleteRunConfirm request={open} onOpenChange={onOpenChange} />}
+      {open?.kind === "deleteRun" && (
+        <DeleteRunConfirm
+          request={open}
+          onOpenChange={onOpenChange}
+          onDeleted={() => forgetPin("run", open.id)}
+        />
+      )}
       {open?.kind === "cancelRun" && <CancelRunConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "deleteReport" && (
-        <DeleteReportConfirm request={open} onOpenChange={onOpenChange} />
+        <DeleteReportConfirm
+          request={open}
+          onOpenChange={onOpenChange}
+          onDeleted={() => forgetPin("report", open.id)}
+        />
       )}
       {open?.kind === "insertChart" && (
         <InsertChartDialog

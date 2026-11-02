@@ -6,7 +6,7 @@
 import { useMemo } from "react"
 import type { ComponentDataResponse, NetworkDetail } from "@/lib/api/client"
 import { useComponentData, useNetworkDetail } from "@/lib/api/queries"
-import { useIsDark } from "@/stores/theme"
+import { useIsDark } from "@/lib/theme"
 import { CARRIER_TOKENS, type CarrierToken } from "./chart-tokens"
 import { liftForDark } from "./colour"
 

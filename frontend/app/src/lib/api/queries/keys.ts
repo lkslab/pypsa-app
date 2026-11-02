@@ -85,7 +85,6 @@ export const keys = {
   fsBrowse: (path: string | undefined) => ["fs-browse", path],
 
   reports: () => ["reports"],
-  allReports: (filterQ: string | undefined) => ["reports", "all", filterQ ?? null],
   report: (reportId: string | undefined) => ["report", reportId],
   /** Every open report's own query, across every id — a session not yet bound
    * to a report cannot say which one its save_report or edit_report wrote. */

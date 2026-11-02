@@ -13,7 +13,6 @@ import { NotFound } from "@/components/NotFound"
 import { isNotFound } from "@/lib/api/client"
 import { useProject } from "@/lib/api/queries"
 import { removeProject } from "./close"
-import { useBreadcrumb, type BreadcrumbSegment } from "@/stores/breadcrumb"
 
 export default function WorkspaceShell({
   chat,
@@ -21,19 +20,13 @@ export default function WorkspaceShell({
   chat: (projectId: string, opts: { fill: boolean }) => ReactNode
 }) {
   const { projectId } = useParams()
-  const { data: project, error } = useProject(projectId)
+  const { error } = useProject(projectId)
   const gone = isNotFound(error)
 
   // A project that 404s has no workspace left to keep.
   useEffect(() => {
     if (gone && projectId) removeProject(projectId)
   }, [gone, projectId])
-
-  // A child's useBreadcrumb would be overwritten by this effect, so the
-  // workspace's crumbs are published from here, the one place that owns the
-  // header breadcrumb for the whole workspace route.
-  const crumbs: BreadcrumbSegment[] = project ? [{ label: project.name }] : []
-  useBreadcrumb(crumbs)
 
   if (gone) return <NotFound variant="link" />
 

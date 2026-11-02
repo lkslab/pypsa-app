@@ -33,7 +33,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Run status maps onto Badge variants: QUEUED `secondary`, RUNNING `info`, COMPLETED `success`, FAILED
   and CRASHED `destructive`, CANCELLED `muted` (`components/run-status.tsx`). No raw palette classes
   (`amber-*`, `sky-*`, `red-*`, `white`) anywhere, light or `dark:`.
-- Dark mode: `.dark` class (`@custom-variant dark`, `src/stores/theme.ts`). Every surface is a lighter
+- Dark mode: `.dark` class (`@custom-variant dark`, `src/lib/theme.ts`). Every surface is a lighter
   tone of the dark ground, never a light card. Saturated hues only through the lower-chroma dark tokens.
 - Icons: lucide only (`components.json`), colored by `currentColor` or `text-muted-foreground`. Colored
   icons only for status through the status tokens. `size-4` in buttons, `size-3.5` in cells, `size-3` in
@@ -42,7 +42,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 ## 2. Layout and hierarchy
 
 - Shell: `DevBanner` > `SidebarProvider` > `Sidebar` + `SidebarInset bg-editor` with an `h-11 border-b
-  border-chrome-border` breadcrumb bar (`components/shell/AppShell.tsx`). Pages render in `Outlet` and own
+  border-chrome-border` breadcrumb bar (`shell/AppShell.tsx`). Pages render in `Outlet` and own
   their scroll (`h-full overflow-y-auto`). `body` never scrolls.
 - List page: `div.h-full.overflow-y-auto` > `div.mx-auto.flex.max-w-5xl.flex-col.gap-8.px-6.py-10`.
   Header row `flex flex-wrap items-end gap-4`: `h1.text-2xl.font-semibold.tracking-tight` + one-line
@@ -107,7 +107,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Reveal-on-hover lives on a row-owned wrapper around the button (`opacity-0 group-hover:opacity-100`),
   never on the button (`workspace/TabStrip.tsx`).
 - Tooltips on every icon-only button. A button bound in `src/lib/keys.ts` shows its shortcut with `Kbd`
-  in the tooltip (`components/palette/CommandPalette.tsx`).
+  in the tooltip (`shell/CommandPalette.tsx`).
 - Loading: `PageSkeleton`, `TableSkeleton`, `DetailSkeleton` match the shape they replace
   (`components/skeletons.tsx`). `Spinner` renders after a 150 ms delay (`ui/spinner.tsx` `delay` prop).
 - Empty: `Empty` + `EmptyHeader` + `EmptyTitle` + one-sentence `EmptyDescription` + one CTA in
@@ -169,7 +169,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 ## 6. Copy
 
 - Sentence case everywhere. No ALL CAPS, no `uppercase tracking-wide` section labels; use
-  `text-xs font-medium text-muted-foreground` (`components/shell/SidebarExplorer.tsx`).
+  `text-xs font-medium text-muted-foreground` (`shell/SidebarExplorer.tsx`).
 - CTAs are verb + noun with one concrete verb per action app-wide: Create (project, user, report),
   Import (network), Open (folder), Start (chat), Launch (run), Delete, Save, Rename, Cancel run.
   Never "New X", never "Add", never bare "OK".
@@ -226,7 +226,7 @@ New screens must match one of these (`src/App.tsx` route table):
 
 - `/projects` list page: `features/projects/ProjectsListPage.tsx`
 - `/projects/:projectId/runs/:runId` run tab: `features/runs/RunPage.tsx`
-- settings dialog: `features/settings/SettingsDialog.tsx`, into which `/settings` and `/settings/:section` redirect
+- settings dialog: `features/settings/SettingsDialog.tsx`, opened only through `openSettings` (the sidebar's Settings button); `/settings` renders NotFound
 
 Screenshots (`frontend/screenshots/<route>-{light,dark}.png`, 1440px wide) are captured once the code
 conforms to this document, not before. Until then the source files are the reference.

@@ -10,13 +10,14 @@ import { DEFAULT_FRAME, groupsOf, useTabStore } from "@/workspace"
 import {
   commands,
   groupedCommands,
-  networkCommands,
+  entityCommands,
   projectCommands,
-  reportCommands,
-  runCommands,
   sessionCommands,
   type CommandCtx,
 } from "./commands"
+import { EXPLORER_KINDS } from "./explorer-model"
+
+const explorerKind = (id: string) => EXPLORER_KINDS.find((k) => k.id === id)!
 
 const ids = (groups: [string, { id: string }[]][]) => groups.flatMap(([, cs]) => cs.map((c) => c.id))
 const navigate = () => {}
@@ -90,9 +91,13 @@ describe("groupedCommands", () => {
 
   it("disables editor and view commands outside a project workspace", () => {
     const outside = ids(groupedCommands({ ...FULL, inWorkspace: false }))
-    for (const id of ["editor.close", "editor.splitRight", "panel.sidebar", "panel.chat"]) {
+    for (const id of ["editor.close", "editor.splitRight", "panel.chat"]) {
       expect(outside).not.toContain(id)
     }
+  })
+
+  it("offers the sidebar toggle off the workspace route too", () => {
+    expect(ids(groupedCommands({ ...FULL, inWorkspace: false }))).toContain("panel.sidebar")
   })
 
   it("runs the host's toggleSidebar from the sidebar command", () => {
@@ -140,7 +145,7 @@ describe("groupedCommands", () => {
   })
 
   it("appends dynamic commands into their group", () => {
-    const dynamic = networkCommands([{ path: "n1", name: "Grid", state: "ready" }], "p1")
+    const dynamic = entityCommands(explorerKind("network"), [{ path: "n1", name: "Grid", state: "ready" }], "p1")
     const all = ids(groupedCommands(FULL, dynamic))
     for (const cmd of dynamic) expect(all).toContain(cmd.id)
   })
@@ -212,8 +217,9 @@ describe("dynamic command builders", () => {
   })
   const openKeys = () => groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)
 
-  it("labels a network by name and lists only the ready ones", () => {
-    const built = networkCommands(
+  it("labels a network by name and skips one that cannot open", () => {
+    const built = entityCommands(
+      explorerKind("network"),
       [
         { path: "a.record", name: "Grid", state: "ready" },
         { path: "b.nc", name: "Pending", state: "converting" },
@@ -222,10 +228,11 @@ describe("dynamic command builders", () => {
       "p1",
     )
     expect(built.map((c) => c.label)).toEqual(["Grid"])
+    expect(built[0].group).toBe("Open network")
   })
 
   it("opens a network as a tab in the project without navigating", () => {
-    const [cmd] = networkCommands([{ path: "n1", name: "Grid", state: "ready" }], "p1")
+    const [cmd] = entityCommands(explorerKind("network"), [{ path: "n1", name: "Grid", state: "ready" }], "p1")
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
     expect(openKeys()).toEqual(["network:n1"])
@@ -245,22 +252,24 @@ describe("dynamic command builders", () => {
 
   it("gives every command a distinct id so the palette can key on it", () => {
     const built = [
-      ...networkCommands(
+      ...entityCommands(
+        explorerKind("network"),
         [
           { path: "a", name: "A", state: "ready" },
           { path: "b", name: "B", state: "ready" },
         ],
         "p1",
       ),
-      ...reportCommands([{ id: "r1", name: "R" }], "p1"),
-      ...runCommands([{ id: "r1", workflow: "wf" }], "p1"),
+      ...entityCommands(explorerKind("report"), [{ id: "r1", name: "R", network_paths: [], updated_at: "2026-01-01T00:00:00Z" }], "p1"),
+      ...entityCommands(explorerKind("run"), [{ id: "r1", workflow: "wf" }], "p1"),
       ...projectCommands([{ id: "p1", name: "P" }]),
     ]
     expect(new Set(built.map((c) => c.id)).size).toBe(built.length)
   })
 
-  it("labels a run by its config basename, falling back to the repo name", () => {
-    const [withConfig, withoutConfig] = runCommands(
+  it("labels a run by runLabel: config basename, falling back to the repo name", () => {
+    const [withConfig, withoutConfig] = entityCommands(
+      explorerKind("run"),
       [
         { id: "r1", workflow: "https://github.com/org/wf.git", configfile: "config/test.yaml" },
         { id: "r2", workflow: "https://github.com/org/wf.git", configfile: null },
@@ -272,9 +281,11 @@ describe("dynamic command builders", () => {
   })
 
   it("opens a report as a tab without navigating, grouped as Open report", () => {
-    const [cmd] = reportCommands([{ id: "rp1", name: "Summary" }], "p1")
+    const [cmd] = entityCommands(explorerKind("report"), [{ id: "rp1", name: "Summary", network_paths: [], updated_at: "2026-01-01T00:00:00Z" }], "p1")
+    expect(cmd.id).toBe("report.rp1")
     expect(cmd.label).toBe("Summary")
     expect(cmd.group).toBe("Open report")
+    expect(cmd.icon).toBe(explorerKind("report").Icon)
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
     expect(openKeys()).toEqual(["report:rp1"])
@@ -282,7 +293,7 @@ describe("dynamic command builders", () => {
   })
 
   it("opens a run as a tab without navigating", () => {
-    const [cmd] = runCommands([{ id: "r1", workflow: "wf" }], "p1")
+    const [cmd] = entityCommands(explorerKind("run"), [{ id: "r1", workflow: "wf" }], "p1")
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
     expect(openKeys()).toEqual(["run:r1"])

@@ -22,23 +22,22 @@ import {
 import type { ComponentType } from "react"
 import { createProjectReport } from "@/lib/api/queries"
 import { KEYS } from "@/lib/keys"
-import { closeTab } from "@/workspace"
 import { openSettings, showDialog } from "@/stores/dialogs"
 import {
   activeEntry,
+  closeTab,
   focusedGroup,
   focusedGroupIdOf,
   groupsOf,
   isEditorEmpty,
-  KINDS,
   openTab,
   setFocusedFields,
   showChat,
   toggleChat,
   useTabStore,
+  type TabKind,
 } from "@/workspace"
-import { useThemeStore } from "@/stores/theme"
-import { runLabel } from "@/lib/run-label"
+import { useThemeStore } from "@/lib/theme"
 
 export interface CommandCtx {
   /** Set to the record path when the focused workspace tab is a network. */
@@ -55,9 +54,9 @@ export interface CommandCtx {
   canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
-  /** Expand or collapse the sidebar, supplied by the shell through the palette's host. */
+  /** Expand or collapse the sidebar, supplied by the palette. */
   toggleSidebar: () => void
-  /** Make a chat session the project's active one, supplied by the shell through the palette's host. */
+  /** Make a chat session the project's active one, supplied by the palette. */
   selectSession: (projectId: string, sessionId: string) => void
 }
 
@@ -85,7 +84,7 @@ export interface Command {
   shortcut?: string
   /**
    * Not a pure function of ctx: the Editor predicates read live tab-store state,
-   * which is why CommandPalette rebuilds the list every render instead of caching it.
+   * which is why CommandPalette lists the tab-store state among its memo inputs.
    */
   enabled?: (ctx: CommandCtx) => boolean
   run: (ctx: CommandCtx) => void
@@ -248,7 +247,6 @@ export const commands: Command[] = [
     group: "View",
     icon: PanelLeft,
     shortcut: KEYS.sidebar,
-    enabled: inWorkspace,
     run: (c) => c.toggleSidebar(),
   },
   {
@@ -293,30 +291,22 @@ export const commands: Command[] = [
   },
 ]
 
-/** Only ready networks open; a converting or failed one has no record to show. */
-export function networkCommands(
-  networks: { path: string; name: string; state: string }[],
-  projectId: string,
-): Command[] {
-  return networks
-    .filter((n) => n.state === "ready")
-    .map((n) => ({
-      id: `network.${n.path}`,
-      label: n.name,
-      group: "Open network",
-      icon: KINDS.network.Icon,
-      run: () => openTab({ kind: "network", path: n.path, projectId }),
-    }))
-}
-
-export function reportCommands(reports: { id: string; name: string }[], projectId: string): Command[] {
-  return reports.map((r) => ({
-    id: `report.${r.id}`,
-    label: r.name,
-    group: "Open report",
-    icon: KINDS.report.Icon,
-    run: () => openTab({ kind: "report", reportId: r.id, projectId }),
-  }))
+/** One command per listed item of a kind; rows that cannot open (a `note`) are skipped. */
+export function entityCommands(kind: TabKind, items: readonly unknown[], projectId: string): Command[] {
+  const explorer = kind.explorer!
+  return items.flatMap((item) => {
+    const row = explorer.rowOf(item, projectId)
+    if (row.note) return []
+    return [
+      {
+        id: `${kind.id}.${kind.key(row.desc)}`,
+        label: row.label,
+        group: `Open ${kind.id}`,
+        icon: kind.Icon,
+        run: () => openTab(row.desc),
+      },
+    ]
+  })
 }
 
 export function projectCommands(projects: { id: string; name: string }[]): Command[] {
@@ -326,19 +316,6 @@ export function projectCommands(projects: { id: string; name: string }[]): Comma
     group: "Open project",
     icon: Folder,
     run: (c) => c.navigate(`/projects/${p.id}`),
-  }))
-}
-
-export function runCommands(
-  runs: { id: string; workflow: string; configfile?: string | null }[],
-  projectId: string,
-): Command[] {
-  return runs.map((r) => ({
-    id: `run.${r.id}`,
-    label: runLabel(r.configfile, r.workflow),
-    group: "Open run",
-    icon: KINDS.run.Icon,
-    run: () => openTab({ kind: "run", runId: r.id, projectId }),
   }))
 }
 

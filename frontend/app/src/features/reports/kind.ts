@@ -1,8 +1,11 @@
-import { lazy } from "react"
-import { FileText } from "lucide-react"
-import { isNotFound } from "@/lib/api/client"
-import { useReport } from "@/lib/api/queries"
-import type { TabKind } from "@/workspace"
+import { createElement, lazy } from "react"
+import { FileText, Plus, Trash2 } from "lucide-react"
+import { isNotFound, type ProjectContentsResponse } from "@/lib/api/client"
+import { createProjectReport, useProjectContents, useReport } from "@/lib/api/queries"
+import { showDialog } from "@/stores/dialogs"
+import type { RowMenuItem, TabKind } from "@/workspace"
+
+type ReportRef = ProjectContentsResponse["reports"][number]
 
 export type ReportDescriptor = { kind: "report"; reportId: string; projectId: string }
 
@@ -38,6 +41,52 @@ export const REPORT_KIND = {
     const { data, error } = useReport(desc.reportId)
     return { projectId: data?.project_id, missing: isNotFound(error) }
   },
-  pins: true,
   references: true,
-} as const satisfies TabKind<ReportDescriptor, string>
+  explorer: {
+    label: "Reports",
+    order: 0,
+    useList: (projectId) => {
+      const { data, isError } = useProjectContents(projectId)
+      return { items: data?.reports, isError }
+    },
+    rowOf: (r, projectId) => ({
+      desc: { kind: "report", reportId: r.id, projectId },
+      label: r.name,
+      icon: createElement(FileText, { className: "size-3.5 shrink-0 text-muted-foreground" }),
+      links: r.network_paths.map((path) => ({ kind: "network" as const, id: path })),
+      trailing:
+        r.network_paths.length > 0
+          ? createElement(
+              "span",
+              { "aria-label": `${r.network_paths.length} networks`, className: "text-2xs text-muted-foreground" },
+              r.network_paths.length,
+            )
+          : undefined,
+    }),
+    actions: (r, ctx): RowMenuItem[] =>
+      ctx.canEdit
+        ? [
+            {
+              label: "Delete",
+              icon: Trash2,
+              destructive: true,
+              onSelect: () => showDialog({ kind: "deleteReport", id: r.id, label: r.name }),
+            },
+          ]
+        : [],
+    categoryActions: (ctx): RowMenuItem[] =>
+      ctx.canEdit
+        ? [
+            {
+              label: "New report",
+              icon: Plus,
+              onSelect: () => {
+                void createProjectReport(ctx.projectId).then((report) => {
+                  if (report) ctx.open({ kind: "report", reportId: report.id, projectId: ctx.projectId })
+                })
+              },
+            },
+          ]
+        : [],
+  },
+} as const satisfies TabKind<ReportDescriptor, string, ReportRef>

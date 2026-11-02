@@ -1,25 +1,41 @@
 /**
  * The shell header breadcrumbs. The root crumb derives from the pathname and
- * the trailing segments come from the breadcrumb store.
+ * the active project's name is the one trailing crumb.
  */
 import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { testQueryClient, stubFetch } from "@/test/query-harness"
 import { beforeEach, describe, expect, it } from "vitest"
-import { useBreadcrumbStore } from "@/stores/breadcrumb"
 import { useTabStore } from "@/workspace/store"
+import { useShellStore } from "./store"
 import { AppShell, ShellBreadcrumbs } from "./AppShell"
 
 beforeEach(() => {
-  useBreadcrumbStore.setState({ segments: [] })
+  useTabStore.setState({ activeProjectId: null })
+  useShellStore.setState(useShellStore.getInitialState())
 })
+
+const PROJECT = {
+  id: "A",
+  name: "Acme",
+  effective_role: "owner",
+  instance_visible: false,
+  via_admin: false,
+  path_missing: false,
+  name_is_default: false,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+}
 
 function renderCrumbs(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <ShellBreadcrumbs />
-    </MemoryRouter>,
+    <QueryClientProvider client={testQueryClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <ShellBreadcrumbs />
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 }
 
@@ -47,21 +63,15 @@ describe("ShellBreadcrumbs", () => {
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/")
   })
 
-  it("renders a trailing segment without href as the current page", () => {
-    useBreadcrumbStore.setState({ segments: [{ label: "grid.nc" }] })
-    renderCrumbs("/projects/p1/networks/n1")
-    const page = screen.getByText("grid.nc")
+  it("shows the project name as the current page once it resolves, absent before", async () => {
+    useTabStore.setState({ activeProjectId: "A" })
+    const http = stubFetch()
+    http.route("/api/v1/projects/A", () => PROJECT)
+    renderCrumbs("/projects/A")
+    expect(screen.queryByText("Acme")).not.toBeInTheDocument()
+    const page = await screen.findByText("Acme")
     expect(page).toHaveAttribute("aria-current", "page")
     expect(page.closest("a")).toBeNull()
-  })
-
-  it("renders a trailing segment with href as a link", () => {
-    useBreadcrumbStore.setState({
-      segments: [{ label: "grid.nc", href: "/projects/p1/networks/n1" }, { label: "Statistics" }],
-    })
-    renderCrumbs("/projects/p1/networks/n1")
-    expect(screen.getByRole("link", { name: "grid.nc" })).toHaveAttribute("href", "/projects/p1/networks/n1")
-    expect(screen.getByText("Statistics")).toHaveAttribute("aria-current", "page")
   })
 
   it("lets the nav and list shrink below their content width", () => {
@@ -73,30 +83,15 @@ describe("ShellBreadcrumbs", () => {
     expect(list?.className).toContain("min-w-0")
   })
 
-  it("gives only the first trailing crumb room to shrink and truncate, a long chain included", () => {
-    useBreadcrumbStore.setState({
-      segments: [
-        { label: "A very long project name that would overflow a narrow viewport", href: "/projects/p1" },
-        { label: "Settings", href: "/settings" },
-        { label: "config.validator.yaml" },
-      ],
-    })
-    renderCrumbs("/projects/p1")
-
-    // Shrink-only, not flex-1: growing too would pull the trailing crumbs
-    // apart from it once there is slack, instead of staying contiguous. No
-    // grow/shrink utility at all keeps the item's default flex (grow 0,
-    // shrink 1, basis auto), so min-w-0 alone is what lets it shrink.
-    const projectItem = screen.getByRole("link", { name: /very long project name/i }).closest("li")
-    expect(projectItem?.className).not.toContain("flex-1")
-    expect(projectItem?.className).not.toContain("grow")
-    expect(projectItem?.className).toContain("min-w-0")
-
-    const middleItem = screen.getByRole("link", { name: "Settings" }).closest("li")
-    expect(middleItem?.className).toContain("shrink-0")
-
-    const currentItem = screen.getByText("config.validator.yaml").closest("li")
-    expect(currentItem?.className).toContain("shrink-0")
+  it("lets the project crumb shrink and truncate while the root keeps its width", async () => {
+    useTabStore.setState({ activeProjectId: "A" })
+    const http = stubFetch()
+    http.route("/api/v1/projects/A", () => ({ ...PROJECT, name: "A very long project name that would overflow" }))
+    renderCrumbs("/projects/A")
+    const item = (await screen.findByText(/very long project name/)).closest("li")
+    expect(item?.className).toContain("min-w-0")
+    expect(item?.className).not.toContain("grow")
+    expect(screen.getByRole("link", { name: "Projects" }).closest("li")?.className).toContain("shrink-0")
   })
 })
 
@@ -120,6 +115,18 @@ describe("AppShell chat toggle", () => {
     useTabStore.setState({ activeProjectId: null })
     renderShell()
     expect(screen.queryByRole("button", { name: /chat/i })).not.toBeInTheDocument()
+  })
+
+  it("mounts the command palette inside the shell", async () => {
+    renderShell()
+    await userEvent.keyboard("{Control>}k{/Control}")
+    expect(await screen.findByPlaceholderText(/type a command/i)).toBeInTheDocument()
+  })
+
+  it("drives the sidebar from desktopExpanded", () => {
+    useShellStore.setState({ desktopExpanded: false })
+    renderShell()
+    expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute("data-state", "collapsed")
   })
 
   it("shows the chat toggle while a project workspace is active", () => {
