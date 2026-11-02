@@ -1,0 +1,233 @@
+/**
+ * The chat toggle lives in the shell header, so it survives the panel unmounting.
+ */
+import { act, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { Route, Routes } from "react-router"
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import { ProjectAssistantPanel, useActiveSessions } from "@/features/assistant"
+import { AuthProvider } from "@/stores/auth-provider"
+import { DEFAULT_FRAME, UrlSync, WorkspaceFrame, useTabStore } from "@/workspace"
+import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { ScriptedEventSource } from "@/test/scripted-event-source"
+import type { components } from "@/lib/api/schema"
+import { AppShell } from "./AppShell"
+
+const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+const BETA = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+
+const SESSIONS_PATH = "/api/v1/agent/sessions/"
+
+const project = (id: string, name: string) => ({
+  id,
+  name,
+  description: null,
+  effective_role: "owner" as const,
+  instance_visible: false,
+  via_admin: false,
+  path_missing: false,
+  name_is_default: false,
+  created_at: "2025-01-01T00:00:00Z",
+  updated_at: "2025-01-01T00:00:00Z",
+})
+
+const session = (id: string, name: string) => ({
+  id,
+  name,
+  model: null,
+  project_id: ALPHA,
+  created_at: "2025-01-01T00:00:00Z",
+  updated_at: "2025-01-01T00:00:00Z",
+})
+
+type AgentSessionView = components["schemas"]["AgentSessionView"]
+
+/** The view the session's own route answers: the list item plus the fields only the view carries. */
+const view = (s: ReturnType<typeof session>, over: Partial<AgentSessionView> = {}): AgentSessionView => ({
+  ...s,
+  seq: "0",
+  monitors: [],
+  messages: [],
+  ...over,
+})
+
+const viewPath = (id: string) => `/api/v1/agent/sessions/${id}`
+
+let http: FetchStub
+
+beforeEach(() => {
+  useActiveSessions.setState({ activeSessions: {} })
+  useTabStore.setState({ projects: {}, activeProjectId: null, frame: { ...DEFAULT_FRAME } })
+  http = stubFetch()
+  ScriptedEventSource.reset()
+  vi.stubGlobal("EventSource", ScriptedEventSource)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+interface SetupOptions {
+  agent?: "unconfigured" | "ready"
+  sessions?: ReturnType<typeof session>[]
+}
+
+const routes = ({ agent = "ready", sessions = [] }: SetupOptions = {}) => {
+  http.route("/api/v1/version/", { ...VERSION, mode: "server", agent })
+  http.route("/api/v1/auth/me", {
+    id: "u1",
+    username: "alice",
+    role: "member",
+    status: "active",
+    created_at: "2025-01-01T00:00:00Z",
+  })
+  http.route("/api/v1/projects/", {
+    data: [project(ALPHA, "Alpha"), project(BETA, "Beta")],
+    meta: { ...LIST_META, total: 2, count: 2 },
+  })
+  http.route("/api/v1/runs/", { data: [], meta: LIST_META })
+  http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha"))
+  http.route(`/api/v1/projects/${ALPHA}/contents`, { reports: [], runs: [], sessions: [] })
+  http.route(`/api/v1/projects/${ALPHA}/networks`, { data: [] })
+  http.route(SESSIONS_PATH, sessions)
+  // Every session the panel may open answers its view, since an unrouted view has no `seq`.
+  for (const s of sessions) http.route(viewPath(s.id), view(s), 200)
+}
+
+const renderShell = (path: string) => {
+  const Wrapper = wrapper(testQueryClient(), [path])
+  return render(
+    <Wrapper>
+      <AuthProvider>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route
+              path="projects/:projectId/*"
+              element={
+                <>
+                  <UrlSync />
+                  <WorkspaceFrame chat={() => <ProjectAssistantPanel projectId={ALPHA} />}>
+                    <div>editor area</div>
+                  </WorkspaceFrame>
+                </>
+              }
+            />
+            <Route path="networks" element={<div>networks page</div>} />
+          </Route>
+        </Routes>
+      </AuthProvider>
+    </Wrapper>,
+  )
+}
+
+/** Every chat toggle on screen, open or closed state. */
+const toggles = () => screen.queryAllByRole("button", { name: /(hide|show) chat/i })
+
+describe("shell header chat toggle", () => {
+  beforeEach(() => {
+    // A tab open so the toggle stays clickable rather than the chat filling the frame.
+    useTabStore.getState().setActiveProject(ALPHA)
+    useTabStore.getState().open({ kind: "network", path: "n1", projectId: ALPHA })
+  })
+
+  it("shows one toggle on a workspace route and it closes the panel", async () => {
+    routes({ sessions: [session("s1", "Grid capacity")] })
+    renderShell(`/projects/${ALPHA}`)
+
+    // Scoped to the main landmark, since other regions may share the "New chat" name.
+    const main = (await screen.findAllByRole("main"))[0]
+    await within(main).findByRole("button", { name: "New chat" })
+    const toggle = await screen.findByRole("button", { name: /hide chat/i })
+    expect(toggles()).toHaveLength(1)
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
+
+    await userEvent.click(toggle)
+    expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+  })
+
+  it("survives the closed panel and reopens it", async () => {
+    useTabStore.setState({ frame: { ...DEFAULT_FRAME, chat: false } })
+    routes({ sessions: [session("s1", "Grid capacity")] })
+    renderShell(`/projects/${ALPHA}`)
+
+    await screen.findByText("editor area")
+    const main = (await screen.findAllByRole("main"))[0]
+    const toggle = await screen.findByRole("button", { name: /show chat/i })
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+
+    await userEvent.click(toggle)
+    expect(await within(main).findByRole("button", { name: "New chat" })).toBeInTheDocument()
+  })
+
+  it("closes the session stream while hidden and reopens it on reveal, the reply still on screen", async () => {
+    ScriptedEventSource.script = [{ event: "text-delta", message_id: "m-live", delta: "Replayed answer." }]
+    routes({ sessions: [session("s1", "Grid capacity")] })
+    http.route(
+      viewPath("s1"),
+      view(session("s1", "Grid capacity"), {
+        messages: [
+          {
+            id: "m-live",
+            role: "assistant",
+            parts: { version: 1, parts: [] },
+            parts_seq: "0",
+            active: true,
+            status: "streaming",
+            created_at: "2025-01-01T00:00:00Z",
+          },
+        ],
+      }),
+      200,
+    )
+    renderShell(`/projects/${ALPHA}`)
+
+    await waitFor(() => expect(ScriptedEventSource.instances).toHaveLength(1))
+    expect(await screen.findByText(/Replayed answer\./)).toBeInTheDocument()
+    const first = ScriptedEventSource.instances[0]
+    expect(first.url).toContain("/api/v1/agent/sessions/s1/stream")
+
+    await userEvent.click(await screen.findByRole("button", { name: /hide chat/i }))
+    await waitFor(() => expect(first.closed).toBe(true))
+
+    await userEvent.click(await screen.findByRole("button", { name: /show chat/i }))
+    await waitFor(() => expect(ScriptedEventSource.instances).toHaveLength(2))
+    expect(ScriptedEventSource.instances[1].url).toContain("/api/v1/agent/sessions/s1/stream")
+    expect(ScriptedEventSource.instances[1].closed).toBe(false)
+    // The reopen replays the delta under a fresh log id; the text stays on screen either way.
+    expect(await screen.findByText(/Replayed answer\./)).toBeVisible()
+  })
+
+  it("stays off non-workspace routes", async () => {
+    // No UrlSync mounts on /networks, so no project is active there.
+    useTabStore.getState().setActiveProject(null)
+    routes()
+    renderShell("/networks")
+
+    await screen.findByText("networks page")
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/version/")).toBe(true))
+    expect(toggles()).toHaveLength(0)
+  })
+
+  it("keeps the toggle and fills the frame with the placeholder when unconfigured", async () => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+    routes({ agent: "unconfigured" })
+    renderShell(`/projects/${ALPHA}`)
+
+    expect(await screen.findByText("Assistant not configured")).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: /hide chat/i })).toBeInTheDocument()
+  })
+
+  it("disables the toggle once the preset tab closes, keeping the chat visible", async () => {
+    routes({ sessions: [session("s1", "Grid capacity")] })
+    renderShell(`/projects/${ALPHA}`)
+
+    const main = (await screen.findAllByRole("main"))[0]
+    await within(main).findByRole("button", { name: "New chat" })
+    act(() => useTabStore.getState().close("g1", "network:n1"))
+
+    const toggle = await screen.findByRole("button", { name: /hide chat/i })
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    expect(within(main).getByRole("button", { name: "New chat" })).toBeInTheDocument()
+  })
+})

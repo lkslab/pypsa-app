@@ -8,7 +8,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import MessageStatus
+from pypsa_app.backend.models import AgentMessage, MessageStatus
 from pypsa_app.backend.schemas.agent import (
     AgentMessageParts,
     AgentMessageResponse,
@@ -29,6 +29,7 @@ from pypsa_app.backend.schemas.session_events import (
     ToolResultFrame,
     WireFrame,
 )
+from tests.helpers.agent import queue_turn
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_project, add_user
 
@@ -100,6 +101,23 @@ def test_message_response_serialises_failure_and_parts_seq() -> None:
     assert _message().model_dump(mode="json")["failure"] is None
 
 
+def test_message_response_carries_the_prompt_id_of_a_reply(engine_db: Session) -> None:
+    user = add_user(engine_db)
+    project = add_project(engine_db, user)
+    session = add_session(engine_db, user, project)
+    reply = queue_turn(engine_db, session)
+    prompt_row = engine_db.get(AgentMessage, reply.prompt_id)
+    assert prompt_row is not None
+
+    reply_body = AgentMessageResponse.model_validate(reply).model_dump(mode="json")
+    prompt_body = AgentMessageResponse.model_validate(prompt_row).model_dump(
+        mode="json"
+    )
+
+    assert reply_body["prompt_id"] == str(prompt_row.id)
+    assert prompt_body["prompt_id"] is None
+
+
 def test_session_view_drops_a_skill_the_tree_no_longer_carries() -> None:
     view = AgentSessionView(
         id=uuid.UUID(int=5),
@@ -115,7 +133,7 @@ def test_session_view_drops_a_skill_the_tree_no_longer_carries() -> None:
         seq="0-0",
     )
     assert (view.skills, view.invoked_skills) == (["study"], [])
-    assert view.live_message_id is None
+    assert "live_message_id" not in view.model_dump()
 
 
 def test_session_summary_validates_a_session_row(engine_db: Session) -> None:

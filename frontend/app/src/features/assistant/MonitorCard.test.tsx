@@ -2,9 +2,11 @@
  * keeps the row header-less and needs no router or query provider. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { MonitorResponse } from "@/lib/api/client"
+import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { MonitorCard } from "./MonitorCard"
 
 const MONITOR: MonitorResponse = {
@@ -18,6 +20,9 @@ const MONITOR: MonitorResponse = {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
+  // The card persists its collapse toggle per session, so a test that collapses it must not leave the key set.
+  localStorage.clear()
 })
 
 describe("MonitorCard", () => {
@@ -113,5 +118,84 @@ describe("MonitorCard", () => {
       </QueryClientProvider>,
     )
     expect(screen.getByText("Waiting on 1 run and 1 clone")).toBeInTheDocument()
+  })
+})
+
+const RUN_MONITOR: MonitorResponse = {
+  id: "mon-1",
+  kind: "run",
+  subject_id: "run-1",
+  name: "cfg.yaml",
+  state: "armed",
+  started_at: "2026-08-17T09:00:00Z",
+  run_status: "RUNNING",
+}
+
+const CLONE_MONITOR: MonitorResponse = {
+  id: "mon-2",
+  kind: "clone",
+  subject_id: "proj-1",
+  name: "Import network",
+  state: "armed",
+  started_at: "2026-08-17T09:00:00Z",
+  run_status: null,
+}
+
+/** The card over the runs query a run row resolves its status and project through. */
+describe("MonitorCard run rows", () => {
+  const mountWithRuns = (
+    monitors: MonitorResponse[],
+    status: (typeof RUN)["status"] = "RUNNING",
+    sessionId = "sess-runs",
+  ) => {
+    const http = stubFetch()
+    http.route("/api/v1/runs/", { data: [{ ...RUN, id: "run-1", status, configfile: "cfg.yaml" }], meta: LIST_META })
+    const Wrapper = wrapper(testQueryClient())
+    return render(
+      <Wrapper>
+        <MonitorCard monitors={monitors} sessionId={sessionId} />
+      </Wrapper>,
+    )
+  }
+
+  it("links a run row to its run tab and shows the runs view's badge", async () => {
+    mountWithRuns([RUN_MONITOR])
+
+    const link = await screen.findByRole("link")
+    expect(link).toHaveAttribute("href", "/projects/p1/runs/run-1")
+    expect(screen.getByText("Running")).toBeInTheDocument()
+  })
+
+  it("renders a task row inert, with no link and no badge", async () => {
+    mountWithRuns([RUN_MONITOR, CLONE_MONITOR])
+
+    const task = await screen.findByText("Import network")
+    expect(task.closest("a")).toBeNull()
+    // Only the run row is a link; the task carries no status badge.
+    expect(await screen.findAllByRole("link")).toHaveLength(1)
+  })
+
+  it("remembers the collapsed toggle across a remount, opening expanded on a fresh key", async () => {
+    const first = mountWithRuns([RUN_MONITOR, CLONE_MONITOR])
+    const header = await screen.findByRole("button", { name: /waiting on/i })
+    // No stored value on the first arm, so the card opens expanded.
+    expect(header).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Import network")).toBeInTheDocument()
+
+    await userEvent.click(header)
+    expect(header).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("Import network")).toBeNull()
+
+    first.unmount()
+    mountWithRuns([RUN_MONITOR, CLONE_MONITOR])
+    const restored = await screen.findByRole("button", { name: /waiting on/i })
+    expect(restored).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("Import network")).toBeNull()
+  })
+
+  it("shows a fired run monitor's real status on the pending card", async () => {
+    mountWithRuns([{ ...RUN_MONITOR, state: "fired", settled_at: "2026-08-17T09:05:00Z" }], "COMPLETED")
+
+    expect(await screen.findByText("Completed")).toBeInTheDocument()
   })
 })

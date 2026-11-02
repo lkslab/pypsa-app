@@ -7,6 +7,7 @@
 import { act, render, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
+import { useSessionView } from "@/lib/api/queries"
 import { LIST_META, ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import { partsText, type TurnView } from "./turn"
@@ -40,8 +41,7 @@ let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
-  ScriptedEventSource.instances = []
-  ScriptedEventSource.script = []
+  ScriptedEventSource.reset()
   vi.stubGlobal("EventSource", ScriptedEventSource)
   renderCounts.clear()
   lastViews.clear()
@@ -51,21 +51,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const SESSION_PATH = "/api/v1/agent/sessions/s1"
-const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
-
-const session = (over: Partial<AgentSession> = {}): AgentSession => ({
-  id: "s1",
-  name: "chat",
-  model: null,
-  project_id: "p1",
-  created_at: "2026-08-17T09:00:00Z",
-  updated_at: "2026-08-17T09:00:00Z",
-  seq: "0",
-  monitors: [],
-  live_message_id: "live-1",
-  ...over,
-})
+const VIEW_PATH = "/api/v1/agent/sessions/s1"
 
 const userMessage = (id: string, text: string): TestMessage => ({
   id,
@@ -77,28 +63,44 @@ const userMessage = (id: string, text: string): TestMessage => ({
   created_at: "2026-08-17T09:29:00Z",
 })
 
-const assistantMessage = (id: string, text: string): TestMessage => ({
+const assistantMessage = (id: string, text: string, status: TestMessage["status"] = "complete"): TestMessage => ({
   id,
   role: "assistant",
-  parts: { version: 1, parts: [{ type: "text", text }] },
+  parts: { version: 1, parts: text ? [{ type: "text", text }] : [] },
   parts_seq: "0",
   active: true,
-  status: "complete",
+  status,
   created_at: "2026-08-17T09:30:00Z",
 })
+
+const view = (): AgentSession => ({
+  id: "s1",
+  name: "chat",
+  model: null,
+  project_id: "p1",
+  created_at: "2026-08-17T09:00:00Z",
+  updated_at: "2026-08-17T09:00:00Z",
+  seq: "0",
+  monitors: [],
+  messages: [userMessage("u1", "First question"), assistantMessage("a1", "First answer"), assistantMessage("live-1", "", "streaming")],
+})
+
+function Host() {
+  const { data } = useSessionView("s1", "p1")
+  return <ChatPane sessionId="s1" view={data} />
+}
 
 const setup = () => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: [] })
   http.route("/api/v1/auth/me", ME)
-  http.route(SESSION_PATH, session(), 200)
+  http.route(VIEW_PATH, view(), 200)
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
-  http.route(MESSAGES_PATH, [userMessage("u1", "First question"), assistantMessage("a1", "First answer")], 200)
 
   const client = testQueryClient()
   const Wrapper = wrapper(client)
   return render(
     <Wrapper>
-      <ChatPane sessionId="s1" projectId="p1" />
+      <Host />
     </Wrapper>,
   )
 }
@@ -110,8 +112,10 @@ describe("ChatPane render cost", () => {
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
     await waitFor(() => expect(renderCounts.get("u1")).toBeGreaterThan(0))
     await waitFor(() => expect(renderCounts.get("a1")).toBeGreaterThan(0))
-    // Let any settling effects from mount (session/messages resolving) finish
-    // committing before the snapshot below.
+    // Let the query fetch and the stream's snapshot land and merge first.
+    await waitFor(() =>
+      expect(http.requests.filter((r) => r.method === "GET" && r.path === VIEW_PATH)).toHaveLength(2),
+    )
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20))
     })
@@ -121,13 +125,13 @@ describe("ChatPane render cost", () => {
     const source = ScriptedEventSource.instances[0]
     for (let i = 0; i < 5; i++) {
       act(() => source.emit({ event: "text-delta", message_id: "live-1", delta: `chunk${i} ` }))
-      // One flush-timer tick (100ms) so the live turn actually re-renders.
+      // One flush-timer tick (100ms) so the live row actually re-renders.
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 120))
       })
     }
 
-    // The live turn keeps re-rendering every flush - proof the test would
+    // The live row keeps re-rendering every flush - proof the test would
     // have caught a memoization that silently stopped updating anything.
     expect(renderCounts.get("live-1")).toBeGreaterThan(1)
     // ...and actually carries the last chunk streamed in, not a stale snapshot.

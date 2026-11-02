@@ -11,6 +11,7 @@ from tests.integration.conftest import (
     TOOL_TIMEOUT,
     create_session,
     run_turn,
+    session_messages,
     tool_result,
 )
 
@@ -47,7 +48,7 @@ def test_a_session_is_private_to_its_creator_even_from_an_admin(
 
     admin_deleted = api.delete(f"/api/v1/admin/sessions/{session_id}")
     assert admin_deleted.status_code == 204, admin_deleted.text
-    assert api.get(f"/api/v1/agent/sessions/{session_id}/messages").status_code == 404
+    assert api.get(f"/api/v1/agent/sessions/{session_id}").status_code == 404
 
 
 def _session_monitors(api: httpx.Client, session_id: str) -> list[dict[str, Any]]:
@@ -94,9 +95,7 @@ def test_a_failed_clone_wakes_the_session_with_the_git_error(
     event_message: dict[str, Any] | None = None
     resumed_message: dict[str, Any] | None = None
     while time.monotonic() < deadline:
-        listed = api.get(f"/api/v1/agent/sessions/{session_id}/messages")
-        assert listed.status_code == 200, listed.text
-        messages = listed.json()
+        messages = session_messages(api, session_id)
         for index, message in enumerate(messages):
             if message["role"] != "event" or "not found" not in _message_text(message):
                 continue

@@ -24,7 +24,6 @@ from pypsa_app.backend.models import (
     AgentSession,
     BackendType,
     ComputeBackendRow,
-    MessageStatus,
     MonitorKind,
     MonitorState,
     Project,
@@ -53,7 +52,6 @@ from pypsa_app.backend.services.agent.session_log import (
 )
 from pypsa_app.backend.services.agent.session_report import save_session_report
 from pypsa_app.backend.services.agent.session_view import (
-    message_frame,
     session_summaries,
     session_view,
 )
@@ -294,6 +292,24 @@ def test_activate_routes_are_gone(agent_client, db: Session) -> None:
     assert r.status_code in (404, 405)
 
 
+def test_per_message_routes_are_gone(agent_client, db: Session) -> None:
+    """The view and the session stream replaced the message list and filter."""
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    finished = AgentMessage(
+        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="complete"
+    )
+    db.add(finished)
+    db.commit()
+
+    listed = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    events = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/events?message={finished.id}"
+    )
+
+    assert (listed.status_code, events.status_code) == (405, 404)
+
+
 def test_create_session_creates_its_dir_eagerly(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -357,40 +373,7 @@ def test_get_session_returns_own_session(agent_client, db: Session) -> None:
     assert r.status_code == 200
     body = r.json()
     assert body["id"] == session_id
-    assert body["monitors"] == []
-    assert body["live_message_id"] is None
-
-
-@pytest.mark.parametrize("status", ["queued", "streaming"])
-def test_get_session_live_message_id_tracks_the_open_message(
-    agent_client, db: Session, status: str
-) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-    message = AgentMessage(
-        session_id=uuid.UUID(session_id), role="assistant", parts={}, status=status
-    )
-    db.add(message)
-    db.commit()
-
-    body = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
-
-    assert body["live_message_id"] == str(message.id)
-
-
-@pytest.mark.parametrize("status", ["queued", "streaming"])
-def test_list_sessions_live_message_id_tracks_the_open_message(
-    agent_client, db: Session, status: str
-) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-    message = AgentMessage(
-        session_id=uuid.UUID(session_id), role="assistant", parts={}, status=status
-    )
-    db.add(message)
-    db.commit()
-
-    assert _session_row(agent_client, session_id)["live_message_id"] == str(message.id)
+    assert (body["monitors"], body["messages"]) == ([], [])
 
 
 def test_get_session_attaches_monitors(agent_client, db: Session) -> None:
@@ -690,9 +673,7 @@ def test_event_role_message_serializes(agent_client, db: Session) -> None:
     )
     db.commit()
 
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
-    assert r.status_code == 200
-    msg = r.json()[0]
+    msg = _session_row(agent_client, session_id)["messages"][0]
     assert msg["role"] == "event"
     assert [p["type"] for p in msg["parts"]["parts"]] == ["text", "run-ref"]
 
@@ -723,9 +704,9 @@ def _seed_reply(
 
 
 def _listed(agent_client, session_id: str) -> dict[str, dict]:
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
     assert r.status_code == 200
-    return {m["parts"]["parts"][0]["text"]: m for m in r.json()}
+    return {m["parts"]["parts"][0]["text"]: m for m in r.json()["messages"]}
 
 
 def test_list_hides_superseded_rows_and_versions_the_last_reply(
@@ -777,7 +758,7 @@ def test_other_users_session_is_404(
 ) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
-    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
     assert r.status_code == 404
 
 
@@ -785,7 +766,7 @@ def _assert_every_route_is_404(agent_client: TestClient, session_id: str) -> Non
     """Every read and write on someone else's session 404s, uniformly."""
     assert agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").status_code == 404
     assert (
-        agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").status_code
+        agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/stream").status_code
         == 404
     )
     assert (
@@ -797,12 +778,6 @@ def _assert_every_route_is_404(agent_client: TestClient, session_id: str) -> Non
     assert (
         agent_client.post(
             f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
-        ).status_code
-        == 404
-    )
-    assert (
-        agent_client.get(
-            f"{AGENT_PREFIX}/sessions/{session_id}/events?message={uuid.uuid4()}"
         ).status_code
         == 404
     )
@@ -872,7 +847,7 @@ def test_a_strangers_session_stays_hidden_even_in_a_public_project(
     session_id = _create_session(agent_client, str(project.id))
     _put_in_project(db, session_id, instance_visible=True)
 
-    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
     assert r.status_code == 404
 
 
@@ -883,7 +858,7 @@ def test_session_in_a_private_project_stays_hidden(
     session_id = _create_session(agent_client, str(project.id))
     _put_in_project(db, session_id, instance_visible=False)
 
-    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
     assert r.status_code == 404
 
 
@@ -1183,7 +1158,7 @@ def test_post_message_starts_turn(
     assert specs[0].prompt == "hello"
     assert specs[0].history == []
 
-    messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").json()
+    messages = _session_row(agent_client, session_id)["messages"]
     assert [m["role"] for m in messages] == ["user", "assistant"]
     assert messages[1]["status"] == "queued"
     assert messages[1]["id"] == r.json()["message_id"]
@@ -1375,12 +1350,14 @@ def test_get_session_returns_the_view_with_a_fresh_seq_and_the_open_row(
 
     fresh = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
     assert (fresh["seq"], fresh["messages"], fresh["monitors"]) == ("0-0", [], [])
-    assert fresh["live_message_id"] is None
 
     started = _post(agent_client, session_id, "hello").json()["message_id"]
     view = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
-    assert view["live_message_id"] == started
     assert view["seq"] != "0-0"
+    open_rows = [
+        m["id"] for m in view["messages"] if m["status"] in ("queued", "streaming")
+    ]
+    assert open_rows == [started]
     reply = next(m for m in view["messages"] if m["id"] == started)
     assert reply["status"] == "queued"
     assert reply["failure"] is None
@@ -1475,7 +1452,7 @@ def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
     assistant.output_tokens = 34
     db.commit()
 
-    messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").json()
+    messages = _session_row(agent_client, session_id)["messages"]
     assert (messages[0]["input_tokens"], messages[0]["output_tokens"]) == (None, None)
     assert (messages[1]["input_tokens"], messages[1]["output_tokens"]) == (120, 34)
 
@@ -1493,119 +1470,6 @@ def test_second_message_while_a_turn_is_open_conflicts(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "b"}
     )
     assert r.status_code == 409
-
-
-def test_events_for_a_settled_row_with_an_empty_log_synthesises_its_settled_frame(
-    agent_client, db: Session, monkeypatch
-) -> None:
-    monkeypatch.setattr(
-        "pypsa_app.backend.services.agent.session_stream.SSE_WAIT", 0.05
-    )
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-    finished = AgentMessage(
-        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="complete"
-    )
-    db.add(finished)
-    db.commit()
-
-    with agent_client.stream(
-        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={finished.id}"
-    ) as resp:
-        body = "".join(chunk for chunk in resp.iter_text())
-    assert body.startswith("event: message\ndata: ")
-    assert '"status":"complete"' in body
-
-
-def test_events_for_a_streaming_row_read_the_log_and_leave_the_row(
-    agent_client, app: FastAPI, db: Session
-) -> None:
-    """The filter replays the message's frames from the log start, ends at its
-    settled frame and never touches the row."""
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-    live = AgentMessage(
-        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
-    )
-    db.add(live)
-    db.commit()
-    settled = message_frame(live)
-    settled.message.status = MessageStatus.COMPLETE
-    asyncio.run(
-        publish(
-            app.state.session_log,
-            uuid.UUID(session_id),
-            [TextDeltaFrame(message_id=live.id, delta="a"), settled],
-        )
-    )
-
-    with agent_client.stream(
-        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={live.id}"
-    ) as resp:
-        body = "".join(chunk for chunk in resp.iter_text())
-    assert body.count("event: text-delta") == 1
-    assert body.rstrip().splitlines()[-2].startswith("event: message")
-
-    db.refresh(live)
-    assert live.status == "streaming"
-    assert live.completed_at is None
-
-
-def test_a_stranger_cannot_reach_someone_else_s_orphan(
-    agent_client, other_user_client, db: Session
-) -> None:
-    """A stranger 404s outright and never touches the orphaned row."""
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-    _put_in_project(db, session_id, instance_visible=True)
-    orphan = AgentMessage(
-        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
-    )
-    db.add(orphan)
-    db.commit()
-    db.refresh(orphan)
-
-    r = other_user_client.get(
-        f"{AGENT_PREFIX}/sessions/{session_id}/events?message={orphan.id}"
-    )
-    assert r.status_code == 404
-
-    db.refresh(orphan)
-    assert orphan.status == "streaming"
-
-
-def test_events_cannot_tail_another_users_live_buffer(
-    agent_client, other_user_client, app: FastAPI, db: Session, monkeypatch
-) -> None:
-    """The turn log is keyed only by message id; the route must still reject
-    subscribing to it through a session the caller does not own, even while
-    the turn is actively streaming."""
-    project = _add_project(db, _caller(db))
-    a_session_id = _create_session(agent_client, str(project.id))
-    a_message = AgentMessage(
-        session_id=uuid.UUID(a_session_id),
-        role="assistant",
-        parts={},
-        status="streaming",
-    )
-    db.add(a_message)
-    db.commit()
-    db.refresh(a_message)
-
-    stranger = db.scalars(select(User).where(User.username != "system")).one()
-    stranger_project = _add_project(db, stranger)
-    b_session_id = other_user_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={"name": "b-chat", "project_id": str(stranger_project.id)},
-    ).json()["id"]
-
-    r = other_user_client.get(
-        f"{AGENT_PREFIX}/sessions/{b_session_id}/events?message={a_message.id}"
-    )
-    assert r.status_code == 404
-
-    db.refresh(a_message)
-    assert a_message.status == "streaming", "must not touch another user's live turn"
 
 
 def test_version_reports_agent_ready(agent_client) -> None:

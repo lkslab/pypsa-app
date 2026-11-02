@@ -297,7 +297,7 @@ def test_deleting_the_user_removes_the_feedback_rows(
 # --- GET messages, hydrated rating -----------------------------------------
 
 
-def test_get_messages_carries_rating_on_the_rated_message_and_null_elsewhere(
+def test_the_view_carries_rating_on_the_rated_message_and_null_elsewhere(
     client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -307,10 +307,10 @@ def test_get_messages_carries_rating_on_the_rated_message_and_null_elsewhere(
     assistant = add_message(db, session, role="assistant", parts={"text": "hello"})
     client.put(feedback_url(session.id, assistant.id), json={"rating": -1})
 
-    res = client.get(f"{AGENT_PREFIX}/sessions/{session.id}/messages")
+    res = client.get(f"{AGENT_PREFIX}/sessions/{session.id}")
 
     assert res.status_code == 200
-    by_id = {m["id"]: m["rating"] for m in res.json()}
+    by_id = {m["id"]: m["rating"] for m in res.json()["messages"]}
     assert by_id[str(assistant.id)] == -1
     assert by_id[str(other.id)] is None
 

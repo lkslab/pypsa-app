@@ -1,15 +1,14 @@
 /**
  * Turn ratings and general feedback: rate/clear a message's thumbs, submit a
- * report, and the admin listing over both. A rating updates the cached
- * message list optimistically and rolls back on failure, since a filled
- * thumb (not a toast) is the only confirmation shown.
+ * report, and the admin listing over both. A rating updates the cached session view optimistically
+ * and rolls back on failure.
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   api,
   unwrap,
   unwrapVoid,
-  type AgentMessageResponse,
+  type AgentSessionView,
   type ApiError,
   type FeedbackCreate,
   type FeedbackListResponse,
@@ -28,16 +27,18 @@ export interface AdminFeedbackListParams {
   after?: string
 }
 
-/** Writes `rating` onto one cached message, snapshotting the previous list for rollback. */
+/** Writes `rating` onto one row of the cached session view, snapshotting the previous view for rollback. */
 function writeRating(
   qc: ReturnType<typeof useQueryClient>,
   sessionId: string,
   messageId: string,
   rating: 1 | -1 | null,
-): AgentMessageResponse[] | undefined {
-  const previous = qc.getQueryData<AgentMessageResponse[]>(keys.agentMessages(sessionId))
-  qc.setQueryData<AgentMessageResponse[]>(keys.agentMessages(sessionId), (old) =>
-    old?.map((m) => (m.id === messageId ? { ...m, rating } : m)),
+): AgentSessionView | undefined {
+  const previous = qc.getQueryData<AgentSessionView>(keys.agentSession(sessionId))
+  qc.setQueryData<AgentSessionView>(keys.agentSession(sessionId), (old) =>
+    old
+      ? { ...old, messages: old.messages?.map((m) => (m.id === messageId ? { ...m, rating } : m)) }
+      : old,
   )
   return previous
 }
@@ -45,9 +46,9 @@ function writeRating(
 function restoreRating(
   qc: ReturnType<typeof useQueryClient>,
   sessionId: string,
-  previous: AgentMessageResponse[] | undefined,
+  previous: AgentSessionView | undefined,
 ) {
-  if (previous) qc.setQueryData(keys.agentMessages(sessionId), previous)
+  if (previous) qc.setQueryData(keys.agentSession(sessionId), previous)
 }
 
 export function useRateMessage(sessionId: string) {
@@ -56,7 +57,7 @@ export function useRateMessage(sessionId: string) {
     FeedbackResponse,
     ApiError,
     { messageId: string; rating: 1 | -1; tags?: FeedbackTag[]; comment?: string },
-    { previous: AgentMessageResponse[] | undefined }
+    { previous: AgentSessionView | undefined }
   >({
     mutationFn: async ({ messageId, rating, tags, comment }) =>
       unwrap(
@@ -66,7 +67,7 @@ export function useRateMessage(sessionId: string) {
         }),
       ),
     onMutate: async ({ messageId, rating }) => {
-      await qc.cancelQueries({ queryKey: keys.agentMessages(sessionId) })
+      await qc.cancelQueries({ queryKey: keys.agentSession(sessionId) })
       return { previous: writeRating(qc, sessionId, messageId, rating) }
     },
     onError: (error, _vars, context) => {
@@ -74,7 +75,7 @@ export function useRateMessage(sessionId: string) {
       showApiError(error)
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+      qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
     },
   })
 }
@@ -85,7 +86,7 @@ export function useClearRating(sessionId: string) {
     void,
     ApiError,
     { messageId: string },
-    { previous: AgentMessageResponse[] | undefined }
+    { previous: AgentSessionView | undefined }
   >({
     mutationFn: async ({ messageId }) =>
       unwrapVoid(
@@ -94,7 +95,7 @@ export function useClearRating(sessionId: string) {
         }),
       ),
     onMutate: async ({ messageId }) => {
-      await qc.cancelQueries({ queryKey: keys.agentMessages(sessionId) })
+      await qc.cancelQueries({ queryKey: keys.agentSession(sessionId) })
       return { previous: writeRating(qc, sessionId, messageId, null) }
     },
     onError: (error, _vars, context) => {
@@ -102,7 +103,7 @@ export function useClearRating(sessionId: string) {
       showApiError(error)
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+      qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
     },
   })
 }

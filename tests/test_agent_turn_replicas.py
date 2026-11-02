@@ -105,7 +105,6 @@ async def test_a_late_joiners_view_carries_the_streaming_parts_and_a_seq(
         await client_b.post(f"{AGENT_PREFIX}/sessions/{session_id}/cancel")
         later = await a.state.session_log.wait_after(session_id, view["seq"], WAIT)
 
-    assert view["live_message_id"] == str(message_id)
     open_row = next(m for m in view["messages"] if m["id"] == str(message_id))
     assert open_row["status"] == "streaming"
     assert open_row["parts"]["parts"][0]["text"]

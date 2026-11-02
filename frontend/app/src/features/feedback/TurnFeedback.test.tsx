@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { AgentMessageResponse } from "@/lib/api/client"
+import type { AgentMessageResponse, AgentSessionView } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
@@ -60,8 +60,23 @@ function agentMessage(rating: 1 | -1 | null): AgentMessageResponse {
   }
 }
 
+/** The session view the rating patches: one settled row `m1` carrying the rating. */
+function sessionView(rating: 1 | -1 | null): AgentSessionView {
+  return {
+    id: "s1",
+    project_id: "p1",
+    name: "Session",
+    model: null,
+    created_at: "2026-08-17T09:00:00Z",
+    updated_at: "2026-08-17T09:00:00Z",
+    seq: "0",
+    monitors: [],
+    messages: [agentMessage(rating)],
+  }
+}
+
 /**
- * Reads the cached message list the same way a real caller (ChatMessage) does,
+ * Reads the cached session view the same way a real caller (ChatPane) does,
  * so the optimistic write a click performs (`onMutate` in queries/feedback.ts)
  * is what drives the pressed state here rather than a fabricated pending flag.
  * `initialData` seeds the query at the moment this observer mounts (rather
@@ -80,18 +95,15 @@ function Harness({
 }) {
   const qc = useQueryClient()
   const { data } = useQuery({
-    queryKey: keys.agentMessages("s1"),
+    queryKey: keys.agentSession("s1"),
     // onSettled invalidates this key, which refetches on this mounted
     // observer; a fake GET must echo the cache back rather than the fixed
     // seed, or it would stomp the mutation's own optimistic write.
-    queryFn: () =>
-      qc.getQueryData<AgentMessageResponse[]>(keys.agentMessages("s1")) ?? [
-        agentMessage(initialRating),
-      ],
-    initialData: [agentMessage(initialRating)],
+    queryFn: () => qc.getQueryData<AgentSessionView>(keys.agentSession("s1")) ?? sessionView(initialRating),
+    initialData: sessionView(initialRating),
     staleTime: Number.POSITIVE_INFINITY,
   })
-  const rating = data.find((m) => m.id === "m1")?.rating ?? null
+  const rating = data.messages?.find((m) => m.id === "m1")?.rating ?? null
   return (
     <AuthContext.Provider value={{ ...AUTH, deploymentMode }}>
       <TurnFeedback sessionId="s1" messageId="m1" rating={rating} />
@@ -136,6 +148,25 @@ describe("TurnFeedback", () => {
       path: FEEDBACK_PATH,
       body: { rating: 1, tags: [], comment: null },
     })
+  })
+
+  it("rolls the optimistic rating back on the view's row when the PUT fails", async () => {
+    const fetch = stubFetch()
+    // Held until the pressed state is seen, or a same-tick answer would roll the thumb back unobserved.
+    let fail!: () => void
+    const held = new Promise<{ detail: string }>((resolve) => {
+      fail = () => resolve({ detail: "nope" })
+    })
+    fetch.route(FEEDBACK_PATH, () => held, 500)
+    renderThumbsWithCache(null)
+
+    const up = screen.getByRole("button", { name: "Good answer" })
+    fireEvent.click(up)
+
+    await waitFor(() => expect(up).toHaveAttribute("aria-pressed", "true"))
+    fail()
+    await waitFor(() => expect(up).toHaveAttribute("aria-pressed", "false"))
+    expect(fetch.requests.filter((r) => r.method === "PUT")).toHaveLength(1)
   })
 
   it("opens the thumbs-down popover with chips, a comment box and the sharing note", async () => {

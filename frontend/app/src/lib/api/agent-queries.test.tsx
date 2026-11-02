@@ -10,7 +10,6 @@ import { recordInvalidations, stubFetch, testQueryClient, wrapper, type FetchStu
 import { queryClient } from "./query-client"
 import {
   createAgentSession,
-  useAgentMessages,
   useAgentSessions,
   useCancelAgentSession,
   useCreateAgentSession,
@@ -56,23 +55,8 @@ describe("useAgentSessions", () => {
   })
 })
 
-describe("useAgentMessages", () => {
-  it("GETs the session's messages when a session id is given", async () => {
-    http.reply([])
-    const { result } = setup(() => useAgentMessages("s1"))
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(http.last()).toMatchObject({ method: "GET", path: "/api/v1/agent/sessions/s1/messages" })
-  })
-
-  it("stays disabled without a session id", () => {
-    const { result } = setup(() => useAgentMessages(undefined))
-    expect(result.current.isFetching).toBe(false)
-    expect(result.current.isPending).toBe(true)
-  })
-})
-
 describe("useSendAgentMessage", () => {
-  it("posts the content and invalidates that session's messages", async () => {
+  it("posts the content and invalidates nothing, the stream announces the new rows", async () => {
     const { result, invalidated } = setup(() => useSendAgentMessage("s1"))
     result.current.mutate({ content: "Hello there", skill: "study" })
 
@@ -82,7 +66,7 @@ describe("useSendAgentMessage", () => {
       path: "/api/v1/agent/sessions/s1/messages",
       body: { content: "Hello there", skill: "study" },
     })
-    expect(keys(invalidated)).toEqual([`["agent-messages","s1"]`, `["agent-sessions","detail","s1"]`])
+    expect(keys(invalidated)).toEqual([])
   })
 })
 
@@ -172,26 +156,26 @@ describe("createAgentSession", () => {
 })
 
 describe("useCancelAgentSession", () => {
-  it("posts to the session's cancel endpoint and refreshes its messages", async () => {
+  it("posts to the session's cancel endpoint and invalidates nothing", async () => {
     const { result, invalidated } = setup(() => useCancelAgentSession("s1"))
     result.current.mutate()
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(http.last()).toMatchObject({ method: "POST", path: "/api/v1/agent/sessions/s1/cancel" })
-    expect(keys(invalidated)).toEqual([`["agent-messages","s1"]`])
+    expect(keys(invalidated)).toEqual([])
   })
 })
 
 describe("useDeleteAgentSession", () => {
-  it("removes the session's cached messages and refreshes the session list", async () => {
+  it("removes the session's cached view and refreshes the session list", async () => {
     const { result, invalidated, client } = setup(() => useDeleteAgentSession())
-    client.setQueryData(["agent-messages", "s1"], [{ id: "m1" }])
+    client.setQueryData(["agent-session", "s1"], { id: "s1" })
 
     result.current.mutate("s1")
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
     expect(http.last()).toMatchObject({ method: "DELETE", path: "/api/v1/agent/sessions/s1" })
-    expect(client.getQueryData(["agent-messages", "s1"])).toBeUndefined()
+    expect(client.getQueryData(["agent-session", "s1"])).toBeUndefined()
     expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project"]`])
   })
 })

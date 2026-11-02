@@ -23,7 +23,6 @@ from pypsa_app.backend.schemas.agent import (
     ActiveVersionRequest,
     AgentCancelResponse,
     AgentMessageCreate,
-    AgentMessageResponse,
     AgentSessionCreate,
     AgentSessionSummary,
     AgentSessionUpdate,
@@ -42,7 +41,6 @@ from pypsa_app.backend.services.agent.session import (
 from pypsa_app.backend.services.agent.session import (
     delete_agent_session,
     get_own_session,
-    get_session_message,
     list_own_sessions,
     request_cancel,
 )
@@ -50,12 +48,8 @@ from pypsa_app.backend.services.agent.session import (
     update_session as update_session_row,
 )
 from pypsa_app.backend.services.agent.session_log import SessionLog
-from pypsa_app.backend.services.agent.session_stream import (
-    message_sse,
-    open_session_stream,
-)
+from pypsa_app.backend.services.agent.session_stream import open_session_stream
 from pypsa_app.backend.services.agent.session_view import (
-    message_responses,
     session_summaries,
     session_view,
 )
@@ -140,20 +134,6 @@ def delete_session(
     delete_agent_session(get_own_session(db, user, session_id), db)
 
 
-@router.get("/sessions/{session_id}/messages")
-def list_messages(
-    session_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-) -> list[AgentMessageResponse]:
-    """The session's messages, each carrying the caller's own rating if any.
-
-    In local mode ``ratings_for_session`` returns an empty dict (no
-    ``Feedback`` row can exist there), so no mode branch is needed.
-    """
-    return message_responses(db, user, get_own_session(db, user, session_id))
-
-
 @router.post("/sessions/{session_id}/messages")
 async def post_message(
     body: AgentMessageCreate,
@@ -231,23 +211,6 @@ async def stream_session(
     """
     await run_in_threadpool(get_own_session, db, user, session_id)
     return EventStreamResponse(await open_session_stream(log, session_id))
-
-
-@router.get(
-    "/sessions/{session_id}/events",
-    response_class=EventStreamResponse,
-    responses={200: {"model": WireFrame}},
-)
-def stream_events(
-    session_id: uuid.UUID,
-    message: Annotated[uuid.UUID, Query()],
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-    log: Annotated[SessionLog, Depends(get_session_log)],
-) -> EventStreamResponse:
-    """SSE for one message: its frames from the log start, to its settled one."""
-    get_session_message(db, get_own_session(db, user, session_id), message)
-    return EventStreamResponse(message_sse(log, session_id, message))
 
 
 @router.post("/sessions/{session_id}/cancel")

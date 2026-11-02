@@ -343,7 +343,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_log.py`: Session-keyed frame log with memory and Redis stream implementations.
 - `session_report.py`: A session's own report: a link to one document, created lazily on first write.
-- `session_stream.py`: The viewer's SSE streams, read from the session log.
+- `session_stream.py`: The viewer's SSE stream, read from the session log.
 - `session_view.py`: Session and message responses: the ORM rows plus what only a query knows.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `status.py`: The one writer moving an agent message off an open status.

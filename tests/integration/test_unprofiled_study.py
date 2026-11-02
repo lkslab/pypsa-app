@@ -18,6 +18,7 @@ from tests.integration.conftest import (
     create_session,
     ensure_workflow,
     run_turn,
+    session_messages,
     tool_result,
 )
 
@@ -91,9 +92,7 @@ def test_an_unprofiled_workflow_runs_a_study_to_a_passing_verdict(
     verdict: str | None = None
     resumed_message: dict[str, Any] | None = None
     while time.monotonic() < deadline:
-        listed = api.get(f"/api/v1/agent/sessions/{session_id}/messages")
-        assert listed.status_code == 200, listed.text
-        messages = listed.json()
+        messages = session_messages(api, session_id)
         for index, message in enumerate(messages):
             text = _message_text(message)
             if "Bundle verdict:" not in text:

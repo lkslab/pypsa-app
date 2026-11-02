@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest"
-import type { AgentTurnStatus } from "@/lib/api/agent-stream"
-import type { AgentMessageResponse } from "@/lib/api/client"
-import { liveStatus, toTurnView } from "./turn"
+import type { AgentMessageResponse, MessageFailure } from "@/lib/api/client"
+import { isSettingsRefusal, liveReply, toTurnView, turnViewOf } from "./turn"
 
-const message = (status: AgentMessageResponse["status"]): AgentMessageResponse => ({
+const message = (status: AgentMessageResponse["status"], extra: Partial<AgentMessageResponse> = {}): AgentMessageResponse => ({
   id: "m1",
   role: "assistant",
   parts: { version: 1, parts: [] },
@@ -11,7 +10,10 @@ const message = (status: AgentMessageResponse["status"]): AgentMessageResponse =
   active: true,
   status,
   created_at: "2026-08-17T09:30:00Z",
+  ...extra,
 })
+
+const provider = (status: number | null): MessageFailure => ({ kind: "provider", message: "refused", status })
 
 describe("toTurnView", () => {
   it("shows a queued reply as live, like a streaming one", () => {
@@ -19,26 +21,73 @@ describe("toTurnView", () => {
     expect(toTurnView(message("streaming"), "s1").status).toBe("streaming")
   })
 
-  it("shows an open reply the live stream failed as failed, queued or streaming", () => {
-    const failure = { error: "boom", configError: false }
-    expect(toTurnView(message("queued"), "s1", failure).status).toBe("error")
-    expect(toTurnView(message("streaming"), "s1", failure).status).toBe("error")
+  it("passes a settled status through", () => {
+    expect(toTurnView(message("complete"), "s1").status).toBe("complete")
+    expect(toTurnView(message("interrupted"), "s1").status).toBe("interrupted")
   })
 
-  it("leaves a settled reply's status alone, failure or not", () => {
-    const failure = { error: "boom", configError: false }
-    expect(toTurnView(message("complete"), "s1", failure).status).toBe("complete")
-    expect(toTurnView(message("interrupted"), "s1").status).toBe("interrupted")
+  it("reads the error text and the refusal off the failure", () => {
+    const view = toTurnView(message("error", { failure: provider(400) }), "s1")
+    expect(view.error).toBe("refused")
+    expect(view.configError).toBe(true)
+    expect(toTurnView(message("error", { failure: { kind: "timeout", message: "Turn timed out" } }), "s1")).toMatchObject({
+      error: "Turn timed out",
+      configError: false,
+    })
+    expect(toTurnView(message("complete"), "s1").error).toBeUndefined()
+  })
+
+  it("folds the token counts into usage, and leaves it null without them", () => {
+    expect(toTurnView(message("complete", { input_tokens: 10, output_tokens: 5 }), "s1").usage).toEqual({
+      input_tokens: 10,
+      output_tokens: 5,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+    })
+    expect(toTurnView(message("complete"), "s1").usage).toBeNull()
   })
 })
 
-describe("liveStatus", () => {
-  it("shows a stream that has not settled as streaming", () => {
-    expect(liveStatus("idle")).toBe("streaming")
-    expect(liveStatus("streaming")).toBe("streaming")
+describe("isSettingsRefusal", () => {
+  it.each([400, 404])("is true for a provider %s", (status) => {
+    expect(isSettingsRefusal(provider(status))).toBe(true)
   })
 
-  it.each<AgentTurnStatus>(["complete", "error", "cancelled", "interrupted"])("passes the %s outcome through", (outcome) => {
-    expect(liveStatus(outcome)).toBe(outcome)
+  it.each([429, 503, null])("is false for a provider %s", (status) => {
+    expect(isSettingsRefusal(provider(status))).toBe(false)
+  })
+
+  it("is false for a timeout and for no failure", () => {
+    expect(isSettingsRefusal({ kind: "timeout", message: "Turn timed out", status: 400 })).toBe(false)
+    expect(isSettingsRefusal(null)).toBe(false)
+    expect(isSettingsRefusal(undefined)).toBe(false)
+  })
+})
+
+describe("liveReply", () => {
+  it("finds the last open assistant row, queued or streaming", () => {
+    const queued = message("queued", { id: "a2" })
+    expect(liveReply([message("complete", { id: "a1" }), queued])).toBe(queued)
+    expect(liveReply([message("streaming", { id: "a1" }), message("complete", { id: "a2" })])?.id).toBe("a1")
+  })
+
+  it("ignores user rows and settled replies", () => {
+    expect(liveReply([message("streaming", { id: "u1", role: "user" }), message("error", { id: "a1" })])).toBeUndefined()
+    expect(liveReply([])).toBeUndefined()
+  })
+})
+
+describe("turnViewOf", () => {
+  it("hands the same view back for the same message object", () => {
+    const row = message("complete")
+    const view = turnViewOf(row, "s1")
+    expect(turnViewOf(row, "s1")).toBe(view)
+    expect(view).toEqual(toTurnView(row, "s1"))
+  })
+
+  it("builds a fresh view for a replaced row", () => {
+    const row = message("complete")
+    const view = turnViewOf(row, "s1")
+    expect(turnViewOf({ ...row }, "s1")).not.toBe(view)
   })
 })

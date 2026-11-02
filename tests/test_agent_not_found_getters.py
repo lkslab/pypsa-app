@@ -6,11 +6,10 @@ import pytest
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.models import AgentSession, User
+from pypsa_app.backend.models import User
 from pypsa_app.backend.services.agent.session import (
     get_own_session,
     get_session_for_admin,
-    get_session_message,
 )
 
 
@@ -29,9 +28,3 @@ def test_get_own_session_unknown_id(engine_db: Session) -> None:
 def test_get_session_for_admin_unknown_id(engine_db: Session) -> None:
     with pytest.raises(NotFoundError, match="Session not found"):
         get_session_for_admin(engine_db, uuid.uuid4())
-
-
-def test_get_session_message_unknown_id(engine_db: Session) -> None:
-    session = AgentSession(id=uuid.uuid4())
-    with pytest.raises(NotFoundError, match="Message not found"):
-        get_session_message(engine_db, session, uuid.uuid4())

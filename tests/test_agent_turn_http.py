@@ -22,16 +22,17 @@ from pypsa_app.backend.models import (
     Job,
     MessageStatus,
 )
-from pypsa_app.backend.services.agent.session_log import ZERO_ID, MemorySessionLog
+from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from tests.helpers.fakellm_server import make_fakellm_ready
 from tests.helpers.turn_api import (
     AGENT_PREFIX,
     WAIT,
     Frame,
     Tail,
+    about_message,
     new_chat_session,
     post_message,
-    read_message_events,
+    read_log_frames,
     status_of,
     viewer,
 )
@@ -89,8 +90,8 @@ async def _streaming(api: FastAPI, session_id: uuid.UUID) -> None:
     """Wait until the turn's first text reached the log, so it is mid-stream."""
     deadline = asyncio.get_running_loop().time() + WAIT
     while True:
-        entries = await api.state.session_log.read_after(session_id, ZERO_ID)
-        if any(e.event == "text-delta" for e in entries):
+        frames = await read_log_frames(api.state.session_log, session_id)
+        if "text-delta" in _names(frames):
             return
         assert asyncio.get_running_loop().time() < deadline, "no text streamed"
         await asyncio.sleep(0.05)
@@ -169,28 +170,6 @@ async def test_stream_delivers_the_turn_as_frames_with_ids_and_a_settled_message
     assert last["completed_at"] is not None
     assert last["output_tokens"] is not None
     assert status_of(message_id) == MessageStatus.COMPLETE
-
-
-def _subject_of(data: dict[str, Any]) -> str:
-    return data["message_id"] if "message_id" in data else data["message"]["id"]
-
-
-async def test_the_message_route_ends_on_the_settled_frame_of_its_message(
-    api: FastAPI,
-) -> None:
-    session_id = new_chat_session()
-    async with _worker(api), viewer(api) as client:
-        first = await post_message(client, session_id)
-        await _settled(first)
-        second = await post_message(client, session_id, "again")
-        await _settled(second)
-        frames = await read_message_events(client, session_id, second)
-
-    assert frames
-    for _seq, event, data in frames:
-        assert _subject_of(data) == str(second), event
-    assert frames[-1][1] == "message"
-    assert frames[-1][2]["message"]["status"] == "complete"
 
 
 async def test_the_first_event_arrives_without_waiting_for_the_poll(
@@ -291,15 +270,15 @@ async def test_cancel_of_a_never_claimed_turn_settles_it_without_a_worker(
         message_id = await post_message(client, session_id)
 
         cancelled = await client.post(f"{AGENT_PREFIX}/sessions/{session_id}/cancel")
-        frames = await read_message_events(client, session_id, message_id)
+        logged = await read_log_frames(api.state.session_log, session_id)
 
     assert cancelled.json() == {"cancelled": True}
     assert status_of(message_id) == MessageStatus.CANCELLED
     job = _job(message_id)
     assert job is not None
     assert job.done_at is not None
-    # The cancelled row is published, and the filter ends on it.
-    assert _message_statuses(frames) == [
+    # The cancelled row is published to the session log without a worker.
+    assert _message_statuses(about_message(logged, message_id)) == [
         ("assistant", "queued"),
         ("assistant", "cancelled"),
     ]
@@ -376,7 +355,8 @@ async def test_a_long_history_is_compacted_into_a_summary_and_the_tail(
         for text in ("q-one-xyz", "q-two-xyz", "q-three-xyz"):
             message_id = await post_message(client, session_id, text)
             await _settled(message_id)
-            frames.append(await read_message_events(client, session_id, message_id))
+            logged = await read_log_frames(api.state.session_log, session_id)
+            frames.append(about_message(logged, message_id))
             ids.append(message_id)
 
     assert all(status_of(i) == MessageStatus.COMPLETE for i in ids)

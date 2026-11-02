@@ -1,8 +1,6 @@
-import { useRef } from "react"
-import type { AgentTurnStatus } from "@/lib/api/agent-stream"
-import type { AgentMessageResponse, MessagePart, TokenUsage, TurnOutcome } from "@/lib/api/client"
+import type { AgentMessageResponse, MessageFailure, MessagePart, TokenUsage, TurnOutcome } from "@/lib/api/client"
 
-/** One turn, from either a persisted message or the stream in flight. */
+/** One turn as `ChatMessage` renders it, built from a view row. */
 export interface TurnView {
   id: string
   sessionId: string
@@ -15,17 +13,11 @@ export interface TurnView {
   /** The error is the provider refusing the model settings, so no Retry and a
    * pointer to the settings instead. */
   configError?: boolean
-  /** The turn's own thumbs rating, server mode only. Undefined for the live
-   * turn until ChatPane reloads it from the list once the turn settles. */
+  /** The turn's own thumbs rating, server mode only. */
   rating?: 1 | -1 | null
   /** Position among the last reply's completed versions, set only while it has two or more. */
   versionIndex?: number | null
   versionCount?: number | null
-}
-
-/** Maps the stream's status onto a rendered turn's, an unsettled one streaming and an outcome passing through. */
-export function liveStatus(status: AgentTurnStatus): TurnView["status"] {
-  return status === "idle" || status === "streaming" ? "streaming" : status
 }
 
 /** The plain text of a turn, tool calls and report links left out. */
@@ -33,32 +25,29 @@ export function partsText(parts: MessagePart[]): string {
   return parts.map((p) => (p.type === "text" ? p.text : "")).join("")
 }
 
-/** The live stream's own account of why a turn failed, kept past the handover. */
-export interface TurnFailure {
-  error: string
-  configError: boolean
+/** A provider 4xx other than rate limiting: the model settings, not the turn, are what failed. */
+export function isSettingsRefusal(failure: MessageFailure | null | undefined): boolean {
+  if (failure?.kind !== "provider" || failure.status == null) return false
+  return failure.status >= 400 && failure.status < 500 && failure.status !== 429
 }
 
-/** A queued reply is in flight like a streaming one, and an open one the failure overrides is failed. */
-function viewStatus(status: AgentMessageResponse["status"], failure?: TurnFailure): TurnView["status"] {
-  if (status === "queued" || status === "streaming") return failure ? "error" : "streaming"
-  return status
+/** The last assistant row still open, which is the reply in flight. */
+export function liveReply(messages: AgentMessageResponse[]): AgentMessageResponse | undefined {
+  return messages.findLast((m) => m.role === "assistant" && (m.status === "queued" || m.status === "streaming"))
 }
 
-/** A persisted message as a TurnView. `failure` overrides the generic status
- * text with the live stream's own wording, and a row the refetch still reads as
- * "streaming" (the server emits the error before it commits the status) as failed. */
-export function toTurnView(message: AgentMessageResponse, sessionId: string, failure?: TurnFailure): TurnView {
+/** A view row as a TurnView. A queued reply is in flight like a streaming one. */
+export function toTurnView(message: AgentMessageResponse, sessionId: string): TurnView {
   const { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens } = message
   return {
     id: message.id,
     sessionId,
     role: message.role,
     parts: message.parts.parts ?? [],
-    status: viewStatus(message.status, failure),
+    status: message.status === "queued" ? "streaming" : message.status,
     createdAt: message.created_at,
-    error: failure?.error,
-    configError: failure?.configError,
+    error: message.failure?.message,
+    configError: isSettingsRefusal(message.failure),
     rating: message.rating,
     versionIndex: message.version_index,
     versionCount: message.version_count,
@@ -74,40 +63,16 @@ export function toTurnView(message: AgentMessageResponse, sessionId: string, fai
   }
 }
 
-interface TurnViewCacheEntry {
-  message: AgentMessageResponse
-  failure: TurnFailure | undefined
-  view: TurnView
-}
+const views = new WeakMap<AgentMessageResponse, TurnView>()
 
 /**
- * Builds one `TurnView` per persisted message, keeping the same object across
- * renders unless that message's own data or failure changed. `ChatMessage`
- * is memoized on these views, so a stream flush that only touches the live
- * turn - the caller filters that one out of `messages` - never hands a
- * persisted message a fresh prop and re-renders it. The map is keyed by
- * message id and rebuilt each call, so an id that drops out of `messages`
- * (never happens today, but would if one were ever deleted) drops out here too.
+ * The TurnView of a row, the same object while the row is, so `ChatMessage`'s memo holds across stream writes.
  */
-export function useCachedTurnViews(
-  messages: AgentMessageResponse[],
-  sessionId: string,
-  failureFor: (message: AgentMessageResponse, index: number) => TurnFailure | undefined,
-): TurnView[] {
-  const cacheRef = useRef<Map<string, TurnViewCacheEntry>>(new Map())
-  const next = new Map<string, TurnViewCacheEntry>()
-
-  const views = messages.map((message, index) => {
-    const failure = failureFor(message, index)
-    const cached = cacheRef.current.get(message.id)
-    const entry: TurnViewCacheEntry =
-      cached && cached.message === message && cached.failure === failure
-        ? cached
-        : { message, failure, view: toTurnView(message, sessionId, failure) }
-    next.set(message.id, entry)
-    return entry.view
-  })
-
-  cacheRef.current = next
-  return views
+export function turnViewOf(message: AgentMessageResponse, sessionId: string): TurnView {
+  let view = views.get(message)
+  if (!view) {
+    view = toTurnView(message, sessionId)
+    views.set(message, view)
+  }
+  return view
 }

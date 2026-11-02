@@ -3,9 +3,8 @@
  * panes scroll internally, so a conversation taller than the viewport must
  * scroll inside the chat pane, never the document.
  *
- * The stack has no LLM key, so the assistant data (version capability, one
- * session, its messages) is stubbed at the network layer. Everything else,
- * auth, the project, the shell, is real.
+ * The stack has no LLM key, so the assistant data is stubbed at the network layer
+ * and the session stream stays real.
  */
 import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
@@ -24,6 +23,8 @@ interface StubMessage {
   id: string
   role: "user" | "assistant"
   parts: { version: 1; parts: { type: "text"; text: string }[] }
+  parts_seq: string
+  active: true
   status: "complete"
   created_at: string
   input_tokens: null
@@ -47,6 +48,8 @@ function stubMessages(): StubMessage[] {
         },
       ],
     },
+    parts_seq: "0",
+    active: true as const,
     status: "complete" as const,
     created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
     input_tokens: null,
@@ -68,9 +71,7 @@ test("wheel over the chat scrolls the conversation, not the page", async ({ page
     id: SESSION_ID,
     name: "Scroll regression session",
     model: null,
-    instructions: null,
     project_id: projectId,
-    monitors: [],
     created_at: now,
     updated_at: now,
   }
@@ -85,8 +86,9 @@ test("wheel over the chat scrolls the conversation, not the page", async ({ page
   await page.route(/\/api\/v1\/agent\/sessions\/(\?.*)?$/, (route) =>
     route.fulfill({ json: [session] }),
   )
-  await page.route(new RegExp(`/api/v1/agent/sessions/${SESSION_ID}/messages$`), (route) =>
-    route.fulfill({ json: stubMessages() }),
+  // The view carries the messages; its stream is left to the real backend.
+  await page.route(new RegExp(`/api/v1/agent/sessions/${SESSION_ID}$`), (route) =>
+    route.fulfill({ json: { ...session, messages: stubMessages(), monitors: [], seq: "0-0" } }),
   )
 
   await page.goto(`/projects/${projectId}`)

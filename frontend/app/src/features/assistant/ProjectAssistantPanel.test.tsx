@@ -4,12 +4,11 @@
  * session it starts is filed under that project, and each project remembers the
  * session it was last on.
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
-import { AppDialogs, AppShell } from "@/shell"
-import { UrlSync, WorkspaceFrame } from "@/workspace"
+import { AppDialogs } from "@/shell"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
@@ -17,6 +16,7 @@ import { DEFAULT_FRAME, useTabStore } from "@/workspace"
 import { useActiveSessions } from "./sessions"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
+import type { components } from "@/lib/api/schema"
 import { requestNewChat, useNewChatIntent } from "./new-chat"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
 
@@ -52,6 +52,19 @@ const session = (id: string, name: string, project_id: string = ALPHA) => ({
   updated_at: "2025-01-01T00:00:00Z",
 })
 
+type AgentSessionView = components["schemas"]["AgentSessionView"]
+
+/** The view the session's own route answers: the list item plus the fields only the view carries. */
+const view = (s: ReturnType<typeof session>, over: Partial<AgentSessionView> = {}): AgentSessionView => ({
+  ...s,
+  seq: "0",
+  monitors: [],
+  messages: [],
+  ...over,
+})
+
+const viewPath = (id: string) => `/api/v1/agent/sessions/${id}`
+
 let http: FetchStub
 
 beforeEach(() => {
@@ -62,14 +75,8 @@ beforeEach(() => {
   useFirstChatHandoff.setState({ handoff: null })
   useDialogStore.setState({ open: null })
   http = stubFetch()
-  vi.stubGlobal(
-    "EventSource",
-    class {
-      addEventListener() {}
-      removeEventListener() {}
-      close() {}
-    },
-  )
+  ScriptedEventSource.reset()
+  vi.stubGlobal("EventSource", ScriptedEventSource)
 })
 
 afterEach(() => {
@@ -107,8 +114,10 @@ const routes = ({
   http.route(`/api/v1/projects/${ALPHA}/networks`, { data: [] })
   http.route(`/api/v1/projects/${BETA}/networks`, { data: [] })
   http.route(SESSIONS_PATH, sessions)
-  http.route("/api/v1/agent/sessions/s1/messages", [])
-  http.route("/api/v1/agent/sessions/s2/messages", [])
+  // Every session the panel may open answers its view; the listed ones override the defaults.
+  for (const s of [session("s1", "Grid capacity"), session("s2", "Cost curve"), session("s9", "New session"), ...sessions]) {
+    http.route(viewPath(s.id), view(s), 200)
+  }
 }
 
 const renderUi = (ui: React.ReactNode, path = "/") => {
@@ -208,7 +217,6 @@ describe("ProjectAssistantPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "New chat" }))
     const box = await screen.findByPlaceholderText(/ask/i)
     http.reply(session("s9", "New session", ALPHA))
-    http.route("/api/v1/agent/sessions/s9/messages", [])
     await userEvent.type(box, "Into the new one")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
@@ -311,12 +319,9 @@ describe("ProjectAssistantPanel", () => {
   })
 
   it("badges a session with a run monitor by its status", async () => {
-    // The header reads monitors off the active session's own detail (the same
-    // query ChatPane polls), never the list item, so the badge tracks a
-    // monitor arming or settling mid-turn even though the list is never
-    // reinvalidated for that.
-    const waiting = {
-      ...session("s1", "Grid capacity", ALPHA),
+    // The header reads monitors off the open session's stream-patched view, never the list item,
+    // so the badge tracks a monitor arming or settling mid-turn though the list is never reinvalidated.
+    const waiting = view(session("s1", "Grid capacity", ALPHA), {
       monitors: [
         {
           id: "mon-1",
@@ -328,9 +333,9 @@ describe("ProjectAssistantPanel", () => {
           run_status: "RUNNING",
         },
       ],
-    }
+    })
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    http.route("/api/v1/agent/sessions/s1", waiting, 200)
+    http.route(viewPath("s1"), waiting, 200)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
@@ -341,8 +346,7 @@ describe("ProjectAssistantPanel", () => {
     // The run row a monitor joins against can be gone (outer join), leaving
     // run_status null even for a kind: "run" monitor. Must not crash trying
     // to look the dot's glyph up by a null status.
-    const waiting = {
-      ...session("s1", "Grid capacity", ALPHA),
+    const waiting = view(session("s1", "Grid capacity", ALPHA), {
       monitors: [
         {
           id: "mon-1",
@@ -354,9 +358,9 @@ describe("ProjectAssistantPanel", () => {
           run_status: null,
         },
       ],
-    }
+    })
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    http.route("/api/v1/agent/sessions/s1", waiting, 200)
+    http.route(viewPath("s1"), waiting, 200)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
@@ -364,8 +368,7 @@ describe("ProjectAssistantPanel", () => {
   })
 
   it("shows the waiting spinner for a session with only a clone monitor armed", async () => {
-    const waiting = {
-      ...session("s1", "Grid capacity", ALPHA),
+    const waiting = view(session("s1", "Grid capacity", ALPHA), {
       monitors: [
         {
           id: "mon-2",
@@ -377,9 +380,9 @@ describe("ProjectAssistantPanel", () => {
           run_status: null,
         },
       ],
-    }
+    })
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    http.route("/api/v1/agent/sessions/s1", waiting, 200)
+    http.route(viewPath("s1"), waiting, 200)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
@@ -392,7 +395,7 @@ describe("ProjectAssistantPanel", () => {
     // list - so the header must read the name from the same detail query, not
     // fall back to whatever the list item happens to carry.
     routes({ sessions: [session("s1", "New chat", ALPHA)] })
-    http.route("/api/v1/agent/sessions/s1", session("s1", "Grid capacity", ALPHA), 200)
+    http.route(viewPath("s1"), view(session("s1", "Grid capacity", ALPHA)), 200)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
@@ -546,7 +549,6 @@ describe("ProjectAssistantPanel", () => {
 
   it("adopts a first-chat handoff matching its own project on mount, sends the pending message, then clears it", async () => {
     routes({ sessions: [session("s9", "New session", ALPHA)] })
-    http.route("/api/v1/agent/sessions/s9/messages", [])
     useFirstChatHandoff.setState({
       handoff: { projectId: ALPHA, sessionId: "s9", message: { content: "Kick things off", skill: null } },
     })
@@ -661,258 +663,5 @@ describe("ProjectAssistantPanel", () => {
     expect(
       screen.queryByRole("heading", { name: "Where would you like to start?" }),
     ).not.toBeInTheDocument()
-  })
-})
-
-describe("ChatHistoryPopover", () => {
-  const NOW = Date.now()
-  const DAY = 24 * 60 * 60 * 1000
-  const agoIso = (ms: number) => new Date(NOW - ms).toISOString()
-
-  const sessionAt = (id: string, name: string, updatedAt: string) => ({
-    ...session(id, name, ALPHA),
-    updated_at: updatedAt,
-  })
-
-  const GROUPED = [
-    sessionAt("s1", "Grid capacity", agoIso(0)),
-    sessionAt("s2", "Cost curve", agoIso(DAY)),
-    sessionAt("s3", "Old scenario", agoIso(400 * DAY)),
-  ]
-
-  it("shows the active session's title on the trigger, closed", async () => {
-    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-
-    expect(historyTrigger()).toHaveAttribute("aria-expanded", "false")
-  })
-
-  it("opens a listbox grouped by day, with the active option selected", async () => {
-    routes({ sessions: GROUPED })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-
-    await openHistory()
-    const listbox = await screen.findByRole("listbox", { name: "Chats" })
-    expect(within(listbox).getByRole("group", { name: "Today" })).toBeInTheDocument()
-    expect(within(listbox).getByRole("group", { name: "Yesterday" })).toBeInTheDocument()
-    expect(within(listbox).getAllByRole("group")).toHaveLength(3)
-    expect(within(listbox).getByRole("option", { name: /Grid capacity/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    )
-    expect(within(listbox).getByRole("option", { name: /Cost curve/ })).toHaveAttribute(
-      "aria-selected",
-      "false",
-    )
-  })
-
-  it("narrows options by search, and shows No chats match for no hits", async () => {
-    routes({ sessions: TWO })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-
-    await openHistory()
-    const search = await screen.findByRole("textbox", { name: "Search chats" })
-    await userEvent.type(search, "cost")
-
-    expect(screen.getByRole("option", { name: /Cost curve/ })).toBeInTheDocument()
-    expect(screen.queryByRole("option", { name: /Grid capacity/ })).not.toBeInTheDocument()
-
-    await userEvent.clear(search)
-    await userEvent.type(search, "nothing matches this")
-    expect(screen.getByText("No chats match")).toBeInTheDocument()
-  })
-
-  it("selects the next session with ArrowDown then Enter", async () => {
-    routes({ sessions: TWO })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-
-    await openHistory()
-    await screen.findByRole("textbox", { name: "Search chats" })
-    await userEvent.keyboard("{ArrowDown}")
-    await userEvent.keyboard("{Enter}")
-
-    await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
-  })
-
-  it("switches the title and closes the popover when an option is clicked", async () => {
-    routes({ sessions: TWO })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-
-    await openHistory()
-    await userEvent.click(await screen.findByRole("option", { name: /Cost curve/ }))
-
-    await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
-    expect(screen.queryByRole("listbox", { name: "Chats" })).not.toBeInTheDocument()
-  })
-
-  it("shows the unfiltered total in the footer, unchanged by the search filter", async () => {
-    routes({ sessions: TWO })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-
-    await openHistory()
-    expect(await screen.findByText("All chats (2)")).toBeInTheDocument()
-
-    await userEvent.type(await screen.findByRole("textbox", { name: "Search chats" }), "cost")
-    expect(screen.getByText("All chats (2)")).toBeInTheDocument()
-  })
-
-  it("reads No chats on the trigger and No chats yet in the popover when the project has none", async () => {
-    routes({ sessions: [] })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    await waitFor(() => expect(openSessionName()).toBe("No chats"))
-
-    await openHistory()
-    expect(await screen.findByText("No chats yet")).toBeInTheDocument()
-  })
-})
-
-/**
- * The chat toggle lives in the always-present shell header, so it survives the
- * panel unmounting and can bring the chat back. It only shows on a project
- * workspace route.
- */
-describe("shell header chat toggle", () => {
-  beforeEach(() => {
-    // A tab open so the split state applies and the four cases below keep
-    // their clickable toggle rather than the chat filling the empty frame.
-    useTabStore.getState().setActiveProject(ALPHA)
-    useTabStore.getState().open({ kind: "network", path: "n1", projectId: ALPHA })
-  })
-
-  const renderShell = (path: string) => {
-    const Wrapper = wrapper(testQueryClient(), [path])
-    return render(
-      <Wrapper>
-        <AuthProvider>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route
-                path="projects/:projectId/*"
-                element={
-                  <>
-                    <UrlSync />
-                    <WorkspaceFrame chat={() => <ProjectAssistantPanel projectId={ALPHA} />}>
-                      <div>editor area</div>
-                    </WorkspaceFrame>
-                  </>
-                }
-              />
-              <Route path="networks" element={<div>networks page</div>} />
-            </Route>
-          </Routes>
-        </AuthProvider>
-      </Wrapper>,
-    )
-  }
-
-  /** Every chat toggle on screen, open or closed state. */
-  const toggles = () => screen.queryAllByRole("button", { name: /(hide|show) chat/i })
-
-  it("shows one toggle on a workspace route and it closes the panel", async () => {
-    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    renderShell(`/projects/${ALPHA}`)
-
-    // Scoped to the main landmark, since other regions may share the "New chat" name.
-    const main = (await screen.findAllByRole("main"))[0]
-    await within(main).findByRole("button", { name: "New chat" })
-    const toggle = await screen.findByRole("button", { name: /hide chat/i })
-    expect(toggles()).toHaveLength(1)
-    expect(toggle).toHaveAttribute("aria-pressed", "true")
-
-    await userEvent.click(toggle)
-    expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
-  })
-
-  it("survives the closed panel and reopens it", async () => {
-    useTabStore.setState({ frame: { ...DEFAULT_FRAME, chat: false } })
-    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    renderShell(`/projects/${ALPHA}`)
-
-    await screen.findByText("editor area")
-    const main = (await screen.findAllByRole("main"))[0]
-    const toggle = await screen.findByRole("button", { name: /show chat/i })
-    expect(toggle).toHaveAttribute("aria-pressed", "false")
-    expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
-
-    await userEvent.click(toggle)
-    expect(await within(main).findByRole("button", { name: "New chat" })).toBeInTheDocument()
-  })
-
-  it("closes the live stream while hidden and reattaches to the same message on reveal", async () => {
-    vi.stubGlobal("EventSource", ScriptedEventSource)
-    ScriptedEventSource.instances = []
-    ScriptedEventSource.script = [{ event: "text-delta", message_id: "m-live", delta: "Replayed answer." }]
-    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    http.route("/api/v1/agent/sessions/s1", {
-      ...session("s1", "Grid capacity", ALPHA),
-      seq: "0",
-      monitors: [],
-      live_message_id: "m-live",
-    })
-    http.route("/api/v1/agent/sessions/s1/messages", [
-      {
-        id: "m-live",
-        role: "assistant",
-        parts: { version: 1, parts: [] },
-        parts_seq: "0",
-        active: true,
-        status: "streaming",
-        created_at: "2025-01-01T00:00:00Z",
-      },
-    ])
-    renderShell(`/projects/${ALPHA}`)
-
-    await waitFor(() => expect(ScriptedEventSource.instances).toHaveLength(1))
-    expect(await screen.findByText("Replayed answer.")).toBeInTheDocument()
-    const first = ScriptedEventSource.instances[0]
-    expect(first.url).toContain("message=m-live")
-
-    await userEvent.click(await screen.findByRole("button", { name: /hide chat/i }))
-    await waitFor(() => expect(first.closed).toBe(true))
-
-    await userEvent.click(await screen.findByRole("button", { name: /show chat/i }))
-    await waitFor(() => expect(ScriptedEventSource.instances).toHaveLength(2))
-    expect(ScriptedEventSource.instances[1].url).toContain("message=m-live")
-    expect(ScriptedEventSource.instances[1].closed).toBe(false)
-    expect(await screen.findByText("Replayed answer.")).toBeVisible()
-  })
-
-  it("stays off non-workspace routes", async () => {
-    // No UrlSync mounts on /networks, so no project is active there.
-    useTabStore.getState().setActiveProject(null)
-    routes()
-    renderShell("/networks")
-
-    await screen.findByText("networks page")
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/version/")).toBe(true))
-    expect(toggles()).toHaveLength(0)
-  })
-
-  it("keeps the toggle and fills the frame with the placeholder when unconfigured", async () => {
-    useTabStore.setState({ projects: {}, activeProjectId: null })
-    routes({ agent: "unconfigured" })
-    renderShell(`/projects/${ALPHA}`)
-
-    expect(await screen.findByText("Assistant not configured")).toBeInTheDocument()
-    expect(await screen.findByRole("button", { name: /hide chat/i })).toBeInTheDocument()
-  })
-
-  it("disables the toggle once the preset tab closes, keeping the chat visible", async () => {
-    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
-    renderShell(`/projects/${ALPHA}`)
-
-    const main = (await screen.findAllByRole("main"))[0]
-    await within(main).findByRole("button", { name: "New chat" })
-    act(() => useTabStore.getState().close("g1", "network:n1"))
-
-    const toggle = await screen.findByRole("button", { name: /hide chat/i })
-    expect(toggle).toHaveAttribute("aria-disabled", "true")
-    expect(within(main).getByRole("button", { name: "New chat" })).toBeInTheDocument()
   })
 })

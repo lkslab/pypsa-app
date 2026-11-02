@@ -146,18 +146,16 @@ the sink (the session routes, claim, refusal) publish through `services/agent/an
 their commit.
 
 A client reads a session in two steps. `GET /agent/sessions/{id}` returns the view: the session's
-fields, its monitors, the active messages (the open one included, with the parts folded so far),
-`live_message_id` and `seq`, the log head read before the rows, so every frame at or below `seq` is
-already in them. `GET /agent/sessions/{id}/stream` opens the SSE, which starts after the head read
-before the response headers go out and follows the log for good, with a keepalive comment on each
-idle wait. A client that wants nothing missed opens the stream, then reads the view, and drops the
-frames up to `seq`. Later frames may repeat what the rows already hold; applying them is idempotent
-(`message`, `session` and `monitors` frames are full-row upserts, live frames are guarded by
-`parts_seq`). `GET /agent/sessions/{id}/events?message=` is the
-per-message filter over the same log: the message's frames from the log start, ending on its settled
-`message` frame, synthesised from the row when the log has lost it. The session lists return
-summaries (`id`, `name`, `project_id`, `model`, `updated_at`) without monitors or messages. The log
-keeps one hour after its last append and about 10 000 frames.
+fields, its monitors, the active messages and `seq`, the log head read before the rows, so every
+frame at or below `seq` is already in them. The open row, if any, is the `messages` entry with
+status `queued` or `streaming`, its parts folded so far. `GET /agent/sessions/{id}/stream` opens the
+SSE, which starts after the head read before the response headers go out and follows the log for
+good, with a keepalive comment on each idle wait. A client that wants nothing missed opens the
+stream, then reads the view, and drops the frames up to `seq`. Later frames may repeat what the rows
+already hold; applying them is idempotent (`message`, `session` and `monitors` frames are full-row
+upserts, live frames are guarded by `parts_seq`). The session lists return summaries (`id`, `name`,
+`project_id`, `model`, `updated_at`) without monitors or messages. The log keeps one hour after its
+last append and about 10 000 frames.
 
 Report cell runs take the same shape: the api inserts a `report_runs` row (one running per
 report, partial unique index) and a `cell_run` job, the worker runs the cells and lands each event

@@ -14,7 +14,6 @@ from pypsa_app.backend.schemas.agent import (
 from pypsa_app.backend.schemas.session_events import MessageFrame, SessionFrame
 from pypsa_app.backend.services.agent.feedback import ratings_for_session
 from pypsa_app.backend.services.agent.monitors import active_monitors
-from pypsa_app.backend.services.agent.session import live_message_ids
 from pypsa_app.backend.services.agent.versions import active_messages, version_fields
 
 if TYPE_CHECKING:
@@ -45,7 +44,6 @@ def _view_fields(db: Session, user: User, session: AgentSession) -> dict[str, An
         "updated_at": session.updated_at,
         "monitors": active_monitors(db, [session.id]).get(session.id, []),
         "messages": message_responses(db, user, session),
-        "live_message_id": live_message_ids(db, [session.id]).get(session.id),
     }
 
 
