@@ -401,6 +401,17 @@ def create_session(api: httpx.Client, project_id: str) -> dict[str, Any]:
     return dict(response.json())
 
 
+def session_messages(api: httpx.Client, session_id: str) -> list[dict[str, Any]]:
+    """The session view's messages, oldest first."""
+    viewed = api.get(f"/api/v1/agent/sessions/{session_id}")
+    if viewed.status_code != 200:
+        pytest.fail(
+            f"GET /api/v1/agent/sessions/{session_id} answered "
+            f"{viewed.status_code}: {viewed.text[:500]}"
+        )
+    return list(viewed.json()["messages"])
+
+
 @dataclass(frozen=True)
 class Turn:
     """One finished assistant turn, flattened for black-box assertions."""
@@ -434,13 +445,8 @@ def run_turn(
     message: dict[str, Any] | None = None
     last_status = "<never fetched>"
     while time.monotonic() < deadline:
-        listed = api.get(f"/api/v1/agent/sessions/{session_id}/messages")
-        if listed.status_code != 200:
-            pytest.fail(
-                f"GET /api/v1/agent/sessions/{session_id}/messages answered "
-                f"{listed.status_code}: {listed.text[:500]}"
-            )
-        found = next((m for m in listed.json() if m["id"] == message_id), None)
+        messages = session_messages(api, session_id)
+        found = next((m for m in messages if m["id"] == message_id), None)
         if found is not None:
             last_status = found["status"]
             if last_status not in OPEN_MESSAGE_STATUSES:

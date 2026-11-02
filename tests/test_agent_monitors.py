@@ -44,7 +44,6 @@ from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import outcomes as outcomes_module
 from pypsa_app.backend.services.agent import resume as resume_module
-from pypsa_app.backend.services.agent import session as session_module
 from pypsa_app.backend.services.agent.monitors import clear_monitor
 from pypsa_app.backend.services.agent.session_log import (
     MemorySessionLog,
@@ -540,31 +539,6 @@ def test_active_monitors_excludes_a_cleared_monitor(app: FastAPI, db: Session) -
     db.commit()
 
     assert monitors_module.active_monitors(db, [session.id]) == {}
-
-
-# --- live_message_ids -------------------------------------------------------
-
-
-def test_live_message_ids_maps_only_sessions_with_a_streaming_row(
-    app: FastAPI, db: Session
-) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    streaming_session = add_session(db, user, project)
-    idle_session = add_session(db, user, project)
-    complete_session = add_session(db, user, project)
-    live_message = add_message(db, streaming_session, status="streaming")
-    add_message(db, complete_session, status="complete")
-
-    result = session_module.live_message_ids(
-        db, [streaming_session.id, idle_session.id, complete_session.id]
-    )
-
-    assert result == {streaming_session.id: live_message.id}
-
-
-def test_live_message_ids_empty_input_returns_empty_dict(db: Session) -> None:
-    assert session_module.live_message_ids(db, []) == {}
 
 
 # --- _ref_part ---------------------------------------------------------

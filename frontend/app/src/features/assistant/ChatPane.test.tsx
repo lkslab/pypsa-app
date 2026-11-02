@@ -1,14 +1,13 @@
 /**
  * One conversation end to end. Covers the composer and every way a turn can
  * render (markdown, tool calls, streaming, stopped, failed). The pane is the
- * only seam the chat components are tested through.
+ * only seam the chat components are tested through, hosted under `useSessionView`.
  */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import type { QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart } from "@/lib/api/client"
-import { keys } from "@/lib/api/queries"
+import { useSessionView, type OutgoingMessage } from "@/lib/api/queries"
 import { AuthProvider } from "@/stores/auth-provider"
 import { clearChatDraft, sessionDraftKey } from "@/stores/chat-drafts"
 import { useTabStore } from "@/workspace"
@@ -37,8 +36,7 @@ let restoreClipboard: (() => void) | undefined
 
 beforeEach(() => {
   http = stubFetch()
-  ScriptedEventSource.instances = []
-  ScriptedEventSource.script = []
+  ScriptedEventSource.reset()
   vi.stubGlobal("EventSource", ScriptedEventSource)
 })
 
@@ -54,7 +52,9 @@ afterEach(() => {
   localStorage.clear()
 })
 
-const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
+const VIEW_PATH = "/api/v1/agent/sessions/s1"
+/** Where a send posts; the pane never reads this path. */
+const MESSAGES_PATH = `${VIEW_PATH}/messages`
 
 /** A tool-call part as the backend's `part` event carries it, still without a result. */
 const toolCall = (id: string, name: string, args: Record<string, unknown> = {}): MessagePart => ({
@@ -67,8 +67,17 @@ const toolCall = (id: string, name: string, args: Record<string, unknown> = {}):
 
 const isSend = (r: RecordedRequest) => r.method === "POST" && r.path === MESSAGES_PATH
 
-const messageGets = () =>
-  http.requests.filter((r) => r.method === "GET" && r.path === MESSAGES_PATH).length
+const viewGets = () => http.requests.filter((r) => r.method === "GET" && r.path === VIEW_PATH).length
+
+const source = () => ScriptedEventSource.instances.at(-1)!
+
+/** The mount's own requests have gone out: the view twice and the auth probe. */
+const settled = async () => {
+  await waitFor(() => {
+    expect(viewGets()).toBe(2)
+    expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true)
+  })
+}
 
 /** Holds one path's (optionally one method's) response back so its pending state is observable. */
 const holdBack = (path: string, ms = 150, method?: string) => {
@@ -92,12 +101,12 @@ type TestMessage = AgentMessage
 
 interface SetupOptions {
   messages?: TestMessage[]
-  sessions?: AgentSession[]
+  /** Fields of the routed view beyond its messages. */
+  view?: Partial<AgentSession>
   runs?: components["schemas"]["RunResponse"][]
   agentModels?: string[]
   fill?: boolean
-  projectId?: string
-  initialMessage?: { content: string; skill: "study" | null }
+  initialMessage?: OutgoingMessage
   onInitialSent?: () => void
   role?: "admin" | "member"
   agent?: "ready" | "unconfigured"
@@ -112,19 +121,34 @@ const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   updated_at: "2026-08-17T09:00:00Z",
   seq: "0",
   monitors: [],
-  live_message_id: null,
+  messages: [],
   ...over,
 })
 
-const SESSION_PATH = "/api/v1/agent/sessions/s1"
+/** The pane under the view query, the seam the panel mounts it through. */
+function Host({
+  sessionId = "s1",
+  fill,
+  initialMessage,
+  onInitialSent,
+}: {
+  sessionId?: string
+  fill?: boolean
+  initialMessage?: OutgoingMessage
+  onInitialSent?: () => void
+}) {
+  const { data } = useSessionView(sessionId, "p1")
+  return (
+    <ChatPane sessionId={sessionId} view={data} fill={fill} initialMessage={initialMessage} onInitialSent={onInitialSent} />
+  )
+}
 
 const setup = ({
   messages = [],
-  sessions,
+  view: viewFields,
   runs,
   agentModels = [],
   fill,
-  projectId = "p1",
   initialMessage,
   onInitialSent,
   role,
@@ -132,131 +156,20 @@ const setup = ({
 }: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent, agent_models: agentModels })
   http.route("/api/v1/auth/me", role ? { ...ME, role } : ME)
-  // `sessions` historically held the whole list; every caller passes at most
-  // one entry for "s1" (or none, meaning the default). The session-detail
-  // route - not the list - is what ChatPane itself reads. Absent an explicit
-  // `sessions` override, default `live_message_id` to a streaming fixture
-  // message already in `messages` - the session's own field is the pane's
-  // primary turn-discovery path (scanning messages for a streaming row is
-  // only its remount fallback), so a caller putting a "streaming" message in
-  // the fixture still gets the session saying so.
-  const defaultLiveId = messages.find((m) => m.role === "assistant" && m.status === "streaming")?.id ?? null
-  const current = sessions?.find((s) => s.id === "s1") ?? sessions?.[0] ?? session({ live_message_id: defaultLiveId })
-  http.route(SESSION_PATH, current, 200)
+  http.route(VIEW_PATH, session({ messages, ...viewFields }), 200)
   http.route("/api/v1/runs/", { data: runs ?? [], meta: LIST_META })
-  http.route(MESSAGES_PATH, messages, 200)
 
   const client = testQueryClient()
   const Wrapper = wrapper(client)
   const view = render(
     <Wrapper>
       <AuthProvider>
-        <ChatPane
-          sessionId="s1"
-          projectId={projectId}
-          fill={fill}
-          initialMessage={initialMessage}
-          onInitialSent={onInitialSent}
-        />
+        <Host fill={fill} initialMessage={initialMessage} onInitialSent={onInitialSent} />
       </AuthProvider>
     </Wrapper>,
   )
   return { client, view, Wrapper }
 }
-
-describe("ChatPane", () => {
-  it("shows the composer for the session it was given", async () => {
-    setup()
-    expect(await screen.findByPlaceholderText(/ask/i)).toBeTruthy()
-  })
-})
-
-describe("ChatPane skills", () => {
-  const sendBodies = () => http.requests.filter(isSend).map((r) => r.body)
-
-  it("opens a menu on a lone slash, and a pick arms the skill and strips the token", async () => {
-    setup()
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await userEvent.type(box, "/st")
-    expect(await screen.findByRole("option", { name: /Study/ })).toBeTruthy()
-
-    await userEvent.keyboard("{Enter}")
-    expect(box).toHaveValue("")
-    expect(screen.queryByRole("listbox")).toBeNull()
-    expect(screen.getByRole("button", { name: "Study" })).toHaveAttribute("aria-pressed", "true")
-  })
-
-  it("picks from the menu with a click", async () => {
-    setup()
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await userEvent.type(box, "/")
-    await userEvent.click(await screen.findByRole("option", { name: /Study/ }))
-    expect(box).toHaveValue("")
-    expect(screen.getByRole("button", { name: "Study" })).toHaveAttribute("aria-pressed", "true")
-  })
-
-  it("opens no menu for an unknown token, and sends it as plain text", async () => {
-    setup()
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await userEvent.type(box, "/foo")
-    expect(screen.queryByRole("listbox")).toBeNull()
-    http.reply({ message_id: "m9" })
-    await userEvent.keyboard("{Enter}")
-    await waitFor(() => expect(sendBodies()).toEqual([{ content: "/foo", skill: null }]))
-  })
-
-  it("sends the armed skill with the text", async () => {
-    setup()
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await userEvent.click(screen.getByRole("button", { name: "Study" }))
-    await userEvent.type(box, "Model Germany")
-    http.reply({ message_id: "m9" })
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-    await waitFor(() => expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]))
-  })
-
-  it("parses a typed /study command on submit without a pick", async () => {
-    setup()
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await userEvent.type(box, "/study Model Germany")
-    http.reply({ message_id: "m9" })
-    await userEvent.keyboard("{Enter}")
-    await waitFor(() => expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]))
-  })
-
-  it("allows an empty send only while a skill is armed", async () => {
-    setup()
-    await screen.findByPlaceholderText(/ask/i)
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled()
-    await userEvent.click(screen.getByRole("button", { name: "Study" }))
-    const sendButton = screen.getByRole("button", { name: "Send" })
-    expect(sendButton).toBeEnabled()
-    http.reply({ message_id: "m9" })
-    await userEvent.click(sendButton)
-    await waitFor(() => expect(sendBodies()).toEqual([{ content: "", skill: "study" }]))
-  })
-
-  it("keeps the skill armed when the send fails", async () => {
-    setup()
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
-    await userEvent.click(screen.getByRole("button", { name: "Study" }))
-    await userEvent.type(box, "Model Germany")
-    http.reply({ detail: "A turn is already running" }, 409)
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
-    await waitFor(() => expect(box).toBeEnabled())
-    expect(box).toHaveValue("Model Germany")
-    expect(screen.getByRole("button", { name: "Study" })).toHaveAttribute("aria-pressed", "true")
-  })
-
-  it("shows the chip on and disabled once the session has the skill loaded", async () => {
-    setup({ sessions: [session({ skills: ["study"] })] })
-    const chip = await screen.findByRole("button", { name: "Study on" })
-    await waitFor(() => expect(chip).toBeDisabled())
-    expect(chip).toHaveAttribute("aria-pressed", "true")
-  })
-})
 
 const assistantMessage = (overrides: Partial<TestMessage> = {}): TestMessage => ({
   id: "m2",
@@ -289,6 +202,132 @@ const eventMessage = (overrides: Partial<TestMessage> = {}): TestMessage => ({
   status: "complete",
   created_at: "2026-08-17T09:29:30Z",
   ...overrides,
+})
+
+/** A reply mid-stream in the view, which is the state a freshly sent turn reaches. */
+const streamingMessage = assistantMessage({ id: "m2", status: "streaming" })
+
+type Monitor = components["schemas"]["MonitorResponse"]
+
+const runMonitor = (over: Partial<Monitor> = {}): Monitor => ({
+  id: "mon-1",
+  kind: "run",
+  subject_id: "run-1",
+  name: "cfg.yaml",
+  state: "armed",
+  started_at: "2026-08-17T09:00:00Z",
+  run_status: "RUNNING",
+  ...over,
+})
+
+describe("ChatPane", () => {
+  it("shows the composer for the session it was given", async () => {
+    setup()
+    expect(await screen.findByPlaceholderText(/ask/i)).toBeTruthy()
+  })
+
+  it("renders the monitor card from the view's monitors, and drops it on a monitors frame", async () => {
+    setup({
+      view: { monitors: [runMonitor()] },
+      runs: [{ ...RUN, id: "run-1", status: "RUNNING", configfile: "cfg.yaml" }],
+    })
+
+    await screen.findByText("cfg.yaml")
+    await settled()
+    act(() => source().emit({ event: "monitors", monitors: [] }))
+
+    await waitFor(() => expect(screen.queryByText("cfg.yaml")).toBeNull())
+  })
+})
+
+describe("ChatPane skills", () => {
+  const sendBodies = () => http.requests.filter(isSend).map((r) => r.body)
+
+  it("opens a menu on a lone slash, and a pick arms the skill and strips the token", async () => {
+    setup()
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await userEvent.type(box, "/st")
+    expect(await screen.findByRole("option", { name: /Study/ })).toBeTruthy()
+
+    await userEvent.keyboard("{Enter}")
+    expect(box).toHaveValue("")
+    expect(screen.queryByRole("listbox")).toBeNull()
+    expect(screen.getByRole("button", { name: "Study" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("picks from the menu with a click", async () => {
+    setup()
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await userEvent.type(box, "/")
+    await userEvent.click(await screen.findByRole("option", { name: /Study/ }))
+    expect(box).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Study" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("opens no menu for an unknown token, and sends it as plain text", async () => {
+    setup()
+    await settled()
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "/foo")
+    expect(screen.queryByRole("listbox")).toBeNull()
+    http.reply({ message_id: "m9" })
+    await userEvent.keyboard("{Enter}")
+    await waitFor(() => expect(sendBodies()).toEqual([{ content: "/foo", skill: null }]))
+  })
+
+  it("sends the armed skill with the text", async () => {
+    setup()
+    await settled()
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.click(screen.getByRole("button", { name: "Study" }))
+    await userEvent.type(box, "Model Germany")
+    http.reply({ message_id: "m9" })
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]))
+  })
+
+  it("parses a typed /study command on submit without a pick", async () => {
+    setup()
+    await settled()
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "/study Model Germany")
+    http.reply({ message_id: "m9" })
+    await userEvent.keyboard("{Enter}")
+    await waitFor(() => expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]))
+  })
+
+  it("allows an empty send only while a skill is armed", async () => {
+    setup()
+    await settled()
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled()
+    await userEvent.click(screen.getByRole("button", { name: "Study" }))
+    const sendButton = screen.getByRole("button", { name: "Send" })
+    expect(sendButton).toBeEnabled()
+    http.reply({ message_id: "m9" })
+    await userEvent.click(sendButton)
+    await waitFor(() => expect(sendBodies()).toEqual([{ content: "", skill: "study" }]))
+  })
+
+  it("keeps the skill armed when the send fails", async () => {
+    setup()
+    await settled()
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.click(screen.getByRole("button", { name: "Study" }))
+    await userEvent.type(box, "Model Germany")
+    http.reply({ detail: "A turn is already running" }, 409)
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    await waitFor(() => expect(box).toBeEnabled())
+    expect(box).toHaveValue("Model Germany")
+    expect(screen.getByRole("button", { name: "Study" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("shows the chip on and disabled once the session has the skill loaded", async () => {
+    setup({ view: { skills: ["study"] } })
+    const chip = await screen.findByRole("button", { name: "Study on" })
+    await waitFor(() => expect(chip).toBeDisabled())
+    expect(chip).toHaveAttribute("aria-pressed", "true")
+  })
 })
 
 describe("ChatPane markdown", () => {
@@ -356,6 +395,45 @@ describe("ChatPane turn header", () => {
     expect(assistant.querySelector('[data-slot="logo-bars"]')).not.toBeNull()
     expect(user.querySelector('[data-slot="logo-bars"]')).toBeNull()
     expect(user.querySelector('[data-slot="ai-message-content"]')).toHaveClass("bg-primary/10")
+  })
+})
+
+describe("ChatPane live turn", () => {
+  const logo = () => document.querySelector('[data-slot="thinking-logo"]')!
+
+  it("pulses the logo until the turn has something to show, then spins it once", async () => {
+    setup({ messages: [streamingMessage] })
+    await settled()
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
+
+    act(() => source().emit({ event: "text-delta", message_id: "m2", delta: "Two networks." }))
+    // The text and the spin start together.
+    expect(await screen.findByText("Two networks.")).toBeTruthy()
+    expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
+    expect(logo()).toHaveClass("animate-logo-spin")
+
+    fireEvent.animationEnd(logo())
+    expect(logo()).not.toHaveClass("animate-logo-spin")
+  })
+
+  it("finishes the spin after the turn hands over to its persisted row", async () => {
+    setup({ messages: [streamingMessage] })
+    await settled()
+
+    act(() => {
+      source().emit({ event: "text-delta", message_id: "m2", delta: "Done." })
+      source().emit(settledFrame("m2", "complete", { parts: { version: 1, parts: [{ type: "text", text: "Done." }] } }))
+    })
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
+    expect(await screen.findByText("Done.")).toBeTruthy()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    // Still mid-spin, a remount would have snapped it to rest.
+    expect(logo()).toHaveClass("animate-logo-spin")
+    fireEvent.animationEnd(logo())
+    expect(logo()).not.toHaveClass("animate-logo-spin")
   })
 })
 
@@ -452,146 +530,7 @@ describe("ChatPane tool calls", () => {
     await screen.findByText("Tools used (2)")
     // The group stays collapsed, so the arguments are a click away.
     expect(screen.queryByText(/"limit": 5/)).toBeNull()
-  })
-
-})
-
-/** A message left mid-stream is resumed on mount, which is the cheapest way to
- * put the page in the state a freshly sent turn reaches. */
-const streamingMessage = assistantMessage({ id: "m2", status: "streaming" })
-
-describe("ChatPane live turn", () => {
-  const logo = () => document.querySelector('[data-slot="thinking-logo"]')!
-
-  it("pulses the logo until the turn has something to show, then spins it once", async () => {
-    setup({ messages: [streamingMessage] })
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
-
-    act(() => ScriptedEventSource.instances[0].emit({ event: "text-delta", message_id: "m2", delta: "Two networks." }))
-    // The text and the spin start together.
-    expect(await screen.findByText("Two networks.")).toBeTruthy()
-    expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
-    expect(logo()).toHaveClass("animate-logo-spin")
-
-    fireEvent.animationEnd(logo())
-    expect(logo()).not.toHaveClass("animate-logo-spin")
-  })
-
-  it("finishes the spin after the turn hands over to its persisted row", async () => {
-    setup({ messages: [streamingMessage] })
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
-    http.route(
-      MESSAGES_PATH,
-      [assistantMessage({ id: "m2", parts: { version: 1, parts: [{ type: "text", text: "Done." }] } })],
-      200,
-    )
-    act(() => {
-      ScriptedEventSource.instances[0].emit({ event: "text-delta", message_id: "m2", delta: "Done." })
-      ScriptedEventSource.instances[0].emit(settledFrame("m2", "complete"))
-    })
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    })
-
-    // Still mid-spin, a remount would have snapped it to rest.
-    expect(logo()).toHaveClass("animate-logo-spin")
-    fireEvent.animationEnd(logo())
-    expect(logo()).not.toHaveClass("animate-logo-spin")
-  })
-
-  it("keeps pulsing through tool calls alone", async () => {
-    setup({ messages: [streamingMessage] })
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
-    act(() =>
-      ScriptedEventSource.instances[0].emit({ event: "part", message_id: "m2", index: 0, part: toolCall("t1", "list_networks") }),
-    )
-    await screen.findByText("Tools used (1)")
-    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
-    expect(document.querySelector('[data-slot="thinking-pulse"]')).not.toBeNull()
-    expect(logo()).not.toHaveClass("animate-logo-spin")
-  })
-
-  it("treats a queued reply as the live turn, attaching to it from the messages fallback", async () => {
-    // The session detail names no live turn, so the pane finds the queued row itself.
-    setup({
-      messages: [userMessage("hi"), assistantMessage({ id: "m5", status: "queued" })],
-      sessions: [session({ live_message_id: null })],
-    })
-
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-    expect(ScriptedEventSource.instances[0].url).toContain("message=m5")
-    expect(await screen.findByRole("button", { name: "Stop" })).toBeTruthy()
-    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
-  })
-
-  it("offers a stop control while streaming and cancels the session with it", async () => {
-    ScriptedEventSource.script = [{ event: "text-delta", message_id: "m2", delta: "Looking" }]
-    setup({ messages: [userMessage("hi"), streamingMessage] })
-
-    const stop = await screen.findByRole("button", { name: "Stop" })
-    await userEvent.click(stop)
-
-    await waitFor(() =>
-      expect(
-        http.requests.some(
-          (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/cancel",
-        ),
-      ).toBe(true),
-    )
-  })
-
-  it("hands an interrupted live turn over and shows it as interrupted", async () => {
-    ScriptedEventSource.script = [
-      { event: "text-delta", message_id: "m2", delta: "Looking" },
-      settledFrame("m2", "interrupted"),
-    ]
-    http.route(
-      MESSAGES_PATH,
-      [
-        userMessage("hi"),
-        assistantMessage({
-          id: "m2",
-          status: "interrupted",
-          parts: { version: 1, parts: [{ type: "text", text: "Looking" }] },
-        }),
-      ],
-      200,
-    )
-    setup({ messages: [userMessage("hi"), streamingMessage] })
-
-    expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
-  })
-
-  it("clears a live turn the server answers it could not cancel", async () => {
-    ScriptedEventSource.script = [{ event: "text-delta", message_id: "m2", delta: "Looking" }]
-    setup({ messages: [userMessage("hi"), streamingMessage] })
-
-    const stop = await screen.findByRole("button", { name: "Stop" })
-    const before = messageGets()
-    http.reply({ cancelled: false })
-    http.route(
-      MESSAGES_PATH,
-      [
-        userMessage("hi"),
-        assistantMessage({
-          id: "m2",
-          status: "interrupted",
-          parts: { version: 1, parts: [{ type: "text", text: "Looking" }] },
-        }),
-      ],
-      200,
-    )
-    await userEvent.click(stop)
-
-    await waitFor(() => expect(messageGets()).toBeGreaterThan(before))
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
-    expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy()
-    expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
   })
 })
 
@@ -631,7 +570,6 @@ describe("ChatPane persisted turn states", () => {
 
     await waitFor(() => expect(http.requests.some(isRegenerate("m2"))).toBe(true))
     expect(http.requests.some(isSend)).toBe(false)
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
   })
 
   it("gives no Retry to a failed reply that is not the last", async () => {
@@ -697,6 +635,94 @@ describe("ChatPane persisted turn states", () => {
     await userEvent.click(screen.getByRole("button", { name: /retry/i }))
     await waitFor(() => expect(http.requests.some(isRegenerate("m2"))).toBe(true))
   })
+
+  it("settles a streaming reply as stopped when its cancelled frame lands", async () => {
+    ScriptedEventSource.script = [{ event: "text-delta", message_id: "m2", delta: "Partial" }]
+    setup({ messages: [streamingMessage] })
+
+    await screen.findByRole("button", { name: "Stop" })
+    expect(await screen.findByText("Partial")).toBeTruthy()
+    act(() =>
+      source().emit(
+        settledFrame("m2", "cancelled", {
+          parts: { version: 1, parts: [{ type: "text", text: "Partial, saved" }] },
+        }),
+      ),
+    )
+
+    expect(await screen.findByText("Partial, saved")).toBeTruthy()
+    expect(screen.getByText("Stopped")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
+    expect(ScriptedEventSource.instances).toHaveLength(1)
+  })
+
+  it("shows the failure's own text on a reply its error frame settles", async () => {
+    setup({ messages: [userMessage("hi"), streamingMessage] })
+    await screen.findByRole("button", { name: "Stop" })
+
+    act(() => {
+      source().emit(settledFrame("m2", "error", { failure: { kind: "timeout", message: "Turn timed out" } }))
+    })
+
+    expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy()
+    expect(screen.getByText("Turn timed out")).toBeTruthy()
+    expect(screen.queryByText(/something went wrong/i)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
+  })
+
+  it("keeps Retry and the provider's text for a provider 5xx", async () => {
+    setup({ messages: [userMessage("hi"), streamingMessage] })
+    await screen.findByRole("button", { name: "Stop" })
+    act(() => {
+      source().emit(
+        settledFrame("m2", "error", {
+          failure: { kind: "provider", message: "The model provider is unavailable.", status: 503 },
+        }),
+      )
+    })
+
+    expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy()
+    expect(screen.getByText("The model provider is unavailable.")).toBeTruthy()
+    expect(screen.queryByText(/model settings/i)).toBeNull()
+  })
+
+  describe("a provider refusal of the model settings", () => {
+    const REFUSAL = "status_code: 400, model_name: gpt-x, body: {'error': 'no such model'}"
+    const refusal = { kind: "provider" as const, message: REFUSAL, status: 400 }
+
+    const failTurn = async (role?: "admin") => {
+      setup({ messages: [userMessage("hi"), streamingMessage], role })
+      await screen.findByRole("button", { name: "Stop" })
+      act(() => source().emit(settledFrame("m2", "error", { failure: refusal })))
+      await screen.findByText(REFUSAL)
+    }
+
+    it("shows the provider's message with no Retry and links an admin to the model settings", async () => {
+      await failTurn("admin")
+
+      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+      const link = await screen.findByRole("link", { name: "Check model settings" })
+      expect(link).toHaveAttribute("href", "/admin/models")
+      expect(link.className).toContain("border")
+      expect(link.className).not.toContain("underline")
+    })
+
+    it("tells anyone else to ask an admin, with no link", async () => {
+      await failTurn()
+
+      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+      expect(screen.getByText("Ask an admin to check the assistant's model settings")).toBeTruthy()
+      expect(screen.queryByRole("link", { name: "Check model settings" })).toBeNull()
+    })
+
+    it("renders the refusal from a reloaded view the same way", async () => {
+      setup({ messages: [userMessage("hi"), assistantMessage({ status: "error", failure: refusal })] })
+
+      expect(await screen.findByText(REFUSAL)).toBeTruthy()
+      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+      expect(screen.getByText("Ask an admin to check the assistant's model settings")).toBeTruthy()
+    })
+  })
 })
 
 describe("ChatPane regenerate and versions", () => {
@@ -718,9 +744,9 @@ describe("ChatPane regenerate and versions", () => {
   }
   const thread = (last: Partial<TestMessage> = {}) => [
     userMessage("First question", { id: "u1" }),
-    reply("a1", "First answer"),
+    reply("a1", "First answer", { prompt_id: "u1" }),
     userMessage("Second question", { id: "u2" }),
-    reply("a2", "Second answer", last),
+    reply("a2", "Second answer", { prompt_id: "u2", ...last }),
   ]
 
   it("offers Regenerate only on the last completed reply", async () => {
@@ -730,31 +756,27 @@ describe("ChatPane regenerate and versions", () => {
     expect(screen.getAllByRole("button", { name: "Regenerate" })).toHaveLength(1)
   })
 
-  it("regenerates the last reply and arms its stream", async () => {
+  it("regenerates the last reply and shows the new one once its frame replaces the old by prompt_id", async () => {
     http.route(REGENERATE, { message_id: "a3" })
-    setup({ messages: thread() })
+    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+    await settled()
 
     await userEvent.click(await screen.findByRole("button", { name: "Regenerate" }))
 
     await waitFor(() => expect(http.requests.some((r) => r.method === "POST" && r.path === REGENERATE)).toBe(true))
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-    expect(ScriptedEventSource.instances[0].url).toContain("message=a3")
     expect(http.requests.some(isSend)).toBe(false)
-  })
 
-  it("hides Regenerate and arrows once its own stream is armed on the last persisted reply", async () => {
-    http.route(REGENERATE, { message_id: "a3" })
-    setup({ messages: thread({ version_index: 2, version_count: 2 }) })
-
-    const button = await screen.findByRole("button", { name: "Regenerate" })
-    // The refetch after the POST sees the server's view: a2 is inactive now.
-    http.route(MESSAGES_PATH, thread().slice(0, 3), 200)
-    await userEvent.click(button)
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
+    // The new reply replaces the shown one for the same prompt, queued and live.
+    act(() => source().emit({ event: "message", message: assistantMessage({ id: "a3", status: "queued", prompt_id: "u2" }) }))
+    await waitFor(() => expect(screen.queryByText("Second answer")).toBeNull())
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Previous version" })).toBeNull()
-    expect(screen.queryByText("Second answer")).toBeNull()
+    expect(screen.getByText("First answer")).toBeTruthy()
+
+    act(() => source().emit({ event: "text-delta", message_id: "a3", delta: "Third answer" }))
+    expect(await screen.findByText("Third answer")).toBeTruthy()
   })
 
   it("hides Regenerate, disables the arrows and locks the composer while a regenerate is in flight", async () => {
@@ -789,22 +811,27 @@ describe("ChatPane regenerate and versions", () => {
     expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull()
   })
 
-  it("steps to the previous version with a PUT and shows the refreshed reply", async () => {
+  it("steps to the previous version with a PUT and shows the reply its frame swaps in", async () => {
     http.route(ACTIVE, null, 204)
     setup({ messages: thread({ version_index: 2, version_count: 2 }) })
+    await settled()
 
     expect(await screen.findByText("2/2")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Next version" })).toBeDisabled()
-    http.route(MESSAGES_PATH, [
-      ...thread().slice(0, 3),
-      reply("a2b", "Older answer", { version_index: 1, version_count: 2 }),
-    ], 200)
     await userEvent.click(screen.getByRole("button", { name: "Previous version" }))
 
     await waitFor(() =>
       expect(http.requests.find((r) => r.method === "PUT" && r.path === ACTIVE)?.body).toEqual({ index: 1 }),
     )
+    act(() =>
+      source().emit({
+        event: "message",
+        message: reply("a2b", "Older answer", { prompt_id: "u2", version_index: 1, version_count: 2 }),
+      }),
+    )
+
     expect(await screen.findByText("Older answer")).toBeTruthy()
+    expect(screen.queryByText("Second answer")).toBeNull()
     expect(screen.getByText("1/2")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Previous version" })).toBeDisabled()
   })
@@ -828,230 +855,9 @@ describe("ChatPane regenerate and versions", () => {
       ],
     })
 
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    await screen.findByRole("button", { name: "Stop" })
     expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Previous version" })).toBeNull()
-  })
-})
-
-/**
- * If a turn is orphaned server-side (process restart mid-turn), the messages
- * endpoint can keep answering with a message stuck at status "streaming" even
- * after the client has run that id's stream to a terminal state. Without the
- * finishedRef guard, the resume effect re-arms the same id on every refetch,
- * opening a fresh EventSource each time. Cancelling is terminal too.
- */
-describe("ChatPane stream teardown", () => {
-  it("arms a stuck streaming message at most once", async () => {
-    setup({ messages: [streamingMessage] })
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
-    // The turn ends, but the refetch behind the handover still answers
-    // "streaming", so the resume effect sees a live candidate all over again.
-    act(() => ScriptedEventSource.instances[0].emit(settledFrame("m2", "complete")))
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    })
-
-    expect(ScriptedEventSource.instances.length).toBe(1)
-    // One GET on mount and one for the handover. A third means the terminal
-    // effect fired again after it had already cleared the live id.
-    expect(messageGets()).toBe(2)
-  })
-
-  it("keeps the stream's own error text on the message it hands over to", async () => {
-    setup({ messages: [userMessage("hi"), streamingMessage] })
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
-    // The server stores that the turn failed but not why, so only the client
-    // still holds the named reason.
-    http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })], 200)
-    act(() => {
-      ScriptedEventSource.instances[0].emit(
-        settledFrame("m2", "error", { failure: { kind: "timeout", message: "Turn timed out" } }),
-      )
-    })
-
-    expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy()
-    expect(screen.getByText("Turn timed out")).toBeTruthy()
-    expect(screen.queryByText(/something went wrong/i)).toBeNull()
-  })
-
-  it("shows the stream's error when the handover refetch still reads the row as streaming", async () => {
-    setup({ messages: [userMessage("hi"), streamingMessage] })
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
-    // The server emits the error event before it commits the row's terminal
-    // status, so the refetch the handover triggers can still answer "streaming".
-    http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "streaming" })], 200)
-    act(() => {
-      ScriptedEventSource.instances[0].emit(
-        settledFrame("m2", "error", {
-          failure: { kind: "provider", message: "status_code: 400, refused", status: 400 },
-        }),
-      )
-    })
-    await waitFor(() => expect(messageGets()).toBeGreaterThanOrEqual(2))
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    })
-
-    expect(screen.getByText("status_code: 400, refused")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
-  })
-
-  describe("a provider refusal of the model settings", () => {
-    const REFUSAL = "status_code: 400, model_name: gpt-x, body: {'error': 'no such model'}"
-
-    const failTurn = async (role?: "admin") => {
-      setup({ messages: [userMessage("hi"), streamingMessage], role })
-      await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-      http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })], 200)
-      act(() => {
-        ScriptedEventSource.instances[0].emit(
-          settledFrame("m2", "error", { failure: { kind: "provider", message: REFUSAL, status: 400 } }),
-        )
-      })
-      await screen.findByText(REFUSAL)
-    }
-
-    it("shows the provider's message with no Retry and links an admin to the model settings", async () => {
-      await failTurn("admin")
-
-      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
-      const link = await screen.findByRole("link", { name: "Check model settings" })
-      expect(link).toHaveAttribute("href", "/admin/models")
-      expect(link.className).toContain("border")
-      expect(link.className).not.toContain("underline")
-    })
-
-    it("tells anyone else to ask an admin, with no link", async () => {
-      await failTurn()
-
-      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
-      expect(screen.getByText("Ask an admin to check the assistant's model settings")).toBeTruthy()
-      expect(screen.queryByRole("link", { name: "Check model settings" })).toBeNull()
-    })
-
-    it("keeps no Retry once the persisted message replaces the live one", async () => {
-      await failTurn()
-      await waitFor(() => expect(messageGets()).toBeGreaterThanOrEqual(2))
-      await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
-
-      expect(screen.getByText(REFUSAL)).toBeTruthy()
-      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
-    })
-  })
-
-  it("keeps Retry and the generic text for a provider 5xx", async () => {
-    setup({ messages: [userMessage("hi"), streamingMessage] })
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-    http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })], 200)
-    act(() => {
-      ScriptedEventSource.instances[0].emit(
-        settledFrame("m2", "error", {
-          failure: { kind: "provider", message: "The model provider is unavailable.", status: 503 },
-        }),
-      )
-    })
-
-    expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy()
-    expect(screen.getByText("The model provider is unavailable.")).toBeTruthy()
-    expect(screen.queryByText(/model settings/i)).toBeNull()
-  })
-
-  describe("with no working model", () => {
-    it("disables the composer and says so, linking an admin to the model settings", async () => {
-      setup({ agent: "unconfigured", role: "admin" })
-
-      const box = await screen.findByPlaceholderText("No working model yet")
-      expect(box).toBeDisabled()
-      const link = await screen.findByRole("link", { name: "Manage models" })
-      expect(link).toHaveAttribute("href", "/admin/models")
-    })
-
-    it("tells a non-admin to ask an admin", async () => {
-      setup({ agent: "unconfigured" })
-
-      expect(await screen.findByPlaceholderText("No working model yet")).toBeDisabled()
-      expect(screen.getByText("Ask an admin to enable a model")).toBeTruthy()
-      expect(screen.queryByRole("link", { name: "Manage models" })).toBeNull()
-    })
-  })
-
-  it("hands a cancelled turn over to its persisted message", async () => {
-    ScriptedEventSource.script = [{ event: "text-delta", message_id: "m2", delta: "Partial" }]
-    setup({ messages: [streamingMessage] })
-
-    await screen.findByRole("button", { name: "Stop" })
-    const before = http.requests.length
-    http.route(
-      MESSAGES_PATH,
-      [
-        assistantMessage({
-          id: "m2",
-          status: "cancelled",
-          parts: { version: 1, parts: [{ type: "text", text: "Partial, saved" }] },
-        }),
-      ],
-      200,
-    )
-    act(() => ScriptedEventSource.instances[0].emit(settledFrame("m2", "cancelled")))
-
-    expect(await screen.findByText("Partial, saved")).toBeTruthy()
-    expect(screen.getByText("Stopped")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
-    expect(http.requests.length).toBeGreaterThan(before)
-    expect(ScriptedEventSource.instances.length).toBe(1)
-  })
-})
-
-describe("ChatPane remount mid-turn", () => {
-  it("re-attaches to the turn in flight after a remount while the session detail is still fresh", async () => {
-    // A workspace layout flip (the first editor tab opening, the chat panel
-    // toggled) remounts the pane while a turn streams. The live id lived only
-    // in the unmounted pane's state, and the cached session detail - fresh
-    // under its 5s staleTime, fetched before the turn started - still says
-    // live_message_id null, so the remounted pane can only rediscover the
-    // turn through the streaming row in the messages cache.
-    http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: [] })
-    http.route("/api/v1/auth/me", ME)
-    http.route(SESSION_PATH, session({ live_message_id: null }), 200)
-    http.route("/api/v1/runs/", { data: [], meta: LIST_META })
-    http.route(MESSAGES_PATH, [], 200)
-
-    const client = testQueryClient()
-    const Wrapper = wrapper(client)
-    const pane = (key: string) => (
-      <Wrapper>
-        <AuthProvider>
-          <ChatPane key={key} sessionId="s1" projectId="p1" />
-        </AuthProvider>
-      </Wrapper>
-    )
-    const view = render(pane("before-remount"))
-
-    const box = await screen.findByPlaceholderText(/ask/i)
-    // Let the auth probe settle so it does not consume the reply queued below.
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
-    http.reply({ message_id: "m9" })
-    // The send's invalidation refetch finds the half-written turn, the row the
-    // remounted pane has to fall back to.
-    http.route(
-      MESSAGES_PATH,
-      [userMessage("hi"), assistantMessage({ id: "m9", status: "streaming" })],
-      200,
-    )
-    await userEvent.type(box, "hi{enter}")
-
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-    expect(ScriptedEventSource.instances[0].url).toContain("message=m9")
-    await waitFor(() => expect(messageGets()).toBeGreaterThanOrEqual(2))
-
-    view.rerender(pane("after-remount"))
-
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(2))
-    expect(ScriptedEventSource.instances[1].url).toContain("message=m9")
   })
 })
 
@@ -1105,18 +911,18 @@ describe("ChatPane turn controls", () => {
     expect(writeText).toHaveBeenCalledWith("Two networks.")
   })
 
-  it("drops the footer from a stopped turn that only ran tools", async () => {
-    ScriptedEventSource.script = [{ event: "part", message_id: "m2", index: 0, part: toolCall("t1", "write_report") }]
-    // Holding the handover back keeps the live turn on screen, which is the only
-    // state with no text, no usage and no timestamp to footnote.
-    holdBack(MESSAGES_PATH, 300)
+  it("offers no copy control on a stopped turn that only ran tools", async () => {
+    const call = toolCall("t1", "write_report")
+    ScriptedEventSource.script = [{ event: "part", message_id: "m2", index: 0, part: call }]
     setup({ messages: [streamingMessage] })
 
     await screen.findByRole("button", { name: "Stop" })
-    act(() => ScriptedEventSource.instances[0].emit(settledFrame("m2", "cancelled")))
+    await screen.findByText("Tools used (1)")
+    act(() => source().emit(settledFrame("m2", "cancelled", { parts: { version: 1, parts: [call] } })))
 
     expect(await screen.findByText("Stopped")).toBeTruthy()
-    expect(document.querySelector('[data-slot="ai-turn-actions"]')).toBeNull()
+    expect(screen.queryByRole("button", { name: /copy/i })).toBeNull()
+    expect(screen.getByText(/17 Aug/)).toBeTruthy()
   })
 
   it("copies what a stopped turn managed to write", async () => {
@@ -1183,13 +989,39 @@ describe("ChatPane composer", () => {
     expect(screen.getByRole("button", { name: "Dictate" })).toBeTruthy()
   })
 
+  it("shows Stop once the sent turn's queued frame lands, and cancels the session with it", async () => {
+    setup({ messages: [] })
+    await settled()
+    const box = screen.getByPlaceholderText(/ask/i)
+
+    http.reply({ message_id: "m9" })
+    await userEvent.type(box, "hi{enter}")
+    await waitFor(() => expect(http.requests.some(isSend)).toBe(true))
+    await waitFor(() => expect(box).toHaveValue(""))
+    // The send alone changes nothing on screen: the stream announces the turn.
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
+
+    act(() => {
+      source().emit({ event: "message", message: userMessage("hi", { id: "u9" }) })
+      source().emit({ event: "message", message: assistantMessage({ id: "m9", status: "queued", prompt_id: "u9" }) })
+    })
+    const stop = await screen.findByRole("button", { name: "Stop" })
+    expect(screen.getByText("hi")).toBeTruthy()
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
+
+    await userEvent.click(stop)
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/cancel"),
+      ).toBe(true),
+    )
+  })
+
   it("clears on a send that lands and keeps the text on one that does not", async () => {
     setup({ messages: [] })
-    const box = await screen.findByPlaceholderText(/ask/i)
+    await settled()
+    const box = screen.getByPlaceholderText(/ask/i)
 
-    // The auth probe fetches once version has loaded. Let it settle so it does
-    // not consume the 409 queued for the send below.
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
     http.reply({ detail: "A turn is already running" }, 409)
     await userEvent.type(box, "First question")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
@@ -1205,10 +1037,9 @@ describe("ChatPane composer", () => {
 
   it("refocuses the composer after the send's disabled blip", async () => {
     setup({ messages: [] })
-    const box = await screen.findByPlaceholderText(/ask/i)
+    await settled()
+    const box = screen.getByPlaceholderText(/ask/i)
 
-    // Let the auth probe settle so it does not consume the reply queued below.
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
     http.reply({ message_id: "m9" })
     holdBack(MESSAGES_PATH, 150, "POST")
     await userEvent.type(box, "First question{enter}")
@@ -1226,9 +1057,9 @@ describe("ChatPane composer", () => {
 
   it("leaves focus alone when the user moved it during a send", async () => {
     setup({ messages: [] })
-    const box = await screen.findByPlaceholderText(/ask/i)
+    await settled()
+    const box = screen.getByPlaceholderText(/ask/i)
 
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
     http.reply({ message_id: "m9" })
     holdBack(MESSAGES_PATH, 150, "POST")
     await userEvent.type(box, "First question{enter}")
@@ -1248,12 +1079,31 @@ describe("ChatPane composer", () => {
     const box = await screen.findByPlaceholderText(/ask/i)
 
     await userEvent.type(box, "A different thought")
-    await userEvent.click(screen.getByRole("button", { name: /retry/i }))
+    await userEvent.click(await screen.findByRole("button", { name: /retry/i }))
 
     await waitFor(() =>
       expect(http.requests.some((r) => r.path === `${MESSAGES_PATH}/m2/regenerate`)).toBe(true),
     )
     expect(box).toHaveValue("A different thought")
+  })
+
+  describe("with no working model", () => {
+    it("disables the composer and says so, linking an admin to the model settings", async () => {
+      setup({ agent: "unconfigured", role: "admin" })
+
+      const box = await screen.findByPlaceholderText("No working model yet")
+      expect(box).toBeDisabled()
+      const link = await screen.findByRole("link", { name: "Manage models" })
+      expect(link).toHaveAttribute("href", "/admin/models")
+    })
+
+    it("tells a non-admin to ask an admin", async () => {
+      setup({ agent: "unconfigured" })
+
+      expect(await screen.findByPlaceholderText("No working model yet")).toBeDisabled()
+      expect(screen.getByText("Ask an admin to enable a model")).toBeTruthy()
+      expect(screen.queryByRole("link", { name: "Manage models" })).toBeNull()
+    })
   })
 })
 
@@ -1318,7 +1168,6 @@ describe("ChatPane draft stash", () => {
   const mount = (prefix: string) => {
     for (const id of [`${prefix}-a`, `${prefix}-b`]) {
       http.route(`/api/v1/agent/sessions/${id}`, session({ id }), 200)
-      http.route(`/api/v1/agent/sessions/${id}/messages`, [], 200)
     }
     http.route("/api/v1/version/", VERSION)
     http.route("/api/v1/auth/me", ME)
@@ -1326,12 +1175,19 @@ describe("ChatPane draft stash", () => {
     const ui = (id: string) => (
       <Wrapper>
         <AuthProvider>
-          <ChatPane key={id} sessionId={id} projectId="p1" />
+          <Host key={id} sessionId={id} />
         </AuthProvider>
       </Wrapper>
     )
     const view = render(ui(`${prefix}-a`))
     return { view, ui, a: `${prefix}-a`, b: `${prefix}-b` }
+  }
+  /** The mount's requests for one session have gone out, as `settled` checks for s1. */
+  const settledFor = async (id: string) => {
+    await waitFor(() => {
+      expect(http.requests.filter((r) => r.method === "GET" && r.path === `/api/v1/agent/sessions/${id}`)).toHaveLength(2)
+      expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true)
+    })
   }
 
   it("restores the draft after switching to another session and back", async () => {
@@ -1347,8 +1203,8 @@ describe("ChatPane draft stash", () => {
 
   it("clears the draft on a send that lands", async () => {
     const { view, ui, a } = mount("draft-sent")
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    await settledFor(a)
+    const box = screen.getByPlaceholderText(/ask/i)
     http.reply({ message_id: "m9" })
     await userEvent.type(box, "Sent text")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
@@ -1361,8 +1217,8 @@ describe("ChatPane draft stash", () => {
 
   it("clears the draft when the pane unmounts before the send lands", async () => {
     const { view, ui, a } = mount("draft-midflight")
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    await settledFor(a)
+    const box = screen.getByPlaceholderText(/ask/i)
     http.reply({ message_id: "m9" })
     await userEvent.type(box, "In flight")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
@@ -1379,8 +1235,8 @@ describe("ChatPane draft stash", () => {
 
   it("keeps the draft across a remount when the send is rejected", async () => {
     const { view, ui, a } = mount("draft-rejected")
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    await settledFor(a)
+    const box = screen.getByPlaceholderText(/ask/i)
     http.reply({ detail: "A turn is already running" }, 409)
     await userEvent.type(box, "Not sent")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
@@ -1397,8 +1253,8 @@ describe("ChatPane draft stash", () => {
 
   it("keeps the typed slash command in the draft when its send is rejected", async () => {
     const { view, ui, a } = mount("draft-rejected-skill")
-    const box = await screen.findByPlaceholderText(/ask/i)
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    await settledFor(a)
+    const box = screen.getByPlaceholderText(/ask/i)
     http.reply({ detail: "A turn is already running" }, 409)
     await userEvent.type(box, "/study plan it")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
@@ -1422,7 +1278,7 @@ describe("ChatPane composer focus", () => {
     view.rerender(
       <Wrapper>
         <AuthProvider>
-          <ChatPane sessionId="s1" projectId="p1" fill />
+          <Host fill />
         </AuthProvider>
       </Wrapper>,
     )
@@ -1520,478 +1376,5 @@ describe("ChatPane model selector", () => {
     await userEvent.click(await screen.findByRole("button", { name: "model-a" }))
     await screen.findByRole("option", { name: /model-b/ })
     expect(screen.queryByRole("link", { name: "Manage models…" })).not.toBeInTheDocument()
-  })
-})
-
-type Monitor = components["schemas"]["MonitorResponse"]
-
-const runMonitor = (over: Partial<Monitor> = {}): Monitor => ({
-  id: "mon-1",
-  kind: "run",
-  subject_id: "run-1",
-  name: "cfg.yaml",
-  state: "armed",
-  started_at: "2026-08-17T09:00:00Z",
-  run_status: "RUNNING",
-  ...over,
-})
-
-const cloneMonitor = (over: Partial<Monitor> = {}): Monitor => ({
-  id: "mon-2",
-  kind: "clone",
-  subject_id: "proj-1",
-  name: "Import network",
-  state: "armed",
-  started_at: "2026-08-17T09:00:00Z",
-  run_status: null,
-  ...over,
-})
-
-describe("ChatPane waiting on monitors", () => {
-  const withRunMonitor = {
-    sessions: [session({ monitors: [runMonitor()] })],
-    runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
-  }
-
-  const withRunAndTask = {
-    sessions: [session({ monitors: [runMonitor(), cloneMonitor()] })],
-    runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
-  }
-
-  it("renders no card without monitors", async () => {
-    setup({ sessions: [session({ monitors: [] })] })
-
-    await screen.findByPlaceholderText(/ask/i)
-    expect(screen.queryByText(/waiting on/i)).toBeNull()
-    expect(screen.queryByText("cfg.yaml")).toBeNull()
-  })
-
-  it("renders a single monitor as one header-less row", async () => {
-    setup(withRunMonitor)
-
-    await screen.findByText("cfg.yaml")
-    expect(screen.queryByRole("button", { name: /waiting on/i })).toBeNull()
-    expect(screen.queryByText(/waiting on/i)).toBeNull()
-  })
-
-  it("keeps the card visible while a turn streams", async () => {
-    ScriptedEventSource.script = [{ event: "text-delta", message_id: "m2", delta: "Looking" }]
-    setup({
-      messages: [userMessage("hi"), streamingMessage],
-      sessions: [session({ monitors: [runMonitor()], live_message_id: "m2" })],
-      runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
-    })
-
-    await screen.findByRole("button", { name: "Stop" })
-    expect(screen.getByText("cfg.yaml")).toBeInTheDocument()
-  })
-
-  it("counts monitors by kind in the header above one row each", async () => {
-    setup({
-      sessions: [
-        session({
-          monitors: [runMonitor(), runMonitor({ id: "mon-3", subject_id: "run-2", name: "cfg2.yaml" }), cloneMonitor()],
-        }),
-      ],
-      runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
-    })
-
-    expect(await screen.findByText("Waiting on 2 runs and 1 clone")).toBeInTheDocument()
-    expect(screen.getByText("cfg.yaml")).toBeInTheDocument()
-    expect(screen.getByText("cfg2.yaml")).toBeInTheDocument()
-    expect(screen.getByText("Import network")).toBeInTheDocument()
-  })
-
-  it("links a run row to its run tab and shows the runs view's badge", async () => {
-    setup(withRunMonitor)
-
-    const link = await screen.findByRole("link")
-    expect(link).toHaveAttribute("href", "/projects/p1/runs/run-1")
-    expect(screen.getByText("Running")).toBeInTheDocument()
-  })
-
-  it("renders a task row inert, with no link and no badge", async () => {
-    setup(withRunAndTask)
-
-    const task = await screen.findByText("Import network")
-    expect(task.closest("a")).toBeNull()
-    // Only the run row is a link; the task carries no status badge.
-    expect(screen.getAllByRole("link")).toHaveLength(1)
-  })
-
-  it("remembers the collapsed toggle across a remount, opening expanded on a fresh key", async () => {
-    const first = setup(withRunAndTask)
-    const header = await screen.findByRole("button", { name: /waiting on/i })
-    // No stored value on the first arm, so the card opens expanded.
-    expect(header).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByText("Import network")).toBeInTheDocument()
-
-    await userEvent.click(header)
-    expect(header).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByText("Import network")).toBeNull()
-
-    first.view.unmount()
-    setup(withRunAndTask)
-    const restored = await screen.findByRole("button", { name: /waiting on/i })
-    expect(restored).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByText("Import network")).toBeNull()
-  })
-
-  it("shows a fired run monitor's real status on the pending card", async () => {
-    setup({
-      sessions: [session({ monitors: [runMonitor({ state: "fired", settled_at: "2026-08-17T09:05:00Z" })] })],
-      runs: [{ ...RUN, id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" }],
-    })
-
-    expect(await screen.findByText("Completed")).toBeInTheDocument()
-  })
-
-  it("shows a fired clone monitor as done on the pending card", async () => {
-    setup({
-      sessions: [session({ monitors: [cloneMonitor({ state: "fired", settled_at: "2026-08-17T09:05:00Z" })] })],
-    })
-
-    expect(await screen.findByText("Done")).toBeInTheDocument()
-  })
-
-  it(
-    "polls the session detail until a resume turn's live_message_id appears, with no prior runs seen, then attaches",
-    async () => {
-      // The regression this guards: a run dispatched mid-turn used to be missed
-      // when its own run never showed up in the polled runs list at all. Now
-      // settling is discovered purely off this session's own detail, with the
-      // runs list left empty throughout.
-      setup({ sessions: [session({ monitors: [runMonitor()] })], runs: [] })
-      await screen.findByText("cfg.yaml")
-
-      http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-1" }), 200)
-
-      await waitFor(
-        () =>
-          expect(
-            ScriptedEventSource.instances.some((s) => s.url.includes("message=resume-1")),
-          ).toBe(true),
-        { timeout: 4000 },
-      )
-    },
-  )
-
-  it(
-    "arms live off a mid-turn snakemake dispatch, showing the card while still streaming without polling, then hands off to the resume turn once the turn ends",
-    async () => {
-      // A run dispatched mid-turn arms live off the tool-result's `touched` resources, with no poll since the turn's live_message_id already covers it.
-      setup({
-        sessions: [session({ live_message_id: "m-live" })],
-        runs: [],
-      })
-      await waitFor(() =>
-        expect(ScriptedEventSource.instances.some((s) => s.url.includes("message=m-live"))).toBe(true),
-      )
-      const live = ScriptedEventSource.instances.find((s) => s.url.includes("message=m-live"))!
-
-      const sessionGets = () =>
-        http.requests.filter((r) => r.method === "GET" && r.path === SESSION_PATH).length
-      const beforeDispatch = sessionGets()
-
-      // The dispatch arms the monitor server-side while the turn is still live.
-      http.route(SESSION_PATH, session({ monitors: [runMonitor()], live_message_id: "m-live" }), 200)
-      act(() => {
-        live.emit({ event: "part", message_id: "m-live", index: 0, part: toolCall("t1", "snakemake") })
-        live.emit({ event: "tool-result", message_id: "m-live", id: "t1", summary: "dispatched", touched: ["runs", "session"] })
-      })
-
-      // The `session` in `touched` is what refetches the session mid-turn, beyond the mount fetch.
-      await waitFor(() => expect(sessionGets()).toBeGreaterThan(beforeDispatch))
-      const afterDispatch = sessionGets()
-
-      // The card shows as soon as the refetch carries the armed monitor,
-      // mid-turn, and no poll of its own fires on top of that one-shot
-      // refetch while the turn is still live.
-      await screen.findByText("cfg.yaml")
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 300))
-      })
-      expect(sessionGets()).toBe(afterDispatch)
-
-      // The turn ends; the server has since cleared its own live_message_id.
-      http.route(SESSION_PATH, session({ monitors: [runMonitor()], live_message_id: null }), 200)
-      act(() => {
-        live.emit(settledFrame("m-live", "complete"))
-      })
-
-      // The card stays put, and the now-idle session starts polling again.
-      expect(screen.getByText("cfg.yaml")).toBeInTheDocument()
-
-      http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-2" }), 200)
-      await waitFor(
-        () =>
-          expect(
-            ScriptedEventSource.instances.some((s) => s.url.includes("message=resume-2")),
-          ).toBe(true),
-        { timeout: 4000 },
-      )
-    },
-  )
-
-  it(
-    "refetches messages when a pending monitor drops with no live id ever attaching, so a fast resume reply still surfaces",
-    async () => {
-      // The regression this guards: a resume turn that both starts and
-      // finishes inside one poll gap never shows a live_message_id at all -
-      // the monitor is just gone on the next poll. Without a refetch here the
-      // reply would stay hidden until a reload or a window-focus refetch.
-      setup({
-        sessions: [session({ monitors: [runMonitor()] })],
-        runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
-      })
-      await screen.findByText("cfg.yaml")
-
-      const before = messageGets()
-      http.route(SESSION_PATH, session({ monitors: [], live_message_id: null }), 200)
-      http.route(
-        MESSAGES_PATH,
-        [assistantMessage({ id: "resume-reply", parts: { version: 1, parts: [{ type: "text", text: "All set." }] } })],
-        200,
-      )
-
-      await waitFor(() => expect(messageGets()).toBeGreaterThan(before), { timeout: 4000 })
-      expect(await screen.findByText("All set.")).toBeInTheDocument()
-    },
-  )
-
-  it(
-    "suppresses the drop-detection refetch when the same poll also carries a live_message_id",
-    async () => {
-      // The turn's own stream already covers the messages handover once it
-      // ends (attaching through the freshly-arrived live_message_id), so the
-      // drop-detection safety net firing on top of that would just be a
-      // second, wasted messages GET.
-      setup({
-        sessions: [session({ monitors: [runMonitor()] })],
-        runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
-      })
-      await screen.findByText("cfg.yaml")
-
-      const before = messageGets()
-      http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-1" }), 200)
-
-      await waitFor(
-        () =>
-          expect(
-            ScriptedEventSource.instances.some((s) => s.url.includes("message=resume-1")),
-          ).toBe(true),
-        { timeout: 4000 },
-      )
-      expect(messageGets()).toBe(before)
-    },
-  )
-
-  it(
-    "does not refetch messages again on a later poll once a dropped monitor id has already been consumed",
-    async () => {
-      vi.useFakeTimers()
-      setup({
-        sessions: [session({ monitors: [runMonitor(), cloneMonitor()] })],
-        runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
-      })
-      // Let the mount fetch (and its effects) settle before counting requests.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(0)
-      })
-      const before = messageGets()
-
-      // The run monitor drops; the task monitor stays armed, so the session
-      // keeps polling afterward instead of going idle.
-      http.route(SESSION_PATH, session({ monitors: [cloneMonitor()] }), 200)
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2200)
-      })
-      expect(messageGets()).toBeGreaterThan(before)
-      const afterFirstDrop = messageGets()
-
-      // The next several polls see the same, unchanged monitor set - no new
-      // drop, so prevMonitorIdsRef must keep the safety net from firing again.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(6000)
-      })
-      expect(messageGets()).toBe(afterFirstDrop)
-
-      vi.useRealTimers()
-    },
-  )
-
-  it("picks up a task monitor's settle through the same session poll", async () => {
-    setup({ sessions: [session({ monitors: [cloneMonitor()] })] })
-    await screen.findByText("Import network")
-
-    http.route(SESSION_PATH, session({ monitors: [], live_message_id: "resume-2" }), 200)
-
-    await waitFor(
-      () =>
-        expect(ScriptedEventSource.instances.some((s) => s.url.includes("message=resume-2"))).toBe(
-          true,
-        ),
-      { timeout: 4000 },
-    )
-  })
-
-  it("polls nothing when a session carries no monitors and nothing is streaming", async () => {
-    setup({ sessions: [session({ monitors: [] })] })
-    await screen.findByPlaceholderText(/ask/i)
-
-    const before = http.requests.filter((r) => r.path === SESSION_PATH).length
-    await new Promise((resolve) => setTimeout(resolve, 2500))
-    expect(http.requests.filter((r) => r.path === SESSION_PATH).length).toBe(before)
-  })
-
-  it("attaches on load through the session's live_message_id alone, with no message scan", async () => {
-    // No streaming message in the fixture at all - if this attached, it can
-    // only be reading the session's own field.
-    setup({ sessions: [session({ live_message_id: "m2" })], messages: [] })
-
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-    expect(ScriptedEventSource.instances[0].url).toContain("message=m2")
-  })
-
-  it("backs the session poll off from 2s to 10s once a pending monitor has sat over a minute", async () => {
-    vi.useFakeTimers()
-    const pending = runMonitor({ state: "fired", settled_at: "2020-01-01T00:00:00Z" })
-    setup({
-      sessions: [session({ monitors: [pending] })],
-      runs: [{ ...RUN, id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" }],
-    })
-    // Let the mount fetch (and its effects) settle before counting requests.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-    const before = http.requests.filter((r) => r.path === SESSION_PATH).length
-
-    // Nothing yet at the point a 2s cadence would have already polled again.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000)
-    })
-    expect(http.requests.filter((r) => r.path === SESSION_PATH).length).toBe(before)
-
-    // Exactly one more poll once the 10s mark is crossed.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(6000)
-    })
-    expect(http.requests.filter((r) => r.path === SESSION_PATH).length).toBe(before + 1)
-
-    vi.useRealTimers()
-  })
-})
-
-/**
- * The `title` event lands after `done` on a first exchange, carrying the
- * generated session title and (when written) project name. The stream folds
- * both straight into the caches, so the session list and the project rows
- * update without a refetch.
- */
-describe("ChatPane live titles", () => {
-  const PROJECT_ROW = {
-    id: "p1",
-    name: "Untitled project 1",
-    effective_role: "owner" as const,
-    instance_visible: false,
-    via_admin: false,
-    path_missing: false,
-    name_is_default: true,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  }
-
-  const seedProjectCaches = (client: QueryClient) => {
-    // The harness client garbage-collects unobserved entries at once
-    // (gcTime 0), and these seeds have no component reading them, so pin them.
-    client.setQueryDefaults(keys.projectRoot(), { gcTime: Infinity })
-    client.setQueryDefaults(keys.projects(), { gcTime: Infinity })
-    client.setQueryData(keys.project("p1"), PROJECT_ROW)
-    client.setQueryData(keys.projectsList({ limit: 100 }), {
-      data: [PROJECT_ROW],
-      meta: { count: 1, limit: 100, offset: 0, total: 1 },
-    })
-    // Lives under the same ["projects"] prefix with a row-less shape, so it
-    // pins the title write's shape guard.
-    client.setQueryData(keys.workflowStatus("p1"), WORKFLOW_STATUS)
-  }
-
-  const WORKFLOW_STATUS = {
-    status: "ready",
-    error: null,
-    workflow_url: "https://github.com/PyPSA/pypsa-eur",
-    workflow_sha: null,
-    branch: null,
-  }
-
-  it("applies the session title and project name from a title event with no refetch", async () => {
-    const { client } = setup({ messages: [streamingMessage] })
-    seedProjectCaches(client)
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-    // The session detail must have landed, or the later refetch would race the
-    // direct cache write this test is about.
-    await waitFor(() =>
-      expect(client.getQueryData(keys.agentSession("s1"))).toBeTruthy(),
-    )
-    const projectGets = () => http.requests.filter((r) => r.path.startsWith("/api/v1/projects")).length
-    const before = projectGets()
-
-    act(() => {
-      const source = ScriptedEventSource.instances[0]
-      source.emit({ event: "text-delta", message_id: "m2", delta: "Hello" })
-      source.emit({ event: "session", name: "Nordic grid study", model: null })
-      source.emit({ event: "project", project_id: "p1", name: "Nordic Grid 2040" })
-      source.emit(settledFrame("m2", "complete"))
-    })
-
-    // The caches are written directly on the event, before any refetch could
-    // answer. (`done` separately invalidates the session, whose refetch returns
-    // the server-persisted title in production.)
-    const current = client.getQueryData<AgentSession>(keys.agentSession("s1"))
-    expect(current?.name).toBe("Nordic grid study")
-    const project = client.getQueryData<typeof PROJECT_ROW>(keys.project("p1"))
-    expect(project?.name).toBe("Nordic Grid 2040")
-    expect(project?.name_is_default).toBe(false)
-    const list = client.getQueryData<{ data: (typeof PROJECT_ROW)[] }>(keys.projectsList({ limit: 100 }))
-    expect(list?.data[0]?.name).toBe("Nordic Grid 2040")
-    // The row-less entry under the same prefix passes through untouched.
-    expect(client.getQueryData(keys.workflowStatus("p1"))).toEqual(WORKFLOW_STATUS)
-    // No project request went out for the update.
-    expect(projectGets()).toBe(before)
-    expect(ScriptedEventSource.instances[0].closed).toBe(true)
-  })
-
-  it("ends complete and surfaces no error when done closes the stream with no title", async () => {
-    ScriptedEventSource.script = [{ event: "text-delta", message_id: "m2", delta: "Hi" }, settledFrame("m2", "complete")]
-    setup({ messages: [streamingMessage] })
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    })
-    expect(ScriptedEventSource.instances).toHaveLength(1)
-    expect(ScriptedEventSource.instances[0].closed).toBe(true)
-    expect(screen.queryByText(/connection to the assistant was lost/i)).toBeNull()
-  })
-
-  it("touches no project cache when the title event carries a null project name", async () => {
-    const { client } = setup({ messages: [streamingMessage] })
-    seedProjectCaches(client)
-    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-    await waitFor(() =>
-      expect(client.getQueryData(keys.agentSession("s1"))).toBeTruthy(),
-    )
-
-    act(() => {
-      const source = ScriptedEventSource.instances[0]
-      source.emit({ event: "session", name: "Nordic grid study", model: null })
-      source.emit(settledFrame("m2", "complete"))
-    })
-
-    const current = client.getQueryData<AgentSession>(keys.agentSession("s1"))
-    expect(current?.name).toBe("Nordic grid study")
-    const project = client.getQueryData<typeof PROJECT_ROW>(keys.project("p1"))
-    expect(project?.name).toBe("Untitled project 1")
-    expect(project?.name_is_default).toBe(true)
   })
 })

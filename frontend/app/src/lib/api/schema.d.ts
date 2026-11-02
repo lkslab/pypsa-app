@@ -460,26 +460,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/sessions/{session_id}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Stream Events
-         * @description SSE for one message: its frames from the log start, to its settled one.
-         */
-        get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/sessions/{session_id}/messages": {
         parameters: {
             query?: never;
@@ -487,14 +467,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List Messages
-         * @description The session's messages, each carrying the caller's own rating if any.
-         *
-         *     In local mode ``ratings_for_session`` returns an empty dict (no
-         *     ``Feedback`` row can exist there), so no mode branch is needed.
-         */
-        get: operations["list_messages_api_v1_agent_sessions__session_id__messages_get"];
+        get?: never;
         put?: never;
         /**
          * Post Message
@@ -1887,6 +1860,8 @@ export interface components {
             parts: components["schemas"]["AgentMessageParts"];
             /** Parts Seq */
             parts_seq: string;
+            /** Prompt Id */
+            prompt_id?: string | null;
             /** Rating */
             rating?: (1 | -1) | null;
             /**
@@ -2055,8 +2030,6 @@ export interface components {
             id: string;
             /** Invoked Skills */
             invoked_skills?: "study"[];
-            /** Live Message Id */
-            live_message_id?: string | null;
             /** Messages */
             messages?: components["schemas"]["AgentMessageResponse"][];
             /** Model */
@@ -5518,70 +5491,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentCancelResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stream_events_api_v1_agent_sessions__session_id__events_get: {
-        parameters: {
-            query: {
-                message: string;
-            };
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": components["schemas"]["WireFrame"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_messages_api_v1_agent_sessions__session_id__messages_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentMessageResponse"][];
                 };
             };
             /** @description Validation Error */

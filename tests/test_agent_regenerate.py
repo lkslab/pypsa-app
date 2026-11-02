@@ -94,9 +94,9 @@ def _activate(client: TestClient, session_id: str, message_id: uuid.UUID, index:
 
 
 def _listed(client: TestClient, session_id: str) -> list[dict]:
-    r = client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    r = client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
     assert r.status_code == 200
-    return r.json()
+    return list(r.json()["messages"])
 
 
 def _text(message: dict) -> str:

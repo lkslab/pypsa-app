@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
@@ -42,7 +42,6 @@ from pypsa_app.backend.workdir.paths import create_session_dir
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
 
     from sqlalchemy.orm import Session
 
@@ -131,25 +130,6 @@ def list_sessions_page(
     )
 
 
-def live_message_ids(
-    db: Session, session_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, uuid.UUID]:
-    """Each of ``session_ids`` currently open (queued or streaming) assistant
-    message id, for the session response's ``live_message_id``.
-
-    At most one row per session is open, so the mapping is unambiguous.
-    """
-    if not session_ids:
-        return {}
-    rows = db.execute(
-        select(AgentMessage.session_id, AgentMessage.id).where(
-            AgentMessage.session_id.in_(session_ids),
-            AgentMessage.status.in_(OPEN_STATUSES),
-        )
-    ).all()
-    return dict(cast("Sequence[tuple[uuid.UUID, uuid.UUID]]", rows))
-
-
 def _session_with_members(db: Session, session_id: uuid.UUID) -> AgentSession | None:
     """A session with its project's membership rows, so the ladder never lazy-loads."""
     return db.scalars(
@@ -190,17 +170,6 @@ def list_own_sessions(
         {"project": FieldSpec(AgentSession.project_id, project_coercer)},
     )
     return list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
-
-
-def get_session_message(
-    db: Session, session: AgentSession, message_id: uuid.UUID
-) -> AgentMessage:
-    """One of the session's assistant messages, 404 for anything else."""
-    row = db.get(AgentMessage, message_id)
-    if row is None or row.session_id != session.id or row.role != "assistant":
-        msg = "Message not found"
-        raise NotFoundError(msg)
-    return row
 
 
 def bound_report_id(db: Session, project: Project, report_id: uuid.UUID) -> uuid.UUID:

@@ -239,6 +239,8 @@ class AgentSessionListResponse(BaseModel):
 class AgentMessageResponse(BaseModel):
     id: UUID
     role: MessageRole
+    # On a reply, the prompt row it answers, shared by regenerated versions.
+    prompt_id: UUID | None = None
     parts: AgentMessageParts
     status: MessageStatus
     # Set at settle on a reply that failed, null on every other row.
@@ -279,7 +281,6 @@ class AgentSessionView(SessionFields):
     monitors: list[MonitorResponse] = Field(default_factory=list)
     # The active rows, the open one included.
     messages: list[AgentMessageResponse] = Field(default_factory=list)
-    live_message_id: UUID | None = None
     # The session log's head when the view was read: the stream starts after it.
     seq: str
 

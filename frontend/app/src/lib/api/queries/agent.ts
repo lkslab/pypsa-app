@@ -1,7 +1,16 @@
 /**
  * The assistant's sessions and messages.
  */
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import {
+  CancelledError,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryFunctionContext,
+  type UseQueryResult,
+} from "@tanstack/react-query"
+import { useEffect, useRef } from "react"
 import { toast } from "sonner"
 import { queryClient } from "../query-client"
 import {
@@ -14,30 +23,11 @@ import {
   type SkillName,
   type ProjectListResponse,
   type ProjectResponse,
+  type WireFrame,
 } from "../client"
+import { apply, effectKeys, merge } from "../session-view"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
-
-// How old a pending monitor's (fired/expired, undelivered) `settled_at` must
-// be before the poll backs off from 2s to 10s - the tick loop resumes most
-// turns well inside a minute, so a fresher poll matters most early.
-const PENDING_BACKOFF_MS = 60_000
-
-/**
- * How often to re-read one session's own detail while nothing is streaming:
- * every 2s with an armed or freshly-pending monitor and no live turn, 10s once
- * any pending monitor has sat undelivered for over a minute, and no polling
- * at all once a live turn is attached or the monitor list is empty - an idle
- * chat makes no requests of its own.
- */
-function sessionRefetchInterval(session: AgentSessionView | undefined): number | false {
-  const monitors = session?.monitors ?? []
-  if (!session || session.live_message_id || monitors.length === 0) return false
-  const anyStale = monitors.some(
-    (m) => m.settled_at != null && Date.now() - Date.parse(m.settled_at) > PENDING_BACKOFF_MS,
-  )
-  return anyStale ? 10_000 : 2000
-}
 
 /** The session list, optionally narrowed by a filter AST (the project facet). */
 export function useAgentSessions(filterQ?: string, enabled = true) {
@@ -50,40 +40,189 @@ export function useAgentSessions(filterQ?: string, enabled = true) {
   })
 }
 
-/**
- * One session's own detail: monitors, the live turn's message id, and the
- * child-transcript view's source. Polls itself while a monitor is armed or
- * pending and no turn is streaming - see `sessionRefetchInterval` - so a run,
- * task or subagent settling surfaces without any caller of its own driving a
- * poll loop.
- */
-export function useAgentSession(sessionId: string | undefined) {
-  return useQuery({
+/** How long stream frames coalesce before one cache write, so a streaming reply does not re-render per delta. */
+export const FLUSH_MS = 100
+/** How long a fatally closed stream waits before a fresh EventSource. */
+export const REOPEN_MS = 5000
+
+const FRAME_NAMES = [
+  "message",
+  "text-delta",
+  "part",
+  "tool-result",
+  "session",
+  "project",
+  "monitors",
+] as const satisfies readonly WireFrame["event"][]
+
+/** A frame with the log id the wire stamped it with (`MessageEvent.lastEventId`). */
+interface StampedFrame {
+  id: string
+  frame: WireFrame
+}
+
+/** The view query's options, which the open's fetch must reuse or `fetchQuery` drops `merge`. */
+function sessionViewQuery(sessionId: string | undefined) {
+  return {
     queryKey: keys.agentSession(sessionId),
-    queryFn: async () =>
+    queryFn: async ({ signal }: QueryFunctionContext) =>
       unwrap(
         await api.GET("/api/v1/agent/sessions/{session_id}", {
           params: { path: { session_id: sessionId! } },
+          signal,
         }),
       ),
-    enabled: !!sessionId,
-    staleTime: 5000,
-    refetchInterval: (query) => sessionRefetchInterval(query.state.data),
-  })
+    // TanStack types the sharing callback over `unknown`; this query only ever holds a view.
+    structuralSharing: (old: unknown, fresh: unknown) =>
+      merge(old as AgentSessionView | undefined, fresh as AgentSessionView),
+  }
 }
 
-export function useAgentMessages(sessionId: string | undefined) {
-  return useQuery({
-    queryKey: keys.agentMessages(sessionId),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/agent/sessions/{session_id}/messages", {
-          params: { path: { session_id: sessionId! } },
-        }),
-      ),
-    enabled: !!sessionId,
-    staleTime: 5000,
-  })
+/**
+ * One session's view, kept current by its stream. Each open buffers frames, fetches a snapshot
+ * taken after the log head, then applies the buffer over it. Outside an open, frames coalesce
+ * into one write per `FLUSH_MS`.
+ */
+export function useSessionView(
+  sessionId: string | undefined,
+  projectId?: string,
+): UseQueryResult<AgentSessionView> {
+  const qc = useQueryClient()
+  // Read inside the stream effect without reopening the stream when the caller's project changes.
+  const projectIdRef = useRef(projectId)
+  projectIdRef.current = projectId
+
+  const query = useQuery({ ...sessionViewQuery(sessionId), enabled: !!sessionId })
+
+  useEffect(() => {
+    if (!sessionId) return
+    const options = sessionViewQuery(sessionId)
+    const { queryKey } = options
+    let disposed = false
+    let source: EventSource | null = null
+    // Frames held back while an open's snapshot is in flight, and the batch one flush writes.
+    let buffer: StampedFrame[] = []
+    let batch: StampedFrame[] = []
+    let flushTimer: ReturnType<typeof setTimeout> | null = null
+    let reopenTimer: ReturnType<typeof setTimeout> | null = null
+    // Opens seen and the latest one whose snapshot landed; frames buffer while they differ.
+    let opened = 0
+    let synced = 0
+    // Not cleared on reopen: a reconnect may redeliver a tool result this client already handled.
+    const firedToolIds = new Set<string>()
+
+    const deliver = (frames: StampedFrame[]) => {
+      if (frames.length === 0) return
+      qc.setQueryData<AgentSessionView>(queryKey, (view) =>
+        view && frames.reduce((acc, { id, frame }) => apply(acc, frame, id), view),
+      )
+      for (const { frame } of frames) {
+        switch (frame.event) {
+          case "tool-result":
+            if (firedToolIds.has(frame.id)) break
+            firedToolIds.add(frame.id)
+            for (const key of effectKeys(frame.touched, {
+              sessionId,
+              projectId: projectIdRef.current,
+              boundReportId: qc.getQueryData<AgentSessionView>(queryKey)?.report_id,
+            }))
+              void qc.invalidateQueries({ queryKey: key })
+            break
+          case "session":
+            applySessionTitle(qc, sessionId, frame.name)
+            break
+          case "project":
+            applyProjectName(qc, frame.project_id, frame.name)
+            break
+        }
+      }
+    }
+
+    const flush = () => {
+      if (flushTimer) clearTimeout(flushTimer)
+      flushTimer = null
+      const frames = batch
+      batch = []
+      deliver(frames)
+    }
+
+    const receive = (stamped: StampedFrame) => {
+      if (synced < opened) {
+        buffer.push(stamped)
+        return
+      }
+      batch.push(stamped)
+      flushTimer ??= setTimeout(flush, FLUSH_MS)
+    }
+
+    // The open's snapshot; a cancelled fetch is retried and dedupes onto its replacement.
+    const snapshot = (generation: number): Promise<unknown> =>
+      qc.fetchQuery(options).catch((error: unknown) => {
+        if (!(error instanceof CancelledError) || disposed || generation !== opened) throw error
+        return snapshot(generation)
+      })
+
+    const onOpen = (es: EventSource) => {
+      // Frames from before a reconnect do not wait on its snapshot.
+      flush()
+      const generation = ++opened
+      void qc
+        .cancelQueries({ queryKey, exact: true })
+        .then(() => snapshot(generation))
+        .then(
+          () => {
+            // A later open supersedes this one and applies the buffer after its own snapshot.
+            if (disposed || generation !== opened) return
+            synced = generation
+            const frames = buffer
+            buffer = []
+            deliver(frames)
+          },
+          () => {
+            // Without a snapshot the buffer must not apply, or the view jumps past a gap the stream never replays.
+            if (disposed || generation !== opened || source !== es) return
+            es.close()
+            reopenTimer ??= setTimeout(open, REOPEN_MS)
+          },
+        )
+    }
+
+    const open = () => {
+      reopenTimer = null
+      const es = new EventSource(`/api/v1/agent/sessions/${sessionId}/stream`, { withCredentials: true })
+      source = es
+      es.onopen = () => onOpen(es)
+      // A drop the browser retries itself needs nothing; a closed source gets a fresh one.
+      es.onerror = () => {
+        if (es.readyState !== EventSource.CLOSED || disposed) return
+        reopenTimer = setTimeout(open, REOPEN_MS)
+      }
+      for (const name of FRAME_NAMES) {
+        es.addEventListener(name, (e: MessageEvent<string>) => {
+          let frame: WireFrame
+          try {
+            frame = JSON.parse(e.data) as WireFrame
+          } catch (error) {
+            console.error(`Dropped a malformed ${name} frame from the session stream.`, error)
+            return
+          }
+          receive({ id: e.lastEventId, frame })
+        })
+      }
+    }
+    open()
+
+    return () => {
+      disposed = true
+      source?.close()
+      if (flushTimer) clearTimeout(flushTimer)
+      if (reopenTimer) clearTimeout(reopenTimer)
+      buffer = []
+      batch = []
+    }
+  }, [sessionId, qc])
+
+  return query
 }
 
 export interface CreateAgentSessionOptions {
@@ -178,7 +317,7 @@ export function useDeleteAgentSession() {
       ),
     onSuccess: (_data, id) => {
       toast.success("Chat deleted")
-      qc.removeQueries({ queryKey: keys.agentMessages(id) })
+      qc.removeQueries({ queryKey: keys.agentSession(id) })
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
       qc.invalidateQueries({ queryKey: keys.projectRoot() })
     },
@@ -192,8 +331,9 @@ export interface OutgoingMessage {
   skill: SkillName | null
 }
 
+// The turn mutations below invalidate nothing, since the session stream announces each change.
+
 export function useSendAgentMessage(sessionId: string) {
-  const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ content, skill }: OutgoingMessage) =>
       unwrap(
@@ -202,17 +342,11 @@ export function useSendAgentMessage(sessionId: string) {
           body: { content, skill },
         }),
       ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
-      // The send may have loaded the skill into the session.
-      qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
-    },
     onError: showApiError,
   })
 }
 
 export function useRegenerateMessage(sessionId: string) {
-  const qc = useQueryClient()
   return useMutation({
     mutationFn: async (messageId: string) =>
       unwrap(
@@ -220,15 +354,11 @@ export function useRegenerateMessage(sessionId: string) {
           params: { path: { session_id: sessionId, message_id: messageId } },
         }),
       ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
-    },
     onError: showApiError,
   })
 }
 
 export function useSetActiveVersion(sessionId: string) {
-  const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ messageId, index }: { messageId: string; index: number }) =>
       unwrapVoid(
@@ -237,16 +367,11 @@ export function useSetActiveVersion(sessionId: string) {
           body: { index },
         }),
       ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
-      qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
-    },
     onError: showApiError,
   })
 }
 
 export function useCancelAgentSession(sessionId: string) {
-  const qc = useQueryClient()
   return useMutation({
     mutationFn: async () =>
       unwrap(
@@ -254,27 +379,18 @@ export function useCancelAgentSession(sessionId: string) {
           params: { path: { session_id: sessionId } },
         }),
       ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
-    },
     onError: showApiError,
   })
 }
 
 /**
- * Fold the turn stream's `session` frame into the caches directly. The event carries the
- * applied name, so the session lists and detail update without a refetch.
+ * Fold the stream's `session` frame into the session lists without a refetch.
  */
 export function applySessionTitle(qc: QueryClient, sessionId: string, sessionTitle: string): void {
   if (!sessionTitle) return
-  // One prefix covers the filtered lists and the nested per-session detail.
-  qc.setQueriesData<AgentSessionSummary[] | AgentSessionView>({ queryKey: keys.agentSessions() }, (old) => {
-    if (!old) return old
-    if (Array.isArray(old)) {
-      return old.map((s) => (s.id === sessionId ? { ...s, name: sessionTitle } : s))
-    }
-    return old.id === sessionId ? { ...old, name: sessionTitle } : old
-  })
+  qc.setQueriesData<AgentSessionSummary[]>({ queryKey: keys.agentSessions() }, (old) =>
+    old?.map((s) => (s.id === sessionId ? { ...s, name: sessionTitle } : s)),
+  )
 }
 
 /**

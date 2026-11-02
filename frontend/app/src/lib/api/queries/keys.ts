@@ -112,10 +112,9 @@ export const keys = {
 
   agentSessions: () => ["agent-sessions"],
   agentSessionsList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],
-  // Nested under the list prefix so every existing invalidateQueries(agentSessions())
-  // site also covers a single session's own detail fetch.
-  agentSession: (id: string | undefined) => ["agent-sessions", "detail", id],
-  agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
+  // Off the list prefix: the session's stream keeps the view current, so a list
+  // invalidation never refetches it.
+  agentSession: (id: string | undefined) => ["agent-session", id],
 
   agentLLMSettings: () => ["settings", "agent-llm"],
   agentModels: () => ["settings", "agent-models"],

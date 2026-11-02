@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus
 from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent.session_log import ZERO_ID, SessionLog
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.streaming_asgi import StreamingASGITransport
@@ -81,16 +82,23 @@ def parse_frames(text: str) -> list[Frame]:
     return frames
 
 
-async def read_message_events(
-    client: httpx.AsyncClient, session_id: uuid.UUID, message_id: uuid.UUID
-) -> list[Frame]:
-    """The message's frames on the filter route, read until the server ends it."""
-    response = await client.get(
-        f"{AGENT_PREFIX}/sessions/{session_id}/events",
-        params={"message": str(message_id)},
-    )
-    assert response.status_code == 200
-    return parse_frames(response.text)
+def subject_of(data: dict[str, Any]) -> str | None:
+    """The message id a frame is about: a delta's ``message_id`` or a row's ``id``."""
+    return data.get("message_id", data.get("message", {}).get("id"))
+
+
+def about_message(frames: list[Frame], message_id: uuid.UUID) -> list[Frame]:
+    """The frames whose subject is ``message_id``: its deltas, parts and row."""
+    subject = str(message_id)
+    return [
+        (seq, event, data) for seq, event, data in frames if subject_of(data) == subject
+    ]
+
+
+async def read_log_frames(log: SessionLog, session_id: uuid.UUID) -> list[Frame]:
+    """Every frame the session's in-process log holds, oldest first."""
+    entries = await log.read_after(session_id, ZERO_ID)
+    return [(e.id, e.event, json.loads(e.data)) for e in entries]
 
 
 async def post_message(

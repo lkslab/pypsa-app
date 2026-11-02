@@ -41,9 +41,9 @@ import { useNewChatIntent } from "./new-chat"
 import { RunStatusDot } from "@/components/run-status"
 import {
   projectFilterQ,
-  useAgentSession,
   useAgentSessions,
   useProject,
+  useSessionView,
   useUpdateAgentSession,
   type OutgoingMessage,
 } from "@/lib/api/queries"
@@ -91,16 +91,10 @@ export default function ProjectAssistantPanel({
   const opened = openedId ? sessions?.find((s) => s.id === openedId) : undefined
   const active = opened || (startingNew ? undefined : sessions?.[0])
   const renameSession = useUpdateAgentSession(active?.id ?? "")
-  // The active session's own detail - the same query ChatPane polls below, so
-  // this costs no extra request - rather than the list item: only the detail
-  // poll picks up a monitor arming or settling mid-turn and a title the
-  // assistant assigns after the first message, and the list itself is no
-  // longer invalidated on either. The list stays the history popover's own
-  // source, and the picked session's id/name fall back to the list item while
-  // the detail hasn't loaded yet.
-  const { data: activeSession } = useAgentSession(active?.id)
-  const activeName = activeSession?.name ?? active?.name
-  const activeMonitors = activeSession?.monitors ?? []
+  // The stream-patched view carries the title and monitors without a refetch, so the name falls back to the list item only until it loads.
+  const { data: view } = useSessionView(active?.id, projectId)
+  const activeName = view?.name ?? active?.name
+  const activeMonitors = view?.monitors ?? []
   const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")
   const activeRunStatus = activeRunMonitor?.run_status
   const hasCloneMonitor = activeMonitors.some((m) => m.kind === "clone")
@@ -199,12 +193,12 @@ export default function ProjectAssistantPanel({
           {active && renaming ? (
             <RenameInput
               key={active.id}
-              initial={activeSession?.name ?? active.name}
+              initial={view?.name ?? active.name}
               label="Session name"
               onDone={(value) => {
                 setRenaming(false)
                 const name = value?.trim()
-                if (name && name !== (activeSession?.name ?? active.name)) renameSession.mutate({ name })
+                if (name && name !== (view?.name ?? active.name)) renameSession.mutate({ name })
               }}
             />
           ) : (
@@ -248,7 +242,7 @@ export default function ProjectAssistantPanel({
                   showDialog({
                     kind: "deleteSession",
                     id: active.id,
-                    label: activeSession?.name ?? active.name,
+                    label: view?.name ?? active.name,
                   })
                 }
               >
@@ -263,7 +257,7 @@ export default function ProjectAssistantPanel({
         <ChatPane
           key={active.id}
           sessionId={active.id}
-          projectId={projectId}
+          view={view}
           fill={fill}
           initialMessage={pendingMessage ?? undefined}
           onInitialSent={() => setPendingMessage(null)}
