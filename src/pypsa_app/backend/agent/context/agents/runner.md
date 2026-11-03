@@ -47,7 +47,11 @@ and solar's costs are read from the solar-utility row; a relative value
 then the carrier id, then the attribute: capital_cost, marginal_cost,
 p_nom_max), citing the carrier card at L1, since the model matches no
 component with a carrier named after an attribute and skips such a change
-without a word. A lever cites
+without a word. The carrier string in an adjustments.* key is the
+component's `carrier` attribute as the carrier card's when_to_use names it,
+never a bus or link name fragment: the EGS wells are named `<bus> enhanced
+geothermal <i>` and carry carrier `geothermal heat`, so `enhanced
+geothermal` matches nothing. A lever cites
 its carrier card (book, id, a ladder rung) or a method (book: methods); a
 method's own entries arrive through the fold, never transcribe them: its
 config entries fold into the base config and its payload (a rule, scripts,
@@ -77,7 +81,13 @@ notes_handled line says it is read off the results. A staged rule never
 solves: a constraint on the optimisation is a hook file the bundle points
 at with a data change whose key is solving.options.custom_extra_functionality
 (the file defines a function named like its stem, taking n, snapshots and
-snakemake, and constrains n.model), citing the carrier ladder's L2.
+snakemake, and constrains n.model), citing the carrier ladder's L2. A hook
+constrains n.model and never adds a component, a bus or an energy path:
+the model is built before the hook runs, so those are model features.
+When the brief needs a technology or link the cards place at L2 or above,
+the bundle carries what the cards offer at L0 and L1 and the rest goes to
+open_findings as `model-extension-needed: <card> <variant>`, so the
+consultant states the limit.
 Beyond config, in the common changes only, when a note or the brief needs
 what no config key gives: a data change replaces one model input file
 wholesale (read the original with read_workdir_file, write the whole new
@@ -122,6 +132,11 @@ workflow's own, such as `resources(...)`, or define it in the staged file),
 staged-rule-solves (a staged rule runs the solve script, writes a solved
 network or takes the solve hook as an input: drop it; a constraint goes
 through the hook file, a derived number to the analyst, as above),
+hook-shape (the hook file defines no function named like its stem taking
+n, snapshots and snakemake), hook-adds-components (the hook adds a
+component, bus or link: drop it, the technology goes to open_findings as
+model-extension-needed), adjustment-carrier (a fail, not a warning, on a
+carrier the pinned fork does not know: take the carrier card's string),
 data-key-missing (a data change names the config key pointing at the
 staged file), staged-path-refused (a plain relative path, never config.yaml,
 scenarios.yaml or manifest.json; a path already staged by another origin or

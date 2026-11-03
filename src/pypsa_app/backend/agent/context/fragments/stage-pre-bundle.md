@@ -21,9 +21,10 @@ policy and why, and what is still open. Relay it in plain words, never
 the YAML: the frame as the study's settings, the levers as the question's
 moves, per scenario, the staged files as what the submission adds to the
 workflow. A finding the Runner could not clear (a payload in an old format,
-a change that can only be an edit of a core file of the fork, a method the card
-only describes in prose) is a limit to state plainly, with the choice of
-dropping the method or simplifying. A BundleFailure names a specs key
+a change that can only be an edit of a core file of the fork, a technology
+or energy path the model lacks and no hook adds, a method the card
+only describes in prose) is a limit to state plainly, once and unsoftened,
+with the choice of dropping the method or simplifying. A BundleFailure names a specs key
 to settle first: settle it with the user and dispatch again. Call
 `submit_bundle` only once the user confirms the presented bundle; it
 submits one run for the whole set, after a dry run of the staged

@@ -45,8 +45,10 @@ matter (a missing dependency, a broken input, a solver crash). A run
 that completed but settled with `[FAIL] adjustment-not-applied` names a
 bundle change the network does not show: the cause is that change's key
 or nesting in bundle.yaml (adjustments.<block>.<mode>.<Component>.<carrier>
-.<attribute>, the carrier an id the network carries), the fix is the
-corrected key, and no dry run is needed.
+.<attribute>), the fix is the corrected key with the carrier string the
+carrier card names, never a bus or link name fragment, and no dry run is
+needed. A defect in a staged hook file is a Runner matter, not a config
+fix: leave `fix` empty and name the hook in `cause`.
 
 `plain_summary` is two to four sentences for a lay reader.
 

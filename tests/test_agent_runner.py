@@ -673,6 +673,13 @@ def test_the_runner_is_registered_for_the_context_tab() -> None:
     assert "never becomes a rule, a script or an extra_target" in RUNNER_INSTRUCTIONS
     assert "A staged rule never\nsolves" in RUNNER_INSTRUCTIONS
     assert "staged-rule-solves" in RUNNER_INSTRUCTIONS
+    # A hook constrains n.model; a technology the cards place above L1 is an
+    # open finding, and the adjustment carrier is the component attribute.
+    assert "never adds a component, a bus or an energy path" in RUNNER_INSTRUCTIONS
+    assert "model-extension-needed: <card> <variant>" in RUNNER_INSTRUCTIONS
+    assert "never a bus or link name fragment" in RUNNER_INSTRUCTIONS
+    for code in ("hook-shape", "hook-adds-components", "adjustment-carrier"):
+        assert code in RUNNER_INSTRUCTIONS
 
 
 def test_bundle_brief_carries_staged_files_as_path_and_origin() -> None:

@@ -183,6 +183,7 @@ def test_the_consultant_answers_with_cases_and_the_model_it_has() -> None:
     assert "writes nothing" in STUDY_STAGES["post-oracle"]
     assert "never as a repair" in STUDY_STAGES["post-oracle"]
     assert "dry run of the staged" in STUDY_STAGES["pre-bundle"]
+    assert "no hook adds" in STUDY_STAGES["pre-bundle"]
 
 
 async def test_the_chat_block_names_no_tool_and_runs_nothing() -> None:
