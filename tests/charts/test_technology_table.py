@@ -59,6 +59,22 @@ def test_network_carriers_find_their_rows() -> None:
         assert table.row_of(carrier) is None, carrier
 
 
+def test_geothermal_industry_heat_has_no_row() -> None:
+    # the fork prices the link into an industrial heat band off the region's
+    # geothermal supply curve: no technology-data row, so the chart skips it
+    # rather than matching it to a steam boiler or heat pump
+    table = technology_table()
+    assert table.row_of("geothermal industry heat") is None
+    assert table.found(["geothermal industry heat"]) == {}
+    # the rule is explicit, so a later rule never catches the carrier
+    [rule] = [r for p, r in table.rules if p.match("geothermal industry heat")]
+    assert rule not in table.rows
+    # the band's own technologies still find their rows beside it
+    assert table.found(["geothermal industry heat", "heat100-200 industry gas"]) == {
+        "industry_steam": ["gas boiler steam"]
+    }
+
+
 def test_every_family_names_a_reference_of_its_own() -> None:
     table = technology_table()
     for family in table.families.values():

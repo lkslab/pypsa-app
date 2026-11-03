@@ -541,3 +541,174 @@ def technology_network() -> pypsa.Network:
     n.add("Load", "industry", bus="h2 bus", carrier="demand", p_set=2)
     n.add("Load", "power", bus="elec bus", carrier="demand", p_set=5)
     return solved(n)
+
+
+def geothermal_industry_network() -> pypsa.Network:
+    """One region `N0` of the fork's enhanced geothermal systems with the
+    `industry_heat` switch on, two hourly snapshots, solved with HiGHS so
+    every flow and `p_nom_opt` is consistent.
+
+    The model-wide `EU enhanced geothermal systems` bus holds the free
+    geothermal supply; two well links (carrier `geothermal heat`, the bus
+    carrier's own, so the sankey folds them into the bus) bring 10 + 5 MW_th
+    of it up to `N0 geothermal heat surface`, where an organic Rankine cycle
+    makes electricity and the new `N0 geothermal industry heat 100-200` link
+    (carrier `geothermal industry heat`, efficiency 0.8) feeds the
+    `N0 heat100-200 industry` band bus beside a gas boiler off the `EU gas`
+    bus (emitting into `co2 atmosphere`) and a capped high-temperature heat
+    pump off `N0`. Onshore wind (11.5 MW, 80 % available in the second hour)
+    falls short of the 10 MW electricity load in that hour, so the ORC is
+    built (6.67 MW_th in, 0.8 MW out) and runs both hours; the other 8.33
+    MW_th of geothermal heat go to industry (6.67 MW of its 8 MW band
+    demand), the heat pump takes the first hour's surplus wind (0.53 MW in,
+    1.33 MW of heat) and gas gives the second hour's last 1.33 MW. Every
+    link is built and flows. The `EU` buses carry no coordinates, so N0 is
+    the one placed site. Carriers carry the nice name and colour the fork's
+    `sanitize_carriers` gives them.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2013-01-01", periods=2, freq="h"))
+    carriers = {
+        "AC": ("AC", "#70af1d"),
+        "onwind": ("Onshore Wind", "#235ebc"),
+        "electricity": ("electricity", "#110d63"),
+        "gas": ("gas", "#e05b09"),
+        "co2": ("co2", "#f29dae"),
+        "geothermal heat": ("geothermal heat", "#ba91b1"),
+        "geothermal organic rankine cycle": (
+            "geothermal organic rankine cycle",
+            "#ffbf00",
+        ),
+        "geothermal industry heat": ("Geothermal industry heat", "#c46a8a"),
+        "heat100-200 industry": ("heat100-200 industry", "#8f2828"),
+        "heat100-200 industry gas": ("heat100-200 industry gas", "#853403"),
+        "heat100-200 industry industrial heat pump high temperature": (
+            "heat100-200 industry industrial heat pump high temperature",
+            "#2fb537",
+        ),
+    }
+    for name, (nice_name, color) in carriers.items():
+        n.add("Carrier", name, nice_name=nice_name, color=color)
+    n.carriers.loc["gas", "co2_emissions"] = 0.198
+
+    n.add("Bus", "N0", carrier="AC", x=10.0, y=50.0, country="DE", location="N0")
+    n.add(
+        "Generator",
+        "N0 onwind",
+        bus="N0",
+        carrier="onwind",
+        p_nom=11.5,
+        p_max_pu=pd.Series([1.0, 0.8], index=n.snapshots),
+    )
+    n.generators.loc["N0 onwind", ["capital_cost", "marginal_cost"]] = (100.0, 1.0)
+    n.add("Load", "N0 electricity", bus="N0", carrier="electricity", p_set=10.0)
+
+    n.add("Bus", "EU gas", carrier="gas", location="EU", unit="MWh_LHV")
+    n.add(
+        "Generator",
+        "EU gas supply",
+        bus="EU gas",
+        carrier="gas",
+        p_nom=1e3,
+        marginal_cost=30.0,
+    )
+    n.add("Bus", "co2 atmosphere", carrier="co2", location="EU", unit="t_co2")
+    n.add("Store", "co2 atmosphere store", bus="co2 atmosphere", carrier="co2")
+    n.stores.loc["co2 atmosphere store", ["e_nom_extendable", "e_min_pu"]] = (
+        True,
+        -1.0,
+    )
+
+    egs = "EU enhanced geothermal systems"
+    n.add("Bus", egs, carrier="geothermal heat", location="EU", unit="MWh_th")
+    n.add(
+        "Generator",
+        f"{egs} Generator",
+        bus=egs,
+        carrier="geothermal heat",
+        p_nom_extendable=True,
+    )
+    surface = "N0 geothermal heat surface"
+    n.add(
+        "Bus",
+        surface,
+        carrier="geothermal heat",
+        location="N0",
+        x=10.0,
+        y=50.0,
+        unit="MWh_th",
+    )
+    for i, (p_nom_max, capital_cost) in enumerate([(10.0, 20.0), (5.0, 40.0)]):
+        n.add(
+            "Link",
+            f"N0 enhanced geothermal {i}",
+            bus0=egs,
+            bus1=surface,
+            carrier="geothermal heat",
+            p_nom_extendable=True,
+            p_nom_max=p_nom_max,
+            capital_cost=capital_cost,
+            efficiency=1.0,
+        )
+    n.add(
+        "Link",
+        "N0 geothermal organic rankine cycle",
+        bus0=surface,
+        bus1="N0",
+        carrier="geothermal organic rankine cycle",
+        p_nom_extendable=True,
+        capital_cost=100.0,
+        efficiency=0.12,
+    )
+
+    band = "N0 heat100-200 industry"
+    n.add(
+        "Bus",
+        band,
+        carrier="heat100-200 industry",
+        location="N0",
+        x=10.0,
+        y=50.0,
+        unit="MWh_th",
+    )
+    n.add(
+        "Load",
+        f"{band} demand",
+        bus=band,
+        carrier="heat100-200 industry",
+        p_set=8.0,
+    )
+    n.add(
+        "Link",
+        f"{band} gas",
+        bus0="EU gas",
+        bus1=band,
+        bus2="co2 atmosphere",
+        carrier="heat100-200 industry gas",
+        p_nom_extendable=True,
+        capital_cost=60.0,
+        efficiency=0.9,
+        efficiency2=0.198,
+    )
+    n.add(
+        "Link",
+        f"{band} industrial heat pump high temperature",
+        bus0="N0",
+        bus1=band,
+        carrier="heat100-200 industry industrial heat pump high temperature",
+        p_nom_extendable=True,
+        p_nom_max=1.5,
+        capital_cost=50.0,
+        efficiency=2.5,
+    )
+    n.add(
+        "Link",
+        "N0 geothermal industry heat 100-200",
+        bus0=surface,
+        bus1=band,
+        carrier="geothermal industry heat",
+        p_nom_extendable=True,
+        capital_cost=30.0,
+        efficiency=0.8,
+    )
+    return solved(n)

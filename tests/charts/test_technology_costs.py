@@ -20,7 +20,7 @@ from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.technology_table import technology_table
 from pypsa_app.backend.services.charts.titles import default_title
 from tests.charts.helpers import render_spec
-from tests.helpers.networks import technology_network
+from tests.helpers.networks import geothermal_industry_network, technology_network
 from tests.helpers.settings import settings_override
 from tests.helpers.storedata import write_demo_store
 
@@ -220,3 +220,18 @@ def test_an_industry_network_compares_its_process_steam(tmp_path: Path) -> None:
     assert rows["gas boiler steam", "CO2 on site"] == pytest.approx(0.198 / 0.93)
     notes = " ".join(spec["notes"])
     assert "a capture plant the run adds" in notes
+
+
+def test_geothermal_industry_heat_is_skipped_not_mismatched(tmp_path: Path) -> None:
+    # the fork's geothermal link into the band is priced off the region's
+    # supply curve: no technology-data row, so the band's steam comparison
+    # draws the boiler and the heat pump beside it and leaves it out
+    record = tmp_path / "geothermal"
+    write_network_record(geothermal_industry_network(), record)
+    spec = _render(record, family="industry_steam")
+    assert _order(spec) == ["gas boiler steam", "industrial heat pump high temperature"]
+    assert "geothermal" not in " ".join(spec["notes"]).lower()
+    with pytest.raises(ChartRenderError, match="no technology-data row"):
+        _render(
+            record, family="industry_steam", technologies=["geothermal industry heat"]
+        )

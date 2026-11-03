@@ -1,5 +1,5 @@
 {
-  "about": "Technology-data rows sorted into the families the technology cost chart compares, drafted by scripts/draft_technology_table.py and reviewed by hand. `input` is the carrier a row takes in (None: none priced), a family's `shown` the rows drawn without a network (reference first) and its `note` what the chart says about rows the cost table lacks, `carrier_rules` map a network's carriers to rows (first match wins; a carrier that is a row name needs none).",
+  "about": "Technology-data rows sorted into the families the technology cost chart compares, drafted by scripts/draft_technology_table.py and reviewed by hand. `input` is the carrier a row takes in (None: none priced), a family's `shown` the rows drawn without a network (reference first) and its `note` what the chart says about rows the cost table lacks, `carrier_rules` map a network's carriers to rows (first match wins; a carrier that is a row name needs none; a rule whose replacement is no row name says the carrier has no row, so the chart skips it rather than matching it to a later rule).",
   "version": "v0.15.0",
   "unit_aliases": {
     "EUR/kWhth": "EUR/kW_th",
@@ -173,6 +173,10 @@
     [
       "^heat200-500 industry solid biomass$",
       "direct firing solid fuels"
+    ],
+    [
+      "^geothermal industry heat$",
+      "no row: priced by the region's geothermal supply curve, not technology-data"
     ]
   ],
   "rows": {

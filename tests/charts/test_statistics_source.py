@@ -516,7 +516,7 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "52"
+    assert ENGINE_SALT == "53"
 
 
 def test_registry_lists_statistics_with_its_six_forms() -> None:

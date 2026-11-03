@@ -79,6 +79,11 @@ _SECTOR_EXACT: dict[str, str] = {
     "dc": "Power",
     "low voltage": "Power",
     "electricity": "Power",
+    # the fork's link from a region's geothermal heat surface bus into its
+    # industrial process heat band: a converter belongs to its product, so
+    # it is industry demand while the `geothermal heat` bus carrier it draws
+    # from stays Heat (the substring rules would read its `heat` first)
+    "geothermal industry heat": "Industry",
 }
 _SECTOR_RULES: list[tuple[tuple[str, ...], str]] = [
     # the steel and cement routes' emission buses are CO2 in tonnes

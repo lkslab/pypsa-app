@@ -52,6 +52,18 @@ def test_industry_heat_goes_before_the_heat_rule() -> None:
     assert sector_of("residential rural heat") == "Heat"
 
 
+def test_geothermal_industry_heat_is_industry_off_a_heat_bus() -> None:
+    # the fork's link from a geothermal heat surface bus into an industrial
+    # heat band belongs to its product: exact, since the substring rules
+    # would read its `heat` before its `industry`
+    assert sector_of("geothermal industry heat") == "Industry"
+    assert sector_of("Geothermal Industry Heat") == "Industry"
+    # the bus carrier it draws from, and the wells and reservoir named like
+    # it, stay with heat
+    assert sector_of("geothermal heat") == "Heat"
+    assert sector_of("geothermal district heat") == "Heat"
+
+
 def test_every_rule_names_a_sector_in_the_order() -> None:
     assert set(_SECTOR_EXACT.values()) <= set(SECTORS)
     assert {sector for _, sector in _SECTOR_RULES} <= set(SECTORS)
