@@ -2,7 +2,7 @@
  * One chart on a board (lkslab/pypsa-app#495, #496), after the
  * `ChatChart` template: a title row with the entry's title, gist and where it
  * came from, two always-visible actions (the labelled "Send to project
- * report" button and the "Adjust" icon), and the chart below with the view-only `ChartPill` whose Delete
+ * report" and "Adjust" buttons), and the chart below with the view-only `ChartPill` whose Delete
  * takes the entry off the board. The first time the figure scrolls into view
  * the decision log hears of it, once per page life.
  */

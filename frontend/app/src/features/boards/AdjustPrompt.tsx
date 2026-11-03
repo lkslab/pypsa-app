@@ -1,12 +1,11 @@
 /**
- * The Adjust prompt of a board figure: a popover with one line of text that
+ * The Adjust prompt of a board figure: an "Adjust" button beside "Send to
+ * project report" opening a popover with one line of text that
  * becomes a chat message naming the figure, its board and its board entry,
  * so the agent redraws the same plot with changed parameters and replaces the
  * entry (lkslab/pypsa-app#495). The agent is the only way to change a figure.
  */
 import { useId, useState } from "react"
-import { SlidersHorizontal } from "lucide-react"
-import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -37,8 +36,10 @@ export function AdjustPrompt({
         if (next) setText("")
       }}
     >
-      <PopoverTrigger render={<IconButton label="Adjust" hint="Ask the assistant for a changed version" />}>
-        <SlidersHorizontal className="size-4" />
+      <PopoverTrigger
+        render={<Button variant="outline" size="sm" title="Ask the assistant for a changed version" />}
+      >
+        Adjust
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
         <form
