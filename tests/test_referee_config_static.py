@@ -939,6 +939,11 @@ def test_real_pypsa_eur_refuses_the_spain_study_cost_writes() -> None:
     ("key", "value"),
     [
         ("sector.industry_t.endogen", True),
+        ("sector.enhanced_geothermal.enable", True),
+        ("sector.enhanced_geothermal.industry_heat.enable", True),
+        ("sector.enhanced_geothermal.industry_heat.bands", ["heat100-200"]),
+        ("sector.enhanced_geothermal.industry_heat.efficiency", 0.9),
+        ("sector.enhanced_geothermal.industry_heat.surcharge", 10.0),
         ("sector.endogenous_sectors.enable", True),
         ("sector.endogenous_sectors.subsectors", ["steel"]),
         ("sector.steel_bof.pledge", False),

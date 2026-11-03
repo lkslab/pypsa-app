@@ -675,6 +675,10 @@
     "niceName": "Geothermal heat pump",
     "color": "#4f2144"
   },
+  "geothermal industry heat": {
+    "niceName": "Geothermal industry heat",
+    "color": "#c46a8a"
+  },
   "geothermal organic rankine cycle": {
     "niceName": "Geothermal organic rankine cycle",
     "color": "#ffbf00"
