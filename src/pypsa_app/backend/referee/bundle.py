@@ -36,6 +36,24 @@ KIND_RUNGS: dict[str, tuple[Rung, ...]] = {
     "data": ("L3",),
 }
 
+# The config key that points pypsa-eur's solve at a Linopy hook file. A data
+# change staging one is a constraint on the optimisation (a card's L2), not
+# a replaced input table (L3), so it may cite either.
+HOOK_KEY = "solving.options.custom_extra_functionality"
+HOOK_RUNGS: tuple[Rung, ...] = ("L2", "L3")
+
+
+def is_hook_change(change: "Change") -> bool:
+    """Whether a change stages the solve hook: a data change keyed `HOOK_KEY`."""
+    return isinstance(change, DataChange) and change.payload.key == HOOK_KEY
+
+
+def allowed_rungs(change: "Change") -> tuple[Rung, ...]:
+    """The boundary-ladder rungs that justify this change."""
+    if is_hook_change(change):
+        return HOOK_RUNGS
+    return KIND_RUNGS.get(change.kind, ())
+
 
 class _Strict(BaseModel):
     """Contract models refuse undeclared keys, so a misplaced block fails the check."""
@@ -303,7 +321,7 @@ def _check_cross_field(bundle: Bundle, verdict: Verdict) -> None:
                         f"{addr}: supersedes {sup} which does not precede it",
                     )
 
-            allowed = KIND_RUNGS.get(change.kind, ())
+            allowed = allowed_rungs(change)
             if change.justified_by.rung not in allowed:
                 verdict.fail(
                     "kind-rung-mismatch",

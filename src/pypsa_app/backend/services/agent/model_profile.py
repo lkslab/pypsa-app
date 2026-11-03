@@ -65,6 +65,10 @@ class ModelProfile(BaseModel):
     # shared job is built from the base config and the override is silently
     # dead. Empty means the model has no shareable stage.
     base_shared_key_prefixes: tuple[str, ...] = ()
+    # Keys under a shared prefix that only the per-scenario composition
+    # reads: a scenario changing one of them (or a key below it) shares the
+    # stack regardless.
+    compose_only_keys: tuple[str, ...] = ()
 
 
 # pypsa-eur a6c45e5a, re-checked at the fork's d31ad9fa (endogenous industry
@@ -114,6 +118,32 @@ _EUR_BASE_SHARED_KEYS: tuple[str, ...] = (
     "sector",  # build_hourly_heat_demand, build_transport_demand, ...
 )
 
+# Keys under `sector` that no rule with a horizon-free output reads: only
+# compose_network / prepare_sector_network (per scenario) and solve_network
+# consume them, so a scenario may vary them and still share the stack.
+# Checked at the fork's 90c28a11 against rules/*.smk: `sector.industry_t` is
+# read by build_industry_sector_ratios_endogenous for `endogenise_sectors`
+# alone, and `sector.enhanced_geothermal` is a whole-block param of
+# build_egs_potentials, whose script reads only `lcoe_bins` and the well and
+# plant parameters (temperatures, parasitic_fraction, availability,
+# producers_per_injector, flow_derating, lateral_length, lifetime,
+# usd2021_to_eur); `enable` only gates compose_network's inputs
+# (rules/compose.smk). The rules taking `sector` whole (build_hourly_heat_demand,
+# build_transport_demand, build_district_heat_share,
+# build_existing_heating_distribution) read neither block. A key not listed
+# here, or the block above it, stays unshareable.
+_EUR_COMPOSE_ONLY_KEYS: tuple[str, ...] = (
+    "sector.enhanced_geothermal.enable",  # compose.smk input gate, solve_network
+    "sector.enhanced_geothermal.industry_heat",  # prepare_sector_network
+    "sector.enhanced_geothermal.flexible",  # prepare_sector_network, solve_network
+    "sector.enhanced_geothermal.max_hours",  # prepare_sector_network
+    "sector.enhanced_geothermal.max_boost",  # prepare_sector_network
+    "sector.industry_t.heat100-200",  # prepare_sector_network
+    "sector.industry_t.heat200-500",  # prepare_sector_network
+    "sector.industry_t.heat500+",  # prepare_sector_network
+    "sector.industry_t.must_run",  # prepare_sector_network
+)
+
 
 @dataclass(frozen=True)
 class SharingDecision:
@@ -135,6 +165,15 @@ def _matches_prefix(key: str, prefix: str) -> bool:
     return key == prefix or key.startswith(prefix + ".") or prefix.startswith(key + ".")
 
 
+def _compose_only_exception(key: str, exceptions: Iterable[str]) -> str | None:
+    """The compose-only key at or above `key`, or None. One way only: a
+    change to the block above an exception covers keys a shared job reads."""
+    for exception in exceptions:
+        if key == exception or key.startswith(exception + "."):
+            return exception
+    return None
+
+
 def sharing_decision(
     profile: ModelProfile, scenario_keys: Iterable[str]
 ) -> SharingDecision:
@@ -152,31 +191,41 @@ def sharing_decision(
             reason=f"{profile.model} has no shareable pre-composition stage",
             unshared_keys=[],
         )
-    unshared = sorted(
-        {
-            key
-            for key in scenario_keys
-            if any(_matches_prefix(key, p) for p in profile.base_shared_key_prefixes)
-        }
-    )
+    unshared: set[str] = set()
+    spared: dict[str, str] = {}
+    for key in scenario_keys:
+        if not any(_matches_prefix(key, p) for p in profile.base_shared_key_prefixes):
+            continue
+        exception = _compose_only_exception(key, profile.compose_only_keys)
+        if exception is None:
+            unshared.add(key)
+        else:
+            spared[key] = exception
     if unshared:
         return SharingDecision(
             policy=False,
             exclude=[],
             reason=(
                 "each scenario builds its own resources: "
-                + ", ".join(unshared)
+                + ", ".join(sorted(unshared))
                 + " is read before the scenarios split, so a shared build "
                 "would ignore the change"
             ),
-            unshared_keys=unshared,
+            unshared_keys=sorted(unshared),
+        )
+    compose_only = ""
+    if spared:
+        exceptions = sorted(set(spared.values()))
+        compose_only = (
+            " (" + ", ".join(exceptions) + " is read only when the scenario's "
+            "network is composed, after the shared stack)"
         )
     return SharingDecision(
         policy="base",
         exclude=list(profile.shared_resources_exclude),
         reason=(
-            "the scenarios differ only after clustering, so the base, "
-            "simplified and clustered networks and the profiles are built "
+            f"the scenarios differ only after clustering{compose_only}, so the "
+            "base, simplified and clustered networks and the profiles are built "
             "once and shared"
         ),
         unshared_keys=[],
@@ -228,6 +277,7 @@ PROFILES: dict[str, ModelProfile] = {
         # the per-scenario path.
         shared_resources_exclude=["costs_"],
         base_shared_key_prefixes=_EUR_BASE_SHARED_KEYS,
+        compose_only_keys=_EUR_COMPOSE_ONLY_KEYS,
     ),
 }
 

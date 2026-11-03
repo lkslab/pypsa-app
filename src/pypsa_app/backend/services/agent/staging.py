@@ -15,10 +15,19 @@ a registered project), so every check can run it.
 A code or rule change carries a whole file and only for a new path: a path
 the pinned checkout already holds is a core-file change, which is either moved
 to a new path or needs a fork change, not a submission.
+
+A data change keyed `solving.options.custom_extra_functionality` stages a
+Linopy hook. pypsa-eur's solve imports the file and calls the function named
+like its stem with `(n, snapshots, snakemake)` after `n.optimize.create_model()`
+(scripts/solve_network.py), so the hook can add constraints to `n.model` and
+nothing else: a component added to `n` there never reaches the model, and the
+2026-10-30 bundle's hook crashed trying. `check_hook` holds a staged hook to
+that shape statically.
 """
 
 from __future__ import annotations
 
+import ast
 import hashlib
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -37,6 +46,7 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.process.command import CommandError
 from pypsa_app.backend.referee.bundle import (
+    HOOK_KEY,
     Bundle,
     CodeChange,
     DataChange,
@@ -66,6 +76,20 @@ _DIFF_MARKERS = ("--- ", "+++ ", "@@ ")
 
 # Names the submission writes itself, so no staged file may take them.
 _RESERVED_NAMES = frozenset({SUBMISSION_CONFIG, SUBMISSION_SCENARIOS, MANIFEST_NAME})
+
+# The hook's positional parameters, as solve_network calls it.
+_HOOK_ARITY = 3
+# Network methods that add components, and the component frames a store to
+# which adds or rewrites them; neither reaches a model already built.
+_ADDING_METHODS = frozenset({"add", "madd"})
+_ADDING_METHOD_PREFIX = "import_"
+_COMPONENT_FRAMES = frozenset(
+    {"links", "buses", "generators", "loads", "stores", "storage_units", "lines"}
+)
+_HOOK_CHANNEL = (
+    "a hook runs after the model is built; a new component or energy path is "
+    "a model feature, cite the card's L2+ variant as an open finding"
+)
 
 
 @dataclass(frozen=True)
@@ -149,6 +173,110 @@ def _valid_path(rel: str) -> str | None:
 def _looks_like_diff(content: str) -> bool:
     head = "\n".join(content.splitlines()[:5])
     return any(marker in head for marker in _DIFF_MARKERS)
+
+
+def _accepts_hook_call(args: ast.arguments) -> bool:
+    """Whether the signature takes the hook's three positional arguments."""
+    positional = [*args.posonlyargs, *args.args]
+    required = len(positional) - len(args.defaults)
+    return required <= _HOOK_ARITY and (
+        len(positional) >= _HOOK_ARITY or args.vararg is not None
+    )
+
+
+def _hook_function(tree: ast.Module, stem: str) -> ast.FunctionDef | None:
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == stem:
+            return node
+    return None
+
+
+def _frame_store(target: ast.expr, network: str) -> str | None:
+    """The component frame a store to `target` writes (`n.links = ...`,
+    `n.links.loc[...] = ...`, `n.links["x"] = ...`), or None."""
+    node = target
+    while isinstance(node, ast.Subscript | ast.Attribute):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id == network and node.attr in _COMPONENT_FRAMES:
+                return node.attr
+            return None
+        node = node.value
+    return None
+
+
+def _adding_call(node: ast.Call, network: str) -> str | None:
+    """The method name when the call is `network.add/madd/import_*(...)`."""
+    func = node.func
+    if not (
+        isinstance(func, ast.Attribute)
+        and isinstance(func.value, ast.Name)
+        and func.value.id == network
+    ):
+        return None
+    if func.attr in _ADDING_METHODS or func.attr.startswith(_ADDING_METHOD_PREFIX):
+        return func.attr
+    return None
+
+
+def _adds_components(tree: ast.AST, network: str) -> list[str]:
+    """What in the hook adds to the network `network`: `network.add(...)`,
+    `network.madd(...)`, `network.import_*(...)` and stores into its
+    component frames, as source-order descriptions."""
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            method = _adding_call(node, network)
+            if method is not None:
+                found.append(f"{network}.{method}() at line {node.lineno}")
+        elif isinstance(node, ast.Assign | ast.AugAssign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                frame = _frame_store(target, network)
+                if frame is not None:
+                    found.append(f"a store to {network}.{frame} at line {node.lineno}")
+    return found
+
+
+def check_hook(addr: str, target: str, content: str, verdict: Verdict) -> None:
+    """Hold a staged solve hook to the shape pypsa-eur calls: a module whose
+    top-level `def <stem>(n, snapshots, snakemake)` constrains `n.model` and
+    adds nothing to `n`."""
+    stem = PurePosixPath(target).stem
+    try:
+        tree = ast.parse(content, filename=target)
+    except SyntaxError as e:
+        verdict.fail(
+            "hook-shape",
+            f"{addr}: '{target}' does not parse as Python (line {e.lineno}: {e.msg})",
+        )
+        return
+    function = _hook_function(tree, stem)
+    if function is None or not _accepts_hook_call(function.args):
+        verdict.fail(
+            "hook-shape",
+            f"{addr}: '{target}' defines no top-level `def {stem}(n, snapshots, "
+            f"snakemake)`; pypsa-eur's solve imports the file and calls the "
+            "function named like its stem with those three arguments",
+        )
+        return
+    verdict.ok(
+        "hook-shape", f"{addr}: '{target}' defines {stem}(n, snapshots, snakemake)"
+    )
+    # The whole module, not the hook alone: a helper it calls adds just the same.
+    positional = [*function.args.posonlyargs, *function.args.args]
+    network = positional[0].arg if positional else "n"
+    additions = _adds_components(tree, network)
+    if additions:
+        verdict.fail(
+            "hook-adds-components",
+            f"{addr}: '{target}' adds to the network ({', '.join(additions)}); "
+            f"{_HOOK_CHANNEL}",
+        )
+    else:
+        verdict.ok(
+            "hook-adds-components",
+            f"{addr}: '{target}' adds no component to the network",
+        )
 
 
 def pin_sha(project: Project) -> str | None:
@@ -348,13 +476,10 @@ class _Stager:
                     "should point at the file",
                 )
                 return
-        path = self._put(
-            addr,
-            payload.target,
-            source.read_text(errors="replace"),
-            "session file",
-            "data",
-        )
+        content = source.read_text(errors="replace")
+        if payload.key == HOOK_KEY:
+            check_hook(addr, payload.target, content, self.verdict)
+        path = self._put(addr, payload.target, content, "session file", "data")
         if path is not None and payload.key is not None:
             self.data_keys.append((payload.key, path))
 
@@ -417,6 +542,7 @@ __all__ = [
     "Role",
     "StagedFile",
     "Staging",
+    "check_hook",
     "empty_staging",
     "needs_staging",
     "pin_sha",

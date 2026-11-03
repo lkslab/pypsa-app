@@ -8,7 +8,10 @@ not express (it admits any three-deep mapping under adjustments and types
 overwrite values only).
 """
 
+from pathlib import Path
 from typing import Any
+
+import pytest
 
 from pypsa_app.backend.referee.bundle import (
     ConfigChange,
@@ -47,8 +50,43 @@ def _change(key: str, value: Any) -> tuple[str, ConfigChange]:
     )
 
 
-def _check(*changes: tuple[str, ConfigChange], model: str = "pypsa-eur") -> Verdict:
-    return check_config_semantics(model, list(changes), DEFAULT_CFG)  # type: ignore[arg-type]
+def _check(
+    *changes: tuple[str, ConfigChange],
+    model: str = "pypsa-eur",
+    model_root: Path | None = None,
+) -> Verdict:
+    return check_config_semantics(
+        model,
+        list(changes),
+        DEFAULT_CFG,  # type: ignore[arg-type]
+        model_root=model_root,
+    )
+
+
+EUR_ROOT = Path(__file__).parent.parent / "workflows" / "pypsa-eur"
+
+# A cut of the fork's plotting.default.yaml: the carriers of several
+# components, none of them a generator of DEFAULT_CFG's lists.
+PLOTTING_YAML = """\
+plotting:
+  nice_names:
+    H2 Electrolysis: H2 electrolysis
+    geothermal heat: Geothermal heat
+  tech_colors:
+    geothermal: '#ba91b1'
+    geothermal heat: '#ba91b1'
+    urban central geothermal heat pump: '#4f2144'
+    H2 Electrolysis: '#ff29d9'
+    battery: '#ace37f'
+"""
+
+
+@pytest.fixture
+def checkout(tmp_path: Path) -> Path:
+    root = tmp_path / "model"
+    (root / "config").mkdir(parents=True)
+    (root / "config" / "plotting.default.yaml").write_text(PLOTTING_YAML)
+    return root
 
 
 def _codes(verdict: Verdict, level: str) -> list[str]:
@@ -212,6 +250,101 @@ def test_a_bundle_change_to_the_carrier_lists_widens_the_known_set() -> None:
     )
 
     assert _codes(added, "warn") == []
+
+
+def test_with_a_checkout_a_carrier_of_any_component_passes(checkout: Path) -> None:
+    link = _check(
+        _change("adjustments.sector.factor.Link.H2 Electrolysis.capital_cost", 1.1),
+        model_root=checkout,
+    )
+    store = _check(
+        _change("adjustments.sector.factor.Store.battery.capital_cost", 0.9),
+        model_root=checkout,
+    )
+    # The config's generator lists stay known beside the plotting carriers.
+    generator = _check(
+        _change("adjustments.electricity.factor.Generator.CCGT.marginal_cost", 1.2),
+        model_root=checkout,
+    )
+
+    for verdict in (link, store, generator):
+        assert not verdict.failed
+        assert _codes(verdict, "warn") == []
+        assert "adjustment-carrier" in _codes(verdict, "pass")
+
+
+def test_with_a_checkout_a_carrier_no_component_carries_fails_naming_the_nearest(
+    checkout: Path,
+) -> None:
+    """The 2026-10-30 bundle: the EGS wells carry `geothermal heat`, and
+    `enhanced geothermal` is only part of their names."""
+    verdict = _check(
+        _change("adjustments.sector.factor.Link.enhanced geothermal.capital_cost", 0.5),
+        model_root=checkout,
+    )
+
+    assert _codes(verdict, "fail") == ["adjustment-carrier"]
+    [msg] = _msgs(verdict, "adjustment-carrier")
+    assert msg.startswith(
+        "1/0: no component of the pinned fork carries 'enhanced geothermal'; "
+        "the nearest known carriers are "
+    )
+    assert "'geothermal heat'" in msg
+    assert "'battery'" not in msg
+
+
+def test_with_a_checkout_a_generator_outside_the_lists_fails_too(
+    checkout: Path,
+) -> None:
+    verdict = _check(
+        _change("adjustments.electricity.factor.Generator.solr.capital_cost", 1.1),
+        model_root=checkout,
+    )
+
+    assert _codes(verdict, "fail") == ["adjustment-carrier"]
+    assert "'solar'" in _msgs(verdict, "adjustment-carrier")[0]
+
+
+def test_without_a_checkout_only_a_generator_warns(tmp_path: Path) -> None:
+    """No checkout, or one without the plotting config, keeps the old
+    behaviour: a generator outside the config lists warns, every other
+    component is unchecked."""
+    link = _check(
+        _change("adjustments.sector.factor.Link.enhanced geothermal.capital_cost", 0.5)
+    )
+    generator = _check(
+        _change("adjustments.electricity.factor.Generator.solr.capital_cost", 1.1),
+        model_root=tmp_path,
+    )
+
+    assert not link.failed
+    assert _codes(link, "warn") == []
+    assert not generator.failed
+    assert _codes(generator, "warn") == ["adjustment-carrier"]
+
+
+@pytest.mark.skipif(
+    not (EUR_ROOT / "config" / "plotting.default.yaml").is_file(),
+    reason="pypsa-eur submodule not checked out",
+)
+def test_the_real_fork_names_geothermal_heat_for_enhanced_geothermal() -> None:
+    wrong = _check(
+        _change("adjustments.sector.factor.Link.enhanced geothermal.capital_cost", 0.5),
+        model_root=EUR_ROOT,
+    )
+    right = _check(
+        _change("adjustments.sector.factor.Link.geothermal heat.capital_cost", 0.5),
+        _change(
+            "adjustments.sector.factor.Link.geothermal industry heat.capital_cost",
+            0.5,
+        ),
+        model_root=EUR_ROOT,
+    )
+
+    assert _codes(wrong, "fail") == ["adjustment-carrier"]
+    assert "'geothermal heat'" in _msgs(wrong, "adjustment-carrier")[0]
+    assert not right.failed
+    assert _codes(right, "warn") == []
 
 
 def test_without_a_default_config_the_carrier_warn_is_silent() -> None:

@@ -16,13 +16,25 @@ overwrites apply. Each rule here names one of those traps. The tables are
 static on purpose: this check runs on every bundle write, and importing
 pypsa for its component attributes costs seconds.
 
-Pure: the model name, the effective config changes and the model's default
-config in, a verdict out. Only pypsa-eur carries these rules; another model
-is a skip.
+The carriers a component can carry are read, not tabled: the checkout's
+`config/plotting.default.yaml` names every carrier under
+`plotting.nice_names` and `plotting.tech_colors`, so with a checkout an
+adjustment naming a carrier in neither (nor in the config's generator
+lists) matches nothing and fails. Without one only the generator lists are
+known, and a carrier outside them is a warning, as before.
+
+Pure: the model name, the effective config changes, the model's default
+config and the checkout root in, a verdict out. Only pypsa-eur carries
+these rules; another model is a skip.
 """
 
+import difflib
 from collections.abc import Iterable
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
+
+import yaml
 
 from pypsa_app.backend.referee.bundle import ConfigChange
 from pypsa_app.backend.referee.verdict import Verdict
@@ -141,6 +153,13 @@ _CARRIER_LIST_KEYS = (
     "electricity.conventional_carriers",
     "electricity.extendable_carriers.Generator",
 )
+# The checkout file naming every carrier of every component: pypsa-eur keeps
+# a nice name and a colour per carrier, so its keys are the carrier set.
+PLOTTING_FILE = "config/plotting.default.yaml"
+_PLOTTING_CARRIER_KEYS = ("nice_names", "tech_colors")
+# Suggestions for an unknown carrier: this many, this close.
+_NEAREST = 3
+_NEAREST_CUTOFF = 0.5
 
 COSTS_KEY = "costs"
 OVERWRITES_KEY = "overwrites"
@@ -196,7 +215,39 @@ def flatten_leaves(key: str, value: Any) -> list[Leaf]:
     return [(key, value)]
 
 
-def _known_carriers(
+@lru_cache(maxsize=8)
+def _plotting_carriers(path: Path, _mtime_ns: int) -> frozenset[str]:
+    """The carrier keys of a checkout's plotting config, cached per file and
+    modification time (a pin bump rewrites the file in place)."""
+    try:
+        doc = yaml.safe_load(path.read_text())
+    except (OSError, yaml.YAMLError):
+        return frozenset()
+    plotting = doc.get("plotting") if isinstance(doc, dict) else None
+    if not isinstance(plotting, dict):
+        return frozenset()
+    carriers: set[str] = set()
+    for key in _PLOTTING_CARRIER_KEYS:
+        table = plotting.get(key)
+        if isinstance(table, dict):
+            carriers.update(str(c) for c in table)
+    return frozenset(carriers)
+
+
+def checkout_carriers(model_root: Path | None) -> frozenset[str]:
+    """Every carrier the checkout's plotting config names, for every
+    component; empty without a checkout or without the file."""
+    if model_root is None:
+        return frozenset()
+    path = model_root / PLOTTING_FILE
+    try:
+        mtime_ns = path.stat().st_mtime_ns
+    except OSError:
+        return frozenset()
+    return _plotting_carriers(path, mtime_ns)
+
+
+def _generator_carriers(
     default_cfg: dict[str, Any] | None, changes: Iterable[tuple[str, ConfigChange]]
 ) -> frozenset[str]:
     """The generator carriers the folded config enables: the default's three
@@ -262,8 +313,55 @@ def _adjustment_attr_error(
     return f"'{attribute}' is not a static attribute of {component}"
 
 
+class _Carriers:
+    """What the check knows about carriers: the config's generator lists
+    (`generators`) and, with a checkout, every component's carriers
+    (`known`). The second decides for every component; the first alone only
+    warns, about generators."""
+
+    def __init__(self, generators: frozenset[str], checkout: frozenset[str]) -> None:
+        self.generators = generators
+        self.checkout = checkout
+        self.known = generators | checkout
+
+    def nearest(self, carrier: str) -> str:
+        matches = difflib.get_close_matches(
+            carrier, sorted(self.known), n=_NEAREST, cutoff=_NEAREST_CUTOFF
+        )
+        if not matches:
+            return "no known carrier resembles it"
+        return "the nearest known carriers are " + ", ".join(f"'{m}'" for m in matches)
+
+
+def _check_carrier(
+    addr: str, component: str, carrier: str, carriers: _Carriers, verdict: Verdict
+) -> None:
+    if carriers.checkout:
+        if carrier in carriers.known:
+            verdict.ok(
+                "adjustment-carrier", f"{addr}: '{carrier}' is a carrier of the fork"
+            )
+        else:
+            verdict.fail(
+                "adjustment-carrier",
+                f"{addr}: no component of the pinned fork carries '{carrier}'; "
+                f"{carriers.nearest(carrier)}",
+            )
+    elif (
+        component == "Generator"
+        and carriers.generators
+        and carrier not in carriers.generators
+    ):
+        verdict.warn(
+            "adjustment-carrier",
+            f"{addr}: no generator carrier '{carrier}' in the config's carrier "
+            "lists (renewable, conventional, extendable) -- the change may "
+            "match nothing",
+        )
+
+
 def _check_adjustment_leaf(
-    addr: str, leaf: str, value: Any, carriers: frozenset[str], verdict: Verdict
+    addr: str, leaf: str, value: Any, carriers: _Carriers, verdict: Verdict
 ) -> None:
     error = _adjustment_shape_error(leaf, value)
     if error is not None:
@@ -281,13 +379,7 @@ def _check_adjustment_leaf(
         )
         return
     verdict.ok("adjustment-shape", f"{addr}: '{leaf}' names {component}.{attribute}")
-    if component == "Generator" and carriers and carrier not in carriers:
-        verdict.warn(
-            "adjustment-carrier",
-            f"{addr}: no generator carrier '{carrier}' in the config's carrier "
-            "lists (renewable, conventional, extendable) -- the change may "
-            "match nothing",
-        )
+    _check_carrier(addr, component, carrier, carriers, verdict)
 
 
 def _overwrite_error(leaf: str, value: Any) -> tuple[str, str] | None:
@@ -378,15 +470,19 @@ def check_config_semantics(
     model: str,
     changes: list[tuple[str, ConfigChange]],
     default_cfg: dict[str, Any] | None,
+    *,
+    model_root: Path | None = None,
 ) -> Verdict:
     """Hold every `adjustments.*` and `costs.*` config change to the shapes
-    pypsa-eur actually reads. Pure: model, changes and default config in,
-    verdict out."""
+    pypsa-eur actually reads. Pure: model, changes, default config and the
+    checkout root (None without one) in, verdict out."""
     verdict = Verdict(checker="config-semantics")
     if model != "pypsa-eur":
         verdict.skip("semantics-skip", f"no adjustment or cost rules for {model}")
         return verdict
-    carriers = _known_carriers(default_cfg, changes)
+    carriers = _Carriers(
+        _generator_carriers(default_cfg, changes), checkout_carriers(model_root)
+    )
     for addr, change in changes:
         key = change.payload.key
         head = key.split(".", 1)[0]

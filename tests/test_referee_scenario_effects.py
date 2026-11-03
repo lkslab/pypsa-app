@@ -23,7 +23,10 @@ from pypsa_app.backend.referee.bundle import (
     Trigger,
     VersionAnchor,
 )
-from pypsa_app.backend.referee.scenario_effects import check_scenario_effects
+from pypsa_app.backend.referee.scenario_effects import (
+    RELAYED_WARN_CODES,
+    check_scenario_effects,
+)
 from pypsa_app.backend.referee.verdict import Verdict
 
 pypsa = pytest.importorskip("pypsa")
@@ -44,7 +47,9 @@ def _change(key: str, value: Any) -> ConfigChange:
     )
 
 
-def _bundle(scenario_changes: list[ConfigChange]) -> Bundle:
+def _bundle(
+    scenario_changes: list[ConfigChange], common: list[ConfigChange] | None = None
+) -> Bundle:
     return Bundle(
         schema_version="1",
         problem="test",
@@ -54,7 +59,7 @@ def _bundle(scenario_changes: list[ConfigChange]) -> Bundle:
             Iteration(
                 id=1,
                 trigger=Trigger(kind="initial"),
-                changes=[],
+                changes=list(common or []),
                 scenarios=[
                     Scenario(name="reference", changes=[]),
                     Scenario(name="case", changes=scenario_changes),
@@ -222,6 +227,57 @@ def test_a_malformed_leaf_is_the_gates_to_refuse_not_this_checks(
 
     assert not [c for c in _codes(verdict, "fail") if c.startswith("adjustment")]
     assert "scenario-no-effect" in _codes(verdict, "warn")
+
+
+# --- common changes against the reference -----------------------------------
+
+
+def test_a_common_adjustment_with_a_target_in_the_reference_passes(
+    reference: Path,
+) -> None:
+    bundle = _bundle([], common=[_change(SOLAR_FACTOR, 1.1)])
+
+    verdict = _check(bundle, reference, None)
+
+    assert not verdict.failed
+    assert _codes(verdict, "warn") == []
+    assert "adjustment-target" in _codes(verdict, "pass")
+    assert "reference-scenario" in _codes(verdict, "skip")
+
+
+def test_a_common_adjustment_no_component_carries_warns_on_the_reference(
+    reference: Path,
+) -> None:
+    """The 2026-10-30 bundle: a common-change factor on a carrier no Link
+    carries went unnoticed after the run, since only scenario changes were
+    held to their networks."""
+    key = "adjustments.sector.factor.Link.enhanced geothermal.capital_cost"
+    bundle = _bundle([], common=[_change(key, 0.5)])
+
+    verdict = _check(bundle, reference, None)
+
+    assert not verdict.failed
+    assert _codes(verdict, "warn") == ["adjustment-not-applied"]
+    msg = _msg(verdict, "adjustment-not-applied")
+    assert msg.startswith("1/0: Link.enhanced geothermal.capital_cost: ")
+    assert "no Link with carrier 'enhanced geothermal'" in msg
+    assert "adjustment-not-applied" in RELAYED_WARN_CODES
+
+
+def test_common_adjustments_are_checked_on_the_reference_only(
+    tmp_path: Path, reference: Path
+) -> None:
+    """A non-reference scenario is held to its own changes; the common
+    changes were already held to the reference's network."""
+    key = "adjustments.sector.factor.Link.enhanced geothermal.capital_cost"
+    case = _derive(tmp_path / "case" / "solved_2040.nc", _scale_solar(1.1))
+    bundle = _bundle([_change(SOLAR_FACTOR, 1.1)], common=[_change(key, 0.5)])
+
+    verdict = _check(bundle, case, reference)
+
+    assert not verdict.failed
+    assert "adjustment-not-applied" not in _codes(verdict, "warn")
+    assert "adjustment-applied" in _codes(verdict, "pass")
 
 
 # --- the cap ----------------------------------------------------------------

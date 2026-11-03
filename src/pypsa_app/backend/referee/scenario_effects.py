@@ -12,6 +12,10 @@ where one exists, the reference's (the first scenario of the set):
   the reference's equals the factor, or equals the absolute value). No
   component with that carrier is a fail too: pypsa-eur skips such a change
   without a word.
+- `adjustment-not-applied` (warn): the same leaves in the bundle's common
+  changes, held to the reference scenario's own network. There is no
+  baseline to read a factor off, so only the target has to exist: a
+  component carrying the attribute, with rows of that carrier.
 - `cap-not-binding` (warn): a `CO2Limit*` global constraint whose dual is
   zero and, for the electricity-only `primary_energy` type, whose realised
   emissions sit below the constant. A slack cap is a legitimate result,
@@ -34,6 +38,7 @@ from pypsa_app.backend.referee.bundle import (
     Bundle,
     ConfigChange,
     effective_scenarios,
+    fold,
     fold_scenario,
     scenario_iteration_id,
 )
@@ -55,7 +60,7 @@ if TYPE_CHECKING:
 
 # The warn codes the settlement relays into the resume message.
 RELAYED_WARN_CODES: frozenset[str] = frozenset(
-    ("cap-not-binding", "scenario-no-effect", "effects-error")
+    ("cap-not-binding", "scenario-no-effect", "effects-error", "adjustment-not-applied")
 )
 
 CO2_CONSTRAINT_PREFIX = "CO2Limit"
@@ -90,6 +95,11 @@ def _scenario_changes(
         if scenario.name == name:
             return fold_scenario(scenario_iteration_id(bundle), scenario)
     return None
+
+
+def _common_changes(bundle: Bundle) -> list[tuple[str, ConfigChange]]:
+    """The bundle's common config changes: what every scenario applies."""
+    return [(addr, c) for addr, c in fold(bundle) if isinstance(c, ConfigChange)]
 
 
 def _adjustment_leaves(
@@ -127,6 +137,37 @@ def _value_for(value: Any, path: Path) -> float | None:
     return None
 
 
+def _missing_target(n: Any, component: str, carrier: str, attribute: str) -> str | None:
+    """Why the network holds nothing for an adjustment to land on, or None."""
+    static = n.static(component)
+    if attribute not in static.columns:
+        return f"{component} carries no '{attribute}' column"
+    if static.index[static.carrier == carrier].empty:
+        return (
+            f"no {component} with carrier '{carrier}' in the network -- "
+            "pypsa-eur skips the change without a word"
+        )
+    return None
+
+
+def _check_common_adjustments(
+    n: Any, changes: list[tuple[str, ConfigChange]], verdict: Verdict
+) -> None:
+    """The common changes' adjustments against the reference's network: the
+    target has to exist, which is all a network without a baseline shows."""
+    for addr, _mode, component, carrier, attribute, _raw in _adjustment_leaves(changes):
+        label = f"{addr}: {component}.{carrier}.{attribute}"
+        missing = _missing_target(n, component, carrier, attribute)
+        if missing is None:
+            verdict.ok(
+                "adjustment-target",
+                f"{label}: the reference network carries the {component}(s) "
+                "the common change adjusts",
+            )
+        else:
+            verdict.warn("adjustment-not-applied", f"{label}: {missing}")
+
+
 def _check_adjustments(
     n: Any,
     ref: Any,
@@ -144,21 +185,12 @@ def _check_adjustments(
                 f"{label}: no value for this network's horizon in {raw!r}",
             )
             continue
+        missing = _missing_target(n, component, carrier, attribute)
+        if missing is not None:
+            verdict.fail("adjustment-not-applied", f"{label}: {missing}")
+            continue
         static, ref_static = n.static(component), ref.static(component)
-        if attribute not in static.columns:
-            verdict.fail(
-                "adjustment-not-applied",
-                f"{label}: {component} carries no '{attribute}' column",
-            )
-            continue
         rows = static.index[static.carrier == carrier]
-        if rows.empty:
-            verdict.fail(
-                "adjustment-not-applied",
-                f"{label}: no {component} with carrier '{carrier}' in the "
-                "network -- pypsa-eur skips the change without a word",
-            )
-            continue
         values = static.loc[rows, attribute].astype(float)
         if mode == "absolute":
             landed = bool(np.allclose(values, target, rtol=_LANDED_RTOL))
@@ -284,8 +316,9 @@ def check_scenario_effects(
     reference_stage: NetworkStage | None,
 ) -> Verdict:
     """Hold one scenario's network to its own changes and to its CO2 cap.
-    `reference_path` None means the scenario is the reference itself: only
-    the cap check runs. Pure: paths and bundle in, verdict out."""
+    `reference_path` None means the scenario is the reference itself: the
+    cap check runs, and the common changes' adjustments are held to its
+    network. Pure: paths and bundle in, verdict out."""
     verdict = Verdict(checker="scenario-effects")
     modules = import_pypsa_stack(verdict)
     if modules is None:
@@ -297,6 +330,12 @@ def check_scenario_effects(
     _guarded(verdict, "cap", lambda: _check_cap(n, verdict))
 
     if reference_path is None:
+        common = _common_changes(bundle)
+        _guarded(
+            verdict,
+            "common adjustments",
+            lambda: _check_common_adjustments(n, common, verdict),
+        )
         verdict.skip("reference-scenario", f"{name} is the reference")
         return verdict
     changes = _scenario_changes(bundle, name)

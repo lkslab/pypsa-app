@@ -787,6 +787,27 @@ def test_build_submission_shares_the_stack_when_scenarios_differ_after_clusterin
             ["clustering.cluster_network.n_clusters"],
         ),
         (["sector.heating", "co2_budget.upper"], False, ["sector.heating"]),
+        # Keys only the per-scenario composition reads keep the stack shared.
+        (["sector.enhanced_geothermal.enable"], "base", []),
+        (["sector.enhanced_geothermal.industry_heat.enable"], "base", []),
+        (["sector.industry_t.must_run", "sector.industry_t.heat500+"], "base", []),
+        # The block above an exception, or a sibling a resource rule reads, does not.
+        (["sector.enhanced_geothermal"], False, ["sector.enhanced_geothermal"]),
+        (
+            ["sector.enhanced_geothermal.lcoe_bins"],
+            False,
+            ["sector.enhanced_geothermal.lcoe_bins"],
+        ),
+        (
+            ["sector.industry_t.endogenise_sectors"],
+            False,
+            ["sector.industry_t.endogenise_sectors"],
+        ),
+        (
+            ["sector.enhanced_geothermal.enable", "sector.heating"],
+            False,
+            ["sector.heating"],
+        ),
     ],
 )
 def test_sharing_decision_prefix_boundaries(
@@ -798,6 +819,18 @@ def test_sharing_decision_prefix_boundaries(
     assert decision.unshared_keys == unshared
     assert decision.exclude == (["costs_"] if policy == "base" else [])
     assert decision.reason
+
+
+def test_sharing_decision_names_the_compose_only_exception() -> None:
+    decision = sharing_decision(
+        PROFILES["pypsa-eur"],
+        ["sector.enhanced_geothermal.industry_heat.enable", "co2_budget.upper"],
+    )
+
+    assert decision.policy == "base"
+    assert "sector.enhanced_geothermal.industry_heat" in decision.reason
+    assert "co2_budget.upper" not in decision.reason
+    assert "once and shared" in decision.reason
 
 
 def test_preview_submission_returns_the_gate_verdict_without_writing(
@@ -1019,6 +1052,312 @@ def test_a_data_change_can_point_the_solve_hook_at_a_staged_file(
         f"{reldir}/hooks/no_gas_dri.py"
     )
     assert submission.staging.files["hooks/no_gas_dri.py"].role == "data"
+
+
+CONSTRAINT_HOOK = """\
+import linopy
+
+
+def cap_egs(n, snapshots, snakemake):
+    egs = n.links.index[n.links.carrier == "geothermal heat"]
+    p_nom = n.model["Link-p_nom"].loc[egs]
+    n.model.add_constraints(p_nom.sum() <= 5000, name="egs_cap")
+"""
+
+ADDING_HOOK = """\
+def cap_egs(n, snapshots, snakemake):
+    n.add("Link", "EGS industry heat", bus0="DE geothermal", bus1="DE industry")
+    n.links.loc["EGS industry heat", "p_nom_extendable"] = True
+    n.madd("Bus", ["DE industry heat"])
+"""
+
+
+def _hook_verdict(content: str, target: str = "hooks/cap_egs.py") -> Verdict:
+    from pypsa_app.backend.services.agent.staging import check_hook
+
+    verdict = Verdict(checker="staging")
+    check_hook("1/7", target, content, verdict)
+    return verdict
+
+
+def _codes(verdict: Verdict, level: str) -> list[str]:
+    return [f.code for f in verdict.findings if f.level == level]
+
+
+def test_check_hook_passes_a_hook_that_only_constrains_the_model() -> None:
+    verdict = _hook_verdict(CONSTRAINT_HOOK)
+
+    assert not verdict.failed
+    assert _codes(verdict, "pass") == ["hook-shape", "hook-adds-components"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "def cap_egs(n, snapshots, snakemake)\n    pass\n",  # does not parse
+        "def other(n, snapshots, snakemake):\n    pass\n",  # not the stem
+        "def cap_egs(n):\n    pass\n",  # one positional parameter
+        "class cap_egs:\n    pass\n",  # not a function
+    ],
+)
+def test_check_hook_fails_the_shape_the_solve_cannot_call(content: str) -> None:
+    verdict = _hook_verdict(content)
+
+    assert _codes(verdict, "fail") == ["hook-shape"]
+    assert "cap_egs" in verdict.fail_lines()
+
+
+def test_check_hook_takes_a_trailing_default_or_varargs() -> None:
+    default = _hook_verdict(
+        "def cap_egs(n, snapshots, snakemake, limit=5000):\n    pass\n"
+    )
+    varargs = _hook_verdict("def cap_egs(*args):\n    pass\n")
+
+    assert not default.failed
+    assert not varargs.failed
+
+
+def test_check_hook_fails_a_hook_that_adds_components() -> None:
+    """The 2026-10-30 bundle's hook: the model is built before the hook runs,
+    so an added link or bus is a model feature, not a constraint."""
+    verdict = _hook_verdict(ADDING_HOOK)
+
+    assert _codes(verdict, "fail") == ["hook-adds-components"]
+    [msg] = [f.msg for f in verdict.findings if f.code == "hook-adds-components"]
+    assert "n.add() at line 2" in msg
+    assert "a store to n.links at line 3" in msg
+    assert "n.madd() at line 4" in msg
+    assert "cite the card's L2+ variant as an open finding" in msg
+
+
+def test_check_hook_reads_the_network_by_the_hooks_own_parameter_name() -> None:
+    renamed = _hook_verdict(
+        "def cap_egs(network, snapshots, snakemake):\n"
+        "    network.import_components_from_dataframe(df, 'Link')\n"
+        "    network.generators = network.generators.drop('x')\n"
+    )
+    local = _hook_verdict(
+        "def cap_egs(n, snapshots, snakemake):\n"
+        "    m = n.copy()\n"
+        "    m.add('Load', 'probe', bus='x')\n"
+    )
+    helper = _hook_verdict(
+        "def _path(n):\n"
+        "    n.add('Link', 'EGS industry heat', bus0='a', bus1='b')\n\n"
+        "def cap_egs(n, snapshots, snakemake):\n"
+        "    _path(n)\n"
+    )
+
+    assert _codes(renamed, "fail") == ["hook-adds-components"]
+    assert "network.import_components_from_dataframe()" in renamed.fail_lines()
+    assert "a store to network.generators" in renamed.fail_lines()
+    # A copy is not the network the solve builds its model from.
+    assert not local.failed
+    # A helper the hook calls adds just the same.
+    assert _codes(helper, "fail") == ["hook-adds-components"]
+
+
+def test_gate_bundle_refuses_a_hook_that_adds_an_energy_path(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    change = _data_change(
+        "hooks/cap_egs.py",
+        "cap_egs.py",
+        key="solving.options.custom_extra_functionality",
+    )
+    _write_passing_session(sdir, _bundle_text(extra_changes=[change]))
+    (sdir / "files").mkdir()
+    (sdir / "files" / "cap_egs.py").write_text(ADDING_HOOK)
+
+    with pytest.raises(BundleError, match="hook-adds-components"):
+        gate_bundle(project, session.id)
+
+    (sdir / "files" / "cap_egs.py").write_text(CONSTRAINT_HOOK)
+
+    gated = gate_bundle(project, session.id)
+
+    assert gated.staging.files["hooks/cap_egs.py"].content == CONSTRAINT_HOOK
+
+
+# The bundle the runner composed on 2026-10-30 for "a drilling breakthrough
+# letting geothermal heat supply industrial process heat up to 200 °C": a
+# staged Linopy hook that tried to add the energy path, and a capital-cost
+# adjustment on `enhanced geothermal`, a link-name fragment, not a carrier.
+# Both failed only after the solve; the gate now refuses both.
+_GEOTHERMAL_CONFIG = {
+    **_DEFAULT_CONFIG,
+    "sector": {
+        "enhanced_geothermal": {"enable": False, "industry_heat": {"enable": False}}
+    },
+    "adjustments": {"sector": {"factor": {"Link": {}}}},
+}
+_GEOTHERMAL_CONSUMERS = _CONSUMERS + (
+    'egs = cfg["sector"]["enhanced_geothermal"]["enable"]\n'
+    'ih = cfg["sector"]["enhanced_geothermal"]["industry_heat"]["enable"]\n'
+    'adj = cfg["adjustments"]["sector"]["factor"]["Link"]\n'
+    'factor = adj[carrier]["capital_cost"]\n'
+)
+# `adjustments.<block>.<mode>.<Component>.<carrier>.<attribute>: number`,
+# typed like the fork's own schema.
+_NUMBER_LEAVES = {"type": "object", "additionalProperties": {"type": "number"}}
+_GEOTHERMAL_SCHEMA = {
+    **_DEFAULT_SCHEMA,
+    "properties": {
+        **_DEFAULT_SCHEMA["properties"],
+        "adjustments": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "object",
+                "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": _NUMBER_LEAVES,
+                    },
+                },
+            },
+        },
+    },
+}
+_PLOTTING = yaml.safe_dump(
+    {
+        "plotting": {
+            "nice_names": {"geothermal heat": "Geothermal heat"},
+            "tech_colors": {
+                "geothermal heat": "#ba91b1",
+                "geothermal organic rankine cycle": "#ffbf00",
+                "geothermal industry heat": "#c46a8a",
+            },
+        }
+    }
+)
+IMPROVISED_HOOK = """\
+def geothermal_industry_heat(n, snapshots, snakemake):
+    surface = n.buses.index[n.buses.carrier == "geothermal heat"]
+    n.add("Link", surface + " industry", bus0=surface, bus1="DE heat100-200 industry")
+    lhs = n.model["Link-p"].loc[:, surface]
+    n.model.add_constraints(lhs >= 0, name="geothermal_industry_heat")
+"""
+
+
+def _geothermal_project(db: Session, tmp_path: Path) -> tuple[Project, AgentSession]:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = init_repo(
+        tmp_path / "repo",
+        {
+            "Snakefile": MODEL_SNAKEFILE,
+            "config/config.default.yaml": yaml.safe_dump(_GEOTHERMAL_CONFIG),
+            "config/schema.default.json": json.dumps(_GEOTHERMAL_SCHEMA),
+            "config/plotting.default.yaml": _PLOTTING,
+            "scripts/build_renewable_profiles.py": (
+                "cap = cfg['renewable']['onwind']['capacity_per_sqkm']\n"
+            ),
+            "scripts/_helpers.py": _GEOTHERMAL_CONSUMERS,
+        },
+    )
+    project = _provisioned_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    return project, session
+
+
+def _geothermal_scenarios(carrier: str, *, switch: bool) -> list[dict]:
+    breakthrough = [
+        _change(
+            "sector.enhanced_geothermal.enable",
+            value=True,
+            book="generation_conversion",
+            card="wind",
+        ),
+        _change(
+            f"adjustments.sector.factor.Link.{carrier}.capital_cost",
+            0.5,
+            "generation_conversion",
+            "wind",
+        ),
+    ]
+    if switch:
+        breakthrough.insert(
+            1,
+            _change(
+                "sector.enhanced_geothermal.industry_heat.enable",
+                value=True,
+                book="generation_conversion",
+                card="wind",
+            ),
+        )
+    return [
+        {"name": "carbon-price-120", "changes": []},
+        {"name": "geothermal-breakthrough", "changes": breakthrough},
+    ]
+
+
+_GEOTHERMAL_SPECS = _specs(
+    scenarios=[
+        {"name": "carbon-price-120", "varies": "the completed case"},
+        {"name": "geothermal-breakthrough", "varies": "geothermal heat for industry"},
+    ]
+)
+
+
+def test_gate_refuses_the_improvised_geothermal_industry_heat_bundle(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    project, session = _geothermal_project(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    hook = _data_change(
+        "hooks/geothermal_industry_heat.py",
+        "geothermal_industry_heat.py",
+        key="solving.options.custom_extra_functionality",
+    )
+    hook["justified_by"]["rung"] = "L2"
+    (sdir / "files").mkdir()
+    (sdir / "files" / "geothermal_industry_heat.py").write_text(IMPROVISED_HOOK)
+    _write_passing_session(
+        sdir,
+        _bundle_text(
+            extra_changes=[hook],
+            scenarios=_geothermal_scenarios("enhanced geothermal", switch=False),
+        ),
+        _GEOTHERMAL_SPECS,
+    )
+
+    with pytest.raises(BundleError) as refused:
+        gate_bundle(project, session.id)
+
+    message = str(refused.value)
+    assert "hook-adds-components" in message
+    assert "adjustment-carrier" in message
+    assert "'enhanced geothermal'" in message
+    assert "geothermal heat" in message
+    assert "kind-rung-mismatch" not in message
+
+
+def test_the_config_only_geothermal_industry_heat_bundle_passes_shared(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    project, session = _geothermal_project(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(
+        sdir,
+        _bundle_text(scenarios=_geothermal_scenarios("geothermal heat", switch=True)),
+        _GEOTHERMAL_SPECS,
+    )
+
+    submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=2)
+
+    assert submission.sharing.policy == "base"
+    assert yaml.safe_load(submission.scenarios_text)["geothermal-breakthrough"] == {
+        "sector": {
+            "enhanced_geothermal": {"enable": True, "industry_heat": {"enable": True}}
+        },
+        "adjustments": {
+            "sector": {"factor": {"Link": {"geothermal heat": {"capital_cost": 0.5}}}}
+        },
+    }
 
 
 def test_gate_bundle_keyless_data_change_needs_a_rule_reading_it(

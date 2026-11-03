@@ -698,6 +698,8 @@ def check_config_static(
         )
 
     verdict.merge(
-        check_config_semantics(bundle.model, config_changes, model.default_cfg)
+        check_config_semantics(
+            bundle.model, config_changes, model.default_cfg, model_root=model_root
+        )
     )
     return verdict

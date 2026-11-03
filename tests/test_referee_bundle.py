@@ -1,5 +1,7 @@
 """check_bundle: parse + structurally validate a bundle YAML, text-in verdict-out."""
 
+import pytest
+
 from pypsa_app.backend.referee.bundle import (
     KIND_RUNGS,
     Bundle,
@@ -140,6 +142,49 @@ def test_l4_justified_config_change_fails_rung_check() -> None:
     assert bundle is not None
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
     assert "kind-rung-mismatch" in fail_codes
+
+
+_HOOK_DATA_CHANGE = """\
+      - kind: data
+        payload:
+          target: "hooks/{stem}.py"
+          source: "{stem}.py"
+          key: "{key}"
+        justified_by:
+          book: generation_conversion
+          card: geothermal
+          rung: {rung}
+"""
+
+
+def _with_data_change(key: str, rung: str, stem: str = "cap_egs") -> str:
+    """VALID_BUNDLE with one data change appended to iteration 1."""
+    block = _HOOK_DATA_CHANGE.format(key=key, rung=rung, stem=stem)
+    return VALID_BUNDLE.replace("    extraction: []\n    run: null\n", block, 1)
+
+
+@pytest.mark.parametrize(
+    ("key", "rung", "expected"),
+    [
+        ("solving.options.custom_extra_functionality", "L2", "pass"),
+        ("solving.options.custom_extra_functionality", "L3", "pass"),
+        ("solving.options.custom_extra_functionality", "L4", "fail"),
+        ("solving.minmax", "L3", "pass"),
+        ("solving.minmax", "L2", "fail"),
+    ],
+)
+def test_a_hook_data_change_may_cite_l2_other_data_changes_only_l3(
+    key: str, rung: str, expected: str
+) -> None:
+    """A data change pointing the solve hook at a staged file is a constraint
+    on the optimisation, the ladder's L2 (runner.md); a replaced input table
+    stays L3."""
+    assert KIND_RUNGS["data"] == ("L3",)
+    bundle, verdict = check_bundle(_with_data_change(key, rung))
+
+    assert bundle is not None
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert ("kind-rung-mismatch" in fail_codes) is (expected == "fail")
 
 
 def test_fail_lines_renders_zygon_format() -> None:
